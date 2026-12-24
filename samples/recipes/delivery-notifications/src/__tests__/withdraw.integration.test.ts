@@ -3,131 +3,93 @@
 // 2. The ticket is resolved before the queue worker runs
 // 3. The mail is never sent, the log says why and the message in the list shows as resolved
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
-import {
-  createChannelInAppFeature,
-  inAppMessagesTable,
-} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
   deliveryAttemptsTable,
-  deliveryWithdrawalsTable,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  createTenantFeature,
-  TenantQueries,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { createJobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { escalationFeature, TICKET_OVERDUE } from "../escalation";
 
-const emailTransport = createInMemoryTransport();
-const admin = TestUsers.admin;
+const mails = createInMemoryTransport();
+const cipher = createTestEnvelopeCipher();
+const queueNamePrefix = `withdraw-recipe-${generateId()}`;
 const assignee = createTestUser({ id: 7, roles: ["Support"] });
 
-let stack: TestStack;
-let jobRunner: JobRunner;
-
-beforeAll(async () => {
-  const redisUrl = process.env["REDIS_URL"];
-  if (!redisUrl) throw new Error("REDIS_URL required for the queued delivery recipe test");
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: mails,
+      resolveEmail: async (userId) => `user-${userId}@example.com`,
+    }),
+    escalationFeature,
+  ],
+  // No consumerLane: jobs are queued, and nothing works them off until the test starts a worker.
+  jobs: { queueNamePrefix },
   // Without an address cipher the delivery service sends queued channels inline, not via the job.
-  const cipher = createTestEnvelopeCipher();
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async (userId) => `user-${userId}@example.com`,
-      }),
-      escalationFeature,
-    ],
-    extraContext: (deps) => {
-      jobRunner = createJobRunner({
-        registry: deps.registry,
-        context: { db: deps.db, configEncryption: cipher },
-        redisUrl,
-        consumerLane: "worker",
-        queueNamePrefix: `kumiko-withdraw-recipe-${generateId()}`,
-      });
-      return createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        jobRunner,
-        addressCipher: cipher,
-      });
-    },
+  extraContext: (deps) => createDeliveryTestContext(deps, { addressCipher: cipher }),
+}));
+
+// The test stack does not run boot seeds; a real app seeds at boot.
+beforeAll(() => seedNotificationTemplates(stack.db, stack.registry));
+
+test("alarm, then resolved: the waiting mail is not sent and the list shows it as resolved", async () => {
+  const escalation = { ticketId: "t-1", title: "Printer ticket", assigneeId: assignee.id };
+  await stack.http.writeOk("support-escalation:write:ticket:escalate", escalation, TestUsers.admin);
+  const resolved = { ticketId: "t-1" };
+  await stack.http.writeOk("support-escalation:write:ticket:resolve", resolved, TestUsers.admin);
+
+  // The queue worker only starts now, after the occasion fell away.
+  const worker = createJobRunner({
+    registry: stack.registry,
+    context: { db: stack.db, configEncryption: cipher },
+    redisUrl: stack.redis.redisUrl,
+    consumerLane: "worker",
+    queueNamePrefix,
   });
-  await unsafePushTables(stack.db, {
-    inAppMessagesTable,
-    notificationPreferencesTable,
-    tenantMembershipsTable,
-    deliveryWithdrawalsTable,
-  });
-  await seedNotificationTemplates(stack.db, stack.registry);
-});
-
-afterAll(async () => {
-  await jobRunner.stop();
-  await stack.cleanup();
-});
-
-describe("withdrawing a notification", () => {
-  test("alarm, then resolved: the waiting mail is not sent and the list shows it as resolved", async () => {
-    await stack.http.writeOk(
-      "support-escalation:write:ticket:escalate",
-      { ticketId: "t-1", title: "Printer ticket", assigneeId: assignee.id },
-      admin,
-    );
-    await stack.http.writeOk("support-escalation:write:ticket:resolve", { ticketId: "t-1" }, admin);
-
-    // The queue worker only starts now, after the occasion fell away.
-    await jobRunner.start();
+  await worker.start();
+  try {
     await waitFor(async () => {
-      const rows = await selectMany(stack.db, deliveryAttemptsTable, {
+      const mailsInLog = await selectMany(stack.db, deliveryAttemptsTable, {
         notificationType: TICKET_OVERDUE,
         channel: "email",
       });
-      return rows.length > 0 && rows.every((row) => row["status"] === "skipped");
+      expect(mailsInLog).toMatchObject([{ status: "skipped", error: "withdrawn" }]);
     });
+  } finally {
+    await worker.stop();
+  }
+  expect(mails.sent).toHaveLength(0);
 
-    expect(emailTransport.sent).toHaveLength(0);
-    const [mail] = await selectMany(stack.db, deliveryAttemptsTable, {
-      notificationType: TICKET_OVERDUE,
-      channel: "email",
-    });
-    expect(mail?.["error"]).toBe("withdrawn");
-
-    const inbox = await stack.http.queryOk<{
-      rows: { title: string; isRead: boolean; resolvedAt: string | null }[];
-    }>("channel-in-app:query:inbox", {}, assignee);
-    expect(inbox.rows).toHaveLength(1);
-    expect(inbox.rows[0]?.isRead).toBe(true);
-    expect(inbox.rows[0]?.resolvedAt).not.toBeNull();
+  const inbox = await stack.http.queryOk("channel-in-app:query:inbox", {}, assignee);
+  expect(inbox).toMatchObject({
+    rows: [{ title: "Overdue: Printer ticket", isRead: true, resolvedAt: expect.any(String) }],
   });
 });

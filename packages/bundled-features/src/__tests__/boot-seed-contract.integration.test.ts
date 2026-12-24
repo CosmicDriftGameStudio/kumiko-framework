@@ -3,10 +3,9 @@
 // helper's own test file; here we assert cross-cutting invariants only.
 
 import { describe, expect, test } from "bun:test";
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStackForSuite, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../compliance-profiles/feature.ts";
 import { tenantComplianceProfileTable } from "../compliance-profiles/schema/profile-selection.ts";
 import { seedComplianceProfile } from "../compliance-profiles/seeding.ts";
@@ -18,45 +17,22 @@ const stack = setupTestStackForSuite(() => ({
   features: [createTemplateResolverFeature(), createComplianceProfilesFeature()],
 }));
 
-describe("boot-seed contract", () => {
-  test("seedTextBlock: re-boot skip preserves user edit + event count", async () => {
-    const tenantId = testTenantId(301);
+describe("boot-seed contract: a second boot keeps what an update changed", () => {
+  test("seedTextBlock", async () => {
+    const block = { tenantId: testTenantId(301), slug: "imprint", locale: "de" };
+    const seeded = { ...block, title: "Impressum", content: "seed body" };
+    const edited = { ...block, title: "Impressum (edited)", content: "admin body" };
 
-    await seedTextBlock(stack.db, {
-      tenantId,
-      slug: "imprint",
-      locale: "de",
-      title: "Impressum",
-      content: "seed body",
-    });
-    await seedTextBlock(stack.db, {
-      tenantId,
-      slug: "imprint",
-      locale: "de",
-      title: "Impressum (edited)",
-      content: "admin body",
-      ifExists: "update",
-    });
-    await seedTextBlock(stack.db, {
-      tenantId,
-      slug: "imprint",
-      locale: "de",
-      title: "Impressum",
-      content: "seed body",
-    });
+    await seedTextBlock(stack.db, seeded);
+    await seedTextBlock(stack.db, { ...edited, ifExists: "update" });
+    await seedTextBlock(stack.db, seeded);
 
-    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-      tenantId,
-      slug: "imprint",
-      locale: "de",
-    });
-    expect(row).toMatchObject({ title: "Impressum (edited)", content: "admin body", version: 2 });
-
-    const events = await selectMany(stack.db, eventsTable, { aggregateId: String(row!.id) });
-    expect(events).toHaveLength(2);
+    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, block);
+    expect(row).toMatchObject({ ...edited, version: 2 });
+    expect(await storedEvents(stack.db, { aggregateId: String(row?.id) })).toHaveLength(2);
   });
 
-  test("seedComplianceProfile: re-boot skip preserves profile + event count", async () => {
+  test("seedComplianceProfile", async () => {
     const tenantId = testTenantId(302);
 
     await seedComplianceProfile(stack.db, { tenantId, profileKey: "eu-dsgvo" });
@@ -67,35 +43,14 @@ describe("boot-seed contract", () => {
     });
     await seedComplianceProfile(stack.db, { tenantId, profileKey: "eu-dsgvo" });
 
-    const profileRow = (await fetchOne(stack.db, tenantComplianceProfileTable, {
+    const row = await fetchOne<{ id: string }>(stack.db, tenantComplianceProfileTable, {
       tenantId,
-    })) as { id: string; profileKey: string; version: number };
-    expect(profileRow.profileKey).toBe("swiss-dsg");
-    expect(profileRow.version).toBe(2);
-
-    const events = await selectMany<{ type: string }>(stack.db, eventsTable, {
-      aggregateId: profileRow.id,
     });
-    expect(events).toHaveLength(2);
-    expect(events.map((e) => e.type)).toEqual([
+    expect(row).toMatchObject({ profileKey: "swiss-dsg", version: 2 });
+    const events = await storedEvents(stack.db, { aggregateId: String(row?.id) });
+    expect(events.map(({ type }) => type)).toEqual([
       "tenant-compliance-profile.created",
       "tenant-compliance-profile.updated",
     ]);
-  });
-
-  test('seedComplianceProfile ifExists="update" overwrites existing profile', async () => {
-    const tenantId = testTenantId(303);
-
-    await seedComplianceProfile(stack.db, { tenantId, profileKey: "eu-dsgvo" });
-    await seedComplianceProfile(stack.db, {
-      tenantId,
-      profileKey: "swiss-dsg",
-      ifExists: "update",
-    });
-
-    const row = (await fetchOne(stack.db, tenantComplianceProfileTable, {
-      tenantId,
-    })) as { profileKey: string };
-    expect(row.profileKey).toBe("swiss-dsg");
   });
 });

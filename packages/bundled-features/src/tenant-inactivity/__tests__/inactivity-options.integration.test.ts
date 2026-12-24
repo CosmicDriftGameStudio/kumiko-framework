@@ -1,228 +1,150 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import type { InactivityRule } from "../inactivity-plan.ts";
 import {
-  INACTIVITY_TENANT,
-  type InactivityTestStack,
+  daysBefore,
+  FIRST_WARNING_AT,
+  inactivitySuite,
   KEEP_URL,
-  setupInactivityStack,
-} from "./inactivity-test-stack.ts";
+  monthsAfter,
+  RULE,
+  START,
+  TENANT,
+} from "./inactivity-stage.ts";
 
-const FREE_RULE: InactivityRule = {
-  after: { months: 12 },
-  warnings: [{ days: 30 }, { days: 7 }],
-};
-const START = Temporal.Instant.from("2030-01-15T10:00:00Z");
-const HOURS_PER_DAY = 24;
+const OTHER_TENANT = testTenantId(77);
 
-type Tier = "free" | "paid";
-let tier: Tier = "paid";
-let externalActivity: Temporal.Instant | null = null;
-const sourceDbs = new Map<string, TenantDb>();
+let tier: "free" | "paid";
+let externalActivity: Temporal.Instant | null;
 let failingTenant: string | undefined;
-let t: InactivityTestStack;
+const sourceDbs = new Map<string, TenantDb>();
 
-function afterMonths(from: Temporal.Instant, months: number): Temporal.Instant {
-  return from.toZonedDateTimeISO("UTC").add({ months }).toInstant();
+const app = inactivitySuite({
+  resolveTier: async () => tier,
+  rulesByTier: { free: RULE, paid: null },
+  keepAccountUrl: KEEP_URL,
+  appName: "Acme",
+  activitySources: [
+    async ({ db, tenantId }) => {
+      if (tenantId === failingTenant) throw new Error("remote app unreachable");
+      sourceDbs.set(tenantId, db);
+      return externalActivity;
+    },
+  ],
+});
+
+beforeEach(() => {
+  tier = "free";
+  externalActivity = null;
+  failingTenant = undefined;
+  sourceDbs.clear();
+});
+
+async function checkUntilFirstWarning(): Promise<void> {
+  await app.checkTenants();
+  await app.checkTenantsAt(FIRST_WARNING_AT);
 }
 
-beforeAll(async () => {
-  t = await setupInactivityStack(
-    () => ({
-      resolveTier: async () => tier,
-      rulesByTier: { free: FREE_RULE, paid: null },
-      keepAccountUrl: KEEP_URL,
-      appName: "Acme",
-      activitySources: [
-        async ({ db, tenantId }) => {
-          if (tenantId === failingTenant) throw new Error("remote app unreachable");
-          sourceDbs.set(tenantId, db);
-          return externalActivity;
-        },
-      ],
-    }),
-    START,
-  );
-});
+describe("tiers", () => {
+  const TWO_YEARS_IN = monthsAfter(START, 24);
+  beforeEach(async () => {
+    tier = "paid";
+    await app.addTenant();
+    await app.checkTenants();
+    await app.checkTenantsAt(TWO_YEARS_IN);
+  });
 
-afterAll(async () => {
-  await t.stack.cleanup();
-});
-
-beforeEach(async () => {
-  await t.reset();
-  tier = "paid";
-  externalActivity = null;
-  sourceDbs.clear();
-  failingTenant = undefined;
-  await t.seedTenantWithOwner();
-});
-
-describe("tenant-inactivity tiers", () => {
   test("a tier without a rule is never warned and shows as exempt", async () => {
-    await t.runJob();
-    t.clock.set(afterMonths(START, 24));
-    await t.runJob();
-    expect(t.sent).toHaveLength(0);
-    expect((await t.tenantRow())?.["status"]).toBe("active");
-    const outlook = await t.queryState();
-    expect(outlook["exempt"]).toBe(true);
-    expect(outlook["nextStep"]).toBeNull();
+    expect(app.sent).toHaveLength(0);
+    expect(await app.statusOf()).toBe("active");
+    expect(await app.outlook()).toMatchObject({ exempt: true, nextStep: null });
   });
 
   test("after a downgrade to free the period starts at the change", async () => {
-    await t.runJob();
-    const changeAt = afterMonths(START, 24);
-    t.clock.set(changeAt);
-    await t.runJob();
     tier = "free";
-
-    const firstWarning = afterMonths(changeAt, 12).subtract({ hours: 30 * HOURS_PER_DAY });
-    t.clock.set(firstWarning.subtract({ hours: 1 }));
-    await t.runJob();
-    expect(t.sent).toHaveLength(0);
-
-    t.clock.set(firstWarning);
-    await t.runJob();
-    expect(t.sent).toHaveLength(1);
-  });
-
-  test("without a token secret the mail links to the plain keep-account page", async () => {
-    tier = "free";
-    await t.runJob();
-    t.clock.set(afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY }));
-    await t.runJob();
-    expect(t.sent[0]?.html).toContain(KEEP_URL);
-    expect(t.sent[0]?.html).not.toContain("#token");
+    const firstWarning = daysBefore(monthsAfter(TWO_YEARS_IN, 12), 30);
+    await app.checkTenantsAt(firstWarning.subtract({ hours: 1 }));
+    expect(app.sent).toHaveLength(0);
+    await app.checkTenantsAt(firstWarning);
+    expect(app.sent).toHaveLength(1);
   });
 });
 
-describe("tenant-inactivity activity sources", () => {
-  test("activity reported by a source cancels the warning and restarts the period", async () => {
-    tier = "free";
-    await t.runJob();
-    const firstWarning = afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY });
-    externalActivity = firstWarning.subtract({ hours: 2 });
-    t.clock.set(firstWarning);
-    await t.runJob();
-    expect(t.sent).toHaveLength(0);
-    const outlook = await t.queryState();
-    expect(outlook["lastActivityAt"]).toBe(externalActivity.toString());
-    expect(outlook["nextStepAt"]).toBe(
-      afterMonths(externalActivity, 12)
-        .subtract({ hours: 30 * HOURS_PER_DAY })
-        .toString(),
-    );
-  });
+test("without a token secret the mail links to the plain keep-account page", async () => {
+  await app.addTenant();
+  await checkUntilFirstWarning();
+  expect(app.sent[0]?.html).toContain(KEEP_URL);
+  expect(app.sent[0]?.html).not.toContain("#token");
 });
 
-describe("tenant-inactivity future activity", () => {
-  test("a source reporting the future counts as now, not as a postponement", async () => {
-    tier = "free";
-    await t.runJob();
-    const firstWarning = afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY });
-    externalActivity = afterMonths(firstWarning, 60);
-    t.clock.set(firstWarning);
-    await t.runJob();
-    const outlook = await t.queryState();
-    expect(outlook["lastActivityAt"]).toBe(firstWarning.toString());
-    expect(outlook["nextStepAt"]).toBe(
-      afterMonths(firstWarning, 12)
-        .subtract({ hours: 30 * HOURS_PER_DAY })
-        .toString(),
-    );
-  });
-});
+describe("activity sources", () => {
+  const TWO_HOURS_EARLIER = FIRST_WARNING_AT.subtract({ hours: 2 });
 
-describe("tenant-inactivity activity source db", () => {
+  test.each([
+    ["past activity counts from then", TWO_HOURS_EARLIER, TWO_HOURS_EARLIER],
+    [
+      "future activity counts as now, not as a postponement",
+      monthsAfter(FIRST_WARNING_AT, 60),
+      FIRST_WARNING_AT,
+    ],
+  ])("%s and replaces the warning", async (_label, reported, counted) => {
+    await app.addTenant();
+    externalActivity = reported;
+    await checkUntilFirstWarning();
+    expect(app.sent).toHaveLength(0);
+    expect(await app.outlook()).toMatchObject({
+      lastActivityAt: counted.toString(),
+      nextStepAt: daysBefore(monthsAfter(counted, 12), 30).toString(),
+    });
+  });
+
   test("each source call receives the db of its own tenant", async () => {
-    await t.reset();
-    tier = "free";
-    const otherTenant = testTenantId(78);
-    await t.seedTenantWithMembers([{ email: "first@inactivity.test", roles: ["TenantAdmin"] }]);
-    await t.seedTenantWithMembers(
-      [{ email: "second@inactivity.test", roles: ["TenantAdmin"] }],
-      otherTenant,
-    );
-    await t.runJob();
-    t.clock.set(afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY }));
-    await t.runJob();
+    await app.addTenant(TENANT, { "first@inactivity.test": "TenantAdmin" });
+    await app.addTenant(OTHER_TENANT, { "second@inactivity.test": "TenantAdmin" });
+    await checkUntilFirstWarning();
 
-    expect([...sourceDbs.keys()].sort()).toEqual([INACTIVITY_TENANT, otherTenant].sort());
+    expect([...sourceDbs.keys()].sort()).toEqual([TENANT, OTHER_TENANT].sort());
     for (const [tenantId, db] of sourceDbs) {
       const memberships = await db.selectMany<{ tenantId: string }>(tenantMembershipsTable, {});
-      expect(memberships).toHaveLength(1);
-      expect(memberships[0]?.tenantId).toBe(tenantId);
+      expect(memberships.map((membership) => membership.tenantId)).toEqual([tenantId]);
     }
   });
-});
 
-describe("tenant-inactivity recipients", () => {
-  test("an Admin gets the warning, once per user", async () => {
-    await t.reset();
-    tier = "free";
-    await t.seedTenantWithMembers([
-      { email: "admin@inactivity.test", roles: ["Admin"] },
-      { email: "plain@inactivity.test", roles: ["User"] },
-      { email: "onlyadmin@inactivity.test", roles: ["Admin"] },
-    ]);
-    await t.runJob();
-    t.clock.set(afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY }));
-    await t.runJob();
-    expect(t.sent.map((mail) => mail.to).sort()).toEqual([
-      "admin@inactivity.test",
-      "onlyadmin@inactivity.test",
-    ]);
-  });
-});
-
-describe("tenant-inactivity recipients across tenants", () => {
-  test("each tenant's warning goes only to its own members", async () => {
-    await t.reset();
-    tier = "free";
-    const otherTenant = testTenantId(79);
-    await t.seedTenantWithMembers([
-      { email: "owner-a@inactivity.test", roles: ["TenantAdmin"] },
-      { email: "plain-a@inactivity.test", roles: ["User"] },
-    ]);
-    await t.seedTenantWithMembers(
-      [
-        { email: "admin-b@inactivity.test", roles: ["TenantAdmin"] },
-        { email: "plain-b@inactivity.test", roles: ["User"] },
-      ],
-      otherTenant,
-    );
-    await t.runJob();
-    t.clock.set(afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY }));
-    await t.runJob();
-    expect(t.sent.map((mail) => mail.to).sort()).toEqual([
-      "admin-b@inactivity.test",
-      "owner-a@inactivity.test",
-    ]);
-  });
-});
-
-describe("tenant-inactivity failing activity source", () => {
   test("a failing source holds back only its own tenant", async () => {
-    await t.reset();
-    tier = "free";
-    const healthyTenant = INACTIVITY_TENANT;
-    const failing = testTenantId(77);
-    failingTenant = failing;
-    await t.seedTenantWithMembers([{ email: "ok@inactivity.test", roles: ["TenantAdmin"] }]);
-    await t.seedTenantWithMembers(
-      [{ email: "stuck@inactivity.test", roles: ["TenantAdmin"] }],
-      failing,
-    );
-    await t.runJob();
-    t.clock.set(afterMonths(START, 12).subtract({ hours: 30 * HOURS_PER_DAY }));
+    failingTenant = OTHER_TENANT;
+    await app.addTenant(TENANT, { "ok@inactivity.test": "TenantAdmin" });
+    await app.addTenant(OTHER_TENANT, { "stuck@inactivity.test": "TenantAdmin" });
     // The job of the failing tenant is reported as failed, the other tenant's job still ran.
-    await expect(t.runJob()).rejects.toThrow("remote app unreachable");
-    expect(t.sent.map((mail) => mail.to)).toEqual(["ok@inactivity.test"]);
-    expect((await t.tenantRow(healthyTenant))?.["status"]).toBe("active");
-    expect((await t.tenantRow(failing))?.["status"]).toBe("active");
+    await expect(checkUntilFirstWarning()).rejects.toThrow("remote app unreachable");
+    expect(app.recipients()).toEqual(["ok@inactivity.test"]);
+    expect(await app.statusOf(TENANT)).toBe("active");
+    expect(await app.statusOf(OTHER_TENANT)).toBe("active");
+  });
+});
+
+describe("recipients", () => {
+  test("every Admin gets the warning, once per user", async () => {
+    await app.addTenant(TENANT, {
+      "admin@inactivity.test": "Admin",
+      "plain@inactivity.test": "User",
+      "onlyadmin@inactivity.test": "Admin",
+    });
+    await checkUntilFirstWarning();
+    expect(app.recipients()).toEqual(["admin@inactivity.test", "onlyadmin@inactivity.test"]);
+  });
+
+  test("each tenant's warning goes only to its own members", async () => {
+    await app.addTenant(TENANT, {
+      "owner-a@inactivity.test": "TenantAdmin",
+      "plain-a@inactivity.test": "User",
+    });
+    await app.addTenant(OTHER_TENANT, {
+      "admin-b@inactivity.test": "TenantAdmin",
+      "plain-b@inactivity.test": "User",
+    });
+    await checkUntilFirstWarning();
+    expect(app.recipients()).toEqual(["admin-b@inactivity.test", "owner-a@inactivity.test"]);
   });
 });
