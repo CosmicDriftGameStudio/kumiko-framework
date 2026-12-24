@@ -79,11 +79,9 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
       "description": "Returns one item by id with its parent and related references resolved; used when the item edit screen loads an existing row.",
       "entity": "item",
       "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "id": {
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string",
           },
         },
@@ -91,15 +89,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
           "id",
         ],
         "type": "object",
-        "~standard": {
-          "jsonSchema": {
-            "input": [Function],
-            "output": [Function],
-          },
-          "validate": [Function],
-          "vendor": "zod",
-          "version": 1,
-        },
       },
       "kind": "query",
       "qn": "showcase:query:item:detail",
@@ -109,7 +98,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
       "description": "Returns one page of items with search, sorting, an optional fixed status filter and the parent/related references already resolved to their titles; used by the paged item list, the infinite-scroll feed, the active-items screen and the reference comboboxes on the edit form.",
       "entity": "item",
       "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "aggregate": {
             "properties": {
@@ -260,15 +248,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
           },
         },
         "type": "object",
-        "~standard": {
-          "jsonSchema": {
-            "input": [Function],
-            "output": [Function],
-          },
-          "validate": [Function],
-          "vendor": "zod",
-          "version": 1,
-        },
       },
       "kind": "query",
       "qn": "showcase:query:item:list",
@@ -278,11 +257,9 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
       "description": "Creates one showcase item from title, notes, priority, done flag, due date, status and its parent/related item references; used by the item edit screen and by the quick-add action form, which supplies only title and priority and leaves the rest on their defaults.",
       "entity": "item",
       "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "dueDate": {
             "format": "date",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
             "type": "string",
           },
           "isDone": {
@@ -297,7 +274,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
             "anyOf": [
               {
                 "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string",
               },
               {
@@ -313,7 +289,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
           "relatedIds": {
             "items": {
               "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               "references": "item",
               "type": "string",
             },
@@ -347,11 +322,9 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
       "description": "Removes one item row for good, addressed by id; used by the danger row action on the item list, and there is no restore because the entity is not soft-deleted.",
       "entity": "item",
       "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "id": {
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string",
           },
         },
@@ -359,15 +332,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
           "id",
         ],
         "type": "object",
-        "~standard": {
-          "jsonSchema": {
-            "input": [Function],
-            "output": [Function],
-          },
-          "validate": [Function],
-          "vendor": "zod",
-          "version": 1,
-        },
       },
       "kind": "write",
       "qn": "showcase:write:item:delete",
@@ -377,7 +341,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
       "description": "Applies changed item fields to one existing row, addressed by id plus the version the client last read; used when the item edit screen saves.",
       "entity": "item",
       "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "changes": {
             "properties": {
@@ -385,7 +348,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
                 "anyOf": [
                   {
                     "format": "date",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string",
                   },
                   {
@@ -413,7 +375,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
                     "anyOf": [
                       {
                         "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                         "type": "string",
                       },
                       {
@@ -433,7 +394,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
               "relatedIds": {
                 "items": {
                   "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                   "references": "item",
                   "type": "string",
                 },
@@ -458,7 +418,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
           },
           "id": {
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string",
           },
           "version": {
@@ -471,15 +430,6 @@ exports[`buildAgentManifest against the showcase app matches the recorded snapsh
           "changes",
         ],
         "type": "object",
-        "~standard": {
-          "jsonSchema": {
-            "input": [Function],
-            "output": [Function],
-          },
-          "validate": [Function],
-          "vendor": "zod",
-          "version": 1,
-        },
       },
       "kind": "write",
       "qn": "showcase:write:item:update",
