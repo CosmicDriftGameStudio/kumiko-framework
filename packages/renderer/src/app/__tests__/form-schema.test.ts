@@ -4,8 +4,10 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import * as z from "zod";
 import { createFormController } from "../../headless/index.ts";
 import {
+  allOfSchemas,
   buildFormSchema,
   OPTION_NOT_AVAILABLE_I18N_KEY,
   REQUIRED_FIELD_I18N_KEY,
@@ -230,6 +232,14 @@ describe("buildFormSchema", () => {
       expect(result.error.issues[0]).toMatchObject({
         params: { i18nKey: OPTION_NOT_AVAILABLE_I18N_KEY },
       });
+    });
+
+    test("a caller rule for the filled field is reported next to the unavailable option", () => {
+      const callerRule = z.object({ interval: z.string().max(2, "too slow") });
+      const both = allOfSchemas(callerRule, buildFormSchema(entity, screen, "create"));
+      const messages = both.safeParse(switched).error?.issues.map(({ message }) => message);
+      expect(messages).toHaveLength(2);
+      expect(messages?.[0]).toBe("too slow");
     });
 
     test("an untouched row stays saveable", () => {
