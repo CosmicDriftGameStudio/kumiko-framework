@@ -61,7 +61,7 @@
 | `lifecycle-hooks` | preSave, postSave, and the rest. Your logic, our plumbing. | `examples/lifecycle-hooks.md` |
 | `lifecycle-mails` | lifecycle-mails: a mail series by tenant age with a service step and a marketing step that needs explicit opt-in. | `examples/lifecycle-mails.md` |
 | `list-create-cap` | An entityList whose Create button turns off when the tenant's quota for that entity is used up (createCap plus cap-overview). | `examples/list-create-cap.md` |
-| `list-table-options` | Opt-in table behaviour of a list: remembered search/sort/filters, one reset button, column picker with hidden columns, row density, server-side groups with sums, a totals row and a number range facet. | `examples/list-table-options.md` |
+| `list-table-options` | Table behaviour of a list: remembered search/sort/filters, column picker with hidden columns, row density, server-side groups with sums, a totals row and a number range facet. | `examples/list-table-options.md` |
 | `managed-config` | Managed config: one declaration provisions storage + masking + settings-hub, across backings (secrets vs config) and scopes (system vs tenant). | `examples/managed-config.md` |
 | `managed-pages` | Tenant-editable, server-rendered public pages with per-tenant branding + tier-gated sanitized custom CSS — managed-pages wired up with config + anonymousAccess. | `examples/managed-pages.md` |
 | `notes-history-basic` | Append-only note history — who wrote what, when — attached to any entity without changing it. | `examples/notes-history-basic.md` |
