@@ -15,7 +15,6 @@
     "packages/bundled-features/src/mail-transport-smtp/__tests__/feature.test.ts": 1,
     "packages/bundled-features/src/personal-access-tokens/__tests__/screens.test.ts": 1,
     "packages/bundled-features/src/template-resolver/web/__tests__/collection-entry-create-form.test.tsx": 1,
-    "packages/bundled-features/src/user-data-rights-defaults/__tests__/user-data-rights-defaults.integration.test.ts": 1,
     "packages/bundled-features/src/user-data-rights/__tests__/inspector-screens.boot.test.ts": 1,
     "packages/dev-server/src/__tests__/compose-stacks.test.ts": 1,
     "packages/dev-server/src/__tests__/merge-extra-context.test.ts": 2,
