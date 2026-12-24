@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { fireEvent } from "@testing-library/react";
-import { render, screen } from "../../__tests__/test-utils.tsx";
+// MessageThread with its rows, html bodies and folding, plus ClampedText and MessageReader.
+import { describe, expect, mock, test } from "bun:test";
+import { fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
 import { ClampedText } from "../clamped-text.tsx";
 import { MessageReader } from "../message-reader.tsx";
 import { MessageThread } from "../message-thread.tsx";
 import type { ThreadMessage } from "../message-types.ts";
+import { stubsRestoredAfterEach } from "./_widget-stage.tsx";
 
 const annaFirst: ThreadMessage = {
   id: "m1",
@@ -51,14 +52,27 @@ const annaLast: ThreadMessage = {
   ],
 };
 
+const conversation = [annaFirst, reply, annaLast];
+
+const htmlMail = (html: string): ThreadMessage => ({ ...annaLast, body: { kind: "html", html } });
+const htmlFrames = () => screen.getAllByTitle("Anna Schneider");
+const srcdoc = () => htmlFrames()[0]?.getAttribute("srcdoc") ?? "";
+
+const stubProperty = stubsRestoredAfterEach();
+function stubBoxHeights(scrollHeight: number, clientHeight: number): void {
+  stubProperty(HTMLElement.prototype, "scrollHeight", { get: () => scrollHeight });
+  stubProperty(HTMLElement.prototype, "clientHeight", { get: () => clientHeight });
+}
+
 describe("MessageThread", () => {
   test("older messages start as one-line rows, the last is open, and a click expands a row", () => {
-    render(<MessageThread messages={[annaFirst, reply, annaLast]} />);
+    render(<MessageThread messages={conversation} />);
     const row = screen.getByTestId("message-row-m1");
     expect(row.textContent).toContain("Anna Schneider");
     expect(row.textContent).toContain(
       "Guten Tag, seit gestern Abend ist meine Heizung komplett kalt. Bitte melden.",
     );
+    expect(row.textContent).not.toContain("\n");
     expect(row.textContent).toContain("Mo 08:14");
     screen.getByTestId("message-open-m3");
     expect(screen.queryByTestId("message-open-m1")).toBeNull();
@@ -68,22 +82,22 @@ describe("MessageThread", () => {
     expect(screen.queryByTestId("message-row-m1")).toBeNull();
   });
 
-  test("outgoing rows carry the reply icon, incoming rows do not", () => {
-    render(<MessageThread messages={[annaFirst, reply, annaLast]} />);
+  test("outgoing rows say Du with the reply icon, incoming rows carry no icon", () => {
+    render(<MessageThread messages={conversation} />);
     const outgoingIcon = '[data-testid="message-outgoing-icon"]';
-    expect(screen.getByTestId("message-row-m2").querySelector(outgoingIcon)).not.toBeNull();
+    const own = screen.getByTestId("message-row-m2");
+    expect(own.textContent).toContain("Du");
+    expect(own.querySelector(outgoingIcon)).not.toBeNull();
     expect(screen.getByTestId("message-row-m1").querySelector(outgoingIcon)).toBeNull();
   });
 
-  test("every collapsed row shows a chevron that it opens", () => {
-    render(<MessageThread messages={[annaFirst, reply, annaLast]} />);
-    for (const id of ["m1", "m2"]) {
-      const row = screen.getByTestId(`message-row-${id}`);
-      expect(row.tagName).toBe("BUTTON");
-      expect(row.querySelector('[data-testid="message-row-chevron"]')).not.toBeNull();
-    }
-    fireEvent.click(screen.getByTestId("message-row-m1"));
-    screen.getByTestId("message-open-m1");
+  test.each(["m1", "m2"])("the collapsed row %s is a button with a chevron and opens", (id) => {
+    render(<MessageThread messages={conversation} />);
+    const row = screen.getByTestId(`message-row-${id}`);
+    expect(row.tagName).toBe("BUTTON");
+    expect(row.querySelector('[data-testid="message-row-chevron"]')).not.toBeNull();
+    fireEvent.click(row);
+    screen.getByTestId(`message-open-${id}`);
   });
 
   test("quoted text is folded behind a button with the line count and toggles", () => {
@@ -116,32 +130,29 @@ describe("MessageThread", () => {
   });
 
   describe("html bodies", () => {
-    const htmlMessage: ThreadMessage = {
-      ...annaLast,
-      body: {
-        kind: "html",
-        html: '<p>Der Monteur ist <b>nicht</b> gekommen.</p><img src="https://tracker.example/pixel.png"><blockquote type="cite"><p>Der Monteur kommt am Dienstag.</p></blockquote>',
-      },
-    };
+    const htmlMessage = htmlMail(
+      "<p>Der Monteur ist <b>nicht</b> gekommen.</p>" +
+        '<img src="https://tracker.example/pixel.png">' +
+        '<blockquote type="cite"><p>Der Monteur kommt am Dienstag.</p></blockquote>',
+    );
 
-    test("lands in a sandboxed iframe without scripts and with a CSP that blocks https images", () => {
+    test("a sandboxed iframe without scripts, its CSP blocks https images", () => {
       render(<MessageThread messages={[htmlMessage]} />);
-      const frame = screen.getAllByTitle("Anna Schneider")[0] as HTMLIFrameElement;
-      expect(frame.tagName).toBe("IFRAME");
-      const sandbox = frame.getAttribute("sandbox") ?? "";
+      const [frame] = htmlFrames();
+      expect(frame?.tagName).toBe("IFRAME");
+      const sandbox = frame?.getAttribute("sandbox") ?? "";
       expect(sandbox.split(" ").sort()).toEqual([
         "allow-popups",
         "allow-popups-to-escape-sandbox",
         "allow-same-origin",
       ]);
       expect(sandbox).not.toContain("allow-scripts");
-      const srcdoc = frame.getAttribute("srcdoc") ?? "";
-      expect(srcdoc).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
-      expect(srcdoc).not.toContain('https:"');
-      expect(srcdoc).not.toMatch(/img-src[^"]*https:/);
-      expect(srcdoc).toContain('<base target="_blank">');
-      expect(srcdoc).toContain("nicht");
-      expect(srcdoc).not.toContain("blockquote");
+      expect(srcdoc()).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+      expect(srcdoc()).not.toContain('https:"');
+      expect(srcdoc()).not.toMatch(/img-src[^"]*https:/);
+      expect(srcdoc()).toContain('<base target="_blank">');
+      expect(srcdoc()).toContain("nicht");
+      expect(srcdoc()).not.toContain("blockquote");
     });
 
     test("'Load images' reloads the frame with https images allowed", () => {
@@ -153,126 +164,81 @@ describe("MessageThread", () => {
       expect(action.className).toContain("text-primary");
       expect(action.className).toContain("underline");
       fireEvent.click(action);
-      const frame = screen.getAllByTitle("Anna Schneider")[0] as HTMLIFrameElement;
-      expect(frame.getAttribute("srcdoc")).toContain("img-src data: https: http:");
+      expect(srcdoc()).toContain("img-src data: https: http:");
       expect(screen.queryByTestId("message-images-bar")).toBeNull();
     });
 
     test("blocked images are hidden instead of a broken frame; allowed images are not", () => {
       const { unmount } = render(<MessageThread messages={[htmlMessage]} />);
-      const blocked = (screen.getAllByTitle("Anna Schneider")[0] as HTMLIFrameElement).getAttribute(
-        "srcdoc",
-      );
-      expect(blocked).toContain('img:not([src^="data:"]){display:none}');
+      expect(srcdoc()).toContain('img:not([src^="data:"]){display:none}');
       unmount();
       render(<MessageThread messages={[htmlMessage]} remoteImages="allowed" />);
-      const allowed = (screen.getAllByTitle("Anna Schneider")[0] as HTMLIFrameElement).getAttribute(
-        "srcdoc",
-      );
-      expect(allowed).not.toContain("display:none");
+      expect(srcdoc()).not.toContain("display:none");
     });
 
     test("sanitized tables have no outer border and thin row dividers", () => {
-      render(
-        <MessageThread
-          messages={[
-            {
-              ...annaLast,
-              body: {
-                kind: "html",
-                html: '<table border="1"><tr><td>Heizung</td><td>468,00</td></tr></table>',
-              },
-            },
-          ]}
-        />,
-      );
-      const srcdoc =
-        (screen.getAllByTitle("Anna Schneider")[0] as HTMLIFrameElement).getAttribute("srcdoc") ??
-        "";
-      expect(srcdoc).toContain("table{border-collapse:collapse;border:0}");
-      expect(srcdoc).toContain("td,th{border:0;border-top:1px solid color-mix");
+      const table = '<table border="1"><tr><td>Heizung</td><td>468,00</td></tr></table>';
+      render(<MessageThread messages={[htmlMail(table)]} />);
+      expect(srcdoc()).toContain("table{border-collapse:collapse;border:0}");
+      expect(srcdoc()).toContain("td,th{border:0;border-top:1px solid color-mix");
     });
 
     test("remoteImages=allowed skips the bar", () => {
       render(<MessageThread messages={[htmlMessage]} remoteImages="allowed" />);
       expect(screen.queryByTestId("message-images-bar")).toBeNull();
-      const frame = screen.getAllByTitle("Anna Schneider")[0] as HTMLIFrameElement;
-      expect(frame.getAttribute("srcdoc")).toContain("img-src data: https: http:");
+      expect(srcdoc()).toContain("img-src data: https: http:");
     });
 
     test("no bar when the html has no external images", () => {
-      render(
-        <MessageThread
-          messages={[{ ...annaLast, body: { kind: "html", html: "<p>Nur Text</p>" } }]}
-        />,
-      );
+      render(<MessageThread messages={[htmlMail("<p>Nur Text</p>")]} />);
       expect(screen.queryByTestId("message-images-bar")).toBeNull();
     });
 
     test("the html quote sits behind its own toggle", () => {
       render(<MessageThread messages={[htmlMessage]} />);
-      expect(screen.getAllByTitle("Anna Schneider").length).toBe(1);
+      expect(htmlFrames()).toHaveLength(1);
       fireEvent.click(screen.getByText("Show quoted text (1 lines)"));
-      expect(screen.getAllByTitle("Anna Schneider").length).toBe(2);
+      expect(htmlFrames()).toHaveLength(2);
     });
 
-    // Bodies as the inbound sanitizer leaves them: only the quote markers survive, no other class or type.
+    // Bodies as the inbound sanitizer leaves them: only the quote markers survive.
     test.each([
       [
         "Gmail",
-        '<div>Danke!</div><div class="gmail_quote"><div>Am Mo schrieb Du:</div><blockquote class="gmail_quote"><p>Der Monteur kommt.</p></blockquote></div>',
+        '<div>Danke!</div><div class="gmail_quote"><div>Am Mo schrieb Du:</div>' +
+          '<blockquote class="gmail_quote"><p>Der Monteur kommt.</p></blockquote></div>',
       ],
       [
         "Apple Mail",
-        '<div>Danke!</div><blockquote type="cite"><div>Am 12.03. schrieb Du:</div><div>Der Monteur kommt.</div></blockquote>',
+        '<div>Danke!</div><blockquote type="cite"><div>Am 12.03. schrieb Du:</div>' +
+          "<div>Der Monteur kommt.</div></blockquote>",
       ],
       [
         "Outlook",
-        '<div>Danke!</div><div id="appendonsend"></div><div id="divRplyFwdMsg">Von: Du</div><p>Der Monteur kommt.</p>',
+        '<div>Danke!</div><div id="appendonsend"></div>' +
+          '<div id="divRplyFwdMsg">Von: Du</div><p>Der Monteur kommt.</p>',
       ],
     ])("folds the quote of a sanitized %s body", (_client, html) => {
-      render(<MessageThread messages={[{ ...annaLast, body: { kind: "html", html } }]} />);
-      expect(screen.getAllByTitle("Anna Schneider").length).toBe(1);
+      render(<MessageThread messages={[htmlMail(html)]} />);
+      expect(htmlFrames()).toHaveLength(1);
       screen.getByText(/^Show quoted text \(\d+ lines\)$/);
     });
 
-    test("the folded main part ends at the signature: no Gmail separator break, no trailing margin", () => {
+    test("the folded main part ends at the signature, no separator break or margin", () => {
       const html =
-        '<div dir="ltr"><p>Danke!</p><p>Anna</p></div>\n<br><div class="gmail_quote"><blockquote class="gmail_quote"><p>Der Monteur kommt.</p></blockquote></div>';
-      render(<MessageThread messages={[{ ...annaLast, body: { kind: "html", html } }]} />);
-      const srcdoc = screen.getByTitle("Anna Schneider").getAttribute("srcdoc") ?? "";
-      expect(srcdoc).toContain("<p>Anna</p></div></body>");
-      expect(srcdoc).toContain("body>:last-child,body>:last-child>:last-child{margin-bottom:0}");
+        '<div dir="ltr"><p>Danke!</p><p>Anna</p></div>\n<br><div class="gmail_quote">' +
+        '<blockquote class="gmail_quote"><p>Der Monteur kommt.</p></blockquote></div>';
+      render(<MessageThread messages={[htmlMail(html)]} />);
+      expect(htmlFrames()).toHaveLength(1);
+      expect(srcdoc()).toContain("<p>Anna</p></div></body>");
+      expect(srcdoc()).toContain("body>:last-child,body>:last-child>:last-child{margin-bottom:0}");
     });
   });
 });
 
 describe("ClampedText", () => {
-  const original = {
-    scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight"),
-    clientHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight"),
-  };
-
-  function mockBoxHeights(scrollHeight: number, clientHeight: number): void {
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
-      configurable: true,
-      get: () => scrollHeight,
-    });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
-      configurable: true,
-      get: () => clientHeight,
-    });
-  }
-
-  afterEach(() => {
-    for (const [name, descriptor] of Object.entries(original)) {
-      if (descriptor === undefined) Reflect.deleteProperty(HTMLElement.prototype, name);
-      else Object.defineProperty(HTMLElement.prototype, name, descriptor);
-    }
-  });
-
   test("shows the toggle only when the content overflows, and toggles", () => {
-    mockBoxHeights(400, 200);
+    stubBoxHeights(400, 200);
     render(<ClampedText lines={4}>lange Nachricht</ClampedText>);
     fireEvent.click(screen.getByText("Show more"));
     screen.getByText("Show less");
@@ -280,8 +246,8 @@ describe("ClampedText", () => {
     screen.getByText("Show more");
   });
 
-  test("a folded thread offers the whole mail instead of more, a plain thread keeps show more", () => {
-    mockBoxHeights(400, 200);
+  test("a folded thread offers the whole mail, a plain thread keeps show more", () => {
+    stubBoxHeights(400, 200);
     const { rerender } = render(
       <MessageThread messages={[reply, annaLast]} clampLines={4} foldOlderTogether />,
     );
@@ -291,11 +257,8 @@ describe("ClampedText", () => {
   });
 
   test("a folded thread cuts an html mail short by height, a plain thread shows it whole", () => {
-    mockBoxHeights(400, 90);
-    const htmlLast: ThreadMessage = {
-      ...annaLast,
-      body: { kind: "html", html: "<p>Der Monteur ist <b>nicht</b> gekommen.</p>" },
-    };
+    stubBoxHeights(400, 90);
+    const htmlLast = htmlMail("<p>Der Monteur ist <b>nicht</b> gekommen.</p>");
     const { rerender } = render(
       <MessageThread messages={[reply, htmlLast]} clampLines={4} foldOlderTogether />,
     );
@@ -307,7 +270,7 @@ describe("ClampedText", () => {
   });
 
   test("short content gets no toggle", () => {
-    mockBoxHeights(60, 60);
+    stubBoxHeights(60, 60);
     render(<ClampedText lines={4}>kurz</ClampedText>);
     expect(screen.queryByText("Show more")).toBeNull();
   });
@@ -315,12 +278,11 @@ describe("ClampedText", () => {
 
 describe("MessageThread teaser on a folded thread", () => {
   const htmlWithTeaser: ThreadMessage = {
-    ...annaLast,
-    body: { kind: "html", html: "<p>Der Monteur ist nicht gekommen.</p>" },
+    ...htmlMail("<p>Der Monteur ist nicht gekommen.</p>"),
     teaser: "Der Monteur ist nicht gekommen, bitte melden.",
   };
 
-  test("shows the teaser and the whole-mail button instead of the html body; a click opens the body", () => {
+  test("the teaser and a whole-mail button replace the html body until a click", () => {
     const { container } = render(
       <MessageThread messages={[reply, htmlWithTeaser]} clampLines={4} foldOlderTogether />,
     );
@@ -399,18 +361,6 @@ describe("MessageReader", () => {
 });
 
 describe("MessageThread layout details", () => {
-  test("collapsed rows carry sender, one-line snippet and short date; outgoing rows say Du with the reply icon", () => {
-    render(<MessageThread messages={[annaFirst, reply, annaLast]} />);
-    const incoming = screen.getByTestId("message-row-m1");
-    expect(incoming.textContent).toContain("Anna Schneider");
-    expect(incoming.textContent).toContain("Guten Tag, seit gestern Abend");
-    expect(incoming.textContent).not.toContain("\n");
-    expect(incoming.textContent).toContain("Mo 08:14");
-    const own = screen.getByTestId("message-row-m2");
-    expect(own.textContent).toContain("Du");
-    expect(own.querySelector('[data-testid="message-outgoing-icon"]')).not.toBeNull();
-  });
-
   test("the open message header keeps name, email and date on one non-wrapping line", () => {
     render(<MessageThread messages={[annaLast]} />);
     const header = screen.getByTestId("message-header-m3");
@@ -442,8 +392,8 @@ describe("MessageThread layout details", () => {
 });
 
 describe("MessageThread folded older messages", () => {
-  test("foldOlderTogether shows one toggle for the older messages, a click lists them as rows", () => {
-    render(<MessageThread messages={[annaFirst, reply, annaLast]} foldOlderTogether />);
+  test("foldOlderTogether: one toggle for the older messages, a click lists them", () => {
+    render(<MessageThread messages={conversation} foldOlderTogether />);
     expect(screen.queryByTestId("message-row-m1")).toBeNull();
     expect(screen.queryByTestId("message-row-m2")).toBeNull();
     screen.getByTestId("message-open-m3");
@@ -476,7 +426,7 @@ describe("MessageThread attachments on a folded thread", () => {
     ],
   };
 
-  test("foldOlderTogether renders the last mail's attachments as cards after the frame, not as chips", () => {
+  test("foldOlderTogether shows the last mail's attachments as cards after the frame", () => {
     render(<MessageThread messages={[reply, withThumbnail]} foldOlderTogether />);
     const attachments = screen.getByTestId("message-thread-attachments");
     expect(attachments.textContent).toContain("vertrag.pdf");

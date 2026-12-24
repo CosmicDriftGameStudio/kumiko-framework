@@ -1,7 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { createEntity, createTextField } from "../../engine/index.ts";
+import {
+  decryptPiiFieldValues,
+  encryptPiiFieldValues,
+  InMemoryKmsAdapter,
+  isPiiCiphertext,
+  type KmsContext,
+} from "../../crypto/index.ts";
+import {
+  createEntity,
+  createFileField,
+  createTextField,
+  type EntityDefinition,
+} from "../../engine/index.ts";
 import type { Logger } from "../../logging/index.ts";
+import { createTestUser, testUserId } from "../../seeding/seed-users.ts";
 import {
   collectEncryptedFieldNames,
   decryptEntityFieldValues,
@@ -9,42 +22,77 @@ import {
   logUndecryptableField,
   validateEntityFieldEncryptionAvailable,
 } from "../entity-field-encryption.ts";
+import { buildExecutorContext, type Table } from "../event-store-executor-context.ts";
+import { encryptedText, requiredText } from "./unit-stage.ts";
 
 const TEST_KEY = Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64");
+const encryption = createTestEnvelopeCipher(TEST_KEY);
 
-describe("entity-field-encryption", () => {
+describe("encrypted entity fields", () => {
   const entity = createEntity({
     name: "entity",
     table: "read_enc_test",
-    fields: {
-      email: createTextField({ personal: false, reason: "test_fixture", required: true }),
-      secretNote: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
-    },
+    fields: { email: requiredText, secretNote: encryptedText },
   });
   const encryptedFields = collectEncryptedFieldNames(entity);
-  const encryption = createTestEnvelopeCipher(TEST_KEY);
+  const plain = { email: "a@b.de", secretNote: "top secret" };
 
   test("collectEncryptedFieldNames finds encrypted text fields only", () => {
     expect([...encryptedFields]).toEqual(["secretNote"]);
   });
 
   test("encrypt on write / decrypt on read round-trip", async () => {
-    const plain = { email: "a@b.de", secretNote: "top secret" };
     const stored = await encryptEntityFieldValues(plain, encryptedFields, encryption);
     expect(stored["email"]).toBe(plain.email);
-    expect(stored["secretNote"]).not.toBe("top secret");
+    expect(stored["secretNote"]).not.toBe(plain.secretNote);
 
     const read = await decryptEntityFieldValues(stored, encryptedFields, encryption);
     expect(read).toEqual(plain);
   });
 
   test("onlyKeys limits encryption to changed fields", async () => {
-    const row = { email: "a@b.de", secretNote: "note" };
-    const stored = await encryptEntityFieldValues(row, encryptedFields, encryption, {
+    const stored = await encryptEntityFieldValues(plain, encryptedFields, encryption, {
       onlyKeys: ["secretNote"],
     });
-    expect(stored["email"]).toBe("a@b.de");
-    expect(stored["secretNote"]).not.toBe("note");
+    expect(stored["email"]).toBe(plain.email);
+    expect(stored["secretNote"]).not.toBe(plain.secretNote);
+  });
+
+  test("without onFieldError a broken envelope throws", async () => {
+    await expect(
+      decryptEntityFieldValues({ secretNote: "broken" }, encryptedFields, encryption),
+    ).rejects.toThrow();
+  });
+
+  test("with onFieldError the field reads null and is reported", async () => {
+    const failed: string[] = [];
+    const broken = { secretNote: "broken" };
+    const read = await decryptEntityFieldValues(broken, encryptedFields, encryption, {
+      onFieldError: (field) => failed.push(field),
+    });
+    expect(read["secretNote"]).toBeNull();
+    expect(failed).toEqual(["secretNote"]);
+  });
+
+  test("the error log carries entity, row id, field and error class but no ciphertext", () => {
+    const calls: { msg: string; data: Record<string, unknown> | undefined }[] = [];
+    const logger: Logger = {
+      info: () => {},
+      warn: () => {},
+      debug: () => {},
+      child: () => logger,
+      error: (msg, data) => calls.push({ msg, data }),
+    };
+    const location = { entityName: "note", rowId: "row-1", field: "secretNote" };
+    const error = new SyntaxError("leaky ciphertext echo");
+    logUndecryptableField({ ...location, error }, logger);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.data).toEqual({
+      entity: "note",
+      rowId: "row-1",
+      field: "secretNote",
+      errorName: "SyntaxError",
+    });
   });
 });
 
@@ -76,61 +124,72 @@ describe("validateEntityFieldEncryptionAvailable", () => {
   });
 });
 
-describe("undecryptable encrypted field", () => {
-  const entity = createEntity({
-    name: "entity",
-    table: "read_enc_degrade",
-    fields: {
-      secretNote: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
-    },
-  });
-  const encryptedFields = collectEncryptedFieldNames(entity);
-  const encryption = createTestEnvelopeCipher(TEST_KEY);
+describe("executor storage layers for personal fields", () => {
+  const kms = new InMemoryKmsAdapter();
+  const kmsContext: KmsContext = { requestId: "test" };
+  const contextFor = (entity: EntityDefinition, entityName: string) =>
+    buildExecutorContext({} as Table, entity, { entityName, encryption, kms });
 
-  test("without onFieldError a broken envelope still throws", async () => {
-    await expect(
-      decryptEntityFieldValues({ secretNote: "broken" }, encryptedFields, encryption),
-    ).rejects.toThrow();
-  });
-
-  test("with onFieldError the field reads null and is reported", async () => {
-    const failed: string[] = [];
-    const read = await decryptEntityFieldValues(
-      { secretNote: "broken" },
-      encryptedFields,
-      encryption,
-      {
-        onFieldError: (field) => failed.push(field),
+  describe("a field that is both encrypted and personal", () => {
+    const entity = createEntity({
+      name: "entity",
+      table: "pii_roundtrip_test",
+      fields: {
+        userId: requiredText,
+        secretNote: createTextField({ encrypted: true, personal: { of: "userId" }, find: "none" }),
       },
-    );
-    expect(read["secretNote"]).toBeNull();
-    expect(failed).toEqual(["secretNote"]);
+    });
+    const context = contextFor(entity, "piiRoundtripTest");
+    const user = createTestUser({ id: testUserId(1) });
+    const row = { userId: user.id, secretNote: "the actual secret" };
+
+    test("round-trips through both layers", async () => {
+      const stored = await context.encryptForStorage(row, user);
+      expect(stored["secretNote"]).not.toBe("the actual secret");
+
+      const read = await context.decryptForRead(stored);
+      expect(read["secretNote"]).toBe("the actual secret");
+    });
+
+    test("stores PII(envelope(plaintext)): PII is the outer layer, not the envelope", async () => {
+      const stored = await context.encryptForStorage(row, user);
+      const storedNote = stored["secretNote"];
+      expect(isPiiCiphertext(storedNote)).toBe(true);
+
+      const piiPeeled = await decryptPiiFieldValues(stored, ["secretNote"], kms, kmsContext);
+      const innerValue = piiPeeled["secretNote"];
+      expect(innerValue).not.toBe("the actual secret");
+      expect(isPiiCiphertext(innerValue)).toBe(false);
+      await expect(encryption.decrypt(innerValue as string)).resolves.toBe("the actual secret");
+
+      // Skipping the PII layer has to fail; peeling in the wrong order was a real bug.
+      await expect(encryption.decrypt(storedNote as string)).rejects.toThrow();
+    });
   });
 
-  test("the error log carries entity, row id, field and error class but no ciphertext", () => {
-    const calls: { msg: string; data: Record<string, unknown> | undefined }[] = [];
-    const logger: Logger = {
-      info: () => {},
-      warn: () => {},
-      debug: () => {},
-      child: () => logger,
-      error: (msg, data) => calls.push({ msg, data }),
-    };
-    logUndecryptableField(
-      {
-        entityName: "note",
-        rowId: "row-1",
-        field: "secretNote",
-        error: new SyntaxError("leaky ciphertext echo"),
-      },
-      logger,
-    );
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.data).toEqual({
-      entity: "note",
-      rowId: "row-1",
-      field: "secretNote",
-      errorName: "SyntaxError",
+  describe("a personal file reference", () => {
+    const entity = createEntity({
+      name: "entity",
+      table: "pii_file_ref_test",
+      fields: { userId: requiredText, attachment: createFileField({ personal: { of: "userId" } }) },
+    });
+    const context = contextFor(entity, "piiFileRefTest");
+    const user = createTestUser({ id: testUserId(2) });
+    const row = { userId: user.id, attachment: "11111111-1111-4111-8111-111111111111" };
+
+    test("new writes keep the file uuid plaintext", async () => {
+      const stored = await context.encryptForStorage(row, user);
+      expect(stored["attachment"]).toBe(row.attachment);
+    });
+
+    test("reads decrypt a uuid that an older backfill stored as ciphertext", async () => {
+      const legacy = await encryptPiiFieldValues(row, entity, ["attachment"], kms, kmsContext, {
+        entityName: "piiFileRefTest",
+      });
+      expect(isPiiCiphertext(legacy["attachment"])).toBe(true);
+
+      const read = await context.decryptForRead(legacy);
+      expect(read["attachment"]).toBe(row.attachment);
     });
   });
 });

@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mergeExtraContext } from "../setup-test-stack-from-features.ts";
 
-// The integration test only asserted getFeature("config") — which
-// includeBundled already provides — never that presets:["config"] actually
-// merges configResolver/templateResolver into extraContext. Unit-test the merge
-// directly instead.
-
 const fakeDeps = {
   registry: { getFeature: () => undefined } as never,
   db: { marker: "fake-db" } as never,
@@ -13,69 +8,59 @@ const fakeDeps = {
   redis: {} as never,
 };
 
+/** The context the handlers get for this base and these presets. */
+function contextOf(...args: Parameters<typeof mergeExtraContext>): Record<string, unknown> {
+  const merged = mergeExtraContext(...args);
+  if (typeof merged !== "function") throw new Error("expected a context function");
+  return merged(fakeDeps);
+}
+
 describe("mergeExtraContext", () => {
-  test("no presets → returns base untouched (function passthrough)", () => {
-    const base = () => ({ foo: "bar" });
-    const merged = mergeExtraContext(base, []);
-    expect(merged).toBe(base);
+  test.each([
+    ["function", () => ({ foo: "bar" })],
+    ["object", { foo: "bar" }],
+  ])("without presets a %s stays the same", (_kind, base) => {
+    expect(mergeExtraContext(base, [])).toBe(base);
   });
 
-  test("no presets → returns base untouched (object passthrough)", () => {
-    const base = { foo: "bar" };
-    const merged = mergeExtraContext(base, []);
-    expect(merged).toBe(base);
+  // buildHandlerContext derives ctx.config from the factory, not from configResolver.
+  test.each([
+    ["an object", { foo: "bar" }],
+    ["a function", () => ({ foo: "bar" })],
+  ])("config adds resolver and accessor factory to %s", (_kind, base) => {
+    expect(contextOf(base, ["config"])).toMatchObject({
+      foo: "bar",
+      configResolver: expect.anything(),
+      configAccessorFactory: expect.anything(),
+    });
   });
 
-  test("config preset merges configResolver + configAccessorFactory, keeping base-object fields", () => {
-    const merged = mergeExtraContext({ foo: "bar" }, ["config"]);
-    expect(typeof merged).toBe("function");
-    const result = (merged as (deps: typeof fakeDeps) => Record<string, unknown>)(fakeDeps);
-    expect(result["foo"]).toBe("bar");
-    expect(result["configResolver"]).toBeDefined();
-    // buildHandlerContext derives ctx.config from the factory, not configResolver.
-    expect(result["configAccessorFactory"]).toBeDefined();
+  test("config keeps the app's own configResolver and derives the factory from it", () => {
+    const configResolver = { get: async () => undefined } as never;
+    const context = contextOf({ configResolver }, ["config"]);
+    expect(context["configResolver"]).toBe(configResolver);
+    expect(context["configAccessorFactory"]).toBeDefined();
   });
 
-  test("config preset merges configResolver + configAccessorFactory, keeping base-fn fields", () => {
-    const merged = mergeExtraContext(() => ({ fromFn: 1 }), ["config"]);
-    const result = (merged as (deps: typeof fakeDeps) => Record<string, unknown>)(fakeDeps);
-    expect(result["fromFn"]).toBe(1);
-    expect(result["configResolver"]).toBeDefined();
-    expect(result["configAccessorFactory"]).toBeDefined();
+  test("config replaces the app's configAccessorFactory", () => {
+    const configAccessorFactory = () => async () => "app";
+    const context = contextOf({ configAccessorFactory }, ["config"]);
+    expect(context["configAccessorFactory"]).not.toBe(configAccessorFactory);
   });
 
-  test("config preset keeps a base-supplied configResolver and derives the factory from it", () => {
-    const ownResolver = { get: async () => undefined } as never;
-    const merged = mergeExtraContext({ configResolver: ownResolver }, ["config"]);
-    const result = (merged as (deps: typeof fakeDeps) => Record<string, unknown>)(fakeDeps);
-    expect(result["configResolver"]).toBe(ownResolver);
-    expect(result["configAccessorFactory"]).toBeDefined();
-  });
-
-  test("config preset overrides an app-supplied configAccessorFactory", () => {
-    const appFactory = () => async () => "app";
-    const merged = mergeExtraContext({ configAccessorFactory: appFactory }, ["config"]);
-    const result = (merged as (deps: typeof fakeDeps) => Record<string, unknown>)(fakeDeps);
-    expect(result["configAccessorFactory"]).not.toBe(appFactory);
-  });
-
-  test("config preset rejects a configResolver that is not a resolver instance", () => {
-    const merged = mergeExtraContext({ configResolver: () => ({}) }, ["config"]);
-    expect(() => (merged as (deps: typeof fakeDeps) => unknown)(fakeDeps)).toThrow(
+  test("config rejects a configResolver that is not a resolver instance", () => {
+    expect(() => contextOf({ configResolver: () => ({}) }, ["config"])).toThrow(
       /configResolver must be a ConfigResolver/,
     );
   });
 
-  test("template-resolver preset merges templateResolver, built from deps.db", () => {
-    const merged = mergeExtraContext(undefined, ["template-resolver"]);
-    const result = (merged as (deps: typeof fakeDeps) => Record<string, unknown>)(fakeDeps);
-    expect(result["templateResolver"]).toBeDefined();
+  test("template-resolver adds templateResolver, built from deps.db", () => {
+    expect(contextOf(undefined, ["template-resolver"])["templateResolver"]).toBeDefined();
   });
 
-  test("both presets merge both fields", () => {
-    const merged = mergeExtraContext(undefined, ["config", "template-resolver"]);
-    const result = (merged as (deps: typeof fakeDeps) => Record<string, unknown>)(fakeDeps);
-    expect(result["configResolver"]).toBeDefined();
-    expect(result["templateResolver"]).toBeDefined();
+  test("both presets add both fields", () => {
+    const context = contextOf(undefined, ["config", "template-resolver"]);
+    expect(context["configResolver"]).toBeDefined();
+    expect(context["templateResolver"]).toBeDefined();
   });
 });

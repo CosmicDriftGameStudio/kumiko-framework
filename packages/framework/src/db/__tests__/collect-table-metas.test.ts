@@ -1,247 +1,235 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature } from "../../engine/define-feature.ts";
-import { createEntity, createTextField } from "../../engine/factories.ts";
+import { createEntity } from "../../engine/factories.ts";
 import { createRegistry } from "../../engine/registry.ts";
+import type { FeatureDefinition } from "../../engine/types/index.ts";
 import { collectTableMetas } from "../collect-table-metas.ts";
-import { integer, jsonb, type SchemaTable, table, text, uniqueIndex, uuid } from "../dialect.ts";
+import {
+  extractTableName,
+  integer,
+  jsonb,
+  type SchemaTable,
+  table,
+  text,
+  uniqueIndex,
+  uuid,
+} from "../dialect.ts";
+import { entityTableFromRegistry } from "../entity-table-from-registry.ts";
 import { defineUnmanagedTable } from "../entity-table-meta.ts";
-import { asEntityTableMeta } from "../query.ts";
+import { enumerateFeatureTableSources } from "../feature-table-sources.ts";
 import { buildBaseColumns, buildEntityTable } from "../table-builder.ts";
+import { requireEntityTableMeta } from "../table-introspection.ts";
 import { tableToMeta } from "../table-push.ts";
+import { idColumn, plainText, requiredText } from "./unit-stage.ts";
 
-function exampleEntity(tableName = "read_units") {
-  return createEntity({
-    name: "unit",
-    table: tableName,
-    fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-  });
+const fixture = { reason: "test fixture" };
+
+function textEntity(name: string, tableName: string, fieldNames: readonly string[] = ["name"]) {
+  const fields = Object.fromEntries(fieldNames.map((field) => [field, requiredText]));
+  return createEntity({ name, table: tableName, fields });
 }
 
-function textFieldEntity(name: string, tableName: string, fieldNames: readonly string[]) {
-  const field = { required: true, personal: false, reason: "test_fixture" } as const;
-  return createEntity({
-    name,
-    table: tableName,
-    fields: Object.fromEntries(fieldNames.map((f) => [f, createTextField(field)])),
-  });
-}
+const unit = createEntity({ name: "unit", table: "read_units", fields: { name: plainText } });
+const unitFeature = defineFeature("housing", (r) => {
+  r.entity(unit);
+});
 
-function idStore(tableName: string, pgType: "uuid" | "serial" = "uuid") {
-  return defineUnmanagedTable({
-    tableName,
-    columns: [{ name: "id", pgType, notNull: true, primaryKey: true }],
+const idStore = (tableName: string) => defineUnmanagedTable({ tableName, columns: [idColumn] });
+const storeFeature = (name: string, tableName: string) =>
+  defineFeature(name, (r) => {
+    r.storeTable(idStore(tableName), fixture);
   });
-}
 
-const counterTable = table("read_unit_counters", {
-  id: uuid("id").primaryKey(),
-  count: integer("count").notNull().default(0),
-}) as unknown as SchemaTable;
+const projectionTable = (tableName: string, columns: Parameters<typeof table>[1]) =>
+  table(tableName, { id: uuid("id").primaryKey(), ...columns });
+
+/** A feature with the unit entity and one projection writing into `target`. */
+const projectionFeature = (target: SchemaTable, source = unit) =>
+  defineFeature(`with-${source.name}`, (r) => {
+    r.entity(source);
+    r.projection({ name: "unit-extra", source: source.name, table: target, apply: {} });
+  });
+
+const namesOf = (metas: ReturnType<typeof collectTableMetas>) =>
+  metas.map(({ tableName }) => tableName);
 
 describe("collectTableMetas", () => {
-  test("collects entity, projection, MSP and storeTable tables — same sources as the test-stack auto-push", () => {
+  test("collects entity, projection, multi-stream projection and store tables", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
+      r.entity(unit);
       r.projection({
         name: "unit-counters",
         source: "unit",
-        table: counterTable,
+        table: projectionTable("read_unit_counters", { count: integer("count").notNull() }),
         apply: {},
       });
       r.multiStreamProjection({
         name: "unit-audit",
-        table: table("read_unit_audit", {
-          id: uuid("id").primaryKey(),
-          detail: text("detail"),
-        }) as unknown as SchemaTable,
+        table: projectionTable("read_unit_audit", { detail: text("detail") }),
         apply: { "unit.created": async () => {} },
       });
-      // side-effect-only MSP — no table, must be skipped without throwing
+      // Side effects only, so there is no table to collect.
       r.multiStreamProjection({ name: "unit-notify", apply: { "unit.created": async () => {} } });
-      r.storeTable(idStore("unit_cache"), { reason: "test fixture" });
-      r.storeTable(idStore("store_unit_log", "serial"), { reason: "test fixture" });
+      r.storeTable(idStore("unit_cache"), fixture);
+      r.storeTable(idStore("store_unit_log"), fixture);
     });
 
-    const names = collectTableMetas([feature]).map((m) => m.tableName);
-    expect(names).toContain("read_units"); // entity
-    expect(names).toContain("read_unit_counters"); // r.projection
-    expect(names).toContain("read_unit_audit"); // r.multiStreamProjection
-    expect(names).toContain("unit_cache"); // r.storeTable
-    expect(names).toContain("store_unit_log"); // r.storeTable (second registration)
-    expect(names).toHaveLength(5);
+    expect(namesOf(collectTableMetas([feature])).sort()).toEqual([
+      "read_unit_audit",
+      "read_unit_counters",
+      "read_units",
+      "store_unit_log",
+      "unit_cache",
+    ]);
   });
 
-  test("dedupes a projection that materializes into an entity table — entity meta wins", () => {
-    const entity = exampleEntity();
-    const feature = defineFeature("test", (r) => {
-      r.entity(entity);
-      r.projection({
-        name: "unit-alt",
-        source: "unit",
-        table: buildEntityTable(entity) as unknown as SchemaTable,
-        apply: {},
-      });
-    });
-
-    const metas = collectTableMetas([feature]);
-    expect(metas.filter((m) => m.tableName === "read_units")).toHaveLength(1);
+  test("a projection into the entity table is collected once", () => {
+    const entityTable = buildEntityTable(unit) as unknown as SchemaTable;
+    const names = namesOf(collectTableMetas([projectionFeature(entityTable)]));
+    expect(names.filter((name) => name === "read_units")).toHaveLength(1);
   });
 
-  test("throws when two table-bearing registrations declare the same table with diverging columns", () => {
-    const conflicting = (
-      featureName: string,
-      entity: ReturnType<typeof exampleEntity>,
-      column: ReturnType<typeof integer> | ReturnType<typeof text>,
-      columnName: string,
-    ) =>
-      defineFeature(featureName, (r) => {
-        r.entity(entity);
-        r.projection({
-          name: `conflict-${featureName}`,
-          source: entity.name,
-          table: table("read_conflict", {
-            id: uuid("id").primaryKey(),
-            [columnName]: column.notNull(),
-          }) as unknown as SchemaTable,
-          apply: {},
-        });
-      });
-    const a = conflicting("feat-a", exampleEntity(), integer("count"), "count");
-    const thing = { ...exampleEntity("read_things"), name: "thing" };
-    const b = conflicting("feat-b", thing, text("label"), "label");
-
-    expect(() => collectTableMetas([a, b])).toThrow(/read_conflict.*diverging/);
+  test("throws when two projections declare one table with diverging columns", () => {
+    const counting = projectionTable("read_conflict", { count: integer("count").notNull() });
+    const labelling = projectionTable("read_conflict", { label: text("label").notNull() });
+    const features = [
+      projectionFeature(counting),
+      projectionFeature(labelling, { ...unit, name: "thing", table: "read_things" }),
+    ];
+    expect(() => collectTableMetas(features)).toThrow(/read_conflict.*diverging/);
   });
 
   test("throws when a projection table carries no EntityTableMeta", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.projection({
-        name: "broken",
-        source: "unit",
-        // System boundary: deliberately malformed table object—the cast
-        // simulates a foreign-constructed table without Kumiko metadata.
-        table: { tableName: "read_broken" } as unknown as SchemaTable,
-        apply: {},
+    // A table object that was not built by Kumiko.
+    const foreign = { tableName: "read_broken" } as unknown as SchemaTable;
+    expect(() => collectTableMetas([projectionFeature(foreign)])).toThrow(/no EntityTableMeta/);
+  });
+
+  test("throws naming both origins when two features register the same store table", () => {
+    const features = [storeFeature("alpha", "shared_cache"), storeFeature("beta", "shared_cache")];
+    const store = 'storeTable "shared_cache"';
+    expect(() => collectTableMetas(features)).toThrow(
+      `table "shared_cache" is registered by ${store} (beta) and ${store} (alpha)`,
+    );
+  });
+
+  test("entity metas carry the event version, defaulting to 1; store metas have none", () => {
+    const feature = defineFeature("versions", (r) => {
+      r.entity({
+        ...textEntity("versioned", "read_versioned"),
+        eventVersion: 3,
+        eventMigrations: [
+          { fromVersion: 1, toVersion: 2, transform: (fields) => ({ ...fields }) },
+          { fromVersion: 2, toVersion: 3, transform: (fields) => ({ ...fields }) },
+        ],
       });
+      r.entity(textEntity("plain", "read_plain"));
+      r.storeTable(idStore("version_cache"), fixture);
     });
 
-    expect(() => collectTableMetas([feature])).toThrow(/no EntityTableMeta/);
+    const metas = collectTableMetas([feature]);
+    const versionOf = (name: string) =>
+      metas.find(({ tableName }) => tableName === name)?.entityEventVersion;
+    expect(versionOf("read_versioned")).toBe(3);
+    expect(versionOf("read_plain")).toBe(1);
+    const storeMeta = metas.find(({ tableName }) => tableName === "version_cache");
+    expect(Object.keys(storeMeta ?? {})).toContain("columns");
+    expect(Object.keys(storeMeta ?? {})).not.toContain("entityEventVersion");
   });
 });
 
-describe("collectTableMetas — r.entity backing table", () => {
-  const richWidgetTable = table(
+describe("collectTableMetas: an entity with its own backing table", () => {
+  const richTable = table(
     "read_widgets",
     {
       ...buildBaseColumns(false, "uuid"),
       name: text("name").notNull(),
-      tag: jsonb("tag").notNull(), // ride-along: no entity field declares this
+      tag: jsonb("tag").notNull(), // no entity field declares this one
     },
     (t) => [uniqueIndex("read_widgets_name_unique").on(t.name)],
-  ) as unknown as SchemaTable;
+  );
+  const collectWidget = (fieldNames: readonly string[], backingTable: SchemaTable) =>
+    collectTableMetas([
+      defineFeature("test", (r) => {
+        r.entity({ ...textEntity("widget", "read_widgets", fieldNames), backingTable });
+      }),
+    ]);
 
-  const widgetEntity = () => textFieldEntity("widget", "read_widgets", ["name"]);
-  const richWidgetMeta = () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity({ ...widgetEntity(), backingTable: richWidgetTable });
-    });
-    return collectTableMetas([feature]).find((m) => m.tableName === "read_widgets");
-  };
-
-  test("ride-along column + index from the backing table reach the generated meta", () => {
-    const meta = richWidgetMeta();
-    expect(meta?.columns.map((c) => c.name)).toContain("tag");
-    expect(meta?.indexes.map((i) => i.name)).toContain("read_widgets_name_unique");
-  });
-
-  test("generate draws from the backing table itself — one source", () => {
-    const meta = richWidgetMeta();
-    // Identical to the table the test-stack push + executor use → they cannot drift.
-    const backingMeta = asEntityTableMeta(richWidgetTable);
-    if (!backingMeta) throw new Error("backing meta missing");
+  test("its extra column and index reach the meta, which is the backing table's own", () => {
+    const [meta] = collectWidget(["name"], richTable);
+    expect(meta?.columns.map(({ name }) => name)).toContain("tag");
+    expect(meta?.indexes.map(({ name }) => name)).toContain("read_widgets_name_unique");
+    const backingMeta = requireEntityTableMeta(richTable, "test");
     expect(meta).toEqual({ ...backingMeta, entityEventVersion: 1 });
   });
 
-  test("throws when the backing table is missing a field's column (superset violated)", () => {
-    const thin = widgetEntity();
-    const rich = textFieldEntity("widget", "read_widgets", ["name", "extra"]);
-    // Backing table built from the THIN entity lacks the `extra` column.
-    const backing = buildEntityTable(thin) as unknown as SchemaTable;
-    const feature = defineFeature("test", (r) => {
-      r.entity({ ...rich, backingTable: backing });
-    });
-    expect(() => collectTableMetas([feature])).toThrow(/missing column "extra"/);
-  });
-
-  test("throws naming both origins when two features register the same storeTable name", () => {
-    const featureA = defineFeature("alpha", (r) => {
-      r.storeTable(idStore("shared_cache"), { reason: "test fixture" });
-    });
-    const featureB = defineFeature("beta", (r) => {
-      r.storeTable(idStore("shared_cache"), { reason: "test fixture" });
-    });
-
-    expect(() => collectTableMetas([featureA, featureB])).toThrow(
-      /table "shared_cache" is registered by storeTable "shared_cache" \(beta\) and storeTable "shared_cache" \(alpha\)/,
+  test("throws when the backing table lacks the column of a field", () => {
+    const thinTable = buildEntityTable(textEntity("widget", "read_widgets"));
+    expect(() => collectWidget(["name", "extra"], thinTable as unknown as SchemaTable)).toThrow(
+      /missing column "extra"/,
     );
   });
 });
 
-describe("reference-data entities and systemRowsReadable", () => {
-  test("the implicit projection table (push path) and collectTableMetas (boot check) agree without an explicit flag", () => {
-    const feature = defineFeature("refdata", (r) => {
-      r.entity(exampleEntity());
-      r.referenceData({ entity: "unit", data: [{ name: "seed" }] });
-    });
-    const registry = createRegistry([feature]);
-
-    const pushed = [...registry.getAllProjections().values()]
-      .filter((proj) => proj.isImplicit)
-      .map((proj) => tableToMeta(proj.table));
-    expect(pushed.map((meta) => meta.tableName)).toEqual(["read_units"]);
-    expect(pushed.every((meta) => meta.systemRowsReadable === true)).toBe(true);
-
-    const [collected] = collectTableMetas([feature]);
-    expect(collected?.systemRowsReadable).toBe(true);
+describe("reference data makes system rows readable, in the test push and the boot check", () => {
+  const withReferenceData = defineFeature("refdata", (r) => {
+    r.entity(unit);
+    r.referenceData({ entity: "unit", data: [{ name: "seed" }] });
   });
 
-  test("an entity without reference data stays unmarked on both paths", () => {
-    const feature = defineFeature("plain", (r) => {
-      r.entity(exampleEntity());
-    });
-    const registry = createRegistry([feature]);
-    const [pushed] = [...registry.getAllProjections().values()].map((proj) =>
-      tableToMeta(proj.table),
-    );
-    expect(pushed?.systemRowsReadable).toBeUndefined();
-    expect(collectTableMetas([feature])[0]?.systemRowsReadable).toBeUndefined();
+  test.each<[string, FeatureDefinition, true | undefined]>([
+    ["with reference data", withReferenceData, true],
+    ["without", unitFeature, undefined],
+  ])("%s", (_name, feature, readable) => {
+    const pushed = [...createRegistry([feature]).getAllProjections().values()]
+      .filter(({ isImplicit }) => isImplicit)
+      .map((projection) => tableToMeta(projection.table));
+    expect(pushed.map(({ tableName }) => tableName)).toEqual(["read_units"]);
+    expect(pushed[0]?.systemRowsReadable).toBe(readable);
+    expect(collectTableMetas([feature])[0]?.systemRowsReadable).toBe(readable);
   });
 });
 
-describe("collectTableMetas — entity event version", () => {
-  test("entity metas carry the entity's eventVersion, defaulting to 1; store and projection metas do not", () => {
-    const versioned = createEntity({
-      name: "versioned",
-      table: "read_versioned",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      eventVersion: 3,
-      eventMigrations: [
-        { fromVersion: 1, toVersion: 2, transform: (fields) => ({ ...fields }) },
-        { fromVersion: 2, toVersion: 3, transform: (fields) => ({ ...fields }) },
-      ],
+// The test stack pushes exactly these; a store table missing here is missing in every e2e run.
+describe("enumerateFeatureTableSources", () => {
+  test("includes a store table", () => {
+    const store = idStore("ftst_probe");
+    const feature = defineFeature("probe", (r) => {
+      r.storeTable(store, fixture);
     });
-    const feature = defineFeature("versions", (r) => {
-      r.entity(versioned);
-      r.entity({ ...exampleEntity("read_plain"), name: "plain" });
-      r.storeTable(idStore("version_cache"), { reason: "test fixture" });
-    });
+    const source = enumerateFeatureTableSources(feature).find(({ origin }) =>
+      origin.includes("ftst_probe"),
+    );
+    expect(source?.table).toBe(store);
+  });
 
-    const metas = collectTableMetas([feature]);
-    expect(metas.find((m) => m.tableName === "read_versioned")?.entityEventVersion).toBe(3);
-    expect(metas.find((m) => m.tableName === "read_plain")?.entityEventVersion).toBe(1);
-    const storeMeta = metas.find((m) => m.tableName === "version_cache");
-    expect(storeMeta).toBeDefined();
-    if (storeMeta) expect("entityEventVersion" in storeMeta).toBe(false);
+  test("is empty for a feature without tables", () => {
+    expect(enumerateFeatureTableSources(defineFeature("plain", () => {}))).toEqual([]);
+  });
+});
+
+describe("entityTableFromRegistry", () => {
+  const registry = createRegistry([unitFeature]);
+
+  test("returns the table the registry booted, with its physical name", () => {
+    const projection = [...registry.getAllProjections().values()].find(
+      ({ isImplicit, source }) => isImplicit && source === "unit",
+    );
+    const fromRegistry = entityTableFromRegistry(registry, "unit", { ...unit });
+    expect(projection?.table).toBeDefined();
+    expect<unknown>(fromRegistry).toBe(projection?.table);
+    expect(extractTableName(fromRegistry)).toBe("read_units");
+  });
+
+  test("derives the table of an entity nobody registered", () => {
+    const derived = entityTableFromRegistry(createRegistry([]), "unit", unit);
+    expect(extractTableName(derived)).toBe(extractTableName(buildEntityTable(unit)));
+  });
+
+  // Taking the first implicit projection instead would write into the wrong table.
+  test("ignores the projections of other entities", () => {
+    const tenant = textEntity("other", "read_tenants");
+    const derived = entityTableFromRegistry(registry, "tenant", tenant);
+    expect(extractTableName(derived)).toBe("read_tenants");
   });
 });

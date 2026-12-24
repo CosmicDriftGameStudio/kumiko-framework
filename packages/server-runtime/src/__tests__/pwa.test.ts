@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { pwaCacheScopePrefixOf } from "@cosmicdrift/kumiko-renderer/headless";
-import { createPwaShell, type PwaOptions } from "../pwa.ts";
+import { createPwaShell, type PwaOptions, type PwaShell } from "../pwa.ts";
 import { PWA_CACHE_NAME_PREFIX } from "../pwa-service-worker-script.ts";
 import {
   basicResponse,
@@ -29,40 +29,48 @@ const build = {
 
 const SHELL_HTML = "<!doctype html><html><head><title>x</title></head><body></body></html>";
 
+const respondTo = (shell: PwaShell, path: string, method = "GET"): Response | undefined =>
+  shell.respond(new Request(`${SANDBOX_ORIGIN}${path}`, { method }), path);
+
+const cachedPaths = (worker: ServiceWorkerSandbox, shell: PwaShell): string[] =>
+  [...(worker.cacheStore.get(shell.cacheName)?.keys() ?? [])].map((url) => new URL(url).pathname);
+
+const goOffline = (worker: ServiceWorkerSandbox): void =>
+  worker.setNetwork(() => {
+    throw new TypeError("offline");
+  });
+
+const answerWithPath = (worker: ServiceWorkerSandbox): void =>
+  worker.setNetwork((url) => basicResponse(`shell:${new URL(url).pathname}`));
+
 async function serviceWorkerOf(
   shell = createPwaShell(pwa, build),
   workerPath = "/sw.js",
   cacheStore?: Map<string, Map<string, Response>>,
 ): Promise<ServiceWorkerSandbox> {
-  const response = shell.respond(new Request(`${SANDBOX_ORIGIN}${workerPath}`), workerPath);
+  const response = respondTo(shell, workerPath);
   if (!response) throw new Error("no service worker response");
   return runServiceWorkerScript(await response.text(), cacheStore);
 }
 
 describe("createPwaShell — options", () => {
-  for (const src of [
+  test.each([
     "//evil.example/icon.png",
     "https://evil.example/icon.png",
     "icons/192.png",
     "/\\evil.example/icon.png",
     "/\t/evil.example/i.png",
     "/\n/evil.example/i.png",
-  ]) {
-    test(`rejects icon src ${src} at boot`, () => {
-      expect(() => createPwaShell({ ...pwa, icons: [{ src, sizes: "192x192" }] }, build)).toThrow(
-        /same-origin path/,
-      );
-    });
-  }
+  ])("rejects icon src %j at boot", (src) => {
+    expect(() => createPwaShell({ ...pwa, icons: [{ src, sizes: "192x192" }] }, build)).toThrow(
+      /same-origin path/,
+    );
+  });
 });
 
 describe("createPwaShell — served files", () => {
   test("GET /manifest.webmanifest answers the manifest built from the options", async () => {
-    const shell = createPwaShell(pwa, build);
-    const res = shell.respond(
-      new Request(`${SANDBOX_ORIGIN}/manifest.webmanifest`),
-      "/manifest.webmanifest",
-    );
+    const res = respondTo(createPwaShell(pwa, build), "/manifest.webmanifest");
     expect(res?.status).toBe(200);
     expect(res?.headers.get("content-type")).toBe("application/manifest+json");
     expect(res?.headers.get("cache-control")).toBe("no-cache");
@@ -89,31 +97,21 @@ describe("createPwaShell — served files", () => {
   });
 
   test("GET /sw.js answers JavaScript that must be revalidated", () => {
-    const res = createPwaShell(pwa, build).respond(
-      new Request(`${SANDBOX_ORIGIN}/sw.js`),
-      "/sw.js",
-    );
+    const res = respondTo(createPwaShell(pwa, build), "/sw.js");
     expect(res?.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(res?.headers.get("cache-control")).toBe("no-cache");
   });
 
   test("HEAD answers the headers without a body", async () => {
-    const res = createPwaShell(pwa, build).respond(
-      new Request(`${SANDBOX_ORIGIN}/sw.js`, { method: "HEAD" }),
-      "/sw.js",
-    );
+    const res = respondTo(createPwaShell(pwa, build), "/sw.js", "HEAD");
     expect(res?.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(await res?.text()).toBe("");
   });
 
   test("other paths and other methods are left to the normal routes", () => {
     const shell = createPwaShell(pwa, build);
-    expect(
-      shell.respond(new Request(`${SANDBOX_ORIGIN}/manifest.json`), "/manifest.json"),
-    ).toBeUndefined();
-    expect(
-      shell.respond(new Request(`${SANDBOX_ORIGIN}/sw.js`, { method: "POST" }), "/sw.js"),
-    ).toBeUndefined();
+    expect(respondTo(shell, "/manifest.json")).toBeUndefined();
+    expect(respondTo(shell, "/sw.js", "POST")).toBeUndefined();
   });
 });
 
@@ -171,7 +169,9 @@ describe("createPwaShell — cache name", () => {
 });
 
 describe("service worker — requests it leaves alone", () => {
-  const passThrough: ReadonlyArray<readonly [string, { method?: string; accept?: string }]> = [
+  type FetchInit = Parameters<ServiceWorkerSandbox["dispatchFetch"]>[1];
+
+  test.each<[string, FetchInit]>([
     ["/api/query", {}],
     ["/api", {}],
     ["/sse", {}],
@@ -185,17 +185,10 @@ describe("service worker — requests it leaves alone", () => {
     ["/assets/live.js", { accept: "text/event-stream" }],
     ["https://cdn.other.example/assets/lib.js", {}],
     ["/feed.xml", {}],
-  ];
-  for (const [path, init] of passThrough) {
-    test(`${init.method ?? "GET"} ${path}${init.accept ? ` (${init.accept})` : ""}`, async () => {
-      const worker = await serviceWorkerOf();
-      expect(await worker.dispatchFetch(path, init)).toBeUndefined();
-    });
-  }
-
-  test("an /api navigation is not answered either", async () => {
+    ["/api/files/1", { mode: "navigate" }],
+  ])("%s %j", async (path, init) => {
     const worker = await serviceWorkerOf();
-    expect(await worker.dispatchFetch("/api/files/1", { mode: "navigate" })).toBeUndefined();
+    expect(await worker.dispatchFetch(path, init)).toBeUndefined();
   });
 });
 
@@ -204,9 +197,7 @@ describe("service worker — install and activate", () => {
     const shell = createPwaShell(pwa, build);
     const worker = await serviceWorkerOf(shell);
     await worker.install();
-    const cached = [...(worker.cacheStore.get(shell.cacheName)?.keys() ?? [])].map(
-      (url) => new URL(url).pathname,
-    );
+    const cached = cachedPaths(worker, shell);
     expect(cached.sort()).toEqual(
       [
         "/",
@@ -232,9 +223,7 @@ describe("service worker — install and activate", () => {
       return basicResponse(path);
     });
     await worker.install();
-    const cached = [...(worker.cacheStore.get(shell.cacheName)?.keys() ?? [])].map(
-      (url) => new URL(url).pathname,
-    );
+    const cached = cachedPaths(worker, shell);
     expect(cached).not.toContain("/icons/512.png");
     expect(cached).not.toContain("/icons/192.png");
     expect(cached).not.toContain("/");
@@ -249,34 +238,19 @@ describe("service worker — install and activate", () => {
       new URL(url).pathname === "/" ? redirectedBasicResponse("moved") : basicResponse("ok"),
     );
     await worker.install();
-    const cached = [...(worker.cacheStore.get(shell.cacheName)?.keys() ?? [])].map(
-      (url) => new URL(url).pathname,
-    );
+    const cached = cachedPaths(worker, shell);
     expect(cached).not.toContain("/");
     expect(cached).toContain("/assets/client-abc.js");
   });
 
-  test("activate drops older kumiko caches, keeps foreign ones and claims the clients", async () => {
+  test("activate drops its older caches, keeps foreign ones and claims the clients", async () => {
     const shell = createPwaShell(pwa, build);
     const worker = await serviceWorkerOf(shell);
-    worker.cacheStore.set(
-      `${shell.cacheName.slice(0, shell.cacheName.lastIndexOf("-") + 1)}old`,
-      new Map(),
-    );
-    worker.cacheStore.set("other-library-cache", new Map());
-    await worker.install();
-    await worker.activate();
-    expect([...worker.cacheStore.keys()].sort()).toEqual(
-      [shell.cacheName, "other-library-cache"].sort(),
-    );
-    expect(worker.calls.claim).toBe(1);
-  });
-
-  test("activate drops the precache of the unscoped name format but keeps another scope's cache", async () => {
-    const shell = createPwaShell(pwa, build);
-    const worker = await serviceWorkerOf(shell);
+    const ownScopePrefix = shell.cacheName.slice(0, shell.cacheName.lastIndexOf("-") + 1);
     const otherScopeCache = `${PWA_CACHE_NAME_PREFIX}${"f".repeat(8)}-${"0".repeat(16)}`;
-    expect(otherScopeCache.startsWith(shell.cacheName.slice(0, -16))).toBe(false);
+    expect(otherScopeCache.startsWith(ownScopePrefix)).toBe(false);
+    worker.cacheStore.set(`${ownScopePrefix}old`, new Map());
+    // Cache names had no scope part before several apps could share one origin.
     worker.cacheStore.set(`${PWA_CACHE_NAME_PREFIX}0123456789abcdef`, new Map());
     worker.cacheStore.set(otherScopeCache, new Map());
     worker.cacheStore.set("other-library-cache", new Map());
@@ -285,6 +259,7 @@ describe("service worker — install and activate", () => {
     expect([...worker.cacheStore.keys()].sort()).toEqual(
       [shell.cacheName, otherScopeCache, "other-library-cache"].sort(),
     );
+    expect(worker.calls.claim).toBe(1);
   });
 });
 
@@ -301,9 +276,7 @@ describe("service worker — fetch strategies", () => {
     const worker = await serviceWorkerOf();
     worker.setNetwork(() => basicResponse("SHELL"));
     await worker.install();
-    worker.setNetwork(() => {
-      throw new TypeError("offline");
-    });
+    goOffline(worker);
     const res = await worker.dispatchFetch("/tasks/42", { mode: "navigate" });
     expect(await res?.text()).toBe("SHELL");
   });
@@ -321,9 +294,7 @@ describe("service worker — fetch strategies", () => {
     const worker = await serviceWorkerOf();
     await worker.install();
     await worker.dispatchFetch("/assets/chunk-9.js");
-    worker.setNetwork(() => {
-      throw new TypeError("offline");
-    });
+    goOffline(worker);
     const res = await worker.dispatchFetch("/assets/chunk-9.js");
     expect(await res?.text()).toBe("network:/assets/chunk-9.js");
   });
@@ -334,9 +305,7 @@ describe("service worker — fetch strategies", () => {
     await worker.install();
     worker.setNetwork(() => basicResponse("client v2"));
     expect(await (await worker.dispatchFetch("/client.js"))?.text()).toBe("client v2");
-    worker.setNetwork(() => {
-      throw new TypeError("offline");
-    });
+    goOffline(worker);
     expect(await (await worker.dispatchFetch("/client.js"))?.text()).toBe("client v2");
   });
 });
@@ -345,7 +314,7 @@ describe("createPwaShell — base path", () => {
   const underA = createPwaShell({ ...pwa, basePath: "/a/" }, build);
   const workerUnderA = () => serviceWorkerOf(underA, "/a/sw.js");
 
-  for (const basePath of [
+  test.each([
     "a/",
     "/a",
     "//evil.example/",
@@ -355,29 +324,19 @@ describe("createPwaShell — base path", () => {
     "/a/?x=1",
     "/a/#x",
     "/a b/",
-  ]) {
-    test(`rejects basePath ${JSON.stringify(basePath)} at boot`, () => {
-      expect(() => createPwaShell({ ...pwa, basePath }, build)).toThrow(/basePath/);
-    });
-  }
+  ])("rejects basePath %j at boot", (basePath) => {
+    expect(() => createPwaShell({ ...pwa, basePath }, build)).toThrow(/basePath/);
+  });
 
   test("the manifest scopes start_url and scope to the base path", async () => {
-    const res = underA.respond(
-      new Request(`${SANDBOX_ORIGIN}/a/manifest.webmanifest`),
-      "/a/manifest.webmanifest",
-    );
+    const res = respondTo(underA, "/a/manifest.webmanifest");
     expect(await res?.json()).toMatchObject({ id: "/a/", start_url: "/a/", scope: "/a/" });
   });
 
   test("only the prefixed paths are answered", () => {
-    expect(underA.respond(new Request(`${SANDBOX_ORIGIN}/sw.js`), "/sw.js")).toBeUndefined();
-    expect(
-      underA.respond(
-        new Request(`${SANDBOX_ORIGIN}/manifest.webmanifest`),
-        "/manifest.webmanifest",
-      ),
-    ).toBeUndefined();
-    expect(underA.respond(new Request(`${SANDBOX_ORIGIN}/a/sw.js`), "/a/sw.js")?.status).toBe(200);
+    expect(respondTo(underA, "/sw.js")).toBeUndefined();
+    expect(respondTo(underA, "/manifest.webmanifest")).toBeUndefined();
+    expect(respondTo(underA, "/a/sw.js")?.status).toBe(200);
   });
 
   test("head tags point at the prefixed manifest and worker", () => {
@@ -393,9 +352,7 @@ describe("createPwaShell — base path", () => {
   test("install precaches the shell and manifest under the base path, assets stay at the root", async () => {
     const worker = await workerUnderA();
     await worker.install();
-    const cached = [...(worker.cacheStore.get(underA.cacheName)?.keys() ?? [])].map(
-      (url) => new URL(url).pathname,
-    );
+    const cached = cachedPaths(worker, underA);
     expect(cached).toContain("/a/");
     expect(cached).toContain("/a/manifest.webmanifest");
     expect(cached).toContain("/assets/client-abc.js");
@@ -404,40 +361,34 @@ describe("createPwaShell — base path", () => {
 
   test("an offline navigation falls back to the shell under the base path", async () => {
     const worker = await workerUnderA();
-    worker.setNetwork((url) => basicResponse(`shell:${new URL(url).pathname}`));
+    answerWithPath(worker);
     await worker.install();
-    worker.setNetwork(() => {
-      throw new TypeError("offline");
-    });
+    goOffline(worker);
     const res = await worker.dispatchFetch("/a/tasks/42", { mode: "navigate" });
     expect(await res?.text()).toBe("shell:/a/");
   });
 
   test("two apps on one origin keep each other's cache, and a new version replaces only its own", async () => {
     const sharedCaches = new Map<string, Map<string, Response>>();
+    const deploy = async (shell: PwaShell, workerPath: string) => {
+      const worker = await serviceWorkerOf(shell, workerPath, sharedCaches);
+      answerWithPath(worker);
+      await worker.install();
+      await worker.activate();
+      return worker;
+    };
     const shellB = createPwaShell({ ...pwa, basePath: "/b/" }, build);
-    const workerA = await serviceWorkerOf(underA, "/a/sw.js", sharedCaches);
-    workerA.setNetwork((url) => basicResponse(`shell:${new URL(url).pathname}`));
-    await workerA.install();
-    await workerA.activate();
-    const workerB = await serviceWorkerOf(shellB, "/b/sw.js", sharedCaches);
-    workerB.setNetwork((url) => basicResponse(`shell:${new URL(url).pathname}`));
-    await workerB.install();
-    await workerB.activate();
+    const workerA = await deploy(underA, "/a/sw.js");
+    await deploy(shellB, "/b/sw.js");
 
     expect(sharedCaches.has(underA.cacheName)).toBe(true);
     expect(sharedCaches.has(shellB.cacheName)).toBe(true);
-    workerA.setNetwork(() => {
-      throw new TypeError("offline");
-    });
+    goOffline(workerA);
     const res = await workerA.dispatchFetch("/a/tasks/1", { mode: "navigate" });
     expect(await res?.text()).toBe("shell:/a/");
 
     const nextA = createPwaShell({ ...pwa, basePath: "/a/" }, { ...build, buildToken: "b2" });
-    const workerNextA = await serviceWorkerOf(nextA, "/a/sw.js", sharedCaches);
-    workerNextA.setNetwork((url) => basicResponse(`shell:${new URL(url).pathname}`));
-    await workerNextA.install();
-    await workerNextA.activate();
+    await deploy(nextA, "/a/sw.js");
     expect([...sharedCaches.keys()].sort()).toEqual([nextA.cacheName, shellB.cacheName].sort());
   });
 

@@ -6,8 +6,7 @@
 // feature satisfies — cli.test.ts's file-existence checks can't catch that,
 // only actually booting the resolved set through validateBoot can.
 
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { frameworkCoreEnvSchema } from "@cosmicdrift/kumiko-dev-server";
 import { requireKmsWiring, resolveKmsWiring } from "@cosmicdrift/kumiko-framework/crypto";
@@ -27,9 +26,9 @@ import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-feat
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import { resolveDeps } from "../dep-resolver";
 import { scaffoldEntryFor } from "../feature-constructors";
-import { runCreate } from "../index";
 import { loadManifest } from "../manifest";
 import { buildChoices } from "../picker";
+import { scaffoldForDescribe, UNREACHABLE_SERVICES_ENV } from "./_scaffolded-app";
 
 function validateBoot(features: readonly FeatureDefinition[]): void {
   validateBootRaw(withBootValidatorFixture(features));
@@ -135,10 +134,7 @@ describe("--yes resolved set through runProdApp's PII boot gate (issue-2330 regr
       auth,
       envSource: {
         KUMIKO_DRY_RUN_ENV: "boot",
-        JWT_SECRET: "a".repeat(32),
-        KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
-        DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-        REDIS_URL: "redis://127.0.0.1:1",
+        ...UNREACHABLE_SERVICES_ENV,
       },
       ...wiring,
     });
@@ -197,80 +193,17 @@ describe("--yes resolved set through runProdApp's PII boot gate (issue-2330 regr
   });
 });
 
-// The suite above rebuilds the wiring in-process and pins that the pieces
-// are individually correct — it never imports the file scaffoldApp actually
-// writes, so a typo in bin/main.ts's import specifier or a `...kmsWiring`
-// spread landing in the wrong object literal would stay green. This drives
-// the real generated bin/main.ts as a subprocess instead. Fixtures live
-// under __tests__/.tmp-fixtures/ (gitignored) so Bun's node_modules
-// walk-up from bin/main.ts still finds the repo's hoisted @cosmicdrift/*
-// symlinks — a system tmpdir sits outside the workspace and can't resolve
-// them (see walkthrough.integration.test.ts's comment on the same issue).
-// One scaffold serves the whole describe; only the two process-level contracts (boot exit 0, the
-// production KMS abort) pay a `bun` start, the env-contract checks import the generated files.
-describe("generated bin/main.ts actually boots (issue-2330 regression, real subprocess)", () => {
-  const FIXTURE_ROOT = join(import.meta.dir, ".tmp-fixtures");
-  const APP_NAME = "boot-fixture";
-  const TEST_ADMIN_PASSWORD = "test-admin-password-0001";
-  let fixtureDir = "";
-  let appDir = "";
-
-  beforeAll(async () => {
-    mkdirSync(FIXTURE_ROOT, { recursive: true });
-    fixtureDir = mkdtempSync(join(FIXTURE_ROOT, "boot-"));
-    appDir = join(fixtureDir, APP_NAME);
-    expect(await runCreate({ name: APP_NAME, yes: true, cwd: fixtureDir, log: () => {} })).toBe(0);
-  });
-
-  afterAll(() => {
-    if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
-  });
-
-  // Every KMS variable of the shell (trio, *_CIPHERTEXT twins, versions) is dropped: a real trio
-  // flips resolveKmsWiring into the active-KMS branch, and an empty one is invalid for crypto-shredding.
-  const KMS_ENV_PREFIXES = ["PLATFORM_KEK", "SUBJECT_KEYS_DATABASE_URL", "KUMIKO_BLIND_INDEX_KEY"];
-  function hostEnvWithoutKms(): Record<string, string | undefined> {
-    return Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([name]) =>
-          name !== "KUMIKO_DRY_RUN_ENV" &&
-          !KMS_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)),
-      ),
-    );
-  }
-
-  async function runGeneratedMain(envOverrides: Record<string, string>) {
-    const proc = Bun.spawn({
-      cmd: ["bun", "bin/main.ts"],
-      cwd: appDir,
-      env: {
-        ...hostEnvWithoutKms(),
-        JWT_SECRET: "a".repeat(32),
-        KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
-        DEMO_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-        REDIS_URL: "redis://127.0.0.1:1",
-        ...envOverrides,
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    return { code, stdout, stderr };
-  }
+describe("the env contract of a generated app", () => {
+  const scaffolded = scaffoldForDescribe();
 
   // Only the generated env contract (bin/env-schema.ts) and feature list (src/run-config.ts) go
   // through runProdApp's env gate; KMS, auth and the other options of bin/main.ts are pinned by
-  // the real subprocess tests below.
+  // yes-scaffold-boot.integration.test.ts.
   async function runGeneratedEnvGate(envSource: Record<string, string>) {
-    const { envSchema } = (await import(join(appDir, "bin/env-schema.ts"))) as {
+    const { envSchema } = (await import(join(scaffolded.appDir, "bin/env-schema.ts"))) as {
       envSchema: ComposedEnvSchema;
     };
-    const { APP_FEATURES } = (await import(join(appDir, "src/run-config.ts"))) as {
+    const { APP_FEATURES } = (await import(join(scaffolded.appDir, "src/run-config.ts"))) as {
       APP_FEATURES: readonly FeatureDefinition[];
     };
     const stdoutLines: string[] = [];
@@ -288,10 +221,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
           reportedErrors.push(err);
         },
         envSource: {
-          JWT_SECRET: "a".repeat(32),
-          KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
-          DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-          REDIS_URL: "redis://127.0.0.1:1",
+          ...UNREACHABLE_SERVICES_ENV,
           ...envSource,
         },
       });
@@ -305,7 +235,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     };
   }
 
-  test("env contract: boot dry run without DEMO_ADMIN_PASSWORD reports no error and lists the variable as missing", async () => {
+  test("boot dry run without DEMO_ADMIN_PASSWORD reports no error and lists the variable as missing", async () => {
     const { stdout, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "boot",
     });
@@ -313,7 +243,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     expect(stdout).toMatch(/^\s+DEMO_ADMIN_PASSWORD\s+\S+\s+required\s+missing$/m);
   });
 
-  test("env contract: boot with the empty DEMO_ADMIN_PASSWORD from .env.example reports an error naming the variable", async () => {
+  test("boot with the empty DEMO_ADMIN_PASSWORD from .env.example reports an error naming the variable", async () => {
     const { reportedText, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "boot",
       DEMO_ADMIN_PASSWORD: "",
@@ -322,33 +252,11 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     expect(reportedText).toContain("DEMO_ADMIN_PASSWORD");
   });
 
-  test("env contract: KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {
+  test("KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {
     const { stdout, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "human",
     });
     expect(reportedErrorCount).toBe(0);
     expect(stdout).toContain("DEMO_ADMIN_PASSWORD");
-  });
-
-  test("KUMIKO_DRY_RUN_ENV=boot bun bin/main.ts exits 0 against the file scaffoldApp wrote", async () => {
-    const { code, stdout, stderr } = await runGeneratedMain({ KUMIKO_DRY_RUN_ENV: "boot" });
-
-    expect(code, `stdout:\n${stdout}\nstderr:\n${stderr}`).toBe(0);
-    expect(`${stdout}${stderr}`).not.toContain("BOOT ABORTED");
-    expect(stdout).toContain("boot validation OK");
-    // The scaffold no longer warns itself; the plaintext path must still be loud via the boot gate.
-    expect(`${stdout}${stderr}`).toContain("stored in PLAINTEXT");
-  });
-
-  test("NODE_ENV=production without the KMS trio aborts the generated bin/main.ts", async () => {
-    // A real boot, not KUMIKO_DRY_RUN_ENV=boot: the dry run only lists missing variables and
-    // exits 0.
-    const { code, stdout, stderr } = await runGeneratedMain({ NODE_ENV: "production" });
-
-    expect(code, `stdout:\n${stdout}\nstderr:\n${stderr}`).not.toBe(0);
-    const output = `${stdout}${stderr}`;
-    for (const name of ["PLATFORM_KEK", "SUBJECT_KEYS_DATABASE_URL", "KUMIKO_BLIND_INDEX_KEY"]) {
-      expect(output).toContain(`${name} (crypto-shredding, required, missing)`);
-    }
   });
 });

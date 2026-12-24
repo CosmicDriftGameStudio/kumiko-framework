@@ -1,12 +1,18 @@
-// scaffoldApp unit-tests (deploy/schema scaffold).
+// What scaffoldApp writes. That the generated app boots: scaffold-app-boot.integration.test.ts.
 
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findKumikoPinErrors } from "../managed-files/index.ts";
 import { FRAMEWORK_AGENTS_IMPORT } from "../scaffold-agent-docs.ts";
-import { type ScaffoldTestSetup, scaffoldApp } from "../scaffold-app.ts";
+import {
+  type ScaffoldAppOptions,
+  type ScaffoldAppResult,
+  type ScaffoldTestSetup,
+  scaffoldApp,
+} from "../scaffold-app.ts";
+import type { ScaffoldFeatureEntry } from "../scaffold-features.ts";
+import { devServers, textOf } from "./dev-server-stage.ts";
 
 const SCAFFOLD_FILES = [
   "package.json",
@@ -43,7 +49,7 @@ const SCAFFOLD_FILES = [
   "README.md",
   "AGENTS.md",
   "CLAUDE.md",
-] as const;
+];
 
 const STUB_TEST_SETUP: ScaffoldTestSetup = {
   files: {
@@ -56,215 +62,383 @@ const STUB_TEST_SETUP: ScaffoldTestSetup = {
   rulesMarkdown: "## Testing\n\n- stub rule\n",
 };
 
-describe("scaffoldApp", () => {
-  let tmp: string;
-  beforeEach(() => {
-    tmp = mkdtempSync(join(tmpdir(), "scaffold-app-"));
-  });
-  afterEach(() => {
-    rmSync(tmp, { recursive: true, force: true });
+const UUID_V4 = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
+
+const bundledFeature = (name: string, exportName: string): ScaffoldFeatureEntry => ({
+  name,
+  importPath: `@cosmicdrift/kumiko-bundled-features/${name}`,
+  exportName,
+  callExpression: `${exportName}()`,
+});
+const TENANT = bundledFeature("tenant", "createTenantFeature");
+const DELIVERY = bundledFeature("delivery", "createDeliveryFeature");
+const AUTO_MOUNTED = [
+  bundledFeature("config", "createConfigFeature"),
+  bundledFeature("user", "createUserFeature"),
+  TENANT,
+  bundledFeature("auth-email-password", "createAuthEmailPasswordFeature"),
+];
+
+const shared = devServers(afterAll);
+const { folder } = devServers();
+
+/** Generates an app in `<parent>/<name>`; `text`, `json` and `has` look at its files. */
+async function generate(options: ScaffoldAppOptions, parent: string = folder()) {
+  const result = await scaffoldApp({ destination: join(parent, options.name), ...options });
+  const text = textOf(result.destination);
+  return {
+    result,
+    text,
+    json: (file: string) => JSON.parse(text(file)),
+    has: (file: string) => existsSync(join(result.destination, file)),
+  };
+}
+type GeneratedApp = Awaited<ReturnType<typeof generate>>;
+
+describe("the default app", () => {
+  let parent = "";
+  let app: GeneratedApp;
+  let result: ScaffoldAppResult;
+  beforeAll(async () => {
+    parent = shared.folder();
+    app = await generate({ name: "my-shop" }, parent);
+    result = app.result;
   });
 
-  test("scaffolds the expected files into <cwd>/<name>", async () => {
-    const dest = join(tmp, "my-shop");
-    const result = await scaffoldApp({ name: "my-shop", destination: dest });
-
+  test("lands with the expected files in the destination", () => {
     expect(result.appName).toBe("my-shop");
-    expect(result.destination).toBe(dest);
-    for (const f of SCAFFOLD_FILES) {
-      expect(result.files).toContain(f);
-      expect(existsSync(join(dest, f))).toBe(true);
-    }
+    expect(result.destination).toBe(join(parent, "my-shop"));
+    expect(result.files).toEqual(expect.arrayContaining(SCAFFOLD_FILES));
+    expect(SCAFFOLD_FILES.filter((file) => !app.has(file))).toEqual([]);
   });
 
-  test("infraRef is written to kumiko.deploy", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest, infraRef: "infra-v1" });
-
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8"));
-    expect(pkg.kumiko.deploy.infraRef).toBe("infra-v1");
+  test("package.json has no kumiko.deploy without an infraRef", () => {
+    expect(app.json("package.json").kumiko).toBeUndefined();
   });
 
-  test("writes .github and .husky also when scaffolded inside a parent git checkout", async () => {
-    mkdirSync(join(tmp, ".git"));
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    expect(existsSync(join(dest, ".github/workflows/ci.yml"))).toBe(true);
-    expect(existsSync(join(dest, ".husky/pre-push"))).toBe(true);
-  });
-
-  test("without an infraRef option the package.json has no kumiko.deploy", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8"));
-    expect(pkg.kumiko).toBeUndefined();
-  });
-
-  test("package.json requires the Bun version whose built-in check runs the typecheck script", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8"));
+  test("package.json requires the Bun version whose check runs the typecheck script", () => {
+    const pkg = app.json("package.json");
     expect(pkg.scripts.typecheck).toBe("bun check --no-script");
     expect(pkg.engines.bun).toBe(">=1.4.5");
   });
 
-  test("CLAUDE.md imports the framework guide and AGENTS.md points at it", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const claudeLines = readFileSync(join(dest, "CLAUDE.md"), "utf-8").split("\n");
+  test("CLAUDE.md imports the framework guide and AGENTS.md points at it", () => {
+    const claudeLines = app.text("CLAUDE.md").split("\n");
     expect(claudeLines[0]).toBe("@node_modules/@cosmicdrift/kumiko-framework/AGENTS.md");
     expect(claudeLines[1]).toBe("@AGENTS.md");
-    const agentsMd = readFileSync(join(dest, "AGENTS.md"), "utf-8");
-    expect(agentsMd).toContain("node_modules/@cosmicdrift/kumiko-framework/AGENTS.md");
+    expect(app.text("AGENTS.md")).toContain("node_modules/@cosmicdrift/kumiko-framework/AGENTS.md");
   });
 
-  test("AGENTS.md fills product name, features and commands and leaves TODO placeholders for the owner", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({
-      name: "my-shop",
-      destination: dest,
-      features: [
-        {
-          name: "files",
-          importPath: "@cosmicdrift/kumiko-framework/files",
-          exportName: "createFilesFeature",
-          callExpression: "createFilesFeature()",
-        },
-      ],
-      testSetup: () => STUB_TEST_SETUP,
-    });
-
-    const agentsMd = readFileSync(join(dest, "AGENTS.md"), "utf-8");
-    expect(agentsMd.startsWith("# my-shop: agent instructions\n")).toBe(true);
-    expect(agentsMd).toContain("- `files`\n- `tasks` (demo");
-    expect(agentsMd).toContain("- `bun run test:integration`");
-    expect(agentsMd).toContain("- `bun run schema:generate`");
-    expect(agentsMd).toContain("- Purpose: TODO(app owner)");
-    expect(agentsMd).toContain("- Production URL: TODO(app owner)");
-    expect(agentsMd).toContain("## App-specific rules\n\nTODO(app owner)");
-    expect(agentsMd).not.toMatch(/\{\{|\}\}/);
+  test("the default framework version gives exact pins that pass findKumikoPinErrors", () => {
+    expect(findKumikoPinErrors(app.json("package.json"))).toEqual([]);
   });
 
-  test("AGENTS.md lists every script of the generated package.json", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest, testSetup: () => STUB_TEST_SETUP });
-
-    const scripts = Object.keys(
-      JSON.parse(readFileSync(join(dest, "package.json"), "utf-8")).scripts,
-    );
-    const agentsMd = readFileSync(join(dest, "AGENTS.md"), "utf-8");
-    for (const script of scripts) {
-      expect(agentsMd).toContain(`- \`bun run ${script}\``);
-    }
-  });
-
-  test("the CLAUDE.md import path resolves to a file the framework package ships", () => {
-    const packageJsonPath = Bun.resolveSync(
-      "@cosmicdrift/kumiko-framework/package.json",
-      import.meta.dir,
-    );
-    const packageDir = dirname(packageJsonPath);
-    const packageFiles: unknown = JSON.parse(readFileSync(packageJsonPath, "utf-8")).files;
-
-    expect(FRAMEWORK_AGENTS_IMPORT).toBe("@node_modules/@cosmicdrift/kumiko-framework/AGENTS.md");
-    expect(existsSync(join(packageDir, "AGENTS.md"))).toBe(true);
-    expect(packageFiles).toContain("AGENTS.md");
-    expect(packageFiles).toContain("agents");
-  });
-
-  test("default framework version produces exact pins that pass findKumikoPinErrors", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-    const pkg: unknown = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8"));
-    expect(findKumikoPinErrors(pkg)).toEqual([]);
-  });
-
-  test("package.json has @cosmicdrift/* deps with version pin", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest, frameworkVersion: "^0.13.0" });
-
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8")) as {
-      name: string;
-      dependencies: Record<string, string>;
-      scripts: Record<string, string>;
-    };
-    expect(pkg.name).toBe("my-shop");
-    expect(pkg.dependencies["@cosmicdrift/kumiko-bundled-features"]).toBe("^0.13.0");
-    expect(pkg.dependencies["@cosmicdrift/kumiko-dev-server"]).toBe("^0.13.0");
-    expect(pkg.dependencies["@cosmicdrift/kumiko-framework"]).toBe("^0.13.0");
-    expect(pkg.dependencies["@cosmicdrift/kumiko-renderer"]).toBe("^0.13.0");
-    expect(pkg.scripts["boot"]).toContain("KUMIKO_DRY_RUN_ENV=boot");
-    expect(pkg.scripts["dev"]).toBe("bun --watch bin/server.ts");
-    expect(pkg.scripts["check"]).toBe("kumiko check");
-    expect(pkg.scripts["build"]).toBe("bun kumiko-build");
-    expect(pkg.scripts["start"]).toBe("bun run bin/main.ts");
-    expect(pkg.scripts["lint"]).toBe("biome check .");
-  });
-
-  test("without testSetup the scaffold still writes the managed bunfigs and a unit test script", async () => {
-    const dest = join(tmp, "my-shop");
-    const result = await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8")) as {
-      scripts: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(pkg.scripts["test"]).toBe("bun --config=bunfig.toml test --dots");
+  test("without testSetup it still has the managed bunfigs and a unit test script", () => {
+    const pkg = app.json("package.json");
+    expect(pkg.scripts.test).toBe("bun --config=bunfig.toml test --dots");
     expect(Object.keys(pkg.scripts)).not.toContain("e2e");
     expect(Object.keys(pkg.devDependencies)).not.toContain("@cosmicdrift/kumiko-testing");
     expect(result.files).toContain("bunfig.integration.toml");
     expect(result.files).not.toContain("bunfig.ci.toml");
-    expect(existsSync(join(dest, "e2e"))).toBe(false);
-    expect(readFileSync(join(dest, "README.md"), "utf-8")).not.toContain("## Testing");
+    expect(app.has("e2e")).toBe(false);
+    expect(app.text("README.md")).not.toContain("## Testing");
   });
 
-  test("scaffolded bunfigs have no [test].concurrency key", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
+  test.each(["bunfig.toml", "bunfig.integration.toml", "bunfig.dom.toml"])(
+    "%s has no [test].concurrency key",
+    (file) => {
+      const parsed = Bun.TOML.parse(app.text(file));
+      expect(parsed).toHaveProperty("test");
+      expect(parsed).not.toHaveProperty("test.concurrency");
+    },
+  );
 
-    for (const file of ["bunfig.toml", "bunfig.integration.toml", "bunfig.dom.toml"]) {
-      const parsed = Bun.TOML.parse(readFileSync(join(dest, file), "utf-8")) as {
-        test: Record<string, unknown>;
-      };
-      expect(parsed.test["concurrency"]).toBeUndefined();
-    }
+  test("src/seed.ts has a skip comment directly above its bare return", () => {
+    const lines = app.text("src/seed.ts").split("\n");
+    const returnLineIndex = lines.findIndex((line) => /^\s*if\s*\(.*\)\s*return;\s*$/.test(line));
+    expect(returnLineIndex).toBeGreaterThan(-1);
+    expect(lines[returnLineIndex - 1]).toMatch(/^\s*\/\/\s*skip:/i);
   });
 
-  test("testSetup: factory gets name + version, files land (nested dirs) and are reported", async () => {
-    const dest = join(tmp, "my-shop");
-    let received: { appName: string; frameworkVersion: string } | undefined;
-    const result = await scaffoldApp({
-      name: "my-shop",
-      destination: dest,
-      frameworkVersion: "^0.13.0",
-      testSetup: (input) => {
-        received = input;
-        return STUB_TEST_SETUP;
-      },
-    });
-
-    expect(received).toEqual({ appName: "my-shop", frameworkVersion: "^0.13.0" });
-    for (const rel of Object.keys(STUB_TEST_SETUP.files)) {
-      expect(result.files).toContain(rel);
-      expect(readFileSync(join(dest, rel), "utf-8")).toBe(STUB_TEST_SETUP.files[rel] as string);
-    }
-    expect(existsSync(join(dest, "bunfig.ci.toml"))).toBe(false);
-    expect(result.files.filter((f) => f === "bunfig.toml")).toHaveLength(1);
+  test.each([
+    ["the auth-mode tables", "read_users"],
+    ["the audit table of the security baseline", "store_access_log"],
+  ])("the init migration creates %s", (_what, table) => {
+    expect(app.text("kumiko/migrations/0001_init.sql")).toContain(
+      `CREATE TABLE IF NOT EXISTS "${table}"`,
+    );
   });
 
-  test("testSetup: scripts replace test in place, devDependencies merge sorted, rules land in README", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest, testSetup: () => STUB_TEST_SETUP });
+  test("run-config.ts mounts the security baseline right after sessions", () => {
+    const runConfig = app.text("src/run-config.ts");
+    expect(runConfig).toContain(
+      'import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-security-stack";',
+    );
+    expect(runConfig).toMatch(
+      /createSessionsFeature\(\),\s+\.\.\.composeSecurityStack\(\{ includeSessions: false \}\),/,
+    );
+  });
 
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8")) as {
-      scripts: Record<string, string>;
-      devDependencies: Record<string, string>;
+  test("run-config.ts mounts secrets, auth-foundation, sessions, tasks and HAS_AUTH", () => {
+    const runConfig = app.text("src/run-config.ts");
+    expect(runConfig).toContain("createSecretsFeature()");
+    expect(runConfig).toContain("createAuthFoundationFeature()");
+    expect(runConfig).toContain("createSessionsFeature()");
+    expect(runConfig).toContain("tasksFeature");
+    expect(runConfig).toContain('from "./features/tasks"');
+    expect(runConfig).toContain("export const APP_FEATURES");
+    expect(runConfig).toContain("export const HAS_AUTH");
+  });
+
+  test("kumiko.config.ts is the single feature source", () => {
+    const config = app.text("kumiko.config.ts");
+    expect(config).toContain("export default defineAppConfig({");
+    expect(config).toContain("composeFeatures([...APP_FEATURES], { includeBundled: HAS_AUTH })");
+    expect(config).toContain('client: { entries: ["src/client.tsx"] }');
+    expect(config).toContain("ports: { dev: 4173, e2e: 4174 }");
+  });
+
+  test("kumiko/schema.ts takes features and boot options from kumiko.config.ts", () => {
+    const schema = app.text("kumiko/schema.ts");
+    expect(schema.split("\n")[0]).toBe("// kumiko-managed");
+    expect(schema).toContain("allAppFeatures(appConfig)");
+    expect(schema).toContain("collectTableMetas");
+    expect(schema).toContain("export const VALIDATE_BOOT_OPTIONS = appConfig.validateBootOptions;");
+    expect(schema).toContain("export const ROW_LEVEL_SECURITY = appConfig.rowLevelSecurity;");
+  });
+
+  test.each(["bin/main.ts", "bin/server.ts"])(
+    "%s takes the options kumiko.config.ts hands to `kumiko check`",
+    (file) => {
+      const source = app.text(file);
+      expect(source).toContain('import appConfig from "../kumiko.config";');
+      expect(source).toContain(
+        "...(appConfig.validateBootOptions && { validateBootOptions: appConfig.validateBootOptions }),",
+      );
+    },
+  );
+
+  test("bin/kumiko.ts runs the standalone CLI with the features of kumiko/schema.ts", () => {
+    const kumikoBin = app.text("bin/kumiko.ts");
+    expect(kumikoBin.split("\n")[0]).toBe("#!/usr/bin/env bun");
+    expect(kumikoBin.split("\n")[1]).toBe("// kumiko-managed");
+    expect(kumikoBin).toContain(
+      'import { runStandaloneCli } from "@cosmicdrift/kumiko-server-runtime/standalone-cli";',
+    );
+    expect(kumikoBin).toContain('import { FEATURES } from "../kumiko/schema";');
+    expect(kumikoBin).not.toContain("allAppFeatures");
+    expect(kumikoBin).toContain("features: FEATURES,");
+    expect(kumikoBin).toContain("  envSchema,");
+    expect(kumikoBin).toContain("process.exitCode = await runStandaloneCli(");
+    expect(kumikoBin).not.toContain("process.exit(");
+    // schema apply must heal the mode runProdApp boots with; the prod image ships no kumiko/schema.ts.
+    expect(kumikoBin).toContain(
+      "...(appConfig.rowLevelSecurity && { rowLevelSecurity: appConfig.rowLevelSecurity }),",
+    );
+    expect(kumikoBin).toContain("...(appConfig.kmsMode && { kmsMode: appConfig.kmsMode }),");
+  });
+
+  test.each([
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/cache-cleanup.yml",
+    ".husky/pre-push",
+  ])("%s carries the kumiko-managed marker", (file) => {
+    expect(app.text(file)).toContain("# kumiko-managed\n");
+  });
+
+  test("release.yml names the app and has no open placeholder", () => {
+    const release = app.text(".github/workflows/release.yml");
+    expect(release).toContain("my-shop");
+    expect(release).not.toMatch(/(?<!\$)\{\{/);
+  });
+
+  test("kumiko.json declares kind app with uiRoots so `kumiko check` accepts a fresh app", () => {
+    expect(result.files).toContain("kumiko.json");
+    const manifest = app.json("kumiko.json");
+    expect(manifest.kind).toBe("app");
+    expect(manifest.uiRoots).toEqual(["src/features/*/web"]);
+  });
+
+  test("bin/server.ts contains runDevApp, welcomeBanner, admin login and clientEntry", () => {
+    const dev = app.text("bin/server.ts");
+    expect(dev).toContain("runDevApp");
+    expect(dev).toContain("welcomeBanner: true");
+    expect(dev).toContain("admin@my-shop.local");
+    expect(dev).toContain(`password: "changeme"`);
+    expect(dev).toContain(`clientEntry: "./src/client.tsx"`);
+  });
+
+  test("src/client.tsx bundles createKumikoApp, emailPasswordClient and DefaultAppShell", () => {
+    const client = app.text("src/client.tsx");
+    expect(client).toContain("createKumikoApp");
+    expect(client).toContain("emailPasswordClient");
+    expect(client).toContain("DefaultAppShell");
+    expect(client).toContain("shell: AppShell");
+    expect(client).toContain("function AppShell(");
+    expect(client).toContain("brand={<span");
+    expect(client).toContain(">my-shop</span>");
+    expect(client).toContain('from "@cosmicdrift/kumiko-renderer/web"');
+    expect(client).toContain('from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web"');
+    expect(client).toContain("tasksClient");
+  });
+
+  test("src/client.tsx passes the shell user to DefaultAppShell", () => {
+    const client = app.text("src/client.tsx");
+    expect(client).toContain("const user = useShellUser();");
+    expect(client).toContain("{...(user !== undefined && { user })}");
+  });
+
+  test("the German locale is mounted on client and server, its translations are required", () => {
+    expect(app.text("src/client.tsx")).toContain("localeDeClient()");
+    expect(app.text("src/run-config.ts")).toContain("localeDe()");
+    expect(Object.keys(app.json("package.json").dependencies)).toContain(
+      "@cosmicdrift/kumiko-locale-de",
+    );
+    expect(app.text("kumiko.config.ts")).toContain(
+      "validateBootOptions: { requireFieldValueTranslations: true }",
+    );
+  });
+
+  test(".env.example names a dev database, so data survives a restart", () => {
+    expect(app.text(".env.example")).toContain("KUMIKO_DEV_DB_NAME=my_shop_dev");
+  });
+
+  test(".env.example lists TEST_DATABASE_URL (bun dev) and DATABASE_URL (prod)", () => {
+    expect(app.text(".env.example")).toContain("TEST_DATABASE_URL=");
+    expect(app.text(".env.example")).toContain("DATABASE_URL=");
+  });
+
+  // Unset, so resolveKmsWiring falls back to plaintext: a half-filled trio would abort the boot.
+  test(".env.example documents the three KMS values, unset by default", () => {
+    const envExample = app.text(".env.example");
+    expect(envExample).toContain("# PLATFORM_KEK=\n");
+    expect(envExample).toContain("# SUBJECT_KEYS_DATABASE_URL=\n");
+    expect(envExample).toContain("# KUMIKO_BLIND_INDEX_KEY=\n");
+  });
+
+  test("README documents the plaintext PII default until the KMS values are set", () => {
+    expect(app.text("README.md")).toContain("PLATFORM_KEK");
+    expect(app.text("README.md")).toContain("plaintext");
+  });
+
+  test("docker-compose.yml ports and credentials match the URLs of .env.example", () => {
+    const compose = app.text("docker-compose.yml");
+    const envExample = app.text(".env.example");
+    expect(envExample).toContain("127.0.0.1:5432");
+    expect(envExample).toContain("127.0.0.1:6379");
+    expect(compose).toContain('"127.0.0.1:5432:5432"');
+    expect(compose).toContain('"127.0.0.1:6379:6379"');
+    expect(compose).not.toContain('"5432:5432"');
+    expect(compose).not.toContain('"6379:6379"');
+    expect(compose).toContain("POSTGRES_PASSWORD: postgres");
+    expect(compose).toContain("image: postgres:");
+    expect(compose).toContain("image: redis:");
+    expect(compose).toContain("max_connections=300");
+  });
+
+  test("public/index.html wires bundle and stylesheet, so `bun run build` finds a template", () => {
+    const html = app.text("public/index.html");
+    expect(html).toContain('src="/client.js"');
+    expect(html).toContain('href="/styles.css"');
+    expect(html).toContain("<title>my-shop</title>");
+  });
+
+  test("bin/main.ts contains runProdApp, the auth.admin stub and staticDir", () => {
+    const main = app.text("bin/main.ts");
+    expect(main).toContain("runProdApp");
+    expect(main).toContain('staticDir: "./dist"');
+    expect(main).toContain("auth: {");
+    expect(main).toContain("admin@my-shop.local");
+    expect(main).toContain('tenantKey: "my-shop"');
+    expect(main).toMatch(UUID_V4);
+  });
+
+  test("bin/env-schema.ts composes the auth-mode features into the envSchema of the boot", () => {
+    const envSchema = app.text("bin/env-schema.ts");
+    expect(envSchema).toContain("composeEnvSchema({");
+    expect(envSchema).toContain("core: frameworkCoreEnvSchema,");
+    expect(envSchema).toContain("features: allAppFeatures(appConfig),");
+    const main = app.text("bin/main.ts");
+    expect(main).toContain('import { envSchema } from "./env-schema";');
+    expect(main).toContain("  envSchema,");
+  });
+
+  // The recommended features hold personal data: without kms or allowPlaintextPii the boot aborts.
+  // resolveKmsWiring gives a real KMS, or a plaintext fallback that is logged, never silent.
+  test("bin/main.ts wires resolveKmsWiring and observability into runProdApp", () => {
+    const main = app.text("bin/main.ts");
+    expect(main).toContain('from "@cosmicdrift/kumiko-framework/crypto"');
+    expect(main).toContain("productionKmsMode(appConfig.kmsMode, process.env)");
+    expect(main).not.toContain("requireKmsWiring");
+    expect(main).toContain("resolveKmsWiring(process.env");
+    expect(main).not.toContain('if ("allowPlaintextPii" in kmsWiring)');
+    expect(main).toContain("...kmsWiring,");
+    expect(main).toContain("resolveObservabilityWiring(");
+    expect(app.text("bin/env-schema.ts")).toContain("prometheusMetricsEnvSchema");
+  });
+});
+
+describe("the app with a test setup", () => {
+  let app: GeneratedApp;
+  let received: { appName: string; frameworkVersion: string } | undefined;
+  beforeAll(async () => {
+    const filesFeature = {
+      name: "files",
+      importPath: "@cosmicdrift/kumiko-framework/files",
+      exportName: "createFilesFeature",
+      callExpression: "createFilesFeature()",
     };
-    expect(pkg.scripts["test"]).toBe("stub-unit");
+    app = await generate(
+      {
+        name: "my-shop",
+        frameworkVersion: "^0.13.0",
+        features: [filesFeature],
+        testSetup: (input) => {
+          received = input;
+          return STUB_TEST_SETUP;
+        },
+      },
+      shared.folder(),
+    );
+  });
+
+  test("the factory gets name and version", () => {
+    expect(received).toEqual({ appName: "my-shop", frameworkVersion: "^0.13.0" });
+  });
+
+  test("package.json pins the @cosmicdrift packages to the given version", () => {
+    const pkg = app.json("package.json");
+    expect(pkg.name).toBe("my-shop");
+    expect(pkg.dependencies).toMatchObject({
+      "@cosmicdrift/kumiko-bundled-features": "^0.13.0",
+      "@cosmicdrift/kumiko-dev-server": "^0.13.0",
+      "@cosmicdrift/kumiko-framework": "^0.13.0",
+      "@cosmicdrift/kumiko-renderer": "^0.13.0",
+    });
+    expect(pkg.scripts.boot).toContain("KUMIKO_DRY_RUN_ENV=boot");
+    expect(pkg.scripts).toMatchObject({
+      dev: "bun --watch bin/server.ts",
+      check: "kumiko check",
+      build: "bun kumiko-build",
+      start: "bun run bin/main.ts",
+      lint: "biome check .",
+    });
+  });
+
+  test.each(Object.entries(STUB_TEST_SETUP.files))("%s lands and is reported", (file, content) => {
+    expect(app.result.files).toContain(file);
+    expect(app.text(file)).toBe(content);
+  });
+
+  test("its bunfig.toml replaces the managed one", () => {
+    expect(app.has("bunfig.ci.toml")).toBe(false);
+    expect(app.result.files.filter((file) => file === "bunfig.toml")).toHaveLength(1);
+  });
+
+  test("scripts replace test in place, devDependencies merge sorted, rules end the README", () => {
+    const pkg = app.json("package.json");
+    expect(pkg.scripts.test).toBe("stub-unit");
     expect(Object.keys(pkg.scripts)).toEqual([
       "dev",
       "build",
@@ -285,603 +459,200 @@ describe("scaffoldApp", () => {
     expect(names).toEqual([...names].sort());
     expect(names).toContain("@biomejs/biome");
 
-    const readme = readFileSync(join(dest, "README.md"), "utf-8");
+    const readme = app.text("README.md");
     expect(readme).toContain("## Architecture");
     expect(readme.endsWith(STUB_TEST_SETUP.rulesMarkdown)).toBe(true);
   });
 
-  test("tsconfig and biome extend the framework presets, which cover the e2e sources", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest, testSetup: () => STUB_TEST_SETUP });
+  test("AGENTS.md fills name, features and commands and leaves TODOs for the owner", () => {
+    const agentsMd = app.text("AGENTS.md");
+    expect(agentsMd.startsWith("# my-shop: agent instructions\n")).toBe(true);
+    expect(agentsMd).toContain("- `files`\n- `tasks` (demo");
+    expect(agentsMd).toContain("- `bun run test:integration`");
+    expect(agentsMd).toContain("- `bun run schema:generate`");
+    expect(agentsMd).toContain("- Purpose: TODO(app owner)");
+    expect(agentsMd).toContain("- Production URL: TODO(app owner)");
+    expect(agentsMd).toContain("## App-specific rules\n\nTODO(app owner)");
+    expect(agentsMd).not.toMatch(/\{\{|\}\}/);
+  });
 
-    const tsconfig = JSON.parse(readFileSync(join(dest, "tsconfig.json"), "utf-8")) as {
-      extends: string;
-      include: string[];
-    };
+  test("AGENTS.md lists every script of the generated package.json", () => {
+    const agentsMd = app.text("AGENTS.md");
+    const missing = Object.keys(app.json("package.json").scripts).filter(
+      (script) => !agentsMd.includes(`- \`bun run ${script}\``),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  test("tsconfig and biome extend the framework presets, which cover the e2e sources", () => {
+    const tsconfig = app.json("tsconfig.json");
     expect(tsconfig.extends).toBe("@cosmicdrift/kumiko-framework/tsconfig.app.json");
     expect(tsconfig.include).toEqual(
       expect.arrayContaining(["e2e", "kumiko.config.ts", "playwright.config.ts"]),
     );
-    const biome = JSON.parse(readFileSync(join(dest, "biome.json"), "utf-8")) as {
-      extends: string[];
-    };
-    expect(biome.extends).toEqual(["@cosmicdrift/kumiko-framework/biome"]);
-    const preset = JSON.parse(
-      readFileSync(
-        Bun.resolveSync("@cosmicdrift/kumiko-framework/biome", import.meta.dir),
-        "utf-8",
-      ),
-    ) as { files: { includes: string[] }; vcs: { useIgnoreFile: boolean } };
+    expect(app.json("biome.json").extends).toEqual(["@cosmicdrift/kumiko-framework/biome"]);
+
+    const presetFile = Bun.resolveSync("@cosmicdrift/kumiko-framework/biome", import.meta.dir);
+    const preset = JSON.parse(readFileSync(presetFile, "utf-8"));
     expect(preset.files.includes).toEqual(
       expect.arrayContaining(["e2e/**", "kumiko.config.ts", "playwright.config.ts"]),
     );
     expect(preset.vcs.useIgnoreFile).toBe(false);
   });
+});
 
-  test("src/seed.ts bare return has a skip comment directly above it (skip-comment convention)", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const lines = readFileSync(join(dest, "src/seed.ts"), "utf-8").split("\n");
-    const returnLineIndex = lines.findIndex((l) => /^\s*if\s*\(.*\)\s*return;\s*$/.test(l));
-    expect(returnLineIndex).toBeGreaterThan(-1);
-
-    const precedingLine = lines[returnLineIndex - 1];
-    expect(precedingLine).toMatch(/^\s*\/\/\s*skip:/i);
+describe("the blank starter", () => {
+  let app: GeneratedApp;
+  beforeAll(async () => {
+    app = await generate({ name: "blank-files", starter: "blank" }, shared.folder());
   });
 
-  test("init migration includes auth-mode tables (read_users)", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const sql = readFileSync(join(dest, "kumiko/migrations/0001_init.sql"), "utf-8");
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS "read_users"');
+  test.each([
+    "src/features/tasks",
+    "src/seed.ts",
+    "e2e/smoke.spec.ts",
+    "src/__tests__/tasks.integration.test.ts",
+  ])("has no %s", (file) => {
+    expect(app.has(file)).toBe(false);
   });
 
-  test("init migration includes the security baseline audit table", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
+  test.each(["bin/env-schema.ts", "bin/main.ts", ".env.example", "README.md"])(
+    "%s asks for no demo password",
+    (file) => {
+      expect(app.text(file)).not.toContain("DEMO_ADMIN_PASSWORD");
+    },
+  );
 
-    const sql = readFileSync(join(dest, "kumiko/migrations/0001_init.sql"), "utf-8");
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS "store_access_log"');
+  test("takes the admin from the environment and wires KMS, observability and CLI", () => {
+    const main = app.text("bin/main.ts");
+    expect(main).toContain("bootstrapAdminFromEnv");
+    // The sync wiring rejects *_CIPHERTEXT keys; kmsMode resolves them through the Key Manager.
+    expect(main).toContain("productionKmsMode(appConfig.kmsMode, process.env)");
+    expect(main).not.toContain("requireKmsWiring");
+    expect(main).toContain("resolveObservabilityWiring(");
+    expect(app.text("bin/env-schema.ts")).toContain("prometheusMetricsEnvSchema");
+    expect(app.text("bin/kumiko.ts")).toContain("runStandaloneCli");
+    expect(app.text(".env.example")).toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL=");
+    expect(app.text("src/run-config.ts")).toContain("createDeliveryFeature");
+  });
+});
+
+// Otherwise the codemod test of feature-ast proves a shape no new app has.
+test.each([
+  ["demoapp", "demo", "new-demo-main.txt"],
+  ["blankapp", "blank", "new-blank-main.txt"],
+] as const)("bin/main.ts of %s equals its codemod fixture", async (name, starter, fixture) => {
+  const app = await generate({ name, starter, frameworkVersion: "0.1.0" });
+  const fixtures = "../../../feature-ast/src/__tests__/fixtures/scaffold-kms-mode";
+  expect(app.text("bin/main.ts")).toBe(textOf(join(import.meta.dir, fixtures))(fixture));
+});
+
+test("infraRef is written to kumiko.deploy", async () => {
+  const app = await generate({ name: "my-shop", infraRef: "infra-v1" });
+  expect(app.json("package.json").kumiko.deploy.infraRef).toBe("infra-v1");
+});
+
+test("writes .github and .husky also inside a parent git checkout", async () => {
+  const app = await generate({ name: "my-shop" }, folder({ ".git/HEAD": "" }));
+  expect(app.has(".github/workflows/ci.yml")).toBe(true);
+  expect(app.has(".husky/pre-push")).toBe(true);
+});
+
+test("the CLAUDE.md import path resolves to a file the framework package ships", () => {
+  const packageJsonPath = Bun.resolveSync(
+    "@cosmicdrift/kumiko-framework/package.json",
+    import.meta.dir,
+  );
+  const packageFiles: unknown = JSON.parse(readFileSync(packageJsonPath, "utf-8")).files;
+
+  expect(FRAMEWORK_AGENTS_IMPORT).toBe("@node_modules/@cosmicdrift/kumiko-framework/AGENTS.md");
+  expect(existsSync(join(dirname(packageJsonPath), "AGENTS.md"))).toBe(true);
+  expect(packageFiles).toContain("AGENTS.md");
+  expect(packageFiles).toContain("agents");
+});
+
+describe("name and destination", () => {
+  test.each(["MyShop", "my_shop", "0shop", "my-shop-", "my--shop"])(
+    "rejects %s, which is not kebab-case",
+    async (name) => {
+      await expect(scaffoldApp({ name, destination: folder() })).rejects.toThrow(/kebab-case/);
+    },
+  );
+
+  test.each([
+    ["a relative destination", { destination: "apps/shop" }, "apps/shop"],
+    ["the destination from the name", {}, "shop"],
+  ])("resolves %s against the given cwd", async (_what, options, expected) => {
+    const cwd = folder();
+    const result = await scaffoldApp({ name: "shop", cwd, ...options });
+    expect(result.destination).toBe(join(cwd, expected));
+    expect(existsSync(join(cwd, expected, "package.json"))).toBe(true);
   });
 
-  test("run-config.ts mounts the security baseline right after sessions", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const runConfig = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(runConfig).toContain(
-      'import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-security-stack";',
-    );
-    expect(runConfig).toMatch(
-      /createSessionsFeature\(\),\s+\.\.\.composeSecurityStack\(\{ includeSessions: false \}\),/,
-    );
+  test("refuses to overwrite an existing destination", async () => {
+    const parent = folder();
+    await generate({ name: "existing" }, parent);
+    await expect(generate({ name: "existing" }, parent)).rejects.toThrow(/already exists/);
   });
 
-  test("kumiko.config.ts is the single feature source for kumiko/schema.ts and bin/kumiko.ts", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
+  test("the same name gives the same tenant id, so boots are reproducible", async () => {
+    const first = await generate({ name: "stable" });
+    const second = await generate({ name: "stable" });
+    const tenantId = first.text("bin/main.ts").match(UUID_V4)?.[0];
+    expect(tenantId).toBeDefined();
+    expect(second.text("bin/main.ts").match(UUID_V4)?.[0]).toBe(tenantId);
+  });
+});
 
-    const config = readFileSync(join(dest, "kumiko.config.ts"), "utf-8");
-    expect(config).toContain("export default defineAppConfig({");
-    expect(config).toContain("composeFeatures([...APP_FEATURES], { includeBundled: HAS_AUTH })");
-    expect(config).toContain('client: { entries: ["src/client.tsx"] }');
-    expect(config).toContain("ports: { dev: 4173, e2e: 4174 }");
-
-    const schema = readFileSync(join(dest, "kumiko/schema.ts"), "utf-8");
-    expect(schema.split("\n")[0]).toBe("// kumiko-managed");
-    expect(schema).toContain("allAppFeatures(appConfig)");
-    expect(schema).toContain("collectTableMetas");
-    expect(schema).toContain("export const VALIDATE_BOOT_OPTIONS = appConfig.validateBootOptions;");
-    expect(schema).toContain("export const ROW_LEVEL_SECURITY = appConfig.rowLevelSecurity;");
-
-    // The runners take the same options kumiko.config.ts hands to `kumiko check`.
-    for (const entry of ["bin/main.ts", "bin/server.ts"]) {
-      const source = readFileSync(join(dest, entry), "utf-8");
-      expect(source).toContain('import appConfig from "../kumiko.config";');
-      expect(source).toContain(
-        "...(appConfig.validateBootOptions && { validateBootOptions: appConfig.validateBootOptions }),",
-      );
-    }
-
-    const kumikoBin = readFileSync(join(dest, "bin/kumiko.ts"), "utf-8");
-    expect(kumikoBin).toContain(
-      'import { runStandaloneCli } from "@cosmicdrift/kumiko-server-runtime/standalone-cli";',
-    );
-    expect(kumikoBin).toContain('import { FEATURES } from "../kumiko/schema";');
-    expect(kumikoBin).not.toContain("allAppFeatures");
-    expect(kumikoBin).toContain("features: FEATURES,");
-    expect(kumikoBin).toContain("  envSchema,");
-    expect(kumikoBin).toContain("process.exitCode = await runStandaloneCli(");
-    expect(kumikoBin).not.toContain("process.exit(");
-    // schema apply must heal the mode runProdApp boots with; the prod image ships no kumiko/schema.ts.
-    expect(kumikoBin).toContain(
-      "...(appConfig.rowLevelSecurity && { rowLevelSecurity: appConfig.rowLevelSecurity }),",
-    );
-    expect(kumikoBin.split("\n")[0]).toBe("#!/usr/bin/env bun");
-    expect(kumikoBin.split("\n")[1]).toBe("// kumiko-managed");
-    expect(kumikoBin).toContain("...(appConfig.kmsMode && { kmsMode: appConfig.kmsMode }),");
+describe("features option", () => {
+  test("the selection replaces the foundation features in run-config.ts", async () => {
+    const billing = bundledFeature("billing-foundation", "createBillingFoundationFeature");
+    const app = await generate({ name: "custom-features", features: [billing, DELIVERY] });
+    const runConfig = app.text("src/run-config.ts");
+    expect(runConfig).toContain('from "@cosmicdrift/kumiko-bundled-features/billing-foundation"');
+    expect(runConfig).toContain('from "@cosmicdrift/kumiko-bundled-features/delivery"');
+    expect(runConfig).toContain("createBillingFoundationFeature()");
+    expect(runConfig).toContain("createDeliveryFeature()");
+    expect(runConfig).not.toContain("createSecretsFeature");
+    expect(runConfig).not.toContain("createSessionsFeature");
   });
 
-  test("framework-owned files carry the kumiko-managed marker", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    for (const file of [
-      ".github/workflows/ci.yml",
-      ".github/workflows/release.yml",
-      ".github/workflows/cache-cleanup.yml",
-      ".husky/pre-push",
-    ]) {
-      expect(readFileSync(join(dest, file), "utf-8")).toContain("# kumiko-managed\n");
-    }
-    const release = readFileSync(join(dest, ".github/workflows/release.yml"), "utf-8");
-    expect(release).toContain("my-shop");
-    expect(release).not.toMatch(/(?<!\$)\{\{/);
-  });
-
-  test("kumiko.json declares kind app with uiRoots so `kumiko check` accepts a fresh app", async () => {
-    const dest = join(tmp, "my-shop");
-    const result = await scaffoldApp({ name: "my-shop", destination: dest });
-
-    expect(result.files).toContain("kumiko.json");
-    const manifest = JSON.parse(readFileSync(join(dest, "kumiko.json"), "utf-8"));
-    expect(manifest.kind).toBe("app");
-    expect(manifest.uiRoots).toEqual(["src/features/*/web"]);
-  });
-
-  test("bin/server.ts contains runDevApp + welcomeBanner + admin login + clientEntry", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const dev = readFileSync(join(dest, "bin/server.ts"), "utf-8");
-    expect(dev).toContain("runDevApp");
-    expect(dev).toContain("welcomeBanner: true");
-    expect(dev).toContain("admin@my-shop.local");
-    expect(dev).toContain(`password: "changeme"`);
-    expect(dev).toContain(`clientEntry: "./src/client.tsx"`);
-  });
-
-  test("src/client.tsx bundles createKumikoApp + emailPasswordClient + DefaultAppShell", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const client = readFileSync(join(dest, "src/client.tsx"), "utf-8");
-    expect(client).toContain("createKumikoApp");
-    expect(client).toContain("emailPasswordClient");
-    expect(client).toContain("DefaultAppShell");
-    expect(client).toContain("shell: AppShell");
-    expect(client).toContain("function AppShell(");
-    expect(client).toContain("brand={<span");
-    expect(client).toContain(">my-shop</span>");
-    expect(client).toContain('from "@cosmicdrift/kumiko-renderer/web"');
-    expect(client).toContain('from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web"');
-    expect(client).toContain("tasksClient");
-  });
-
-  test("src/client.tsx passes the shell user to DefaultAppShell and mounts the German locale", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const client = readFileSync(join(dest, "src/client.tsx"), "utf-8");
-    expect(client).toContain("const user = useShellUser();");
-    expect(client).toContain("{...(user !== undefined && { user })}");
-    expect(client).toContain("localeDeClient()");
-
-    const runConfig = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(runConfig).toContain("localeDe()");
-    const pkg = JSON.parse(readFileSync(join(dest, "package.json"), "utf-8"));
-    expect(Object.keys(pkg.dependencies)).toContain("@cosmicdrift/kumiko-locale-de");
-    const config = readFileSync(join(dest, "kumiko.config.ts"), "utf-8");
-    expect(config).toContain("validateBootOptions: { requireFieldValueTranslations: true }");
-  });
-
-  test(".env.example carries KUMIKO_DEV_DB_NAME default so reboots are persistent", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const env = readFileSync(join(dest, ".env.example"), "utf-8");
-    expect(env).toContain("KUMIKO_DEV_DB_NAME=my_shop_dev");
-  });
-
-  test(".env.example lists both TEST_DATABASE_URL (bun dev) + DATABASE_URL (prod)", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const env = readFileSync(join(dest, ".env.example"), "utf-8");
-    expect(env).toContain("TEST_DATABASE_URL=");
-    expect(env).toContain("DATABASE_URL=");
-  });
-
-  // Unset (not pre-filled) so the default stays on
-  // resolveKmsWiring's plaintext fallback — a half-filled trio would throw
-  // the all-or-none error instead of booting.
-  test(".env.example documents the PLATFORM_KEK / SUBJECT_KEYS_DATABASE_URL / KUMIKO_BLIND_INDEX_KEY trio, unset by default", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const env = readFileSync(join(dest, ".env.example"), "utf-8");
-    expect(env).toContain("# PLATFORM_KEK=\n");
-    expect(env).toContain("# SUBJECT_KEYS_DATABASE_URL=\n");
-    expect(env).toContain("# KUMIKO_BLIND_INDEX_KEY=\n");
-  });
-
-  test("docker-compose.yml ports + credentials match the .env.example *_URL defaults", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const compose = readFileSync(join(dest, "docker-compose.yml"), "utf-8");
-    const env = readFileSync(join(dest, ".env.example"), "utf-8");
-    expect(env).toContain("127.0.0.1:5432");
-    expect(env).toContain("127.0.0.1:6379");
-    expect(compose).toContain('"127.0.0.1:5432:5432"');
-    expect(compose).toContain('"127.0.0.1:6379:6379"');
-    expect(compose).not.toContain('"5432:5432"');
-    expect(compose).not.toContain('"6379:6379"');
-    expect(compose).toContain("POSTGRES_PASSWORD: postgres");
-    expect(compose).toContain("image: postgres:");
-    expect(compose).toContain("image: redis:");
-    expect(compose).toContain("max_connections=300");
-  });
-
-  test("public/index.html wires the client bundle and stylesheet so `bun run build` finds a template", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const html = readFileSync(join(dest, "public", "index.html"), "utf-8");
-    expect(html).toContain('src="/client.js"');
-    expect(html).toContain('href="/styles.css"');
-    expect(html).toContain("<title>my-shop</title>");
-  });
-
-  test("README lists the mounted features dynamically", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({
-      name: "my-shop",
-      destination: dest,
-      features: [
-        {
-          name: "tenant",
-          importPath: "@cosmicdrift/kumiko-bundled-features/tenant",
-          exportName: "createTenantFeature",
-          callExpression: "createTenantFeature()",
-        },
-        {
-          name: "delivery",
-          importPath: "@cosmicdrift/kumiko-bundled-features/delivery",
-          exportName: "createDeliveryFeature",
-          callExpression: "createDeliveryFeature()",
-        },
-      ],
-    });
-
-    const readme = readFileSync(join(dest, "README.md"), "utf-8");
+  test("the README lists the mounted features", async () => {
+    const app = await generate({ name: "my-shop", features: [TENANT, DELIVERY] });
+    const readme = app.text("README.md");
     expect(readme).toContain("## Mounted features");
     expect(readme).toContain("- `tenant`");
     expect(readme).toContain("- `delivery`");
   });
 
-  test("README documents the plaintext-PII default until PLATFORM_KEK/SUBJECT_KEYS_DATABASE_URL/KUMIKO_BLIND_INDEX_KEY are set", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const readme = readFileSync(join(dest, "README.md"), "utf-8");
-    expect(readme).toContain("PLATFORM_KEK");
-    expect(readme).toContain("plaintext");
+  test("an empty list falls back to the foundation features", async () => {
+    const app = await generate({ name: "empty-features", features: [] });
+    expect(app.text("src/run-config.ts")).toContain("createSecretsFeature()");
+    expect(app.text("src/run-config.ts")).toContain("createSessionsFeature()");
   });
 
-  test("callExpression/export-callability mismatch throws instead of silently mis-instantiating", async () => {
-    const dest = join(tmp, "my-shop");
-    await expect(
-      scaffoldApp({
-        name: "my-shop",
-        destination: dest,
-        features: [
-          {
-            name: "delivery",
-            importPath: "@cosmicdrift/kumiko-bundled-features/delivery",
-            exportName: "createDeliveryFeature",
-            // createDeliveryFeature is a factory function, but this claims it's
-            // a plain object export (no trailing "()") — must not silently push
-            // the function itself as a FeatureDefinition.
-            callExpression: "createDeliveryFeature",
-          },
-        ],
-      }),
-    ).rejects.toThrow(/is.*callable but callExpression/);
+  test("features that composeFeatures mounts itself are left out", async () => {
+    const app = await generate({ name: "filtered", features: [...AUTO_MOUNTED, DELIVERY] });
+    const runConfig = app.text("src/run-config.ts");
+    expect(runConfig).not.toContain("createConfigFeature");
+    expect(runConfig).not.toContain("createUserFeature");
+    expect(runConfig).not.toContain("createTenantFeature");
+    expect(runConfig).not.toContain("createAuthEmailPasswordFeature");
+    expect(runConfig).toContain("createDeliveryFeature()");
   });
 
-  test("bin/main.ts contains runProdApp + auth.admin stub + staticDir", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const main = readFileSync(join(dest, "bin/main.ts"), "utf-8");
-    expect(main).toContain("runProdApp");
-    expect(main).toContain('staticDir: "./dist"');
-    expect(main).toContain("auth: {");
-    expect(main).toContain("admin@my-shop.local");
-    expect(main).toContain('tenantKey: "my-shop"');
-    expect(main).toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
-  });
-
-  test("bin/env-schema.ts composes the auth-mode feature set into envSchema (JWT_SECRET boot-gate)", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const envSchema = readFileSync(join(dest, "bin/env-schema.ts"), "utf-8");
-    expect(envSchema).toContain("composeEnvSchema({");
-    expect(envSchema).toContain("core: frameworkCoreEnvSchema,");
-    expect(envSchema).toContain("features: allAppFeatures(appConfig),");
-    const main = readFileSync(join(dest, "bin/main.ts"), "utf-8");
-    expect(main).toContain('import { envSchema } from "./env-schema";');
-    expect(main).toContain("  envSchema,");
-  });
-
-  // The --yes recommended set mounts PII-annotated
-  // entities (user, tenant-invitation, fileRef via user-data-rights), so
-  // runProdApp's PII boot gate throws BOOT ABORTED unless kms/allowPlaintextPii
-  // is wired. resolveKmsWiring supplies a real KMS when the env trio is set,
-  // otherwise an explicit, logged plaintext fallback — never a silent one.
-  test("bin/main.ts wires resolveKmsWiring into runProdApp so the PII boot gate doesn't abort", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const main = readFileSync(join(dest, "bin/main.ts"), "utf-8");
-    expect(main).toContain('from "@cosmicdrift/kumiko-framework/crypto"');
-    expect(main).toContain("productionKmsMode(appConfig.kmsMode, process.env)");
-    expect(main).not.toContain("requireKmsWiring");
-    expect(main).toContain("resolveKmsWiring(process.env");
-    expect(main).not.toContain('if ("allowPlaintextPii" in kmsWiring)');
-    expect(main).toContain("...kmsWiring,");
-    expect(main).toContain("resolveObservabilityWiring(");
-    expect(readFileSync(join(dest, "bin/env-schema.ts"), "utf-8")).toContain(
-      "prometheusMetricsEnvSchema",
-    );
-  });
-
-  test("src/run-config.ts mounts secrets + auth-foundation + sessions + tasks + HAS_AUTH", async () => {
-    const dest = join(tmp, "my-shop");
-    await scaffoldApp({ name: "my-shop", destination: dest });
-
-    const runConfig = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(runConfig).toContain("createSecretsFeature()");
-    expect(runConfig).toContain("createAuthFoundationFeature()");
-    expect(runConfig).toContain("createSessionsFeature()");
+  test("only such features give an empty selection, not the foundation features", async () => {
+    const app = await generate({ name: "only-auto-mounted", features: AUTO_MOUNTED });
+    const runConfig = app.text("src/run-config.ts");
+    expect(runConfig).not.toContain("createSecretsFeature");
+    expect(runConfig).not.toContain("createSessionsFeature");
     expect(runConfig).toContain("tasksFeature");
-    expect(runConfig).toContain('from "./features/tasks"');
-    expect(runConfig).toContain("export const APP_FEATURES");
-    expect(runConfig).toContain("export const HAS_AUTH");
   });
 
-  test("rejects non-kebab-case names", async () => {
-    await expect(scaffoldApp({ name: "MyShop", destination: tmp })).rejects.toThrow(/kebab-case/);
-    await expect(scaffoldApp({ name: "my_shop", destination: tmp })).rejects.toThrow(/kebab-case/);
-    await expect(scaffoldApp({ name: "0shop", destination: tmp })).rejects.toThrow(/kebab-case/);
-  });
-
-  test("rejects trailing- and double-hyphen names (invalid package segment)", async () => {
-    await expect(scaffoldApp({ name: "my-shop-", destination: tmp })).rejects.toThrow(/kebab-case/);
-    await expect(scaffoldApp({ name: "my--shop", destination: tmp })).rejects.toThrow(/kebab-case/);
-  });
-
-  test("resolves a relative destination against the supplied cwd, not process.cwd()", async () => {
-    const result = await scaffoldApp({ name: "shop", destination: "apps/shop", cwd: tmp });
-    expect(result.destination).toBe(join(tmp, "apps/shop"));
-    expect(existsSync(join(tmp, "apps/shop", "package.json"))).toBe(true);
-  });
-
-  test("resolves the name-default destination against the supplied cwd", async () => {
-    const result = await scaffoldApp({ name: "shop", cwd: tmp });
-    expect(result.destination).toBe(join(tmp, "shop"));
-    expect(existsSync(join(tmp, "shop", "package.json"))).toBe(true);
-  });
-
-  test("refuses to overwrite existing destination", async () => {
-    const dest = join(tmp, "existing");
-    await scaffoldApp({ name: "existing", destination: dest });
-    await expect(scaffoldApp({ name: "existing", destination: dest })).rejects.toThrow(
-      /already exists/,
+  test("a factory export declared as a plain object throws", async () => {
+    const mismatch = { ...DELIVERY, callExpression: "createDeliveryFeature" };
+    await expect(generate({ name: "my-shop", features: [mismatch] })).rejects.toThrow(
+      /is.*callable but callExpression/,
     );
-  });
-
-  test("features-param: custom selection lands in run-config.ts imports + APP_FEATURES", async () => {
-    const dest = join(tmp, "custom-features");
-    await scaffoldApp({
-      name: "custom-features",
-      destination: dest,
-      features: [
-        {
-          name: "billing-foundation",
-          importPath: "@cosmicdrift/kumiko-bundled-features/billing-foundation",
-          exportName: "createBillingFoundationFeature",
-          callExpression: "createBillingFoundationFeature()",
-        },
-        {
-          name: "delivery",
-          importPath: "@cosmicdrift/kumiko-bundled-features/delivery",
-          exportName: "createDeliveryFeature",
-          callExpression: "createDeliveryFeature()",
-        },
-      ],
-    });
-    const cfg = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(cfg).toContain('from "@cosmicdrift/kumiko-bundled-features/billing-foundation"');
-    expect(cfg).toContain('from "@cosmicdrift/kumiko-bundled-features/delivery"');
-    expect(cfg).toContain("createBillingFoundationFeature()");
-    expect(cfg).toContain("createDeliveryFeature()");
-    expect(cfg).not.toContain("createSecretsFeature");
-    expect(cfg).not.toContain("createSessionsFeature");
-  });
-
-  test("features-param: empty array falls back to foundation (backwards-compat)", async () => {
-    const dest = join(tmp, "empty-features");
-    await scaffoldApp({ name: "empty-features", destination: dest, features: [] });
-    const cfg = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(cfg).toContain("createSecretsFeature()");
-    expect(cfg).toContain("createSessionsFeature()");
-  });
-
-  test("features-param: composeFeatures auto-mounted names are filtered out", async () => {
-    const dest = join(tmp, "filtered");
-    await scaffoldApp({
-      name: "filtered",
-      destination: dest,
-      features: [
-        {
-          name: "config",
-          importPath: "@cosmicdrift/kumiko-bundled-features/config",
-          exportName: "createConfigFeature",
-          callExpression: "createConfigFeature()",
-        },
-        {
-          name: "user",
-          importPath: "@cosmicdrift/kumiko-bundled-features/user",
-          exportName: "createUserFeature",
-          callExpression: "createUserFeature()",
-        },
-        {
-          name: "tenant",
-          importPath: "@cosmicdrift/kumiko-bundled-features/tenant",
-          exportName: "createTenantFeature",
-          callExpression: "createTenantFeature()",
-        },
-        {
-          name: "auth-email-password",
-          importPath: "@cosmicdrift/kumiko-bundled-features/auth-email-password",
-          exportName: "createAuthEmailPasswordFeature",
-          callExpression: "createAuthEmailPasswordFeature()",
-        },
-        {
-          name: "delivery",
-          importPath: "@cosmicdrift/kumiko-bundled-features/delivery",
-          exportName: "createDeliveryFeature",
-          callExpression: "createDeliveryFeature()",
-        },
-      ],
-    });
-    const cfg = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(cfg).not.toContain("createConfigFeature");
-    expect(cfg).not.toContain("createUserFeature");
-    expect(cfg).not.toContain("createTenantFeature");
-    expect(cfg).not.toContain("createAuthEmailPasswordFeature");
-    expect(cfg).toContain("createDeliveryFeature()");
-  });
-
-  test("features-param: ONLY auto-mounted names → empty effective set, no foundation fallback", async () => {
-    const dest = join(tmp, "only-auto-mounted");
-    await scaffoldApp({
-      name: "only-auto-mounted",
-      destination: dest,
-      features: [
-        {
-          name: "config",
-          importPath: "@cosmicdrift/kumiko-bundled-features/config",
-          exportName: "createConfigFeature",
-          callExpression: "createConfigFeature()",
-        },
-        {
-          name: "user",
-          importPath: "@cosmicdrift/kumiko-bundled-features/user",
-          exportName: "createUserFeature",
-          callExpression: "createUserFeature()",
-        },
-        {
-          name: "tenant",
-          importPath: "@cosmicdrift/kumiko-bundled-features/tenant",
-          exportName: "createTenantFeature",
-          callExpression: "createTenantFeature()",
-        },
-        {
-          name: "auth-email-password",
-          importPath: "@cosmicdrift/kumiko-bundled-features/auth-email-password",
-          exportName: "createAuthEmailPasswordFeature",
-          callExpression: "createAuthEmailPasswordFeature()",
-        },
-      ],
-    });
-    const cfg = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
-    expect(cfg).not.toContain("createSecretsFeature");
-    expect(cfg).not.toContain("createSessionsFeature");
-    expect(cfg).toContain("tasksFeature");
-  });
-
-  test("deterministic tenantId for same name (reproducible boots)", async () => {
-    const a = join(tmp, "a");
-    const b = join(tmp, "b");
-    await scaffoldApp({ name: "stable", destination: a });
-    await scaffoldApp({ name: "stable", destination: b });
-    const mainA = readFileSync(join(a, "bin/main.ts"), "utf-8");
-    const mainB = readFileSync(join(b, "bin/main.ts"), "utf-8");
-    const uuidA = mainA.match(
-      /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/,
-    )?.[0];
-    const uuidB = mainB.match(
-      /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/,
-    )?.[0];
-    expect(uuidA).toBeDefined();
-    expect(uuidA).toBe(uuidB);
-  });
-});
-
-// File-content assertions on run-config.ts can't catch a missing sessionStore
-// provider — only actually booting the generated bin/main.ts can.
-describe("generated default app actually boots", () => {
-  const FIXTURE_ROOT = join(import.meta.dir, ".tmp-fixtures");
-  const createdDirs: string[] = [];
-
-  afterAll(() => {
-    for (const d of createdDirs) {
-      try {
-        rmSync(d, { recursive: true, force: true });
-      } catch {
-        // ignore — best-effort
-      }
-    }
-  });
-
-  // Prefixes also drop the *_CIPHERTEXT twins and versions, which would flip the boot into the active-KMS branch.
-  const KMS_ENV_PREFIXES = ["PLATFORM_KEK", "SUBJECT_KEYS_DATABASE_URL", "KUMIKO_BLIND_INDEX_KEY"];
-
-  test("KUMIKO_DRY_RUN_ENV=boot bun bin/main.ts exits 0 against the default scaffold", async () => {
-    mkdirSync(FIXTURE_ROOT, { recursive: true });
-    const cwd = mkdtempSync(join(FIXTURE_ROOT, "boot-"));
-    createdDirs.push(cwd);
-    const dest = join(cwd, "boot-fixture");
-
-    await scaffoldApp({ name: "boot-fixture", destination: dest });
-
-    // An empty KMS value is invalid under the crypto-shredding env contract; only absence means plaintext.
-    const hostEnv = Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([name]) =>
-          name !== "KUMIKO_DRY_RUN_ENV" &&
-          !KMS_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)),
-      ),
-    );
-    const proc = Bun.spawn({
-      cmd: ["bun", "bin/main.ts"],
-      cwd: dest,
-      env: {
-        ...hostEnv,
-        KUMIKO_DRY_RUN_ENV: "boot",
-        DEMO_ADMIN_PASSWORD: "test-admin-password-0001",
-        JWT_SECRET: "a".repeat(32),
-        KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
-        DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-        REDIS_URL: "redis://127.0.0.1:1",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-
-    expect(code, `stdout:\n${stdout}\nstderr:\n${stderr}`).toBe(0);
-    expect(`${stdout}${stderr}`).not.toContain("BOOT ABORTED");
-    expect(stdout).toContain("boot validation OK");
   });
 });

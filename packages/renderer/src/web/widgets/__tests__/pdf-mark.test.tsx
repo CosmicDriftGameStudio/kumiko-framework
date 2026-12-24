@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+// Search hits marked in a PDF text layer, and the bands drawn behind them.
+import { beforeEach, describe, expect, test } from "bun:test";
 import { markTextLayer, mergeLineRects } from "../pdf-search.ts";
+import { stubsRestoredAfterEach } from "./_widget-stage.tsx";
 
 function textLayer(lines: readonly string[]): HTMLElement {
   const container = document.createElement("div");
@@ -70,17 +72,16 @@ describe("hit bands", () => {
     Heizkosten: [new DOMRect(10, 10, 40, 12)],
     "120,00": [new DOMRect(120, 11, 30, 12)],
   };
-  const originalClientRects = HTMLElement.prototype.getClientRects;
-  const originalBoundingRect = HTMLElement.prototype.getBoundingClientRect;
+  const stubProperty = stubsRestoredAfterEach();
   beforeEach(() => {
-    HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-    HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
-      return (rectsByText[this.textContent ?? ""] ?? []) as unknown as DOMRectList;
-    };
-  });
-  afterEach(() => {
-    HTMLElement.prototype.getClientRects = originalClientRects;
-    HTMLElement.prototype.getBoundingClientRect = originalBoundingRect;
+    stubProperty(HTMLElement.prototype, "getBoundingClientRect", {
+      value: () => new DOMRect(0, 0, 200, 100),
+    });
+    stubProperty(HTMLElement.prototype, "getClientRects", {
+      value(this: HTMLElement) {
+        return rectsByText[this.textContent ?? ""] ?? [];
+      },
+    });
   });
 
   test("one match over several cells becomes one band across the gap", () => {

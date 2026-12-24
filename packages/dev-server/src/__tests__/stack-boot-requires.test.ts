@@ -71,59 +71,25 @@ describe("stack boot requirements", () => {
     warnSpy.mockRestore();
   });
 
-  const missingOptionCases: ReadonlyArray<{
-    readonly stack: string;
-    readonly option: string;
-    readonly features: () => readonly FeatureDefinition[];
-    readonly envSource?: Record<string, string>;
-  }> = [
-    {
-      stack: "composeMailStack",
-      option: "mail",
-      features: () => composeMailStack({ transports: ["smtp"] }),
-    },
-    { stack: "composeFileStack", option: "fileStorage", features: () => composeFileStack() },
-    {
-      stack: "composeGdprStack",
-      option: "kmsMode",
-      features: () => composeGdprStack(),
-      envSource: { ...BOOT_ENV, NODE_ENV: "development" },
-    },
-    {
-      stack: "composeUserDataRightsStack",
-      option: "mail",
-      features: () => composeUserDataRightsStack(),
-    },
-    {
-      stack: "composeSecurityStack",
-      option: "kmsMode",
-      features: () => composeSecurityStack(),
-      envSource: { ...BOOT_ENV, NODE_ENV: "development" },
-    },
-  ];
+  const DEV_BOOT: BootOptionOverrides = { envSource: { ...BOOT_ENV, NODE_ENV: "development" } };
+  const kms = new InMemoryKmsAdapter();
 
-  for (const { stack, option, features, envSource } of missingOptionCases) {
-    test(`${stack} without \`${option}\` names the stack and the option`, async () => {
-      await expect(bootValidate(features(), envSource ? { envSource } : {})).rejects.toThrow(
-        `${stack} needs the boot option \`${option}\``,
-      );
-    });
-  }
+  test.each<[string, string, () => readonly FeatureDefinition[], BootOptionOverrides]>([
+    ["composeMailStack", "mail", () => composeMailStack({ transports: ["smtp"] }), {}],
+    ["composeFileStack", "fileStorage", () => composeFileStack(), {}],
+    ["composeGdprStack", "kmsMode", () => composeGdprStack(), DEV_BOOT],
+    ["composeGdprStack", "mail", () => composeGdprStack({ selfService: {} }), { kms }],
+    ["composeUserDataRightsStack", "mail", () => composeUserDataRightsStack(), {}],
+    ["composeSecurityStack", "kmsMode", () => composeSecurityStack(), DEV_BOOT],
+    ["composeSecurityStack", "rateLimit", () => composeSecurityStack(), { kms, rateLimit: false }],
+  ])("%s without `%s` names the stack and the option", async (stack, option, features, boot) => {
+    await expect(bootValidate(features(), boot)).rejects.toThrow(
+      `${stack} needs the boot option \`${option}\``,
+    );
+  });
 
   test("the production default kmsMode satisfies the composeGdprStack requirement", async () => {
     await expect(bootValidate(composeGdprStack())).resolves.toBeUndefined();
-  });
-
-  test("composeSecurityStack with rateLimit: false names the rateLimit option", async () => {
-    await expect(
-      bootValidate(composeSecurityStack(), { kms: new InMemoryKmsAdapter(), rateLimit: false }),
-    ).rejects.toThrow("composeSecurityStack needs the boot option `rateLimit`");
-  });
-
-  test("composeGdprStack selfService also needs mail", async () => {
-    await expect(
-      bootValidate(composeGdprStack({ selfService: {} }), { kms: new InMemoryKmsAdapter() }),
-    ).rejects.toThrow("composeGdprStack needs the boot option `mail`");
   });
 
   const reportedBootValidationOk = (): boolean =>
@@ -131,7 +97,7 @@ describe("stack boot requirements", () => {
 
   // user and tenant carry PII, so the PII boot gate needs a KMS decision.
   const PII_KMS: BootOptionOverrides = {
-    kms: new InMemoryKmsAdapter(),
+    kms,
     blindIndexKey: Buffer.alloc(32, 7).toString("base64"),
   };
 
@@ -142,26 +108,16 @@ describe("stack boot requirements", () => {
     createTenantFeature(),
   ];
 
-  const stacksWithoutRequirements: ReadonlyArray<{
-    readonly stack: string;
-    readonly features: () => readonly FeatureDefinition[];
-  }> = [
-    { stack: "composeRendererStack", features: () => [...corePeers(), ...composeRendererStack()] },
-    {
-      stack: "composePagesStack",
-      features: () => [...corePeers(), createTemplateResolverFeature(), ...composePagesStack()],
-    },
-    { stack: "composeOpsStack", features: () => [...corePeers(), ...composeOpsStack()] },
-    { stack: "composeIdentityStack", features: () => [...corePeers(), ...composeIdentityStack()] },
-    { stack: "composeAuthStack", features: () => [...corePeers(), ...composeAuthStack()] },
-  ];
-
-  for (const { stack, features } of stacksWithoutRequirements) {
-    test(`${stack} needs no boot option`, async () => {
-      await expect(bootValidate(features(), PII_KMS)).resolves.toBeUndefined();
-      expect(reportedBootValidationOk()).toBe(true);
-    });
-  }
+  test.each<[string, () => readonly FeatureDefinition[]]>([
+    ["composeRendererStack", () => composeRendererStack()],
+    ["composePagesStack", () => [createTemplateResolverFeature(), ...composePagesStack()]],
+    ["composeOpsStack", () => composeOpsStack()],
+    ["composeIdentityStack", () => composeIdentityStack()],
+    ["composeAuthStack", () => composeAuthStack()],
+  ])("%s needs no boot option", async (_stack, features) => {
+    await expect(bootValidate([...corePeers(), ...features()], PII_KMS)).resolves.toBeUndefined();
+    expect(reportedBootValidationOk()).toBe(true);
+  });
 
   test("composeSaasStack stripe without `billing` only warns at boot", async () => {
     await expect(

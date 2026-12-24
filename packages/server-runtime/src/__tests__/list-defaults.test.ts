@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createJobsFeature, JOBS_FEATURE } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import {
@@ -9,12 +9,14 @@ import {
   type FeatureDefinition,
   type ListColumnSpec,
   type ListDefaultsOptions,
+  type ListTableOptions,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { composeAppFeatures } from "../boot/shared-boot-steps.ts";
 import { composeFeatures } from "../compose-features.ts";
+import { captureConsoleForEachTest } from "./captured-io.ts";
 
 const FULL: ListDefaultsOptions = {
   table: {
@@ -27,6 +29,8 @@ const FULL: ListDefaultsOptions = {
   },
   pinFirstColumn: true,
 };
+
+const { export: _export, ...TABLE_WITHOUT_EXPORT } = FULL.table;
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const rowsSchema = z.object({
@@ -72,33 +76,13 @@ const shopFeature = defineFeature("shop", (r) => {
 const OWN_TABLE = { columnPicker: false, density: { default: "compact" } } as const;
 const PINNED_COLUMNS: readonly ListColumnSpec[] = ["id", { field: "name", pinned: "right" }];
 const jobsOverride = defineFeature(JOBS_FEATURE, (r) => {
-  r.screen({
-    id: "own-table",
-    type: "projectionList",
-    query: ROWS_QN,
-    columns: ["id", "name"],
-    table: OWN_TABLE,
-  });
-  r.screen({ id: "own-pin", type: "projectionList", query: ROWS_QN, columns: PINNED_COLUMNS });
-  r.screen({
-    id: "own-pinning-off",
-    type: "projectionList",
-    query: ROWS_QN,
-    columns: ["id", "name"],
-    table: { pinning: false },
-  });
-  r.screen({
-    id: "own-object-column",
-    type: "projectionList",
-    query: ROWS_QN,
-    columns: [{ field: "id", label: "jobs.id", width: 80 }, "name"],
-  });
-  r.screen({
-    id: "own-hidden-first",
-    type: "projectionList",
-    query: ROWS_QN,
-    columns: [{ field: "id", hidden: true }, "name"],
-  });
+  const list = (id: string, columns: readonly ListColumnSpec[], table?: ListTableOptions) =>
+    r.screen({ id, type: "projectionList", query: ROWS_QN, columns, ...(table && { table }) });
+  list("own-table", ["id", "name"], OWN_TABLE);
+  list("own-pin", PINNED_COLUMNS);
+  list("own-pinning-off", ["id", "name"], { pinning: false });
+  list("own-object-column", [{ field: "id", label: "jobs.id", width: 80 }, "name"]);
+  list("own-hidden-first", [{ field: "id", hidden: true }, "name"]);
   r.screen({
     id: "detail",
     type: "projectionDetail",
@@ -168,6 +152,8 @@ const withJobsOverride = () =>
   composeFeatures([jobsOverride], { includeBundled: false, listDefaults: FULL });
 
 describe("composeFeatures listDefaults", () => {
+  const output = captureConsoleForEachTest();
+
   test("applies the block and pins the first column on every list, bundled and app", () => {
     const features = composeFeatures([shopFeature], { includeBundled: true, listDefaults: FULL });
 
@@ -187,64 +173,8 @@ describe("composeFeatures listDefaults", () => {
     const shopList = listScreenOf(features, "shop", "item-list");
     expect(shopList.table).toEqual(FULL.table);
     expect(shopList.columns[0]).toEqual({ field: "name", pinned: "left" });
-    const { export: _shopExport, ...shopWithoutExport } = FULL.table;
-    expect(relatedListOf(features, "shop", "item-detail").table).toEqual(shopWithoutExport);
+    expect(relatedListOf(features, "shop", "item-detail").table).toEqual(TABLE_WITHOUT_EXPORT);
 
-    expect(() => validateBoot(withBootValidatorFixture(features))).not.toThrow();
-  });
-
-  test("an app feature takes the block on its lists and relatedList sections", () => {
-    const crm = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "contact",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "contact:rows",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: OPEN_TO_ALL,
-        outputSchema: rowsSchema,
-      });
-      r.screen({
-        id: "contact-list",
-        type: "entityList",
-        entity: "contact",
-        columns: ["name"],
-        dormant: true,
-      });
-      r.screen({
-        id: "contact-detail",
-        dormant: true,
-        type: "projectionDetail",
-        query: "crm:query:contact:rows",
-        layout: {
-          sections: [
-            {
-              kind: "relatedList",
-              title: "Rows",
-              query: "crm:query:contact:rows",
-              columns: ["name"],
-            },
-          ],
-        },
-      });
-    });
-    const features = composeFeatures([crm, shopFeature], {
-      includeBundled: true,
-      listDefaults: FULL,
-    });
-
-    const list = listScreenOf(features, "crm", "contact-list");
-    expect(list.table).toEqual(FULL.table);
-    expect(list.columns[0]).toEqual({ field: "name", pinned: "left" });
-
-    const { export: _export, ...withoutExport } = FULL.table;
-    expect(relatedListOf(features, "crm", "contact-detail").table).toEqual(withoutExport);
-
-    expect(listScreenOf(features, "shop", "item-list").table).toEqual(FULL.table);
     expect(() => validateBoot(withBootValidatorFixture(features))).not.toThrow();
   });
 
@@ -303,8 +233,7 @@ describe("composeFeatures listDefaults", () => {
   test("relatedList gets the block without export, own keys win, first column pinned", () => {
     const features = withJobsOverride();
     const section = relatedListOf(features, JOBS_FEATURE, "detail");
-    const { export: _export, ...withoutExport } = FULL.table;
-    expect(section.table).toEqual({ ...withoutExport, resizing: false });
+    expect(section.table).toEqual({ ...TABLE_WITHOUT_EXPORT, resizing: false });
     expect(section.columns[0]).toEqual({ field: "id", pinned: "left" });
     const detail = screenOf(features, JOBS_FEATURE, "detail");
     if (detail.type !== "projectionDetail") throw new Error("not a projectionDetail");
@@ -317,8 +246,7 @@ describe("composeFeatures listDefaults", () => {
 
   test("entityEdit relatedList gets the block without export and the first column pinned", () => {
     const section = relatedListOf(withJobsOverride(), JOBS_FEATURE, "edit");
-    const { export: _export, ...withoutExport } = FULL.table;
-    expect(section.table).toEqual(withoutExport);
+    expect(section.table).toEqual(TABLE_WITHOUT_EXPORT);
     expect(section.columns[0]).toEqual({ field: "id", pinned: "left" });
   });
 
@@ -365,14 +293,10 @@ describe("composeFeatures listDefaults", () => {
 
   test("composing twice with includeBundled does not warn about bundled copies", () => {
     const once = composeFeatures([shopFeature], { includeBundled: true, listDefaults: FULL });
-    const warn = spyOn(console, "warn");
-    try {
-      const twice = composeFeatures([...once], { includeBundled: true, listDefaults: FULL });
-      expect(warn).not.toHaveBeenCalled();
-      expect(twice.map((f) => f.name)).toEqual(once.map((f) => f.name));
-    } finally {
-      warn.mockRestore();
-    }
+    output.clear();
+    const twice = composeFeatures([...once], { includeBundled: true, listDefaults: FULL });
+    expect(output.lines.warn).toHaveLength(0);
+    expect(twice.map((f) => f.name)).toEqual(once.map((f) => f.name));
   });
 
   test("composeAppFeatures passes listDefaults through", () => {

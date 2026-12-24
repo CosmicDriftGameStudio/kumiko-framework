@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { fireEvent, waitFor } from "@testing-library/react";
+// PdfViewer: page fit, toolbar, search, hits set by the host, scroll anchoring.
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { type ReactElement, type ReactNode, Suspense } from "react";
-import { render, screen } from "../../__tests__/test-utils.tsx";
+import { type ComponentProps, Suspense } from "react";
+import { fireEvent, render, screen, waitFor } from "../../__tests__/test-utils.tsx";
 import { PdfViewer } from "../pdf-viewer.tsx";
+import { stubsRestoredAfterEach } from "./_widget-stage.tsx";
 
 // Stands in for pdf.js' TextLayer: writes the page's text items as spans, like the real layer.
 class FakeTextLayer {
@@ -20,17 +21,14 @@ class FakeTextLayer {
 }
 mock.module("pdfjs-dist", () => ({ TextLayer: FakeTextLayer }));
 
-function renderViewer(viewer: ReactNode): void {
-  render(<Suspense fallback={null}>{viewer}</Suspense>);
-}
-
 const PAGE_TEXTS = [
   ["Techem Energy Services", "Heizkostenabrechnung"],
   ["Ergebnis je Nutzeinheit"],
   ["Heizung Whg. 3", "Heizung Whg. 4"],
 ];
 
-// React's use() reads status/value off a settled thenable instead of suspending, so the viewer mounts synchronously.
+// React's use() reads status/value off a settled thenable instead of suspending, so the viewer
+// mounts synchronously.
 function settled<T>(value: T): Promise<T> {
   return Object.assign(Promise.resolve(value), { status: "fulfilled" as const, value });
 }
@@ -51,14 +49,37 @@ function fakeDocument(): PDFDocumentProxy {
   return document as unknown as PDFDocumentProxy;
 }
 
+const viewer = (props: Partial<ComponentProps<typeof PdfViewer>> = {}) => (
+  <Suspense fallback={null}>
+    <PdfViewer document={fakeDocument()} {...props} />
+  </Suspense>
+);
+
+function jumpToPage(pageNumber: string): void {
+  const input = screen.getByLabelText("Page number");
+  fireEvent.change(input, { target: { value: pageNumber } });
+  fireEvent.keyDown(input, { key: "Enter" });
+}
+
+function searchFor(term: string): void {
+  fireEvent.click(screen.getByLabelText("Search in document"));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: term } });
+}
+
+const matchCount = () => screen.getByTestId("pdf-match-count").textContent;
+const zoom = () => screen.getByTestId("pdf-zoom").textContent;
+
 class IdleIntersectionObserver {
   observe(): void {}
   unobserve(): void {}
   disconnect(): void {}
 }
 
-const originalObserver = globalThis.IntersectionObserver;
-const originalScrollIntoView = Element.prototype.scrollIntoView;
+const stubProperty = stubsRestoredAfterEach();
+// Without IntersectionObserver every slot counts as seen, so the pages render.
+const renderEveryPage = () =>
+  stubProperty(globalThis, "IntersectionObserver", { value: undefined });
+
 const scrolledPages: string[] = [];
 const scrolledHits: string[] = [];
 const scrolledSheets: string[] = [];
@@ -69,11 +90,8 @@ beforeEach(() => {
   scrolledHits.length = 0;
   scrolledSheets.length = 0;
   scrollOrder.length = 0;
-  Object.assign(globalThis, { IntersectionObserver: IdleIntersectionObserver });
-  Element.prototype.scrollIntoView = function scrollIntoView(
-    this: Element,
-    options?: boolean | ScrollIntoViewOptions,
-  ) {
+  stubProperty(globalThis, "IntersectionObserver", { value: IdleIntersectionObserver });
+  const value = function (this: Element, options?: boolean | ScrollIntoViewOptions) {
     const block = typeof options === "object" ? (options.block ?? "") : "";
     const isHit = this.classList.contains("pdf-hit-active");
     scrollOrder.push(`${isHit ? "hit" : (this.getAttribute("data-pdf-page") ?? "sheet")}:${block}`);
@@ -83,37 +101,16 @@ beforeEach(() => {
       scrolledSheets.push(slot.getAttribute("data-pdf-page") ?? "");
     scrolledPages.push(this.getAttribute("data-pdf-page") ?? "");
   };
-});
-
-afterEach(() => {
-  Object.assign(globalThis, { IntersectionObserver: originalObserver });
-  Element.prototype.scrollIntoView = originalScrollIntoView;
+  stubProperty(Element.prototype, "scrollIntoView", { value });
 });
 
 describe("PdfViewer fit-page with pagesOnly", () => {
-  const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
-  const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
   const PAGE_HEIGHT = 842 * (96 / 72);
 
   beforeEach(() => {
     // A wide pane, so only the height can limit the scale.
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-      configurable: true,
-      get: () => 2000,
-    });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
-      configurable: true,
-      get: () => 400,
-    });
-  });
-  afterEach(() => {
-    for (const [name, descriptor] of [
-      ["clientHeight", originalHeight],
-      ["clientWidth", originalWidth],
-    ] as const) {
-      if (descriptor === undefined) Reflect.deleteProperty(HTMLElement.prototype, name);
-      else Object.defineProperty(HTMLElement.prototype, name, descriptor);
-    }
+    stubProperty(HTMLElement.prototype, "clientWidth", { get: () => 2000 });
+    stubProperty(HTMLElement.prototype, "clientHeight", { get: () => 400 });
   });
 
   function placeholderHeight(): number {
@@ -122,26 +119,25 @@ describe("PdfViewer fit-page with pagesOnly", () => {
   }
 
   test("a tall page in a short pane shrinks to the pane height", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} pagesOnly />);
+    render(viewer({ pagesOnly: true }));
     await screen.findByTestId("pdf-page-1");
     expect(placeholderHeight()).toBeCloseTo(400, 3);
   });
 
   test("without pagesOnly the page only fits the width", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} />);
+    render(viewer());
     await screen.findByTestId("pdf-page-1");
     expect(placeholderHeight()).toBeCloseTo(PAGE_HEIGHT, 3);
   });
 });
 
 describe("PdfViewer", () => {
-  test("renders toolbar, thumbnail rail and one slot per page without rendering any page yet", async () => {
-    const document = fakeDocument();
-    renderViewer(<PdfViewer document={document} />);
+  test("shows toolbar, thumbnail rail and one slot per page before rendering a page", async () => {
+    render(viewer());
     await screen.findByTestId("pdf-toolbar");
     screen.getByLabelText("Page number");
     screen.getByText("of 3");
-    expect(screen.getByTestId("pdf-zoom").textContent).toBe("100 %");
+    expect(zoom()).toBe("100 %");
     screen.getByRole("navigation", { name: "Pages" });
     screen.getByTestId("pdf-thumbnail-3");
     screen.getByTestId("pdf-page-2");
@@ -149,76 +145,70 @@ describe("PdfViewer", () => {
   });
 
   test("a default viewer keeps its 480px floor", async () => {
-    const document = fakeDocument();
-    renderViewer(<PdfViewer document={document} />);
+    render(viewer());
     expect((await screen.findByTestId("pdf-viewer")).className).toContain("min-h-[480px]");
   });
 
   test("fill drops the floor so the host layout sizes the viewer", async () => {
-    const document = fakeDocument();
-    renderViewer(<PdfViewer document={document} fill />);
-    const viewer = await screen.findByTestId("pdf-viewer");
-    expect(viewer.className).not.toContain("min-h-[480px]");
-    expect(viewer.className).toContain("min-h-0");
+    render(viewer({ fill: true }));
+    const pane = await screen.findByTestId("pdf-viewer");
+    expect(pane.className).not.toContain("min-h-[480px]");
+    expect(pane.className).toContain("min-h-0");
   });
 
   test("page input jumps to the page and reports it", async () => {
     const onPageChange = mock((_page: number) => {});
-    renderViewer(<PdfViewer document={fakeDocument()} onPageChange={onPageChange} />);
-    const input = await screen.findByLabelText("Page number");
-    fireEvent.change(input, { target: { value: "3" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    render(viewer({ onPageChange }));
+    await screen.findByLabelText("Page number");
+    jumpToPage("3");
     expect(scrolledPages).toContain("3");
     expect(onPageChange).toHaveBeenCalledWith(3);
     expect(screen.getByTestId("pdf-thumbnail-3").getAttribute("aria-current")).toBe("page");
   });
 
   test("an out-of-range page number is clamped", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} />);
-    const input = await screen.findByLabelText("Page number");
-    fireEvent.change(input, { target: { value: "99" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    render(viewer());
+    await screen.findByLabelText("Page number");
+    jumpToPage("99");
     expect(scrolledPages).toContain("3");
   });
 
   test("zoom buttons step the percentage", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} />);
+    render(viewer());
     await screen.findByTestId("pdf-toolbar");
     fireEvent.click(screen.getByLabelText("Zoom in"));
-    expect(screen.getByTestId("pdf-zoom").textContent).toBe("125 %");
+    expect(zoom()).toBe("125 %");
     fireEvent.click(screen.getByLabelText("Zoom out"));
     fireEvent.click(screen.getByLabelText("Zoom out"));
-    expect(screen.getByTestId("pdf-zoom").textContent).toBe("75 %");
+    expect(zoom()).toBe("75 %");
   });
 
   test("search counts matches across pages, steps through them and jumps to the page", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} />);
+    render(viewer());
     await screen.findByTestId("pdf-toolbar");
-    fireEvent.click(screen.getByLabelText("Search in document"));
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "heizung" } });
+    searchFor("heizung");
     // The scroll runs in a passive effect after the render that shows the count.
     await waitFor(() => {
-      expect(screen.getByTestId("pdf-match-count").textContent).toBe("Match 1 of 2");
+      expect(matchCount()).toBe("Match 1 of 2");
       expect(scrolledPages).toContain("3");
     });
     fireEvent.click(screen.getByLabelText("Next match"));
-    expect(screen.getByTestId("pdf-match-count").textContent).toBe("Match 2 of 2");
+    expect(matchCount()).toBe("Match 2 of 2");
     fireEvent.click(screen.getByLabelText("Next match"));
-    expect(screen.getByTestId("pdf-match-count").textContent).toBe("Match 1 of 2");
+    expect(matchCount()).toBe("Match 1 of 2");
   });
 
   test("a term without hits says so", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} />);
+    render(viewer());
     await screen.findByTestId("pdf-toolbar");
-    fireEvent.click(screen.getByLabelText("Search in document"));
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Wasserschaden" } });
-    await waitFor(() => expect(screen.getByTestId("pdf-match-count").textContent).toBe("No match"));
+    searchFor("Wasserschaden");
+    await waitFor(() => expect(matchCount()).toBe("No match"));
   });
 
   test("searchTerm opens the search on the first hit", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} searchTerm="Nutzeinheit" />);
+    render(viewer({ searchTerm: "Nutzeinheit" }));
     await waitFor(() => {
-      expect(screen.getByTestId("pdf-match-count").textContent).toBe("Match 1 of 1");
+      expect(matchCount()).toBe("Match 1 of 1");
       expect(scrolledPages).toContain("2");
     });
     expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("Nutzeinheit");
@@ -226,36 +216,19 @@ describe("PdfViewer", () => {
 
   test("a controlled matchIndex scrolls to that hit and reports count and index", async () => {
     const onMatchesChange = mock((_info: { count: number; index: number }) => {});
-    const view = (index: number): ReactElement => (
-      <Suspense fallback={null}>
-        <PdfViewer
-          document={fakeDocument()}
-          searchTerm="heiz"
-          matchIndex={index}
-          onMatchesChange={onMatchesChange}
-        />
-      </Suspense>
-    );
-    const { rerender } = render(view(0));
+    const hosted = { searchTerm: "heiz", onMatchesChange };
+    const { rerender } = render(viewer({ ...hosted, matchIndex: 0 }));
     await waitFor(() => expect(onMatchesChange).toHaveBeenCalledWith({ count: 3, index: 0 }));
     expect(scrolledPages).toContain("1");
     scrolledPages.length = 0;
-    rerender(view(2));
+    rerender(viewer({ ...hosted, matchIndex: 2 }));
     await waitFor(() => expect(onMatchesChange).toHaveBeenCalledWith({ count: 3, index: 2 }));
     expect(scrolledPages).toContain("3");
   });
 
-  test("pagesOnly shows the pages and the host-stepped hit without thumbnail rail and toolbar", async () => {
+  test("pagesOnly shows the pages and the host-stepped hit without rail and toolbar", async () => {
     const onMatchesChange = mock((_info: { count: number; index: number }) => {});
-    renderViewer(
-      <PdfViewer
-        document={fakeDocument()}
-        searchTerm="Whg. 4"
-        matchIndex={0}
-        onMatchesChange={onMatchesChange}
-        pagesOnly
-      />,
-    );
+    render(viewer({ searchTerm: "Whg. 4", matchIndex: 0, onMatchesChange, pagesOnly: true }));
     await screen.findByTestId("pdf-page-3");
     await waitFor(() => expect(onMatchesChange).toHaveBeenCalledWith({ count: 1, index: 0 }));
     expect(scrolledPages).toContain("3");
@@ -263,8 +236,9 @@ describe("PdfViewer", () => {
     expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
   });
 
-  test("pages share the pane width at 100% so fit-to-width can measure it, and only overflow when zoomed in", async () => {
-    renderViewer(<PdfViewer document={fakeDocument()} />);
+  test("pages share the pane width at 100 % and only overflow when zoomed in", async () => {
+    render(viewer());
+    // Fit-to-width measures the pages at the pane's width.
     const pages = await screen.findByTestId("pdf-pages");
     expect(pages.className).toContain("w-full");
     expect(pages.className).not.toContain("w-max");
@@ -273,33 +247,30 @@ describe("PdfViewer", () => {
   });
 
   test("the active hit's page top comes into view first, then the hit itself", async () => {
-    // Without IntersectionObserver every slot counts as seen, so the pages render.
-    Object.assign(globalThis, { IntersectionObserver: undefined });
-    renderViewer(<PdfViewer document={fakeDocument()} searchTerm="Whg. 4" matchIndex={0} />);
+    renderEveryPage();
+    render(viewer({ searchTerm: "Whg. 4", matchIndex: 0 }));
     await waitFor(() => expect(scrolledHits).toEqual(["Whg. 4"]));
     const hitAt = scrollOrder.indexOf("hit:nearest");
     expect(scrollOrder[hitAt - 1]).toBe("sheet:start");
   });
 
   test("the opening page re-anchors once rendered, until the reader jumps elsewhere", async () => {
-    Object.assign(globalThis, { IntersectionObserver: undefined });
-    renderViewer(<PdfViewer document={fakeDocument()} initialPage={3} />);
+    renderEveryPage();
+    render(viewer({ initialPage: 3 }));
     await waitFor(() => expect(scrolledSheets).toContain("3"));
-    const input = screen.getByLabelText("Page number");
-    fireEvent.change(input, { target: { value: "1" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    jumpToPage("1");
     scrolledSheets.length = 0;
     scrolledPages.length = 0;
     fireEvent.click(screen.getByLabelText("Zoom in"));
-    await waitFor(() => expect(screen.getByTestId("pdf-zoom").textContent).toBe("125 %"));
+    await waitFor(() => expect(zoom()).toBe("125 %"));
     await screen.findByTestId("pdf-page-3");
     expect(scrolledSheets).not.toContain("3");
     expect(scrolledPages).not.toContain("3");
   });
 
-  test("markTerm marks the passage, re-anchors its rendered page top and leaves the search closed but usable", async () => {
-    Object.assign(globalThis, { IntersectionObserver: undefined });
-    renderViewer(<PdfViewer document={fakeDocument()} markTerm="Whg. 4" initialPage={3} />);
+  test("markTerm marks the passage and re-anchors its page, search stays usable", async () => {
+    renderEveryPage();
+    render(viewer({ markTerm: "Whg. 4", initialPage: 3 }));
     const page = await screen.findByTestId("pdf-page-3");
     await waitFor(() => expect(page.querySelector("mark.pdf-hit")?.textContent).toBe("Whg. 4"));
     expect(page.querySelector(".pdf-hit-active")).toBeNull();
@@ -308,11 +279,8 @@ describe("PdfViewer", () => {
     await waitFor(() => expect(scrolledSheets).toContain("3"));
     expect(scrolledSheets).not.toContain("1");
     expect(screen.queryByRole("searchbox")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Search in document"));
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Nutzeinheit" } });
-    await waitFor(() =>
-      expect(screen.getByTestId("pdf-match-count").textContent).toBe("Match 1 of 1"),
-    );
+    searchFor("Nutzeinheit");
+    await waitFor(() => expect(matchCount()).toBe("Match 1 of 1"));
     await waitFor(() => expect(page.querySelector("mark.pdf-hit")).toBeNull());
   });
 });

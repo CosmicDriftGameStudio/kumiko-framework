@@ -23,7 +23,6 @@
     "packages/cli/src/commands/__tests__/subcommand-validation.test.ts": 5,
     "packages/cli/src/commands/ops/__tests__/ops.test.ts": 3,
     "packages/cli/src/commands/ops/__tests__/seed.test.ts": 2,
-    "packages/dev-server/src/__tests__/run-dev-app-boot-validation.test.ts": 3,
     "packages/feature-ast/src/__tests__/collect-source-files.test.ts": 2,
     "packages/framework/src/__tests__/schema-cli-validate-boot-options.test.ts": 3,
     "packages/framework/src/db/__tests__/entity-field-encryption.test.ts": 3,

@@ -13,13 +13,18 @@ import {
 const tenant = testTenantId(1);
 
 describe("createLateBoundEffectiveFeatures", () => {
+  function enabledFor(lateBindings: ReturnType<typeof createDevLateBindings>) {
+    const wrapper = createLateBoundEffectiveFeatures(lateBindings, true);
+    if (!wrapper) throw new Error("wrapper expected when enabled");
+    return wrapper;
+  }
+
   test("returns undefined when disabled", () => {
     expect(createLateBoundEffectiveFeatures(createDevLateBindings(), false)).toBeUndefined();
   });
 
   test("throws a boot-order error before the tier resolver is bound, trialGate falls back to false", async () => {
-    const wrapper = createLateBoundEffectiveFeatures(createDevLateBindings(), true);
-    if (!wrapper) throw new Error("wrapper expected when enabled");
+    const wrapper = enabledFor(createDevLateBindings());
     expect(() => wrapper(tenant)).toThrow(
       "tier-resolver: extension found but resolver not yet built — boot order issue?",
     );
@@ -28,8 +33,7 @@ describe("createLateBoundEffectiveFeatures", () => {
 
   test("delegates resolution and trialGate to the bound resolver", async () => {
     const lateBindings = createDevLateBindings();
-    const wrapper = createLateBoundEffectiveFeatures(lateBindings, true);
-    if (!wrapper) throw new Error("wrapper expected when enabled");
+    const wrapper = enabledFor(lateBindings);
     const seenTenants: string[] = [];
     const gateCalls: Array<[string, string]> = [];
     const fake: EffectiveFeaturesResolver = Object.assign(
@@ -54,8 +58,7 @@ describe("createLateBoundEffectiveFeatures", () => {
 
   test("trialGate resolves to false when the bound resolver has none", async () => {
     const lateBindings = createDevLateBindings();
-    const wrapper = createLateBoundEffectiveFeatures(lateBindings, true);
-    if (!wrapper) throw new Error("wrapper expected when enabled");
+    const wrapper = enabledFor(lateBindings);
     lateBindings.tierResolver = Object.assign((): ReadonlySet<string> => new Set<string>(), {});
     expect(await wrapper.trialGate?.(tenant, "x")).toBe(false);
   });
@@ -99,17 +102,11 @@ describe("wireDevAuth late-bound auth fragments", () => {
   });
 
   test("sessionAuthFragment is undefined without a mounted provider or without auth", () => {
-    expect(
-      wireDevAuth(sessionsOnly, undefined, false, createDevLateBindings()).sessionAuthFragment,
-    ).toBeUndefined();
-    expect(
-      wireDevAuth(
-        { ...sessionsOnly, effectiveAuth: undefined },
-        undefined,
-        true,
-        createDevLateBindings(),
-      ).sessionAuthFragment,
-    ).toBeUndefined();
+    const withoutAuth = { ...sessionsOnly, effectiveAuth: undefined };
+    const unmounted = wireDevAuth(sessionsOnly, undefined, false, createDevLateBindings());
+    const authless = wireDevAuth(withoutAuth, undefined, true, createDevLateBindings());
+    expect(unmounted.sessionAuthFragment).toBeUndefined();
+    expect(authless.sessionAuthFragment).toBeUndefined();
   });
 
   test("PAT tokenVerifier throws before binding, then returns the bound verifier's result", async () => {

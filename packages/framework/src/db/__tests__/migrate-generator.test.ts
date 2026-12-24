@@ -1,8 +1,7 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { EntityTableMeta, IndexMeta } from "../entity-table-meta.ts";
+import type { ColumnMeta, EntityTableMeta, IndexMeta } from "../entity-table-meta.ts";
 import {
   assertUniqueTableNames,
   assertValidMigrationName,
@@ -12,575 +11,145 @@ import {
   renderMigrationSql,
   snapshotFromMetas,
 } from "../migrate-generator.ts";
+import { migrationSql, tableMeta, tenantColumn, withTempDir } from "./unit-stage.ts";
 
-function meta(
-  tableName: string,
-  extraColumn?: EntityTableMeta["columns"][number],
-  source: EntityTableMeta["source"] = "unmanaged",
-): EntityTableMeta {
-  return {
-    tableName,
-    source,
-    indexes: [],
-    columns: [
-      { name: "id", pgType: "uuid", notNull: true, primaryKey: true },
-      ...(extraColumn ? [extraColumn] : []),
-    ],
-  };
-}
-
-function metaWithIndexes(
+const text = (name: string, notNull = false): ColumnMeta => ({ name, pgType: "text", notNull });
+const envelope: ColumnMeta = { name: "envelope", pgType: "jsonb", notNull: true };
+const managedTable = (tableName: string, ...columns: ColumnMeta[]) =>
+  tableMeta(tableName, columns, { source: "managed" });
+const indexedTable = (
   tableName: string,
   indexes: readonly IndexMeta[],
   source: EntityTableMeta["source"] = "unmanaged",
-): EntityTableMeta {
-  return {
-    tableName,
-    source,
-    indexes,
-    columns: [{ name: "id", pgType: "uuid", notNull: true, primaryKey: true }],
-  };
-}
+) => tableMeta(tableName, [], { indexes, source });
 
-describe("snapshotFromMetas", () => {
-  test("sorts tables by name for stable snapshots", () => {
-    const snap = snapshotFromMetas([meta("zebras"), meta("apples")]);
-    expect(snap.tables.map((t) => t.tableName)).toEqual(["apples", "zebras"]);
-    expect(snap.version).toBe(1);
+const diffOf = (prev: readonly EntityTableMeta[], next: readonly EntityTableMeta[]) =>
+  diffSnapshots(snapshotFromMetas(prev), snapshotFromMetas(next));
+
+const generate = (prev: readonly EntityTableMeta[] | null, next: readonly EntityTableMeta[]) =>
+  generateMigration({
+    metas: next,
+    prevSnapshot: prev && snapshotFromMetas(prev),
+    name: "step",
+    sequenceNumber: 2,
   });
 
-  test("sorts by codepoint, not locale — deterministic across ICU locales", () => {
-    // localeCompare orders case-insensitively ("apple" < "Zebra"); codepoint
-    // puts uppercase (U+005A) before lowercase (U+0061) → "Zebra" < "apple".
-    // The snapshot JSON is byte-compared and the order carries into the
-    // generated migration SQL, so a revert to localeCompare would reorder the
-    // committed bytes depending on the runner's ICU locale. Fails the moment
-    // anyone swaps compareByCodepoint back to localeCompare.
-    const snap = snapshotFromMetas([meta("apple"), meta("Zebra")]);
-    expect(snap.tables.map((t) => t.tableName)).toEqual(["Zebra", "apple"]);
+describe("snapshotFromMetas", () => {
+  test("sorts tables by name", () => {
+    const snapshot = snapshotFromMetas([tableMeta("zebras"), tableMeta("apples")]);
+    expect(snapshot.tables.map((t) => t.tableName)).toEqual(["apples", "zebras"]);
+    expect(snapshot.version).toBe(1);
+  });
+
+  // The snapshot is compared byte by byte and its order reaches the migration SQL. localeCompare
+  // puts "apple" first and would make both depend on the runner's locale.
+  test("sorts by codepoint, not locale", () => {
+    const snapshot = snapshotFromMetas([tableMeta("apple"), tableMeta("Zebra")]);
+    expect(snapshot.tables.map((t) => t.tableName)).toEqual(["Zebra", "apple"]);
   });
 });
 
 describe("diffSnapshots", () => {
-  test("null prev → all tables are new", () => {
-    const next = snapshotFromMetas([meta("tasks")]);
-    const diff = diffSnapshots(null, next);
+  test("without a previous snapshot every table is new", () => {
+    const diff = diffSnapshots(null, snapshotFromMetas([tableMeta("tasks")]));
     expect(diff.newTables.map((t) => t.tableName)).toEqual(["tasks"]);
     expect(diff.droppedTables).toEqual([]);
   });
 
-  test("detects dropped table and new column", () => {
-    const prev = snapshotFromMetas([meta("tasks"), meta("legacy")]);
-    const next = snapshotFromMetas([
-      meta("tasks", { name: "title", pgType: "text", notNull: true }),
-    ]);
-    const diff = diffSnapshots(prev, next);
+  test("detects a dropped table and a new column", () => {
+    const diff = diffOf(
+      [tableMeta("tasks"), tableMeta("legacy")],
+      [tableMeta("tasks", [text("title", true)])],
+    );
     expect(diff.droppedTables).toEqual(["legacy"]);
     expect(diff.changedTables[0]?.newColumns.map((c) => c.name)).toEqual(["title"]);
   });
 });
 
-describe("renderMigrationSql / generateMigration", () => {
-  test("emits CREATE TABLE for new tables", () => {
-    const diff = diffSnapshots(null, snapshotFromMetas([meta("tasks")]));
+describe("a new table", () => {
+  test("renderMigrationSql emits CREATE TABLE under the migration name", () => {
+    const diff = diffSnapshots(null, snapshotFromMetas([tableMeta("tasks")]));
     const sql = renderMigrationSql(diff, { name: "init", sequenceNumber: 1 });
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS "tasks"');
     expect(sql).toContain("Migration 0001_init");
   });
 
-  test("generateMigration bundles snapshot + sql", () => {
-    const out = generateMigration({
-      metas: [meta("tasks")],
-      prevSnapshot: null,
-      name: "init",
-      sequenceNumber: 1,
-    });
+  test("generateMigration bundles snapshot, SQL and file name", () => {
+    const metas = [tableMeta("tasks")];
+    const out = generateMigration({ metas, prevSnapshot: null, name: "init", sequenceNumber: 1 });
     expect(out.snapshot.tables).toHaveLength(1);
     expect(out.sqlContent).toContain("0001_init");
     expect(out.filename).toBe("0001_init.sql");
   });
 });
 
-describe("renderMigrationSql — managed recreate vs unmanaged in-place", () => {
-  test("managed: NOT NULL column without default → DROP+CREATE, no in-place ADD", () => {
-    const prev = snapshotFromMetas([meta("read_secrets", undefined, "managed")]);
-    const next = snapshotFromMetas([
-      meta("read_secrets", { name: "envelope", pgType: "jsonb", notNull: true }, "managed"),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "secrets",
-      sequenceNumber: 2,
-    });
-    expect(sql).toContain('DROP TABLE IF EXISTS "read_secrets";');
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS "read_secrets"');
+describe("changed columns of a managed table", () => {
+  test("a NOT NULL column without default recreates the table", () => {
+    const sql = migrationSql(managedTable("read_a"), managedTable("read_a", envelope));
+    expect(sql).toContain('DROP TABLE IF EXISTS "read_a";');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS "read_a"');
     expect(sql).not.toContain("ADD COLUMN");
     expect(sql).toContain(
-      "-- WARN: destructive change (new NOT NULL column(s) without default: envelope) forces DROP+CREATE + full event replay.",
+      "-- WARN: destructive change (new NOT NULL column(s) without default: envelope) " +
+        "forces DROP+CREATE + full event replay.",
     );
     expect(sql).toContain("Consider an Expand/Contract split across two releases");
   });
 
-  test("managed: column rename (drop + add NOT NULL) → DROP+CREATE with new shape", () => {
-    const prev = snapshotFromMetas([
-      meta("read_a", { name: "old_name", pgType: "text", notNull: true }, "managed"),
-    ]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "new_name", pgType: "text", notNull: true }, "managed"),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "rename",
-      sequenceNumber: 3,
-    });
+  test("a renamed column recreates the table with the new shape", () => {
+    const sql = migrationSql(
+      managedTable("read_a", text("old_name", true)),
+      managedTable("read_a", text("new_name", true)),
+    );
     expect(sql).toContain('DROP TABLE IF EXISTS "read_a";');
     expect(sql).toContain('"new_name"');
     expect(sql).not.toContain("DROP COLUMN");
   });
 
-  test("managed: additive nullable column → in-place ADD COLUMN, no recreate", () => {
-    const prev = snapshotFromMetas([meta("read_a", undefined, "managed")]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "note", pgType: "text", notNull: false }, "managed"),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), { name: "note", sequenceNumber: 4 });
+  test("a nullable column is added in place", () => {
+    const sql = migrationSql(managedTable("read_a"), managedTable("read_a", text("note")));
     expect(sql).toContain('ALTER TABLE "read_a" ADD COLUMN "note"');
     expect(sql).not.toContain("DROP TABLE");
     expect(sql).not.toContain("WARN: destructive change");
   });
 
-  test("unmanaged: NOT NULL column without default → in-place ADD (real data, never recreated)", () => {
-    const prev = snapshotFromMetas([meta("app_data")]);
-    const next = snapshotFromMetas([
-      meta("app_data", { name: "envelope", pgType: "jsonb", notNull: true }),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "appdata",
-      sequenceNumber: 5,
-    });
-    expect(sql).toContain('ALTER TABLE "app_data" ADD COLUMN "envelope"');
-    expect(sql).not.toContain("DROP TABLE");
-    expect(sql).not.toContain("WARN: destructive change");
-  });
-
-  test("unmanaged: timestamptz → date type change emits an explicit UTC-anchored USING clause", () => {
-    // A bare `ALTER COLUMN ... TYPE date` (no USING) falls back to PG's
-    // implicit ::date cast, which reads the session TimeZone — the exact
-    // non-determinism this issue fixes. Managed tables never hit this path
-    // (they DROP+CREATE + replay from events instead); unmanaged/store_*
-    // tables carry real data through an in-place ALTER, so the generator
-    // must anchor at UTC explicitly rather than emit the generic naive cast.
-    const prev = snapshotFromMetas([
-      meta("store_invoices", { name: "period_from", pgType: "timestamptz", notNull: true }),
-    ]);
-    const next = snapshotFromMetas([
-      meta("store_invoices", { name: "period_from", pgType: "date", notNull: true }),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "invoice-date",
-      sequenceNumber: 7,
-    });
-    expect(sql).toContain(
-      'ALTER TABLE "store_invoices" ALTER COLUMN "period_from" TYPE date USING ("period_from" AT TIME ZONE \'UTC\')::date;',
+  test("the warning names every reason for the recreate", () => {
+    const sql = migrationSql(
+      managedTable("read_b", text("old_col")),
+      managedTable("read_b", envelope),
     );
-    expect(sql).not.toContain("WARN: column-type-change");
-  });
-
-  test("unmanaged: date → timestamptz type change emits the symmetric UTC-anchored USING clause", () => {
-    const prev = snapshotFromMetas([
-      meta("store_invoices", { name: "period_from", pgType: "date", notNull: true }),
-    ]);
-    const next = snapshotFromMetas([
-      meta("store_invoices", { name: "period_from", pgType: "timestamptz", notNull: true }),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "invoice-date-widen",
-      sequenceNumber: 8,
-    });
-    expect(sql).toContain(
-      'ALTER TABLE "store_invoices" ALTER COLUMN "period_from" TYPE timestamptz USING ("period_from"::timestamp AT TIME ZONE \'UTC\');',
-    );
-    expect(sql).not.toContain("WARN: column-type-change");
-  });
-
-  test("managed: multiple recreate reasons at once → all named in the warning", () => {
-    const prev = snapshotFromMetas([
-      meta("read_b", { name: "old_col", pgType: "text", notNull: false }, "managed"),
-    ]);
-    const next = snapshotFromMetas([
-      meta("read_b", { name: "envelope", pgType: "jsonb", notNull: true }, "managed"),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "multi",
-      sequenceNumber: 6,
-    });
     expect(sql).toContain("dropped column(s): old_col");
     expect(sql).toContain("new NOT NULL column(s) without default: envelope");
   });
 });
 
-describe("renderMigrationSql — changed index predicates", () => {
-  test("diffSnapshots surfaces a whereSql-only change as a changed table (not silently dropped)", () => {
-    // Regression for the scenario where an index keeps its name
-    // and columns, only its partial-index predicate widens (adding the
-    // soft-delete guard). Before the fix diffOneTable returned
-    // null here — the table never reached changedTables at all.
-    const prev = snapshotFromMetas([
-      metaWithIndexes("read_users", [
-        {
-          name: "read_users_email_bidx",
-          columns: ["email_bidx"],
-          unique: true,
-          whereSql: '"email_bidx" IS NOT NULL',
-        },
-      ]),
-    ]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_users", [
-        {
-          name: "read_users_email_bidx",
-          columns: ["email_bidx"],
-          unique: true,
-          whereSql: '"email_bidx" IS NOT NULL AND "is_deleted" = false',
-        },
-      ]),
-    ]);
-    const diff = diffSnapshots(prev, next);
-    expect(diff.changedTables).toHaveLength(1);
-    expect(diff.changedTables[0]?.changedIndexes).toEqual([
-      {
-        name: "read_users_email_bidx",
-        whereSqlChanged: {
-          from: '"email_bidx" IS NOT NULL',
-          to: '"email_bidx" IS NOT NULL AND "is_deleted" = false',
-        },
-      },
-    ]);
-  });
-
-  test("emits DROP INDEX + CREATE INDEX with the new predicate", () => {
-    const prev = snapshotFromMetas([
-      metaWithIndexes("read_users", [
-        {
-          name: "read_users_email_bidx",
-          columns: ["email_bidx"],
-          unique: true,
-          whereSql: '"email_bidx" IS NOT NULL',
-        },
-      ]),
-    ]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_users", [
-        {
-          name: "read_users_email_bidx",
-          columns: ["email_bidx"],
-          unique: true,
-          whereSql: '"email_bidx" IS NOT NULL AND "is_deleted" = false',
-        },
-      ]),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "predicate",
-      sequenceNumber: 9,
-    });
-    expect(sql).toContain('DROP INDEX IF EXISTS "read_users_email_bidx";');
-    expect(sql).toContain(
-      'CREATE UNIQUE INDEX IF NOT EXISTS "read_users_email_bidx" ON "read_users" ("email_bidx") WHERE "email_bidx" IS NOT NULL AND "is_deleted" = false;',
-    );
-    expect(sql).toContain("changed (where");
-  });
-
-  test("emits DROP INDEX + CREATE INDEX when only the column list changes", () => {
-    const prev = snapshotFromMetas([
-      metaWithIndexes("read_orders", [{ name: "read_orders_status_idx", columns: ["status"] }]),
-    ]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_orders", [
-        { name: "read_orders_status_idx", columns: ["status", "tenant_id"] },
-      ]),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), { name: "cols", sequenceNumber: 10 });
-    expect(sql).toContain('DROP INDEX IF EXISTS "read_orders_status_idx";');
-    expect(sql).toContain(
-      'CREATE INDEX IF NOT EXISTS "read_orders_status_idx" ON "read_orders" ("status", "tenant_id");',
-    );
-  });
-
-  test("emits DROP INDEX + CREATE UNIQUE INDEX when uniqueness changes on an existing index", () => {
-    const prev = snapshotFromMetas([
-      metaWithIndexes("read_orders", [{ name: "read_orders_ref_idx", columns: ["ref"] }]),
-    ]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_orders", [
-        { name: "read_orders_ref_idx", columns: ["ref"], unique: true },
-      ]),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "unique",
-      sequenceNumber: 11,
-    });
-    expect(sql).toContain('DROP INDEX IF EXISTS "read_orders_ref_idx";');
-    expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS "read_orders_ref_idx"');
-  });
-
-  test("needsManualWhere: keeps both DROP and CREATE commented out — never drops a live index with no executable replacement", () => {
-    const prev = snapshotFromMetas([
-      metaWithIndexes("read_widgets", [
-        { name: "read_widgets_active_idx", columns: ["status"], whereSql: "status = 'active'" },
-      ]),
-    ]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_widgets", [
-        { name: "read_widgets_active_idx", columns: ["status"], needsManualWhere: true },
-      ]),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "manual",
-      sequenceNumber: 12,
-    });
-    expect(sql).toContain('-- (review) DROP INDEX IF EXISTS "read_widgets_active_idx";');
-    expect(sql).not.toMatch(/^DROP INDEX IF EXISTS "read_widgets_active_idx";$/m);
-    expect(sql).toContain('-- CREATE INDEX IF NOT EXISTS "read_widgets_active_idx"');
-    expect(sql).not.toMatch(/^CREATE INDEX IF NOT EXISTS "read_widgets_active_idx"/m);
-  });
-
-  test("unchanged index (same name/columns/unique/whereSql) produces no diff at all", () => {
-    const idx: IndexMeta = {
-      name: "read_a_status_idx",
-      columns: ["status"],
-      whereSql: "status IS NOT NULL",
-    };
-    const prev = snapshotFromMetas([metaWithIndexes("read_a", [idx])]);
-    const next = snapshotFromMetas([metaWithIndexes("read_a", [{ ...idx }])]);
-    expect(diffSnapshots(prev, next).changedTables).toEqual([]);
-  });
-
-  test("whitespace-only re-rendering of an index whereSql is not a diff", () => {
-    const base: IndexMeta = {
-      name: "read_a_status_idx",
-      columns: ["status"],
-      whereSql: '"a" IS NOT NULL AND "b" = false',
-    };
-    const prev = snapshotFromMetas([metaWithIndexes("read_a", [base])]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_a", [{ ...base, whereSql: '"a" IS NOT NULL\n  AND "b" = false ' }]),
-    ]);
-    expect(diffSnapshots(prev, next).changedTables).toEqual([]);
-  });
-
-  test("new index with needsManualWhere is rendered commented-out, not silently as a bare CREATE INDEX (render-ddl consolidation)", () => {
-    // migrate-generator.ts used to carry its own renderIndex() copy that
-    // didn't check needsManualWhere — a new partial index with an
-    // unrenderable WHERE was emitted as a plain, uncommented CREATE INDEX
-    // with the predicate silently dropped. Now it shares render-ddl.ts's
-    // renderIndex, which comments the statement out for manual review.
-    const prev = snapshotFromMetas([meta("read_c", undefined, "unmanaged")]);
-    const next = snapshotFromMetas([
-      metaWithIndexes(
-        "read_c",
-        [{ name: "read_c_status_idx", columns: ["status"], needsManualWhere: true }],
-        "unmanaged",
-      ),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), {
-      name: "newpartial",
-      sequenceNumber: 13,
-    });
-    expect(sql).toContain('-- CREATE INDEX IF NOT EXISTS "read_c_status_idx"');
-    expect(sql).not.toMatch(/^CREATE INDEX IF NOT EXISTS "read_c_status_idx"/m);
-  });
-});
-
-describe("renderMigrationSql — managed recreate for changed unique indexes", () => {
-  const nonUnique: IndexMeta = { name: "read_u_email_idx", columns: ["email"] };
-
-  test("managed: existing index made unique → DROP+CREATE, no in-place CREATE UNIQUE INDEX", () => {
-    const prev = snapshotFromMetas([metaWithIndexes("read_u", [nonUnique], "managed")]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_u", [{ ...nonUnique, unique: true }], "managed"),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), { name: "uniq", sequenceNumber: 14 });
-    expect(sql).toContain('DROP TABLE IF EXISTS "read_u";');
-    expect(sql).toContain("changed UNIQUE index(es): read_u_email_idx");
-  });
-
-  test("managed: unique index with a widened WHERE → DROP+CREATE", () => {
-    const base: IndexMeta = {
-      name: "read_u_email_uniq",
-      columns: ["email"],
-      unique: true,
-      whereSql: '"is_deleted" = false',
-    };
-    const prev = snapshotFromMetas([metaWithIndexes("read_u", [base], "managed")]);
-    const next = snapshotFromMetas([
-      metaWithIndexes("read_u", [{ ...base, whereSql: undefined }], "managed"),
-    ]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), { name: "wide", sequenceNumber: 15 });
-    expect(sql).toContain('DROP TABLE IF EXISTS "read_u";');
-  });
-
-  test("unmanaged: same change stays in place", () => {
-    const prev = snapshotFromMetas([metaWithIndexes("read_u", [nonUnique])]);
-    const next = snapshotFromMetas([metaWithIndexes("read_u", [{ ...nonUnique, unique: true }])]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), { name: "uniq", sequenceNumber: 16 });
+describe("changed columns of an unmanaged table, which holds real data", () => {
+  test("a NOT NULL column without default is added in place", () => {
+    const sql = migrationSql(tableMeta("app_data"), tableMeta("app_data", [envelope]));
+    expect(sql).toContain('ALTER TABLE "app_data" ADD COLUMN "envelope"');
     expect(sql).not.toContain("DROP TABLE");
-  });
-});
-
-describe("assertValidMigrationName", () => {
-  test("accepts alphanumeric hyphenated names", () => {
-    expect(() => assertValidMigrationName("add-user-table")).not.toThrow();
+    expect(sql).not.toContain("WARN: destructive change");
   });
 
-  test("rejects leading hyphen and oversized names", () => {
-    expect(() => assertValidMigrationName("-foo")).toThrow(/Invalid migration name/);
-    expect(() => assertValidMigrationName(`a${"x".repeat(64)}`)).toThrow(/Invalid migration name/);
-  });
-});
-
-describe("generateMigration — duplicate tableName in metas", () => {
-  const newIndex: IndexMeta = {
-    name: "x_tenant_user_created_idx",
-    columns: ["tenant_id", "user_id", "created_at"],
-  };
-  const legacyIndex: IndexMeta = { name: "x_user_id_idx", columns: ["user_id"] };
-  const prevSnapshot = snapshotFromMetas([metaWithIndexes("in_app_messages", [])]);
-
-  test("throws and names the table when two metas share a tableName", () => {
-    expect(() =>
-      generateMigration({
-        metas: [
-          metaWithIndexes("in_app_messages", [newIndex]),
-          metaWithIndexes("in_app_messages", [legacyIndex]),
-        ],
-        prevSnapshot,
-        name: "dup",
-        sequenceNumber: 2,
-      }),
-    ).toThrow(/in_app_messages/);
-  });
-
-  test("a single meta emits CREATE INDEX for the new index", () => {
-    const out = generateMigration({
-      metas: [metaWithIndexes("in_app_messages", [newIndex])],
-      prevSnapshot,
-      name: "idx",
-      sequenceNumber: 2,
-    });
-    expect(out.sqlContent).toContain('CREATE INDEX IF NOT EXISTS "x_tenant_user_created_idx"');
-  });
-
-  test("a new index on an existing table points to CREATE INDEX CONCURRENTLY, a new table does not", () => {
-    const generate = (prev: typeof prevSnapshot | null) =>
-      generateMigration({
-        metas: [metaWithIndexes("in_app_messages", [newIndex])],
-        prevSnapshot: prev,
-        name: "idx",
-        sequenceNumber: 2,
-      }).sqlContent;
-    expect(generate(prevSnapshot)).toContain("CREATE INDEX CONCURRENTLY");
-    expect(generate(null)).not.toContain("CREATE INDEX CONCURRENTLY");
-  });
-
-  test("no CONCURRENTLY hint for an index on a column the same migration adds", () => {
-    const before = metaWithIndexes("in_app_messages", []);
-    const after = metaWithIndexes("in_app_messages", [newIndex]);
-    const sql = generateMigration({
-      metas: [
-        {
-          ...after,
-          columns: [...after.columns, { name: "created_at", pgType: "text", notNull: false }],
-        },
-      ],
-      prevSnapshot: snapshotFromMetas([before]),
-      name: "idx",
-      sequenceNumber: 2,
-    }).sqlContent;
-    expect(sql).toContain('ADD COLUMN "created_at"');
-    expect(sql).toContain('CREATE INDEX IF NOT EXISTS "x_tenant_user_created_idx"');
-    expect(sql).not.toContain("CONCURRENTLY");
-  });
-
-  test("a replaced index points to a new name, since building it under the old one is undone", () => {
-    const sql = generateMigration({
-      metas: [metaWithIndexes("in_app_messages", [{ ...newIndex, columns: ["user_id"] }])],
-      prevSnapshot: snapshotFromMetas([metaWithIndexes("in_app_messages", [newIndex])]),
-      name: "idx",
-      sequenceNumber: 2,
-    }).sqlContent;
-    expect(sql).toContain('DROP INDEX IF EXISTS "x_tenant_user_created_idx";');
-    expect(sql).toContain("give\n-- the index a new name");
-  });
-
-  test("assertUniqueTableNames reports every duplicated table at once", () => {
-    expect(() =>
-      assertUniqueTableNames([meta("a"), meta("a"), meta("b"), meta("b"), meta("b"), meta("c")]),
-    ).toThrow(/"a" 2 times[\s\S]*"b" 3 times/);
-    expect(() => assertUniqueTableNames([meta("a"), meta("b")])).not.toThrow();
-  });
-});
-
-describe("loadSnapshotJson", () => {
-  const dir = mkdtempSync(join(tmpdir(), "kumiko-snapshot-"));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-  const writeSnapshot = (name: string, content: unknown): string => {
-    const path = join(dir, name);
-    writeFileSync(path, JSON.stringify(content));
-    return path;
-  };
-  const currentVersion = snapshotFromMetas([]).version;
-
-  test("returns null for a missing file", () => {
-    expect(loadSnapshotJson(join(dir, "missing.json"))).toBeNull();
-  });
-
-  test("accepts a snapshot without generatedAt", () => {
-    const path = writeSnapshot("no-generated-at.json", { version: currentVersion, tables: [] });
-    expect(loadSnapshotJson(path)).toEqual({ version: currentVersion, tables: [] });
-  });
-
-  test("rejects a snapshot whose tables are not a list", () => {
-    const path = writeSnapshot("tables-object.json", { version: currentVersion, tables: {} });
-    expect(() => loadSnapshotJson(path)).toThrow("is malformed: expected a tables list");
-  });
-
-  test("rejects a snapshot whose generatedAt is not a string", () => {
-    const path = writeSnapshot("generated-at-number.json", {
-      version: currentVersion,
-      generatedAt: 5,
-      tables: [],
-    });
-    expect(() => loadSnapshotJson(path)).toThrow("is malformed");
-  });
-
+  // Without USING Postgres casts implicitly and reads the TimeZone of the session.
   test.each([
-    ["a missing version", { fingerprint: "abc" }],
-    ["a string version", { version: "1", fingerprint: "abc" }],
-    ["a missing fingerprint", { version: 1 }],
-  ])("rejects a snapshot whose event schema entry has %s", (_label, entry) => {
-    const path = writeSnapshot("bad-event-schema.json", {
-      version: currentVersion,
-      tables: [],
-      eventSchemas: { "thing-happened": entry },
-    });
-    expect(() => loadSnapshotJson(path)).toThrow("is malformed");
+    ["timestamptz", "date", `("period_from" AT TIME ZONE 'UTC')::date`],
+    ["date", "timestamptz", `("period_from"::timestamp AT TIME ZONE 'UTC')`],
+  ] as const)("%s to %s converts through UTC", (from, to, using) => {
+    const invoices = (pgType: ColumnMeta["pgType"]) =>
+      tableMeta("store_invoices", [{ name: "period_from", pgType, notNull: true }]);
+    const sql = migrationSql(invoices(from), invoices(to));
+    expect(sql).toContain(
+      `ALTER TABLE "store_invoices" ALTER COLUMN "period_from" TYPE ${to} USING ${using};`,
+    );
+    expect(sql).not.toContain("WARN: column-type-change");
   });
 
-  test("reports a version mismatch before the shape check", () => {
-    const path = writeSnapshot("old-version.json", { version: currentVersion + 1, tables: [] });
-    expect(() => loadSnapshotJson(path)).toThrow(`expected ${currentVersion}`);
-  });
-});
-
-describe("renderMigrationSql — dropped column on an in-place table", () => {
   test("a commented not-empty guard precedes the commented drop", () => {
-    const prev = snapshotFromMetas([
-      meta("store_a", { name: "o'legacy", pgType: "text", notNull: false }),
-    ]);
-    const next = snapshotFromMetas([meta("store_a")]);
-    const sql = renderMigrationSql(diffSnapshots(prev, next), { name: "drop", sequenceNumber: 2 });
+    const sql = migrationSql(tableMeta("store_a", [text("o'legacy")]), tableMeta("store_a"));
     const lines = sql.split("\n");
-    const guardIndex = lines.findIndex((l) => l.startsWith("-- DO $$"));
-    const dropIndex = lines.findIndex((l) => l.startsWith("-- DESTRUCTIVE: ALTER TABLE"));
+    const guardIndex = lines.findIndex((line) => line.startsWith("-- DO $$"));
+    const dropIndex = lines.findIndex((line) => line.startsWith("-- DESTRUCTIVE: ALTER TABLE"));
     expect(guardIndex).toBeGreaterThan(-1);
     expect(dropIndex).toBe(guardIndex + 1);
     expect(lines[guardIndex]).toContain(
@@ -591,72 +160,305 @@ describe("renderMigrationSql — dropped column on an in-place table", () => {
   });
 });
 
-describe("entity column rename guard", () => {
-  function entityMeta(columnName: string, entityEventVersion?: number): EntityTableMeta {
-    const base = meta("read_a", { name: columnName, pgType: "text", notNull: false }, "managed");
-    return entityEventVersion === undefined ? base : { ...base, entityEventVersion };
-  }
+describe("a changed primary key", () => {
+  const id: ColumnMeta = { name: "id", pgType: "uuid", notNull: true };
+  const columns = [id, tenantColumn];
+  const composite = (name: string, ...keyColumns: string[]) =>
+    tableMeta("orders", [], { columns, compositePrimaryKey: { name, columns: keyColumns } });
+  const singleKey = tableMeta("orders", [tenantColumn]);
+  const compositeKey = composite("orders_pkey", "tenant_id", "id");
 
-  function generate(prev: readonly EntityTableMeta[], next: readonly EntityTableMeta[]) {
-    return generateMigration({
-      metas: next,
-      prevSnapshot: snapshotFromMetas(prev),
-      name: "guard",
-      sequenceNumber: 2,
+  test("single to composite drops and adds the constraint", () => {
+    const sql = migrationSql(singleKey, compositeKey);
+    expect(sql).toContain('ALTER TABLE "orders" DROP CONSTRAINT IF EXISTS "orders_pkey";');
+    expect(sql).toContain(
+      'ALTER TABLE "orders" ADD CONSTRAINT "orders_pkey" PRIMARY KEY ("tenant_id", "id");',
+    );
+    expect(sql).toContain("-- WARN: primary-key change (id → tenant_id, id)");
+  });
+
+  test("a key over a column added in the same diff comes after its ADD COLUMN", () => {
+    const withRegion = tableMeta("orders", [], {
+      columns: [...columns, text("region", true)],
+      compositePrimaryKey: { name: "orders_pkey", columns: ["tenant_id", "region", "id"] },
     });
-  }
+    const sql = migrationSql(singleKey, withRegion);
+    const addColumnAt = sql.indexOf('ADD COLUMN "region"');
+    const addKeyAt = sql.indexOf('ADD CONSTRAINT "orders_pkey" PRIMARY KEY');
+    expect(addColumnAt).toBeGreaterThan(-1);
+    expect(addKeyAt).toBeGreaterThan(addColumnAt);
+  });
 
-  test("drop + add on an entity table without a raised eventVersion is reported", () => {
-    const result = generate([entityMeta("old_name", 1)], [entityMeta("new_name", 1)]);
-    expect(result.unversionedEntityRenames).toEqual([
-      { tableName: "read_a", droppedColumns: ["old_name"], newColumns: ["new_name"] },
+  test("the column order inside a composite key counts", () => {
+    const reordered = composite("orders_pkey", "id", "tenant_id");
+    expect(diffOf([compositeKey], [reordered]).changedTables).toHaveLength(1);
+  });
+
+  test("a renamed composite constraint is a change", () => {
+    const sql = migrationSql(compositeKey, composite("orders_tenant_pk", "tenant_id", "id"));
+    expect(sql).toContain('DROP CONSTRAINT IF EXISTS "orders_pkey"');
+    expect(sql).toContain('ADD CONSTRAINT "orders_tenant_pk"');
+  });
+
+  test("an unchanged key produces no diff", () => {
+    expect(diffOf([tableMeta("orders")], [tableMeta("orders")]).changedTables).toEqual([]);
+  });
+
+  test("a managed table is recreated and replayed", () => {
+    const sql = migrationSql(
+      { ...singleKey, source: "managed" },
+      { ...compositeKey, source: "managed" },
+    );
+    expect(sql).toContain('DROP TABLE IF EXISTS "orders";');
+    expect(sql).toContain("primary-key change: id → tenant_id, id");
+    expect(sql).not.toContain("DROP CONSTRAINT");
+  });
+});
+
+describe("changed indexes", () => {
+  const statusIndex: IndexMeta = { name: "read_a_status_idx", columns: ["status"] };
+  const emailIndex: IndexMeta = {
+    name: "read_a_email_bidx",
+    columns: ["email_bidx"],
+    unique: true,
+    whereSql: '"email_bidx" IS NOT NULL',
+  };
+  const widenedWhere = '"email_bidx" IS NOT NULL AND "is_deleted" = false';
+  const beforePredicate = indexedTable("read_a", [emailIndex]);
+  const afterPredicate = indexedTable("read_a", [{ ...emailIndex, whereSql: widenedWhere }]);
+
+  test("a changed predicate alone makes the table a changed one", () => {
+    const { changedTables } = diffOf([beforePredicate], [afterPredicate]);
+    expect(changedTables).toHaveLength(1);
+    expect(changedTables[0]?.changedIndexes).toEqual([
+      {
+        name: "read_a_email_bidx",
+        whereSqlChanged: { from: '"email_bidx" IS NOT NULL', to: widenedWhere },
+      },
     ]);
   });
 
-  test("a raised eventVersion allows the rename", () => {
-    const result = generate([entityMeta("old_name", 1)], [entityMeta("new_name", 2)]);
-    expect(result.unversionedEntityRenames).toEqual([]);
+  test("a changed predicate drops and recreates the index", () => {
+    const sql = migrationSql(beforePredicate, afterPredicate);
+    expect(sql).toContain('DROP INDEX IF EXISTS "read_a_email_bidx";');
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX IF NOT EXISTS "read_a_email_bidx" ON "read_a" ("email_bidx") ' +
+        `WHERE ${widenedWhere};`,
+    );
+    expect(sql).toContain("changed (where");
   });
 
-  test("a snapshot written before entityEventVersion counts as version 1", () => {
-    const unversioned = generate([entityMeta("old_name")], [entityMeta("new_name", 1)]);
-    expect(unversioned.unversionedEntityRenames).toHaveLength(1);
-    const raised = generate([entityMeta("old_name")], [entityMeta("new_name", 2)]);
-    expect(raised.unversionedEntityRenames).toEqual([]);
+  test.each<[string, Partial<IndexMeta>, string]>([
+    [
+      "column list",
+      { columns: ["status", "tenant_id"] },
+      'CREATE INDEX IF NOT EXISTS "read_a_status_idx" ON "read_a" ("status", "tenant_id");',
+    ],
+    ["uniqueness", { unique: true }, 'CREATE UNIQUE INDEX IF NOT EXISTS "read_a_status_idx"'],
+  ])("a changed %s drops and recreates the index", (_name, change, createIndex) => {
+    const sql = migrationSql(
+      indexedTable("read_a", [statusIndex]),
+      indexedTable("read_a", [{ ...statusIndex, ...change }]),
+    );
+    expect(sql).toContain('DROP INDEX IF EXISTS "read_a_status_idx";');
+    expect(sql).toContain(createIndex);
+  });
+
+  test("needsManualWhere comments out DROP and CREATE, so no live index goes unreplaced", () => {
+    const sql = migrationSql(
+      indexedTable("read_a", [{ ...statusIndex, whereSql: "status = 'active'" }]),
+      indexedTable("read_a", [{ ...statusIndex, needsManualWhere: true }]),
+    );
+    expect(sql).toContain('-- (review) DROP INDEX IF EXISTS "read_a_status_idx";');
+    expect(sql).not.toMatch(/^DROP INDEX IF EXISTS "read_a_status_idx";$/m);
+    expect(sql).toContain('-- CREATE INDEX IF NOT EXISTS "read_a_status_idx"');
+    expect(sql).not.toMatch(/^CREATE INDEX IF NOT EXISTS "read_a_status_idx"/m);
+  });
+
+  test("a new index with needsManualWhere is commented out as well", () => {
+    const sql = migrationSql(
+      tableMeta("read_a"),
+      indexedTable("read_a", [{ ...statusIndex, needsManualWhere: true }]),
+    );
+    expect(sql).toContain('-- CREATE INDEX IF NOT EXISTS "read_a_status_idx"');
+    expect(sql).not.toMatch(/^CREATE INDEX IF NOT EXISTS "read_a_status_idx"/m);
+  });
+
+  test.each([
+    ["the same index", "status IS NOT NULL", "status IS NOT NULL"],
+    [
+      "a predicate that differs in whitespace",
+      '"a" IS NOT NULL AND "b" = false',
+      '"a" IS NOT NULL\n  AND "b" = false ',
+    ],
+  ])("%s is no change", (_name, before, after) => {
+    const diff = diffOf(
+      [indexedTable("read_a", [{ ...statusIndex, whereSql: before }])],
+      [indexedTable("read_a", [{ ...statusIndex, whereSql: after }])],
+    );
+    expect(diff.changedTables).toEqual([]);
+  });
+
+  test("a managed table whose index becomes unique is recreated, an unmanaged one is not", () => {
+    const uniqueIndex = { ...statusIndex, unique: true };
+    const managed = migrationSql(
+      indexedTable("read_a", [statusIndex], "managed"),
+      indexedTable("read_a", [uniqueIndex], "managed"),
+    );
+    expect(managed).toContain('DROP TABLE IF EXISTS "read_a";');
+    expect(managed).toContain("changed UNIQUE index(es): read_a_status_idx");
+    const unmanaged = migrationSql(
+      indexedTable("read_a", [statusIndex]),
+      indexedTable("read_a", [uniqueIndex]),
+    );
+    expect(unmanaged).not.toContain("DROP TABLE");
+  });
+
+  test("a managed unique index whose WHERE goes away recreates the table", () => {
+    const sql = migrationSql(
+      indexedTable("read_a", [emailIndex], "managed"),
+      indexedTable("read_a", [{ ...emailIndex, whereSql: undefined }], "managed"),
+    );
+    expect(sql).toContain('DROP TABLE IF EXISTS "read_a";');
+  });
+});
+
+describe("the CREATE INDEX CONCURRENTLY hint", () => {
+  const index: IndexMeta = {
+    name: "messages_tenant_user_created_idx",
+    columns: ["tenant_id", "user_id", "created_at"],
+  };
+  const createIndex = 'CREATE INDEX IF NOT EXISTS "messages_tenant_user_created_idx"';
+  const before = tableMeta("messages");
+  const after = indexedTable("messages", [index]);
+
+  test("comes with a new index on an existing table, not on a new table", () => {
+    const { sqlContent } = generate([before], [after]);
+    expect(sqlContent).toContain(createIndex);
+    expect(sqlContent).toContain("CREATE INDEX CONCURRENTLY");
+    expect(generate(null, [after]).sqlContent).not.toContain("CREATE INDEX CONCURRENTLY");
+  });
+
+  test("is left out for an index on a column the same migration adds", () => {
+    const withColumn = tableMeta("messages", [text("created_at")], { indexes: [index] });
+    const { sqlContent } = generate([before], [withColumn]);
+    expect(sqlContent).toContain('ADD COLUMN "created_at"');
+    expect(sqlContent).toContain(createIndex);
+    expect(sqlContent).not.toContain("CONCURRENTLY");
+  });
+
+  test("asks for a new name when an index is replaced, the old name would be dropped", () => {
+    const replaced = indexedTable("messages", [{ ...index, columns: ["user_id"] }]);
+    const { sqlContent } = generate([after], [replaced]);
+    expect(sqlContent).toContain('DROP INDEX IF EXISTS "messages_tenant_user_created_idx";');
+    expect(sqlContent).toContain("give\n-- the index a new name");
+  });
+});
+
+describe("input checks", () => {
+  test("a migration name is alphanumeric with inner hyphens and at most 64 long", () => {
+    expect(() => assertValidMigrationName("add-user-table")).not.toThrow();
+    expect(() => assertValidMigrationName("-foo")).toThrow(/Invalid migration name/);
+    expect(() => assertValidMigrationName(`a${"x".repeat(64)}`)).toThrow(/Invalid migration name/);
+  });
+
+  test("two metas of one table make generateMigration throw and name it", () => {
+    const columnsOnly = (column: string) =>
+      indexedTable("messages", [{ name: `messages_${column}_idx`, columns: [column] }]);
+    expect(() =>
+      generate([tableMeta("messages")], [columnsOnly("tenant_id"), columnsOnly("user_id")]),
+    ).toThrow(/messages/);
+  });
+
+  test("assertUniqueTableNames reports every duplicated table at once", () => {
+    const tables = (...names: string[]) => names.map((name) => tableMeta(name));
+    expect(() => assertUniqueTableNames(tables("a", "a", "b", "b", "b", "c"))).toThrow(
+      /"a" 2 times[\s\S]*"b" 3 times/,
+    );
+    expect(() => assertUniqueTableNames(tables("a", "b"))).not.toThrow();
+  });
+});
+
+describe("loadSnapshotJson", () => {
+  const { version } = snapshotFromMetas([]);
+  const load = (content: unknown) =>
+    withTempDir((dir) => {
+      const path = join(dir, "snapshot.json");
+      writeFileSync(path, JSON.stringify(content));
+      return loadSnapshotJson(path);
+    });
+  const withEventSchema = (entry: object) => ({
+    version,
+    tables: [],
+    eventSchemas: { "thing-happened": entry },
+  });
+
+  test("returns null for a missing file", () => {
+    expect(withTempDir((dir) => loadSnapshotJson(join(dir, "missing.json")))).toBeNull();
+  });
+
+  test("accepts a snapshot without generatedAt", () => {
+    expect(load({ version, tables: [] })).toEqual({ version, tables: [] });
+  });
+
+  test.each<[string, object, string]>([
+    ["tables that are no list", { version, tables: {} }, "is malformed: expected a tables list"],
+    ["a generatedAt that is no string", { version, generatedAt: 5, tables: [] }, "is malformed"],
+    ["an event schema without version", withEventSchema({ fingerprint: "abc" }), "is malformed"],
+    [
+      "an event schema with a string version",
+      withEventSchema({ version: "1", fingerprint: "abc" }),
+      "is malformed",
+    ],
+    ["an event schema without fingerprint", withEventSchema({ version: 1 }), "is malformed"],
+    [
+      "another version, before the shape check",
+      { version: version + 1, tables: [] },
+      `expected ${version}`,
+    ],
+  ])("rejects %s", (_name, content, message) => {
+    expect(() => load(content)).toThrow(message);
+  });
+});
+
+describe("entity column rename guard", () => {
+  const entityTable = (entityEventVersion: number | undefined, ...columns: ColumnMeta[]) =>
+    tableMeta("read_a", columns, { source: "managed", entityEventVersion });
+  const oldName = text("old_name");
+  const newName = text("new_name");
+  const reported = [
+    { tableName: "read_a", droppedColumns: ["old_name"], newColumns: ["new_name"] },
+  ];
+
+  type Version = number | undefined;
+
+  test.each<[string, Version, Version, typeof reported]>([
+    ["without a raised eventVersion is reported", 1, 1, reported],
+    ["with a raised eventVersion passes", 1, 2, []],
+    // Snapshots written before entityEventVersion existed count as version 1.
+    ["against an older snapshot is reported", undefined, 1, reported],
+    ["against an older snapshot passes once raised", undefined, 2, []],
+    ["on a projection table is not checked", undefined, undefined, []],
+  ])("drop and add %s", (_name, before, after, renames) => {
+    const result = generate([entityTable(before, oldName)], [entityTable(after, newName)]);
+    expect(result.unversionedEntityRenames).toEqual(renames);
   });
 
   test("a pure drop is allowed", () => {
-    const prev: EntityTableMeta = {
-      ...meta("read_a", { name: "old_name", pgType: "text", notNull: false }, "managed"),
-      entityEventVersion: 1,
-    };
-    const next: EntityTableMeta = {
-      ...meta("read_a", undefined, "managed"),
-      entityEventVersion: 1,
-    };
-    expect(generate([prev], [next]).unversionedEntityRenames).toEqual([]);
-  });
-
-  test("dropping the soft-delete columns of an entity table is reported", () => {
-    const withSoftDelete: EntityTableMeta = {
-      ...meta("read_a", { name: "is_deleted", pgType: "boolean", notNull: true }, "managed"),
-      entityEventVersion: 1,
-    };
-    const without: EntityTableMeta = {
-      ...meta("read_a", undefined, "managed"),
-      entityEventVersion: 1,
-    };
-    expect(generate([withSoftDelete], [without]).removedSoftDeletes).toEqual(["read_a"]);
-    expect(generate([without], [without]).removedSoftDeletes).toEqual([]);
-  });
-
-  test("projection tables without entityEventVersion are not checked", () => {
-    const result = generate([entityMeta("old_name")], [entityMeta("new_name")]);
+    const result = generate([entityTable(1, oldName)], [entityTable(1)]);
     expect(result.unversionedEntityRenames).toEqual([]);
   });
 
+  test("dropping the soft-delete columns is reported", () => {
+    const softDelete: ColumnMeta = { name: "is_deleted", pgType: "boolean", notNull: true };
+    const without = entityTable(1);
+    const removed = generate([entityTable(1, softDelete)], [without]);
+    expect(removed.removedSoftDeletes).toEqual(["read_a"]);
+    expect(generate([without], [without]).removedSoftDeletes).toEqual([]);
+  });
+
   test("a raised eventVersion alone is no schema change", () => {
-    const result = generate([entityMeta("same", 1)], [entityMeta("same", 2)]);
+    const result = generate([entityTable(1, oldName)], [entityTable(2, oldName)]);
     expect(result.diff.changedTables).toEqual([]);
     expect(result.unversionedEntityRenames).toEqual([]);
   });

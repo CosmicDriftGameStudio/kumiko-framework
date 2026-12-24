@@ -1,110 +1,128 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkDeployDrift, render, scaffoldDeploy } from "../scaffold-deploy.ts";
+import { REPO_CHECKS } from "@cosmicdrift/kumiko-guards";
+import {
+  checkDeployDrift,
+  render,
+  type ScaffoldDeployOptions,
+  type ScaffoldedFile,
+  scaffoldDeploy,
+} from "../scaffold-deploy.ts";
+import { devServers, runProcess, textOf } from "./dev-server-stage.ts";
 
-describe("scaffoldDeploy", () => {
-  let tmp: string;
+const { folder } = devServers();
+afterEach(() => mock.restore());
 
-  beforeEach(() => {
-    tmp = mkdtempSync(join(tmpdir(), "kumiko-deploy-"));
-  });
-  afterEach(() => {
-    rmSync(tmp, { recursive: true, force: true });
-  });
+const PRIVATE_DEPENDENCY = { "@cosmicdriftgamestudio/kumiko-ai-foundation": "^0.2.0" };
 
-  it("generates Dockerfile, Dockerfile.dockerignore, migrate-step.sh", () => {
-    const result = scaffoldDeploy({ appName: "myapp", destination: tmp });
-    expect(result.destination).toBe(join(tmp, "deploy"));
+const databaseUrl = (user: string, database: string) =>
+  `postgresql://${user}:$(urlencode "$DB_PASSWORD")@db:5432/${database}"`;
+
+/** Files of an app whose package.json has this kumiko.deploy section. */
+const deployConfig = (deploy: object) => ({
+  "package.json": { name: "myapp", kumiko: { deploy } },
+});
+
+/** Scaffolds deploy/ for "myapp" into a new folder with these files. */
+function scaffolded(
+  files: Parameters<typeof folder>[0] = {},
+  options: Partial<ScaffoldDeployOptions> = {},
+) {
+  const destination = folder(files);
+  const { detected } = scaffoldDeploy({ appName: "myapp", destination, ...options });
+  const text = textOf(join(destination, "deploy"));
+  return {
+    destination,
+    detected,
+    dockerfile: text("Dockerfile"),
+    migrateStep: text("migrate-step.sh"),
+  };
+}
+
+describe("written files", () => {
+  test("generates Dockerfile, Dockerfile.dockerignore and migrate-step.sh", () => {
+    const destination = folder();
+    const result = scaffoldDeploy({ appName: "myapp", destination });
+    expect(result.destination).toBe(join(destination, "deploy"));
     expect(result.files).toHaveLength(3);
-    expect(result.files.every((f) => f.written)).toBe(true);
-    expect(existsSync(join(tmp, "deploy", "Dockerfile"))).toBe(true);
-    expect(existsSync(join(tmp, "deploy", "Dockerfile.dockerignore"))).toBe(true);
-    expect(readFileSync(join(tmp, "deploy", "Dockerfile.dockerignore"), "utf8")).toContain(
-      "\n**/.env*\n",
-    );
-    expect(existsSync(join(tmp, "deploy", "migrate-step.sh"))).toBe(true);
+    expect(result.files.every((file) => file.written)).toBe(true);
+    const text = textOf(result.destination);
+    expect(text("Dockerfile")).not.toBe("");
+    expect(text("Dockerfile.dockerignore")).toContain("\n**/.env*\n");
+    expect(text("migrate-step.sh")).not.toBe("");
   });
 
-  it("substitutes {{appName}} + {{port}} + {{githubOrg}}", () => {
-    scaffoldDeploy({
-      appName: "myapp",
-      port: 4242,
-      githubOrg: "acme",
-      destination: tmp,
-    });
-    const dockerfile = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
+  test.each<[string, boolean, Omit<ScaffoldedFile, "path">, RegExp]>([
+    ["keeps an existing file", false, { written: false, reason: "exists" }, /^# hand-tuned$/],
+    ["force replaces it", true, { written: true, reason: "force" }, /Production-Image for myapp/],
+  ])("%s and says so", (_what, force, outcome, content) => {
+    const { destination } = scaffolded();
+    const path = join(destination, "deploy", "Dockerfile");
+    writeFileSync(path, "# hand-tuned");
+    const again = scaffoldDeploy({ appName: "myapp", destination, force });
+    expect(again.files.find((file) => file.path === path)).toEqual({ path, ...outcome });
+    expect(textOf(destination)("deploy/Dockerfile")).toMatch(content);
+  });
+
+  test("force in a fresh directory gives no reason, because nothing was overwritten", () => {
+    const result = scaffoldDeploy({ appName: "myapp", destination: folder(), force: true });
+    expect(result.files.map(({ written, reason }) => ({ written, reason }))).toStrictEqual([
+      { written: true, reason: undefined },
+      { written: true, reason: undefined },
+      { written: true, reason: undefined },
+    ]);
+  });
+
+  test.each(["MyApp", "my_app", "1app"])("rejects the app name %s (kebab-case)", (appName) => {
+    expect(() => scaffolded({}, { appName })).toThrow(/kebab-case/);
+  });
+
+  test.each([0, 70000])("rejects the port %d", (port) => {
+    expect(() => scaffolded({}, { port })).toThrow(/1\.\.65535/);
+  });
+});
+
+describe("Dockerfile", () => {
+  test("carries app name and port", () => {
+    const { dockerfile } = scaffolded({}, { port: 4242 });
     expect(dockerfile).toContain("Production-Image for myapp");
     expect(dockerfile).toContain("ENV PORT=4242");
     expect(dockerfile).toContain("EXPOSE 4242");
-
-    const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-    expect(migrate).toContain("myapp pre-deploy migrate step");
-    expect(migrate).toContain("ghcr.io/acme/myapp:latest");
-    expect(migrate).toContain('postgresql://myapp:$(urlencode "$DB_PASSWORD")@db:5432/myapp');
-    // The password-bearing URL is composed into the shell env and passed by
-    // NAME (`-e DATABASE_URL`, no `=`), so the expanded value never lands in
-    // `docker run`'s argv (would be visible in `ps auxe`).
-    expect(migrate).toContain("export DATABASE_URL=");
-    expect(migrate).toMatch(/-e DATABASE_URL\b(?!=)/);
-    expect(migrate).not.toContain('-e DATABASE_URL="postgresql://myapp:');
-    expect(migrate).toMatch(/STACK_NETWORK="\$\{COMPOSE_PROJECT\}_stack"/);
-    // A COMPOSE_PROJECT_NAME from .env must decide the network, so it is read first.
-    expect(migrate.indexOf(". ./.env")).toBeGreaterThan(-1);
-    expect(migrate.indexOf(". ./.env")).toBeLessThan(migrate.indexOf("COMPOSE_PROJECT="));
   });
 
-  it("uses defaults when port + githubOrg are omitted", () => {
-    scaffoldDeploy({ appName: "minimal", destination: tmp });
-    const dockerfile = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
+  test("listens on port 3000 by default", () => {
+    const { dockerfile } = scaffolded();
     expect(dockerfile).toContain("ENV PORT=3000");
     expect(dockerfile).toContain("EXPOSE 3000");
-
-    const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-    expect(migrate).toContain("ghcr.io/cosmicdriftgamestudio/minimal:latest");
   });
 
-  it("Dockerfile emits inline start.sh (createBunServer command-override target)", () => {
-    scaffoldDeploy({ appName: "boot-target", destination: tmp });
-    const dockerfile = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-    // Inline RUN that creates a start.sh inside the runtime image.
-    // bun-server.ts's createBunServer overrides the container command with
-    // `exec ./start.sh` after injecting DATABASE_URL; without this line the
-    // pod exited 127. Memory: `feedback_audit_drift_root_cause_now`.
+  // createBunServer (infra) overrides the container command with `exec ./start.sh`; without the
+  // file the pod exits with 127.
+  test("creates start.sh inside the image", () => {
+    const { dockerfile } = scaffolded();
     expect(dockerfile).toContain("> ./start.sh && chmod +x ./start.sh");
     expect(dockerfile).toContain("exec bun run server.js");
   });
 
-  it("Dockerfile copies kumiko/migrations and is free of stale drizzle artefacts", () => {
-    // Regression guard for deploy-template drift: after the drizzle
-    // replacement (framework 0.21) + single-bundle server build (0.20), the
-    // template kept three dead drizzle references that broke fresh deploys —
-    // a COPY for the unbundled drizzle.config.ts, a COPY of /app/drizzle
-    // (apps now ship kumiko/), and a KUMIKO_MIGRATION_HOOKS env pointing at
-    // a no-longer-bundled migration-hooks.js. The migrate path is now
-    // `kumiko schema apply` reading ${INIT_CWD}/kumiko/migrations/*.sql.
-    scaffoldDeploy({ appName: "drift-guard", destination: tmp });
-    const dockerfile = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-
+  // Migrations run as `kumiko schema apply` on kumiko/migrations/*.sql. References to the old
+  // drizzle files broke fresh deploys.
+  test("copies kumiko/migrations and nothing of drizzle", () => {
+    const { dockerfile } = scaffolded();
     expect(dockerfile).toContain(
       "COPY --from=build --chown=app:app /app/kumiko/migrations ./kumiko/migrations",
     );
-
     expect(dockerfile).toContain(
       "COPY --from=build --chown=app:app /app/dist-server ./\nCOPY --from=deps --chown=app:app /app/node_modules ./node_modules",
     );
-
     expect(dockerfile).not.toContain("/app/dist-server/drizzle.config.ts");
     expect(dockerfile).not.toContain("COPY --from=build --chown=app:app /app/drizzle ./drizzle");
     expect(dockerfile).not.toContain("KUMIKO_MIGRATION_HOOKS");
     expect(dockerfile).not.toContain("migration-hooks.js");
   });
 
-  it("Dockerfile installs the target-arch node_modules on the build platform, runtime stays on the target", () => {
-    scaffoldDeploy({ appName: "multi-arch", destination: tmp });
-    const dockerfile = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-
+  test("installs target-arch node_modules on the build platform, runtime stays on target", () => {
+    const { dockerfile } = scaffolded();
     expect(dockerfile).toMatch(
       /FROM --platform=\$BUILDPLATFORM oven\/bun:\$\{BUN_VERSION\}-alpine AS deps/,
     );
@@ -117,550 +135,331 @@ describe("scaffoldDeploy", () => {
     expect(dockerfile).toMatch(/FROM oven\/bun:\$\{BUN_VERSION\}-alpine AS runtime/);
   });
 
-  it("migrate-step.sh invokes the schema-CLI subcommand registered in kumiko.ts", () => {
-    // Regression guard: the deploy step was calling
-    // `bun /app/kumiko.js migrate apply`, but the CLI only registers
-    // `schema` (with subcommand `apply`). The pre-deploy migrate step
-    // crashed with "Unknown command: migrate" until this was fixed.
-    scaffoldDeploy({ appName: "cli-cmd", destination: tmp });
-    const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-    expect(migrate).toContain("bun /app/kumiko.js schema apply");
-    expect(migrate).not.toContain("kumiko.js migrate apply");
+  test("has no seeds block without seeds/", () => {
+    const { detected, dockerfile } = scaffolded();
+    expect(detected.hasSeeds).toBe(false);
+    expect(dockerfile).not.toContain("COPY --from=build --chown=app:app /app/seeds ./seeds");
+    expect(dockerfile).not.toContain("ES-Operations seed migrations");
   });
 
-  it("skips existing files by default", () => {
-    const existing = join(tmp, "deploy");
-    scaffoldDeploy({ appName: "first", destination: tmp });
-    writeFileSync(join(existing, "Dockerfile"), "# user-tuned, do not touch");
-    const second = scaffoldDeploy({ appName: "first", destination: tmp });
-    const dockerfile = second.files.find((f) => f.path.endsWith("/Dockerfile"));
-    expect(dockerfile?.written).toBe(false);
-    expect(dockerfile?.reason).toBe("exists");
-    expect(readFileSync(join(existing, "Dockerfile"), "utf-8")).toBe("# user-tuned, do not touch");
+  test("copies seeds/ when it exists", () => {
+    const { detected, dockerfile } = scaffolded({ "seeds/.keep": "" });
+    expect(detected.hasSeeds).toBe(true);
+    expect(dockerfile).toContain("COPY --from=build --chown=app:app /app/seeds ./seeds");
+    expect(dockerfile).toContain("ES-Operations seed migrations");
+  });
+});
+
+describe("Dockerfile install step", () => {
+  const privateApp = { "package.json": { name: "myapp", dependencies: PRIVATE_DEPENDENCY } };
+
+  test("private packages without a registry config are rejected", () => {
+    expect(() => scaffolded(privateApp)).toThrow(/bunfig\.toml or \.npmrc/);
   });
 
-  it("overwrites existing files with --force and tags reason='force'", () => {
-    scaffoldDeploy({ appName: "first", destination: tmp });
-    writeFileSync(join(tmp, "deploy", "Dockerfile"), "# old content");
-    const second = scaffoldDeploy({ appName: "first", destination: tmp, force: true });
-    const dockerfile = second.files.find((f) => f.path.endsWith("/Dockerfile"));
-    expect(dockerfile?.written).toBe(true);
-    expect(dockerfile?.reason).toBe("force");
-    expect(readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8")).toContain(
-      "Production-Image for first",
+  test("private packages mount the registry secret, manifests are copied first", () => {
+    const { detected, dockerfile } = scaffolded({
+      ...privateApp,
+      "bunfig.toml": "[install.scopes]\n",
+    });
+    expect(detected.hasPrivateGhPackages).toBe(true);
+    expect(detected.installFromFullTree).toBe(false);
+    expect(detected.registryConfigFiles).toEqual(["bunfig.toml"]);
+    expect(dockerfile).toContain(
+      "COPY package.json bun.lock bunfig.toml ./\nRUN --mount=type=secret,id=npm_auth_token,env=GITHUB_TOKEN bun install --frozen-lockfile",
+    );
+    expect(dockerfile).not.toContain("NPM_AUTH_TOKEN");
+    expect(dockerfile).not.toMatch(/^(ARG|ENV) .*(NPM_AUTH_TOKEN|GITHUB_TOKEN)/m);
+    expect(dockerfile).toMatch(
+      /FROM .* AS runtime\n(?:#[^\n]*\n)*ARG BUILD_VERSION=dev\nARG BUILD_TIME=unknown/,
     );
   });
 
-  it("force=true on a fresh directory leaves reason undefined (no clobber happened)", () => {
-    // Regression guard: a clean first-time write with force=true must NOT
-    // be tagged as `reason: "force"` — that label is reserved for actual
-    // overwrites of pre-existing files. Fixed in self-review after the
-    // initial implementation set `reason: "force"` unconditionally
-    // post-write.
-    const result = scaffoldDeploy({ appName: "fresh", destination: tmp, force: true });
-    for (const f of result.files) {
-      expect(f.written).toBe(true);
-      expect(f.reason).toBeUndefined();
-    }
-  });
-
-  it("rejects appName that isn't kebab-case", () => {
-    expect(() => scaffoldDeploy({ appName: "MyApp", destination: tmp })).toThrow(/kebab-case/);
-    expect(() => scaffoldDeploy({ appName: "my_app", destination: tmp })).toThrow(/kebab-case/);
-    expect(() => scaffoldDeploy({ appName: "1app", destination: tmp })).toThrow(/kebab-case/);
-  });
-
-  it("rejects out-of-range port", () => {
-    expect(() => scaffoldDeploy({ appName: "x", port: 0, destination: tmp })).toThrow(/1\.\.65535/);
-    expect(() => scaffoldDeploy({ appName: "x", port: 70000, destination: tmp })).toThrow(
-      /1\.\.65535/,
-    );
-  });
-
-  describe("render placeholder consumption", () => {
-    it("passes Docker/Go template syntax {{.X}} through verbatim", () => {
-      const out = render('docker network ls --format "{{.Name}}"', {}, {});
-      expect(out).toBe('docker network ls --format "{{.Name}}"');
-    });
-
-    it("substitutes known {{key}} placeholders", () => {
-      expect(render("hello {{who}}", { who: "world" }, {})).toBe("hello world");
-    });
-
-    it("throws on an orphan close-tag (no opener) instead of leaking it", () => {
-      expect(() => render("line\n{{/hasSeeds}}\nmore", {}, {})).toThrow(/unconsumed mustache/);
-    });
-
-    it("strips a matched block but does not leave its close-tag behind", () => {
-      const out = render("a\n{{#flag}}\nkept\n{{/flag}}\nb", {}, { flag: true });
-      expect(out).toContain("kept");
-      expect(out).not.toContain("{{/flag}}");
-    });
-  });
-
-  describe("source-tree detection", () => {
-    it("emits seeds-COPY block only when seeds/ exists", () => {
-      // Without seeds/: block stripped
-      const without = scaffoldDeploy({ appName: "noseeds", destination: tmp });
-      expect(without.detected.hasSeeds).toBe(false);
-      const dfNo = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(dfNo).not.toContain("COPY --from=build --chown=app:app /app/seeds ./seeds");
-      expect(dfNo).not.toContain("ES-Operations seed migrations");
-    });
-
-    it("emits seeds-COPY block when seeds/ exists", () => {
-      mkdirSync(join(tmp, "seeds"), { recursive: true });
-      writeFileSync(join(tmp, "seeds", ".keep"), "");
-      const result = scaffoldDeploy({ appName: "withseeds", destination: tmp });
-      expect(result.detected.hasSeeds).toBe(true);
-      const df = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(df).toContain("COPY --from=build --chown=app:app /app/seeds ./seeds");
-      expect(df).toContain("ES-Operations seed migrations");
-    });
-
-    it("rejects @cosmicdriftgamestudio/* deps without a bunfig.toml/.npmrc scope config", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "noregistry",
-          dependencies: { "@cosmicdriftgamestudio/kumiko-ai-foundation": "^0.2.0" },
-        }),
-      );
-      expect(() => scaffoldDeploy({ appName: "noregistry", destination: tmp })).toThrow(
-        /bunfig\.toml or \.npmrc/,
-      );
-    });
-
-    it("mounts the registry secret for the install when @cosmicdriftgamestudio/* dep is present", () => {
-      writeFileSync(join(tmp, "bunfig.toml"), "");
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "ghapp",
-          dependencies: {
-            "@cosmicdriftgamestudio/kumiko-ai-foundation": "^0.2.0",
-          },
-        }),
-      );
-      const result = scaffoldDeploy({ appName: "ghapp", destination: tmp });
-      expect(result.detected.hasPrivateGhPackages).toBe(true);
-      const df = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(df).toContain(
-        "RUN --mount=type=secret,id=npm_auth_token,env=GITHUB_TOKEN bun install --frozen-lockfile",
-      );
-      expect(df).not.toMatch(/^(ARG|ENV) .*(NPM_AUTH_TOKEN|GITHUB_TOKEN)/m);
-    });
-
-    it("skips the registry secret when only public @cosmicdrift/* deps are present", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "publicapp",
-          dependencies: {
-            "@cosmicdrift/kumiko-framework": "^0.8.0",
-            "@cosmicdrift/kumiko-bundled-features": "^0.8.0",
-          },
-        }),
-      );
-      const result = scaffoldDeploy({ appName: "publicapp", destination: tmp });
-      expect(result.detected.hasPrivateGhPackages).toBe(false);
-      const df = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(df).not.toContain("NPM_AUTH_TOKEN");
-      expect(df).not.toContain("--mount=type=secret");
-      expect(df).toContain("RUN bun install --frozen-lockfile");
-    });
-
-    it("manifests app with bunfig.toml: registry secret mount + manifests-first COPY", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "manifestapp",
-          dependencies: { "@cosmicdriftgamestudio/kumiko-ai-foundation": "^0.2.0" },
-        }),
-      );
-      writeFileSync(join(tmp, "bunfig.toml"), "[install.scopes]\n");
-      const result = scaffoldDeploy({ appName: "manifestapp", destination: tmp });
-      expect(result.detected.installFromFullTree).toBe(false);
-      expect(result.detected.registryConfigFiles).toEqual(["bunfig.toml"]);
-      const df = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(df).not.toContain("NPM_AUTH_TOKEN");
-      expect(df).toContain(
-        "COPY package.json bun.lock bunfig.toml ./\nRUN --mount=type=secret,id=npm_auth_token,env=GITHUB_TOKEN bun install --frozen-lockfile",
-      );
-      expect(df).toMatch(
-        /FROM .* AS runtime\n(?:#[^\n]*\n)*ARG BUILD_VERSION=dev\nARG BUILD_TIME=unknown/,
-      );
-    });
-
-    it(".npmrc-only app copies .npmrc before install", () => {
-      writeFileSync(join(tmp, "package.json"), JSON.stringify({ name: "npmrcapp" }));
-      writeFileSync(
-        join(tmp, ".npmrc"),
-        "@cosmicdriftgamestudio:registry=https://npm.pkg.github.com\n",
-      );
-      const result = scaffoldDeploy({ appName: "npmrcapp", destination: tmp });
-      expect(result.detected.registryConfigFiles).toEqual([".npmrc"]);
-      const df = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(df).toContain("COPY package.json bun.lock .npmrc ./");
-    });
-
-    it("a workspaces app renders COPY . . before install (full-tree)", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "wsapp", workspaces: ["packages/*"] }),
-      );
-      const result = scaffoldDeploy({ appName: "wsapp", destination: tmp });
-      expect(result.detected.installFromFullTree).toBe(true);
-      const df = readFileSync(join(tmp, "deploy", "Dockerfile"), "utf-8");
-      expect(df).toContain("COPY . .\nRUN bun install --frozen-lockfile\nRUN bun run build");
-      expect(df).not.toContain("COPY package.json bun.lock");
-    });
-
-    it("a file:/workspace:/link: dependency spec triggers full-tree install without a workspaces field", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "localdepapp",
-          dependencies: { "local-lib": "file:./vendor/local-lib" },
-        }),
-      );
-      const result = scaffoldDeploy({ appName: "localdepapp", destination: tmp });
-      expect(result.detected.installFromFullTree).toBe(true);
-    });
-  });
-
-  describe("kumiko.deploy config", () => {
-    it("no kumiko.deploy → migrate-step uses appName as db user and the exact-name network", () => {
-      scaffoldDeploy({ appName: "plainapp", destination: tmp });
-      const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-      expect(migrate).toContain(
-        'postgresql://plainapp:$(urlencode "$DB_PASSWORD")@db:5432/plainapp',
-      );
-      expect(migrate).toContain("basename");
-      expect(migrate).toContain("docker network inspect");
-      expect(migrate).not.toContain("docker network ls");
-    });
-
-    it('dbUser "kumiko" substitutes only the DB-URL user, db name stays appName', () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "dbuserapp", kumiko: { deploy: { dbUser: "kumiko" } } }),
-      );
-      scaffoldDeploy({ appName: "dbuserapp", destination: tmp });
-      const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-      expect(migrate).toContain(
-        'postgresql://kumiko:$(urlencode "$DB_PASSWORD")@db:5432/dbuserapp',
-      );
-    });
-
-    it("without dbName the DB-URL database stays appName and no override comment is rendered", () => {
-      scaffoldDeploy({ appName: "defaultdbapp", destination: tmp });
-      const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-      expect(migrate).toContain('@db:5432/defaultdbapp"');
-      expect(migrate).not.toContain("kumiko.deploy.dbName");
-    });
-
-    it("dbName substitutes only the DB-URL database, user stays appName", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "dbnameapp", kumiko: { deploy: { dbName: "legacy_db" } } }),
-      );
-      scaffoldDeploy({ appName: "dbnameapp", destination: tmp });
-      const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-      expect(migrate).toContain(
-        'postgresql://dbnameapp:$(urlencode "$DB_PASSWORD")@db:5432/legacy_db"',
-      );
-      expect(migrate).toContain("package.json#kumiko.deploy.dbName");
-    });
-
-    it("dbName and dbUser can be set together", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "bothapp",
-          kumiko: { deploy: { dbUser: "kumiko", dbName: "kumiko_prod" } },
-        }),
-      );
-      const result = scaffoldDeploy({ appName: "bothapp", destination: tmp });
-      expect(result.detected).toMatchObject({ dbUser: "kumiko", dbName: "kumiko_prod" });
-    });
-
-    it('stackNetwork "directory" still scaffolds the same exact-name network lookup', () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "dirapp", kumiko: { deploy: { stackNetwork: "directory" } } }),
-      );
-      scaffoldDeploy({ appName: "dirapp", destination: tmp });
-      const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-      expect(migrate).toContain("basename");
-      expect(migrate).toContain("docker network inspect");
-      expect(migrate).not.toContain("docker network ls");
-    });
-
-    describe('stackNetwork "directory" executed against a fake docker', () => {
-      function runMigrateStep(
-        projectDir: string,
-        env: Record<string, string>,
-      ): { readonly status: number; readonly inspected: string } {
-        const binDir = join(tmp, "bin");
-        mkdirSync(binDir, { recursive: true });
-        const inspectLog = join(tmp, "inspected.log");
-        writeFileSync(
-          join(binDir, "docker"),
-          [
-            "#!/bin/sh",
-            'if [ "$1 $2" = "network inspect" ]; then',
-            `  echo "$3" >> "${inspectLog}"`,
-            '  case "$3" in myapp_stack|custom_stack) exit 0 ;; *) exit 1 ;; esac',
-            "fi",
-            "exit 0",
-            "",
-          ].join("\n"),
-          { mode: 0o755 },
-        );
-        writeFileSync(join(projectDir, ".env"), "DB_PASSWORD=pw\n");
-        const proc = Bun.spawnSync(["bash", join(projectDir, "migrate-step.sh")], {
-          cwd: projectDir,
-          env: { PATH: `${binDir}:${process.env["PATH"] ?? ""}`, ...env },
-          stderr: "pipe",
-        });
-        return {
-          status: proc.exitCode,
-          inspected: existsSync(inspectLog) ? readFileSync(inspectLog, "utf-8").trim() : "",
-        };
-      }
-
-      function scaffoldInto(projectDir: string): void {
-        mkdirSync(projectDir, { recursive: true });
-        writeFileSync(
-          join(projectDir, "package.json"),
-          JSON.stringify({ name: "dirapp", kumiko: { deploy: { stackNetwork: "directory" } } }),
-        );
-        scaffoldDeploy({ appName: "dirapp", destination: projectDir });
-        writeFileSync(
-          join(projectDir, "migrate-step.sh"),
-          readFileSync(join(projectDir, "deploy", "migrate-step.sh"), "utf-8"),
-        );
-      }
-
-      it("lowercases and sanitises the directory name like compose does", () => {
-        const projectDir = join(tmp, "My App!");
-        scaffoldInto(projectDir);
-        const { status, inspected } = runMigrateStep(projectDir, {});
-        expect(inspected).toBe("myapp_stack");
-        expect(status).toBe(0);
-      });
-
-      it("prefers COMPOSE_PROJECT_NAME over the directory name", () => {
-        const projectDir = join(tmp, "srv-dir");
-        scaffoldInto(projectDir);
-        const { status, inspected } = runMigrateStep(projectDir, {
-          COMPOSE_PROJECT_NAME: "custom",
-        });
-        expect(inspected).toBe("custom_stack");
-        expect(status).toBe(0);
-      });
-    });
-
-    it("percent-encodes URL-reserved characters of DB_PASSWORD in DATABASE_URL", () => {
-      const projectDir = join(tmp, "pwapp");
-      mkdirSync(projectDir, { recursive: true });
-      writeFileSync(
-        join(projectDir, "package.json"),
-        JSON.stringify({ name: "pwapp", kumiko: { deploy: { stackNetwork: "directory" } } }),
-      );
-      scaffoldDeploy({ appName: "pwapp", destination: projectDir });
-      const binDir = join(tmp, "bin-pw");
-      mkdirSync(binDir, { recursive: true });
-      const urlLog = join(tmp, "database-url.log");
-      writeFileSync(
-        join(binDir, "docker"),
-        [
-          "#!/bin/sh",
-          `[ "$1" = "run" ] && printf '%s' "$DATABASE_URL" > "${urlLog}"`,
-          "exit 0",
-          "",
-        ].join("\n"),
-        { mode: 0o755 },
-      );
-      writeFileSync(join(projectDir, ".env"), "DB_PASSWORD='p@ss:w/rd#%ä'\n");
-
-      const proc = Bun.spawnSync(["bash", join(projectDir, "deploy", "migrate-step.sh")], {
-        cwd: projectDir,
-        env: { PATH: `${binDir}:${process.env["PATH"] ?? ""}` },
-        stderr: "pipe",
-      });
-
-      expect(proc.exitCode).toBe(0);
-      expect(readFileSync(urlLog, "utf-8")).toBe(
-        "postgresql://pwapp:p%40ss%3Aw%2Frd%23%25%C3%A4@db:5432/pwapp",
-      );
-    });
-
-    it.each(["a;rm -rf /", "$(id)", "a b", ""])(
-      "rejects invalid dbUser %j, naming the field",
-      (dbUser) => {
-        writeFileSync(
-          join(tmp, "package.json"),
-          JSON.stringify({ name: "invaliddbuser", kumiko: { deploy: { dbUser } } }),
-        );
-        expect(() => scaffoldDeploy({ appName: "invaliddbuser", destination: tmp })).toThrow(
-          /dbUser/,
-        );
+  test("public packages need no registry secret", () => {
+    const { detected, dockerfile } = scaffolded({
+      "package.json": {
+        name: "myapp",
+        dependencies: {
+          "@cosmicdrift/kumiko-framework": "^0.8.0",
+          "@cosmicdrift/kumiko-bundled-features": "^0.8.0",
+        },
       },
-    );
+    });
+    expect(detected.hasPrivateGhPackages).toBe(false);
+    expect(dockerfile).not.toContain("NPM_AUTH_TOKEN");
+    expect(dockerfile).not.toContain("--mount=type=secret");
+    expect(dockerfile).toContain("RUN bun install --frozen-lockfile");
+  });
 
-    it.each(["a;rm -rf /", "$(id)", "a b", ""])(
-      "rejects invalid dbName %j, naming the field",
-      (dbName) => {
-        writeFileSync(
-          join(tmp, "package.json"),
-          JSON.stringify({ name: "invaliddbname", kumiko: { deploy: { dbName } } }),
-        );
-        expect(() => scaffoldDeploy({ appName: "invaliddbname", destination: tmp })).toThrow(
-          /kumiko\.deploy\.dbName/,
-        );
+  test("copies an .npmrc before the install", () => {
+    const { detected, dockerfile } = scaffolded({
+      "package.json": { name: "myapp" },
+      ".npmrc": "@cosmicdriftgamestudio:registry=https://npm.pkg.github.com\n",
+    });
+    expect(detected.registryConfigFiles).toEqual([".npmrc"]);
+    expect(dockerfile).toContain("COPY package.json bun.lock .npmrc ./");
+  });
+
+  test("a workspaces app copies the full tree before the install", () => {
+    const { detected, dockerfile } = scaffolded({
+      "package.json": { name: "myapp", workspaces: ["packages/*"] },
+    });
+    expect(detected.installFromFullTree).toBe(true);
+    expect(dockerfile).toContain("COPY . .\nRUN bun install --frozen-lockfile\nRUN bun run build");
+    expect(dockerfile).not.toContain("COPY package.json bun.lock");
+  });
+
+  test("a file: dependency copies the full tree without a workspaces field", () => {
+    const { detected } = scaffolded({
+      "package.json": { name: "myapp", dependencies: { "local-lib": "file:./vendor/local-lib" } },
+    });
+    expect(detected.installFromFullTree).toBe(true);
+  });
+
+  test.each([
+    ["manifests-first", {}],
+    ["full-tree", { "local-kit": "file:./packages/kit" }],
+  ])("%s install with private packages passes the app-dockerfile check", async (_how, extra) => {
+    const { destination } = scaffolded({
+      "public/index.html": "<!doctype html>",
+      "bunfig.toml":
+        '[install.scopes]\n"@cosmicdriftgamestudio" = { url = "https://npm.pkg.github.com", token = "$GITHUB_TOKEN" }\n',
+      "package.json": { name: "myapp", dependencies: { ...PRIVATE_DEPENDENCY, ...extra } },
+    });
+    const outcome = await REPO_CHECKS.find((check) => check.name === "app-dockerfile")?.run([
+      {
+        name: "myapp",
+        absPath: destination,
+        kind: "app",
+        manifest: { kind: "app", sourceRoots: ["src"], testGlobs: [] },
+        manifestSource: "file",
       },
+    ]);
+    expect(outcome?.matchedFiles).toBe(1);
+    expect(outcome?.violations).toEqual([]);
+    expect(outcome?.warnings).toEqual([]);
+  });
+
+  test("a malformed package.json warns and counts as an app without private packages", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { detected } = scaffolded({ "package.json": "{ this is not json" });
+    expect(detected.hasPrivateGhPackages).toBe(false);
+    expect(detected.installFromFullTree).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("is not valid JSON");
+    expect(warn.mock.calls[0]?.[0]).toContain("falls back to the defaults");
+  });
+
+  test("dependencies of an unexpected shape warn, kumiko.deploy still counts", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { detected, migrateStep } = scaffolded({
+      "package.json": {
+        name: "myapp",
+        dependencies: "not-an-object",
+        kumiko: { deploy: { dbUser: "kumiko" } },
+      },
+    });
+    expect(detected.hasPrivateGhPackages).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).not.toContain("not valid JSON");
+    expect(warn.mock.calls[0]?.[0]).toContain("unexpected dependencies/workspaces shape");
+    expect(migrateStep).toContain(databaseUrl("kumiko", "myapp"));
+  });
+});
+
+describe("migrate-step.sh", () => {
+  test("carries app name and GitHub org and keeps the password out of the arguments", () => {
+    const { migrateStep } = scaffolded({}, { githubOrg: "acme" });
+    expect(migrateStep).toContain("myapp pre-deploy migrate step");
+    expect(migrateStep).toContain("ghcr.io/acme/myapp:latest");
+    expect(migrateStep).toContain(databaseUrl("myapp", "myapp"));
+    // `-e DATABASE_URL` without a value: an expanded URL would show up in `ps auxe`.
+    expect(migrateStep).toContain("export DATABASE_URL=");
+    expect(migrateStep).toMatch(/-e DATABASE_URL\b(?!=)/);
+    expect(migrateStep).not.toContain('-e DATABASE_URL="postgresql://myapp:');
+    expect(migrateStep).toMatch(/STACK_NETWORK="\$\{COMPOSE_PROJECT\}_stack"/);
+    // A COMPOSE_PROJECT_NAME from .env must decide the network, so it is read first.
+    expect(migrateStep.indexOf(". ./.env")).toBeGreaterThan(-1);
+    expect(migrateStep.indexOf(". ./.env")).toBeLessThan(migrateStep.indexOf("COMPOSE_PROJECT="));
+  });
+
+  test("uses the default GitHub org", () => {
+    expect(scaffolded().migrateStep).toContain("ghcr.io/cosmicdriftgamestudio/myapp:latest");
+  });
+
+  test("calls the schema command, the CLI knows no migrate", () => {
+    const { migrateStep } = scaffolded();
+    expect(migrateStep).toContain("bun /app/kumiko.js schema apply");
+    expect(migrateStep).not.toContain("kumiko.js migrate apply");
+  });
+
+  test.each([
+    ["without kumiko.deploy", {}],
+    ['with stackNetwork "directory"', deployConfig({ stackNetwork: "directory" })],
+  ])("%s it looks up the network by its exact name", (_config, files) => {
+    const { migrateStep } = scaffolded(files);
+    expect(migrateStep).toContain("basename");
+    expect(migrateStep).toContain("docker network inspect");
+    expect(migrateStep).not.toContain("docker network ls");
+  });
+
+  test("user and database are the app name by default, without an override comment", () => {
+    const { migrateStep } = scaffolded();
+    expect(migrateStep).toContain(databaseUrl("myapp", "myapp"));
+    expect(migrateStep).not.toContain("kumiko.deploy.dbName");
+  });
+
+  test("dbUser replaces only the user", () => {
+    const { migrateStep } = scaffolded(deployConfig({ dbUser: "kumiko" }));
+    expect(migrateStep).toContain(databaseUrl("kumiko", "myapp"));
+  });
+
+  test("dbName replaces only the database", () => {
+    const { migrateStep } = scaffolded(deployConfig({ dbName: "legacy_db" }));
+    expect(migrateStep).toContain(databaseUrl("myapp", "legacy_db"));
+    expect(migrateStep).toContain("package.json#kumiko.deploy.dbName");
+  });
+
+  test("dbName and dbUser can be set together", () => {
+    const { detected } = scaffolded(deployConfig({ dbUser: "kumiko", dbName: "kumiko_prod" }));
+    expect(detected).toMatchObject({ dbUser: "kumiko", dbName: "kumiko_prod" });
+  });
+});
+
+describe("migrate-step.sh executed against a fake docker", () => {
+  const FAKE_DOCKER = `#!/bin/sh
+root="$(dirname "$0")/.."
+if [ "$1 $2" = "network inspect" ]; then
+  echo "$3" >> "$root/inspected.log"
+  [ "$3" = "$KNOWN_NETWORK" ]
+  exit
+fi
+[ "$1" = "run" ] && printf '%s' "$DATABASE_URL" > "$root/database-url.log"
+exit 0
+`;
+
+  /** Runs the script in `<root>/<directory>`; only the network `known` exists. */
+  async function migrate(directory: string, known: string, dotEnv: string, extraEnv = {}) {
+    const root = folder({ "bin/docker": FAKE_DOCKER, [`${directory}/.env`]: dotEnv });
+    chmodSync(join(root, "bin/docker"), 0o755);
+    const destination = join(root, directory);
+    scaffoldDeploy({ appName: "myapp", destination });
+    const { code } = await runProcess(["bash", join(destination, "deploy/migrate-step.sh")], {
+      cwd: destination,
+      env: {
+        PATH: `${join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+        KNOWN_NETWORK: known,
+        ...extraEnv,
+      },
+    });
+    return { code, log: textOf(root) };
+  }
+
+  test.each([
+    ["the directory name, cleaned up like compose does", "My App!", "myapp_stack", {}],
+    ["COMPOSE_PROJECT_NAME", "srv-dir", "custom_stack", { COMPOSE_PROJECT_NAME: "custom" }],
+  ])("takes the network from %s", async (_source, directory, network, extraEnv) => {
+    const { code, log } = await migrate(directory, network, "DB_PASSWORD=dummy", extraEnv);
+    expect(log("inspected.log").trim()).toBe(network);
+    expect(code).toBe(0);
+  });
+
+  test("percent-encodes URL-reserved characters of DB_PASSWORD in DATABASE_URL", async () => {
+    const dotEnv = "DB_PASSWORD='p@ss:w/rd#%ä'\n";
+    const { code, log } = await migrate("pwapp", "pwapp_stack", dotEnv);
+    expect(code).toBe(0);
+    expect(log("database-url.log")).toBe(
+      "postgresql://myapp:p%40ss%3Aw%2Frd%23%25%C3%A4@db:5432/myapp",
+    );
+  });
+});
+
+describe("invalid kumiko.deploy config", () => {
+  test.each([
+    ["dbUser", "a;rm -rf /", /dbUser/],
+    ["dbUser", "$(id)", /dbUser/],
+    ["dbUser", "a b", /dbUser/],
+    ["dbUser", "", /dbUser/],
+    ["dbName", "a;rm -rf /", /kumiko\.deploy\.dbName/],
+    ["dbName", "$(id)", /kumiko\.deploy\.dbName/],
+    ["dbName", "a b", /kumiko\.deploy\.dbName/],
+    ["dbName", "", /kumiko\.deploy\.dbName/],
+    ["stackNetwork", "foo", /stackNetwork/],
+    ["stackNetwork", "discover", /stackNetwork option was removed/],
+    ["dbHost", "elsewhere", /dbHost/],
+  ])("%s %j is rejected by name", (key, value, message) => {
+    expect(() => scaffolded(deployConfig({ [key]: value }))).toThrow(message);
+  });
+
+  test("an over-long app name blames the app name, not kumiko.deploy.dbUser", () => {
+    const appName = "a".repeat(64);
+    expect(() => scaffolded({ "package.json": { name: appName } }, { appName })).toThrow(
+      /appName ".*" cannot serve as the default DB user/,
+    );
+  });
+});
+
+describe("checkDeployDrift", () => {
+  const driftOf = (destination: string) =>
+    checkDeployDrift({ appName: "myapp", destination }).drifted;
+  const setDeployConfig = (destination: string, deploy: object) =>
+    writeFileSync(
+      join(destination, "package.json"),
+      JSON.stringify(deployConfig(deploy)["package.json"]),
     );
 
-    it("an over-long appName without deploy config blames appName, not kumiko.deploy.dbUser", () => {
-      const appName = "a".repeat(64);
-      writeFileSync(join(tmp, "package.json"), JSON.stringify({ name: appName }));
-      expect(() => scaffoldDeploy({ appName, destination: tmp })).toThrow(
-        /appName ".*" cannot serve as the default DB user/,
-      );
-    });
-
-    it("rejects an invalid stackNetwork value", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "invalidnet", kumiko: { deploy: { stackNetwork: "foo" } } }),
-      );
-      expect(() => scaffoldDeploy({ appName: "invalidnet", destination: tmp })).toThrow(
-        /stackNetwork/,
-      );
-    });
-
-    it('rejects the removed stackNetwork "discover" and says the option was removed', () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "discoverapp", kumiko: { deploy: { stackNetwork: "discover" } } }),
-      );
-      expect(() => scaffoldDeploy({ appName: "discoverapp", destination: tmp })).toThrow(
-        /stackNetwork option was removed/,
-      );
-    });
-
-    it("rejects an unknown key under kumiko.deploy (strict)", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "unknownkey", kumiko: { deploy: { dbHost: "elsewhere" } } }),
-      );
-      expect(() => scaffoldDeploy({ appName: "unknownkey", destination: tmp })).toThrow(/dbHost/);
-    });
+  test("reports missing when no deploy files exist yet", () => {
+    const drifted = driftOf(folder());
+    expect(drifted).toHaveLength(3);
+    expect(drifted.every((entry) => entry.reason === "missing")).toBe(true);
   });
 
-  describe("checkDeployDrift", () => {
-    it("reports missing when no deploy files exist yet", () => {
-      const result = checkDeployDrift({ appName: "driftapp", destination: tmp });
-      expect(result.drifted).toHaveLength(3);
-      expect(result.drifted.every((d) => d.reason === "missing")).toBe(true);
-    });
-
-    it("reports differs when an on-disk file no longer matches the rendered content", () => {
-      scaffoldDeploy({ appName: "driftapp", destination: tmp });
-      writeFileSync(join(tmp, "deploy", "Dockerfile"), "# hand-edited, drifted");
-      const result = checkDeployDrift({ appName: "driftapp", destination: tmp });
-      expect(result.drifted).toEqual([
-        { path: join(tmp, "deploy", "Dockerfile"), reason: "differs" },
-      ]);
-    });
-
-    it("reports no drift right after a fresh scaffold", () => {
-      scaffoldDeploy({ appName: "driftapp", destination: tmp });
-      const result = checkDeployDrift({ appName: "driftapp", destination: tmp });
-      expect(result.drifted).toHaveLength(0);
-    });
-
-    it("reports no drift for a scaffold rendered with a kumiko.deploy config", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "driftconfigapp", kumiko: { deploy: { dbUser: "kumiko" } } }),
-      );
-      scaffoldDeploy({ appName: "driftconfigapp", destination: tmp });
-      const result = checkDeployDrift({ appName: "driftconfigapp", destination: tmp });
-      expect(result.drifted).toHaveLength(0);
-    });
-
-    it("reports differs on migrate-step.sh after package.json's dbUser changes", () => {
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "driftconfigapp", kumiko: { deploy: { dbUser: "kumiko" } } }),
-      );
-      scaffoldDeploy({ appName: "driftconfigapp", destination: tmp });
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({ name: "driftconfigapp", kumiko: { deploy: { dbUser: "otheruser" } } }),
-      );
-      const result = checkDeployDrift({ appName: "driftconfigapp", destination: tmp });
-      expect(result.drifted).toEqual([
-        { path: join(tmp, "deploy", "migrate-step.sh"), reason: "differs" },
-      ]);
-    });
-
-    it("reports no drift when package.json adds the now-default stackNetwork directory", () => {
-      scaffoldDeploy({ appName: "driftconfigapp", destination: tmp });
-      writeFileSync(
-        join(tmp, "package.json"),
-        JSON.stringify({
-          name: "driftconfigapp",
-          kumiko: { deploy: { stackNetwork: "directory" } },
-        }),
-      );
-      const result = checkDeployDrift({ appName: "driftconfigapp", destination: tmp });
-      expect(result.drifted).toEqual([]);
-    });
+  test("reports a hand-edited file as differing", () => {
+    const { destination } = scaffolded();
+    const path = join(destination, "deploy", "Dockerfile");
+    writeFileSync(path, "# hand-edited, drifted");
+    expect(driftOf(destination)).toEqual([{ path, reason: "differs" }]);
   });
 
-  describe("malformed package.json", () => {
-    it("warns + defaults to no private deps and manifests-first install (mis-detection is visible)", () => {
-      const warn = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        writeFileSync(join(tmp, "package.json"), "{ this is not json");
-        const result = scaffoldDeploy({ appName: "broken", destination: tmp });
-        expect(result.detected.hasPrivateGhPackages).toBe(false);
-        expect(result.detected.installFromFullTree).toBe(false);
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0]?.[0]).toContain("is not valid JSON");
-        expect(warn.mock.calls[0]?.[0]).toContain("falls back to the defaults");
-      } finally {
-        warn.mockRestore();
-      }
-    });
+  test.each([
+    ["without a config", {}],
+    ["with a kumiko.deploy config", deployConfig({ dbUser: "kumiko" })],
+  ])("reports nothing right after a scaffold %s", (_config, files) => {
+    expect(driftOf(scaffolded(files).destination)).toEqual([]);
+  });
 
-    it("keeps a valid kumiko.deploy config even when dependencies has an unexpected shape", () => {
-      const warn = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        writeFileSync(
-          join(tmp, "package.json"),
-          JSON.stringify({
-            name: "shapeissue",
-            dependencies: "not-an-object",
-            kumiko: { deploy: { dbUser: "kumiko" } },
-          }),
-        );
-        const result = scaffoldDeploy({ appName: "shapeissue", destination: tmp });
-        expect(result.detected.hasPrivateGhPackages).toBe(false);
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0]?.[0]).not.toContain("not valid JSON");
-        expect(warn.mock.calls[0]?.[0]).toContain("unexpected dependencies/workspaces shape");
-        const migrate = readFileSync(join(tmp, "deploy", "migrate-step.sh"), "utf-8");
-        expect(migrate).toContain(
-          'postgresql://kumiko:$(urlencode "$DB_PASSWORD")@db:5432/shapeissue',
-        );
-      } finally {
-        warn.mockRestore();
-      }
-    });
+  test("reports migrate-step.sh after dbUser changes in package.json", () => {
+    const { destination } = scaffolded(deployConfig({ dbUser: "kumiko" }));
+    setDeployConfig(destination, { dbUser: "otheruser" });
+    expect(driftOf(destination)).toEqual([
+      { path: join(destination, "deploy", "migrate-step.sh"), reason: "differs" },
+    ]);
+  });
+
+  test("reports nothing when package.json adds the default stackNetwork", () => {
+    const { destination } = scaffolded();
+    setDeployConfig(destination, { stackNetwork: "directory" });
+    expect(driftOf(destination)).toEqual([]);
+  });
+});
+
+describe("render", () => {
+  test("passes Docker/Go template syntax {{.X}} through verbatim", () => {
+    const template = 'docker network ls --format "{{.Name}}"';
+    expect(render(template, {}, {})).toBe(template);
+  });
+
+  test("substitutes known {{key}} placeholders", () => {
+    expect(render("hello {{who}}", { who: "world" }, {})).toBe("hello world");
+  });
+
+  test("throws on a close tag without an opener instead of leaking it", () => {
+    expect(() => render("line\n{{/hasSeeds}}\nmore", {}, {})).toThrow(/unconsumed mustache/);
+  });
+
+  test("keeps the content of a matched block without its close tag", () => {
+    const out = render("a\n{{#flag}}\nkept\n{{/flag}}\nb", {}, { flag: true });
+    expect(out).toContain("kept");
+    expect(out).not.toContain("{{/flag}}");
   });
 });

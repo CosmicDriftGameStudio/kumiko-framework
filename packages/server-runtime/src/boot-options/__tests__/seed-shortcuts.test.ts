@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { assertUniqueBootSeedKeys } from "../../boot/keyed-boot-seeds.ts";
 import { isSeedFnList } from "../resolve-boot-options.ts";
-import { resolveSeedShortcuts } from "../seed-shortcuts.ts";
+import { type ProdSeedsConfig, resolveSeedShortcuts } from "../seed-shortcuts.ts";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000310";
 const ENV = {
@@ -11,106 +11,96 @@ const ENV = {
   DEMO_SYSADMIN_EMAIL: "sys@demo.example",
   DEMO_SYSADMIN_PASSWORD: "sys-password-12345",
 };
+const CREATOR_ENV = { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "creator@example.com" };
+const demoTenant = { key: "demo", name: "Demo" };
+const tenant = { id: TENANT_ID, key: "app", name: "App" };
+
+type SeedDeps = Parameters<typeof resolveSeedShortcuts>[1];
+const withoutAuth = { hasAuth: false, hasAuthAdmin: false };
 const withAuth = { hasAuth: true, hasAuthAdmin: false };
+const withAuthAdmin = { hasAuth: true, hasAuthAdmin: true };
 
 describe("resolveSeedShortcuts", () => {
-  test("needs auth", () => {
-    expect(() =>
-      resolveSeedShortcuts(
-        { sysadminFromEnv: true },
-        { envSource: ENV, hasAuth: false, hasAuthAdmin: false },
-      ),
-    ).toThrow(/need `auth`/);
-  });
-
-  test("demoAdminFromEnv next to auth.admin is refused", () => {
-    expect(() =>
-      resolveSeedShortcuts(
-        { demoTenant: { key: "demo", name: "Demo" }, demoAdminFromEnv: true },
-        { envSource: ENV, hasAuth: true, hasAuthAdmin: true },
-      ),
-    ).toThrow(/keep one/);
-  });
-
-  test("demoTenant without an id or DEMO_TENANT_ID is refused", () => {
-    expect(() =>
-      resolveSeedShortcuts(
-        { demoTenant: { key: "demo", name: "Demo" } },
-        { ...withAuth, envSource: {} },
-      ),
-    ).toThrow(/UUID id/);
-  });
-
-  test("missing account env vars are named", () => {
-    expect(() =>
-      resolveSeedShortcuts(
-        { demoTenant: { key: "demo", name: "Demo" }, sysadminFromEnv: true },
-        { ...withAuth, envSource: { DEMO_TENANT_ID: TENANT_ID, DEMO_SYSADMIN_EMAIL: "s@x" } },
-      ),
-    ).toThrow(/DEMO_SYSADMIN_PASSWORD/);
-  });
-
-  test("demoAdminFromEnv needs demoTenant", () => {
-    expect(() =>
-      resolveSeedShortcuts({ demoAdminFromEnv: true }, { ...withAuth, envSource: ENV }),
-    ).toThrow(/needs seeds.demoTenant/);
-  });
-
-  test("tenant, admin and sysadmin yield one seed each", () => {
-    const seeds = resolveSeedShortcuts(
-      {
-        demoTenant: { key: "demo", name: "Demo" },
-        demoAdminFromEnv: true,
-        sysadminFromEnv: true,
-      },
+  test.each<[string, ProdSeedsConfig, SeedDeps, RegExp]>([
+    [
+      "sysadminFromEnv without auth",
+      { sysadminFromEnv: true },
+      { ...withoutAuth, envSource: ENV },
+      /need `auth`/,
+    ],
+    [
+      "demoAdminFromEnv next to auth.admin",
+      { demoTenant, demoAdminFromEnv: true },
+      { ...withAuthAdmin, envSource: ENV },
+      /keep one/,
+    ],
+    [
+      "demoTenant without an id or DEMO_TENANT_ID",
+      { demoTenant },
+      { ...withAuth, envSource: {} },
+      /UUID id/,
+    ],
+    [
+      "an account with a missing env variable",
+      { demoTenant, sysadminFromEnv: true },
+      { ...withAuth, envSource: { DEMO_TENANT_ID: TENANT_ID, DEMO_SYSADMIN_EMAIL: "s@x" } },
+      /DEMO_SYSADMIN_PASSWORD/,
+    ],
+    [
+      "demoAdminFromEnv without demoTenant",
+      { demoAdminFromEnv: true },
       { ...withAuth, envSource: ENV },
-    );
-    expect(seeds).toHaveLength(3);
+      /needs seeds.demoTenant/,
+    ],
+    [
+      "bootstrapAdminFromEnv without any tenant",
+      { bootstrapAdminFromEnv: true },
+      { ...withAuth, envSource: CREATOR_ENV },
+      /needs seeds.demoTenant or bootstrapAdminFromEnv.tenant/,
+    ],
+    [
+      "bootstrapAdminFromEnv without auth",
+      { bootstrapAdminFromEnv: { tenant } },
+      { ...withoutAuth, envSource: CREATOR_ENV },
+      /need `auth`/,
+    ],
+  ])("%s is refused", (_case, seeds, deps, message) => {
+    expect(() => resolveSeedShortcuts(seeds, deps)).toThrow(message);
   });
-});
 
-describe("bootstrapAdminFromEnv", () => {
-  const tenant = { id: TENANT_ID, key: "app", name: "App" };
-  const creatorEnv = { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "creator@example.com" };
-
-  test("needs a tenant, from the option or demoTenant", () => {
-    expect(() =>
-      resolveSeedShortcuts({ bootstrapAdminFromEnv: true }, { ...withAuth, envSource: creatorEnv }),
-    ).toThrow(/needs seeds.demoTenant or bootstrapAdminFromEnv.tenant/);
-  });
-
-  test("falls back to demoTenant", () => {
-    const seeds = resolveSeedShortcuts(
+  test.each<[string, ProdSeedsConfig, SeedDeps, number]>([
+    [
+      "tenant, admin and sysadmin yield one seed each",
+      { demoTenant, demoAdminFromEnv: true, sysadminFromEnv: true },
+      { ...withAuth, envSource: ENV },
+      3,
+    ],
+    [
+      "bootstrapAdminFromEnv falls back to demoTenant",
       { demoTenant: tenant, bootstrapAdminFromEnv: true },
-      { ...withAuth, envSource: creatorEnv },
-    );
-    expect(seeds).toHaveLength(2);
-  });
-
-  test("an unset or empty email yields no seed and no error", () => {
-    for (const envSource of [{}, { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "" }]) {
-      expect(
-        resolveSeedShortcuts({ bootstrapAdminFromEnv: { tenant } }, { ...withAuth, envSource }),
-      ).toHaveLength(0);
-    }
-  });
-
-  test("needs auth", () => {
-    expect(() =>
-      resolveSeedShortcuts(
-        { bootstrapAdminFromEnv: { tenant } },
-        { envSource: creatorEnv, hasAuth: false, hasAuthAdmin: false },
-      ),
-    ).toThrow(/need `auth`/);
-  });
-
-  test("may sit next to auth.admin", () => {
-    expect(
-      resolveSeedShortcuts(
-        { bootstrapAdminFromEnv: { tenant } },
-        { envSource: creatorEnv, hasAuth: true, hasAuthAdmin: true },
-      ),
-    ).toHaveLength(1);
+      { ...withAuth, envSource: CREATOR_ENV },
+      2,
+    ],
+    [
+      "an unset bootstrap email yields no seed and no error",
+      { bootstrapAdminFromEnv: { tenant } },
+      { ...withAuth, envSource: {} },
+      0,
+    ],
+    [
+      "an empty bootstrap email yields no seed and no error",
+      { bootstrapAdminFromEnv: { tenant } },
+      { ...withAuth, envSource: { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "" } },
+      0,
+    ],
+    [
+      "bootstrapAdminFromEnv may sit next to auth.admin",
+      { bootstrapAdminFromEnv: { tenant } },
+      { ...withAuthAdmin, envSource: CREATOR_ENV },
+      1,
+    ],
+  ])("%s", (_case, seeds, deps, seedCount) => {
+    expect(resolveSeedShortcuts(seeds, deps)).toHaveLength(seedCount);
   });
 });
 

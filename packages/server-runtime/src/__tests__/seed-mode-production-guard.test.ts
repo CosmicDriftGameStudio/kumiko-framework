@@ -1,24 +1,8 @@
 // The seed-mode boot guard reads process.env (not envSource) and must fire in the
 // prod and worker entrypoints before any DB/Redis connection is attempted.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import { SEED_MODE_ENV, SeedModeDisabledError } from "@cosmicdrift/kumiko-framework/event-store";
-import { runProdApp } from "../run-prod-app.ts";
-import { runWorkerApp } from "../run-worker-app.ts";
-import { makeProbeFeature } from "./boot-probe-fixture.ts";
-
-const noAppEnvSchema = composeEnvSchema({ features: [] });
-
-const probeFeature = makeProbeFeature({
-  name: "seed-guard-probe",
-  table: "seed_guard_probe",
-});
-
-const UNREACHABLE_ENV = {
-  DATABASE_URL: "postgres://smoke:smoke@127.0.0.1:1/smoke",
-  REDIS_URL: "redis://127.0.0.1:1",
-  JWT_SECRET: "x".repeat(32),
-} as const;
+import { BOOT_ENV, bootProd, bootWorker } from "./boot-probe-fixture.ts";
 
 const GUARDED_VARS = [SEED_MODE_ENV, "NODE_ENV"] as const;
 
@@ -36,25 +20,10 @@ describe("seed mode under NODE_ENV=production", () => {
     }
   });
 
-  test("runProdApp refuses to boot", async () => {
-    await expect(
-      runProdApp({
-        features: [probeFeature],
-        envSchema: noAppEnvSchema,
-        autoListen: false,
-        migrations: false,
-        envSource: { ...UNREACHABLE_ENV },
-      }),
-    ).rejects.toBeInstanceOf(SeedModeDisabledError);
-  });
-
-  test("runWorkerApp refuses to boot", async () => {
-    await expect(
-      runWorkerApp({
-        features: [probeFeature],
-        migrations: false,
-        envSource: { ...UNREACHABLE_ENV },
-      }),
-    ).rejects.toBeInstanceOf(SeedModeDisabledError);
+  test.each([
+    ["runProdApp", () => bootProd({}, BOOT_ENV)],
+    ["runWorkerApp", () => bootWorker({}, BOOT_ENV)],
+  ])("%s refuses to boot", async (_name, boot) => {
+    await expect(boot()).rejects.toBeInstanceOf(SeedModeDisabledError);
   });
 });

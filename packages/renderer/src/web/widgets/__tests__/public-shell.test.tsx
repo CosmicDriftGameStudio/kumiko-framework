@@ -1,3 +1,4 @@
+// PublicShell: landmarks per variant, notice bar, progress slot, centered card.
 import { describe, expect, test } from "bun:test";
 import { render, screen, within } from "../../__tests__/test-utils.tsx";
 import { PublicShell } from "../public-shell.tsx";
@@ -5,9 +6,10 @@ import { PublicShell } from "../public-shell.tsx";
 const brand = <span>OFFLOT</span>;
 
 describe("PublicShell", () => {
-  test("every variant renders the same header and footer landmarks around the content", () => {
-    for (const variant of ["marketing", "focus", "card"] as const) {
-      const { unmount } = render(
+  test.each(["marketing", "focus", "card"] as const)(
+    "%s renders the header and footer landmarks around the content",
+    (variant) => {
+      render(
         <PublicShell
           variant={variant}
           brand={brand}
@@ -22,9 +24,8 @@ describe("PublicShell", () => {
       within(header).getByRole("button", { name: "Anmelden" });
       within(screen.getByRole("main")).getByText("Inhalt");
       within(screen.getByRole("contentinfo")).getByText("Impressum");
-      unmount();
-    }
-  });
+    },
+  );
 
   test("marketing shows the notice bar above the header", () => {
     render(

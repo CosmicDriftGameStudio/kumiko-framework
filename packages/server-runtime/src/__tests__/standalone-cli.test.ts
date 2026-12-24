@@ -1,74 +1,64 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import { runStandaloneCli, type StandaloneCliOut } from "../standalone-cli.ts";
-
-function captureOut(): { out: StandaloneCliOut; log: string[]; err: string[] } {
-  const log: string[] = [];
-  const err: string[] = [];
-  return { out: { log: (l) => log.push(l), err: (l) => err.push(l) }, log, err };
-}
+import { runStandaloneCli } from "../standalone-cli.ts";
+import { tempDirForEachTest } from "./captured-io.ts";
 
 const options = { features: [], envSchema: composeEnvSchema({ features: [] }) };
 
 describe("runStandaloneCli", () => {
-  let appCwd: string;
-  beforeEach(() => {
-    appCwd = mkdtempSync(join(tmpdir(), "kumiko-standalone-cli-"));
-  });
-  afterEach(() => {
-    rmSync(appCwd, { recursive: true, force: true });
-  });
+  const app = tempDirForEachTest();
 
-  test("rejects an unknown command", async () => {
-    const { out, err } = captureOut();
-    expect(await runStandaloneCli(["nope"], appCwd, out, options)).toBe(1);
-    expect(err.join("\n")).toContain("Unknown: kumiko nope");
-  });
+  async function run(...argv: string[]): Promise<{ code: number; log: string; err: string }> {
+    const log: string[] = [];
+    const err: string[] = [];
+    const out = { log: (line: string) => log.push(line), err: (line: string) => err.push(line) };
+    const code = await runStandaloneCli(argv, app.path(), out, options);
+    return { code, log: log.join("\n"), err: err.join("\n") };
+  }
 
-  test("rejects a missing command", async () => {
-    const { out, err } = captureOut();
-    expect(await runStandaloneCli([], appCwd, out, options)).toBe(1);
-    expect(err.join("\n")).toContain("Unknown: kumiko");
+  test.each<[string, string[], string]>([
+    ["an unknown command", ["nope"], "Unknown: kumiko nope"],
+    ["a missing command", [], "Unknown: kumiko"],
+  ])("rejects %s", async (_name, argv, message) => {
+    const { code, err } = await run(...argv);
+    expect(code).toBe(1);
+    expect(err).toContain(message);
   });
 
   test("dispatches schema to the schema CLI", async () => {
-    const { out, log } = captureOut();
-    expect(await runStandaloneCli(["schema", "--help"], appCwd, out, options)).toBe(0);
-    expect(log.join("\n")).toContain("Subcommands:");
-    expect(log.join("\n")).toContain("apply");
+    const { code, log } = await run("schema", "--help");
+    expect(code).toBe(0);
+    expect(log).toContain("Subcommands:");
+    expect(log).toContain("apply");
   });
 
-  for (const devOnly of ["generate", "baseline"]) {
-    test(`rejects the development-only schema ${devOnly} in the bundle`, async () => {
-      const { out, err } = captureOut();
-      expect(await runStandaloneCli(["schema", devOnly, "test"], appCwd, out, options)).toBe(1);
-      expect(err.join("\n")).toContain("Unknown subcommand");
-      expect(err.join("\n")).toContain("bun kumiko-schema");
-    });
-  }
+  test.each([["generate"], ["baseline"]])(
+    "rejects the development-only schema %s in the bundle",
+    async (devOnly) => {
+      const { code, err } = await run("schema", devOnly, "test");
+      expect(code).toBe(1);
+      expect(err).toContain("Unknown subcommand");
+      expect(err).toContain("bun kumiko-schema");
+    },
+  );
 
   test("keeps schema validate reachable", async () => {
-    const { out, err } = captureOut();
-    await runStandaloneCli(["schema", "validate"], appCwd, out, options);
-    expect(err.join("\n")).not.toContain("only runs in development");
+    const { err } = await run("schema", "validate");
+    expect(err).not.toContain("only runs in development");
   });
 
   test("dispatches events to the events CLI", async () => {
-    const { out, log } = captureOut();
-    expect(await runStandaloneCli(["events"], appCwd, out, options)).toBe(0);
-    expect(log.join("\n")).toContain("prune");
+    const { code, log } = await run("events");
+    expect(code).toBe(0);
+    expect(log).toContain("prune");
   });
 
   test("dispatches consumer to the consumer CLI", async () => {
-    const { out, err } = captureOut();
-    const code = await withEnv({ DATABASE_URL: undefined }, () =>
-      runStandaloneCli(["consumer", "status", "orders"], appCwd, out, options),
+    const { code, err } = await withEnv({ DATABASE_URL: undefined }, () =>
+      run("consumer", "status", "orders"),
     );
     expect(code).toBe(1);
-    expect(err.join("\n")).toContain("DATABASE_URL not set.");
+    expect(err).toContain("DATABASE_URL not set.");
   });
 });

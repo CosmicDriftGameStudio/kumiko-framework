@@ -1,76 +1,63 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { EntityTableMeta } from "../entity-table-meta.ts";
 import { generateMigration } from "../migrate-generator.ts";
-import { diffReplayAgainstSnapshot, replayMigrationsDir } from "../replay-migration-sql.ts";
+import type { RowLevelSecurityMode } from "../render-rls-ddl.ts";
+import { diffReplayAgainstSnapshot } from "../replay-migration-sql.ts";
+import { replayOf, tableMeta, tenantColumn } from "./unit-stage.ts";
 
-function tenantTable(tableName: string): EntityTableMeta {
-  return {
-    tableName,
-    source: "unmanaged",
-    indexes: [],
-    columns: [
-      { name: "id", pgType: "uuid", notNull: true, primaryKey: true },
-      { name: "tenant_id", pgType: "uuid", notNull: true },
-    ],
-  };
-}
-
-function replaySql(...files: string[]) {
-  const dir = mkdtempSync(join(tmpdir(), "replay-rls-"));
-  try {
-    files.forEach((sql, index) => {
-      writeFileSync(join(dir, `${String(index + 1).padStart(4, "0")}_step.sql`), sql);
-    });
-    return replayMigrationsDir(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const CREATE_T = `CREATE TABLE IF NOT EXISTS "t" ("id" uuid PRIMARY KEY, "tenant_id" uuid NOT NULL);`;
+const createTable = `CREATE TABLE "t" ("id" uuid PRIMARY KEY, "tenant_id" uuid NOT NULL);`;
+const createPolicy = `CREATE POLICY "a" ON "t" USING (true);`;
 
 describe("replay of row level security statements", () => {
+  const stateAfter = (...statements: string[]) =>
+    replayOf([createTable, ...statements].join("\n")).get("t")?.rowLevelSecurity;
+
   test("tracks CREATE and DROP POLICY", () => {
-    const state = replaySql(
-      `${CREATE_T}
-CREATE POLICY "a" ON "t" AS PERMISSIVE FOR ALL TO PUBLIC USING (true);
-CREATE POLICY "b" ON public."t" FOR SELECT USING (true);
-DROP POLICY IF EXISTS "a" ON "t";
-DROP POLICY IF EXISTS "never_existed" ON "t";`,
-    ).get("t")?.rowLevelSecurity;
+    const state = stateAfter(
+      `CREATE POLICY "a" ON "t" AS PERMISSIVE FOR ALL TO PUBLIC USING (true);`,
+      `CREATE POLICY "b" ON public."t" FOR SELECT USING (true);`,
+      `DROP POLICY IF EXISTS "a" ON "t";`,
+      `DROP POLICY IF EXISTS "never_existed" ON "t";`,
+    );
     expect([...(state?.policies.keys() ?? [])]).toEqual(["b"]);
   });
 
-  test("tracks ENABLE, FORCE and their negations in statement order", () => {
-    const flags = (sql: string) => {
-      const state = replaySql(`${CREATE_T}\n${sql}`).get("t")?.rowLevelSecurity;
-      return { enabled: state?.enabled, forced: state?.forced };
-    };
-    expect(flags(`ALTER TABLE "t" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;`)).toEqual({
-      enabled: true,
-      forced: true,
-    });
-    expect(
-      flags(`ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ONLY "t" FORCE ROW LEVEL SECURITY;
-ALTER TABLE "t" NO FORCE ROW LEVEL SECURITY;`),
-    ).toEqual({ enabled: true, forced: false });
-    expect(
-      flags(`ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "t" DISABLE ROW LEVEL SECURITY;`),
-    ).toEqual({ enabled: false, forced: false });
+  test.each<[string, string[], boolean, boolean]>([
+    [
+      "ENABLE and FORCE in one statement",
+      [`ALTER TABLE "t" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;`],
+      true,
+      true,
+    ],
+    [
+      "NO FORCE after FORCE",
+      [
+        `ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;`,
+        `ALTER TABLE ONLY "t" FORCE ROW LEVEL SECURITY;`,
+        `ALTER TABLE "t" NO FORCE ROW LEVEL SECURITY;`,
+      ],
+      true,
+      false,
+    ],
+    [
+      "DISABLE after ENABLE",
+      [`ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;`, `ALTER TABLE "t" DISABLE ROW LEVEL SECURITY;`],
+      false,
+      false,
+    ],
+  ])("tracks flags in statement order: %s", (_name, statements, enabled, forced) => {
+    expect(stateAfter(...statements)).toMatchObject({ enabled, forced });
   });
 
   test("renames policies and follows table renames", () => {
-    const replayed = replaySql(
-      `${CREATE_T}
-CREATE POLICY "a" ON "t" USING (true);
-ALTER POLICY "a" ON "t" RENAME TO "b";
-ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "t" RENAME TO "u";`,
+    const replayed = replayOf(
+      [
+        createTable,
+        createPolicy,
+        `ALTER POLICY "a" ON "t" RENAME TO "b";`,
+        `ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;`,
+        `ALTER TABLE "t" RENAME TO "u";`,
+      ].join("\n"),
     );
     expect(replayed.has("t")).toBe(false);
     const state = replayed.get("u")?.rowLevelSecurity;
@@ -79,162 +66,129 @@ ALTER TABLE "t" RENAME TO "u";`,
   });
 
   test("a rename keeps the definition, ALTER POLICY without RENAME discards it", () => {
-    const policies = (sql: string) =>
-      replaySql(`${CREATE_T}\nCREATE POLICY "a" ON "t" USING (true);\n${sql}`).get("t")
-        ?.rowLevelSecurity?.policies;
-    expect(policies(`ALTER POLICY "a" ON "t" RENAME TO "b";`)?.get("b")).toBe("USING (true)");
-    expect(policies(`ALTER POLICY "a" ON "t" USING (false);`)?.has("a")).toBe(true);
-    expect(policies(`ALTER POLICY "a" ON "t" USING (false);`)?.get("a")).toBeUndefined();
-  });
-
-  test("a policy inside a DO block fails loud", () => {
-    expect(() =>
-      replaySql(`${CREATE_T}\nDO $$ BEGIN CREATE POLICY "a" ON "t" USING (true); END $$;`),
-    ).toThrow(/DO block/);
-    expect(() =>
-      replaySql(`${CREATE_T}\nDO $$ BEGIN ALTER TABLE "t" enable row level security; END $$;`),
-    ).toThrow(/DO block/);
+    const renamed = stateAfter(createPolicy, `ALTER POLICY "a" ON "t" RENAME TO "b";`);
+    expect(renamed?.policies.get("b")).toBe("USING (true)");
+    const altered = stateAfter(createPolicy, `ALTER POLICY "a" ON "t" USING (false);`);
+    expect(altered?.policies.has("a")).toBe(true);
+    expect(altered?.policies.get("a")).toBeUndefined();
   });
 
   test("state disappears with DROP TABLE", () => {
-    const replayed = replaySql(
-      `${CREATE_T}\nCREATE POLICY "a" ON "t" USING (true);\nDROP TABLE "t";\n${CREATE_T}`,
-    );
-    expect(replayed.get("t")?.rowLevelSecurity).toBeUndefined();
+    expect(stateAfter(createPolicy, `DROP TABLE "t";`, createTable)).toBeUndefined();
   });
 
   test("ignores policies on tables the replay does not know", () => {
-    const replayed = replaySql(`CREATE POLICY "a" ON "framework_table" USING (true);`);
-    expect(replayed.size).toBe(0);
+    expect(replayOf(`CREATE POLICY "a" ON "framework_table" USING (true);`).size).toBe(0);
   });
 
-  test("fails loud on a policy statement it cannot parse", () => {
-    expect(() => replaySql(`${CREATE_T}\nCREATE POLICY ON "t" USING (true);`)).toThrow(
+  test.each([
+    ["a policy inside a DO block", `DO $$ BEGIN ${createPolicy} END $$;`, /DO block/],
+    [
+      "a flag inside a DO block",
+      `DO $$ BEGIN ALTER TABLE "t" enable row level security; END $$;`,
+      /DO block/,
+    ],
+    [
+      "a policy statement it cannot parse",
+      `CREATE POLICY ON "t" USING (true);`,
       /unparsed policy statement/,
-    );
-  });
-
-  test("fails loud when DROP POLICY without IF EXISTS hits an unknown policy", () => {
-    expect(() => replaySql(`${CREATE_T}\nDROP POLICY "ghost" ON "t";`)).toThrow(/0001_step.*ghost/);
+    ],
+    [
+      "DROP POLICY without IF EXISTS on an unknown policy",
+      `DROP POLICY "ghost" ON "t";`,
+      /0001_step.*ghost/,
+    ],
+  ])("fails loud on %s", (_name, statement, error) => {
+    expect(() => stateAfter(statement)).toThrow(error);
   });
 });
 
 describe("row-level-security-drift against the snapshot", () => {
-  function generateInitial() {
-    return generateMigration({
-      metas: [{ ...tenantTable("store_items"), systemRowsReadable: true }],
+  const generate = (metas: EntityTableMeta[], rowLevelSecurity?: RowLevelSecurityMode) =>
+    generateMigration({
+      metas,
       prevSnapshot: null,
       name: "init",
       sequenceNumber: 1,
-      rowLevelSecurity: "on",
+      rowLevelSecurity,
     });
-  }
-
-  function mismatchesFor(sql: string, snapshot: ReturnType<typeof generateInitial>["snapshot"]) {
-    const dir = mkdtempSync(join(tmpdir(), "replay-rls-e2e-"));
-    try {
-      writeFileSync(join(dir, "0001_init.sql"), sql);
-      return diffReplayAgainstSnapshot(replayMigrationsDir(dir), snapshot);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
-
-  test("the generated migration replays without mismatches", () => {
-    const { sqlContent, snapshot } = generateInitial();
-    expect(mismatchesFor(sqlContent, snapshot)).toEqual([]);
-  });
-
-  test("a migration missing one CREATE POLICY line reports drift", () => {
-    const { sqlContent, snapshot } = generateInitial();
-    const withoutPolicy = sqlContent
+  const items = tableMeta("store_items", [tenantColumn]);
+  const secured = generate([{ ...items, systemRowsReadable: true }], "on");
+  const plain = generate([items]);
+  const securedWithout = (isRemoved: (line: string) => boolean) =>
+    secured.sqlContent
       .split("\n")
-      .filter((line) => !line.startsWith(`CREATE POLICY "kumiko_system_tenant_read"`))
+      .filter((line) => !isRemoved(line))
       .join("\n");
-    const mismatches = mismatchesFor(withoutPolicy, snapshot);
-    expect(mismatches).toHaveLength(1);
-    expect(mismatches[0]).toMatchObject({
-      tableName: "store_items",
-      kind: "row-level-security-drift",
-    });
-    expect(mismatches[0]?.detail).toContain("missing policy: kumiko_system_tenant_read");
+
+  test.each([
+    ["with", secured],
+    ["without", plain],
+  ])("a generated migration %s row level security has no drift", (_name, generated) => {
+    const replayed = replayOf(generated.sqlContent);
+    expect(diffReplayAgainstSnapshot(replayed, generated.snapshot)).toEqual([]);
   });
 
-  test("a migration without FORCE reports drift", () => {
-    const { sqlContent, snapshot } = generateInitial();
-    const withoutForce = sqlContent
-      .split("\n")
-      .filter((line) => !line.includes("FORCE ROW LEVEL SECURITY"))
-      .join("\n");
-    expect(mismatchesFor(withoutForce, snapshot)[0]?.detail).toContain("not forced");
+  test.each([
+    [
+      "a missing CREATE POLICY",
+      securedWithout((line) => line.startsWith(`CREATE POLICY "kumiko_system_tenant_read"`)),
+      "missing policy: kumiko_system_tenant_read",
+    ],
+    [
+      "a missing FORCE",
+      securedWithout((line) => line.includes("FORCE ROW LEVEL SECURITY")),
+      "not forced",
+    ],
+    [
+      "a hand-edited generated policy",
+      secured.sqlContent.replace(
+        /(CREATE POLICY "kumiko_tenant_isolation" ON "store_items" .*? )USING \(.*\);/,
+        "$1USING (true) WITH CHECK (true);",
+      ),
+      "policy kumiko_tenant_isolation deviates",
+    ],
+    [
+      "an ALTER POLICY on a generated policy",
+      `${secured.sqlContent}
+ALTER POLICY "kumiko_tenant_isolation" ON "store_items" USING (true);`,
+      "policy kumiko_tenant_isolation deviates",
+    ],
+    [
+      "an extra policy",
+      `${secured.sqlContent}\nCREATE POLICY "extra" ON "store_items" USING (true);`,
+      "unexpected policies: extra",
+    ],
+  ])("%s is drift", (_name, sql, detail) => {
+    expect(sql).not.toBe(secured.sqlContent);
+    const mismatches = diffReplayAgainstSnapshot(replayOf(sql), secured.snapshot);
+    expect(mismatches).toEqual([
+      {
+        tableName: "store_items",
+        kind: "row-level-security-drift",
+        detail: expect.stringContaining(detail),
+      },
+    ]);
   });
 
-  test("a hand-edited generated policy reports drift", () => {
-    const { sqlContent, snapshot } = generateInitial();
-    const handEdited = sqlContent.replace(
-      /(CREATE POLICY "kumiko_tenant_isolation" ON "store_items" AS PERMISSIVE FOR ALL TO PUBLIC )USING \(.*?\) WITH CHECK \(.*?\);/,
-      "$1USING (true) WITH CHECK (true);",
-    );
-    expect(handEdited).not.toBe(sqlContent);
-    const mismatches = mismatchesFor(handEdited, snapshot);
-    expect(mismatches).toHaveLength(1);
-    expect(mismatches[0]?.detail).toContain("policy kumiko_tenant_isolation deviates");
+  test("row level security without a snapshot spec is drift", () => {
+    const mismatches = diffReplayAgainstSnapshot(replayOf(secured.sqlContent), plain.snapshot);
+    expect(mismatches).toEqual([
+      {
+        tableName: "store_items",
+        kind: "row-level-security-drift",
+        detail: expect.stringContaining("no row level security spec"),
+      },
+    ]);
   });
 
-  test("an ALTER POLICY on a generated policy reports drift", () => {
-    const { sqlContent, snapshot } = generateInitial();
-    const altered = `${sqlContent}\nALTER POLICY "kumiko_tenant_isolation" ON "store_items" USING (true);\n`;
-    expect(mismatchesFor(altered, snapshot)[0]?.detail).toContain("deviates");
-  });
-
-  test("an extra policy reports drift", () => {
-    const { sqlContent, snapshot } = generateInitial();
-    const extra = `${sqlContent}\nCREATE POLICY "extra" ON "store_items" USING (true);\n`;
-    expect(mismatchesFor(extra, snapshot)[0]?.detail).toContain("unexpected policies: extra");
-  });
-
-  test("RLS in migrations without a snapshot spec reports drift", () => {
-    const { sqlContent } = generateInitial();
-    const plain = generateMigration({
-      metas: [tenantTable("store_items")],
-      prevSnapshot: null,
-      name: "init",
-      sequenceNumber: 1,
-    });
-    const mismatches = mismatchesFor(sqlContent, plain.snapshot);
-    expect(mismatches).toHaveLength(1);
-    expect(mismatches[0]).toMatchObject({
-      tableName: "store_items",
-      kind: "row-level-security-drift",
-    });
-    expect(mismatches[0]?.detail).toContain("no row level security spec");
-  });
-
-  test("a spec for another table does not excuse RLS on this one", () => {
-    const { sqlContent } = generateInitial();
-    const snapshot = generateMigration({
-      metas: [tenantTable("store_items"), tenantTable("store_other")],
-      prevSnapshot: null,
-      name: "init",
-      sequenceNumber: 1,
-    }).snapshot;
-    const withOtherSpec = {
+  test("a spec for another table does not excuse row level security on this one", () => {
+    const { snapshot } = generate([items, tableMeta("store_other", [tenantColumn])]);
+    const mismatches = diffReplayAgainstSnapshot(replayOf(secured.sqlContent), {
       ...snapshot,
       rowLevelSecurity: { store_other: { policies: [] } },
-    };
-    const itemsMismatches = mismatchesFor(sqlContent, withOtherSpec).filter(
-      (m) => m.tableName === "store_items",
-    );
-    expect(itemsMismatches[0]?.detail).toContain("no row level security spec");
-  });
-
-  test("snapshots without rowLevelSecurity produce no RLS mismatches", () => {
-    const plain = generateMigration({
-      metas: [tenantTable("store_items")],
-      prevSnapshot: null,
-      name: "init",
-      sequenceNumber: 1,
     });
-    expect(mismatchesFor(plain.sqlContent, plain.snapshot)).toEqual([]);
+    const ofItems = mismatches.filter((mismatch) => mismatch.tableName === "store_items");
+    expect(ofItems[0]?.detail).toContain("no row level security spec");
   });
 });

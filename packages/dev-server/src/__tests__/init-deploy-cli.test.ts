@@ -1,132 +1,85 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInitDeployCli } from "../init-deploy-cli.ts";
+import { devServers } from "./dev-server-stage.ts";
 
-function makeOut() {
+const { folder } = devServers();
+
+/** Exit code and printed text of one CLI call. */
+async function initDeploy(cwd: string, ...argv: string[]) {
   const logs: string[] = [];
-  const errs: string[] = [];
-  return {
-    out: { log: (m: string) => logs.push(m), err: (m: string) => errs.push(m) },
-    logs,
-    errs,
+  const errors: string[] = [];
+  const out = {
+    log: (message: string) => logs.push(message),
+    err: (message: string) => errors.push(message),
   };
+  const code = await runInitDeployCli({ argv, cwd, out });
+  return { code, log: logs.join("\n"), err: errors.join("\n") };
 }
 
-describe("runInitDeployCli", () => {
-  let tmp: string;
+test("scaffolds for --app and warns that managed files replace the command", async () => {
+  const { code, log, err } = await initDeploy(folder(), "--app", "myapp");
+  expect(code).toBe(0);
+  expect(log).toContain("Deploy scaffolding generated");
+  expect(err).toMatch(/^(?=.*deprecated)(?=.*sync-managed)/m);
+});
 
-  beforeEach(() => {
-    tmp = mkdtempSync(join(tmpdir(), "kumiko-init-deploy-cli-"));
-  });
-  afterEach(() => {
-    rmSync(tmp, { recursive: true, force: true });
-  });
+test("takes the app name from package.json without its scope", async () => {
+  const cwd = folder({ "package.json": { name: "@cosmicdrift/some-app" } });
+  const { code, log } = await initDeploy(cwd);
+  expect(code).toBe(0);
+  expect(log).toContain("some-app");
+});
 
-  it("warns that it is deprecated in favour of managed files", async () => {
-    const { out, errs } = makeOut();
-    await runInitDeployCli({ argv: ["--app", "myapp"], cwd: tmp, out });
-    expect(errs.some((e) => e.includes("deprecated") && e.includes("sync-managed"))).toBe(true);
+test("takes the app name from the --out directory, not from the working directory", async () => {
+  const cwd = folder({
+    "package.json": { name: "cwd-app" },
+    "other-app/package.json": { name: "@scope/out-app" },
   });
+  const { code, log } = await initDeploy(cwd, "--out", join(cwd, "other-app"));
+  expect(code).toBe(0);
+  expect(log).toContain("out-app");
+  expect(log).not.toContain("cwd-app");
+});
 
-  it("scaffolds with an explicit --app and reports exit 0", async () => {
-    const { out, logs } = makeOut();
-    const code = await runInitDeployCli({ argv: ["--app", "myapp"], cwd: tmp, out });
-    expect(code).toBe(0);
-    expect(logs.some((l) => l.includes("Deploy scaffolding generated"))).toBe(true);
-  });
+const INVALID_CONFIG = {
+  "package.json": { name: "myapp", kumiko: { deploy: { stackNetwork: "foo" } } },
+};
 
-  it("defaults --app from package.json name, stripping the scope", async () => {
-    writeFileSync(join(tmp, "package.json"), JSON.stringify({ name: "@cosmicdrift/some-app" }));
-    const { out, logs } = makeOut();
-    const code = await runInitDeployCli({ argv: [], cwd: tmp, out });
-    expect(code).toBe(0);
-    expect(logs.some((l) => l.includes("some-app"))).toBe(true);
-  });
+test.each([
+  ["no app name", [], {}, 1, "--app <name> is required"],
+  ["--check with --force", ["--app", "myapp", "--check", "--force"], {}, 2, "mutually exclusive"],
+  ["an app name that is not kebab-case", ["--app", "MyApp"], {}, 1, "kebab-case"],
+  ["an invalid kumiko.deploy config", ["--app", "myapp"], INVALID_CONFIG, 1, "stackNetwork"],
+])("rejects %s", async (_what, argv, files, expectedCode, message) => {
+  const { code, err } = await initDeploy(folder(files), ...argv);
+  expect(code).toBe(expectedCode);
+  expect(err).toContain(message);
+});
 
-  it("defaults --app from the --out directory's package.json, not cwd's", async () => {
-    const otherApp = join(tmp, "other-app");
-    mkdirSync(otherApp);
-    writeFileSync(join(tmp, "package.json"), JSON.stringify({ name: "cwd-app" }));
-    writeFileSync(join(otherApp, "package.json"), JSON.stringify({ name: "@scope/out-app" }));
-    const { out, logs } = makeOut();
-    const code = await runInitDeployCli({ argv: ["--out", otherApp], cwd: tmp, out });
-    expect(code).toBe(0);
-    expect(logs.some((l) => l.includes("out-app"))).toBe(true);
-    expect(logs.some((l) => l.includes("cwd-app"))).toBe(false);
-  });
+test("--check exits 0 when deploy/ is in sync", async () => {
+  const cwd = folder();
+  expect((await initDeploy(cwd, "--app", "myapp")).code).toBe(0);
+  const { code, log } = await initDeploy(cwd, "--app", "myapp", "--check");
+  expect(code).toBe(0);
+  expect(log).toContain("in sync");
+});
 
-  it("fails with a usage error when --app is missing and package.json has no name", async () => {
-    const { out, errs } = makeOut();
-    const code = await runInitDeployCli({ argv: [], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(errs.some((e) => e.includes("--app <name> is required"))).toBe(true);
-  });
+test("--check exits 1 for missing files and writes nothing", async () => {
+  const cwd = folder();
+  const { code, err } = await initDeploy(cwd, "--app", "myapp", "--check");
+  expect(code).toBe(1);
+  expect(err).toContain("missing");
+  expect(existsSync(join(cwd, "deploy"))).toBe(false);
+});
 
-  it("--check and --force are mutually exclusive (exit 2)", async () => {
-    const { out, errs } = makeOut();
-    const code = await runInitDeployCli({
-      argv: ["--app", "myapp", "--check", "--force"],
-      cwd: tmp,
-      out,
-    });
-    expect(code).toBe(2);
-    expect(errs.some((e) => e.includes("mutually exclusive"))).toBe(true);
-  });
-
-  it("--check exits 0 when deploy/ is already in sync", async () => {
-    const first = await runInitDeployCli({
-      argv: ["--app", "myapp"],
-      cwd: tmp,
-      out: makeOut().out,
-    });
-    expect(first).toBe(0);
-    const { out, logs } = makeOut();
-    const code = await runInitDeployCli({ argv: ["--app", "myapp", "--check"], cwd: tmp, out });
-    expect(code).toBe(0);
-    expect(logs.some((l) => l.includes("in sync"))).toBe(true);
-  });
-
-  it("--check exits 1 and lists drifted files when deploy/ is missing or stale", async () => {
-    const { out: outMissing, errs: errsMissing } = makeOut();
-    const missingCode = await runInitDeployCli({
-      argv: ["--app", "myapp", "--check"],
-      cwd: tmp,
-      out: outMissing,
-    });
-    expect(missingCode).toBe(1);
-    expect(errsMissing.some((e) => e.includes("missing"))).toBe(true);
-    expect(existsSync(join(tmp, "deploy"))).toBe(false);
-
-    await runInitDeployCli({ argv: ["--app", "myapp"], cwd: tmp, out: makeOut().out });
-    writeFileSync(join(tmp, "deploy", "Dockerfile"), "# stale");
-    const { out: outStale, errs: errsStale } = makeOut();
-    const staleCode = await runInitDeployCli({
-      argv: ["--app", "myapp", "--check"],
-      cwd: tmp,
-      out: outStale,
-    });
-    expect(staleCode).toBe(1);
-    expect(errsStale.some((e) => e.includes("differs"))).toBe(true);
-    expect(errsStale.some((e) => e.includes("--force to regenerate"))).toBe(true);
-  });
-
-  it("rejects a non-kebab appName via the underlying scaffold validation", async () => {
-    const { out, errs } = makeOut();
-    const code = await runInitDeployCli({ argv: ["--app", "MyApp"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(errs.some((e) => e.includes("kebab-case"))).toBe(true);
-  });
-
-  it("rejects an invalid package.json#kumiko.deploy config with exit 1", async () => {
-    writeFileSync(
-      join(tmp, "package.json"),
-      JSON.stringify({ name: "myapp", kumiko: { deploy: { stackNetwork: "foo" } } }),
-    );
-    const { out, errs } = makeOut();
-    const code = await runInitDeployCli({ argv: ["--app", "myapp"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(errs.some((e) => e.includes("stackNetwork"))).toBe(true);
-  });
+test("--check exits 1 for a stale file and names --force", async () => {
+  const cwd = folder();
+  await initDeploy(cwd, "--app", "myapp");
+  writeFileSync(join(cwd, "deploy", "Dockerfile"), "# stale");
+  const { code, err } = await initDeploy(cwd, "--app", "myapp", "--check");
+  expect(code).toBe(1);
+  expect(err).toContain("differs");
+  expect(err).toContain("--force to regenerate");
 });

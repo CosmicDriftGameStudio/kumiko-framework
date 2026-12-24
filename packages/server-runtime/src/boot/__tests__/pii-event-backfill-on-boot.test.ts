@@ -7,7 +7,7 @@ import {
   createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetPiiSubjectKmsForTests, sleep } from "@cosmicdrift/kumiko-testing/helpers";
 import { SKIP_PII_BACKFILL_ENV, startPiiEventBackfillOnBoot } from "../pii-event-backfill-on-boot";
 
 const piiFeature = defineFeature("backfill-boot-pii", (r) => {
@@ -32,27 +32,19 @@ const BROKEN_DB = new Proxy(
   },
 ) as unknown as DbConnection; // @cast-boundary test double, deliberately throws on any use
 
-type Hook = { readonly name: string; readonly fn: () => Promise<void> };
-
-function recordingLifecycle() {
-  const hooks: Hook[] = [];
-  return {
-    hooks,
-    lifecycle: {
-      registerShutdownHook(name: string, fn: () => Promise<void>) {
-        hooks.push({ name, fn });
-      },
-    },
-  };
-}
-
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown) => {
   unhandled.push(reason);
 };
+const logged: unknown[][] = [];
+let consoleError: { mockRestore(): void };
 
 beforeEach(() => {
   unhandled.length = 0;
+  logged.length = 0;
+  consoleError = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    logged.push(args);
+  });
   process.on("unhandledRejection", onUnhandled);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
@@ -60,65 +52,45 @@ beforeEach(() => {
 afterEach(() => {
   process.off("unhandledRejection", onUnhandled);
   resetPiiSubjectKmsForTests();
+  consoleError.mockRestore();
 });
+
+function startOnBrokenDb(envSource: Record<string, string>) {
+  const hooks: { readonly name: string; readonly fn: () => Promise<void> }[] = [];
+  startPiiEventBackfillOnBoot({
+    db: BROKEN_DB,
+    registry,
+    lifecycle: { registerShutdownHook: (name, fn) => hooks.push({ name, fn }) },
+    envSource,
+  });
+  return hooks;
+}
 
 describe("startPiiEventBackfillOnBoot", () => {
   test("KUMIKO_SKIP_PII_BACKFILL=1 starts no run and registers no shutdown hook", async () => {
-    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { hooks, lifecycle } = recordingLifecycle();
-
-      startPiiEventBackfillOnBoot({
-        db: BROKEN_DB,
-        registry,
-        lifecycle,
-        envSource: { [SKIP_PII_BACKFILL_ENV]: "1" },
-      });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(hooks).toEqual([]);
-      // A started run would have crashed on BROKEN_DB and logged.
-      expect(errorSpy).not.toHaveBeenCalled();
-    } finally {
-      errorSpy.mockRestore();
-    }
+    const hooks = startOnBrokenDb({ [SKIP_PII_BACKFILL_ENV]: "1" });
+    await sleep(0);
+    expect(hooks).toEqual([]);
+    // A started run would have crashed on BROKEN_DB and logged.
+    expect(logged).toEqual([]);
   });
 
   test("any other opt-out value does not skip", async () => {
-    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { hooks, lifecycle } = recordingLifecycle();
-      startPiiEventBackfillOnBoot({
-        db: BROKEN_DB,
-        registry,
-        lifecycle,
-        envSource: { [SKIP_PII_BACKFILL_ENV]: "0" },
-      });
-      expect(hooks.map((hook) => hook.name)).toEqual(["piiEventBackfill"]);
-      await hooks[0]?.fn();
-    } finally {
-      errorSpy.mockRestore();
-    }
+    const hooks = startOnBrokenDb({ [SKIP_PII_BACKFILL_ENV]: "0" });
+    expect(hooks.map((hook) => hook.name)).toEqual(["piiEventBackfill"]);
+    await hooks[0]?.fn();
   });
 
-  test("a crashing backfill is logged, not thrown: the hook resolves and nothing is unhandled", async () => {
-    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { hooks, lifecycle } = recordingLifecycle();
+  test("a crashing backfill is logged, the hook resolves and nothing is unhandled", async () => {
+    const hooks = startOnBrokenDb({});
+    expect(hooks.map((hook) => hook.name)).toEqual(["piiEventBackfill"]);
+    await hooks[0]?.fn();
+    await sleep(0);
 
-      startPiiEventBackfillOnBoot({ db: BROKEN_DB, registry, lifecycle, envSource: {} });
-      expect(hooks.map((hook) => hook.name)).toEqual(["piiEventBackfill"]);
-
-      await hooks[0]?.fn();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      const [message, data] = errorSpy.mock.calls[0] ?? [];
-      expect(message).toContain("PII event backfill crashed");
-      expect(JSON.stringify(data)).toContain("db unavailable (test)");
-      expect(unhandled).toStrictEqual([]);
-    } finally {
-      errorSpy.mockRestore();
-    }
+    expect(logged).toHaveLength(1);
+    const [message, data] = logged[0] ?? [];
+    expect(message).toContain("PII event backfill crashed");
+    expect(JSON.stringify(data)).toContain("db unavailable (test)");
+    expect(unhandled).toStrictEqual([]);
   });
 });

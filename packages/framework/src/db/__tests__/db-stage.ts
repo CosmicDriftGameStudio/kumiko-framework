@@ -10,12 +10,7 @@ import type { DbConnection, DbRunner, DbTx } from "@cosmicdrift/kumiko-types/db-
 import type { UnmanagedTableInput } from "@cosmicdrift/kumiko-types/entity-table-meta-types";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import type { WhereObject } from "@cosmicdrift/kumiko-types/where-clause-types";
-import {
-  createTextField,
-  type EntityDefinition,
-  type SessionUser,
-  SYSTEM_TENANT_ID,
-} from "../../engine/index.ts";
+import { type EntityDefinition, type SessionUser, SYSTEM_TENANT_ID } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { defineUnmanagedTable, type EntityTableMeta } from "../entity-table-meta.ts";
@@ -35,10 +30,7 @@ type StageOptions = CreateTestDbOptions & {
   readonly tables?: readonly PushableTable[];
 };
 
-const testFixture = { personal: false, reason: "test_fixture" } as const;
-export const plainText = createTextField(testFixture);
-export const requiredText = createTextField({ ...testFixture, required: true });
-export const encryptedText = createTextField({ ...testFixture, encrypted: true });
+export { encryptedText, plainText, requiredText } from "./unit-stage.ts";
 
 /**
  * What keeps tenants apart. A superuser ignores the policies, so only there a hole in the filter
