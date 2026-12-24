@@ -1,163 +1,21 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-  type EntityDefinition,
-  type EntityEditScreenDefinition,
-  translationValueOtherText,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
+import { translationValueOtherText } from "@cosmicdrift/kumiko-framework/ui-types";
+import { fireEvent, screen } from "@testing-library/react";
 import * as z from "zod";
 import { stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
 import { buildFormSchema } from "../../app/form-schema.ts";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import type { Dispatcher, DispatcherError, SubmitResult } from "../../headless/index.ts";
-import {
-  createStaticLocaleResolver,
-  LocaleProvider,
-  type TranslationsByLocale,
-} from "../../i18n.tsx";
+import type { DispatcherError, SubmitResult } from "../../headless/index.ts";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import {
-  type BannerProps,
-  type ButtonProps,
-  type CorePrimitives,
-  type FieldProps,
-  type FormProps,
-  type InputProps,
-  PrimitivesProvider,
-  type SectionProps,
-  type TextProps,
-} from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
-import { RenderEdit, type RenderEditProps } from "../render-edit.tsx";
-
-type Values = { name: string };
-
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
-
-const renderSection: ComponentType<SectionProps> = ({ testId, children }) => (
-  <div data-testid={testId}>{children}</div>
-);
-
-const testButton: ComponentType<ButtonProps> = ({ children, onClick, testId, type, disabled }) => (
-  <button type={type ?? "button"} data-testid={testId} onClick={onClick} disabled={disabled}>
-    {children}
-  </button>
-);
-
-const testForm: ComponentType<FormProps> = ({
-  children,
-  actions,
-  secondaryActions,
-  errorBanner,
-  onSubmit,
-}) => (
-  <form
-    onSubmit={(e) => {
-      e.preventDefault();
-      onSubmit();
-    }}
-  >
-    {errorBanner}
-    {children}
-    {secondaryActions}
-    {actions}
-  </form>
-);
-
-const testInput: ComponentType<InputProps> = (props) =>
-  props.kind === "text" ? (
-    <input
-      aria-label={props.name}
-      data-testid={`input-${props.name}`}
-      value={props.value}
-      onChange={(e) => props.onChange(e.target.value)}
-    />
-  ) : null;
-
-const testField: ComponentType<FieldProps> = ({ id, issues, children }) => (
-  <div>
-    {issues !== undefined && issues.length > 0 ? <span data-testid={`field-issue-${id}`} /> : null}
-    {children}
-  </div>
-);
-
-const testBanner: ComponentType<BannerProps> = ({ children, testId }) => (
-  <div data-testid={testId}>{children}</div>
-);
-
-const testText: ComponentType<TextProps> = ({ children, testId }) => (
-  <span data-testid={testId}>{children}</span>
-);
-
-function testPrimitives(): CorePrimitives {
-  return createStubPrimitives({
-    Button: testButton,
-    Banner: testBanner,
-    Field: testField,
-    Input: testInput,
-    Form: testForm,
-    Section: renderSection,
-    Card: passChildren,
-    Grid: passChildren,
-    GridCell: passChildren,
-    Text: testText,
-  });
-}
-
-function buildEntity(required = false, defaultValue?: string): EntityDefinition {
-  return {
-    name: "submitItem",
-    fields: {
-      name: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        maxLength: 200,
-        required,
-        searchable: false,
-        sortable: false,
-        ...(defaultValue !== undefined && { default: defaultValue }),
-      },
-    },
-  };
-}
-
-const oneFieldScreen: EntityEditScreenDefinition = {
-  id: "contact-edit",
-  type: "entityEdit",
-  entity: "contact",
-  layout: { sections: [{ title: "Main", fields: ["name"] }] },
-};
-
-type MountOptions = Partial<RenderEditProps<Values>> & {
-  readonly dispatcher?: Dispatcher;
-  readonly extraBundles?: readonly TranslationsByLocale[];
-};
-
-function renderEdit({
-  dispatcher = stubDispatcher().dispatcher,
-  extraBundles = [],
-  ...props
-}: MountOptions = {}) {
-  return render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={[...extraBundles, kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={dispatcher}>
-        <PrimitivesProvider value={testPrimitives()}>
-          <RenderEdit
-            screen={oneFieldScreen}
-            entity={buildEntity()}
-            featureName="contacts"
-            initial={{ name: "" }}
-            {...props}
-          />
-        </PrimitivesProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-}
+  type EditSetup,
+  formError,
+  input,
+  itemScreen,
+  saveButton,
+  settle,
+  showEdit,
+  textField,
+} from "./_render-edit-stage.tsx";
 
 const succeed = async (): Promise<SubmitResult<unknown>> => ({
   validationBlocked: false,
@@ -169,265 +27,153 @@ const failWith = (error: DispatcherError) => async (): Promise<SubmitResult<unkn
   isSuccess: false,
   error,
 });
-const spyOnSubmit = () => mock((_result: SubmitResult<unknown>) => {});
-const writeFailing = (error: DispatcherError) =>
-  stubDispatcher({ write: async () => ({ isSuccess: false, error }) }).dispatcher;
-
-const saveButton = () => rtlScreen.getByTestId("render-edit-submit") as HTMLButtonElement;
-const typeName = (value: string) =>
-  fireEvent.change(rtlScreen.getByLabelText(/name/i), { target: { value } });
-
-function typeNameAndSave(value: string): void {
-  typeName(value);
-  fireEvent.click(saveButton());
-}
-
-const writeCommand = "contacts:write:contact:update";
-
-const writeFailure: DispatcherError = {
+const conflict: DispatcherError = {
   code: "conflict",
   httpStatus: 409,
   i18nKey: "errors.conflict",
   message: "conflict",
 };
+const REQUIRED = "kumiko.errors.required";
 
-describe("RenderEdit — submit path", () => {
-  test("changing a field and saving calls onSubmit with a successful result", async () => {
-    const onSubmit = spyOnSubmit();
-    renderEdit({ customSubmit: succeed, onSubmit });
+const typeName = (value: string) => fireEvent.change(input("name"), { target: { value } });
+const save = () => settle(() => fireEvent.click(saveButton()));
+const nameIssues = () => screen.queryAllByTestId("field-kumiko-edit-name-issue");
+const errorText = () => screen.getByTestId("render-edit-form-error-key").textContent;
 
-    typeNameAndSave("Ferdinand");
+/** Types a name and saves; returns the results the caller is told. */
+async function saveName(setup: EditSetup, name = "Ada") {
+  const results: SubmitResult<unknown>[] = [];
+  showEdit({ onSubmit: (result) => results.push(result), ...setup });
+  typeName(name);
+  await save();
+  return results;
+}
 
-    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-    expect(onSubmit.mock.lastCall?.[0].isSuccess).toBe(true);
+describe("the result of a save", () => {
+  test("a success is reported to the caller", async () => {
+    expect(await saveName({ customSubmit: succeed })).toEqual([await succeed()]);
   });
 
-  test("submit stays disabled while the form is unchanged and enables after edits", async () => {
-    const view = renderEdit({
-      customSubmit: succeed,
-      onSubmit: () => {
-        throw new Error("must not fire while disabled");
-      },
-    });
-
-    const save = saveButton();
-    expect(save.disabled).toBe(true);
-    typeName("X");
-    await waitFor(() => expect(save.disabled).toBe(false));
-    view.unmount();
-  });
-
-  test("failed customSubmit surfaces the form-error banner and notifies onSubmit", async () => {
-    const onSubmit = spyOnSubmit();
-    const customSubmit = mock(failWith(writeFailure));
-    renderEdit({ customSubmit, onSubmit });
-
-    typeNameAndSave("Ferdinand");
-
-    await waitFor(() => rtlScreen.getByTestId("render-edit-form-error"));
-    // LocaleProvider resolves i18nKey → human copy; pin the error code via onSubmit.
-    expect(rtlScreen.getByTestId("render-edit-form-error-key").textContent?.length).toBeGreaterThan(
-      0,
-    );
+  test("a failure is reported and shown in the banner", async () => {
+    const customSubmit = mock(failWith(conflict));
+    const results = await saveName({ customSubmit });
+    expect(results).toEqual([{ validationBlocked: false, isSuccess: false, error: conflict }]);
     expect(customSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit.mock.lastCall?.[0]).toEqual({
-      validationBlocked: false,
-      isSuccess: false,
-      error: writeFailure,
-    });
+    expect(formError()).not.toBeNull();
+    expect(errorText()).not.toBe("");
   });
 
-  const genericText = kumikoDefaultTranslations["en"]?.["errors.unprocessable"];
+  const generic = kumikoDefaultTranslations["en"]?.["errors.unprocessable"] ?? "missing";
 
-  test.each<[string, string, string]>([
-    ["a known", "contacts.name_taken", "This name is already taken."],
-    [
-      "an unknown",
-      "contacts.other",
-      genericText === undefined ? "" : translationValueOtherText(genericText),
-    ],
-  ])("failed submit with %s unprocessable reason shows its text", async (_kind, reason, text) => {
-    renderEdit({
-      customSubmit: failWith({
-        code: "unprocessable",
-        httpStatus: 422,
-        i18nKey: "errors.unprocessable",
-        message: `unprocessable: ${reason}`,
-        details: { reason },
-      }),
-      extraBundles: [{ en: { "contacts.name_taken": "This name is already taken." } }],
-    });
+  test.each([
+    ["a known", "items.name_taken", "This name is already taken."],
+    ["an unknown", "items.other", translationValueOtherText(generic)],
+  ])("the banner shows the text of %s unprocessable reason", async (_name, reason, text) => {
+    const message = `unprocessable: ${reason}`;
+    const i18nKey = "errors.unprocessable";
+    const error = { code: "unprocessable", httpStatus: 422, i18nKey, message, details: { reason } };
+    const translations = { "items.name_taken": "This name is already taken." };
+    await saveName({ customSubmit: failWith(error), translations });
+    expect(errorText()).toBe(text);
+  });
+});
 
-    typeNameAndSave("Ferdinand");
-
-    await waitFor(() => rtlScreen.getByTestId("render-edit-form-error-key"));
-    expect(rtlScreen.getByTestId("render-edit-form-error-key").textContent).toBe(text);
+describe("the save button", () => {
+  test("is disabled until something changed", () => {
+    showEdit();
+    expect(saveButton().disabled).toBe(true);
+    typeName("X");
+    expect(saveButton().disabled).toBe(false);
   });
 
-  // A text default only replaces undefined server-side, never a cleared "".
-  test.each<[string, RenderEditProps<Values>["schema"], string | undefined]>([
-    ["without a caller schema", undefined, undefined],
-    ["with a caller schema that does not mention the field", z.object({}).passthrough(), undefined],
-    // An explicit field-derived schema still works; RenderEdit adds the same check itself.
-    [
-      "with an explicit field-derived schema",
-      buildFormSchema(buildEntity(true), oneFieldScreen, "update"),
-      undefined,
-    ],
-    [
-      "with a failing caller schema, so both apply",
-      z.object({ items: z.array(z.unknown()).min(1) }),
-      undefined,
-    ],
-    ["in create mode with an entity default", undefined, "accrual"],
-  ])("a user-cleared required field blocks the submit %s", async (_name, schema, fallback) => {
-    const onSubmit = spyOnSubmit();
-    const customSubmit = mock(succeed);
-    renderEdit({
-      entity: buildEntity(true, fallback),
-      initial: { name: "seed" },
-      ...(schema !== undefined && { schema }),
-      customSubmit,
-      onSubmit,
-    });
-
-    // Clear the required field; form stays dirty vs initial "seed".
-    typeName("");
-    await waitFor(() => expect(saveButton().disabled).toBe(false));
-    fireEvent.click(saveButton());
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-    expect(onSubmit.mock.lastCall?.[0]).toEqual({ validationBlocked: true, isSuccess: false });
-    expect(customSubmit).toHaveBeenCalledTimes(0);
-    expect(document.querySelector('[data-testid^="field-issue-"]')).not.toBeNull();
-  });
-
-  // An input-less secretMint mint step declares an empty entity
-  // (fields: {}) and an empty layout (sections: []) — such a form can never
-  // go dirty, so the unchanged-gate must not permanently disable its submit.
-  test("a fieldless form's submit button is not disabled and stays visible", () => {
-    renderEdit({
-      screen: { id: "trigger", type: "entityEdit", entity: "trigger", layout: { sections: [] } },
-      entity: { name: "emptyItem", fields: {} },
-    });
-
+  // A secretMint step without input can never become dirty.
+  test("is enabled in a form without fields", () => {
+    showEdit({ screen: itemScreen([]), entity: { name: "empty", fields: {} } });
     expect(saveButton().disabled).toBe(false);
   });
 });
 
-describe("RenderEdit — custom actions", () => {
-  test("renders an action button and runs its handler on click", async () => {
-    const onPress = mock(async () => {});
-    renderEdit({ actions: [{ id: "ping", label: "Ping", onPress }] });
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-ping"));
-    await waitFor(() => expect(onPress).toHaveBeenCalledTimes(1));
+describe("a cleared required field blocks the save with one message", () => {
+  // A text default replaces only undefined on the server, never a cleared "".
+  const entityWith = (extra: object) => ({
+    name: "item",
+    fields: { name: { ...textField, required: true, ...extra } },
   });
+  const derived = buildFormSchema(entityWith({}), itemScreen(), "update");
 
-  test("action handler failure shows the action-error banner", async () => {
-    const onPress = async () => {
-      throw new Error("action exploded");
-    };
-    renderEdit({ actions: [{ id: "boom", label: "Boom", onPress }] });
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-boom"));
-    await waitFor(() => rtlScreen.getByTestId("render-edit-action-error"));
-    expect(rtlScreen.getByTestId("render-edit-action-error").textContent).toContain(
-      "action exploded",
-    );
+  test.each<[string, z.ZodType | undefined, object]>([
+    ["without a schema of the caller", undefined, {}],
+    ["with a schema that does not mention the field", z.object({}).passthrough(), {}],
+    ["with the schema derived from the fields", derived, {}],
+    ["with a length rule for the same field", z.object({ name: z.string().min(1) }), {}],
+    ["with a failing schema, both apply", z.object({ items: z.array(z.unknown()).min(1) }), {}],
+    ["in create mode with a default", undefined, { default: "accrual" }],
+  ])("%s", async (_name, schema, extra) => {
+    const customSubmit = mock(succeed);
+    const entity = entityWith(extra);
+    const results = await saveName({ entity, initial: { name: "seed" }, schema, customSubmit }, "");
+    expect(results).toEqual([{ validationBlocked: true, isSuccess: false }]);
+    expect(customSubmit).not.toHaveBeenCalled();
+    expect(nameIssues().map((issue) => issue.textContent)).toEqual(["kumiko.validation.required"]);
   });
 });
 
-describe("RenderEdit — writeCommand path", () => {
-  test("successful writeCommand dispatches and notifies onSubmit", async () => {
+describe("a custom action", () => {
+  test("runs on click", async () => {
+    const onPress = mock();
+    showEdit({ actions: [{ id: "ping", label: "Ping", onPress }] });
+    await settle(() => fireEvent.click(screen.getByTestId("render-edit-action-ping")));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test("shows its failure in the action banner", async () => {
+    const onPress = () => Promise.reject(new Error("action exploded"));
+    showEdit({ actions: [{ id: "boom", label: "Boom", onPress }] });
+    await settle(() => fireEvent.click(screen.getByTestId("render-edit-action-boom")));
+    const banner = screen.getByTestId("render-edit-action-error");
+    expect(banner.textContent).toContain("action exploded");
+  });
+});
+
+describe("writeCommand", () => {
+  const writeCommand = "items:write:item:update";
+  const failing = (error: DispatcherError) =>
+    stubDispatcher({ write: () => ({ isSuccess: false, error }) }).dispatcher;
+
+  test("dispatches the values and reports the success", async () => {
     const { dispatcher, writes } = stubDispatcher();
-    const onSubmit = spyOnSubmit();
-    renderEdit({ writeCommand, onSubmit, dispatcher });
-
-    typeNameAndSave("Ada");
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-    expect(onSubmit.mock.lastCall?.[0].isSuccess).toBe(true);
+    const results = await saveName({ writeCommand, dispatcher });
+    expect(results).toMatchObject([{ isSuccess: true }]);
+    expect(writes).toMatchObject([{ type: writeCommand, payload: { name: "Ada" } }]);
     expect(writes).toHaveLength(1);
-    expect(writes[0]?.type).toBe("contacts:write:contact:update");
-    expect(writes[0]?.payload).toMatchObject({ name: "Ada" });
   });
 
-  test("failed writeCommand without field issues shows form-error banner", async () => {
-    const onSubmit = spyOnSubmit();
-    renderEdit({ writeCommand, onSubmit, dispatcher: writeFailing(writeFailure) });
-
-    typeNameAndSave("Ada");
-
-    await waitFor(() => rtlScreen.getByTestId("render-edit-form-error"));
-    expect(onSubmit.mock.lastCall?.[0].isSuccess).toBe(false);
+  test("a failure without field issues shows the banner", async () => {
+    const results = await saveName({ writeCommand, dispatcher: failing(conflict) });
+    expect(results).toMatchObject([{ isSuccess: false }]);
+    expect(formError()).not.toBeNull();
   });
 
-  test("failed writeCommand with field issues suppresses the form-error banner", async () => {
-    const dispatcher = writeFailing({
-      code: "validation_failed",
-      httpStatus: 422,
-      i18nKey: "kumiko.errors.validation",
-      message: "validation failed",
-      details: {
-        fields: [{ path: "name", code: "too_small", i18nKey: "kumiko.errors.required" }],
-      },
-    });
-    renderEdit({ writeCommand, dispatcher });
-
-    typeNameAndSave("Ada");
-
-    await waitFor(() => expect(rtlScreen.getAllByTestId(/^field-issue-/)).toHaveLength(1));
-    expect(rtlScreen.queryByTestId("render-edit-form-error")).toBeNull();
+  test("a failure with field issues shows them at the field only", async () => {
+    const fields = [{ path: "name", code: "too_small", i18nKey: REQUIRED }];
+    const invalid = { ...conflict, code: "validation_failed", details: { fields } };
+    await saveName({ writeCommand, dispatcher: failing(invalid) });
+    expect(nameIssues()).toHaveLength(1);
+    expect(formError()).toBeNull();
   });
 });
 
-describe("RenderEdit — errors clear on user input", () => {
-  // `version` has no rendered field, so the failure keeps the banner next to the field error.
-  const failureWith = (code: string): DispatcherError => ({
-    code,
-    httpStatus: 422,
-    i18nKey: "kumiko.errors.validation",
-    message: "failed",
-    details: {
-      fields: [
-        { path: "name", code: "custom", i18nKey: "kumiko.errors.required" },
-        { path: "version", code: "custom", i18nKey: "kumiko.errors.required" },
-      ],
-    },
-  });
-
-  async function submitFailing(code: string) {
-    renderEdit({ customSubmit: failWith(failureWith(code)) });
-    typeNameAndSave("Ada");
-    await waitFor(() => rtlScreen.getByTestId("render-edit-form-error"));
-    expect(rtlScreen.getAllByTestId(/^field-issue-/)).toHaveLength(1);
-  }
-
-  test("typing into the field removes its error and the submit banner", async () => {
-    await submitFailing("validation_failed");
-
-    typeName("Adal");
-
-    await waitFor(() => expect(rtlScreen.queryByTestId("render-edit-form-error")).toBeNull());
-    expect(rtlScreen.queryAllByTestId(/^field-issue-/)).toHaveLength(0);
-  });
-
-  test("without input the field error and the banner stay", async () => {
-    await submitFailing("validation_failed");
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    rtlScreen.getByTestId("render-edit-form-error");
-    expect(rtlScreen.getAllByTestId(/^field-issue-/)).toHaveLength(1);
-  });
-
-  test("a version_conflict banner stays after input while the field error clears", async () => {
-    await submitFailing("version_conflict");
-
-    typeName("Adal");
-
-    await waitFor(() => expect(rtlScreen.queryAllByTestId(/^field-issue-/)).toHaveLength(0));
-    rtlScreen.getByTestId("render-edit-form-error");
-  });
+// `version` has no field of its own, so the banner stays next to the field error.
+test.each([
+  ["typing clears the field error and the banner", "validation_failed", "Adal", 0, false],
+  ["without typing both stay", "validation_failed", undefined, 1, true],
+  ["a version conflict keeps the banner", "version_conflict", "Adal", 0, true],
+])("after a failed save: %s", async (_name, code, typed, issues, hasBanner) => {
+  const fields = ["name", "version"].map((path) => ({ path, code: "custom", i18nKey: REQUIRED }));
+  await saveName({ customSubmit: failWith({ ...conflict, code, details: { fields } }) });
+  expect(formError()).not.toBeNull();
+  expect(nameIssues()).toHaveLength(1);
+  await settle(() => typed && typeName(typed));
+  expect(nameIssues()).toHaveLength(issues);
+  expect(formError() !== null).toBe(hasBanner);
 });

@@ -268,7 +268,7 @@ describe("escape-hatch audit durability", () => {
       });
     reporterFor("user-1")("identity-switch", "reason");
     reporterFor("user-2")("identity-switch", "reason");
-    expect(events.map((event) => event.caller)).toEqual(["user-1", "user-2"]);
+    expect(events.map((event) => event.caller)).toStrictEqual(["user-1", "user-2"]);
   });
 });
 
@@ -357,7 +357,7 @@ describe("createEscapeHatchReporter with a process dedup (system cron hatches)",
     t.report("global-write", "sweep", { id: "table_a", tenantId });
     t.report("global-write", "sweep", { id: "table_b", tenantId });
     t.report("global-write", "sweep", { id: "table_a", tenantId });
-    expect(t.events.map((e) => e.target?.id)).toEqual(["table_a", "table_b"]);
+    expect(t.events.map((e) => e.target?.id)).toStrictEqual(["table_a", "table_b"]);
   });
 
   test("a long-lived process re-audits after 24 h so each retention window holds an event", () => {

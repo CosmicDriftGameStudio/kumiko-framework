@@ -297,7 +297,7 @@ describe("expo push transport", () => {
     delays.push(scheduled[0]?.delayMs);
     await fireNextTimer();
 
-    expect(delays).toEqual([60_000, 300_000, 300_000]);
+    expect(delays).toStrictEqual([60_000, 300_000, 300_000]);
     expect(receiptCalls()).toHaveLength(3);
     expect(scheduled).toEqual([]);
     expect(logs).toEqual([

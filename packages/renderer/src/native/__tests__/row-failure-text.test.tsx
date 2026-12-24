@@ -1,37 +1,27 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent } from "@testing-library/react";
+import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { WriteFailedError } from "../../app/write-failed-error.ts";
-import type { DispatcherError } from "../../headless/index.ts";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Pressable, Text } = await import("react-native");
 const { NativeToastHost } = await import("../toast.tsx");
 const { failureTextOf, useReportRowFailure } = await import("../row-actions.ts");
 
-afterEach(cleanup);
-
-const GENERIC = String(kumikoDefaultTranslations["en"]?.["errors.unprocessable"] ?? "");
-
 function refusal(reason: string): WriteFailedError {
-  const error: DispatcherError = {
-    code: "unprocessable",
-    httpStatus: 422,
-    i18nKey: "errors.unprocessable",
-    message: `unprocessable: ${reason}`,
-    details: { reason },
-  };
-  return new WriteFailedError(error, error.message);
+  const message = `unprocessable: ${reason}`;
+  const i18nKey = "errors.unprocessable";
+  const details = { reason };
+  const error = { code: "unprocessable", httpStatus: 422, i18nKey, message, details };
+  return new WriteFailedError(error, message);
 }
 
 function Reporter({ error }: { readonly error: unknown }): ReactNode {
   const report = useReportRowFailure();
   return (
-    <Pressable role="button" testID="fail" onPress={() => report(error)}>
-      <Text>fail</Text>
-    </Pressable>
+    <button type="button" onClick={() => report(error)}>
+      fail
+    </button>
   );
 }
 
@@ -42,21 +32,20 @@ describe("a failed row action", () => {
         <Reporter error={refusal("invalid_transition")} />
       </NativeToastHost>,
     );
-    fireEvent.click(screen.getByTestId("fail"));
-    const toast = screen.getByTestId("toast");
-    expect(GENERIC).not.toBe("");
-    expect(toast.textContent).toContain(GENERIC);
-    expect(toast.textContent).not.toContain("unprocessable:");
-    expect(toast.textContent).not.toContain("invalid_transition");
+    fireEvent.click(screen.getByText("fail"));
+    const generic = String(kumikoDefaultTranslations["en"]?.["errors.unprocessable"] ?? "");
+    expect(generic).not.toBe("");
+    const toast = screen.getByTestId("toast").textContent;
+    expect(toast).toContain(generic);
+    expect(toast).not.toContain("unprocessable:");
+    expect(toast).not.toContain("invalid_transition");
   });
 
-  test("a translated reason shows its text", () => {
-    const translate = (key: string): string =>
-      key === "orders.closed" ? "The order is closed." : key;
-    expect(failureTextOf(refusal("orders.closed"), translate)).toBe("The order is closed.");
-  });
-
-  test("an error that is not from the server keeps its own message", () => {
-    expect(failureTextOf(new Error("offline"), (key) => key)).toBe("offline");
+  const texts: Record<string, string> = { "orders.closed": "The order is closed." };
+  test.each([
+    ["a translated reason shows its text", refusal("orders.closed"), "The order is closed."],
+    ["an error that is not from the server keeps its message", new Error("offline"), "offline"],
+  ])("%s", (_name, error, text) => {
+    expect(failureTextOf(error, (key) => texts[key] ?? key)).toBe(text);
   });
 });

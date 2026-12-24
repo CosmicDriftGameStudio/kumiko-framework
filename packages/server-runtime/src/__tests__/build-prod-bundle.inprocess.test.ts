@@ -47,7 +47,7 @@ describe("buildProdBundle in-process (Bun.build)", () => {
   });
 
   // Temp under REPO_ROOT so @tailwindcss/cli + tailwindcss peer resolve
-  // (same constraint as renderer-web-css-relocation.integration.test.ts).
+  // (same constraint as renderer-web-css.integration.test.ts).
   async function writeRepoApp(name: string, files: Record<string, string>) {
     const dir = await mkdtemp(join(REPO_ROOT, `.${name}-`));
     repoDirs.push(dir);

@@ -1,21 +1,14 @@
-// Integration test for r.storeTable() — proves the full boot path:
-// defineFeature declares a store table → setupTestStack auto-pushes it →
-// INSERT/SELECT against the real DB roundtrip. Plan reference:
-// kumiko-platform/docs/plans/architecture/table-ddl-guard.md (Stufe 3).
+// `r.storeTable` over a real boot: the table is created from the declaration and stays outside
+// the event store.
 
-import { describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { expect, test } from "bun:test";
+import { setupTestStackForSuite, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { defineUnmanagedTable } from "../db/entity-table-meta.ts";
-import { asRawClient, insertOne, selectMany } from "../db/query.ts";
+import { insertOne, selectMany } from "../db/query.ts";
 import { defineFeature } from "../engine/index.ts";
 
-// External-system payload cache — the textbook r.storeTable() use case:
-// write-only by an integration handler, read-only by a query, never
-// event-sourced (the data isn't a domain fact, it's a side-effect
-// snapshot).
-const stripeWebhookCacheMeta = defineUnmanagedTable({
+const webhookCache = defineUnmanagedTable({
   tableName: "rt_int_stripe_webhook_cache",
   columns: [
     { name: "event_id", pgType: "text", notNull: true, primaryKey: true },
@@ -23,74 +16,38 @@ const stripeWebhookCacheMeta = defineUnmanagedTable({
     { name: "received_at", pgType: "timestamptz", notNull: true, defaultSql: "now()" },
   ],
 });
+const reason = "external Stripe webhook payload cache — write-only by webhook handler";
+const feature = defineFeature("webhook-cache", (r) => {
+  r.storeTable(webhookCache, { reason });
+});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-const webhookCacheFeature = defineFeature("webhook-cache", (r) => {
-  r.storeTable(stripeWebhookCacheMeta, {
-    reason: "external Stripe webhook payload cache — write-only by webhook handler",
-  });
+test("a row comes back as written, and no event is stored for it", async () => {
+  const eventsBefore = await storedEvents(stack.db, {});
+  const row = {
+    eventId: "evt_test_123",
+    payload: JSON.stringify({ type: "invoice.paid", amount: 4200 }),
+  };
+  const insertedAt = Temporal.Now.instant();
+  await insertOne(stack.db, webhookCache, row);
+
+  const rows = await selectMany<{ receivedAt: Temporal.Instant }>(stack.db, webhookCache);
+  expect(rows).toEqual([expect.objectContaining(row)]);
+  const receivedAt = rows[0]?.receivedAt;
+  expect(receivedAt).toBeInstanceOf(Temporal.Instant);
+  // The database sets it, and its clock may differ from ours.
+  expect(Math.abs(receivedAt?.since(insertedAt).total("seconds") ?? Infinity)).toBeLessThan(60);
+  expect(await storedEvents(stack.db, {})).toEqual(eventsBefore);
 });
 
-const stack = setupTestStackForSuite(() => ({ features: [webhookCacheFeature] }));
+test("the registry names its owner and reason", () => {
+  const entry = stack.registry.getAllStoreTables().get("rt_int_stripe_webhook_cache");
+  expect(entry).toMatchObject({ featureName: "webhook-cache", reason });
+  expect(entry?.meta).toBe(webhookCache);
+});
 
-describe("r.storeTable — DB roundtrip via setupTestStack", () => {
-  test("table is auto-pushed and accepts INSERT + SELECT", async () => {
-    const eventId = "evt_test_123";
-    const payload = JSON.stringify({ type: "invoice.paid", amount: 4200 });
-
-    const windowStart = Temporal.Now.instant().subtract({ seconds: 60 });
-    await insertOne(stack.db, stripeWebhookCacheMeta, { eventId, payload });
-    const windowEnd = Temporal.Now.instant().add({ seconds: 60 });
-
-    const rows = await selectMany<{ payload: string; receivedAt: unknown }>(
-      stack.db,
-      stripeWebhookCacheMeta,
-      { eventId: eventId },
-    );
-
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.payload).toBe(payload);
-    const receivedAt = rows[0]?.receivedAt;
-    if (!(receivedAt instanceof Temporal.Instant)) throw new Error("receivedAt is not an Instant");
-    expect(Temporal.Instant.compare(receivedAt, windowStart)).toBeGreaterThan(0);
-    expect(Temporal.Instant.compare(receivedAt, windowEnd)).toBeLessThan(0);
-  });
-
-  test("registry exposes the store table with its reason and featureName", () => {
-    const all = stack.registry.getAllStoreTables();
-    const entry = all.get("rt_int_stripe_webhook_cache");
-    expect(entry).toBeDefined();
-    expect(entry?.featureName).toBe("webhook-cache");
-    expect(entry?.reason).toContain("Stripe webhook payload cache");
-    expect(entry?.meta).toBe(stripeWebhookCacheMeta);
-  });
-
-  test("INSERT bypasses the event store — no kumiko_events row produced", async () => {
-    // Proves that the storeTable lives outside the event-sourcing graph:
-    // a write to it shouldn't append anything to kumiko_events. If a
-    // future regression accidentally routed store-table writes through
-    // the executor, a row would show up here.
-    const before = await asRawClient(stack.db).unsafe<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM kumiko_events`,
-    );
-    const beforeCount = Number(before[0]?.count ?? 0);
-
-    await insertOne(stack.db, stripeWebhookCacheMeta, {
-      eventId: "evt_no_event_emitted",
-      payload: "{}",
-    });
-
-    const after = await asRawClient(stack.db).unsafe<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM kumiko_events`,
-    );
-    const afterCount = Number(after[0]?.count ?? 0);
-
-    expect(afterCount).toBe(beforeCount);
-  });
-
-  test("a second push on the same storeTable is idempotent — CREATE IF NOT EXISTS", async () => {
-    // unsafePushTables uses CREATE TABLE IF NOT EXISTS — idempotent by design.
-    await expect(
-      unsafePushTables(stack.db, { idem: stripeWebhookCacheMeta }),
-    ).resolves.toBeUndefined();
-  });
+test("creating it again keeps the table and its rows", async () => {
+  await insertOne(stack.db, webhookCache, { eventId: "evt_kept", payload: "{}" });
+  await unsafePushTables(stack.db, { webhookCache });
+  expect(await selectMany(stack.db, webhookCache, { eventId: "evt_kept" })).toHaveLength(1);
 });

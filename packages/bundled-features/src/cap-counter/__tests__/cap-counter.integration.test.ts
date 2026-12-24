@@ -164,14 +164,16 @@ describe("calendar counter", () => {
     const [first, second] = [operator(), operator()];
     await increment(first, "mails", 500);
     await increment(second, "mails", 50);
-    expect([await counter(first, "mails"), await counter(second, "mails")]).toEqual([500, 50]);
+    expect([await counter(first, "mails"), await counter(second, "mails")]).toStrictEqual([
+      500, 50,
+    ]);
   });
   test("a new periodStart is a separate counter", async () => {
     const user = operator();
     const [april, may] = ["2026-04-01T00:00:00Z", "2026-05-01T00:00:00Z"];
     await increment(user, "mails", 800, april);
     await increment(user, "mails", 200, may);
-    expect([await counter(user, "mails", april), await counter(user, "mails", may)]).toEqual([
+    expect([await counter(user, "mails", april), await counter(user, "mails", may)]).toStrictEqual([
       800, 200,
     ]);
   });

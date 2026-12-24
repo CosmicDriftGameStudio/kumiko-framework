@@ -1,54 +1,52 @@
 import { describe, expect, test } from "bun:test";
-import { validateBoot } from "../boot-validator.ts";
-import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import type {
   EditSectionSpec,
-  EntityEditScreenDefinition,
   ProjectionDetailScreenDefinition,
   ScreenDefinition,
 } from "../types/screen.ts";
 import {
+  editScreen,
   listScreen,
   projectionDetail,
   projectionList,
+  rawBooting,
   stubWrite,
-  textEntity,
   translate,
 } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
-const product = textEntity("product", ["name"]);
-const sortableProduct = createEntity({
+const product = createEntity({
   name: "product",
   fields: { name: createTextField({ sortable: true, personal: false, reason: "test_fixture" }) },
 });
-const BY_NAME = { field: "name", dir: "asc" } as const;
 
-// Intentionally ill-typed: a function where the screen schema wants plain data.
-const functionValue = (impl: (input: unknown) => unknown) => impl as never;
+const shop = (...screens: ScreenDefinition[]) =>
+  rawBooting("shop", (r) => {
+    r.entity(product);
+    r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
+    for (const name of ["order:detail", "order:list", "order:payments"]) {
+      registerStubQueryHandler(r, name);
+    }
+    r.screen({ id: "overview", type: "custom", renderer: { react: "stub" } });
+    for (const screen of screens) r.screen(screen);
+    const titles = [...screens.map(({ id }) => id), "overview"].map((id) => `screen:${id}.title`);
+    translate(r, "shop:entity:product:field:name", ...titles);
+    translate(r, "entity:__projection-detail__:field:total", "actions.archive");
+  });
 
-const productList = (rest: Parameters<typeof listScreen>[3]) =>
-  listScreen("product-list", "product", ["name"], rest);
-const productEdit = (sections: EditSectionSpec[]): EntityEditScreenDefinition => ({
-  id: "product-edit",
-  type: "entityEdit",
-  entity: "product",
-  layout: { sections },
-});
-const editField = (spec: object) =>
-  productEdit([{ columns: 1, fields: [{ field: "name", ...spec }] }]);
+const productList = (rest: Partial<Parameters<typeof listScreen>[3]>) =>
+  listScreen("product-list", "product", ["name"], {
+    defaultSort: { field: "name", dir: "asc" },
+    ...rest,
+  });
+const orderList = (rest: Parameters<typeof projectionList>[3]) =>
+  projectionList("order-list", "shop:query:order:list", ["total"], rest);
+const productEdit = (section: EditSectionSpec) =>
+  editScreen("product-edit", "product", [], { layout: { sections: [section] } });
 const orderDetail = (rest: Partial<ProjectionDetailScreenDefinition> = {}) =>
   projectionDetail("order-detail", "shop:query:order:detail", ["total"], rest);
 
-const sync = (extra: object = {}) =>
-  ({
-    kind: "writeHandler",
-    id: "sync",
-    label: "actions.sync",
-    handler: "shop:write:sync",
-    ...extra,
-  }) as const;
 const archive = (extra: object = {}) =>
   ({
     kind: "writeHandler",
@@ -57,133 +55,32 @@ const archive = (extra: object = {}) =>
     handler: "shop:write:archive",
     ...extra,
   }) as const;
+const open = (extra: object = {}) =>
+  ({ kind: "navigate", id: "open", label: "actions.open", screen: "overview", ...extra }) as const;
 
-function shopFeature(screens: ScreenDefinition[], entity: typeof product = product) {
-  return defineFeature("shop", (r) => {
-    r.entity(entity);
-    const keys = [
-      "screen:product-list.title",
-      "screen:product-edit.title",
-      "screen:overview.title",
-      "shop:entity:product:field:name",
-    ];
-    translate(r, ...keys);
-    r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
-    r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
-    for (const name of ["order:detail", "order:list", "order:payments", "sales"]) {
-      registerStubQueryHandler(r, name);
-    }
-    r.screen({ id: "overview", type: "custom", renderer: { react: "stub" } });
-    for (const screen of screens) r.screen(screen);
-  });
-}
+describe("validateBoot — actions and renderers are data, never functions", () => {
+  // Intentionally ill-typed: a function where the screen schema wants plain data.
+  const fn = (() => ({})) as never;
+  const payload = { payload: fn };
+  const amount = { field: "amount", renderer: fn };
+  const name = { field: "name", renderer: fn };
 
-function bootError(screens: ScreenDefinition[]): string {
-  try {
-    validateBoot([shopFeature(screens)]);
-    return "";
-  } catch (e) {
-    return e instanceof Error ? e.message : String(e);
-  }
-}
-
-describe("validateBoot — action wiring (no function values)", () => {
-  test.each<[string, ScreenDefinition, RegExp]>([
+  test.each<[RegExp, ScreenDefinition]>([
+    [/rowAction "archive" payload is a function/, productList({ rowActions: [archive(payload)] })],
+    [/rowAction "archive" payload is a function/, orderList({ rowActions: [archive(payload)] })],
     [
-      "entityList rowAction payload as function",
-      productList({ rowActions: [sync({ payload: functionValue((row) => ({ id: row })) })] }),
-      /rowAction "sync" payload is a function/,
+      /toolbarAction "archive" payload is a function/,
+      productList({ toolbarActions: [archive(payload)] }),
     ],
+    [/action "archive" payload is a function/, orderDetail({ actions: [archive(payload)] })],
     [
-      "entityList rowAction visible as function",
-      productList({
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "edit",
-            label: "actions.edit",
-            screen: "product-list",
-            visible: functionValue(() => true),
-          },
-        ],
-      }),
-      /rowAction "edit" visible is a function/,
+      /rowAction "open" visible is a function/,
+      productList({ rowActions: [open({ visible: fn })] }),
     ],
+    [/column "name" renderer is a function/, productList({ columns: [name] })],
+    [/column "amount" renderer is a function/, orderList({ columns: [amount] })],
     [
-      "entityList rowAction filter naming an unknown row field",
-      productList({
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open",
-            label: "actions.open",
-            screen: "product-list",
-            filter: { field: "name", valueField: "nmae" },
-          },
-        ],
-      }),
-      /rowAction "open" filter references unknown field "nmae"/,
-    ],
-    [
-      "toolbarAction payload as function",
-      productList({ toolbarActions: [sync({ payload: functionValue(() => ({})) })] }),
-      /toolbarAction "sync" payload is a function/,
-    ],
-    [
-      "projectionDetail action payload as function",
-      orderDetail({
-        actions: [archive({ payload: functionValue((row) => ({ id: row })) })],
-      }),
-      /action "archive" payload is a function/,
-    ],
-    [
-      "entityList rowAction with redirect (ignored on list rows)",
-      productList({ rowActions: [archive({ redirect: "overview" })] }),
-      /rowAction "archive" sets redirect/,
-    ],
-    [
-      "projectionList rowAction with redirect (ignored on list rows)",
-      projectionList("order-list", "shop:query:order:list", ["total"], {
-        rowActions: [archive({ redirect: "overview" })],
-      }),
-      /rowAction "archive" sets redirect/,
-    ],
-    [
-      "entityList column renderer as function",
-      listScreen("product-list", "product", [{ field: "name", renderer: functionValue(String) }]),
-      /column "name" renderer is a function/,
-    ],
-    [
-      "entityEdit field visible as function",
-      editField({ visible: functionValue(() => true) }),
-      /field "name" visible is a function/,
-    ],
-    [
-      "entityEdit field renderer as function",
-      editField({ renderer: functionValue(String) }),
-      /field "name" renderer is a function/,
-    ],
-    [
-      "entityEdit field renderer as function inside groups",
-      productEdit([
-        {
-          columns: 1,
-          groups: [
-            { title: "Basis", fields: [{ field: "name", renderer: functionValue(String) }] },
-          ],
-        },
-      ]),
-      /field "name" renderer is a function/,
-    ],
-    [
-      "projectionList column renderer as function",
-      projectionList("sales-list", "shop:query:sales", [
-        { field: "amount", renderer: functionValue(String) },
-      ]),
       /column "amount" renderer is a function/,
-    ],
-    [
-      "projectionDetail relatedList column renderer as function",
       orderDetail({
         layout: {
           sections: [
@@ -191,72 +88,73 @@ describe("validateBoot — action wiring (no function values)", () => {
               kind: "relatedList",
               title: "Payments",
               query: "shop:query:order:payments",
-              columns: [{ field: "amount", renderer: functionValue(String) }],
+              columns: [amount],
             },
           ],
         },
       }),
-      /column "amount" renderer is a function/,
     ],
     [
-      "projectionList rowAction payload as function",
-      projectionList("sales-list", "shop:query:sales", ["amount"], {
-        rowActions: [sync({ payload: functionValue(() => ({})) })],
-      }),
-      /rowAction "sync" payload is a function/,
+      /field "name" visible is a function/,
+      productEdit({ columns: 1, fields: [{ field: "name", visible: fn }] }),
     ],
-  ])("%s → Throw", (_name, screen, message) => {
-    expect(() => validateBoot([shopFeature([screen])])).toThrow(message);
+    [/field "name" renderer is a function/, productEdit({ columns: 1, fields: [name] })],
+    [
+      /field "name" renderer is a function/,
+      productEdit({ columns: 1, groups: [{ title: "Basis", fields: [name] }] }),
+    ],
+  ])("%p: rejects %j", (message, screen) => {
+    expect(shop(screen)).toThrow(message);
   });
 
-  test("rowAction writeHandler payload as declarative pick → does not throw", () => {
-    const screen = productList({
-      defaultSort: BY_NAME,
-      rowActions: [sync({ payload: { pick: ["name"] } })],
-    });
-    expect(() => validateBoot([shopFeature([screen], sortableProduct)])).not.toThrow();
-  });
-
-  test("entityEdit field with declarative visible/readOnly/required → does not throw", () => {
-    const screen = editField({
-      visible: { field: "name", ne: "" },
-      readOnly: false,
-      required: true,
-    });
-    expect(() => validateBoot([shopFeature([screen])])).not.toThrow();
-  });
-
-  describe("navigate row action to a screen of a feature that may not be mounted", () => {
-    function boot(extra: { optional?: true }) {
-      const screen = productList({
-        defaultSort: BY_NAME,
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "log",
-            label: "actions.log",
-            screen: "missing:screen:log",
-            filter: { field: "id", valueField: "id" },
-            ...extra,
-          },
+  test.each<[ScreenDefinition]>([
+    [productList({ rowActions: [archive({ payload: { pick: ["name"] } })] })],
+    [
+      productEdit({
+        columns: 1,
+        fields: [
+          { field: "name", visible: { field: "name", ne: "" }, readOnly: false, required: true },
         ],
-      });
-      return () => validateBoot([shopFeature([screen], sortableProduct)]);
-    }
-
-    test("optional without a mounted target boots", () => {
-      expect(boot({ optional: true })).not.toThrow();
-    });
-
-    test("without optional a missing target fails boot", () => {
-      expect(boot({})).toThrow(/does not resolve to a registered screen/);
-    });
+      }),
+    ],
+  ])("accepts the declarative form in %j", (screen) => {
+    expect(shop(screen)).not.toThrow();
   });
 });
 
-type Redirect = string | { screen: string; idFrom?: string; searchParams?: Record<string, string> };
+describe("validateBoot — row actions of a list", () => {
+  test.each<[RegExp, ScreenDefinition]>([
+    [
+      /rowAction "open" filter references unknown field "nmae"/,
+      productList({ rowActions: [open({ filter: { field: "name", valueField: "nmae" } })] }),
+    ],
+    // List rows ignore redirect.
+    [
+      /rowAction "archive" sets redirect/,
+      productList({ rowActions: [archive({ redirect: "overview" })] }),
+    ],
+    [
+      /rowAction "archive" sets redirect/,
+      orderList({ rowActions: [archive({ redirect: "overview" })] }),
+    ],
+  ])("%p: rejects %j", (message, screen) => {
+    expect(shop(screen)).toThrow(message);
+  });
 
-describe.each<[string, (action: ReturnType<typeof archive>) => ScreenDefinition]>([
+  test("a target in a feature that may not be mounted needs optional: true", () => {
+    const toMissing = (extra: object) => {
+      const filter = { field: "id", valueField: "id" };
+      const action = open({ screen: "missing:screen:log", filter, ...extra });
+      return shop(productList({ rowActions: [action] }));
+    };
+    expect(toMissing({ optional: true })).not.toThrow();
+    expect(toMissing({})).toThrow(/does not resolve to a registered screen/);
+  });
+});
+
+type Action = ReturnType<typeof archive>;
+
+describe.each<[string, (action: Action) => ScreenDefinition]>([
   ["projectionDetail header", (action) => orderDetail({ actions: [action] })],
   [
     "projectionDetail section",
@@ -265,66 +163,44 @@ describe.each<[string, (action: ReturnType<typeof archive>) => ScreenDefinition]
   ],
   [
     "entityEdit header",
-    (action) => ({ ...productEdit([{ columns: 1, fields: ["name"] }]), actions: [action] }),
+    (action) => editScreen("product-edit", "product", ["name"], { actions: [action] }),
   ],
   [
     "entityEdit section",
-    (action) => productEdit([{ columns: 1, fields: ["name"], actions: [action] }]),
+    (action) => productEdit({ columns: 1, fields: ["name"], actions: [action] }),
   ],
-])("validateBoot — record action redirect on %s", (_site, screenWith) => {
-  const screens = (redirect: Redirect): ScreenDefinition[] => [
-    listScreen("product-list", "product", [{ field: "name" }]),
-    projectionDetail("order-detail-target", "shop:query:order:detail", ["total"]),
-    screenWith(archive({ redirect })),
-  ];
+])("validateBoot — redirect of a record action on the %s", (_site, screenWith) => {
+  const redirecting = (redirect: unknown) =>
+    shop(
+      productList({ rowActions: [open({ id: "view" })] }),
+      projectionDetail("order-detail-target", "shop:query:order:detail", ["total"]),
+      screenWith(archive({ redirect })),
+    );
 
-  test.each<[string, Redirect, RegExp]>([
+  test.each([
+    [/redirect "ghost-screen" does not resolve to a registered screen/, "ghost-screen"],
     [
-      "string redirect to an unknown screen",
-      "ghost-screen",
       /redirect "ghost-screen" does not resolve to a registered screen/,
-    ],
-    [
-      "object-form redirect to an unknown screen",
       { screen: "ghost-screen", idFrom: "id" },
-      /redirect "ghost-screen" does not resolve to a registered screen/,
     ],
+    [/redirect\.idFrom is empty or not a string/, { screen: "overview", idFrom: " " }],
     [
-      "object-form redirect with empty idFrom",
-      { screen: "overview", idFrom: " " },
-      /redirect\.idFrom is empty or not a string/,
-    ],
-    [
-      "idFrom to a screen that carries no id",
-      { screen: "product-list", idFrom: "id" },
       /redirect\.idFrom is set but target screen "product-list" \(entityList\) carries no id/,
+      { screen: "product-list", idFrom: "id" },
     ],
     [
-      "redirect searchParams on a record action",
-      { screen: "order-detail-target", searchParams: { cmd: "threadId" } },
       /redirect\.searchParams is only read for actionForm redirects/,
+      { screen: "order-detail-target", searchParams: { cmd: "threadId" } },
     ],
-  ])("%s → Throw", (_name, redirect, message) => {
-    expect(() => validateBoot([shopFeature(screens(redirect))])).toThrow(message);
+  ])("%p: rejects %j", (message, redirect) => {
+    expect(redirecting(redirect)).toThrow(message);
   });
 
-  test.each<[string, Redirect, RegExp]>([
-    [
-      "idFrom to a custom screen → no idFrom throw",
-      { screen: "overview", idFrom: "id" },
-      /idFrom is set but target screen/,
-    ],
-    [
-      "object-form redirect to a registered screen does not trip the redirect check",
-      { screen: "order-detail-target", idFrom: "id" },
-      /redirect/,
-    ],
-    [
-      "string redirect to a registered screen does not trip the redirect check",
-      "overview",
-      /redirect/,
-    ],
-  ])("%s", (_name, redirect, forbidden) => {
-    expect(bootError(screens(redirect))).not.toMatch(forbidden);
+  test.each([
+    ["overview"],
+    [{ screen: "overview", idFrom: "id" }],
+    [{ screen: "order-detail-target", idFrom: "id" }],
+  ])("accepts %j", (redirect) => {
+    expect(redirecting(redirect)).not.toThrow();
   });
 });

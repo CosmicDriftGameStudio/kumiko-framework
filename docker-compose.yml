@@ -48,11 +48,12 @@ services:
       retries: 10
 
   meilisearch:
-    # Meilisearch refuses a data dir from another engine version; the index is rebuildable, so the volume name carries the version.
     image: getmeili/meilisearch:v1.60
     environment:
       MEILI_MASTER_KEY: kumiko-dev-key
       MEILI_ENV: development
+      # Without it the engine refuses the data dir of an older version, so every image bump stopped it.
+      MEILI_UPGRADE_DB: "true"
     ports:
       - "${KUMIKO_MEILI_PORT:-17700}:7700"
     volumes:

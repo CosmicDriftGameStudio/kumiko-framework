@@ -1,221 +1,141 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
-import { testTenantId } from "../../seeding/seed-users.ts";
-import { defineUnmanagedTable } from "../entity-table-meta.ts";
+// TenantDb.upsert against Postgres: a conflict only ever updates a row of the own tenant.
+
+import { describe, expect, test } from "bun:test";
+import type { TenantDbUpsertOptions } from "@cosmicdrift/kumiko-types/tenant-db-types";
+import { TestUsers } from "../../seeding/seed-users.ts";
 import { markExecutorManagedTable } from "../executor-managed-tables.ts";
 import { constraintOf, isUniqueViolation } from "../pg-error.ts";
 import { createTenantDb } from "../tenant-db.ts";
+import { dbStage, labelsIn, labelTable, TENANT_LAYERS, tenantDbOf } from "./db-stage.ts";
 
+const { admin, otherTenant } = TestUsers;
 const columns = [
-  { name: "id", pgType: "uuid", notNull: true, primaryKey: true, defaultSql: "gen_random_uuid()" },
-  { name: "tenant_id", pgType: "uuid", notNull: true },
   { name: "code", pgType: "text", notNull: true },
   { name: "token", pgType: "text", notNull: true },
-  { name: "label", pgType: "text", notNull: true },
   { name: "hits", pgType: "integer", notNull: true, defaultSql: "0" },
 ] as const;
-
-const slotsTable = defineUnmanagedTable({
-  tableName: "store_upsert_slots_it",
+const slots = labelTable("store_upsert_slots_it", {
   columns,
   indexes: [
     { name: "store_upsert_slots_it_tenant_code", columns: ["tenant_id", "code"], unique: true },
     { name: "store_upsert_slots_it_token", columns: ["token"], unique: true },
   ],
 });
-
-const managedTable = defineUnmanagedTable({
-  tableName: "store_upsert_managed_it",
+const managedSlots = labelTable("store_upsert_managed_it", {
   columns,
   indexes: [{ name: "store_upsert_managed_it_tc", columns: ["tenant_id", "code"], unique: true }],
 });
-markExecutorManagedTable(managedTable);
+markExecutorManagedTable(managedSlots);
 
-const tenantA = testTenantId(91);
-const tenantB = testTenantId(92);
 const byCode = { conflictTarget: ["tenantId", "code"] } as const;
+const countHit = { ...byCode, increment: { hits: 1 } };
+const slot = (label: string, token = "tok-a") => ({ code: "c1", token, label });
 
-const stack = setupTestStackForSuite(() => ({ features: [] }));
+describe.each(TENANT_LAYERS)("$layer", ({ applicationRole }) => {
+  const stage = dbStage({ applicationRole, tables: [slots] });
+  const ownDb = () => tenantDbOf(stage.db, admin);
+  const foreignDb = () => tenantDbOf(stage.db, otherTenant);
 
-beforeAll(async () => {
-  await unsafePushTables(stack.db, { slots: slotsTable });
-});
+  test("a conflict updates the own row and keeps its primary key", async () => {
+    const first = await ownDb().upsert<{ id: string }>(slots, slot("first"), byCode);
+    const again = { id: crypto.randomUUID(), ...slot("second") };
 
-describe("TenantDb.upsert", () => {
-  test("a conflict on the own tenant updates the row, B gets its own row", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const dbB = createTenantDb({ db: stack.db, tenantId: tenantB });
+    expect(await ownDb().upsert(slots, again, byCode)).toMatchObject({
+      ...slot("second"),
+      id: first?.id,
+    });
+    expect(await labelsIn(ownDb(), slots)).toEqual(["second"]);
+  });
 
-    await dbA.upsert(slotsTable, { code: "c1", token: "tok-1", label: "first" }, byCode);
-    const second = await dbA.upsert(
-      slotsTable,
-      { code: "c1", token: "tok-1", label: "second" },
-      byCode,
-    );
-    expect(second).toMatchObject({ code: "c1", label: "second" });
-    expect(await dbA.selectMany(slotsTable, { code: "c1" })).toHaveLength(1);
+  test("the same key of another tenant is a row of its own with its own counter", async () => {
+    await ownDb().upsert(slots, slot("own"), countHit);
+    await ownDb().upsert(slots, slot("own"), countHit);
+    await foreignDb().upsert(slots, slot("foreign", "tok-b"), countHit);
 
-    await dbB.upsert(slotsTable, { code: "c1", token: "tok-b", label: "b-row" }, byCode);
-    expect(await dbA.selectMany(slotsTable, { code: "c1" })).toMatchObject([
-      { label: "second", token: "tok-1" },
-    ]);
-    expect(await dbB.selectMany(slotsTable, { code: "c1" })).toMatchObject([
-      { label: "b-row", token: "tok-b" },
+    expect(await ownDb().selectMany(slots)).toMatchObject([{ ...slot("own"), hits: 2 }]);
+    expect(await foreignDb().selectMany(slots)).toMatchObject([
+      { ...slot("foreign", "tok-b"), hits: 1 },
     ]);
   });
 
-  test("another tenant's unique token violates the constraint and leaves the row alone", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const dbB = createTenantDb({ db: stack.db, tenantId: tenantB });
-    await dbA.upsert(slotsTable, { code: "tok-owner", token: "tok-shared", label: "a" }, byCode);
+  test("another tenant's unique token is a violation and leaves its row alone", async () => {
+    await ownDb().upsert(slots, slot("own"), byCode);
 
-    const failure = await dbB
-      .upsert(slotsTable, { code: "other", token: "tok-shared", label: "hijack" }, byCode)
-      .then(
-        () => undefined,
-        (err: unknown) => err,
-      );
+    const hijack = foreignDb().upsert(slots, slot("hijack"), byCode);
+    const failure = await hijack.catch((error: unknown) => error);
+
     expect(isUniqueViolation(failure)).toBe(true);
     expect(constraintOf(failure)).toBe("store_upsert_slots_it_token");
-    expect(await dbA.selectMany(slotsTable, { token: "tok-shared" })).toMatchObject([
-      { label: "a" },
-    ]);
+    expect(await labelsIn(ownDb(), slots)).toEqual(["own"]);
   });
 
-  test("rejects a conflictTarget without tenantId and one matching no unique index", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const values = { code: "x", token: "tok-x", label: "x" };
-    await expect(dbA.upsert(slotsTable, values, { conflictTarget: ["token"] })).rejects.toThrow(
-      /must include "tenantId"/,
+  test("an explicit update sets only the listed columns", async () => {
+    await ownDb().upsert(slots, slot("keep"), byCode);
+    const update = { ...byCode, update: { label: "set" } };
+
+    expect(await ownDb().upsert(slots, slot("ignored", "tok-new"), update)).toMatchObject(
+      slot("set"),
     );
-    await expect(
-      dbA.upsert(slotsTable, values, { conflictTarget: ["tenantId", "label"] }),
-    ).rejects.toThrow(/matches no declared unique index/);
   });
 
-  test("rejects an update that sets tenantId", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    await expect(
-      dbA.upsert(
-        slotsTable,
-        { code: "c1", token: "tok-1", label: "x" },
-        { ...byCode, update: { tenantId: tenantB } },
-      ),
-    ).rejects.toThrow(/must not set "tenantId"/);
-  });
-
-  test("the default update keeps the primary key of the existing row", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const first = await dbA.upsert<{ id: string }>(
-      slotsTable,
-      { code: "pk", token: "tok-pk", label: "one" },
-      byCode,
-    );
-    const second = await dbA.upsert<{ id: string; label: string }>(
-      slotsTable,
-      { id: crypto.randomUUID(), code: "pk", token: "tok-pk", label: "two" },
-      byCode,
-    );
-    expect(second?.id).toBe(first?.id);
-    expect(second?.label).toBe("two");
-  });
-
-  test("an explicit update only sets the listed columns", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    await dbA.upsert(slotsTable, { code: "ex", token: "tok-ex", label: "keep" }, byCode);
-    const row = await dbA.upsert(
-      slotsTable,
-      { code: "ex", token: "tok-ex", label: "ignored" },
-      { ...byCode, update: { label: "set" } },
-    );
-    expect(row).toMatchObject({ label: "set", token: "tok-ex" });
-  });
-
-  test("event-fed tables and write-denied handles are rejected", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    await expect(
-      dbA.upsert(managedTable, { code: "m", token: "t", label: "l" }, byCode),
-    ).rejects.toThrow(/fed by events/);
-
-    const denied = createTenantDb({
-      db: stack.db,
-      tenantId: tenantA,
-      grants: { writesDeniedReason: "without an open transaction" },
-    });
-    await expect(
-      denied.upsert(slotsTable, { code: "d", token: "tok-d", label: "l" }, byCode),
-    ).rejects.toThrow(/ctx\.db\.upsert: writes are not available/);
-  });
-});
-
-describe("TenantDb.upsert increment", () => {
-  test("starts at the delta on insert and adds it on conflict", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const row = { code: "inc1", token: "tok-inc1", label: "x" };
-
-    const first = await dbA.upsert(slotsTable, row, { ...byCode, increment: { hits: 1 } });
-    const second = await dbA.upsert(slotsTable, row, { ...byCode, increment: { hits: 1 } });
-
-    expect(first).toMatchObject({ hits: 1 });
-    expect(second).toMatchObject({ hits: 2 });
+  test("an increment starts at the delta and adds up", async () => {
+    expect(await ownDb().upsert(slots, slot("x"), countHit)).toMatchObject({ hits: 1 });
+    expect(await ownDb().upsert(slots, slot("x"), countHit)).toMatchObject({ hits: 2 });
   });
 
   test("parallel increments on one key add up exactly", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-
+    const options = { ...countHit, update: { label: "par" } };
     await Promise.all(
-      Array.from({ length: 20 }, (_, i) =>
-        dbA.upsert(
-          slotsTable,
-          { code: "par", token: `tok-par-${i}`, label: "x" },
-          { ...byCode, update: { label: "par" }, increment: { hits: 1 } },
-        ),
-      ),
+      Array.from({ length: 20 }, (_, i) => ownDb().upsert(slots, slot("x", `tok-${i}`), options)),
     );
-
-    expect(await dbA.fetchOne(slotsTable, { code: "par" })).toMatchObject({ hits: 20 });
+    expect(await ownDb().selectMany(slots)).toMatchObject([{ label: "par", hits: 20 }]);
   });
 
-  test("another tenant's increment on the same code leaves A's counter alone", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const dbB = createTenantDb({ db: stack.db, tenantId: tenantB });
-    const rowA = { code: "own", token: "tok-own-a", label: "a" };
-    await dbA.upsert(slotsTable, rowA, { ...byCode, increment: { hits: 1 } });
-    await dbA.upsert(slotsTable, rowA, { ...byCode, increment: { hits: 1 } });
-
-    await dbB.upsert(
-      slotsTable,
-      { code: "own", token: "tok-own-b", label: "b" },
-      { ...byCode, increment: { hits: 1 } },
-    );
-
-    expect(await dbA.fetchOne(slotsTable, { code: "own" })).toMatchObject({ hits: 2 });
-    expect(await dbB.fetchOne(slotsTable, { code: "own" })).toMatchObject({ hits: 1 });
+  test.each<[string, TenantDbUpsertOptions, RegExp]>([
+    ["a target without tenantId", { conflictTarget: ["token"] }, /must include "tenantId"/],
+    [
+      "a target without a unique index",
+      { conflictTarget: ["tenantId", "label"] },
+      /matches no declared unique index/,
+    ],
+    [
+      "an update of tenantId",
+      { ...byCode, update: { tenantId: otherTenant.tenantId } },
+      /must not set "tenantId"/,
+    ],
+    [
+      "a column both updated and incremented",
+      { ...countHit, update: { hits: 5 } },
+      /both in update and increment/,
+    ],
+    ["an incremented key", { ...byCode, increment: { code: 1 } }, /key column/],
+    ["an incremented text", { ...byCode, increment: { label: 1 } }, /numeric column/],
+    [
+      "an infinite increment",
+      { ...byCode, increment: { hits: Number.POSITIVE_INFINITY } },
+      /finite number/,
+    ],
+    [
+      "a fraction on an integer",
+      { ...byCode, increment: { hits: 1.5 } },
+      /integer for integer columns/,
+    ],
+  ])("refuses %s", async (_case, options, message) => {
+    await expect(ownDb().upsert(slots, slot("x"), options)).rejects.toThrow(message);
+    expect(await labelsIn(ownDb(), slots)).toEqual([]);
   });
 
-  test("rejects increments that cannot be applied atomically", async () => {
-    const dbA = createTenantDb({ db: stack.db, tenantId: tenantA });
-    const row = { code: "bad", token: "tok-bad", label: "x" };
+  test("refuses an event-fed table and a handle whose writes are denied", async () => {
+    await expect(ownDb().upsert(managedSlots, slot("x"), byCode)).rejects.toThrow(/fed by events/);
 
-    await expect(
-      dbA.upsert(slotsTable, row, {
-        ...byCode,
-        update: { hits: 5 },
-        increment: { hits: 1 },
-      }),
-    ).rejects.toThrow(/both in update and increment/);
-    await expect(
-      dbA.upsert(slotsTable, row, { ...byCode, increment: { code: 1 } }),
-    ).rejects.toThrow(/key column/);
-    await expect(
-      dbA.upsert(slotsTable, row, { ...byCode, increment: { label: 1 } }),
-    ).rejects.toThrow(/numeric column/);
-    await expect(
-      dbA.upsert(slotsTable, row, { ...byCode, increment: { hits: Number.POSITIVE_INFINITY } }),
-    ).rejects.toThrow(/finite number/);
-    await expect(
-      dbA.upsert(slotsTable, row, { ...byCode, increment: { hits: 1.5 } }),
-    ).rejects.toThrow(/integer for integer columns/);
+    const denied = createTenantDb({
+      db: stage.db,
+      tenantId: admin.tenantId,
+      grants: { writesDeniedReason: "without an open transaction" },
+    });
+    await expect(denied.upsert(slots, slot("x"), byCode)).rejects.toThrow(
+      /ctx\.db\.upsert: writes are not available/,
+    );
+    expect(await labelsIn(ownDb(), slots)).toEqual([]);
   });
 });

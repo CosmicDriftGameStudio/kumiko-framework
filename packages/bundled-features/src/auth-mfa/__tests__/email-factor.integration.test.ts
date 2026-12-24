@@ -161,7 +161,9 @@ describe("enrollment the tenant requires", () => {
       confirmations.map((payload) => stage.authPost("mfa/preauth-confirm", payload)),
     );
     const losers = answers.filter(({ isSuccess }) => isSuccess !== true);
-    expect(losers.map(({ error }) => error?.details?.reason)).toEqual(["mfa_already_enabled"]);
+    expect(losers.map(({ error }) => error?.details?.reason)).toStrictEqual([
+      "mfa_already_enabled",
+    ]);
   });
 
   test("a system admin keeps the global role through enrollment and next sign-in", async () => {

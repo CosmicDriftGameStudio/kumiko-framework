@@ -1,32 +1,30 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { screenTitle } from "../screen-title.ts";
 
-const labels = new Map([["task-edit", "tasks:nav.new"]]);
+const menu = new Map([["task-edit", "tasks:nav.new"]]);
+const noMenu = new Map<string, string>();
 const texts: Record<string, string> = {
   "tasks:nav.new": "Neue Aufgabe",
   "screen:task-edit.title": "Aufgabe",
 };
 const t = (key: string): string => texts[key] ?? key;
+const record = { screenId: "task-edit", entityId: "t1" };
 
-describe("screenTitle", () => {
-  test("a menu screen without a record shows its menu label", () => {
-    expect(screenTitle({ screenId: "task-edit" }, labels, t)).toBe("Neue Aufgabe");
-  });
-
-  test("with a record id the create label gives way to the screen's own title", () => {
-    expect(screenTitle({ screenId: "task-edit", entityId: "t1" }, labels, t)).toBe("Aufgabe");
-  });
-
-  test("with a record id and no own title the bar stays empty", () => {
-    expect(screenTitle({ screenId: "task-edit", entityId: "t1" }, labels, (key) => key)).toBe("");
-  });
-
-  test("a screen outside the menu is named by its own title or its id", () => {
-    expect(screenTitle({ screenId: "task-edit" }, new Map(), t)).toBe("Aufgabe");
-    expect(screenTitle({ screenId: "other" }, new Map(), t)).toBe("other");
-  });
-
-  test("a qualified route id finds the title under the short id", () => {
-    expect(screenTitle({ screenId: "tasks:screen:task-edit" }, new Map(), t)).toBe("Aufgabe");
-  });
+test.each<[string, Parameters<typeof screenTitle>, string]>([
+  [
+    "a menu screen without a record: its menu label",
+    [{ screenId: "task-edit" }, menu, t],
+    "Neue Aufgabe",
+  ],
+  ["with a record: the screen's own title", [record, menu, t], "Aufgabe"],
+  ["with a record and no own title: nothing", [record, menu, (key) => key], ""],
+  ["outside the menu: its own title", [{ screenId: "task-edit" }, noMenu, t], "Aufgabe"],
+  ["outside the menu without a title: its id", [{ screenId: "other" }, noMenu, t], "other"],
+  [
+    "a qualified id: the title of the short one",
+    [{ screenId: "tasks:screen:task-edit" }, noMenu, t],
+    "Aufgabe",
+  ],
+])("%s", (_name, [route, labels, translate], title) => {
+  expect(screenTitle(route, labels, translate)).toBe(title);
 });

@@ -1,53 +1,40 @@
 // runStreamRetention is public API: an app test drives the stream pruning with its own `now`
 // and checks that the stream and the row of an entity with streamRetention are gone.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   createDataRetentionFeature,
   runStreamRetention,
 } from "@cosmicdrift/kumiko-bundled-features/data-retention";
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  setupTestStackForSuite,
+  storedEvents,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { previewSnapshotEntity, previewSnapshotsFeature } from "../preview-snapshots";
 
-const CREATE = "preview-snapshots:write:preview-snapshot:create";
-const tenantId = testTenantId(62);
-const admin = createTestUser({ id: 62, tenantId, roles: ["Admin"] });
+const stack = setupTestStackForSuite(() => ({
+  features: [createDataRetentionFeature(), previewSnapshotsFeature],
+}));
 
-let stack: TestStack;
+test("after keepFor + 1 day the stream and the row are gone", async () => {
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    "preview-snapshots:write:preview-snapshot:create",
+    { title: "draft preview" },
+    userOfNewTenant(["Admin"]),
+  );
+  await stack.eventDispatcher?.runOnce();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createDataRetentionFeature(), previewSnapshotsFeature],
+  const now = getTemporal().Now.instant();
+  const result = await runStreamRetention({
+    db: stack.db,
+    registry: stack.registry,
+    now: now.add({ hours: 31 * 24 }),
   });
-});
 
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-describe("user-data-rights recipe :: stream retention prunes short-lived entities", () => {
-  test("after keepFor + 1 day the stream and the row are gone", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      CREATE,
-      { title: "draft preview" },
-      admin,
-    );
-    await stack.eventDispatcher?.runOnce();
-
-    const result = await runStreamRetention({
-      db: stack.db,
-      registry: stack.registry,
-      now: getTemporal()
-        .Now.instant()
-        .add({ hours: 31 * 24 }),
-    });
-
-    expect(result.deletedRows).toBe(1);
-    expect(await selectMany(stack.db, eventsTable, { aggregateId: id })).toEqual([]);
-    expect(await selectMany(stack.db, buildEntityTable(previewSnapshotEntity), { id })).toEqual([]);
-  });
+  expect(result.deletedRows).toBe(1);
+  expect(await storedEvents(stack.db, { aggregateId: id })).toEqual([]);
+  expect(await selectMany(stack.db, buildEntityTable(previewSnapshotEntity), { id })).toEqual([]);
 });

@@ -1,17 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { EntityListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { render as _render, act } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act } from "@testing-library/react";
 import type { ComponentProps, ReactNode } from "react";
-import type { WorkspaceSchema } from "../../index.ts";
-import {
-  createStaticLocaleResolver,
-  DispatcherProvider,
-  KumikoScreen,
-  LocaleProvider,
-  NavProvider,
-  PrimitivesProvider,
-} from "../../index.ts";
+import type { FeatureSchema, WorkspaceSchema } from "../../index.ts";
+import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
 import { useBrowserNavApi } from "../app/nav.tsx";
 import {
   filterByAccess,
@@ -20,564 +12,365 @@ import {
   WorkspaceShell,
 } from "../layout/workspace-shell.tsx";
 import { WorkspaceSwitcher } from "../layout/workspace-switcher.tsx";
-import { defaultPrimitives } from "../primitives/index.tsx";
-import { createMockDispatcher, renderWithSidebar, screen } from "./test-utils.tsx";
+import { click, createMockDispatcher, render, renderWithSidebar, screen } from "./test-utils.tsx";
+
+// The tests share window.history; reset so URL-driven workspace state does not leak.
+const openUrl = (url: string) => window.history.replaceState(null, "", url);
+beforeEach(() => openUrl("/"));
+
+type Definition = WorkspaceSchema["definition"];
+
+/** Workspace labelled like its id unless `extra` names it; without `access` it is open. */
+const workspace = (
+  id: string,
+  extra: Partial<Definition> = {},
+  navMembers: readonly string[] = [],
+): WorkspaceSchema => ({ definition: { id, label: id, ...extra }, navMembers });
+
+const forRoles = (...roles: string[]) => ({ access: { roles } });
+const openToAll = { access: { openToAll: { reason: "any signed-in test user" } } } as const;
 
 // The switcher is a dropdown: the trigger shows only the active label, the list exists once open.
-function activeWorkspaceLabel(): string | null {
-  return screen.getByTestId("workspace-switcher-trigger").textContent;
-}
-
-async function openSwitcher() {
-  const user = userEvent.setup();
-  await user.click(screen.getByTestId("workspace-switcher-trigger"));
-  return user;
-}
-
-// The test file shares window.history; reset so URL-driven workspace state does not leak.
-beforeEach(() => {
-  window.history.replaceState(null, "", "/");
-});
-
-// Real `useBrowserNavApi`: the shell reads the workspace from the route, a stub would freeze tabs.
-function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
-  const nav = useBrowserNavApi({ hasWorkspaces: true });
-  return (
-    <LocaleProvider resolver={createStaticLocaleResolver()}>
-      <PrimitivesProvider value={defaultPrimitives}>
-        <NavProvider value={nav}>{children}</NavProvider>
-      </PrimitivesProvider>
-    </LocaleProvider>
-  );
-}
-
-type ShellProps = Omit<ComponentProps<typeof WorkspaceShell>, "brand" | "children">;
-
-const adminUser = { id: "u1", roles: ["admin"] };
-const userWithoutRoles = { id: "u1", roles: [] };
-
-function renderShell(props: ShellProps, content: ReactNode = <div>content</div>): void {
-  _render(
-    <WorkspaceShell brand={<div>Brand</div>} {...props}>
-      {content}
-    </WorkspaceShell>,
-    { wrapper: Wrapper },
-  );
-}
-
-function ws(
-  id: string,
-  options: {
-    label?: string;
-    order?: number;
-    roles?: readonly string[];
-    openToAll?: boolean;
-    isDefault?: boolean;
-    navMembers?: readonly string[];
-  } = {},
-): WorkspaceSchema {
-  const access = options.openToAll
-    ? ({ openToAll: { reason: "test handler callable by any signed-in test user" } } as const)
-    : options.roles !== undefined
-      ? ({ roles: options.roles } as const)
-      : undefined;
-  return {
-    definition: {
-      id,
-      label: options.label ?? id,
-      ...(options.order !== undefined && { order: options.order }),
-      ...(access !== undefined && { access }),
-      ...(options.isDefault === true && { default: true }),
-    },
-    navMembers: options.navMembers ?? [],
-  };
-}
-
-const open = (id: string, label?: string) => ws(id, { label, openToAll: true });
-
-/** The only workspace of an app: open to all and the default. */
-const soloWorkspace = (navMembers: readonly string[]) =>
-  ws("admin", { label: "Admin", openToAll: true, isDefault: true, navMembers });
+const switcher = () => screen.queryByTestId("workspace-switcher-trigger");
+const activeWorkspace = () => switcher()?.textContent;
+const openSwitcher = () => click(screen.getByTestId("workspace-switcher-trigger"));
+const tabs = () =>
+  screen
+    .queryAllByTestId(/^workspace-tab-/)
+    .map((tab) => [tab.textContent, tab.getAttribute("aria-checked")]);
 
 describe("filterByAccess", () => {
-  const ordered = (id: string, order: number) => ws(id, { openToAll: true, order });
+  const dispatchers = [workspace("a", forRoles("dispatcher", "admin"))];
 
   test.each<[string, WorkspaceSchema[], string[], string[]]>([
-    ["openToAll is shown to everyone", [open("a")], [], ["a"]],
-    ["undefined access is shown (engine convention)", [ws("a")], [], ["a"]],
-    ["role-gated: shown with a matching role", [ws("a", { roles: ["admin"] })], ["admin"], ["a"]],
-    ["role-gated: hidden without one", [ws("a", { roles: ["admin"] })], ["driver"], []],
-    [
-      "any matching role is enough (OR semantics)",
-      [ws("a", { roles: ["dispatcher", "admin"] })],
-      ["dispatcher"],
-      ["a"],
-    ],
+    ["openToAll is shown to everyone", [workspace("a", openToAll)], [], ["a"]],
+    ["undefined access is shown (engine convention)", [workspace("a")], [], ["a"]],
+    ["any matching role is enough", dispatchers, ["admin"], ["a"]],
+    ["hidden without a matching role", dispatchers, ["driver"], []],
     [
       "sorts by order, a workspace without order last",
-      [ordered("c", 3), ordered("a", 1), ordered("b", 2), open("d")],
+      [["c", 3] as const, ["a", 1] as const, ["d"] as const, ["b", 2] as const].map(([id, order]) =>
+        workspace(id, { order }),
+      ),
       [],
       ["a", "b", "c", "d"],
     ],
   ])("%s", (_name, list, roles, expected) => {
-    expect(filterByAccess(list, roles).map((w) => w.definition.id)).toEqual(expected);
+    expect(filterByAccess(list, roles).map((entry) => entry.definition.id)).toEqual(expected);
   });
 });
 
 describe("resolveDefaultId", () => {
   const visible = [
-    open("admin"),
-    ws("dispatch", { openToAll: true, isDefault: true }),
-    open("driver"),
+    workspace("admin"),
+    workspace("dispatch", { default: true }),
+    workspace("driver"),
   ];
 
   test.each<[string, WorkspaceSchema[], string | undefined, string | undefined]>([
     ["preferred id wins when accessible", visible, "driver", "driver"],
     ["preferred id ignored when not visible", visible, "ghost", "dispatch"],
     ["default-flagged workspace without preference", visible, undefined, "dispatch"],
-    ["first visible when none is flagged default", [open("a"), open("b")], undefined, "a"],
+    ["first visible when none is flagged", [workspace("a"), workspace("b")], undefined, "a"],
     ["undefined when no workspaces are visible", [], undefined, undefined],
   ])("%s", (_name, list, preferred, expected) => {
     expect(resolveDefaultId(list, preferred)).toBe(expected);
   });
 });
 
-describe("firstNavScreenId", () => {
-  type Nav = { readonly id: string; readonly screen?: string };
+type Navs = NonNullable<FeatureSchema["navs"]>;
 
-  function appWithNavs(navs: readonly Nav[]) {
-    return {
-      features: [
-        {
-          featureName: "demo",
-          entities: {},
-          screens: [],
-          navs: navs.map((n) => ({ id: n.id, label: n.id, ...(n.screen && { screen: n.screen }) })),
-        },
-      ],
-    };
-  }
+const feature = (featureName: string, navs: Navs, workspaces?: readonly WorkspaceSchema[]) => ({
+  featureName,
+  entities: {},
+  screens: [],
+  navs,
+  workspaces,
+});
 
-  // A nav without screen is a section header.
-  test.each<[string, Nav[], string[] | undefined, string]>([
-    [
-      "uses nav.screen, NOT nav.id (the production bug)",
-      [{ id: "components", screen: "demo:screen:component-list" }],
-      ["demo:nav:components"],
-      "component-list",
+test("firstNavScreenId: the screen of the first member with one, '' when there is none", () => {
+  const app = {
+    features: [
+      feature("demo", [
+        { id: "header", label: "Header" },
+        // The screen, not the nav id, is the answer: the two differ.
+        { id: "components", label: "Components", screen: "demo:screen:component-list" },
+      ]),
     ],
-    [
-      "skips section headers to the next member",
-      [{ id: "settings" }, { id: "settings-branding", screen: "demo:screen:branding-settings" }],
-      ["demo:nav:settings", "demo:nav:settings-branding"],
-      "branding-settings",
-    ],
-    [
-      "returns '' when all members are section headers (caller MUST guard)",
-      [{ id: "settings" }, { id: "more-headers" }],
-      ["demo:nav:settings", "demo:nav:more-headers"],
-      "",
-    ],
-    [
-      "returns '' for an unknown nav-QN (workspace.nav drifted from registered navs)",
-      [{ id: "real", screen: "demo:screen:real" }],
-      ["demo:nav:ghost"],
-      "",
-    ],
-    ["returns '' for undefined navMembers", [], undefined, ""],
-    ["returns '' for an empty navMembers array", [], [], ""],
-  ])("%s", (_name, navs, members, expected) => {
-    expect(firstNavScreenId(appWithNavs(navs), members)).toBe(expected);
-  });
+  };
+  const firstOf = (...ids: string[]) =>
+    firstNavScreenId(
+      app,
+      ids.map((id) => `demo:nav:${id}`),
+    );
+  expect(firstOf("components")).toBe("component-list");
+  expect(firstOf("header", "components")).toBe("component-list");
+  // Only section headers: the caller must guard.
+  expect(firstOf("header")).toBe("");
+  // A nav-QN that drifted from the registered navs.
+  expect(firstOf("ghost")).toBe("");
+  expect(firstOf()).toBe("");
+  expect(firstNavScreenId(app, undefined)).toBe("");
 });
 
 describe("WorkspaceSwitcher", () => {
-  const two = [open("admin", "Admin"), open("driver", "Driver")];
+  function mountSwitcher(...labels: string[]) {
+    const onSelect = mock();
+    const workspaces = labels.map((label) => workspace(label.toLowerCase(), { label }));
+    renderWithSidebar(
+      <WorkspaceSwitcher workspaces={workspaces} activeId="admin" onSelect={onSelect} />,
+    );
+    return onSelect;
+  }
 
   test("renders nothing for a single workspace (no choice = no UI)", () => {
-    const { container } = renderWithSidebar(
-      <WorkspaceSwitcher workspaces={[open("only")]} activeId="only" onSelect={() => {}} />,
-    );
-    expect(container.querySelector('[data-testid="workspace-switcher-trigger"]')).toBeNull();
+    mountSwitcher("Admin");
+    expect(switcher()).toBeNull();
   });
 
-  test("trigger shows the active workspace, dropdown lists all with aria-checked", async () => {
-    renderWithSidebar(<WorkspaceSwitcher workspaces={two} activeId="admin" onSelect={() => {}} />);
-    expect(activeWorkspaceLabel()).toBe("Admin");
+  test("shows the active workspace; the dropdown lists all and reports the chosen id", async () => {
+    const onSelect = mountSwitcher("Admin", "Driver");
+    expect(activeWorkspace()).toBe("Admin");
     await openSwitcher();
-    expect(screen.getByTestId("workspace-tab-admin").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("workspace-tab-driver").getAttribute("aria-checked")).toBe("false");
-  });
-
-  test("clicking a dropdown entry calls onSelect with that workspace id", async () => {
-    const onSelect = mock();
-    renderWithSidebar(<WorkspaceSwitcher workspaces={two} activeId="admin" onSelect={onSelect} />);
-    const user = await openSwitcher();
-    await user.click(screen.getByTestId("workspace-tab-driver"));
-    expect(onSelect).toHaveBeenCalledWith("driver");
+    expect(tabs()).toEqual([
+      ["Admin", "true"],
+      ["Driver", "false"],
+    ]);
+    await click(screen.getByTestId("workspace-tab-driver"));
+    expect(onSelect.mock.calls).toEqual([["driver"]]);
   });
 });
 
-// The resolver uses nav.screen, not nav.id, so the navs need a `screen`.
-const bmcNavs = [
-  { id: "system", label: "System", screen: "bmc:screen:system" },
-  { id: "orders", label: "Orders", screen: "bmc:screen:orders" },
-  { id: "tours", label: "Tours", screen: "bmc:screen:tours" },
-];
+type ShellProps = Omit<ComponentProps<typeof WorkspaceShell>, "brand" | "children">;
+
+// Real `useBrowserNavApi`: the shell reads the workspace from the route, a stub would freeze tabs.
+function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
+  return <NavProvider value={useBrowserNavApi({ hasWorkspaces: true })}>{children}</NavProvider>;
+}
+
+function mountShell(props: ShellProps, content: ReactNode = <p data-testid="content" />) {
+  render(
+    <BrowserNav>
+      <WorkspaceShell brand={<div>Brand</div>} {...props}>
+        {content}
+      </WorkspaceShell>
+    </BrowserNav>,
+  );
+}
+
+const withRoles = (...roles: string[]) => ({ id: "u1", roles });
+const admin = withRoles("admin");
+
+const SYSTEM = "bmc:nav:system";
+const ORDERS = "bmc:nav:orders";
+const TOURS = "bmc:nav:tours";
+const bmc = feature(
+  "bmc",
+  [
+    { id: "system", label: "System", screen: "bmc:screen:system" },
+    { id: "orders", label: "Orders", screen: "bmc:screen:orders" },
+    { id: "tours", label: "Tours", screen: "bmc:screen:tours" },
+  ],
+  [
+    workspace("admin", { order: 1, default: true, label: "Admin", ...forRoles("admin") }, [
+      SYSTEM,
+      ORDERS,
+    ]),
+    workspace("driver", { order: 2, label: "Driver", ...forRoles("driver") }, [TOURS]),
+    workspace("dispatch", { order: 3, label: "Cockpit", ...forRoles("dispatcher", "admin") }, [
+      ORDERS,
+      TOURS,
+    ]),
+  ],
+);
+
+const shown = (...labels: string[]) =>
+  labels.filter((label) => screen.queryAllByText(label).length > 0);
+const shownNavs = () => shown("System", "Orders", "Tours");
 
 describe("WorkspaceShell", () => {
-  const schema = {
-    featureName: "bmc",
-    entities: {},
-    screens: [],
-    navs: bmcNavs,
-    workspaces: [
-      ws("admin", {
-        label: "Admin",
-        roles: ["admin"],
-        order: 1,
-        isDefault: true,
-        navMembers: ["bmc:nav:system", "bmc:nav:orders"],
-      }),
-      ws("driver", {
-        label: "Driver",
-        roles: ["driver"],
-        order: 2,
-        navMembers: ["bmc:nav:tours"],
-      }),
-      ws("dispatch", {
-        label: "Cockpit",
-        roles: ["dispatcher", "admin"],
-        order: 3,
-        navMembers: ["bmc:nav:orders", "bmc:nav:tours"],
-      }),
-    ],
-  } as const;
+  test("an admin starts in the default workspace and sees only its navs", () => {
+    mountShell({ schema: bmc, user: admin });
+    expect(activeWorkspace()).toBe("Admin");
+    expect(shownNavs()).toEqual(["System", "Orders"]);
+  });
 
-  // getAll: the shadcn sidebar renders desktop and mobile sheet, so entries can appear twice.
-  function expectNavs(present: string[], absent: string[]): void {
-    for (const label of present) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    for (const label of absent) expect(screen.queryAllByText(label).length).toBe(0);
-  }
-
-  test("an admin sees admin + dispatch in the switcher (driver hidden)", async () => {
-    renderShell({ schema, user: adminUser });
+  test("the switcher offers the accessible workspaces; a pick swaps navs and URL", async () => {
+    mountShell({ schema: bmc, user: admin });
     await openSwitcher();
-    screen.getByTestId("workspace-tab-admin");
-    screen.getByTestId("workspace-tab-dispatch");
-    expect(screen.queryByTestId("workspace-tab-driver")).toBeNull();
+    expect(tabs()).toEqual([
+      ["Admin", "true"],
+      ["Cockpit", "false"],
+    ]);
+    await click(screen.getByTestId("workspace-tab-dispatch"));
+    expect(shownNavs()).toEqual(["Orders", "Tours"]);
+    expect(window.location.pathname).toBe("/dispatch/orders");
   });
 
-  test("default workspace (admin) is active on first render for an admin", () => {
-    renderShell({ schema, user: adminUser });
-    expect(activeWorkspaceLabel()).toBe("Admin");
+  // Security regression: an empty allow-set must not mean "no filter" and leak admin navs.
+  test.each<[string, ShellProps["user"], string[]]>([
+    ["with access to one workspace lands there without a switcher", withRoles("driver"), ["Tours"]],
+    ["without access to any workspace sees an empty sidebar", withRoles("nobody"), []],
+  ])("a user %s", (_name, user, navs) => {
+    mountShell({ schema: bmc, user });
+    expect(switcher()).toBeNull();
+    expect(shownNavs()).toEqual(navs);
   });
 
-  test("only the active workspace's nav members appear in the sidebar", () => {
-    renderShell({ schema, user: adminUser });
-    expectNavs(["System", "Orders"], ["Tours"]);
-  });
-
-  test("clicking the dispatch tab swaps the visible nav set", async () => {
-    renderShell({ schema, user: adminUser });
-    const user = await openSwitcher();
-    await user.click(screen.getByTestId("workspace-tab-dispatch"));
-    expectNavs(["Orders", "Tours"], ["System"]);
-  });
-
-  test("a driver lands on the driver workspace (their only one)", () => {
-    renderShell({ schema, user: { id: "u2", roles: ["driver"] } });
-    expect(screen.queryByTestId("workspace-tab-driver")).toBeNull();
-    expectNavs(["Tours"], ["System", "Orders"]);
-  });
-
-  test("schema without workspaces falls back to plain rendering (all navs visible)", () => {
-    renderShell({ schema: { ...schema, workspaces: undefined }, user: adminUser });
-    screen.getByText("System");
-    screen.getByText("Orders");
-    screen.getByText("Tours");
+  test("a schema without workspaces shows all navs and no switcher", () => {
+    mountShell({ schema: { ...bmc, workspaces: undefined }, user: admin });
+    expect(shownNavs()).toEqual(["System", "Orders", "Tours"]);
     expect(document.querySelector('[data-kumiko-layout="workspace-switcher"]')).toBeNull();
   });
 
   test("initialWorkspaceId picks a non-default workspace at mount", () => {
-    renderShell({ schema, user: adminUser, initialWorkspaceId: "dispatch" });
-    expect(activeWorkspaceLabel()).toBe("Cockpit");
+    mountShell({ schema: bmc, user: admin, initialWorkspaceId: "dispatch" });
+    expect(activeWorkspace()).toBe("Cockpit");
   });
 
-  // Security regression: an empty allow-set must not mean "no filter" and leak admin navs.
-  test("user with no accessible workspace sees an empty sidebar (not all navs)", () => {
-    renderShell({ schema, user: { id: "u3", roles: ["nobody"] } });
-    expect(screen.queryByText("System")).toBeNull();
-    expect(screen.queryByText("Orders")).toBeNull();
-    expect(screen.queryByText("Tours")).toBeNull();
+  test("navBadges pass through to their nav entry only", () => {
+    mountShell({ schema: bmc, user: admin, navBadges: new Map([["orders", <span>3</span>]]) });
+    const rows = [...document.querySelectorAll("li")].map((row) => row.textContent);
+    // Without an icon the first letter precedes the label, for the collapsed rail.
+    expect(rows).toEqual(["Admin", "OOrders3", "SSystem", "System"]);
   });
 
-  const hasClass = (selector: string, name: string) =>
-    document.querySelector(selector)?.classList.contains(name);
-  const ROOT = '[data-slot="sidebar-wrapper"]';
-  const INSET = '[data-slot="sidebar-inset"]';
-
-  test("fill defaults to true: applies h-svh on root and min-h-0 on inset/main", () => {
-    renderShell({ schema, user: adminUser });
-    expect(hasClass(ROOT, "h-svh")).toBe(true);
-    expect(hasClass(INSET, "min-h-0")).toBe(true);
-    const innerMain = screen.getByRole("main");
-    expect(innerMain.classList.contains("min-h-0")).toBe(true);
-    expect(innerMain.classList.contains("flex-1")).toBe(true);
-    expect(innerMain.classList.contains("overflow-auto")).toBe(true);
-  });
-
-  test("renders exactly one main landmark holding the content, with the header outside it", () => {
-    renderShell({ schema, user: adminUser }, <div data-testid="screen-content">content</div>);
-    expect(screen.getAllByRole("main")).toHaveLength(1);
+  test("renders exactly one main landmark with the content, the header stands outside it", () => {
+    mountShell({ schema: bmc, user: admin });
     const main = screen.getByRole("main");
-    expect(main.contains(screen.getByTestId("screen-content"))).toBe(true);
+    expect(main.contains(screen.getByTestId("content"))).toBe(true);
     const header = document.querySelector("header");
     expect(header).toBeTruthy();
     expect(main.contains(header)).toBe(false);
   });
 
-  // fill={false} is the escape hatch back to page scroll, so no viewport-lock classes.
-  test("fill={false} does not apply h-svh or min-h-0", () => {
-    renderShell({ schema, user: adminUser, fill: false });
-    expect(hasClass(ROOT, "h-svh")).toBe(false);
-    expect(hasClass(INSET, "min-h-0")).toBe(false);
+  // fill={false} is the way back to page scroll, so no viewport-lock classes.
+  test.each([
+    ["fill is the default and locks", undefined, true],
+    ["fill={false} does not lock", false, false],
+  ])("%s root and inset to the viewport", (_name, fill, locked) => {
+    mountShell({ schema: bmc, user: admin, fill });
+    const classesOf = (slot: string) => document.querySelector(`[data-slot="${slot}"]`)?.classList;
+    expect(classesOf("sidebar-wrapper")?.contains("h-svh")).toBe(locked);
+    expect(classesOf("sidebar-inset")?.contains("min-h-0")).toBe(locked);
+  });
+
+  test("with fill the main landmark scrolls by itself", () => {
+    mountShell({ schema: bmc, user: admin });
+    const classes = [...screen.getByRole("main").classList];
+    expect(classes).toEqual(expect.arrayContaining(["min-h-0", "flex-1", "overflow-auto"]));
   });
 });
 
-describe("WorkspaceShell — nav hierarchy after filter", () => {
-  test("a nested child whose parent is filtered out surfaces as a top-level entry", () => {
-    const schema = {
-      featureName: "shop",
-      entities: {},
-      screens: [],
-      navs: [
-        { id: "catalog", label: "Catalog" },
-        {
-          id: "catalog-products",
-          label: "Products",
-          parent: "catalog",
-          target: { featureId: "shop", action: "products" },
-        },
-      ],
-      workspaces: [ws("ops", { openToAll: true, navMembers: ["shop:nav:catalog-products"] })],
-    } as const;
-    renderShell({ schema, user: { id: "u", roles: [] } });
-    screen.getByText("Products");
-    expect(screen.queryByText("Catalog")).toBeNull();
-  });
-});
-
-describe("WorkspaceShell — URL sync (path-based)", () => {
-  const schema = {
-    featureName: "bmc",
-    entities: {},
-    screens: [],
-    navs: bmcNavs,
-    workspaces: [
-      ws("admin", {
-        roles: ["admin"],
-        order: 1,
-        isDefault: true,
-        navMembers: ["bmc:nav:system", "bmc:nav:orders"],
-      }),
-      ws("dispatch", {
-        roles: ["admin"],
-        order: 2,
-        navMembers: ["bmc:nav:orders", "bmc:nav:tours"],
-      }),
-    ],
-  } as const;
-
-  function renderAt(path: string): void {
-    window.history.replaceState(null, "", path);
-    renderShell({ schema, user: adminUser });
-  }
-
+describe("WorkspaceShell and the URL", () => {
   test.each<[string, string, string]>([
-    ["/<workspace>/<screen> wins over the engine default", "/dispatch/orders", "dispatch"],
-    ["/<unknown-workspace> falls through to the default", "/ghost/whatever", "admin"],
-  ])("URL %s at mount", (_name, path, label) => {
-    renderAt(path);
-    expect(activeWorkspaceLabel()).toBe(label);
+    ["/<workspace>/<screen> wins over the default", "/dispatch/orders", "Cockpit"],
+    ["/<unknown-workspace> falls through to the default", "/ghost/whatever", "Admin"],
+  ])("%s", (_name, url, label) => {
+    openUrl(url);
+    mountShell({ schema: bmc, user: admin });
+    expect(activeWorkspace()).toBe(label);
   });
 
-  test("clicking a tab pushes /<workspace>/<screen> to the URL", async () => {
-    renderAt("/");
-    const user = await openSwitcher();
-    await user.click(screen.getByTestId("workspace-tab-dispatch"));
-    expect(window.location.pathname).toBe("/dispatch/orders");
-  });
-
-  // Without the /<workspace>/ prefix nav links are flat, and the parser misreads them.
-  // pushState for this fill would trap the user in a back-loop, hence history.length.
-  test("mounting on / writes the default workspace into the URL without a history entry", () => {
+  // Without the /<workspace>/ prefix nav links are flat, and the parser misreads them. A pushState
+  // for this fill would trap the user in a back-loop, hence the history length.
+  test.each(["/", "/admin"])("%s is filled to the default screen without an entry", (url) => {
+    openUrl(url);
     const before = window.history.length;
-    renderAt("/");
+    mountShell({ schema: bmc, user: admin });
+    expect(window.location.pathname).toBe("/admin/system");
     expect(window.history.length).toBe(before);
-    expect(window.location.pathname).toBe("/admin/system");
   });
 
-  test("URL /<workspace> with no screen fills in the default screen", () => {
-    renderAt("/admin");
-    expect(window.location.pathname).toBe("/admin/system");
-  });
-
-  test("popstate (back/forward) updates the active tab", () => {
-    renderAt("/admin/system");
-    expect(activeWorkspaceLabel()).toBe("admin");
+  test("popstate (back/forward) updates the active workspace", () => {
+    openUrl("/admin/system");
+    mountShell({ schema: bmc, user: admin });
+    expect(activeWorkspace()).toBe("Admin");
     // pushState alone does not fire popstate.
     act(() => {
       window.history.pushState(null, "", "/dispatch/orders");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(activeWorkspaceLabel()).toBe("dispatch");
+    expect(activeWorkspace()).toBe("Cockpit");
   });
 });
 
-describe("WorkspaceShell — AppSchema (multi-feature)", () => {
-  const feature = (featureName: string, id: string, label: string) => ({
-    featureName,
-    entities: {},
-    screens: [],
-    navs: [{ id, label, target: { featureId: featureName, action: id } }],
+describe("WorkspaceShell navs", () => {
+  const listNav = (id: string, label: string) => ({
+    id,
+    label,
+    target: { featureId: "any", action: id },
   });
-  const features = [
-    feature("orders", "list", "Order List"),
-    feature("fleet", "vehicles", "Vehicles"),
-  ];
-  const demo = {
-    featureName: "demo",
-    entities: {},
-    screens: [],
-    navs: [{ id: "list", label: "List" }],
-    workspaces: [soloWorkspace(["demo:nav:list"])],
-  } as const;
+  const orders = feature("orders", [listNav("list", "Order List")]);
+  const fleet = feature("fleet", [listNav("vehicles", "Vehicles")]);
+  const solo = (...navMembers: string[]) =>
+    workspace("admin", { label: "Admin", default: true }, navMembers);
 
-  test("admin workspace shows navs from two features in one sidebar", () => {
-    const app = {
-      features,
-      workspaces: [soloWorkspace(["orders:nav:list", "fleet:nav:vehicles"])],
-    };
-    renderShell({ schema: app, user: adminUser });
-    // Each nav is qualified with its own featureName, else fleet:nav:vehicles never matches.
-    screen.getByText("Order List");
-    screen.getByText("Vehicles");
+  // Each nav is qualified with its own featureName, else fleet:nav:vehicles never matches.
+  test.each([
+    [
+      ["orders:nav:list", "fleet:nav:vehicles"],
+      ["Order List", "Vehicles"],
+    ],
+    [["orders:nav:list"], ["Order List"]],
+  ])("a workspace with members %p of two features shows %p", (members, labels) => {
+    const workspaces = [solo(...members), workspace("dispatch", {}, ["fleet:nav:vehicles"])];
+    mountShell({ schema: { features: [orders, fleet], workspaces }, user: admin });
+    expect(shown("Order List", "Vehicles")).toEqual(labels);
   });
 
-  test("Workspace filter respects membership across features", () => {
-    const app = {
-      features,
-      workspaces: [
-        soloWorkspace(["orders:nav:list"]),
-        ws("dispatch", { label: "Dispatch", openToAll: true, navMembers: ["fleet:nav:vehicles"] }),
-      ],
-    };
-    renderShell({ schema: app, user: adminUser });
-    screen.getByText("Order List");
-    expect(screen.queryByText("Vehicles")).toBeNull();
+  // The backwards-compatible form: toAppSchema promotes the workspaces of a single feature.
+  test("a nested child whose parent is no member surfaces as a top-level entry", () => {
+    const products = { ...listNav("products", "Products"), parent: "catalog" };
+    const navs = [{ id: "catalog", label: "Catalog" }, products];
+    mountShell({ schema: feature("shop", navs, [solo("shop:nav:products")]), user: withRoles() });
+    expect(shown("Products", "Catalog")).toEqual(["Products"]);
   });
 
-  test("sidebarFooter slot renders at the bottom of the sidebar", () => {
-    const sidebarFooter = <div data-testid="sidebar-footer">v1.2.3</div>;
-    renderShell({ schema: demo, user: userWithoutRoles, sidebarFooter });
-    const footers = screen.getAllByTestId("sidebar-footer");
-    expect(footers.length).toBeGreaterThan(0);
-    expect(footers[0]?.textContent).toBe("v1.2.3");
-    const container = footers[0]?.closest("[data-kumiko-layout='sidebar-footer']");
-    expect(container?.className).toContain("border-t");
-  });
+  const demo = feature("demo", [{ id: "list", label: "List" }], [solo("demo:nav:list")]);
 
-  test("without sidebarFooter prop, the sidebar renders without a footer slot (default)", () => {
-    renderShell({ schema: demo, user: userWithoutRoles });
-    expect(screen.queryByTestId("sidebar-footer")).toBeNull();
-  });
-});
-
-describe("WorkspaceShell — single nav", () => {
-  const target = { featureId: "demo", action: "list" };
-  const demo = (nav: { id: string; label: string; target?: typeof target }) => ({
-    featureName: "demo",
-    entities: {},
-    screens: [],
-    navs: [nav],
-    workspaces: [soloWorkspace(["demo:nav:list"])],
-  });
-
-  // Also the backwards-compatibility case: toAppSchema promotes FeatureSchema.workspaces.
-  test("single-feature workspaces are promoted to the app level and render the NavTree", () => {
-    renderShell({ schema: demo({ id: "list", label: "List", target }), user: userWithoutRoles });
-    screen.getByText("List");
-  });
-
-  test("active target in the URL renders EditorPanel instead of the screen children", () => {
+  test("an active target in the URL renders the EditorPanel instead of the content", () => {
     // A complete workspace+screen path, else the default fill drops the searchParams.
-    window.history.replaceState(null, "", "/admin/x?t=demo:edit&a_id=1");
-    renderShell({ schema: demo({ id: "list", label: "List" }), user: userWithoutRoles });
+    openUrl("/admin/x?t=demo:edit&a_id=1");
+    mountShell({ schema: demo, user: withRoles() });
     // No resolver for demo:edit, so this is the EditorPanel fallback.
     screen.getByRole("heading", { name: "Editor" });
-    expect(screen.queryByText("content")).toBeNull();
+    expect(screen.queryByTestId("content")).toBeNull();
   });
 
-  test("navBadges pass through to NavTree leaf items", () => {
-    const schema = {
-      featureName: "bmc",
-      entities: {},
-      screens: [],
-      navs: bmcNavs.slice(0, 2),
-      workspaces: [
-        ws("admin", {
-          label: "Admin",
-          roles: ["admin"],
-          order: 1,
-          isDefault: true,
-          navMembers: ["bmc:nav:system", "bmc:nav:orders"],
-        }),
-      ],
-    };
-    const navBadges = new Map([["orders", <span>3</span>]]);
-    renderShell({ schema, user: adminUser, navBadges });
-    const hasBadge = (el: HTMLElement) => el.closest("li")?.textContent?.includes("3");
-    expect(screen.getAllByText("Orders").some(hasBadge)).toBe(true);
-    expect(screen.getAllByText("System").every((el) => !hasBadge(el))).toBe(true);
+  test("sidebarFooter stands in a bordered slot, absent without the prop", () => {
+    const footerSlot = () => document.querySelector("[data-kumiko-layout='sidebar-footer']");
+    mountShell({ schema: demo, user: withRoles(), sidebarFooter: <p>v1.2.3</p> });
+    expect(footerSlot()?.textContent).toBe("v1.2.3");
+    expect(footerSlot()?.className).toContain("border-t");
+  });
+
+  test("without sidebarFooter there is no footer slot", () => {
+    mountShell({ schema: demo, user: withRoles() });
+    expect(document.querySelector("[data-kumiko-layout='sidebar-footer']")).toBeNull();
   });
 });
 
 // The shell passes user.roles on, so KumikoScreen can gate screens at render time.
-describe("WorkspaceShell wires user.roles into children for screen-level access", () => {
-  const restrictedScreen: EntityListScreenDefinition = {
-    id: "restricted",
-    type: "entityList",
-    entity: "x",
-    columns: [],
-    access: { roles: ["admin"] },
-  };
-  const schema = {
-    featureName: "bmc",
-    entities: {},
-    screens: [restrictedScreen],
-    navs: [],
-    workspaces: [],
-  } as const;
-
-  function renderRestricted(user?: ShellProps["user"]): void {
-    _render(
+describe("WorkspaceShell passes the user's roles to its content", () => {
+  test.each([
+    ["no user prop", undefined, 1],
+    ["a user with the role", admin, 0],
+  ])("%s", (_name, user, denials) => {
+    const restricted: EntityListScreenDefinition = {
+      id: "restricted",
+      type: "entityList",
+      entity: "x",
+      columns: [],
+      ...forRoles("admin"),
+    };
+    const schema = { ...feature("bmc", [], []), screens: [restricted] };
+    mountShell(
+      { schema, user },
       <DispatcherProvider dispatcher={createMockDispatcher()}>
-        <WorkspaceShell brand={<div>Brand</div>} schema={schema} {...(user && { user })}>
-          <KumikoScreen schema={schema} qn="bmc:screen:restricted" />
-        </WorkspaceShell>
+        <KumikoScreen schema={schema} qn="bmc:screen:restricted" />
       </DispatcherProvider>,
-      { wrapper: Wrapper },
     );
-  }
-
-  test("no user prop → role-gated screen child shows access-denied", () => {
-    renderRestricted();
-    screen.getByTestId("kumiko-screen-access-denied");
-  });
-
-  test("user prop with matching role → role-gated screen child renders", () => {
-    renderRestricted(adminUser);
-    expect(screen.queryByTestId("kumiko-screen-access-denied")).toBeNull();
+    expect(screen.queryAllByTestId("kumiko-screen-access-denied")).toHaveLength(denials);
   });
 });

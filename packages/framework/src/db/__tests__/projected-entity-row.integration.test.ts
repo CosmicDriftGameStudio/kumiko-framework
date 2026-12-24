@@ -1,16 +1,17 @@
-import { describe, expect, test } from "bun:test";
+// insertProjectedEntityRow and patchProjectedEntityRow write an entity row from the events of
+// another stream: they set the row metadata, take money and located timestamps as one value,
+// refuse an unknown key, and the row survives a rebuild.
+
+import { expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { SingleStreamApplyFn } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
 import {
   createEntity,
   createLocatedTimestampField,
   createMoneyField,
-  createTextField,
   defineEntityCreateHandler,
   defineFeature,
-  defineWriteHandler,
   emitEvent,
   typedPayload,
 } from "../../engine/index.ts";
@@ -21,215 +22,144 @@ import { rehydrateCompoundTypes } from "../compound-types.ts";
 import { insertProjectedEntityRow, patchProjectedEntityRow } from "../projected-entity-row.ts";
 import { selectMany } from "../query.ts";
 import { buildEntityTable } from "../table-builder.ts";
+import { plainText, requiredText } from "./db-stage.ts";
 
-const orderEntity = createEntity({
-  name: "pe-order",
-  table: "read_pe_orders",
-  fields: {
-    customer: createTextField({ personal: false, reason: "is_business_data", required: true }),
-  },
-});
+const orderEntity = createEntity({ name: "order", fields: { customer: requiredText } });
 const receiptEntity = createEntity({
-  name: "pe-receipt",
-  table: "read_pe_receipts",
+  name: "receipt",
   fields: {
-    orderId: createTextField({ personal: false, reason: "is_business_data" }),
-    note: createTextField({ personal: false, reason: "is_business_data" }),
+    orderId: plainText,
+    note: plainText,
     total: createMoneyField(),
     pickup: createLocatedTimestampField(),
   },
 });
-const receiptTable = buildEntityTable(receiptEntity);
-const receipts = { entityName: "pe-receipt", entity: receiptEntity, table: receiptTable };
-
-const admin = TestUsers.admin;
+const table = buildEntityTable(receiptEntity);
+const receipts = { entityName: "receipt", entity: receiptEntity, table };
+const { admin } = TestUsers;
 
 // rowIdOf only sees tenant and aggregate, so a row written from the order stream needs an id
 // derived from those to survive a rebuild.
-function receiptIdOf(source: { readonly tenantId: string; readonly aggregateId: string }): string {
-  return generateDeterministicId("pe-receipt", `${source.tenantId}|${source.aggregateId}`);
-}
+const receiptIdOf = (source: { readonly tenantId: string; readonly aggregateId: string }) =>
+  generateDeterministicId("receipt", `${source.tenantId}|${source.aggregateId}`);
 
-const peFeature = defineFeature("pe", (r) => {
+const receiptsFeature = defineFeature("receipts", (r) => {
   r.entity(orderEntity);
   r.entity(receiptEntity);
+  const access = { roles: ["Admin"] };
+  r.writeHandler(defineEntityCreateHandler("order", orderEntity, { access }));
 
-  const eventShape = z.object({ note: z.string() });
-  const paid = r.defineEvent("order-paid", eventShape, { piiFields: "none" });
-  const noted = r.defineEvent("order-noted", eventShape, { piiFields: "none" });
-  const repriced = r.defineEvent("order-repriced", eventShape, { piiFields: "none" });
-  const waived = r.defineEvent("order-waived", eventShape, { piiFields: "none" });
-  const tagged = r.defineEvent("order-tagged", eventShape.extend({ bogus: z.string() }), {
-    piiFields: "none",
-  });
-
-  const receiptApply: Record<string, SingleStreamApplyFn> = {
-    [paid.name]: async (event, tx) => {
-      const p = typedPayload(event, paid);
-      await insertProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
-        orderId: event.aggregateId,
-        note: p.note,
-        total: { amount: 12_345, currency: "EUR" },
-        pickup: { at: "2026-04-15T10:00:00", tz: "Europe/Lisbon", utc: "2026-04-15T09:00:00Z" },
-      });
-    },
-    [noted.name]: async (event, tx) => {
-      const p = typedPayload(event, noted);
-      await patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), { note: p.note });
-    },
-    [repriced.name]: async (event, tx) => {
-      await patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
-        total: { amount: 6_789, currency: "USD" },
-      });
-    },
-    [waived.name]: async (event, tx) => {
-      await patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
-        total: null,
-        pickup: null,
-      });
-    },
-    [tagged.name]: async (event, tx) => {
-      const p = typedPayload(event, tagged);
-      // Not a fresh literal: the unknown key reaches the helper at runtime, as a payload spread would.
-      const values = { note: p.note, bogus: p.bogus };
-      await patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), values);
-    },
-  };
-
-  // Live only runs this projection for a foreign stream; the extension repeats the applies with a
-  // rowIdOf so the rebuild keeps the row.
-  r.projection({
-    name: "receipt-from-order",
-    source: "pe-order",
-    table: receiptTable,
-    apply: receiptApply,
-  });
-  r.extendEntityProjection("pe-receipt", {
-    sources: ["pe-order"],
-    rowIdOf: receiptIdOf,
-    apply: receiptApply,
-  });
-
-  r.writeHandler(
-    defineEntityCreateHandler("pe-order", orderEntity, { access: { roles: ["Admin"] } }),
-  );
-
-  const eventWrites = [
-    ["order:pay", paid],
-    ["order:note", noted],
-    ["order:reprice", repriced],
-    ["order:waive", waived],
-  ] as const;
-  for (const [name, def] of eventWrites) {
-    r.writeHandler(
-      defineWriteHandler({
-        name,
-        schema: z.object({ id: z.uuid(), note: z.string() }),
-        handler: async (event, ctx) => {
-          await emitEvent(ctx, def, {
-            aggregateId: event.payload.id,
-            aggregateType: "pe-order",
-            payload: { note: event.payload.note },
-            blindAppendReason:
-              "test fixture appends an independent fact; ordering is not under test",
-          });
-          return { isSuccess: true as const, data: { id: event.payload.id } };
-        },
-        access: { roles: ["Admin"] },
-      }),
-    );
-  }
-  r.writeHandler(
-    defineWriteHandler({
-      name: "order:tag",
+  const eventOnOrder = <TVerb extends string>(verb: TVerb) => {
+    const definition = r.defineEvent(`order-${verb}`, z.object({ note: z.string() }), {
+      piiFields: "none",
+    });
+    r.writeHandler({
+      name: `order:${verb}`,
       schema: z.object({ id: z.uuid(), note: z.string() }),
-      handler: async (event, ctx) => {
-        await emitEvent(ctx, tagged, {
-          aggregateId: event.payload.id,
-          aggregateType: "pe-order",
-          payload: { note: event.payload.note, bogus: "x" },
+      handler: async ({ payload: { id, note } }, ctx) => {
+        await emitEvent(ctx, definition, {
+          aggregateId: id,
+          aggregateType: "order",
+          payload: { note },
           blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
         });
-        return { isSuccess: true as const, data: { id: event.payload.id } };
+        return { isSuccess: true as const, data: { id } };
       },
-      access: { roles: ["Admin"] },
-    }),
-  );
+      access,
+    });
+    return definition;
+  };
+  const paid = eventOnOrder("paid");
+  const noted = eventOnOrder("noted");
+  const repriced = eventOnOrder("repriced");
+  const waived = eventOnOrder("waived");
+  const tagged = eventOnOrder("tagged");
+
+  const apply: Record<string, SingleStreamApplyFn> = {
+    [paid.name]: (event, tx) =>
+      insertProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
+        orderId: event.aggregateId,
+        note: typedPayload(event, paid).note,
+        total: { amount: 12_345, currency: "EUR" },
+        pickup: { at: "2026-04-15T10:00:00", tz: "Europe/Lisbon", utc: "2026-04-15T09:00:00Z" },
+      }),
+    [noted.name]: (event, tx) =>
+      patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
+        note: typedPayload(event, noted).note,
+      }),
+    [repriced.name]: (event, tx) =>
+      patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
+        total: { amount: 6_789, currency: "USD" },
+      }),
+    [waived.name]: (event, tx) =>
+      patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), {
+        total: null,
+        pickup: null,
+      }),
+    [tagged.name]: (event, tx) => {
+      // Not a fresh literal: the unknown key gets past the type, as a payload spread would.
+      const values = { note: typedPayload(event, tagged).note, bogus: "x" };
+      return patchProjectedEntityRow(tx, receipts, event, receiptIdOf(event), values);
+    },
+  };
+  // Live only runs this projection for a foreign stream; the extension repeats the applies with a
+  // rowIdOf so the rebuild keeps the row.
+  r.projection({ name: "receipt-from-order", source: "order", table, apply });
+  r.extendEntityProjection("receipt", { sources: ["order"], rowIdOf: receiptIdOf, apply });
 });
 
-const stack = setupTestStackForSuite(() => ({ features: [peFeature] }));
+const stack = setupTestStackForSuite(() => ({ features: [receiptsFeature] }));
 
-async function receiptRow(id: string): Promise<Record<string, unknown>> {
-  const [row] = await selectMany(stack.db, receiptTable, { id });
-  if (row === undefined) throw new Error("receipt row missing");
-  return rehydrateCompoundTypes(row, receiptEntity);
-}
+test("insert, patch, unknown key and rebuild", async () => {
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    "receipts:write:order:create",
+    { customer: "Acme" },
+    admin,
+  );
+  const { tenantId } = admin;
+  const receiptId = receiptIdOf({ tenantId, aggregateId: id });
+  const receipt = async () => {
+    const [row] = await selectMany(stack.db, table, { id: receiptId });
+    if (row === undefined) throw new Error("receipt row missing");
+    return rehydrateCompoundTypes(row, receiptEntity);
+  };
+  const after = async (verb: string, note: string) => {
+    await stack.http.writeOk(`receipts:write:order:${verb}`, { id, note }, admin);
+    return receipt();
+  };
 
-describe("projected entity row helpers", () => {
-  test("insert, patch, guard and rebuild", async () => {
-    await resetEventStore(stack, ["read_pe_orders", "read_pe_receipts"]);
-    const { id: orderId } = await stack.http.writeOk<{ id: string }>(
-      "pe:write:pe-order:create",
-      { customer: "Acme" },
-      admin,
-    );
-    const receiptId = receiptIdOf({ tenantId: admin.tenantId, aggregateId: orderId });
-    await stack.http.writeOk("pe:write:order:pay", { id: orderId, note: "paid" }, admin);
-
-    const inserted = await receiptRow(receiptId);
-    expect(inserted).toMatchObject({
-      tenantId: admin.tenantId,
-      version: 1,
-      insertedById: admin.id,
-      orderId,
-      note: "paid",
-    });
-    expect(inserted["insertedAt"]).not.toBeNull();
-    expect(inserted["total"]).toEqual({ amount: 12_345, currency: "EUR" });
-    expect(inserted["pickup"]).toMatchObject({ tz: "Europe/Lisbon", utc: "2026-04-15T09:00:00Z" });
-
-    await stack.http.writeOk("pe:write:order:reprice", { id: orderId, note: "x" }, admin);
-    const repriced = await receiptRow(receiptId);
-    expect(repriced["total"]).toEqual({ amount: 6_789, currency: "USD" });
-    expect(repriced["note"]).toBe("paid");
-
-    await stack.http.writeOk("pe:write:order:note", { id: orderId, note: "noted" }, admin);
-    const patched = await receiptRow(receiptId);
-    expect(patched["note"]).toBe("noted");
-    expect(patched["modifiedById"]).toBe(admin.id);
-    expect(patched["version"]).toBe(1);
-
-    const tagRes = await stack.http.write(
-      "pe:write:order:tag",
-      { id: orderId, note: "tagged" },
-      admin,
-    );
-    expect(tagRes.status).toBeGreaterThanOrEqual(400);
-    expect((await receiptRow(receiptId))["note"]).toBe("noted");
-
-    await stack.http.writeOk("pe:write:order:waive", { id: orderId, note: "x" }, admin);
-    const waivedRow = await receiptRow(receiptId);
-    expect(waivedRow["total"]).toBeUndefined();
-    expect(waivedRow["pickup"]).toBeUndefined();
-    expect(waivedRow["note"]).toBe("noted");
-
-    const before = await receiptRow(receiptId);
-    await rebuildProjection("pe:projection:pe-receipt-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
-    const after = await receiptRow(receiptId);
-    for (const key of [
-      "id",
-      "tenantId",
-      "version",
-      "insertedAt",
-      "insertedById",
-      "modifiedAt",
-      "orderId",
-      "note",
-    ]) {
-      expect(after[key]).toEqual(before[key]);
-    }
+  const inserted = await after("paid", "paid");
+  expect(inserted).toMatchObject({
+    tenantId,
+    version: 1,
+    insertedById: admin.id,
+    orderId: id,
+    note: "paid",
+    pickup: { tz: "Europe/Lisbon", utc: "2026-04-15T09:00:00Z" },
   });
+  expect(inserted["total"]).toEqual({ amount: 12_345, currency: "EUR" });
+  expect(inserted["insertedAt"]).toBeInstanceOf(Temporal.Instant);
+
+  const repriced = await after("repriced", "x");
+  expect(repriced["total"]).toEqual({ amount: 6_789, currency: "USD" });
+  expect(repriced["note"]).toBe("paid");
+  expect(await after("noted", "noted")).toMatchObject({
+    note: "noted",
+    modifiedById: admin.id,
+    version: 1,
+  });
+
+  const tag = { id, note: "tagged" };
+  const error = await stack.http.writeErr("receipts:write:order:tagged", tag, admin);
+  expect(error).toMatchObject({ httpStatus: 500, code: "internal_error" });
+  expect((await receipt())["note"]).toBe("noted");
+
+  const waived = await after("waived", "x");
+  expect(waived["total"]).toBeUndefined();
+  expect(waived["pickup"]).toBeUndefined();
+  expect(waived["note"]).toBe("noted");
+
+  const { db, registry } = stack;
+  await rebuildProjection("receipts:projection:receipt-entity", { db, registry });
+  expect(await receipt()).toEqual(waived);
 });

@@ -304,7 +304,7 @@ describe.skipIf(!greenmailUp)("sendMailFromAccount", () => {
     ]);
     await waitFor(async () => {
       const copy = await parsedMail(SENDER_LOGIN, "Sent", sent.messageIdHeader);
-      expect(copy.attachments.map(({ filename }) => filename)).toEqual(["Rechnung 4711.pdf"]);
+      expect(copy.attachments.map(({ filename }) => filename)).toStrictEqual(["Rechnung 4711.pdf"]);
     });
   });
 

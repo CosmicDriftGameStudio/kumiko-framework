@@ -8,12 +8,15 @@
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { DbRunner } from "../db/connection.ts";
 import { resolveTableName } from "../db/entity-table-meta.ts";
+import { selectConsumerForUpdate } from "../db/queries/event-consumer.ts";
 import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import { runInNewTransaction, runnerCanBeginTransaction } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { quoteIdent } from "../db/sql-identifier.ts";
 import { createTenantDb, type TenantDb } from "../db/tenant-db.ts";
 import type { Registry, TenantId } from "../engine/types/index.ts";
+import { SHARED_INSTANCE_SENTINEL } from "../pipeline/event-consumer-state.ts";
+import { SEARCH_CONSUMER_NAME } from "../pipeline/search-consumer.ts";
 import {
   buildSearchDocument,
   decryptSearchableSubjectFields,
@@ -116,15 +119,19 @@ async function decryptSearchState(run: ReindexRun, row: Record<string, unknown>)
 async function buildBatchDocs(
   run: ReindexRun,
   rows: readonly Record<string, unknown>[],
-): Promise<IndexedDoc[]> {
+): Promise<{ readonly docs: readonly IndexedDoc[]; readonly erasedIds: readonly string[] }> {
   const docs: IndexedDoc[] = [];
+  const erasedIds: string[] = [];
   for (const row of rows) {
     const entityId = String(row["id"]);
     try {
       const { state, erased } = await decryptSearchState(run, row);
       // Like the soft-delete filter of the scan: resurrecting a crypto-shredded row here would
       // undo purgeSearchDocumentsForSubject and make it findable again.
-      if (erased) continue;
+      if (erased) {
+        erasedIds.push(entityId);
+        continue;
+      }
       const doc = await buildSearchDocument({
         registry: run.registry,
         db: run.tenantDb,
@@ -137,20 +144,20 @@ async function buildBatchDocs(
       run.failures.push({ entityId, reason: errorMessageOf(e) });
     }
   }
-  return docs;
+  return { docs, erasedIds };
 }
 
 // A crypto-shred changes no read-table column, so an unchanged version proves nothing about erasure.
-async function rowHasErasedSubjectField(
-  run: ReindexRun,
-  row: Record<string, unknown>,
-): Promise<boolean> {
-  try {
-    return (await decryptSearchState(run, row)).erased;
-  } catch {
-    // skip: a row that cannot be decrypted was already reported by buildBatchDocs
-    return false;
-  }
+// A field that cannot be decrypted (key service down) counts as erased: its text must not stay in the
+// index on a guess. The failure asks for another run.
+async function rowMustLeaveIndex(run: ReindexRun, row: Record<string, unknown>): Promise<boolean> {
+  const stored = rowToState(row, run.fieldNames);
+  const { state, erased } = await decryptSearchState(run, row);
+  const unreadable = Object.keys(stored).find((name) => !Object.hasOwn(state, name));
+  if (unreadable === undefined) return erased;
+  const reason = `field "${unreadable}" could not be decrypted, its text left the index`;
+  run.failures.push({ entityId: String(row["id"]), reason });
+  return true;
 }
 
 async function writeBatchDocs(run: ReindexRun, docs: readonly IndexedDoc[]): Promise<number> {
@@ -190,17 +197,37 @@ async function removeFromIndex(run: ReindexRun, entityIds: readonly string[]): P
   }
 }
 
+// An erasure purges the index, erases the key and commits, holding the search consumer's row all the
+// while. Rows read again before that commit would still count as readable, and the document written
+// after its purge would stay.
+async function waitForRunningErasure({ db }: ReindexRun): Promise<void> {
+  const awaitConsumerRow = (tx: DbRunner) =>
+    selectConsumerForUpdate(tx, SEARCH_CONSUMER_NAME, SHARED_INSTANCE_SENTINEL);
+  if (!runnerCanBeginTransaction(db)) {
+    await awaitConsumerRow(db);
+    return;
+  }
+  await runInNewTransaction(db, async (tx) => {
+    // Giving up here would leave the written plaintext in the index.
+    const noTimeouts =
+      "SELECT set_config('statement_timeout', '0', true), set_config('lock_timeout', '0', true)";
+    await executeRawQueryRead(tx, noTimeouts, []);
+    await awaitConsumerRow(tx);
+  });
+}
+
 // The live consumer keeps running while a reindex scans. A row deleted, purged or edited after
 // its batch was read would otherwise leave stale text in the index, the one thing a delete or a
 // subject purge must not leave behind. So the written ids are read again: rows that vanished,
 // were soft-deleted or became erased leave the index, rows whose version moved are rewritten fresh.
-async function reconcileWrittenBatch(
+async function reconcileBatch(
   run: ReindexRun,
   readRows: readonly Record<string, unknown>[],
-  written: readonly IndexedDoc[],
+  entityIds: readonly string[],
 ): Promise<void> {
+  await waitForRunningErasure(run);
   const versionAtRead = new Map(readRows.map((row) => [String(row["id"]), row["version"]]));
-  const ids = [...new Set(written.map((w) => w.entityId))];
+  const ids = [...new Set(entityIds)];
   const placeholders = ids.map((_, i) => `$${i + 2}`).join(", ");
   const fresh = await readBatchWithoutStatementTimeout(
     run.db,
@@ -211,13 +238,13 @@ async function reconcileWrittenBatch(
   const live = fresh.filter((row) => !(run.softDelete && row["is_deleted"] === true));
   const liveIds = new Set(live.map((row) => String(row["id"])));
   const changed = live.filter((row) => row["version"] !== versionAtRead.get(String(row["id"])));
-  const rewritten = await buildBatchDocs(run, changed);
+  const { docs: rewritten } = await buildBatchDocs(run, changed);
   const rewrittenIds = new Set(rewritten.map((w) => w.entityId));
   const changedIds = new Set(changed.map((row) => String(row["id"])));
   const erasedIds = new Set<string>();
   for (const row of live) {
     const id = String(row["id"]);
-    if (!changedIds.has(id) && (await rowHasErasedSubjectField(run, row))) erasedIds.add(id);
+    if (!changedIds.has(id) && (await rowMustLeaveIndex(run, row))) erasedIds.add(id);
   }
 
   const rewriteDropped = (id: string) => changedIds.has(id) && !rewrittenIds.has(id);
@@ -225,7 +252,9 @@ async function reconcileWrittenBatch(
     run,
     ids.filter((id) => !liveIds.has(id) || erasedIds.has(id) || rewriteDropped(id)),
   );
-  if (rewritten.length > 0) await writeBatchDocs(run, rewritten);
+  if (rewritten.length === 0) return;
+  await writeBatchDocs(run, rewritten);
+  await reconcileBatch(run, changed, [...rewrittenIds]);
 }
 
 function searchableEntityOf(registry: Registry, entityName: string) {
@@ -330,16 +359,18 @@ export async function reindexEntity(
         if (firstRow === undefined) break;
         if (result.scannedRows === 0) assertSearchableFieldsMapped(run, firstRow, searchableFields);
 
-        const docs = await buildBatchDocs(run, rows);
+        const { docs, erasedIds } = await buildBatchDocs(run, rows);
         result.scannedRows += rows.length;
         await options.afterBatchRead?.();
         options.signal?.throwIfAborted();
 
         if (options.dryRun) {
           result.wouldIndexRows += docs.length;
-        } else if (docs.length > 0) {
-          result.indexedRows += await writeBatchDocs(run, docs);
-          await reconcileWrittenBatch(run, rows, docs);
+        } else {
+          if (docs.length > 0) result.indexedRows += await writeBatchDocs(run, docs);
+          // Erased rows too: an erasure that lost a race may have left their plaintext in the index.
+          const seenIds = [...docs.map((d) => d.entityId), ...erasedIds];
+          if (seenIds.length > 0) await reconcileBatch(run, rows, seenIds);
         }
 
         lastId = rows[rows.length - 1]?.["id"];

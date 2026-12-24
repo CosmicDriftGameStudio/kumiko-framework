@@ -1,5 +1,4 @@
-import { describe, expect, test } from "bun:test";
-import { generateToken } from "@cosmicdrift/kumiko-framework/api";
+import { expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -9,17 +8,16 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import type { RowAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { isBulkFormAction } from "../../data-table-bulk-types.ts";
-import type { ListRowViewModel, Translate } from "../../headless/index.ts";
+import type { ListRowViewModel } from "../../headless/index.ts";
 import { runBulkWrites } from "../../hooks/use-bulk-run.ts";
-import { createLiveDispatcher } from "../../live/index.ts";
+import { liveSession } from "../../live/__tests__/live-stage.ts";
 import { buildListBulkActions } from "../list-bulk-actions.ts";
 
 const ARCHIVE_HANDLER = "bulk-tasks:write:task:delete";
 
-// Everyone reads every task, but only the assignee may archive it: the row of another assignee is the one without access.
+// Everyone reads every task, but only the assignee may archive it.
 const taskEntity = createEntity({
   name: "task",
   table: "read_bulk_tasks",
@@ -33,100 +31,62 @@ const taskEntity = createEntity({
     write: { Admin: "all", Member: from("user:id", "assigneeId") },
   },
 });
-
 const bulkTasksFeature = defineFeature("bulk-tasks", (r) => {
-  const taskAccess = { access: { roles: ["Admin", "Member"] } } as const;
+  const taskAccess = { access: { roles: ["Admin", "Member"] } };
   r.crud(taskEntity, { write: taskAccess, read: taskAccess });
 });
-
-const member = createTestUser({
-  id: "33333333-0000-4000-8000-000000000001",
-  roles: ["Member"],
-});
-const otherMemberId = "33333333-0000-4000-8000-000000000002";
-
-const rowActions: readonly RowAction[] = [
-  {
-    kind: "writeHandler",
-    id: "archive",
-    label: "Archive",
-    handler: ARCHIVE_HANDLER,
-    visible: { field: "title", ne: "Pinned" },
-  },
-];
-
-const keyAsText: Translate = (key) => key;
-
 const stack = setupTestStackForSuite(() => ({ features: [bulkTasksFeature] }));
 
-async function createTask(title: string, assigneeId: string): Promise<ListRowViewModel> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "bulk-tasks:write:task:create",
-    { title, assigneeId },
-    TestUsers.admin,
-  );
-  return { id: created.id, values: { id: created.id, title, assigneeId } };
+const member = createTestUser({ id: 31, roles: ["Member"] });
+const otherMember = createTestUser({ id: 32, roles: ["Member"] });
+
+async function createTask(title: string, assignee = member): Promise<ListRowViewModel> {
+  const task = { title, assigneeId: assignee.id };
+  const type = "bulk-tasks:write:task:create";
+  const { id } = await stack.http.writeOk<{ id: string }>(type, task, TestUsers.admin);
+  return { id, values: { id, ...task } };
 }
 
-async function memberDispatcher() {
-  const csrfToken = generateToken();
-  const cookieHeader = `kumiko_auth=${await stack.jwt.sign(member)}; kumiko_csrf=${csrfToken}`;
-  // fetch also carries preconnect, a hint the in-memory app has no use for; the real one keeps the type whole.
-  const fetchThroughApp = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) =>
-      stack.app.request(String(input), {
-        ...init,
-        headers: { ...init?.headers, Cookie: cookieHeader },
-      }),
-    { preconnect: fetch.preconnect },
-  );
-  return createLiveDispatcher({ fetch: fetchThroughApp, readCsrf: () => csrfToken });
-}
+test("each row is its own write: the row without access fails, the others archive with one event each", async () => {
+  const ownRows = [
+    await createTask("Order paper"),
+    await createTask("Call the tax office"),
+    await createTask("File receipts"),
+  ];
+  const foreignRow = await createTask("Plan the offsite", otherMember);
+  const pinnedRow = await createTask("Pinned");
+  const ownIds = ownRows.map((row) => row.id).sort();
 
-describe("bulk actions over /api/write", () => {
-  test("each row is its own write: the row without access fails, the others archive with one event each", async () => {
-    const ownRows = [
-      await createTask("Order paper", member.id),
-      await createTask("Call the tax office", member.id),
-      await createTask("File receipts", member.id),
-    ];
-    const foreignRow = await createTask("Plan the offsite", otherMemberId);
-    const pinnedRow = await createTask("Pinned", member.id);
-
-    const [archive] = buildListBulkActions({
-      bulkActions: [{ id: "archive", rowAction: "archive" }],
-      rowActions,
-      translate: keyAsText,
-      dispatcher: await memberDispatcher(),
-    });
-    if (archive === undefined || isBulkFormAction(archive)) {
-      throw new Error("archive bulk action did not resolve to a write action");
-    }
-
-    const result = await runBulkWrites({
-      rows: [...ownRows, foreignRow, pinnedRow],
-      action: archive,
-      isCancelled: () => false,
-    });
-
-    expect([...result.succeededIds].sort()).toEqual(ownRows.map((row) => row.id).sort());
-    expect(result.failedIds).toEqual([foreignRow.id]);
-    expect(result.skippedIds).toEqual([pinnedRow.id]);
-    expect(result.firstFailureMessage).toContain("ownership_denied");
-
-    const archiveEvents = (await selectMany(stack.db, eventsTable)).filter(
-      (event: Record<string, unknown>) => {
-        const metadata = event["metadata"];
-        return (
-          typeof metadata === "object" &&
-          metadata !== null &&
-          "handler" in metadata &&
-          metadata.handler === ARCHIVE_HANDLER
-        );
+  const [archive] = buildListBulkActions({
+    bulkActions: [{ id: "archive", rowAction: "archive" }],
+    rowActions: [
+      {
+        kind: "writeHandler",
+        id: "archive",
+        label: "Archive",
+        handler: ARCHIVE_HANDLER,
+        visible: { field: "title", ne: "Pinned" },
       },
-    );
-    expect(archiveEvents.map((event) => String(event["aggregateId"])).sort()).toEqual(
-      ownRows.map((row) => row.id).sort(),
-    );
+    ],
+    translate: (key) => key,
+    dispatcher: liveSession(stack, member),
   });
+  if (archive === undefined || isBulkFormAction(archive)) {
+    throw new Error("archive bulk action did not resolve to a write action");
+  }
+  const result = await runBulkWrites({
+    rows: [...ownRows, foreignRow, pinnedRow],
+    action: archive,
+    isCancelled: () => false,
+  });
+
+  expect([...result.succeededIds].sort()).toEqual(ownIds);
+  expect(result.failedIds).toEqual([foreignRow.id]);
+  expect(result.skippedIds).toEqual([pinnedRow.id]);
+  expect(result.firstFailureMessage).toContain("ownership_denied");
+
+  type StoredEvent = { aggregateId: string; metadata: { handler?: string } };
+  const events = await selectMany<StoredEvent>(stack.db, eventsTable, { aggregateType: "task" });
+  const archived = events.filter((event) => event.metadata.handler === ARCHIVE_HANDLER);
+  expect(archived.map((event) => event.aggregateId).sort()).toEqual(ownIds);
 });

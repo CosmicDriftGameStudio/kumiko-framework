@@ -1,456 +1,357 @@
-// Download-Endpoint Integration-Tests.
-//
-// Covers both paths:
-//   - download-by-token (Magic-Link, anonymous)
-//   - download-by-job (UI-click, session-auth)
-//
-// Plus audit updates (useCount, lastUsedAt, IP, UA), TTL checks,
-// cross-user isolation, cross-tenant same-user.
-
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+// Downloading a finished export, by the mailed link and by the signed-in person: who gets the ZIP,
+// what each refusal says, what is recorded about the caller, and how often an address may try.
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  createInMemoryFileProvider,
-  type FileStorageProvider,
-} from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import {
-  createTestEnvelopeCipher,
-  resetTestTables,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
-import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
+  configuredPiiSubjectKms,
+  isPiiCiphertext,
+  PII_ERASED_SENTINEL,
+} from "@cosmicdrift/kumiko-framework/crypto";
+import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
+import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
+import { storedEvents, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { Account } from "../../__tests__/account-stage.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import { createFileFoundationFeature } from "../../file-foundation/index.ts";
-import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { runExportJobs } from "../run-export-jobs.ts";
-import { exportDownloadTokensTable } from "../schema/download-token.ts";
-import { exportJobsTable } from "../schema/export-job.ts";
-import { changeExportJob, changeExportTokenOfJob } from "./export-job-writes.ts";
+import { USER_STATUS } from "../../user/index.ts";
+import { updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
+import { runUserExport } from "../run-user-export.ts";
+import { downloadAttemptsTable } from "../schema/download-attempt.ts";
+import { EXPORT_JOB_STATUS } from "../schema/export-job.ts";
+import { UserDataRightsQueries } from "../web/constants.ts";
+import {
+  aMinuteAgo,
+  dataRightsSuite,
+  encryptedAccounts,
+  inDays,
+  newTenantId,
+  storeFeature,
+} from "./data-rights-stage.ts";
 
-let providerPerTenant: Map<string, ReturnType<typeof createInMemoryFileProvider>>;
+const { downloadByJob, downloadByToken, listDownloadAttempts } = UserDataRightsQueries;
+const TENANT = newTenantId();
+const OTHER_TENANT = newTenantId();
+const store = createInMemoryFileProvider();
+const { getSignedUrl: _omitted, ...withoutSignedUrls } = store;
+const stores = { fileStore: store, features: [storeFeature(withoutSignedUrls, "no-signed-url")] };
 
-const tenantA = testTenantId(1);
-const tenantB = testTenantId(2);
-const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
-const bobUser = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
-// Admin for config-set (file-foundation:provider="inmemory")
-const tenantAdmin = createTestUser({
-  id: 99,
-  tenantId: tenantA,
-  roles: ["TenantAdmin", "SystemAdmin"],
-});
+type Headers = Readonly<Record<string, string>>;
+type ErrorBody = { error: { code: string; i18nKey: string } };
 
-const testEncryptionKey = randomBytes(32).toString("base64");
-
-// A provider without getSignedUrl exercises the signedUrlNotSupported path (422, not 404).
-const noSignedUrlProviderFeature = defineFeature("test-no-signed-url-provider", (r) => {
-  r.requires({ features: ["file-foundation"] });
-  r.applyExtension({
-    name: "fileProvider",
-    entity: "no-signed-url",
-    build: async () => ({
-      async write() {},
-      async writeStream() {},
-      async read() {
-        return new Uint8Array();
-      },
-      readStream() {
-        return {
-          async *[Symbol.asyncIterator]() {
-            yield new Uint8Array();
-          },
-        };
-      },
-      async delete() {},
-      async exists() {
-        return true;
-      },
-      async list() {
-        return [];
-      },
-    }),
-  });
-});
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(testEncryptionKey);
-  const resolver = createConfigResolver({ cipher: encryption });
-
-  return {
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      ...userDataRightsFeatures(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      noSignedUrlProviderFeature,
-    ],
-    extraContext: ({ registry }) => ({
-      configResolver: resolver,
-      configEncryption: encryption,
-      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-    }),
-    // For the anonymous Magic-Link path; only a fallback without an X-Tenant header.
-    anonymousAccess: {
-      defaultTenantId: tenantA,
-    },
-    // The audit-ip tests need a trusted hop to read x-forwarded-for at all.
-    trustedProxyHops: 1,
-  };
-});
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
-
-async function selectProvider(value: string, admin = tenantAdmin) {
-  await stack.http.writeOk(
-    ConfigHandlers.set,
-    { key: "file-foundation:config:provider", value },
-    admin,
-  );
-}
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    exportDownloadTokensTable,
-    exportJobsTable,
-    eventsTable,
-    tenantComplianceProfileTable,
-    tenantMembershipsTable,
-    configValuesTable,
-  ]);
-  providerPerTenant = new Map();
-  await selectProvider("inmemory");
-  await selectProvider("inmemory", { ...tenantAdmin, tenantId: tenantB });
-});
-
-const NOW = () => getTemporal().Now.instant();
-
-function buildProvider(tenantId: string): Promise<FileStorageProvider> {
-  let p = providerPerTenant.get(tenantId);
-  if (!p) {
-    p = createInMemoryFileProvider();
-    providerPerTenant.set(tenantId, p);
-  }
-  return Promise.resolve(p);
-}
-
-// A completed job and its plain token, created through the real request and worker path.
-async function seedDoneJobWithToken(): Promise<{ jobId: string; plainToken: string }> {
-  const { jobId } = await stack.http.writeOk<{ jobId: string }>(
-    "user-data-rights:write:request-export",
-    {},
-    aliceUser,
-  );
-  const provider = await buildProvider(tenantA);
-  await provider.write(`exports/${tenantA}/${jobId}.zip`, new Uint8Array([1, 2, 3]));
-  const result = await runExportJobs({
-    db: stack.db,
-    registry: stack.registry,
-    buildStorageProvider: buildProvider,
-    now: NOW(),
-  });
-  const plainToken = result.tokenByJobId.get(jobId);
-  if (!plainToken) {
-    throw new Error("seedDoneJobWithToken: token-create failed in worker run");
-  }
-  return { jobId, plainToken };
-}
-
-const downloadByToken = (token: string) =>
-  stack.http.query("user-data-rights:query:download-by-token", { token }, aliceUser);
-
-const downloadByJob = (jobId: string, user = aliceUser) =>
-  stack.http.query("user-data-rights:query:download-by-job", { jobId }, user);
-
-async function expectDownloadError(
-  res: Response,
-  status: number,
-  error: { i18nKey: string; code?: string },
-) {
-  expect(res.status).toBe(status);
-  const body = (await res.json()) as { error: { code: string; i18nKey: string } };
-  expect(body.error).toMatchObject(error);
-}
-
-const expectSignedUrlNotSupported = (res: Response) =>
-  expectDownloadError(res, 422, {
-    code: "unprocessable",
-    i18nKey: "userDataRights.errors.download.signedUrlNotSupported",
-  });
-
-async function auditRow(jobId: string) {
-  const [row] = await selectMany<{
-    useCount: number;
-    lastUsedAt: { toString(): string } | null;
-    lastUsedFromIp: string | null;
-    lastUsedUserAgent: string | null;
-  }>(stack.db, exportDownloadTokensTable, { jobId });
-  return row;
-}
-
-const byTokenRequest = (path: string, init: RequestInit = {}) =>
-  stack.app.fetch(new Request(`http://test/user-export/${path}`, init));
-
-const postExchange = (body: object, headers: Record<string, string> = {}) =>
-  byTokenRequest("by-token", {
+/** The link's page exchanges its token here; `socket` is the address of the connection. */
+async function exchange(stack: TestStack, payload: object, headers: Headers = {}, socket = "::1") {
+  const request = new Request("http://test/user-export/by-token", {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   });
-
-// Signs Alice in to Tenant B; the persisted membership makes the auth stack accept her.
-async function aliceInTenantB() {
-  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
-    tenantId: tenantB,
-    userId: String(aliceUser.id),
-    roles: "[]",
-  });
-  return createTestUser({ id: 42, tenantId: tenantB, roles: ["Member"] });
+  return stack.app.fetch(request, socket);
 }
+const errorOf = async (response: Response) => {
+  const { error }: ErrorBody = await response.json();
+  return `${response.status} ${error.code} ${error.i18nKey}`;
+};
+const refusal = (key: string) => `404 not_found userDataRights.errors.download.${key}`;
+const NOT_FOUND = refusal("notFound");
+const NO_SIGNED_URL = "422 unprocessable userDataRights.errors.download.signedUrlNotSupported";
 
-const expireToken = (jobId: string) =>
-  changeExportTokenOfJob(
-    stack.db,
-    jobId,
-    {
-      expiresAt: getTemporal().Instant.fromEpochMilliseconds(
-        Date.now() - 365 * 24 * 60 * 60 * 1000,
-      ),
-    },
-    tenantA,
+const suite = dataRightsSuite({
+  ...stores,
+  anonymousAccess: { defaultTenantId: TENANT },
+  trustedProxyHops: 1,
+});
+const { stack, member, jobOf, tokensOf, changeJob, changeToken } = suite;
+beforeEach(() => store.clear());
+
+const adminOf = (tenantId: Account["tenantId"], roles = ["TenantAdmin", "SystemAdmin"]) => ({
+  ...userOfNewTenant(roles),
+  tenantId,
+});
+const useStoreWithoutSignedUrls = (on: TestStack, tenantId: Account["tenantId"]) =>
+  on.http.writeOk(
+    ConfigHandlers.set,
+    { key: "file-foundation:config:provider", value: "no-signed-url" },
+    adminOf(tenantId),
   );
-const failJob = (jobId: string) => changeExportJob(stack.db, jobId, { status: "failed" }, tenantA);
-const clearStorageKey = (jobId: string) =>
-  changeExportJob(stack.db, jobId, { downloadStorageKey: null }, tenantA);
 
-describe("download-by-token :: happy path", () => {
-  test("valid Token → returns signed URL + audit-update", async () => {
-    const { jobId, plainToken } = await seedDoneJobWithToken();
+async function finishedExport(of: Pick<typeof suite, "member" | "requestExport" | "runExports">) {
+  const alice = await of.member({ tenants: [TENANT, OTHER_TENANT] });
+  const jobId = await of.requestExport(alice);
+  const token = (await of.runExports()).tokenByJobId.get(jobId);
+  if (!token) throw new Error("the export has no token");
+  return { alice, jobId, token };
+}
+type Export = Awaited<ReturnType<typeof finishedExport>>;
+const urlOf = ({ jobId }: Export) =>
+  expect.stringMatching(new RegExp(`^memory://.*exports/${TENANT}/${jobId}\\.zip`));
 
-    const res = await stack.http.query(
-      "user-data-rights:query:download-by-token",
-      { token: plainToken, auditMeta: { ip: "192.168.1.42", userAgent: "test-agent/1.0" } },
-      aliceUser, // the anonymous path accepts any user
-    );
-    const body = (await res.json()) as {
-      data?: { url?: string; expiresAt?: string; bytesWritten?: number | null };
-      error?: unknown;
-    };
-    if (!body.data?.url) {
-      throw new Error(`Expected url in response. Got: ${JSON.stringify(body)}`);
+const byToken = ({ token, alice }: Export) => stack.http.query(downloadByToken, { token }, alice);
+const byJob = ({ jobId, alice }: Export) => stack.http.query(downloadByJob, { jobId }, alice);
+
+const usesOf = async (jobId: string) => (await tokensOf(jobId))[0]?.useCount;
+const unusedAfter = (jobId: string) => expect(usesOf(jobId)).resolves.toBe(0);
+const usedOnceBy = async (jobId: string, ip: string, userAgent: unknown) =>
+  expect(await tokensOf(jobId)).toMatchObject([
+    {
+      useCount: 1,
+      lastUsedAt: expect.any(Temporal.Instant),
+      lastUsedFromIp: ip,
+      lastUsedUserAgent: userAgent,
+    },
+  ]);
+
+describe("a finished export is downloaded", () => {
+  test("by its token, as often as wanted until it expires; the caller is recorded", async () => {
+    const job = await finishedExport(suite);
+    const auditMeta = { ip: "192.168.1.42", userAgent: "test-agent/1.0" };
+    const { token, jobId, alice } = job;
+    expect(await stack.http.queryOk(downloadByToken, { token, auditMeta }, alice)).toMatchObject({
+      url: urlOf(job),
+      expiresAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+    await usedOnceBy(jobId, auditMeta.ip, auditMeta.userAgent);
+    expect((await byToken(job)).status).toBe(200);
+    expect(await usesOf(jobId)).toBe(2);
+  });
+
+  test("by the signed-in person; the address is the one the own proxy saw", async () => {
+    const job = await finishedExport(suite);
+    const { jobId, alice } = job;
+    const forwarded = { "x-forwarded-for": "10.0.0.5, 10.0.0.1" };
+    const response = await stack.http.queryWithHeaders(downloadByJob, { jobId }, alice, forwarded);
+    expect(await response.json()).toMatchObject({ data: { url: urlOf(job) } });
+    expect(await tokensOf(jobId)).toMatchObject([{ useCount: 1, lastUsedFromIp: "10.0.0.1" }]);
+  });
+
+  test("by the person from another tenant of theirs, out of the store of the export", async () => {
+    const job = await finishedExport(suite);
+    const elsewhere = { ...job, alice: { ...job.alice, tenantId: OTHER_TENANT } };
+    expect(await (await byJob(elsewhere)).json()).toMatchObject({ data: { url: urlOf(job) } });
+    await useStoreWithoutSignedUrls(stack, TENANT);
+    expect(await errorOf(await byJob(elsewhere))).toBe(NO_SIGNED_URL);
+  });
+});
+
+describe("a download is refused", () => {
+  test("for an unknown token and the export of somebody else, with the same words", async () => {
+    const job = await finishedExport(suite);
+    const bob = await member({ tenants: [TENANT] });
+    expect(await errorOf(await byToken({ ...job, token: "not-a-real-token" }))).toBe(NOT_FOUND);
+    expect(await errorOf(await byJob({ ...job, alice: bob }))).toBe(NOT_FOUND);
+    await unusedAfter(job.jobId);
+  });
+
+  const expired = (jobId: string) => changeToken(jobId, { expiresAt: inDays(-365) });
+  const failed = (jobId: string) => changeJob(jobId, { status: EXPORT_JOB_STATUS.Failed });
+  const cleanedUp = (jobId: string) => changeJob(jobId, { downloadStorageKey: null });
+  test.each([
+    ["an expired token", expired, byToken, "expired"],
+    ["the token of a failed export", failed, byToken, "unavailable"],
+    ["the token of a cleaned-up export", cleanedUp, byToken, "expired"],
+    ["a failed export", failed, byJob, "unavailable"],
+    ["a cleaned-up export", cleanedUp, byJob, "expired"],
+  ] as const)("for %s", async (_case, change, download, key) => {
+    const job = await finishedExport(suite);
+    await change(job.jobId);
+    expect(await errorOf(await download(job))).toBe(refusal(key));
+  });
+
+  test.each([
+    ["token", byToken],
+    ["person", byJob],
+  ] as const)(
+    "by %s while the store has no signed links; the export stays",
+    async (_by, download) => {
+      const job = await finishedExport(suite);
+      await useStoreWithoutSignedUrls(stack, TENANT);
+      expect(await errorOf(await download(job))).toBe(NO_SIGNED_URL);
+      expect((await jobOf(job.jobId)).status).toBe(EXPORT_JOB_STATUS.Done);
+    },
+  );
+});
+
+describe("the page of the mailed link", () => {
+  const get = (path: string) => stack.app.request(`/user-export/${path}`);
+
+  test("reads the token in the browser; one in the address is ignored, not used", async () => {
+    const { jobId, token } = await finishedExport(suite);
+    for (const path of ["by-token", `by-token?token=${token}`]) {
+      const page = await get(path);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toContain("text/html");
+      expect(await page.text()).toContain("/user-export/by-token.js");
     }
-
-    expect(body.data.url).toMatch(/^memory:\/\//);
-    expect(body.data.url).toContain(`exports/${tenantA}/${jobId}.zip`);
-    expect(body.data.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    const row = await auditRow(jobId);
-    expect(row?.useCount).toBe(1);
-    expect(row?.lastUsedAt).not.toBeNull();
-    expect(row?.lastUsedFromIp).toBe("192.168.1.42");
-    expect(row?.lastUsedUserAgent).toBe("test-agent/1.0");
+    await unusedAfter(jobId);
+    const script = await get("by-token.js");
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toContain("application/javascript");
+    const code = await script.text();
+    expect(code).toContain("location.hash");
+    expect(code).toContain("/user-export/by-token");
   });
 
-  test("Multi-use within TTL: 2× Downloads → useCount=2", async () => {
-    const { jobId, plainToken } = await seedDoneJobWithToken();
+  test("exchanges the token for the ZIP and records the caller", async () => {
+    const job = await finishedExport(suite);
+    const headers = { "user-agent": "e2e-test/3.0", "x-forwarded-for": "203.0.113.9, 10.0.0.1" };
+    const response = await exchange(stack, { token: job.token }, headers);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { url: urlOf(job) } });
+    await usedOnceBy(job.jobId, "10.0.0.1", "e2e-test/3.0");
+  });
 
-    for (const _use of [1, 2]) {
-      await stack.http.queryOk(
-        "user-data-rights:query:download-by-token",
-        { token: plainToken },
-        aliceUser,
-      );
+  test("says what is wrong without a token and with an unknown one", async () => {
+    const missing = await exchange(stack, {});
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ error: "missing_token" });
+    expect(await errorOf(await exchange(stack, { token: "not-a-real-token" }))).toBe(NOT_FOUND);
+  });
+});
+
+describe("a refused download is recorded with the encrypted address of the caller", () => {
+  encryptedAccounts();
+  const CLIENT = { ip: "198.51.100.77", userAgent: "kumiko-attempt-probe/9.9.9" };
+  const HEADERS = {
+    "x-forwarded-for": `203.0.113.9, ${CLIENT.ip}`,
+    "user-agent": CLIENT.userAgent,
+  };
+  const BOTH = [
+    { via: "job", ...CLIENT },
+    { via: "token", ...CLIENT },
+  ];
+  type Attempt = { via: string; ip: string | null; userAgent: string | null };
+  type StoredAttempt = { via: string; ip: string; user_agent: string; ip_bidx: string };
+
+  let alice: Account;
+  beforeEach(async () => {
+    const job = await finishedExport(suite);
+    alice = job.alice;
+    await changeToken(job.jobId, { expiresAt: inDays(-365) });
+    const unknownJob = { jobId: crypto.randomUUID() };
+    for (const response of [
+      await exchange(stack, { token: job.token }, HEADERS),
+      await stack.http.queryWithHeaders(downloadByJob, unknownJob, alice, HEADERS),
+    ]) {
+      expect(response.status).toBe(404);
     }
-
-    expect((await auditRow(jobId))?.useCount).toBe(2);
-  });
-});
-
-describe("download-by-token :: error paths", () => {
-  test("invalid Token → 404 not_found", async () => {
-    await seedDoneJobWithToken();
-
-    await expectDownloadError(await downloadByToken("definitely-not-a-real-token-xxxxx"), 404, {
-      code: "not_found",
-      i18nKey: "userDataRights.errors.download.notFound",
-    });
   });
 
-  test.each<[string, (jobId: string) => Promise<void>, string]>([
-    ["expired Token", expireToken, "userDataRights.errors.download.expired"],
-    ["failed Job", failJob, "userDataRights.errors.download.unavailable"],
-    ["storage cleared", clearStorageKey, "userDataRights.errors.download.expired"],
-  ])("%s → 404", async (_case, tamper, i18nKey) => {
-    const { jobId, plainToken } = await seedDoneJobWithToken();
-    await tamper(jobId);
+  const stored = async () => [
+    ...(await asRawClient(stack.db).unsafe<StoredAttempt>(
+      `SELECT via, ip, user_agent, ip_bidx FROM "${downloadAttemptsTable.tableName}" ORDER BY via`,
+    )),
+  ];
+  async function listed(query: string, filter: object, role: string) {
+    const admin = adminOf(TENANT, [role]);
+    const { rows } = await stack.http.queryOk<{ rows: Attempt[] }>(query, filter, admin);
+    return rows
+      .map(({ via, ip, userAgent }) => ({ via, ip, userAgent }))
+      .sort((a, b) => a.via.localeCompare(b.via));
+  }
 
-    await expectDownloadError(await downloadByToken(plainToken), 404, { i18nKey });
-  });
-
-  test("provider without getSignedUrl → 422 unprocessable signedUrlNotSupported", async () => {
-    // Operator misconfiguration; the specific i18nKey lets the DPO diagnose it from the log.
-    const { jobId, plainToken } = await seedDoneJobWithToken();
-    await selectProvider("no-signed-url");
-
-    await expectSignedUrlNotSupported(await downloadByToken(plainToken));
-
-    // An operator configuration error must not change the job state.
-    const [row] = await selectMany<{ status: string }>(stack.db, exportJobsTable, { id: jobId });
-    expect(row?.status).toBe("done");
-  });
-});
-
-describe("download-by-job :: happy path", () => {
-  test("session-auth: Job owner → returns signed URL + audit (IP from X-Forwarded-For)", async () => {
-    const { jobId } = await seedDoneJobWithToken();
-
-    // The audit IP comes from the entry the trusted proxy appended, never from a client field.
-    const res = await stack.http.queryWithHeaders(
-      "user-data-rights:query:download-by-job",
-      { jobId },
-      aliceUser,
-      { "x-forwarded-for": "10.0.0.5, 10.0.0.1" },
+  test("in the table with a search hash, and in the events", async () => {
+    const attempts = await stored();
+    expect(attempts.map(({ via }) => via)).toEqual(["job", "token"]);
+    for (const { ip, user_agent, ip_bidx } of attempts) {
+      expect([isPiiCiphertext(ip), isPiiCiphertext(user_agent)]).toEqual([true, true]);
+      expect(`${ip} ${user_agent}`).not.toContain(CLIENT.ip);
+      expect(`${ip} ${user_agent}`).not.toContain(CLIENT.userAgent);
+      expect(ip_bidx).toStartWith("kumiko-bidx:v1:");
+    }
+    const events = (await storedEvents(stack.db, {})).filter(({ type }) =>
+      type.startsWith("download-attempt"),
     );
-
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { data: { url: string } };
-    expect(body.data.url).toMatch(/^memory:\/\//);
-    // A UI click also counts as a use.
-    const row = await auditRow(jobId);
-    expect(row?.useCount).toBe(1);
-    expect(row?.lastUsedFromIp).toBe("10.0.0.1");
+    expect(events).toHaveLength(2);
+    const payloads = JSON.stringify(events.map(({ payload }) => payload));
+    expect(payloads).not.toContain(CLIENT.ip);
+    expect(payloads).not.toContain(CLIENT.userAgent);
   });
 
-  test.each<[string, (jobId: string) => Promise<void>, string]>([
-    ["failed Job (status != done)", failJob, "userDataRights.errors.download.unavailable"],
-    ["downloadStorageKey null", clearStorageKey, "userDataRights.errors.download.expired"],
-  ])("%s → 404 on the job path", async (_case, tamper, i18nKey) => {
-    const { jobId } = await seedDoneJobWithToken();
-    await tamper(jobId);
+  test("readable for admins, who can search for an address", async () => {
+    const entityList = "user-data-rights:query:download-attempt:list";
+    expect(await listed(entityList, {}, "SystemAdmin")).toEqual(BOTH);
+    expect(await listed(listDownloadAttempts, { ip: CLIENT.ip }, "TenantAdmin")).toEqual(BOTH);
+    expect(await listed(listDownloadAttempts, { ip: "192.0.2.1" }, "TenantAdmin")).toEqual([]);
+  });
 
-    await expectDownloadError(await downloadByJob(jobId), 404, { i18nKey });
+  test("unreadable once the key of the person is erased, except one without a person", async () => {
+    await configuredPiiSubjectKms()?.eraseKey(
+      { kind: "user", userId: alice.id },
+      { requestId: "test", userId: alice.id, eraseReason: "test" },
+    );
+    expect(await listed(listDownloadAttempts, {}, "TenantAdmin")).toEqual([
+      { via: "job", ip: PII_ERASED_SENTINEL, userAgent: PII_ERASED_SENTINEL },
+      { via: "token", ...CLIENT },
+    ]);
+  });
+
+  test("in the export of the person, who sees only the own one", async () => {
+    const { db, registry } = stack;
+    const now = Temporal.Now.instant();
+    const { tenants } = await runUserExport({ db, registry, userId: alice.id, now });
+    const attempts = tenants
+      .flatMap(({ entities }) => entities)
+      .filter(({ entity, rows }) => entity === "download-attempt" && rows.length > 0);
+    expect(attempts.map(({ rows }) => rows)).toMatchObject([[{ via: "job", ...CLIENT }]]);
+  });
+
+  test("gone for good when the person is forgotten, except the one without a person", async () => {
+    await updateUserLifecycle(stack.db, alice.id, {
+      status: USER_STATUS.DeletionRequested,
+      gracePeriodEnd: aMinuteAgo(),
+    });
+    const { errors, processedUserIds } = await suite.runForget();
+    expect([errors, processedUserIds]).toEqual([[], [alice.id]]);
+    const left = async () => (await stored()).map(({ via }) => via);
+    expect(await left()).toEqual(["token"]);
+    const { db, registry } = stack;
+    const projection = "user-data-rights:projection:download-attempt-entity";
+    await rebuildProjection(projection, { db, registry });
+    expect(await left()).toEqual(["token"]);
   });
 });
 
-describe("r.httpRoute :: /user-export/by-token (Magic-Link e2e)", () => {
-  test("`?token=` in query is ignored — serves interstitial HTML instead of resolving it (no access-log leak)", async () => {
-    const { jobId, plainToken } = await seedDoneJobWithToken();
+describe("an address may try 30 tokens a minute, each address on its own", () => {
+  const FORGED = { "x-forwarded-for": "ignored-without-a-proxy" };
+  const via = (client: string) => ({
+    "x-forwarded-for": `client-forged, ${client}, 10.0.0.9`,
+  });
 
-    const res = await byTokenRequest(`by-token?token=${plainToken}`, {
-      headers: { "user-agent": "e2e-test/1.0", "x-forwarded-for": "203.0.113.42" },
+  describe.each([
+    ["the connection without a proxy", 0, [FORGED, "203.0.113.10"], [FORGED, "203.0.113.20"]],
+    ["the header behind two proxies", 2, [via("10.1.1.1")], [via("10.2.2.2")]],
+  ] as const)("known from %s", (_source, trustedProxyHops, caller, otherCaller) => {
+    const { stack: proxied } = dataRightsSuite({
+      ...stores,
+      anonymousAccess: { defaultTenantId: TENANT },
+      trustedProxyHops,
     });
 
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/html");
-    expect(await res.text()).toContain("/user-export/by-token.js");
-    expect((await auditRow(jobId))?.useCount).toBe(0);
-  });
-
-  test("no query token (fragment path) → serves interstitial HTML instead of 400", async () => {
-    const res = await byTokenRequest("by-token");
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/html");
-    expect(await res.text()).toContain("/user-export/by-token.js");
-  });
-
-  test("by-token.js → same-origin exchange-script, application/javascript", async () => {
-    const res = await byTokenRequest("by-token.js");
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("application/javascript");
-    const body = await res.text();
-    expect(body).toContain("location.hash");
-    expect(body).toContain("/user-export/by-token");
-  });
-
-  test("POST-Exchange (fragment path): happy path + IP/UA audit from httpRoute headers", async () => {
-    const { jobId, plainToken } = await seedDoneJobWithToken();
-
-    // The resolver trusts the last XFF entry, not the client-spoofable first one.
-    const res = await postExchange(
-      { token: plainToken },
-      { "user-agent": "e2e-test/3.0", "x-forwarded-for": "203.0.113.9, 10.0.0.1" },
-    );
-
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { data?: { url?: string } };
-    expect(body.data?.url).toBeTruthy();
-    const row = await auditRow(jobId);
-    expect(row?.useCount).toBe(1);
-    expect(row?.lastUsedFromIp).toBe("10.0.0.1");
-    expect(row?.lastUsedFromIp).not.toBe("203.0.113.9");
-    expect(row?.lastUsedUserAgent).toBe("e2e-test/3.0");
-  });
-
-  test("POST-Exchange: missing token → 400", async () => {
-    const res = await postExchange({});
-
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error?: string };
-    expect(body.error).toBe("missing_token");
-  });
-
-  test("POST-Exchange: invalid token → 404 + download.notFound i18nKey", async () => {
-    await expectDownloadError(await postExchange({ token: "fake-xxxxx" }), 404, {
-      i18nKey: "userDataRights.errors.download.notFound",
+    test("so that the next caller still gets an answer", async () => {
+      const guess = async ([headers, socket]: readonly [Headers, string?]) =>
+        (await exchange(proxied, { token: "not-a-real-token" }, headers, socket)).status;
+      for (let attempt = 1; attempt <= 30; attempt++) expect(await guess(caller)).toBe(404);
+      expect(await guess(caller)).toBe(429);
+      expect(await guess(otherCaller)).toBe(404);
     });
   });
 });
 
-describe("download-by-job :: cross-user + cross-tenant", () => {
-  test("cross-user: Bob requests Alice's Job → 404 not_found (no existence leak)", async () => {
-    const { jobId } = await seedDoneJobWithToken();
-
-    // Same i18nKey as an invalid token, so existence cannot be probed.
-    await expectDownloadError(await downloadByJob(jobId, bobUser), 404, {
-      code: "not_found",
-      i18nKey: "userDataRights.errors.download.notFound",
-    });
+describe("a host that belongs to another tenant", () => {
+  const hosted = dataRightsSuite({
+    ...stores,
+    anonymousAccess: {
+      tenantResolver: () => OTHER_TENANT,
+      resolverTrust: "authoritative",
+      tenantExists: async (id) => id === TENANT || id === OTHER_TENANT,
+    },
   });
 
-  test("provider without getSignedUrl → 422 unprocessable signedUrlNotSupported (job path)", async () => {
-    const { jobId } = await seedDoneJobWithToken();
-    await selectProvider("no-signed-url");
-
-    await expectSignedUrlNotSupported(await downloadByJob(jobId));
-  });
-
-  test("cross-tenant same-user: Alice from Tenant B downloadet Tenant-A-Job → success", async () => {
-    const { jobId } = await seedDoneJobWithToken();
-    const aliceFromTenantB = await aliceInTenantB();
-
-    const result = await stack.http.queryOk<{ url: string }>(
-      "user-data-rights:query:download-by-job",
-      { jobId },
-      aliceFromTenantB,
-    );
-
-    expect(result.url).toMatch(/^memory:\/\//);
-  });
-
-  test("cross-tenant same-user: provider is resolved for the job's tenant, not the ambient session tenant", async () => {
-    // Regression: the provider selection was read from the session tenant's config. Tenant B
-    // keeps "inmemory", so picking it would answer 200 instead of 422.
-    const { jobId } = await seedDoneJobWithToken();
-    await selectProvider("no-signed-url"); // Tenant A only
-    const aliceFromTenantB = await aliceInTenantB();
-
-    await expectSignedUrlNotSupported(await downloadByJob(jobId, aliceFromTenantB));
+  test("still leads to the ZIP in the store of the export", async () => {
+    await useStoreWithoutSignedUrls(hosted.stack, OTHER_TENANT);
+    const job = await finishedExport(hosted);
+    const response = await exchange(hosted.stack, { token: job.token });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { url: urlOf(job) } });
   });
 });

@@ -1,419 +1,182 @@
-// The pieces of the delivery admin together: sender of a Verwaltung in real mails, the proof on
-// direct sending, the substitute title in mail and app list, and people of the platform tenant
-// never showing up in a Verwaltung.
+// The pieces of the delivery admin together: the sender of a Verwaltung in real mails, the proof on
+// direct sending, the substitute title in the app list, and who shows up in the absence forms.
 
+import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setSystemTime,
-  test,
-} from "bun:test";
-import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
-import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
   defineFeature,
+  type SessionUser,
   SYSTEM_TENANT_ID,
-  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import {
-  createTestEnvelopeCipher,
-  deleteRows,
-  resetBlindIndexKeyForTests,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { outcomeOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import {
-  authMailRendererFeatures,
-  seedAuthMailTemplates,
-} from "../../auth-email-password/__tests__/auth-mail-stack.ts";
-import { createInMemoryTransport } from "../../channel-email/types.ts";
+import type { Account } from "../../__tests__/account-stage.ts";
 import { InAppQueries } from "../../channel-in-app/constants.ts";
-import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { seedUser } from "../../user/seeding.ts";
 import { DeliveryHandlers, DeliveryQueries } from "../constants.ts";
-import { createDeliveryFeature } from "../feature.ts";
 import { openProofContent } from "../proofs.ts";
 import { SenderConfigKeys } from "../sender-settings.ts";
-import { deliveryAbsencesTable, deliveryProofsTable } from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
-import type { DeliveryService } from "../types.ts";
-import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
-import { scopedForTest } from "./scoped-delivery-service.ts";
+import { deliveryProofsTable } from "../tables.ts";
+import { adminOf, DEADLINE, deliverySuite, enterAbsence, LOGIN, notice } from "./delivery-stage.ts";
 
-const tenantId: TenantId = testTenantId(961);
-const foreignTenantId: TenantId = testTenantId(962);
-const cipher = createTestEnvelopeCipher();
-const transport = createInMemoryTransport();
-
-const NORMAL = "assembly-probe:notify:normal";
-const SECURITY = "assembly-probe:notify:security";
-const PROVEN = "assembly-probe:notify:proven";
-const NOW = new Date("2026-12-20T12:00:00Z");
-
-const probe = defineFeature("assembly-probe", (r) => {
-  r.systemScope();
+const PROVEN = "assembly:notify:proven";
+const probe = defineFeature("assembly", (r) => {
   r.requires({ features: ["delivery"] });
-  r.translations({
-    keys: {
-      "delivery.category.deadlines.label": { en: "Deadlines", de: "Fristen" },
-      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
-      "delivery.category.account.label": { en: "Account", de: "Konto" },
-      "delivery.category.account.hint": { en: "Sign-in and security." },
-    },
-  });
-  r.notification({
-    name: "normal",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-      substitute: true,
-    },
-  });
-  r.notification({
-    name: "security",
-    catalog: {
-      kind: "security",
-      category: "account",
-      channels: { email: "on" },
-      timeToLiveMinutes: 60,
-    },
-  });
   r.notification({
     name: "proven",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { email: "on" },
-      timeToLiveMinutes: 24 * 60,
-      proof: {},
-    },
+    catalog: notice("deadlines", 24, { channels: { email: "on" }, proof: {} }),
   });
 });
-
-let stack: TestStack;
-let service: DeliveryService;
-let counter = 0;
-
-const leader = createTestUser({ id: 9601, tenantId, roles: ["TenantAdmin"] });
-const foreignLeader = createTestUser({
-  id: 9602,
-  tenantId: foreignTenantId,
-  roles: ["TenantAdmin"],
+const { stack, cipher, send, member, mailsTo } = deliverySuite({
+  features: [localeDe(), probe],
+  defaultLocale: "de",
 });
 
-beforeAll(async () => {
-  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      localeDe(),
-      ...identityFeatures(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createPlainFallbackEmailFeature({
-        transport,
-        resolveEmail: async (userId: string) => `${userId}@mail.test`,
-      }),
-      ...authMailRendererFeatures(),
-      probe,
-    ],
-    extraContext: (deps) => {
-      const resolver = createConfigResolver();
-      const configAccessorFactory = createConfigAccessorFactory(deps.registry, resolver);
-      const ctx = createDeliveryTestContext(deps, {
-        idempotencyRedis: deps.redis,
-        addressCipher: cipher,
-        defaultLocale: "de",
-        tenantConfigFor: (tenant) =>
-          configAccessorFactory({
-            user: { id: createSystemUser(tenant).id, tenantId: tenant },
-            db: createTenantDb({ db: deps.db, tenantId: tenant }),
-          }),
-      });
-      service = scopedForTest(ctx.deliveryService);
-      return {
-        ...ctx,
-        configResolver: resolver,
-        configAccessorFactory,
-      };
-    },
-  });
-  await seedAuthMailTemplates(stack);
-  await seedTenant(stack.db, {
-    id: tenantId,
-    key: "berger-assembly",
-    name: "Hausverwaltung Berger",
-  });
-  await seedTenant(stack.db, { id: foreignTenantId, key: "fremd-assembly", name: "Fremd" });
+beforeEach(() => {
+  setSystemTime(new Date("2026-12-20T12:00:00Z"));
 });
 
-afterAll(async () => {
-  resetBlindIndexKeyForTests();
-  await stack.cleanup();
-});
-
-beforeEach(async () => {
-  setSystemTime(NOW);
-  transport.sent.length = 0;
-  await deleteRows(
-    stack.db,
-    deliveryAbsencesTable,
-    {},
-    { projectionOnly: "test starts without absences" },
-  );
-});
-
-afterEach(() => setSystemTime());
-
-async function member(displayName: string, tenant: TenantId = tenantId): Promise<string> {
-  counter += 1;
-  const { id } = await seedUser(stack.db, {
-    email: `assembly-${counter}@example.com`,
-    displayName,
-    passwordHash: "x",
-    emailVerified: true,
-    locale: "de",
-  });
-  await seedTenantMembership(stack.db, { userId: id, tenantId: tenant, roles: ["Member"] });
-  return id;
-}
-
-async function sendMail(userId: string, type: string, tenant: TenantId = tenantId): Promise<void> {
-  await service.notify(
-    type,
-    { to: userId, data: { title: "Frist läuft ab", body: "Bis Freitag" }, immediate: true },
-    createSystemUser(tenant),
-    tenant,
-  );
-}
-
-const mailsTo = (userId: string) => transport.sent.filter((m) => m.to === `${userId}@mail.test`);
-const setSender = (as: typeof leader, key: string, value: string) =>
-  stack.http.write("config:write:set", { key, value, scope: "tenant" }, as);
+const sendMail = ({ id: to, tenantId }: Account, type: string, title = "Frist läuft ab") =>
+  send(tenantId, type, { to, data: { title, body: "Bis Freitag" }, immediate: true });
+const named = (displayName: string, colleague?: Account) =>
+  member(undefined, { displayName, ...(colleague && { tenantId: colleague.tenantId }) });
+const listFor = async <TRow>(user: SessionUser, query: string, input: object = {}) =>
+  (await stack.http.queryOk<{ rows: readonly TRow[] }>(query, input, user)).rows;
 
 describe("sender of a Verwaltung", () => {
+  const { senderName, replyTo } = SenderConfigKeys;
+  const setSender = async (as: SessionUser, key: string, value: string) =>
+    outcomeOf(await stack.http.write("config:write:set", { key, value, scope: "tenant" }, as));
+  const SENDER = { fromName: "Hausverwaltung Berger", replyTo: "post@berger.example" };
+  async function nameSender(admin: SessionUser) {
+    expect(await setSender(admin, senderName, SENDER.fromName)).toBe("200");
+    expect(await setSender(admin, replyTo, SENDER.replyTo)).toBe("200");
+  }
+
   test("a name with an @ or a line break is refused, a plain name is stored", async () => {
-    expect((await setSender(leader, SenderConfigKeys.senderName, "a@b.de")).ok).toBe(false);
-    expect((await setSender(leader, SenderConfigKeys.senderName, "Berger\nBcc: x")).ok).toBe(false);
-    expect((await setSender(leader, SenderConfigKeys.replyTo, "keine adresse")).ok).toBe(false);
-    expect((await setSender(leader, SenderConfigKeys.senderName, "Hausverwaltung Berger")).ok).toBe(
-      true,
-    );
-    expect((await setSender(leader, SenderConfigKeys.replyTo, "post@berger.example")).ok).toBe(
-      true,
-    );
+    const admin = userOfNewTenant();
+    expect(await setSender(admin, senderName, "a@b.de")).toStartWith("4");
+    expect(await setSender(admin, senderName, "Berger\nBcc: x")).toStartWith("4");
+    expect(await setSender(admin, replyTo, "keine adresse")).toStartWith("4");
+    await nameSender(admin);
   });
 
-  test("normal mail carries the Verwaltung sender, security mail keeps the app sender, a foreign Verwaltung is unaffected", async () => {
-    await setSender(leader, SenderConfigKeys.senderName, "Hausverwaltung Berger");
-    await setSender(leader, SenderConfigKeys.replyTo, "post@berger.example");
-    const ben = await member("Ben Weber");
-    const stranger = await member("Fritz Fremd", foreignTenantId);
+  test("is on its normal mails, not on security mails or those of another Verwaltung", async () => {
+    const ben = await named("Ben Weber");
+    const stranger = await named("Fritz Fremd");
+    await nameSender(adminOf(ben));
 
-    await sendMail(ben, NORMAL);
-    expect(mailsTo(ben)[0]).toMatchObject({
-      fromName: "Hausverwaltung Berger",
-      replyTo: "post@berger.example",
-    });
+    await sendMail(ben, DEADLINE);
+    await sendMail(ben, LOGIN);
+    await sendMail(stranger, DEADLINE);
 
-    await sendMail(ben, SECURITY);
-    const security = mailsTo(ben).at(-1);
-    expect(security?.fromName).toBeUndefined();
-    expect(security?.replyTo).toBeUndefined();
-
-    await sendMail(stranger, NORMAL, foreignTenantId);
-    expect(mailsTo(stranger)[0]?.fromName).toBeUndefined();
-    expect(mailsTo(stranger)[0]?.replyTo).toBeUndefined();
+    const senders = (person: Account) =>
+      mailsTo(person).map((mail) => ({ fromName: mail.fromName, replyTo: mail.replyTo }));
+    const ofTheApp = { fromName: undefined, replyTo: undefined };
+    expect(senders(ben)).toEqual([SENDER, ofTheApp]);
+    expect(senders(stranger)).toEqual([ofTheApp]);
   });
 
-  test("the test mail goes only to the address of the person who pressed the button", async () => {
-    await setSender(leader, SenderConfigKeys.senderName, "Hausverwaltung Berger");
-    const ben = await member("Ben Weber");
-    const chief = await seedUser(stack.db, {
-      email: "chief-assembly@example.com",
-      displayName: "Chefin",
-      passwordHash: "x",
-      emailVerified: true,
-      locale: "de",
-    });
-    await seedTenantMembership(stack.db, {
-      userId: chief.id,
-      tenantId,
-      roles: ["TenantAdmin"],
-    });
-    const caller = createTestUser({ id: 9603, tenantId, roles: ["TenantAdmin"] });
-    const result = await stack.http.write(
-      "delivery:write:send-sender-test",
-      { to: ben },
-      { ...caller, id: chief.id as typeof caller.id },
-    );
-    expect(result.ok).toBe(true);
-    expect(mailsTo(ben)).toHaveLength(0);
-    expect(mailsTo(chief.id)).toHaveLength(1);
-    expect(mailsTo(chief.id)[0]?.fromName).toBe("Hausverwaltung Berger");
+  test("the test mail goes only to the person who pressed the button", async () => {
+    const ben = await named("Ben Weber");
+    const chief = await member(undefined, { tenantId: ben.tenantId, roles: ["TenantAdmin"] });
+    await nameSender(chief);
+
+    await stack.http.writeOk(DeliveryHandlers.sendSenderTest, { to: ben.id }, chief);
+
+    expect(mailsTo(ben)).toEqual([]);
+    expect(mailsTo(chief)).toMatchObject([{ fromName: SENDER.fromName }]);
   });
 });
 
-describe("proof on direct sending", () => {
-  test("a mail sent at once keeps its sealed text, readable only when opened", async () => {
-    const ben = await member("Ben Weber");
-    await service.notify(
-      PROVEN,
-      { to: ben, data: { title: "Mahnung Nr. 4711", body: "Bitte zahlen" }, immediate: true },
-      createSystemUser(tenantId),
-      tenantId,
-    );
-    const proofs = await selectMany<{ content: string }>(stack.db, deliveryProofsTable, {
-      recipientId: ben,
-    });
-    expect(proofs).toHaveLength(1);
-    expect(proofs[0]?.content).not.toContain("Mahnung Nr. 4711");
-    const opened = await openProofContent(proofs[0]?.content ?? "", { tenantId }, cipher);
-    expect(JSON.stringify(opened)).toContain("Mahnung Nr. 4711");
+test("a mail sent at once keeps its sealed text, readable only when opened", async () => {
+  const ben = await named("Ben Weber");
+  await sendMail(ben, PROVEN, "Mahnung Nr. 4711");
+
+  const proofs = await selectMany<{ content: string }>(stack.db, deliveryProofsTable, {
+    recipientId: ben.id,
   });
+
+  expect(proofs).toHaveLength(1);
+  const content = proofs[0]?.content ?? "";
+  expect(content).not.toContain("Mahnung Nr. 4711");
+  const opened = await openProofContent(content, { tenantId: ben.tenantId }, cipher);
+  expect(JSON.stringify(opened)).toContain("Mahnung Nr. 4711");
 });
 
-describe("substitute title", () => {
-  test("mail and app list both name the absent person in the title", async () => {
-    const anna = await member("Anna Berger");
-    const ben = await member("Ben Weber");
-    await stack.http.writeOk(
-      DeliveryHandlers.createAbsence,
-      { userId: anna, substituteUserId: ben, startsOn: "2026-12-20", endsOn: "2026-12-31" },
-      leader,
-    );
-    await sendMail(anna, NORMAL);
+test("the substitute gets the mail, and the app list names the absent person", async () => {
+  const anna = await named("Anna Berger");
+  const ben = await named("Ben Weber", anna);
+  await enterAbsence(stack, anna, ben, "2026-12-20", "2026-12-31");
 
-    expect(mailsTo(ben).length).toBeGreaterThan(0);
-    const inbox = await stack.http.queryOk<{ rows: readonly { title: string }[] }>(
-      InAppQueries.inbox,
-      {},
-      createTestUser({ id: ben, tenantId, roles: ["Member"] }),
-    );
-    expect(inbox.rows.some((row) => row.title.includes("Vertretung für Anna Berger"))).toBe(true);
-  });
+  await sendMail(anna, DEADLINE);
+
+  expect(mailsTo(ben)).toHaveLength(1);
+  const inbox = await listFor<{ title: string }>(ben, InAppQueries.inbox);
+  expect(inbox.map(({ title }) => title)).toEqual([
+    expect.stringContaining("Vertretung für Anna Berger"),
+  ]);
 });
 
-describe("people of the platform tenant", () => {
-  test("neither the selection, the list nor the entry of a team leader reaches them", async () => {
-    const anna = await member("Anna Berger");
-    const ben = await member("Ben Weber");
-    const operator = await member("Betreiber Person", SYSTEM_TENANT_ID);
-    const operatorSubstitute = await member("Betreiber Vertretung", SYSTEM_TENANT_ID);
-    await stack.http.writeOk(
-      DeliveryHandlers.createAbsence,
-      { userId: anna, substituteUserId: ben, startsOn: "2026-12-24", endsOn: "2026-12-31" },
-      leader,
+describe("absences", () => {
+  const optionsFor = async (user: SessionUser, input: object) =>
+    (await listFor<{ value: string }>(user, DeliveryQueries.absenceOptions, input)).map(
+      ({ value }) => value,
+    );
+  const namesFor = async (user: SessionUser) =>
+    (await listFor<{ personName: string }>(user, DeliveryQueries.absences)).map(
+      ({ personName }) => personName,
     );
 
-    const options = await stack.http.queryOk<{ rows: readonly { value: string }[] }>(
-      "delivery:query:absence-options",
-      { kind: "person" },
-      leader,
-    );
-    expect(options.rows.map((row) => row.value)).not.toContain(operator);
-    const substitutes = await stack.http.queryOk<{ rows: readonly { value: string }[] }>(
-      "delivery:query:absence-options",
-      { kind: "substitute", userId: anna },
-      leader,
-    );
-    expect(substitutes.rows.map((row) => row.value)).not.toContain(operatorSubstitute);
+  test("a leader reaches nobody of the platform, and another leader sees nothing", async () => {
+    const anna = await named("Anna Berger");
+    const ben = await named("Ben Weber", anna);
+    const operator = await member(undefined, { tenantId: SYSTEM_TENANT_ID });
+    const leader = adminOf(anna);
+    await enterAbsence(stack, anna, ben, "2026-12-24", "2026-12-31");
+
+    const people = await optionsFor(leader, { kind: "person" });
+    expect(people.sort()).toEqual([anna.id, ben.id].sort());
+    const substitute = { kind: "substitute", userId: anna.id };
+    expect(await optionsFor(leader, substitute)).toEqual([ben.id]);
 
     const refused = await stack.http.writeErr(
       DeliveryHandlers.createAbsence,
       {
-        userId: anna,
-        substituteUserId: operatorSubstitute,
+        userId: anna.id,
+        substituteUserId: operator.id,
         startsOn: "2027-01-05",
         endsOn: "2027-01-06",
       },
       leader,
     );
     expect(refused.httpStatus).toBe(422);
-
-    const list = await stack.http.queryOk<{ rows: readonly { personName: string }[] }>(
-      DeliveryQueries.absences,
-      {},
-      leader,
-    );
-    expect(list.rows.map((row) => row.personName)).toEqual(["Anna Berger"]);
+    expect(await namesFor(leader)).toEqual(["Anna Berger"]);
+    expect(await namesFor(userOfNewTenant())).toEqual([]);
   });
-});
 
-describe("absence options", () => {
-  test("a member does not learn who someone else last represented", async () => {
-    const anna = await member("Anna Berger");
-    const ben = await member("Ben Weber");
-    const carl = await member("Carl Meier");
-    await stack.http.writeOk(
-      DeliveryHandlers.createAbsence,
-      { userId: anna, substituteUserId: carl, startsOn: "2026-12-24", endsOn: "2026-12-31" },
-      leader,
-    );
-    const asBen = createTestUser({ id: ben, tenantId, roles: ["Member"] });
-    const asLeader = await stack.http.queryOk<{ rows: readonly { value: string }[] }>(
-      "delivery:query:absence-options",
-      { kind: "substitute", userId: anna },
-      leader,
-    );
-    expect(asLeader.rows[0]?.value).toBe(carl);
-    const asMember = await stack.http.queryOk<{ rows: readonly { value: string }[] }>(
-      "delivery:query:absence-options",
-      { kind: "substitute", userId: anna },
-      asBen,
-    );
-    expect(asMember.rows[0]?.value).not.toBe(carl);
-    expect(asMember.rows.map((row) => row.value)).toContain(carl);
+  test("a member does not learn who last represented somebody else", async () => {
+    const anna = await named("Anna Berger");
+    const ben = await named("Ben Weber", anna);
+    const carl = await named("Carl Meier", anna);
+    await enterAbsence(stack, anna, carl, "2026-12-24", "2026-12-31");
+    const substitute = { kind: "substitute", userId: anna.id };
+
+    // The last substitute comes first, for the leader only.
+    expect(await optionsFor(adminOf(anna), substitute)).toEqual([carl.id, ben.id]);
+    expect(await optionsFor(ben, substitute)).toEqual([ben.id, carl.id]);
   });
 
   test("a member among 200 foreign entries still sees their own", async () => {
-    const ben = await member("Ben Weber");
-    const carl = await member("Carl Meier");
-    const dora = await member("Dora Klein");
-    for (let day = 0; day < 200; day++) {
-      const start = Temporal.PlainDate.from("2027-01-01").add({ days: day * 2 });
-      await stack.http.writeOk(
-        DeliveryHandlers.createAbsence,
-        {
-          userId: carl,
-          substituteUserId: dora,
-          startsOn: start.toString(),
-          endsOn: start.toString(),
-        },
-        leader,
-      );
+    const ben = await named("Ben Weber");
+    const carl = await named("Carl Meier", ben);
+    const dora = await named("Dora Klein", ben);
+    for (let entry = 0; entry < 200; entry += 1) {
+      const day = Temporal.PlainDate.from("2027-01-01").add({ days: entry * 2 });
+      await enterAbsence(stack, carl, dora, day.toString(), day.toString());
     }
-    await stack.http.writeOk(
-      DeliveryHandlers.createAbsence,
-      { userId: ben, substituteUserId: dora, startsOn: "2026-12-24", endsOn: "2026-12-31" },
-      leader,
-    );
-    const list = await stack.http.queryOk<{ rows: readonly { personName: string }[] }>(
-      DeliveryQueries.absences,
-      {},
-      createTestUser({ id: ben, tenantId, roles: ["Member"] }),
-    );
-    expect(list.rows.map((row) => row.personName)).toEqual(["Ben Weber"]);
-  });
+    await enterAbsence(stack, ben, dora, "2026-12-24", "2026-12-31");
 
-  test("a foreign leader sees nothing of this Verwaltung", async () => {
-    const list = await stack.http.queryOk<{ rows: readonly unknown[] }>(
-      DeliveryQueries.absences,
-      {},
-      foreignLeader,
-    );
-    expect(list.rows).toHaveLength(0);
+    expect(await namesFor(ben)).toEqual(["Ben Weber"]);
   });
 });

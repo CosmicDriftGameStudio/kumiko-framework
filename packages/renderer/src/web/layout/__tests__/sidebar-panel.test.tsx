@@ -2,7 +2,7 @@
 // page's own content colors instead of always reading as shell navigation.
 
 import { describe, expect, test } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { SidebarPanel } from "../sidebar-panel.tsx";
 
 describe("SidebarPanel — resize handle", () => {
@@ -20,6 +20,17 @@ describe("SidebarPanel — resize handle", () => {
       </SidebarPanel>,
     );
     expect(container.querySelector(handleSelector)).toBeNull();
+  });
+
+  test("a panel that closes during the drag restores cursor and text selection", () => {
+    const { container, unmount } = render(<SidebarPanel>rows</SidebarPanel>);
+    const handle = container.querySelector(handleSelector);
+    if (handle === null) throw new Error("handle not found");
+    const { style } = document.body;
+    fireEvent.pointerDown(handle, { pointerId: 1 });
+    expect([style.cursor, style.userSelect]).toEqual(["col-resize", "none"]);
+    unmount();
+    expect([style.cursor, style.userSelect]).toEqual(["", ""]);
   });
 });
 

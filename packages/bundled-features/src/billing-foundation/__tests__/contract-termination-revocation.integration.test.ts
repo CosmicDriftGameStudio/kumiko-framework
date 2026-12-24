@@ -1,546 +1,195 @@
-// § 312k "this cancellation was not me": the signed link in the receipt mail of
-// a matched public declaration, through real HTTP (the public pages and
-// /api/write), with the provider mocked and mails read from the in-memory
-// transport after the job cascade drained.
+// § 312k "this cancellation was not me": the signed link in the receipt of a matched declaration.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  createSystemUser,
-  defineFeature,
-  SYSTEM_TENANT_ID,
-} from "@cosmicdrift/kumiko-framework/engine";
-import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
-import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { describe, expect, test } from "bun:test";
+import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import {
-  expectSuccess,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-  waitFor,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
-import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
-import { createTemplateResolverApi } from "../../template-resolver/api.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
-import { templateResourcesTable } from "../../template-resolver/table.ts";
-import { TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { UserHandlers } from "../../user/index.ts";
-import { subscriptionAggregateId } from "../aggregate-id.ts";
-import { createContractTerminationRoutes } from "../consumer-protection/termination-pages.ts";
+import { expectSuccess, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { REVOCATION_PATHS } from "../consumer-protection/termination-revoke.ts";
+import { SubscriptionFoundationHandlers } from "../web/constants.ts";
+import { BASE_URL } from "./billing-stage.ts";
 import {
-  CONTRACT_TERMINATION_DECLARED_EVENT_QN,
-  CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-  CONTRACT_TERMINATION_REVOKED_EVENT_QN,
-} from "../events.ts";
-import { createBillingFoundationFeature } from "../feature.ts";
-import type {
-  BillingPlanCatalog,
-  ConsumerProtectionOptions,
-  SubscriptionEvent,
-  SubscriptionProviderPlugin,
-} from "../types.ts";
-import {
-  SubscriptionEventTypes,
-  SubscriptionFoundationHandlers,
-  SubscriptionStatuses,
-} from "../web/constants.ts";
-import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
-import { ledgerWriteAs, openSubscriptionCheckout } from "./ledgered-subscription.ts";
+  ACCOUNT_TERMINATION,
+  htmlOf,
+  NOW,
+  newEmail,
+  terminationSuite,
+  WITHOUT_RESUME,
+} from "./termination-stack.ts";
 
-const PROVIDER = "mock-revocation-provider";
-const PROVIDER_WITHOUT_RESUME = "mock-revocation-provider-no-resume";
-const TERMS_SLUG = "billing-terms";
-const ANONYMOUS_TENANT = testTenantId(8300);
-const OPERATOR_EMAIL = "billing@example.com";
-const BASE_URL = "https://app.example.com";
+const NOT_ME = "Diese Kündigung war ich nicht";
+const REVOKED = "Die Kündigung ist zurückgenommen";
 
-const consumerProtection: ConsumerProtectionOptions = {
-  termsTextBlock: TERMS_SLUG,
-  vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
-  operatorEmail: OPERATOR_EMAIL,
-  legalLinks: {
-    terms: "/legal/terms",
-    withdrawal: "/legal/withdrawal",
-    privacy: "https://example.com/privacy",
-  },
+const shop = terminationSuite();
+const { stack, cancelled, resumed, declare, mailsTo, operatorMails } = shop;
+
+const revokeLinkFor = (email: string, index = 0): URL => {
+  const href = /href="([^"]*zuruecknehmen[^"]*)"/.exec(mailsTo(email)[index]?.html ?? "")?.[1];
+  if (!href) throw new Error(`no revoke link for ${email}`);
+  // The mail encodes the separators of the query; a mail client decodes them.
+  return new URL(href.replaceAll("&amp;", "&").replaceAll("&#x3D;", "="));
+};
+const revoke = (link: URL, change: Record<string, string> = {}) =>
+  shop.postForm(REVOCATION_PATHS.de, { ...Object.fromEntries(link.searchParams), ...change });
+
+/** A subscriber whose contract somebody cancelled, the revoke link and an empty mailbox. */
+const cancelledContract = async (providerName?: string) => {
+  const admin = await shop.subscriber({}, { ...(providerName && { providerName }) });
+  const { requestId } = await declare({ email: admin.email });
+  const link = revokeLinkFor(admin.email);
+  expect(cancelled.map((call) => call.providerSubscriptionId)).toEqual([admin.subscriptionId]);
+  shop.mails.length = 0;
+  return { ...admin, requestId, link };
 };
 
-const catalog: BillingPlanCatalog = {
-  plans: ["starter", "pro"],
-  tierLabelKey: (tier) => `plan.${tier}.label`,
-  benefits: () => [],
-  resolveCurrentTier: async () => "free",
-  viewRoles: ["TenantAdmin", "SystemAdmin"],
-  successPath: "/billing/success",
-  cancelPath: "/billing/cancel",
-  providerName: PROVIDER,
-};
+test("only a matched declaration gets the link; the token is stored as a hash", async () => {
+  const admin = await shop.subscriber();
+  const { requestId } = await declare({ email: admin.email });
+  const link = revokeLinkFor(admin.email);
+  const token = link.searchParams.get("t") ?? "";
+  expect(link.origin).toBe(BASE_URL);
+  expect(link.pathname).toBe(REVOCATION_PATHS.de);
+  expect(link.searchParams.get("r")).toBe(requestId);
+  expect(link.searchParams.get("tenant")).toBe(admin.tenantId);
+  expect(token).not.toBe("");
+  expect(mailsTo(admin.email)[0]?.html).toContain(NOT_ME);
+  const [declared] = await admin.declared();
+  expect(declared?.payload["revocationTokenHash"]).toHaveLength(64);
+  expect(JSON.stringify(declared?.payload)).not.toContain(token);
 
-const emailTransport = createInMemoryTransport();
-const cancelCalls: string[] = [];
-const resumeCalls: string[] = [];
-let resumeFails = false;
-const TEST_NOW = Temporal.Instant.from("2030-06-01T12:00:00Z");
-let clockOffsetDays = 0;
-type ProviderCancelHold = {
-  readonly released: Promise<void>;
-  readonly entered: () => void;
-};
-let providerCancelHold: ProviderCancelHold | undefined;
-
-function mockPlugin(withResume: boolean): SubscriptionProviderPlugin {
-  return {
-    verifyAndParseWebhook: async (rawBody) => JSON.parse(rawBody) as SubscriptionEvent | null,
-    priceToTier: { price_starter: "starter", price_pro: "pro" },
-    cancelSubscription: async (_ctx, options) => {
-      if (providerCancelHold) {
-        providerCancelHold.entered();
-        await providerCancelHold.released;
-      }
-      cancelCalls.push(options.providerSubscriptionId);
-    },
-    ...(withResume && {
-      resumeSubscription: async (_ctx, options) => {
-        if (resumeFails) throw new Error("provider down");
-        resumeCalls.push(options.providerSubscriptionId);
-      },
-    }),
-  };
-}
-
-const mockProviderFeature = defineFeature("test-mock-revocation-provider", (r) => {
-  r.requires({ features: ["billing-foundation"] });
-  r.applyExtension({ name: "subscriptionProvider", entity: PROVIDER, ...mockPlugin(true) });
-  r.applyExtension({
-    name: "subscriptionProvider",
-    entity: PROVIDER_WITHOUT_RESUME,
-    ...mockPlugin(false),
-  });
+  const unknown = newEmail();
+  await declare({ email: unknown });
+  expect(mailsTo(unknown)).toHaveLength(1);
+  expect(mailsTo(unknown)[0]?.html).not.toContain("zuruecknehmen");
+  expect(mailsTo(unknown)[0]?.html).not.toContain(NOT_ME);
 });
 
-let ipCounter = 0;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    ...tenantLifecycleFeatures(),
-    createUserFeature(),
-    createTemplateResolverFeature(),
-    createRendererFoundationFeature(),
-    createRendererMailHtmlFeature(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
-    }),
-    createBillingFoundationFeature({
-      baseUrl: BASE_URL,
-      catalog,
-      now: () => TEST_NOW.add({ hours: clockOffsetDays * 24 }),
-      consumerProtection,
-    }),
-    mockProviderFeature,
-  ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-  }),
-  extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRoutes()],
-  anonymousAccess: { defaultTenantId: ANONYMOUS_TENANT },
-  jobs: {
-    consumerLane: "worker",
-    queueNamePrefix: testRunQueueNamePrefix("contract-revocation"),
-  },
-}));
-
-beforeAll(async () => {
-  await seedNotificationTemplates(stack.db, stack.registry);
-  await seedRowViaEventStore(stack.db, templateResourcesTable, {
-    tenantId: SYSTEM_TENANT_ID,
-    slug: TERMS_SLUG,
-    kind: TEXT_BLOCK_KIND,
-    locale: "de",
-    scope: "system",
-    status: "active",
-    content: "AGB",
-    contentFormat: "markdown",
-    variableSchema: JSON.stringify({}),
-    linkedResources: JSON.stringify({}),
-    parentTemplateId: null,
-  });
-});
-
-beforeEach(async () => {
-  await stack.drainJobs();
-  emailTransport.sent.length = 0;
-  cancelCalls.length = 0;
-  resumeCalls.length = 0;
-  resumeFails = false;
-  clockOffsetDays = 0;
-  providerCancelHold = undefined;
-});
-
-function nextClientIp(): string {
-  ipCounter += 1;
-  return `10.9.${Math.floor(ipCounter / 250)}.${(ipCounter % 250) + 1}`;
-}
-
-async function seedMatchedAdmin(
-  email: string,
-  tenantNumber: number,
-  providerName: string = PROVIDER,
-): Promise<void> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
-    { email, passwordHash: "not-a-real-hash", displayName: "Declarant" },
-    TestUsers.systemAdmin,
-  );
-  expectSuccess(
-    await stack.dispatcher.write(
-      TenantHandlers.addMember,
-      { userId: created.id, tenantId: testTenantId(tenantNumber), roles: ["TenantAdmin"] },
-      createSystemUser(TestUsers.systemAdmin.tenantId, ["SystemAdmin"]),
-    ),
-  );
-  const providerCheckoutId = await openSubscriptionCheckout(
-    ledgerWriteAs(stack, testTenantId(tenantNumber)),
-    { providerName, providerSubscriptionId: `sub_${tenantNumber}`, priceId: "price_pro" },
-  );
-  const event: SubscriptionEvent = {
-    providerEventId: `evt_sub_${tenantNumber}`,
-    providerName,
-    type: SubscriptionEventTypes.created,
-    providerCheckoutId,
-    tenantId: testTenantId(tenantNumber),
-    providerCustomerId: `cus_${tenantNumber}`,
-    providerSubscriptionId: `sub_${tenantNumber}`,
-    status: SubscriptionStatuses.active,
-    tier: "pro",
-    // Relative to the injected clock: a revocation only resumes while the period-end cancellation is still ahead.
-    currentPeriodEnd: TEST_NOW.add({ hours: 30 * 24 }).toString(),
-  };
-  const res = await stack.app.request(`/api/subscription/webhook/${providerName}`, {
-    method: "POST",
-    body: JSON.stringify(event),
-    headers: { "stripe-signature": "test_sig" },
-  });
-  expect(res.status).toBe(200);
-}
-
-async function postDeclaration(email: string): Promise<Response> {
-  return stack.app.request(
-    "/api/write",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        type: SubscriptionFoundationHandlers.requestContractTermination,
-        payload: {
-          declarationType: "termination",
-          terminationKind: "ordinary",
-          name: "Zebra Quirkmann",
-          email,
-          locale: "de",
-        },
-      }),
-    },
-    nextClientIp(),
-  );
-}
-
-async function declare(email: string): Promise<{ requestId: string }> {
-  const res = await postDeclaration(email);
-  expect(res.status).toBe(200);
-  const body = (await res.json()) as { data: { requestId: string } };
-  await stack.drainJobs();
-  return body.data;
-}
-
-function mailsTo(address: string) {
-  return emailTransport.sent.filter((mail) => mail.to === address);
-}
-
-function revokeLinkOf(email: string, mailIndex = 0): URL {
-  const html = mailsTo(email)[mailIndex]?.html ?? "";
-  const href = /href="([^"]*zuruecknehmen[^"]*)"/.exec(html)?.[1];
-  expect(href).toBeDefined();
-  // The mail HTML entity-encodes the query separators; a mail client decodes them.
-  return new URL((href ?? "").replaceAll("&amp;", "&").replaceAll("&#x3D;", "="));
-}
-
-function revokeForm(link: URL, overrides: Record<string, string> = {}): string {
-  return new URLSearchParams({
-    r: link.searchParams.get("r") ?? "",
-    t: link.searchParams.get("t") ?? "",
-    tenant: link.searchParams.get("tenant") ?? "",
-    ...overrides,
-  }).toString();
-}
-
-async function postRevocation(body: string): Promise<Response> {
-  return stack.app.request(
-    REVOCATION_PATHS.de,
-    {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body,
-    },
-    nextClientIp(),
-  );
-}
-
-async function streamEvents(tenantNumber: number, type: string) {
-  const events = await loadAggregate(
-    stack.db,
-    subscriptionAggregateId(testTenantId(tenantNumber)),
-    testTenantId(tenantNumber),
-    { includeArchived: true },
-  );
-  return events.filter((e) => e.type === type);
-}
-
-describe("receipt mail link", () => {
-  test("a matched declaration gets a link to the fixed revoke path on the base origin, an unmatched one gets none", async () => {
-    await seedMatchedAdmin("matched@example.com", 8301);
-
-    const matched = await declare("matched@example.com");
-    await declare("nobody@example.com");
-
-    const link = revokeLinkOf("matched@example.com");
-    expect(link.origin).toBe(BASE_URL);
-    expect(link.pathname).toBe(REVOCATION_PATHS.de);
-    expect(link.searchParams.get("r")).toBe(matched.requestId);
-    expect(link.searchParams.get("tenant")).toBe(testTenantId(8301));
-    expect(mailsTo("matched@example.com")[0]?.html).toContain("Diese Kündigung war ich nicht");
-    const unmatchedHtml = mailsTo("nobody@example.com")[0]?.html ?? "";
-    expect(unmatchedHtml).not.toContain("zuruecknehmen");
-    expect(unmatchedHtml).not.toContain("Diese Kündigung war ich nicht");
-    const declared = await streamEvents(8301, CONTRACT_TERMINATION_DECLARED_EVENT_QN);
-    const declaredPayload = declared[0]?.payload as { revocationTokenHash?: string } | undefined;
-    const storedHash = declaredPayload?.revocationTokenHash;
-    expect(storedHash).toHaveLength(64);
-    expect(JSON.stringify(declared[0]?.payload)).not.toContain(link.searchParams.get("t") ?? "x");
-  });
-});
-
-describe("revoke pages", () => {
-  test("GET shows the confirmation form and changes nothing", async () => {
-    await seedMatchedAdmin("get@example.com", 8302);
-    await declare("get@example.com");
-    const link = revokeLinkOf("get@example.com");
-
-    const res = await stack.app.request(`${link.pathname}${link.search}`, {}, nextClientIp());
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("x-frame-options")).toBe("DENY");
-    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
-    const html = await res.text();
+describe("the revoke page", () => {
+  test("asks first and changes nothing", async () => {
+    const { link, revoked } = await cancelledContract();
+    const response = await shop.page(`${link.pathname}${link.search}`);
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    const html = await htmlOf(response);
     expect(html).toContain('type="hidden" name="t"');
     expect(html).toContain("Kündigung zurücknehmen?");
-    expect(await streamEvents(8302, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(0);
-    expect(resumeCalls).toEqual([]);
+    expect(await revoked()).toEqual([]);
+    expect(resumed).toEqual([]);
   });
 
-  test("POST resumes at the provider, records the revocation and tells the operator; a second POST is idempotent", async () => {
-    await seedMatchedAdmin("revoke@example.com", 8303);
-    const { requestId } = await declare("revoke@example.com");
-    expect(cancelCalls).toEqual(["sub_8303"]);
-    const link = revokeLinkOf("revoke@example.com");
-    emailTransport.sent.length = 0;
-
-    const first = await postRevocation(revokeForm(link));
-    await stack.drainJobs();
-
-    expect(first.status).toBe(200);
-    expect(await first.text()).toContain("Die Kündigung ist zurückgenommen");
-    expect(resumeCalls).toEqual(["sub_8303"]);
-    const revoked = await streamEvents(8303, CONTRACT_TERMINATION_REVOKED_EVENT_QN);
-    expect(revoked.map((e) => (e.payload as { requestId: string }).requestId)).toEqual([requestId]);
-    const notices = mailsTo(OPERATOR_EMAIL);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]?.html).toContain("Postfachinhaber");
-
-    const second = await postRevocation(revokeForm(link));
-    await stack.drainJobs();
-
-    expect(second.status).toBe(200);
-    expect(await second.text()).toContain("Schon zurückgenommen");
-    expect(resumeCalls).toEqual(["sub_8303"]);
-    expect(await streamEvents(8303, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(1);
-    expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(1);
-  });
-
-  test("a wrong token, an unknown request and a foreign tenant get the same generic answer and revoke nothing", async () => {
-    await seedMatchedAdmin("tamper@example.com", 8304);
-    await declare("tamper@example.com");
-    const link = revokeLinkOf("tamper@example.com");
-
-    const wrongToken = await postRevocation(
-      revokeForm(link, { t: `${link.searchParams.get("t")}x` }),
-    );
-    const unknownRequest = await postRevocation(revokeForm(link, { r: generateId() }));
-    const foreignTenant = await postRevocation(revokeForm(link, { tenant: testTenantId(8399) }));
-    const missingParams = await postRevocation("");
-
-    for (const res of [wrongToken, unknownRequest, foreignTenant, missingParams]) {
-      expect(res.status).toBe(400);
+  test("resumes, records and tells the operator once, however often it is sent", async () => {
+    const { link, revoked, requestId, subscriptionId } = await cancelledContract();
+    for (const answer of [REVOKED, "Schon zurückgenommen"]) {
+      expect(await htmlOf(await revoke(link))).toContain(answer);
+      await stack.drainJobs();
+      expect(resumed).toEqual([subscriptionId]);
+      expect((await revoked()).map(({ payload }) => payload["requestId"])).toEqual([requestId]);
+      expect(operatorMails()).toHaveLength(1);
+      expect(operatorMails()[0]?.html).toContain("Postfachinhaber");
     }
-    const wrongTokenHtml = await wrongToken.text();
-    expect(wrongTokenHtml).toContain("Link ungültig");
-    expect(await unknownRequest.text()).toBe(wrongTokenHtml);
-    expect(await foreignTenant.text()).toBe(wrongTokenHtml);
-    expect(await missingParams.text()).toBe(wrongTokenHtml);
-    expect(await streamEvents(8304, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(0);
-    expect(resumeCalls).toEqual([]);
   });
 
-  test("a declaration written without a token hash cannot be revoked", async () => {
-    await seedMatchedAdmin("legacy@example.com", 8305);
+  test("answers every wrong link alike and revokes nothing", async () => {
+    const { link, revoked } = await cancelledContract();
+    const answers = [
+      await revoke(link, { t: `${link.searchParams.get("t")}x` }),
+      await revoke(link, { r: generateId() }),
+      await revoke(link, { tenant: crypto.randomUUID() }),
+      await shop.postForm(REVOCATION_PATHS.de, {}),
+    ];
+    const pages = await Promise.all(answers.map((answer) => htmlOf(answer, 400)));
+    expect(pages[0]).toContain("Link ungültig");
+    expect(new Set(pages).size).toBe(1);
+    expect(await revoked()).toEqual([]);
+    expect(resumed).toEqual([]);
+  });
+
+  test("refuses a declaration stored without a token", async () => {
+    const { tenantId, revoked } = await shop.subscriber();
     const requestId = generateId();
-    expectSuccess(
-      await stack.dispatcher.write(
-        SubscriptionFoundationHandlers.declareContractTermination,
-        {
-          requestId,
-          declarationType: "termination",
-          terminationKind: "ordinary",
-          receivedAtIso: TEST_NOW.toString(),
-          locale: "de",
-        },
-        createSystemUser(testTenantId(8305)),
-      ),
+    const stored = await stack.dispatcher.write(
+      SubscriptionFoundationHandlers.declareContractTermination,
+      { requestId, ...ACCOUNT_TERMINATION, receivedAtIso: NOW.toString(), locale: "de" },
+      createSystemUser(tenantId),
     );
+    expectSuccess(stored);
     await stack.drainJobs();
 
-    const res = await postRevocation(
-      new URLSearchParams({ r: requestId, t: "anything", tenant: testTenantId(8305) }).toString(),
-    );
-
-    expect(res.status).toBe(400);
-    expect(await streamEvents(8305, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(0);
+    const fields = { r: requestId, t: "anything", tenant: tenantId };
+    await htmlOf(await shop.postForm(REVOCATION_PATHS.de, fields), 400);
+    expect(await revoked()).toEqual([]);
   });
 
-  test("after the cancellation took effect the answer is too late and nothing is resumed", async () => {
-    await seedMatchedAdmin("late@example.com", 8306);
-    await declare("late@example.com");
-    const link = revokeLinkOf("late@example.com");
-    clockOffsetDays = 400;
-
-    const res = await postRevocation(revokeForm(link));
-
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain("Zu spät für die Rücknahme");
-    expect(resumeCalls).toEqual([]);
-    expect(await streamEvents(8306, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(0);
+  test("is too late once the contract has ended", async () => {
+    const { link, revoked } = await cancelledContract();
+    shop.clock.now = NOW.add({ hours: 24 * 400 });
+    expect(await htmlOf(await revoke(link))).toContain("Zu spät für die Rücknahme");
+    expect(resumed).toEqual([]);
+    expect(await revoked()).toEqual([]);
   });
 
-  test("a revocation arriving while the provider cancel is in flight waits for the record, then resumes", async () => {
-    await seedMatchedAdmin("inflight@example.com", 8307);
-    const release = Promise.withResolvers<void>();
-    const entered = Promise.withResolvers<void>();
-    providerCancelHold = { released: release.promise, entered: () => entered.resolve() };
+  test.each([
+    ["cannot resume", WITHOUT_RESUME, "manuell zurücknehmen"],
+    ["fails to resume", undefined, "konnte nicht zurückgenommen werden"],
+  ])("leaves it to the operator when the provider %s", async (_case, providerName, notice) => {
+    const { link, revoked } = await cancelledContract(providerName);
+    shop.failing.add("resume");
+    await htmlOf(await revoke(link));
+    await stack.drainJobs();
+    expect(await revoked()).toHaveLength(1);
+    expect(resumed).toEqual([]);
+    expect(operatorMails()[0]?.html).toContain(notice);
+  });
+});
 
-    const declared = await postDeclaration("inflight@example.com");
-    expect(declared.status).toBe(200);
+describe("several declarations for one contract", () => {
+  test("resume it only when the last of them is revoked", async () => {
+    const { email, link, revoked, subscriptionId } = await cancelledContract();
+    await declare({ email });
+    const secondLink = revokeLinkFor(email);
+    expect(cancelled).toHaveLength(2);
+
+    await revoke(link);
+    await stack.drainJobs();
+    expect(resumed).toEqual([]);
+    expect(await revoked()).toHaveLength(1);
+
+    await revoke(secondLink);
+    await stack.drainJobs();
+    expect(resumed).toEqual([subscriptionId]);
+    expect(await revoked()).toHaveLength(2);
+  });
+
+  /** Declares, stops at the provider's cancel, sends the revocation meanwhile and lets both end. */
+  const revokeDuringCancel = async (email: string, linkOf: () => Promise<URL> | URL) => {
+    const hold = shop.holdNextCancel();
+    await htmlOf(await shop.requestTermination({ email }));
     const draining = stack.drainJobs();
-    await entered.promise;
-    // The receipt mail and the provider cancel run as separate jobs of the same drain.
-    await waitFor(() => mailsTo("inflight@example.com").length > 0);
-    const link = revokeLinkOf("inflight@example.com");
-
-    // The record holds the per-tenant lock during the provider cancel, so the revocation only finishes after the release.
-    const revoking = postRevocation(revokeForm(link));
-    release.resolve();
-    const res = await revoking;
+    await hold.reached;
+    const revoking = revoke(await linkOf());
+    hold.release();
+    expect(await htmlOf(await revoking)).toContain(REVOKED);
     await draining;
     await stack.drainJobs();
+  };
 
-    expect(await res.text()).toContain("Die Kündigung ist zurückgenommen");
-    expect(cancelCalls).toEqual(["sub_8307"]);
-    expect(resumeCalls).toEqual(["sub_8307"]);
-    expect(await streamEvents(8307, CONTRACT_TERMINATION_REQUESTED_EVENT_QN)).toHaveLength(1);
-    expect(await streamEvents(8307, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(1);
+  test("a revocation during its own cancellation waits for it and resumes", async () => {
+    const { email, subscriptionId, requested, revoked } = await shop.subscriber();
+    await revokeDuringCancel(email, async () => {
+      await waitFor(() => mailsTo(email).length > 0);
+      return revokeLinkFor(email);
+    });
+    expect(cancelled).toHaveLength(1);
+    expect(resumed).toEqual([subscriptionId]);
+    expect(await requested()).toHaveLength(1);
+    expect(await revoked()).toHaveLength(1);
   });
 
-  test("revoking one of two period-end cancellations keeps the subscription cancelled until the last one is revoked", async () => {
-    await seedMatchedAdmin("two@example.com", 8310);
-    await declare("two@example.com");
-    await declare("two@example.com");
-    const linkA = revokeLinkOf("two@example.com", 0);
-    const linkB = revokeLinkOf("two@example.com", 1);
-    expect(cancelCalls).toEqual(["sub_8310", "sub_8310"]);
-
-    await postRevocation(revokeForm(linkA));
-    await stack.drainJobs();
-    expect(resumeCalls).toEqual([]);
-    expect(await streamEvents(8310, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(1);
-
-    await postRevocation(revokeForm(linkB));
-    await stack.drainJobs();
-    expect(resumeCalls).toEqual(["sub_8310"]);
-    expect(await streamEvents(8310, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(2);
-  });
-
-  test("revoking A while B's provider cancel is in flight does not resume the subscription B cancels", async () => {
-    await seedMatchedAdmin("race@example.com", 8311);
-    await declare("race@example.com");
-    const linkA = revokeLinkOf("race@example.com", 0);
-    const release = Promise.withResolvers<void>();
-    const entered = Promise.withResolvers<void>();
-    providerCancelHold = { released: release.promise, entered: () => entered.resolve() };
-
-    const declaringB = await postDeclaration("race@example.com");
-    expect(declaringB.status).toBe(200);
-    const draining = stack.drainJobs();
-    await entered.promise;
-    const revokingA = postRevocation(revokeForm(linkA));
-    release.resolve();
-    const res = await revokingA;
-    await draining;
-    await stack.drainJobs();
-
-    expect(await res.text()).toContain("Die Kündigung ist zurückgenommen");
-    expect(resumeCalls).toEqual([]);
-    expect(cancelCalls).toEqual(["sub_8311", "sub_8311"]);
-    expect(await streamEvents(8311, CONTRACT_TERMINATION_REQUESTED_EVENT_QN)).toHaveLength(2);
-    expect(await streamEvents(8311, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(1);
-  });
-
-  test("a provider without resumeSubscription asks the operator to undo the cancellation by hand", async () => {
-    await seedMatchedAdmin("noresume@example.com", 8308, PROVIDER_WITHOUT_RESUME);
-    await declare("noresume@example.com");
-    const link = revokeLinkOf("noresume@example.com");
-    emailTransport.sent.length = 0;
-
-    const res = await postRevocation(revokeForm(link));
-    await stack.drainJobs();
-
-    expect(res.status).toBe(200);
-    expect(await streamEvents(8308, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(1);
-    expect(resumeCalls).toEqual([]);
-    expect(mailsTo(OPERATOR_EMAIL)[0]?.html).toContain("manuell zurücknehmen");
-  });
-
-  test("a failing resume still records the revocation and tells the operator", async () => {
-    await seedMatchedAdmin("resumefail@example.com", 8309);
-    await declare("resumefail@example.com");
-    const link = revokeLinkOf("resumefail@example.com");
-    emailTransport.sent.length = 0;
-    resumeFails = true;
-
-    const res = await postRevocation(revokeForm(link));
-    await stack.drainJobs();
-
-    expect(res.status).toBe(200);
-    expect(await streamEvents(8309, CONTRACT_TERMINATION_REVOKED_EVENT_QN)).toHaveLength(1);
-    expect(mailsTo(OPERATOR_EMAIL)[0]?.html).toContain("konnte nicht zurückgenommen werden");
+  test("a revocation during another cancellation does not undo that one", async () => {
+    const { email, link, requested, revoked } = await cancelledContract();
+    await revokeDuringCancel(email, () => link);
+    expect(cancelled).toHaveLength(2);
+    expect(resumed).toEqual([]);
+    expect(await requested()).toHaveLength(2);
+    expect(await revoked()).toHaveLength(1);
   });
 });

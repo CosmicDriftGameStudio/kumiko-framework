@@ -9,6 +9,7 @@ import type {
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
+import { BootValidationError, type BootViolation } from "../boot-validator/boot-rule.ts";
 import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -29,6 +30,26 @@ type FeatureSetup = Parameters<typeof defineFeature>[1];
 /** Defines feature `name` and returns its boot as a thunk: `expect(booting("app", (r) => …)).toThrow(…)`. */
 export function booting(name: string, setup: FeatureSetup): () => void {
   return () => validateBoot([defineFeature(name, setup)]);
+}
+
+/** Like `booting`, but nothing is filled in: translations, sort orders and row navigation are checked. */
+export function rawBooting(name: string, setup: FeatureSetup): () => void {
+  return () => validateBootRaw([defineFeature(name, setup)]);
+}
+
+/** What `boot` reports; empty when it boots. */
+export function violationsOf(boot: () => void): readonly BootViolation[] {
+  try {
+    boot();
+  } catch (error) {
+    if (error instanceof BootValidationError) return error.violations;
+    throw error;
+  }
+  return [];
+}
+
+export function ruleIdsOf(boot: () => void): readonly string[] {
+  return violationsOf(boot).map((violation) => violation.ruleId);
 }
 
 // The raw validator demands translations for the cases that must boot.

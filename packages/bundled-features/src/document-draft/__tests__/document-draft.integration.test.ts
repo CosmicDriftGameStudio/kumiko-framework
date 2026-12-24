@@ -154,6 +154,7 @@ async function seedLease(teamId: string, executor = leaseExecutor): Promise<stri
 const provider = createInMemoryFileProvider();
 const printedHtml: string[] = [];
 const stubService = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url);

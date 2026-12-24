@@ -36,7 +36,8 @@ export function jobRunLoggerCallbacks(
   });
 }
 
-/** Dev-server parity: consume api + worker lanes when jobs are registered. */
+/** Consumes the api and worker lanes, like production also without the `jobs` feature, which only
+ *  adds the run log. */
 export async function startDevJobRunners(opts: {
   readonly registry: Registry;
   readonly db: DbConnection;
@@ -50,12 +51,7 @@ export async function startDevJobRunners(opts: {
   readonly sseBroker?: SseBroker;
 }): Promise<{ readonly runners: readonly JobRunner[]; readonly stop: () => Promise<void> }> {
   const jobs = [...opts.registry.getAllJobs().values()];
-  if (opts.registry.getFeature("jobs") === undefined || jobs.length === 0) {
-    return { runners: [], stop: async () => {} };
-  }
-
   const logger = jobRunLoggerCallbacks(opts.registry, opts.db, opts.sseBroker);
-  if (logger === undefined) return { runners: [], stop: async () => {} };
   const runners: JobRunner[] = [];
   // `?? "worker"` mirrors job-runner's laneForJob: a job without an explicit
   // runIn is enqueued onto the worker lane, so filtering those out would leave

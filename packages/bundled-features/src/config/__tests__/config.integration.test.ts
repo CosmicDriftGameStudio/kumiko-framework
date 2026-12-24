@@ -186,7 +186,7 @@ describe("a tenant key with a system value", () => {
 
   test("hands the system value to every tenant", async () => {
     await set(operator, MAIL_SERVER, "smtp.company.com", "system");
-    expect(await readByBoth(newAdmin(), newAdmin())).toEqual([
+    expect(await readByBoth(newAdmin(), newAdmin())).toStrictEqual([
       "smtp.company.com",
       "smtp.company.com",
     ]);
@@ -196,7 +196,7 @@ describe("a tenant key with a system value", () => {
     const [admin, stranger] = [newAdmin(), newAdmin()];
     await set(operator, MAIL_SERVER, "smtp.company.com", "system");
     await set(admin, MAIL_SERVER, "smtp.own.com", "tenant");
-    expect(await readByBoth(admin, stranger)).toEqual(["smtp.own.com", "smtp.company.com"]);
+    expect(await readByBoth(admin, stranger)).toStrictEqual(["smtp.own.com", "smtp.company.com"]);
 
     await reset(admin, MAIL_SERVER, "tenant");
     expect(await read(admin, MAIL_SERVER)).toBe("smtp.company.com");
@@ -222,7 +222,7 @@ describe("a tenant key", () => {
     const [small, large] = [newAdmin(), newAdmin()];
     await set(small, MAX_ORDERS, 50);
     await set(large, MAX_ORDERS, 200);
-    expect([await read(small, MAX_ORDERS), await read(large, MAX_ORDERS)]).toEqual([50, 200]);
+    expect([await read(small, MAX_ORDERS), await read(large, MAX_ORDERS)]).toStrictEqual([50, 200]);
   });
 });
 

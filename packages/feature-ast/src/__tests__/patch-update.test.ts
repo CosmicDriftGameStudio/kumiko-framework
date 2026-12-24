@@ -140,7 +140,7 @@ describe("updatePattern — writeHandler", () => {
     expect(sf.getFullText()).toBe(
       replaced(PLAIN, [ACCESS, '    access: { roles: ["TenantAdmin"] },']),
     );
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
     const pattern = reparsedHandler(sf);
     expect(pattern).toMatchObject({ access });
     expect(pattern.schemaSource?.raw).toBe("z.object({})");
@@ -150,7 +150,7 @@ describe("updatePattern — writeHandler", () => {
   test.each(WHOLE_FILE_CASES)("%s", (_name, source, change, handlerName, expected) => {
     const sf = patched(source, change, handlerName);
     expect(sf.getFullText()).toBe(expected);
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 
   test("shorthand `{ ..., rateLimit }` becomes `rateLimit: {...}`", () => {
@@ -165,7 +165,7 @@ describe("updatePattern — writeHandler", () => {
       '    rateLimit: { per: "tenant", limit: 20, windowSeconds: 300 },',
     );
     expect(sf.getFullText()).not.toMatch(/\n\s*rateLimit,\n/);
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 
   test("unset on a single-line literal removes only the target property, not the whole call", () => {
@@ -179,7 +179,7 @@ describe("updatePattern — writeHandler", () => {
     expect(pattern.description).toBeUndefined();
     expect(pattern.schemaSource?.raw).toBe("z.object({})");
     expect(pattern.handlerBody?.raw).toBe("async () => {}");
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 
   test("two set keys + one unset key in a single change apply correctly (node invalidation)", () => {
@@ -194,7 +194,7 @@ describe("updatePattern — writeHandler", () => {
     expect(pattern.rateLimit).toBeUndefined();
     expect(pattern.schemaSource?.raw).toBe("z.object({})");
     expect(pattern.handlerBody?.raw).toBe("async () => {}");
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 });
 
@@ -231,7 +231,7 @@ describe("updatePattern — queryHandler / streamHandler", () => {
     );
     updatePattern(sf, change);
     expect(findPattern(reparsedPatterns(sf), kind)).toMatchObject(change.set);
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 });
 
@@ -337,7 +337,7 @@ describe("updatePattern — combined set/unset and multiple appended keys", () =
 
   function patchAndReparse(source: string, change: Change) {
     const sf = patched(source, change, "x");
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
     return { text: sf.getFullText(), pattern: reparsedHandler(sf) };
   }
 
@@ -387,7 +387,7 @@ describe("updatePattern — combined set/unset and multiple appended keys", () =
       '{\n    name: "x",\n    schema: z.object({}),\n    handler: async () => {},\n    description: "old",\n    access: { openToAll: { reason: "test" } } }',
     );
     const sf = sourceFile(source);
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
     const change: Change = {
       set: { agent: { enabled: true } as never },
       unset: ["description"],
@@ -405,12 +405,12 @@ describe("updatePattern — quoted keys", () => {
     const text = sf.getFullText();
     expect(text.match(/description/g)).toHaveLength(1);
     expect(text).toContain('"new"');
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 
   test("unset removes a string-literal key", () => {
     const sf = patched(QUOTED, { set: {}, unset: ["description"] });
     expect(sf.getFullText()).not.toContain("description");
-    expect(syntaxErrors(sf)).toEqual([]);
+    expect(syntaxErrors(sf)).toStrictEqual([]);
   });
 });

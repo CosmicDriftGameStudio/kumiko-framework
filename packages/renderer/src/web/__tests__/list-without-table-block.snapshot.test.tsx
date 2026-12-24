@@ -1,41 +1,24 @@
 // Pins the markup of lists that do NOT declare a `table` block: the block's
 // rollout must not change a single byte for them.
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type {
   EntityDefinition,
   EntityListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { cleanup, render as plainRender, screen } from "@testing-library/react";
 import type { EditRelatedListSectionViewModel } from "../../headless/index.ts";
 import {
   AppFeaturesProvider,
   createStaticLocaleResolver,
   DispatcherProvider,
-  type FeatureSchema,
-  type LiveEventSubscriber,
-  LiveEventsProvider,
   LocaleProvider,
-  NavProvider,
-  PrimitivesProvider,
   RelatedListSection,
   RenderList,
-  TokensProvider,
 } from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
-import { defaultPrimitives } from "../primitives/index.tsx";
-import { defaultTokens } from "../tokens.ts";
-import { atViewportWidth, createMockDispatcher, render } from "./test-utils.tsx";
+import { atViewportWidth, createMockDispatcher, render, screen } from "./test-utils.tsx";
 
-afterEach(cleanup);
-
-const taskEntity = {
-  fields: {
-    title: { type: "text", sortable: true },
-    status: { type: "select", options: ["open", "done"] },
-    priority: { type: "number", sortable: true },
-  },
-} as unknown as EntityDefinition;
+const options = (...values: readonly string[]) =>
+  values.map((value) => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }));
 
 const listScreen: EntityListScreenDefinition = {
   id: "tasks:screen:task-list",
@@ -44,77 +27,20 @@ const listScreen: EntityListScreenDefinition = {
   columns: ["title", "status", "priority"],
 };
 
-const rows = [
-  { id: "r1", title: "Alpha", status: "open", priority: 3 },
-  { id: "r2", title: "Beta", status: "done", priority: 1 },
-  { id: "r3", title: "Gamma", status: "open", priority: 2 },
-];
+const task = {
+  fields: {
+    title: { type: "text", sortable: true },
+    status: { type: "select", options: ["open", "done"] },
+    priority: { type: "number", sortable: true },
+  },
+} as unknown as EntityDefinition;
 
-function stableMarkup(): string {
-  // React useId / Radix ids depend on mount order across tests and files.
-  return document.body.innerHTML.replace(/:r[0-9a-z]+:/g, ":rX:").replace(/_r_[0-9a-z]+_/g, "_rX_");
-}
-
-function renderFullList(): void {
-  render(
-    <RenderList
-      screen={listScreen}
-      entity={taskEntity}
-      rows={rows}
-      featureName="tasks"
-      searchable
-      searchValue="al"
-      onSearchChange={() => {}}
-      sort={{ field: "title", dir: "asc" }}
-      onSortChange={() => {}}
-      pager={{ page: 2, limit: 3, total: 9, onPageChange: () => {} }}
-      filterFacets={[
-        {
-          field: "status",
-          label: "Status",
-          options: [
-            { value: "open", label: "Open" },
-            { value: "done", label: "Done" },
-          ],
-        },
-      ]}
-      filterValues={{ status: ["open"] }}
-      onFilterChange={() => {}}
-      onFilterReset={() => {}}
-    />,
-  );
-}
-
-const postEntity = {
+const post = {
   fields: {
     kanal: { type: "select", options: ["mobile.de", "instagram"] },
     status: { type: "select", options: ["geplant", "gepostet"] },
   },
 } as unknown as EntityDefinition;
-
-const features: readonly FeatureSchema[] = [
-  { featureName: "campaigns", entities: { post: postEntity }, screens: [] },
-];
-
-const relatedRows = [
-  { id: "p1", kanal: "mobile.de", status: "gepostet" },
-  { id: "p2", kanal: "instagram", status: "geplant" },
-];
-
-const dispatcher = createMockDispatcher({
-  query: async () => ({ isSuccess: true, data: { rows: relatedRows, nextCursor: null } }),
-  write: async () => ({ isSuccess: true, data: null }),
-  batch: async () => ({ isSuccess: true, results: [] }),
-});
-
-const nav = createStubNav();
-const liveEvents: LiveEventSubscriber = () => () => {};
-const tokens = {
-  tokens: defaultTokens,
-  mode: "light" as const,
-  setMode: () => {},
-  toggleMode: () => {},
-};
 
 const section: EditRelatedListSectionViewModel = {
   kind: "relatedList",
@@ -124,55 +50,71 @@ const section: EditRelatedListSectionViewModel = {
   columns: ["kanal", "status"],
   searchable: true,
   facets: [
-    {
-      field: "status",
-      type: "select",
-      label: "Status",
-      options: [
-        { value: "geplant", label: "Geplant" },
-        { value: "gepostet", label: "Gepostet" },
-      ],
-    },
+    { field: "status", type: "select", label: "Status", options: options("geplant", "gepostet") },
   ],
 };
 
-describe("lists without a table block", () => {
-  test("table layout with facets, search, sort and pager", () => {
-    atViewportWidth(1024, () => {
-      renderFullList();
-      expect(stableMarkup()).toMatchSnapshot();
-    });
-  });
+function stableMarkup(): string {
+  // React useId / Radix ids depend on mount order across tests and files.
+  return document.body.innerHTML.replace(/:r[0-9a-z]+:/g, ":rX:").replace(/_r_[0-9a-z]+_/g, "_rX_");
+}
 
-  test("card layout (narrow) with facets, search, sort and pager", () => {
-    atViewportWidth(500, () => {
-      renderFullList();
+describe("lists without a table block", () => {
+  test.each([
+    ["table layout", 1024],
+    ["card layout (narrow)", 500],
+  ])("%s with facets, search, sort and pager", (_name, width) => {
+    atViewportWidth(width, () => {
+      render(
+        <RenderList
+          screen={listScreen}
+          entity={task}
+          rows={[
+            { id: "r1", title: "Alpha", status: "open", priority: 3 },
+            { id: "r2", title: "Beta", status: "done", priority: 1 },
+            { id: "r3", title: "Gamma", status: "open", priority: 2 },
+          ]}
+          featureName="tasks"
+          searchable
+          searchValue="al"
+          onSearchChange={() => {}}
+          sort={{ field: "title", dir: "asc" }}
+          onSortChange={() => {}}
+          pager={{ page: 2, limit: 3, total: 9, onPageChange: () => {} }}
+          filterFacets={[{ field: "status", label: "Status", options: options("open", "done") }]}
+          filterValues={{ status: ["open"] }}
+          onFilterChange={() => {}}
+          onFilterReset={() => {}}
+        />,
+      );
       expect(stableMarkup()).toMatchSnapshot();
     });
   });
 
   test("relatedList section with facets", async () => {
-    plainRender(
-      <TokensProvider value={tokens}>
-        <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-          <PrimitivesProvider value={defaultPrimitives}>
-            <NavProvider value={nav}>
-              <LiveEventsProvider value={liveEvents}>
-                <DispatcherProvider dispatcher={dispatcher}>
-                  <AppFeaturesProvider features={features}>
-                    <RelatedListSection
-                      section={section}
-                      parentId="c1"
-                      record={{ id: "c1" }}
-                      featureName="campaigns"
-                    />
-                  </AppFeaturesProvider>
-                </DispatcherProvider>
-              </LiveEventsProvider>
-            </NavProvider>
-          </PrimitivesProvider>
-        </LocaleProvider>
-      </TokensProvider>,
+    const rows = [
+      { id: "p1", kanal: "mobile.de", status: "gepostet" },
+      { id: "p2", kanal: "instagram", status: "geplant" },
+    ];
+    const dispatcher = createMockDispatcher({
+      query: async () => ({ isSuccess: true, data: { rows, nextCursor: null } }),
+    });
+    render(
+      // Without the default texts: the snapshot shows the bare keys.
+      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <AppFeaturesProvider
+            features={[{ featureName: "campaigns", entities: { post }, screens: [] }]}
+          >
+            <RelatedListSection
+              section={section}
+              parentId="c1"
+              record={{ id: "c1" }}
+              featureName="campaigns"
+            />
+          </AppFeaturesProvider>
+        </DispatcherProvider>
+      </LocaleProvider>,
     );
     await screen.findByTestId("row-p1");
     expect(stableMarkup()).toMatchSnapshot();

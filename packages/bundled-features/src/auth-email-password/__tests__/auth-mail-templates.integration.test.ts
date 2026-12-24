@@ -1,173 +1,85 @@
-// Auth mails are stored templates: a tenant can override the system text, a
-// missing variable fails the sending write instead of a broken mail, and the
-// boot seed is idempotent (the generated html must equal what the seed stores).
+// Auth mails are stored templates: a tenant can replace the system text, and a missing variable
+// fails the write instead of sending a broken mail.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
-import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { probeWriteHandler } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
-import { hashPassword } from "../../shared/index.ts";
 import { TemplateResolverHandlers } from "../../template-resolver/web/qualified-names.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthMailNotificationTypes } from "../mail-notifications.ts";
-import { seedUser } from "../seeding.ts";
-import { AuthHandlers } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { authStackForSuite, INVITE, unusedEmail } from "./auth-stage.ts";
 
-registerMailTranslations("de", localeDeBundle);
-
-const APP_ACCEPT_URL = "https://app.example.com/invite/accept";
-const emailTransport = createInMemoryTransport();
+const slug = AuthMailNotificationTypes.invite;
 
 const probeFeature = defineFeature("auth-mail-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.writeHandler(
-    defineWriteHandler({
-      name: "invite-without-link",
-      schema: z.object({ email: z.string() }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      handler: async (event, ctx) => {
-        if (!ctx.notify) throw new Error("notify is not wired");
-        await ctx.notify(AuthMailNotificationTypes.invite, {
-          route: { email: event.payload.email },
-          // actionUrl, validFor, validUntil and role are required by the template.
-          data: { appName: "Probe" },
-        });
-        return { isSuccess: true, data: {} };
-      },
+    probeWriteHandler("invite-without-link", z.object({ email: z.string() }), (ctx, { email }) => {
+      if (!ctx.notify) throw new Error("notify is not wired");
+      // The template also requires actionUrl, validFor, validUntil and role.
+      return ctx.notify(slug, { route: { email }, data: { appName: "Probe" } });
     }),
   );
 });
 
-let tenantId: ReturnType<typeof crypto.randomUUID>;
-let adminId: string;
+const { stack, sentMails, inviteToken, accountInNewTenant } = authStackForSuite({
+  mails: true,
+  auth: { invite: INVITE },
+  features: [probeFeature],
+});
+const newAdmin = () => accountInNewTenant({ roles: ["Admin", "TenantAdmin"] });
+const variable = (name: string) => `<span data-variable="${name}"></span>`;
 
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    ...identityFeatures(),
-    ...authMailRendererFeatures(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
-    }),
-    createAuthEmailPasswordFeature({ invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL } }),
-    probeFeature,
-  ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    configResolver: createConfigResolver(),
-  }),
-  authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
-  },
-}));
+test("a published template of the tenant replaces the system text", async () => {
+  const admin = await newAdmin();
+  await inviteToken(admin, unusedEmail(), "Admin");
+  expect(sentMails[0]?.text).not.toContain("OVERRIDE");
 
-beforeAll(async () => {
+  const valid = `valid ${variable("validFor")} until ${variable("validUntil")}`;
+  const draft = {
+    slug,
+    kind: "mail",
+    locale: "en",
+    content: `<p>OVERRIDE for ${variable("appName")} as ${variable("role")}, ${valid}</p>
+      <p><a data-button href="{{actionUrl}}">Join now</a></p>`,
+    contentFormat: "html",
+    meta: { subject: "Tenant subject for {{appName}}" },
+    variableSchema: {},
+    linkedResources: {},
+  };
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    TemplateResolverHandlers.upsertTenant,
+    draft,
+    admin,
+  );
+  await stack.http.writeOk(TemplateResolverHandlers.publish, { id }, admin);
+
+  const email = unusedEmail();
+  await inviteToken(admin, email, "Admin");
+  expect(sentMails[1]).toMatchObject({ to: email, subject: "Tenant subject for Workspace" });
+  expect(sentMails[1]?.text).toContain("OVERRIDE");
+  expect(sentMails[1]?.text).toContain(`${INVITE.appUrl}?token=`);
+});
+
+test("a write that notifies without a required variable fails and sends nothing", async () => {
+  const attempts = async () => (await selectMany(stack.db, deliveryAttemptsTable, {})).length;
+  const before = await attempts();
+
+  const type = "auth-mail-probe:write:invite-without-link";
+  const error = await stack.http.writeErr(type, { email: unusedEmail() }, await newAdmin());
+
+  expect(error.message).toContain(slug);
+  expect(sentMails).toHaveLength(0);
+  expect(await attempts()).toBe(before);
+});
+
+test("a second boot seed writes no event", async () => {
+  const before = await selectMany(stack.db, eventsTable, {});
+  expect(before.length).toBeGreaterThan(0);
   await seedAuthMailTemplates(stack);
-
-  tenantId = crypto.randomUUID();
-  await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId.slice(0, 8)}`, name: "Tenant" });
-  ({ id: adminId } = await seedUser(stack.db, {
-    email: "admin@example.com",
-    displayName: "Admin",
-    passwordHash: await hashPassword("admin-pw-1234"),
-    emailVerified: true,
-  }));
-  await seedTenantMembership(stack.db, { userId: adminId, tenantId, roles: ["Admin"] });
-});
-
-beforeEach(async () => {
-  emailTransport.sent.length = 0;
-  await stack.redis.flushNamespace();
-});
-
-function adminSession() {
-  return { id: adminId, tenantId, roles: ["Admin"] };
-}
-
-function tenantAdminSession() {
-  return { id: adminId, tenantId, roles: ["TenantAdmin"] };
-}
-
-const INVITE_SLUG = AuthMailNotificationTypes.invite;
-
-const overrideBody =
-  '<p>OVERRIDE for <span data-variable="appName"></span> as <span data-variable="role"></span>,' +
-  ' valid <span data-variable="validFor"></span> until <span data-variable="validUntil"></span></p>' +
-  '<p><a data-button href="{{actionUrl}}">Join now</a></p>';
-
-describe("auth mail templates", () => {
-  test("a tenant's published template replaces the system text for that tenant's mails", async () => {
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "before@example.com", role: "Admin" },
-      adminSession(),
-    );
-    expect(emailTransport.sent[0]?.text).not.toContain("OVERRIDE");
-
-    const draft = await stack.http.writeOk<{ id: string }>(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        slug: INVITE_SLUG,
-        kind: "mail",
-        locale: "en",
-        content: overrideBody,
-        contentFormat: "html",
-        meta: { subject: "Tenant subject for {{appName}}" },
-        variableSchema: {},
-        linkedResources: {},
-      },
-      tenantAdminSession(),
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.publish,
-      { id: draft.id },
-      tenantAdminSession(),
-    );
-
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "after@example.com", role: "Admin" },
-      adminSession(),
-    );
-    const sent = emailTransport.sent.at(-1);
-    expect(sent?.to).toBe("after@example.com");
-    expect(sent?.subject).toBe("Tenant subject for Workspace");
-    expect(sent?.text).toContain("OVERRIDE");
-    expect(sent?.text).toContain(`${APP_ACCEPT_URL}?token=`);
-  });
-
-  test("a write that notifies without a required variable fails and sends nothing", async () => {
-    const attemptsBefore = (await selectMany(stack.db, deliveryAttemptsTable, {})).length;
-    const err = await stack.http.writeErr(
-      "auth-mail-probe:write:invite-without-link",
-      { email: "nobody@example.com" },
-      adminSession(),
-    );
-
-    expect(String(err.message ?? "")).toContain(INVITE_SLUG);
-    expect(emailTransport.sent).toHaveLength(0);
-    expect(await selectMany(stack.db, deliveryAttemptsTable, {})).toHaveLength(attemptsBefore);
-  });
-
-  test("the boot seed is idempotent: a second run writes no event", async () => {
-    const before = await selectMany(stack.db, eventsTable, {});
-    expect(before.length).toBeGreaterThan(0);
-
-    await seedAuthMailTemplates(stack);
-
-    expect(await selectMany(stack.db, eventsTable, {})).toHaveLength(before.length);
-  });
+  expect(await selectMany(stack.db, eventsTable, {})).toHaveLength(before.length);
 });

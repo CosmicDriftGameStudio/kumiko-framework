@@ -45,7 +45,7 @@ describe("Dialog native: bare dialog asks the system", () => {
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(alertSpy.mock.calls[0]?.[0]).toBe("Mieter löschen?");
     expect(alertSpy.mock.calls[0]?.[1]).toBe("Nicht rückgängig.");
-    expect(alertButtons().map((button) => button.text)).toEqual(["Cancel", "Confirm"]);
+    expect(alertButtons().map((button) => button.text)).toStrictEqual(["Cancel", "Confirm"]);
     expect(alertButtons()[0]?.style).toBe("cancel");
   });
 

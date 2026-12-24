@@ -1,53 +1,43 @@
-// drainEventConsumers — pass-budgeted alternative to
-// `while ((await eventDispatcher.runOnce())?.processed ?? 0) > 0) {}`, which
-// under-drains a backlog bigger than one dispatcher batch and gives no
-// diagnostics when a consumer is stuck.
-
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { emptyStackBeforeEachTest } from "../../helpers/suite-stage.ts";
+import { setupTestStackForSuite } from "../../helpers/test-stack-for-suite.ts";
 import { drainEventConsumers } from "../drain-event-consumers.ts";
-import { resetEventStore } from "../table-helpers.ts";
-import { setupTestStack, type TestStack } from "../test-stack.ts";
 
-const admin = TestUsers.admin;
-const TRACKER_QN = "drain-test:projection:tracker";
-const POISON_QN = "drain-test:projection:poison";
+const TRACKER = "drain-test:projection:tracker";
+const POISON = "drain-test:projection:poison";
 
-// Distinct from POISON_TARGET_NAME (test 3's own poison consumer) so the two
-// scenarios can't accidentally cross-trigger each other's throw branch.
-const CASCADE_TRIGGER_NAME = "cascade-trigger";
-const CASCADE_POISON_NAME = "cascade-poison-must-not-be-processed";
-const POISON_TARGET_NAME = "always-poison";
+const FOLLOWED_BY_ANOTHER = "followed-by-another";
+const WRITTEN_DURING_THE_DRAIN = "written-during-the-drain";
+const REFUSED_BY_POISON = "refused-by-poison";
 
-let observed: string[] = [];
+const observed: string[] = [];
+
+function appendTick(db: Parameters<typeof append>[0], name: string) {
+  return append(db, {
+    aggregateId: crypto.randomUUID(),
+    aggregateType: "drain-test-source",
+    tenantId: TestUsers.admin.tenantId,
+    expectedVersion: 0,
+    type: "drain-test.tick",
+    eventVersion: 1,
+    payload: { name },
+    metadata: { userId: TestUsers.admin.id },
+  });
+}
 
 const drainTestFeature = defineFeature("drain-test", (r) => {
   r.multiStreamProjection({
     name: "tracker",
     apply: {
       "drain-test.tick": async (event, tx) => {
-        const name = (event.payload as { name: string }).name;
-        if (name === CASCADE_POISON_NAME) {
-          throw new Error(`tracker must not process the post-snapshot cascade: ${name}`);
-        }
+        const name = String(event.payload["name"]);
+        // Stuck on this one for good: a drain that waited for it would run out of passes.
+        if (name === WRITTEN_DURING_THE_DRAIN) throw new Error(`tracker must not need ${name}`);
         observed.push(name);
-        // Simulates a consumer whose own handler writes a follow-up event —
-        // drainEventConsumers snapshots the target once, so this write must
-        // never be waited on.
-        if (name === CASCADE_TRIGGER_NAME) {
-          await append(tx, {
-            aggregateId: crypto.randomUUID(),
-            aggregateType: "drain-test-source",
-            tenantId: admin.tenantId,
-            expectedVersion: 0,
-            type: "drain-test.tick",
-            eventVersion: 1,
-            payload: { name: CASCADE_POISON_NAME },
-            metadata: { userId: admin.id },
-          });
-        }
+        if (name === FOLLOWED_BY_ANOTHER) await appendTick(tx, WRITTEN_DURING_THE_DRAIN);
       },
     },
   });
@@ -55,122 +45,58 @@ const drainTestFeature = defineFeature("drain-test", (r) => {
     name: "poison",
     apply: {
       "drain-test.tick": async (event) => {
-        const name = (event.payload as { name: string }).name;
-        if (name === POISON_TARGET_NAME) {
-          throw new Error(`boom: ${name}`);
-        }
+        const name = String(event.payload["name"]);
+        if (name === REFUSED_BY_POISON) throw new Error(`boom: ${name}`);
       },
     },
   });
 });
 
-async function appendTick(name: string): Promise<void> {
-  await append(stack.db, {
-    aggregateId: crypto.randomUUID(),
-    aggregateType: "drain-test-source",
-    tenantId: admin.tenantId,
-    expectedVersion: 0,
-    type: "drain-test.tick",
-    eventVersion: 1,
-    payload: { name },
-    metadata: { userId: admin.id },
-  });
-}
-
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [drainTestFeature], systemHooks: [] });
-});
-
-afterEach(async () => {
-  observed = [];
-  await resetEventStore(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 describe("drainEventConsumers", () => {
-  test("backlog larger than the dispatcher batch size gets fully processed", async () => {
-    const names = Array.from({ length: 220 }, (_, i) => `evt-${i}`);
-    for (const name of names) await appendTick(name);
-
-    await drainEventConsumers({ db: stack.db, eventDispatcher: stack.eventDispatcher }, [
-      TRACKER_QN,
-    ]);
-
-    expect(observed.sort()).toEqual([...names].sort());
+  const stack = setupTestStackForSuite(() => ({ features: [drainTestFeature], systemHooks: [] }));
+  // Also puts the consumers back to their start: a stuck one would stay stuck.
+  emptyStackBeforeEachTest(stack);
+  beforeEach(() => {
+    observed.length = 0;
   });
 
-  test("an event written after the HWM snapshot does not block", async () => {
-    await appendTick(CASCADE_TRIGGER_NAME);
+  test("a backlog larger than one dispatcher batch is processed completely", async () => {
+    const names = Array.from({ length: 220 }, (_, index) => `evt-${index}`);
+    for (const name of names) await appendTick(stack.db, name);
 
-    await drainEventConsumers({ db: stack.db, eventDispatcher: stack.eventDispatcher }, [
-      TRACKER_QN,
-    ]);
+    await drainEventConsumers(stack, [TRACKER]);
 
-    // The cascade event was written by the handler DURING the drain, after
-    // the target snapshot — proven never processed (would throw otherwise).
-    expect(observed).toEqual([CASCADE_TRIGGER_NAME]);
+    expect(observed.toSorted()).toEqual(names.toSorted());
   });
 
-  test("a throwing consumer exhausts the budget and the error contains lastError", async () => {
-    await appendTick(POISON_TARGET_NAME);
+  test("an event written during the drain is not waited for", async () => {
+    await appendTick(stack.db, FOLLOWED_BY_ANOTHER);
 
-    let caughtMessage: string | undefined;
-    try {
-      await drainEventConsumers(
-        { db: stack.db, eventDispatcher: stack.eventDispatcher },
-        [POISON_QN],
-        { maxPasses: 2 },
-      );
-    } catch (e) {
-      caughtMessage = e instanceof Error ? e.message : String(e);
-    }
+    await drainEventConsumers(stack, [TRACKER]);
 
-    expect(caughtMessage).toBeDefined();
-    expect(caughtMessage).toContain(POISON_QN);
-    expect(caughtMessage).toContain(`lastError=boom: ${POISON_TARGET_NAME}`);
+    expect(observed).toEqual([FOLLOWED_BY_ANOTHER]);
   });
 
-  test.each([0, -1, 1.5, Number.NaN])(
-    "maxPasses %p is rejected instead of returning without draining",
-    async (maxPasses) => {
-      await expect(
-        drainEventConsumers(
-          { db: stack.db, eventDispatcher: stack.eventDispatcher },
-          [TRACKER_QN],
-          { maxPasses },
-        ),
-      ).rejects.toThrow("maxPasses must be a positive integer");
-    },
-  );
+  test("a throwing consumer uses up the passes and is named with its last error", async () => {
+    await appendTick(stack.db, REFUSED_BY_POISON);
 
-  test("an unknown consumer name throws", async () => {
-    let caughtMessage: string | undefined;
-    try {
-      await drainEventConsumers({ db: stack.db, eventDispatcher: stack.eventDispatcher }, [
-        "drain-test:projection:does-not-exist",
-      ]);
-    } catch (e) {
-      caughtMessage = e instanceof Error ? e.message : String(e);
-    }
-
-    expect(caughtMessage).toContain(
-      'consumer "drain-test:projection:does-not-exist" not registered or per-instance',
+    await expect(drainEventConsumers(stack, [POISON], { maxPasses: 2 })).rejects.toThrow(
+      /budget of 2 passes.*drain-test:projection:poison.*lastError=boom: refused-by-poison/s,
     );
   });
 
-  test("missing eventDispatcher raises a clear error", async () => {
-    let caughtMessage: string | undefined;
-    try {
-      await drainEventConsumers({ db: stack.db, eventDispatcher: undefined }, [TRACKER_QN]);
-    } catch (e) {
-      caughtMessage = e instanceof Error ? e.message : String(e);
-    }
+  test.each([0, -1, 1.5, Number.NaN])("maxPasses %p is rejected", async (maxPasses) => {
+    await expect(drainEventConsumers(stack, [TRACKER], { maxPasses })).rejects.toThrow(
+      "maxPasses must be a positive integer",
+    );
+  });
 
-    expect(caughtMessage).toContain("eventDispatcher is undefined");
+  test("an unknown consumer and a stack without dispatcher are named in the error", async () => {
+    await expect(drainEventConsumers(stack, ["drain-test:projection:missing"])).rejects.toThrow(
+      'consumer "drain-test:projection:missing" not registered or per-instance',
+    );
+    await expect(
+      drainEventConsumers({ db: stack.db, eventDispatcher: undefined }, [TRACKER]),
+    ).rejects.toThrow("eventDispatcher is undefined");
   });
 });

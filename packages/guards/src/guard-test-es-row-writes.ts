@@ -53,10 +53,6 @@ const ALLOWLIST: readonly RegExp[] = [
   // The guard's own fixtures and the Biome plugin fixtures of the same rule.
   /^packages\/guards\/src\/__tests__\//,
   /^packages\/framework\/src\/presets\/__tests__\//,
-  // Simulates event-less legacy rows for the backfill.
-  /^packages\/bundled-features\/src\/user-data-rights\/__tests__\/read-users-rebuild-survives-lifecycle\.integration\.test\.ts$/,
-  // Stands in for the handover move, which itself writes directly.
-  /^packages\/bundled-features\/src\/files-tenant-data\/__tests__\/hooks\.integration\.test\.ts$/,
   // Corrupts ciphertext on the projection to exercise the skip path.
   /^packages\/bundled-features\/src\/inbound-mail-foundation\/__tests__\/watch-supervisor\.integration\.test\.ts$/,
   // Proves the database rejects raw event-store writes, so it has to issue them.
@@ -69,41 +65,23 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/auth-mfa\/__tests__\/reencrypt-job\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/config\/__tests__\/config\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/custom-fields\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/custom-fields\/__tests__\/field-access\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/inbound-mail-foundation\/__tests__\/inbound-mail-foundation\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/event-store-executor\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/event-store-executor-write-verbs\.integration\.test\.ts$/,
   /^packages\/framework\/src\/event-store\/__tests__\/backfill-pii\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/pipeline\/__tests__\/search-consumer-named-events\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/search\/__tests__\/search-pii-derived-index\.integration\.test\.ts$/,
   // Seed an event-less legacy row that the code under test must adopt or upcast.
   /^packages\/framework\/src\/__tests__\/reference-data\.integration\.test\.ts$/,
   /^packages\/framework\/src\/pipeline\/__tests__\/load-aggregate-query\.integration\.test\.ts$/,
   // Backdate timestamps that no command can set, to drive retention and cleanup crons.
-  /^packages\/bundled-features\/src\/custom-fields\/__tests__\/retention\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/form-draft\/__tests__\/cleanup\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/form-draft\/__tests__\/feature-optional-config\.integration\.test\.ts$/,
-  /^packages\/server-runtime\/src\/__tests__\/bundled\/tier-engine-resolver\.integration\.test\.ts$/,
   /^samples\/recipes\/public-share-token\/src\/__tests__\/feature\.integration\.test\.ts$/,
   // App user-data delete hooks and probes that stand in for app code deleting its own rows.
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/user-data-rights\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/crypto-shredding\/__tests__\/forget-subject-record\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/user-data-rights\/__tests__\/forget-cleanup-search-purge-ordering\.integration\.test\.ts$/,
   // Rebuild scenarios wipe the projection while the events stay.
   /^packages\/bundled-features\/src\/jobs\/__tests__\/projection-rebuild-job\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/pipeline\/__tests__\/projection-rebuild\.integration\.test\.ts$/,
-  // Deletes rows between pages or batches to simulate concurrent removal for the pager and reindex.
-  /^packages\/framework\/src\/db\/__tests__\/event-store-executor-list\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/search\/__tests__\/reindex-entity\.integration\.test\.ts$/,
   // Plants projection rows without events because detecting them is the behavior under test.
   /^packages\/framework\/src\/db\/__tests__\/assert-no-unreachable-live-rows\.integration\.test\.ts$/,
   // Primitive db tests of the write lock, inserts, codecs and migrations below the executor.
   /^packages\/framework\/src\/db\/__tests__\/executor-managed-write-lock\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/multi-row-insert\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/number-field-fractional\.integration\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/query\/write-brand\.test\.ts$/,
   /^packages\/framework\/src\/db\/__tests__\/schema-migration\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/source-shadow-create\.integration\.test\.ts$/,
   // A hook writes a marker row through its TenantDb, which the event-store helpers do not take.
   /^packages\/bundled-features\/src\/feature-toggles\/__tests__\/feature-toggles\.integration\.test\.ts$/,
 ];

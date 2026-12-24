@@ -57,6 +57,7 @@ export {
 } from "./event-store-writes.ts";
 export { expectErrorIncludes } from "./expect-error.ts";
 export { describeFileProviderContract } from "./file-provider-contract.ts";
+export { freeLoopbackPort } from "./free-loopback-port.ts";
 export {
   getSetCookieRaw,
   getSetCookies,

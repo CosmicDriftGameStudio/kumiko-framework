@@ -223,7 +223,7 @@ async function runTurnTransaction(tx: DbTx, turn: TurnSubject) {
   }
   // Another instance holds the lock, or the consumer is disabled/dead.
   turn.span.setAttribute("consumer.skip_reason", acquired.skip);
-  if (acquired.skip === "dead" && !reportedDeadConsumers.has(key)) {
+  if (acquired.skip === "dead" && acquired.rearmExhausted && !reportedDeadConsumers.has(key)) {
     reportedDeadConsumers.add(key);
     emitEventConsumerRearmExhausted(turn.meter, { consumer: consumer.name, instanceId });
   }

@@ -14,7 +14,6 @@ import { buildEntityTable } from "../db/table-builder.ts";
 import { extractTableInfo } from "../db/table-info.ts";
 import type { TenantDb } from "../db/tenant-db.ts";
 import { hasAccess } from "./access.ts";
-import { IMPLICIT_PROJECTION_SUFFIX } from "./registry-implicit-projections.ts";
 import type { HandlerContext, Registry, SessionUser } from "./types/index.ts";
 
 // The rules only change with the registry, so they are collected once, not per request.
@@ -39,9 +38,7 @@ const queryAccessOf = memoizePerRegistry(collectEntityQueryAccess);
 function implicitProjectionOf(ctx: HandlerContext, entityName: string) {
   return ctx.registry
     .getProjectionsForSource(entityName)
-    .find((projection) =>
-      projection.name.endsWith(`:projection:${entityName}${IMPLICIT_PROJECTION_SUFFIX}`),
-    );
+    .find((projection) => projection.isImplicit === true && projection.source === entityName);
 }
 
 function readTableOf(ctx: HandlerContext, entityName: string, entity: EntityDefinition) {

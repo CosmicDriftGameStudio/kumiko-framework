@@ -1,209 +1,128 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createTestRedis, type TestRedis } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { authEndpointRateLimit, globalIpRateLimit } from "../middleware.ts";
-import { createRateLimitResolver, type RateLimitResolver } from "../resolver.ts";
+import { resolverForEachTest } from "./rate-limit-stage.ts";
 
-let testRedis: TestRedis;
-let resolver: RateLimitResolver;
+const resolver = resolverForEachTest();
 
-beforeAll(async () => {
-  testRedis = await createTestRedis();
-});
+type L1Options = Partial<Parameters<typeof globalIpRateLimit>[0]>;
+type L2Options = Partial<Parameters<typeof authEndpointRateLimit>[0]>;
+type Send = (path: string, ip?: string, method?: string, account?: string) => Promise<Response>;
 
-afterAll(async () => {
-  await testRedis.cleanup();
-});
+// Without a trusted hop x-forwarded-for is ignored and every caller lands in the "unknown" bucket.
+const DEFAULTS = { windowSeconds: 60, trustedProxyHops: 1 };
 
-beforeEach(async () => {
-  await testRedis.flushNamespace();
-  resolver = createRateLimitResolver({
-    redis: testRedis.redis,
-    keyPrefix: "test:rl:",
+function senderTo(app: Hono): Send {
+  app.all("/api/*", (c) => c.text("ok"));
+  return async (path, ip, method = "POST", account) => {
+    const headers = new Headers();
+    if (ip) headers.set("x-forwarded-for", ip);
+    if (account) headers.set("x-account", account);
+    return app.request(`/api${path}`, { method, headers });
+  };
+}
+
+function l1(options: L1Options): Send {
+  const app = new Hono();
+  const limits = { resolver: resolver(), onFailOpen: () => {} };
+  app.use("/api/*", globalIpRateLimit({ ...limits, ...DEFAULTS, ...options }));
+  return senderTo(app);
+}
+
+function l2(options: L2Options): Send {
+  const app = new Hono();
+  const limits = { resolver: resolver(), onFailClosed: () => {} };
+  app.use("/api/auth/*", authEndpointRateLimit({ ...limits, ...DEFAULTS, ...options }));
+  return senderTo(app);
+}
+
+async function statuses(times: number, send: () => Promise<Response>): Promise<number[]> {
+  const seen: number[] = [];
+  for (let i = 0; i < times; i++) seen.push((await send()).status);
+  return seen;
+}
+
+describe.each([
+  ["globalIpRateLimit (L1)", l1],
+  ["authEndpointRateLimit (L2)", l2],
+])("%s", (_name, limited) => {
+  test("one IPv6 /64 shares a bucket, another /64 has its own", async () => {
+    const send = limited({ limit: 3 });
+    const statusOf = async (host: string) =>
+      (await send("/auth/login", `2001:db8:a:${host}`)).status;
+    for (const host of ["1::1", "1::2", "1:ffff::3"]) expect(await statusOf(host)).toBe(200);
+    expect(await statusOf("1::4")).toBe(429);
+    expect(await statusOf("2::1")).toBe(200);
   });
 });
-
-type L1Options = Omit<Parameters<typeof globalIpRateLimit>[0], "resolver" | "onFailOpen">;
-type L2Options = Omit<Parameters<typeof authEndpointRateLimit>[0], "resolver" | "onFailClosed">;
-
-function l1App(options: L1Options) {
-  const app = new Hono();
-  app.use("/api/*", globalIpRateLimit({ resolver, onFailOpen: () => {}, ...options }));
-  app.get("/api/probe", (c) => c.text("ok"));
-  return app;
-}
-
-function l2App(options: L2Options, path = "/auth/*") {
-  const app = new Hono();
-  app.use(path, authEndpointRateLimit({ resolver, onFailClosed: () => {}, ...options }));
-  return app;
-}
-
-const fromIp = (ip: string) => ({ "x-forwarded-for": ip });
-const probe = (app: Hono, ip: string) => app.request("/api/probe", { headers: fromIp(ip) });
-const post = (app: Hono, path: string, headers: Record<string, string>) =>
-  app.request(path, { method: "POST", headers });
-
-// Limit 3: three addresses of one /64 use it up, a fourth is blocked, another /64 is not.
-async function expectSharedIpv6Bucket(
-  block: string,
-  status: (ip: string) => Promise<number>,
-): Promise<void> {
-  for (const host of ["1::1", "1::2", "1:ffff::3"]) {
-    expect(await status(`${block}:${host}`)).toBe(200);
-  }
-  expect(await status(`${block}:1::4`)).toBe(429);
-  expect(await status(`${block}:2::1`)).toBe(200);
-}
 
 describe("globalIpRateLimit (L1)", () => {
-  test("addresses within one IPv6 /64 share a bucket, another /64 is independent", async () => {
-    const app = l1App({ limit: 3, windowSeconds: 60, trustedProxyHops: 1 });
-    await expectSharedIpv6Bucket("2001:db8:a", async (ip) => (await probe(app, ip)).status);
-  });
-
-  test("allows up to limit, blocks at limit+1, returns 429 with headers", async () => {
-    // trustedProxyHops: 1 — the default hops=0 ignores x-forwarded-for outright,
-    // which would collapse the bucket assertion below onto "l1:unknown".
-    const app = l1App({ limit: 3, windowSeconds: 60, trustedProxyHops: 1 });
-
-    for (let i = 0; i < 3; i++) {
-      const res = await probe(app, "10.0.0.1");
-      expect(res.status).toBe(200);
-      // Allowed responses carry the standard headers so a polite client
-      // can self-throttle without first hitting 429.
-      expect(res.headers.get("X-RateLimit-Limit")).toBe("3");
-      expect(res.headers.get("X-RateLimit-Remaining")).toBe(String(2 - i));
+  test("tells the client its budget and answers 429 above the limit, per IP", async () => {
+    const send = l1({ limit: 3 });
+    const limitHeaders = ({ headers }: Response) => [
+      headers.get("X-RateLimit-Limit"),
+      headers.get("X-RateLimit-Remaining"),
+    ];
+    for (const left of ["2", "1", "0"]) {
+      const allowed = await send("/probe", "10.0.0.1", "GET");
+      expect(allowed.status).toBe(200);
+      expect(limitHeaders(allowed)).toEqual(["3", left]);
     }
-    const blocked = await probe(app, "10.0.0.1");
+    const blocked = await send("/probe", "10.0.0.1", "GET");
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get("Retry-After")).toBeTruthy();
-    expect(blocked.headers.get("X-RateLimit-Limit")).toBe("3");
-    expect(blocked.headers.get("X-RateLimit-Remaining")).toBe("0");
-
-    const body = (await blocked.json()) as { error: { code: string; details: { bucket: string } } };
-    expect(body.error.code).toBe("rate_limited");
-    expect(body.error.details.bucket).toBe("l1");
+    expect(limitHeaders(blocked)).toEqual(["3", "0"]);
+    expect(await blocked.json()).toMatchObject({
+      error: { code: "rate_limited", details: { bucket: "l1" } },
+    });
+    expect((await send("/probe", "10.0.0.99", "GET")).status).toBe(200);
   });
 
-  test("isolates per IP — different x-forwarded-for has its own bucket", async () => {
-    const app = l1App({ limit: 2, windowSeconds: 60, trustedProxyHops: 1 });
-
-    await probe(app, "10.0.0.2");
-    await probe(app, "10.0.0.2");
-    expect((await probe(app, "10.0.0.2")).status).toBe(429);
-
-    expect((await probe(app, "10.0.0.99")).status).toBe(200);
+  // Skipping the limit instead would let a caller dodge it by leaving out the header.
+  test("counts callers without a known address in one shared bucket", async () => {
+    const send = l1({ limit: 1, trustedProxyHops: undefined });
+    expect(await statuses(2, () => send("/probe"))).toEqual([200, 429]);
   });
 
-  // The built-in resolver never returns undefined — no x-forwarded-for (or
-  // an untrusted one at hops=0) falls back to a fixed "unknown" bucket
-  // instead of skipping the middleware: skipping would fail open, letting
-  // an attacker omit/rotate the header to dodge L1 entirely.
-  test("no x-forwarded-for: still enforced via the shared 'unknown' bucket, never skipped", async () => {
-    const app = l1App({ limit: 1, windowSeconds: 60 });
-
-    expect((await app.request("/api/probe")).status).toBe(200);
-    expect((await app.request("/api/probe")).status).toBe(429);
-  });
-
-  test("fails open when resolver throws non-RateLimit error (Redis down)", async () => {
-    let onFailCalled = false;
+  test("lets requests through and reports it when Redis is down", async () => {
     const down = async (): Promise<never> => {
       throw new Error("ECONNREFUSED");
     };
-    const app = new Hono();
-    app.use(
-      "/api/*",
-      globalIpRateLimit({
-        resolver: { check: down, enforce: down, enforceAll: down, peek: down },
-        limit: 5,
-        windowSeconds: 60,
-        onFailOpen: () => {
-          onFailCalled = true;
-        },
-      }),
-    );
-    app.get("/api/probe", (c) => c.text("ok"));
-
-    expect((await probe(app, "10.0.0.5")).status).toBe(200);
-    expect(onFailCalled).toBe(true);
+    let failedOpen = 0;
+    const send = l1({
+      resolver: { check: down, enforce: down, enforceAll: down, peek: down },
+      limit: 5,
+      onFailOpen: () => {
+        failedOpen += 1;
+      },
+    });
+    expect((await send("/probe", "10.0.0.5")).status).toBe(200);
+    expect(failedOpen).toBe(1);
   });
 });
 
 describe("authEndpointRateLimit (L2)", () => {
-  test("addresses within one IPv6 /64 share a bucket, another /64 is independent", async () => {
-    const app = l2App({ limit: 3, windowSeconds: 60, trustedProxyHops: 1 });
-    app.post("/auth/login", (c) => c.text("ok"));
-    await expectSharedIpv6Bucket(
-      "2001:db8:b",
-      async (ip) => (await post(app, "/auth/login", fromIp(ip))).status,
-    );
+  test("counts per address and path", async () => {
+    const send = l2({ limit: 2, trustedProxyHops: undefined });
+    expect(await statuses(3, () => send("/auth/login", "10.0.1.1"))).toEqual([200, 200, 429]);
+    expect((await send("/auth/register", "10.0.1.1")).status).toBe(200);
   });
 
-  test("default bucket is ip+path: same IP on different path is independent", async () => {
-    const app = l2App({ limit: 2, windowSeconds: 60 });
-    app.post("/auth/login", (c) => c.text("ok"));
-    app.post("/auth/register", (c) => c.text("ok"));
-
-    const headers = fromIp("10.0.1.1");
-    await post(app, "/auth/login", headers);
-    await post(app, "/auth/login", headers);
-    expect((await post(app, "/auth/login", headers)).status).toBe(429);
-
-    // Different path → separate bucket — register endpoint not affected.
-    expect((await post(app, "/auth/register", headers)).status).toBe(200);
-  });
-
-  test("custom extractTarget: account-aware bucketing isolates per email", async () => {
-    const app = l2App(
-      {
-        limit: 2,
-        windowSeconds: 60,
-        // Real-world: parse JSON body for `email`. Tests pass the email as a header
-        // (body-stream consumption mid-middleware needs a body-shim, out of scope here).
-        extractTarget: async (c) => c.req.header("x-account") ?? undefined,
-      },
-      "/auth/login",
-    );
-    app.post("/auth/login", (c) => c.text("ok"));
-
-    const login = (account: string) =>
-      post(app, "/auth/login", { ...fromIp("10.0.1.5"), "x-account": account });
-
-    await login("user-a");
-    await login("user-a");
-    expect((await login("user-a")).status).toBe(429);
-
-    // Same IP, different account → fresh bucket
+  test("extractTarget counts per account on the same address", async () => {
+    const send = l2({ limit: 2, extractTarget: async (c) => c.req.header("x-account") });
+    const login = (account: string) => send("/auth/login", "10.0.1.5", "POST", account);
+    expect(await statuses(3, () => login("user-a"))).toEqual([200, 200, 429]);
     expect((await login("user-b")).status).toBe(200);
   });
 
-  test("GET /api/auth/tenants is exempt (session read), but POST on the same path is not", async () => {
-    const app = l2App({ limit: 2, windowSeconds: 60 }, "/api/auth/*");
-    app.get("/api/auth/tenants", (c) => c.text("ok"));
-    app.post("/api/auth/tenants", (c) => c.text("ok"));
-    app.post("/api/auth/login", (c) => c.text("ok"));
-
-    const headers = fromIp("10.0.2.1");
-
-    // 10 GETs — none consume the l2:ip:/api/auth/tenants bucket.
+  test("GET /api/auth/tenants is a session read and exempt, POST on it is not", async () => {
+    const send = l2({ limit: 2 });
     for (let i = 0; i < 10; i++) {
-      const res = await app.request("/api/auth/tenants", { headers });
-      expect(res.status).toBe(200);
-      // Exempt requests skip the resolver entirely — no rate-limit headers.
-      expect(res.headers.get("X-RateLimit-Limit")).toBeNull();
+      const read = await send("/auth/tenants", "10.0.2.1", "GET");
+      expect(read.status).toBe(200);
+      expect(read.headers.get("X-RateLimit-Limit")).toBeNull();
     }
-
-    // A separate credential-endpoint bucket is untouched by the above.
-    await post(app, "/api/auth/login", headers);
-    await post(app, "/api/auth/login", headers);
-    expect((await post(app, "/api/auth/login", headers)).status).toBe(429);
-
-    // POST on the exempt path is method-exact, not path-exact — it still
-    // shares the ordinary ip+path bucket and trips at the same limit.
-    await post(app, "/api/auth/tenants", headers);
-    await post(app, "/api/auth/tenants", headers);
-    expect((await post(app, "/api/auth/tenants", headers)).status).toBe(429);
+    expect(await statuses(3, () => send("/auth/login", "10.0.2.1"))).toEqual([200, 200, 429]);
+    expect(await statuses(3, () => send("/auth/tenants", "10.0.2.1"))).toEqual([200, 200, 429]);
   });
 });

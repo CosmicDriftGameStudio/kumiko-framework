@@ -1,7 +1,5 @@
-// Integration test for the drizzle-free boot gate (detectKumikoDrift /
-// assertKumikoSchemaCurrent). In production, this gate blocks container starts:
-// every false positive blocks boot, while every false negative lets schema drift
-// through.
+// Boot gate detectKumikoDrift / assertKumikoSchemaCurrent. In production it blocks container
+// starts: every false positive blocks boot, every false negative lets schema drift through.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,276 +18,207 @@ import { asRawClient } from "../../db/query.ts";
 import { tableExists } from "../../db/schema-inspection.ts";
 import { defineFeature } from "../../engine/define-feature.ts";
 import { createEntity, createTextField } from "../../engine/index.ts";
+import type { FeatureDefinition } from "../../engine/types/index.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { assertKumikoSchemaCurrent, detectKumikoDrift, SchemaDriftError } from "../kumiko-drift.ts";
 
+const CREATE_WIDGET = `CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY);`;
+
 let testDb: BunTestDb;
 let dir: string;
+
+const sql = (statement: string) => asRawClient(testDb.db).unsafe(statement);
 
 beforeAll(async () => {
   await ensureTemporalPolyfill();
   testDb = await createTestDb();
 });
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
+afterAll(() => testDb.cleanup());
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "kumiko-mig-"));
-  // Reset the tracking table and test tables for each test to ensure isolation.
-  await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS "_kumiko_migrations"`);
-  await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS "kdrift_widget"`);
-  await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS "kdrift_gen"`);
-  await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS "kdriftMixed"`);
+  await sql(
+    `DROP TABLE IF EXISTS "_kumiko_migrations", "kdrift_widget", "kdrift_gen", "kdriftMixed"`,
+  );
 });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
-
-function writeMigration(file: string, sql: string): void {
-  writeFileSync(join(dir, file), sql);
+/** A checked-in migration `0001_init` and the snapshot of the tables it is meant to create. */
+function writeInit(migrationSql: string, ...snapshotTables: object[]): void {
+  writeFileSync(join(dir, "0001_init.sql"), migrationSql);
+  writeFileSync(
+    join(dir, ".snapshot.json"),
+    JSON.stringify({ version: 1, tables: snapshotTables }),
+  );
 }
 
-function writeSnapshot(tableNames: readonly string[]): void {
-  const tables = tableNames.map((tableName) => ({ tableName, columns: [] }));
-  writeFileSync(join(dir, ".snapshot.json"), JSON.stringify({ version: 1, tables }));
+const tableOf = (tableName: string) => ({ tableName, columns: [] });
+const WIDGET = tableOf("kdrift_widget");
+
+const applyMigrations = () => runMigrationsFromDir(testDb.db, dir);
+
+async function expectGateOpen(features?: readonly FeatureDefinition[]): Promise<void> {
+  expect(await detectKumikoDrift(testDb.db, dir, features)).toEqual({
+    ok: true,
+    migrationsDirMissing: false,
+    pending: [],
+    checksumMismatches: [],
+    missingTables: [],
+    missingColumns: [],
+    tablesMissingFromSnapshot: [],
+  });
+  await assertKumikoSchemaCurrent(testDb.db, dir, features);
 }
 
-describe("kumiko-drift boot-gate", () => {
+/** The report names exactly `drift` and the boot gate refuses; returns the error text. */
+async function expectGateClosed(
+  drift: object,
+  features?: readonly FeatureDefinition[],
+): Promise<string> {
+  expect(await detectKumikoDrift(testDb.db, dir, features)).toEqual({
+    ok: false,
+    migrationsDirMissing: false,
+    pending: [],
+    checksumMismatches: [],
+    missingTables: [],
+    missingColumns: [],
+    tablesMissingFromSnapshot: [],
+    ...drift,
+  });
+  const error = await assertKumikoSchemaCurrent(testDb.db, dir, features).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(SchemaDriftError);
+  return String(error);
+}
+
+describe("migrations against the database", () => {
   test("applied + table exists → ok", async () => {
-    writeMigration("0001_init.sql", `CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY);`);
-    writeSnapshot(["kdrift_widget"]);
-    await runMigrationsFromDir(testDb.db, dir);
+    writeInit(CREATE_WIDGET, WIDGET);
+    await applyMigrations();
 
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(true);
-    await expect(assertKumikoSchemaCurrent(testDb.db, dir)).resolves.toBeUndefined();
+    await expectGateOpen();
   });
 
   test("checked-in migration not applied → pending drift", async () => {
-    writeMigration("0001_init.sql", `CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY);`);
-    writeSnapshot(["kdrift_widget"]);
-    // NICHT applyen.
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(false);
-    expect(report.pending).toEqual(["0001_init"]);
-    await expect(assertKumikoSchemaCurrent(testDb.db, dir)).rejects.toBeInstanceOf(
-      SchemaDriftError,
-    );
+    writeInit(CREATE_WIDGET, WIDGET);
+
+    await expectGateClosed({ pending: ["0001_init"], missingTables: ["kdrift_widget"] });
   });
 
   test("applied migration edited afterwards → checksum mismatch", async () => {
-    writeMigration("0001_init.sql", `CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY);`);
-    writeSnapshot(["kdrift_widget"]);
-    await runMigrationsFromDir(testDb.db, dir);
+    writeInit(CREATE_WIDGET, WIDGET);
+    await applyMigrations();
+    writeInit(`CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY, "x" int);`, WIDGET);
 
-    // Edit the file afterwards (different content means a different checksum).
-    writeMigration(
-      "0001_init.sql",
-      `CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY, "x" int);`,
-    );
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(false);
-    expect(report.checksumMismatches.map((m) => m.id)).toEqual(["0001_init"]);
+    await expectGateClosed({ checksumMismatches: [expect.objectContaining({ id: "0001_init" })] });
   });
 
   test("snapshot table missing in DB → missingTables", async () => {
-    writeMigration("0001_init.sql", `SELECT 1;`); // applied, but does not create the table
-    writeSnapshot(["kdrift_widget"]);
-    await runMigrationsFromDir(testDb.db, dir);
+    writeInit("SELECT 1;", WIDGET);
+    await applyMigrations();
 
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(false);
-    expect(report.missingTables).toEqual(["kdrift_widget"]);
+    await expectGateClosed({ missingTables: ["kdrift_widget"] });
   });
 
-  test("snapshot column missing in DB → missingColumns (Layer 3, boot-fail not 500)", async () => {
-    // This case: table was migrated from a thin snapshot, the snapshot is
-    // now richer (ride-along columns the generator started emitting). The table
-    // EXISTS (Layer 2 ok) but lacks columns the code will write → without
-    // Layer 3 this surfaces as a runtime-500 on the first write. Layer 3 makes
-    // it a boot-time SchemaDriftError with a regen-hint instead.
-    await asRawClient(testDb.db).unsafe(
-      `CREATE TABLE "kdrift_widget" ("id" uuid PRIMARY KEY, "key" text)`,
-    );
-    writeMigration("0001_init.sql", `SELECT 1;`); // recorded, table pre-exists thin
-    writeFileSync(
-      join(dir, ".snapshot.json"),
-      JSON.stringify({
-        version: 1,
-        tables: [
-          {
-            tableName: "kdrift_widget",
-            columns: [
-              { name: "id", pgType: "uuid", notNull: true },
-              { name: "key", pgType: "text", notNull: true },
-              { name: "envelope", pgType: "jsonb", notNull: true },
-              { name: "metadata", pgType: "jsonb", notNull: true },
-            ],
-            indexes: [],
-            source: "managed",
-          },
-        ],
-      }),
-    );
-    await runMigrationsFromDir(testDb.db, dir);
+  // The table was migrated from a thinner snapshot; without this layer the first write would
+  // answer with a 500 instead of the boot failing with a hint to regenerate.
+  test("snapshot column missing in DB → missingColumns", async () => {
+    await sql(`CREATE TABLE "kdrift_widget" ("id" uuid PRIMARY KEY, "key" text)`);
+    writeInit("SELECT 1;", {
+      tableName: "kdrift_widget",
+      columns: [
+        { name: "id", pgType: "uuid", notNull: true },
+        { name: "key", pgType: "text", notNull: true },
+        { name: "envelope", pgType: "jsonb", notNull: true },
+        { name: "metadata", pgType: "jsonb", notNull: true },
+      ],
+      indexes: [],
+      source: "managed",
+    });
+    await applyMigrations();
 
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(false);
-    expect(report.missingTables).toEqual([]);
-    expect(report.missingColumns).toEqual([
-      { table: "kdrift_widget", columns: ["envelope", "metadata"] },
-    ]);
-    await expect(assertKumikoSchemaCurrent(testDb.db, dir)).rejects.toBeInstanceOf(
-      SchemaDriftError,
-    );
+    await expectGateClosed({
+      missingColumns: [{ table: "kdrift_widget", columns: ["envelope", "metadata"] }],
+    });
   });
 
   test("missing migrations dir → drift (SchemaDriftError, not a raw ENOENT)", async () => {
     rmSync(dir, { recursive: true, force: true });
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(false);
-    expect(report.migrationsDirMissing).toBe(true);
-    expect(report.pending).toEqual([]);
-    const error = await assertKumikoSchemaCurrent(testDb.db, dir).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SchemaDriftError);
-    expect(String(error instanceof Error ? error.message : error)).toContain("migrations: false");
+
+    expect(await expectGateClosed({ migrationsDirMissing: true })).toContain("migrations: false");
   });
 
+  // to_regclass folds unquoted names to lowercase; without the quote_ident round trip every
+  // mixed-case entity table would be reported as drift.
   test("mixed-case snapshot tableName resolves via quote_ident round-trip", async () => {
-    // PostgreSQL folds unquoted identifier case to lowercase (myWidget → mywidget)
-    // in to_regclass, while the DDL via quoteIdent("kdriftMixed") → "kdriftMixed"
-    // preserves case. tableExists must perform a quote_ident round trip;
-    // otherwise every mixed-case entity table produces false-positive drift.
-    await asRawClient(testDb.db).unsafe(`CREATE TABLE "kdriftMixed" ("id" text PRIMARY KEY)`);
+    writeInit(`CREATE TABLE "kdriftMixed" ("id" text PRIMARY KEY);`, tableOf("kdriftMixed"));
+    await applyMigrations();
+
     expect(await tableExists(testDb.db, "kdriftMixed")).toBe(true);
-    // The lowercase variant MUST NOT match — the round trip preserves case.
     expect(await tableExists(testDb.db, "kdriftmixed")).toBe(false);
-
-    writeMigration("0001_init.sql", `CREATE TABLE "kdriftMixed" ("id" text PRIMARY KEY);`);
-    writeSnapshot(["kdriftMixed"]);
-    await asRawClient(testDb.db).unsafe(`DROP TABLE "kdriftMixed"`);
-    await runMigrationsFromDir(testDb.db, dir);
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.missingTables).toEqual([]);
-    expect(report.ok).toBe(true);
+    await expectGateOpen();
   });
+});
 
+describe("adopting a database whose tables already exist", () => {
   test("baseline marks migrations applied without running SQL", async () => {
-    // The table already exists (as in an adopted production database), so the migration must not be
-    // applied.
-    await asRawClient(testDb.db).unsafe(`CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY)`);
-    writeMigration("0001_init.sql", `CREATE TABLE "kdrift_widget" ("id" text PRIMARY KEY);`);
-    writeSnapshot(["kdrift_widget"]);
+    await sql(CREATE_WIDGET);
+    writeInit(CREATE_WIDGET, WIDGET);
+    const baseline = () => baselineMigrations(testDb.db, loadMigrationsFromDir(dir));
 
-    const result = await baselineMigrations(testDb.db, loadMigrationsFromDir(dir));
-    expect(result.marked).toEqual(["0001_init"]);
+    expect(await baseline()).toMatchObject({ marked: ["0001_init"] });
+    await expectGateOpen();
+    expect(await baseline()).toEqual({ marked: [], alreadyTracked: ["0001_init"] });
+  });
 
-    // Drift-free afterwards (applied via baseline and the table exists); re-baselining is a no-op.
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(true);
-    const again = await baselineMigrations(testDb.db, loadMigrationsFromDir(dir));
-    expect(again.marked).toEqual([]);
-    expect(again.alreadyTracked).toEqual(["0001_init"]);
+  test("commented-out SQL: apply is a recorded no-op, gate ok", async () => {
+    await sql(CREATE_WIDGET);
+    writeInit(`-- ${CREATE_WIDGET}  -- commented for prod adoption`, WIDGET);
+
+    expect((await applyMigrations()).applied).toEqual(["0001_init"]);
+    await expectGateOpen();
   });
 });
 
-describe("kumiko-drift end-to-end (generate → apply → gate)", () => {
-  test("generate from entity metas → apply → gate ok (the local-verify proof)", async () => {
-    const entity = createEntity({
-      name: "kdriftGen",
-      table: "kdrift_gen",
-      fields: {
-        name: createTextField({ personal: false, reason: "test_fixture", required: true }),
-      },
-    });
-    const meta = deriveEntityTableMeta(entity);
-    const result = generateMigration({
-      metas: [meta],
-      prevSnapshot: null,
-      name: "init",
-      sequenceNumber: 1,
-    });
-
-    writeFileSync(join(dir, result.filename), result.sqlContent);
-    writeSnapshotJson(join(dir, ".snapshot.json"), result.snapshot);
-
-    await runMigrationsFromDir(testDb.db, dir);
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(true);
-  });
-
-  test("prod adoption via commented-out SQL: apply is a recorded no-op, gate ok when tables pre-exist", async () => {
-    // Production scenario: the table already exists (from the drizzle era). The migration file
-    // is commented out, so apply creates nothing but records the entry in
-    // _kumiko_migrations. The gate sees an applied migration and an existing table,
-    // so boot proceeds.
-    await asRawClient(testDb.db).unsafe(`CREATE TABLE "kdrift_gen" ("id" text PRIMARY KEY)`);
-    writeMigration(
-      "0001_init.sql",
-      `-- CREATE TABLE "kdrift_gen" ("id" text PRIMARY KEY);  -- commented for prod adoption`,
-    );
-    writeSnapshot(["kdrift_gen"]);
-
-    const applyResult = await runMigrationsFromDir(testDb.db, dir);
-    expect(applyResult.applied).toEqual(["0001_init"]); // recorded trotz no-op-SQL
-
-    const report = await detectKumikoDrift(testDb.db, dir);
-    expect(report.ok).toBe(true);
-  });
-});
-
-describe("kumiko-drift booted-tables layer", () => {
-  function bootedEntity(table: string) {
-    return createEntity({
+describe("generated migrations and the tables the app boots", () => {
+  const bootedEntity = (table: string) =>
+    createEntity({
       name: "kdriftBooted",
       table,
       fields: {
         name: createTextField({ personal: false, reason: "test_fixture", required: true }),
       },
     });
-  }
-
-  function bootedFeature(table: string) {
-    return defineFeature("kdrift-booted", (r) => {
+  const bootedFeature = (table: string) =>
+    defineFeature("kdrift-booted", (r) => {
       r.entity(bootedEntity(table));
     });
-  }
 
-  async function applyInit(table: string): Promise<void> {
-    const result = generateMigration({
-      metas: [deriveEntityTableMeta(bootedEntity(table))],
+  beforeEach(async () => {
+    const { filename, sqlContent, snapshot } = generateMigration({
+      metas: [deriveEntityTableMeta(bootedEntity("kdrift_gen"))],
       prevSnapshot: null,
       name: "init",
       sequenceNumber: 1,
     });
-    writeFileSync(join(dir, result.filename), result.sqlContent);
-    writeSnapshotJson(join(dir, ".snapshot.json"), result.snapshot);
-    await runMigrationsFromDir(testDb.db, dir);
-  }
-
-  test("snapshot covers every booted table → ok", async () => {
-    await applyInit("kdrift_gen");
-    const report = await detectKumikoDrift(testDb.db, dir, [bootedFeature("kdrift_gen")]);
-    expect(report.tablesMissingFromSnapshot).toEqual([]);
-    expect(report.ok).toBe(true);
+    writeFileSync(join(dir, filename), sqlContent);
+    writeSnapshotJson(join(dir, ".snapshot.json"), snapshot);
+    await applyMigrations();
   });
 
+  test("generate from entity metas → apply → gate ok", () => expectGateOpen());
+
+  test("snapshot covers every booted table → ok", () =>
+    expectGateOpen([bootedFeature("kdrift_gen")]));
+
   test("a booted entity table absent from the snapshot → not ok, names the table", async () => {
-    await applyInit("kdrift_gen");
     const booted = [bootedFeature("kdrift_gen"), bootedFeature("kdrift_widget")];
-    const report = await detectKumikoDrift(testDb.db, dir, booted);
-    expect(report.ok).toBe(false);
-    expect(report.tablesMissingFromSnapshot).toEqual(["kdrift_widget"]);
-    const error = await assertKumikoSchemaCurrent(testDb.db, dir, booted).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SchemaDriftError);
-    expect(String(error)).toContain("kdrift_widget");
+
+    expect(
+      await expectGateClosed({ tablesMissingFromSnapshot: ["kdrift_widget"] }, booted),
+    ).toContain("kdrift_widget");
   });
 
   test("a changed event fingerprint at the same version does not fail the boot gate", async () => {
-    await applyInit("kdrift_gen");
     const snapshotPath = join(dir, ".snapshot.json");
     const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
     snapshot.eventSchemas = { "kdrift-booted:event:thing": { version: 1, fingerprint: "stale" } };
@@ -298,8 +227,7 @@ describe("kumiko-drift booted-tables layer", () => {
       r.entity(bootedEntity("kdrift_gen"));
       r.defineEvent("thing", z.object({ id: z.string() }), { piiFields: "none" });
     });
-    const report = await detectKumikoDrift(testDb.db, dir, [booted]);
-    expect(report.ok).toBe(true);
-    await assertKumikoSchemaCurrent(testDb.db, dir, [booted]);
+
+    await expectGateOpen([booted]);
   });
 });

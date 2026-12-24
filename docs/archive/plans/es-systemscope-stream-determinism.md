@@ -20,7 +20,7 @@ Das P1-Audit hat die Annahme „8 Features betroffen" widerlegt: **nur die `user
 
 **Warum nur `user`-Flag = sicher:** `entity.systemStream` ist opt-in pro Entity, nicht vom Feature geerbt → membership/invitation/etc. unberührt. Für non-systemStream-Entities ist `streamTenantFor` byte-identisch zum alten `user.tenantId`.
 
-**Tests (alle grün):** 256 Auth/sessions/user/tenant-Integration (5 sysadmin-pattern-Assertions auf `SYSTEM_TENANT_ID` aktualisiert, `.not.toBe(membershipTenant)` bleibt = Kern-Sicherheitsaussage), 114 + 691 Framework-Integration (keine Regression bei non-systemStream), neuer Guard-Test `db/__tests__/event-store-system-stream.integration.test.ts` (3/3) pinnt: systemStream→SYSTEM jede Op, normal→Tenant. Changeset liegt (`systemstream-stream-determinism.md`, beide Pakete minor).
+**Tests (alle grün):** 256 Auth/sessions/user/tenant-Integration (5 sysadmin-pattern-Assertions auf `SYSTEM_TENANT_ID` aktualisiert, `.not.toBe(membershipTenant)` bleibt = Kern-Sicherheitsaussage), 114 + 691 Framework-Integration (keine Regression bei non-systemStream), neuer Guard-Test `db/__tests__/event-store-executor-stream-tenant.integration.test.ts` (3/3) pinnt: systemStream→SYSTEM jede Op, normal→Tenant. Changeset liegt (`systemstream-stream-determinism.md`, beide Pakete minor).
 
 **Offen:** Release + Daten-Migration (siehe unten) pro Install + #497 schließen. Workaround `getAggregateStreamTenant` BLEIBT (für un-migrierte Streams; Entfernen erst nach Migrations-Fenster aller Consumer = separater Schritt).
 

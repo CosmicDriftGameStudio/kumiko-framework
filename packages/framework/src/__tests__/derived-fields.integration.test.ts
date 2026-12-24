@@ -1,35 +1,30 @@
-// Full-stack proof for EntityDefinition.derivedFields: a derived field is
-// computed read-time by the list-query handler and appended to each row — it
-// has no DB column, is never written, and the clock comes from the handler's ctx.tz.
-//
-// Bun.SQL-only setup via setupTestStack.
+// `derivedFields` are computed when a list is read: nothing is stored, and the time comes from the
+// clock of the request.
 
-import { beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { expect, test } from "bun:test";
+import {
+  emptyStackBeforeEachTest,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { plainText, requiredText } from "../db/__tests__/db-stage.ts";
 import { selectMany } from "../db/query.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
 import {
   createDerivedField,
   createEntity,
   createNumberField,
-  createTextField,
-  defineEntityCreateHandler,
-  defineEntityListHandler,
   defineFeature,
 } from "../engine/index.ts";
-import { eventsTable } from "../event-store/index.ts";
-import { TestUsers } from "../seeding/seed-users.ts";
+import { entityOverHttp } from "./framework-stage.ts";
 
-// `priceCents` + `name` are stored; the three derived fields are computed from
-// them (and the clock) at read-time only.
 const gadgetEntity = createEntity({
   name: "gadget",
   table: "derived_gadgets",
   fields: {
-    name: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    name: requiredText,
     priceCents: createNumberField({ required: true }),
-    nickname: createTextField({ personal: false, reason: "test_fixture" }),
-    legacyName: createTextField({ personal: false, reason: "test_fixture" }),
+    nickname: plainText,
+    legacyName: plainText,
   },
   derivedFields: {
     displayName: createDerivedField({
@@ -37,7 +32,6 @@ const gadgetEntity = createEntity({
       sortable: true,
       sql: { kind: "coalesce", fields: ["nickname", "legacyName"] },
     }),
-    // Pure row→value: the canonical "one live-computed column" case.
     grossCents: createDerivedField({
       valueType: "number",
       derive: (row) => Math.round(Number(row["priceCents"]) * 1.19),
@@ -46,125 +40,78 @@ const gadgetEntity = createEntity({
       valueType: "text",
       derive: (row) => `${String(row["name"])} (${String(row["priceCents"])})`,
     }),
-    // Proves the clock is injected — never reads Temporal.Now itself.
     asOfStamp: createDerivedField({
       valueType: "text",
       derive: (_row, ctx) => ctx.asOf.toString(),
     }),
-    // A JS derive runs after the SQL derived values are on the row.
+    // Reads a derived field: those from SQL are on the row before the computed ones.
     shownAs: createDerivedField({
       valueType: "text",
       derive: (row) => `[${String(row["displayName"])}]`,
     }),
   },
 });
-const gadgetTable = buildEntityTable(gadgetEntity);
-
-const shopFeature = defineFeature("gadgetshop", (r) => {
-  r.entity(gadgetEntity);
-  r.writeHandler(
-    defineEntityCreateHandler("gadget", gadgetEntity, { access: { roles: ["Admin"] } }),
-  );
-  r.queryHandler(defineEntityListHandler("gadget", gadgetEntity, { access: { roles: ["Admin"] } }));
+const access = { roles: ["Admin"] };
+const feature = defineFeature("gadgetshop", (r) => {
+  r.crud(gadgetEntity, { write: { access }, read: { access } });
 });
 
-describe("EntityDefinition.derivedFields — read-time computed columns", () => {
-  let readInstant = Temporal.Instant.from("2026-03-01T08:00:00Z");
+let now = Temporal.Instant.from("2026-03-01T08:00:00Z");
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+  extraContext: { clock: { now: () => now } },
+}));
+emptyStackBeforeEachTest(stack);
+const gadgets = entityOverHttp(stack, "gadgetshop", "gadget");
+const sortedBy = async (payload: Record<string, unknown>) =>
+  (await gadgets.list(undefined, payload)).rows;
 
-  const stack = setupTestStackForSuite(() => ({
-    features: [shopFeature],
-    extraContext: { clock: { now: () => readInstant } },
-  }));
+test("a list computes them from the row, from each other and from the clock", async () => {
+  await gadgets.create({ name: "Cable", priceCents: 1000, legacyName: "Alpha" });
+  await gadgets.create({ name: "Hub", priceCents: 4200, nickname: "Zed", legacyName: "Old" });
+  for (const asOfStamp of ["2026-03-01T08:00:00Z", "2027-01-02T03:04:05Z"]) {
+    now = Temporal.Instant.from(asOfStamp);
+    expect(await sortedBy({ sort: "name", sortDirection: "asc" })).toMatchObject([
+      {
+        name: "Cable",
+        grossCents: 1190,
+        label: "Cable (1000)",
+        displayName: "Alpha",
+        shownAs: "[Alpha]",
+        asOfStamp,
+      },
+      {
+        name: "Hub",
+        grossCents: 4998,
+        label: "Hub (4200)",
+        displayName: "Zed",
+        shownAs: "[Zed]",
+        asOfStamp,
+      },
+    ]);
+  }
+});
 
-  beforeEach(async () => {
-    await resetTestTables(stack.db, [gadgetTable, eventsTable]);
-  });
+test("a list sorts by one that SQL computes, empty values at the end of ascending", async () => {
+  await gadgets.create({ name: "a", priceCents: 1, legacyName: "Alpha" });
+  await gadgets.create({ name: "b", priceCents: 1, nickname: "Zed" });
+  await gadgets.create({ name: "c", priceCents: 1 });
+  await gadgets.create({ name: "d", priceCents: 1, legacyName: "Delta" });
+  const ascending = await sortedBy({ sort: "displayName", sortDirection: "asc" });
+  expect(ascending.map(({ name, displayName }) => [name, displayName])).toEqual([
+    ["a", "Alpha"],
+    ["d", "Delta"],
+    ["b", "Zed"],
+    ["c", null],
+  ]);
+  const descending = await sortedBy({ sort: "displayName", sortDirection: "desc" });
+  expect(descending.map(({ name }) => name)).toEqual(["c", "b", "d", "a"]);
+});
 
-  test("list query appends the computed value (gross = net × 1.19)", async () => {
-    await stack.http.writeOk(
-      "gadgetshop:write:gadget:create",
-      { name: "Cable", priceCents: 1000 },
-      TestUsers.admin,
-    );
-    await stack.http.writeOk(
-      "gadgetshop:write:gadget:create",
-      { name: "Hub", priceCents: 4200 },
-      TestUsers.admin,
-    );
-
-    const res = await stack.http.query("gadgetshop:query:gadget:list", {}, TestUsers.admin);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      data: { rows: Array<Record<string, unknown>> };
-    };
-    const byName = new Map(body.data.rows.map((r) => [r["name"], r]));
-
-    expect(byName.get("Cable")?.["grossCents"]).toBe(1190);
-    expect(byName.get("Hub")?.["grossCents"]).toBe(4998);
-    expect(byName.get("Cable")?.["label"]).toBe("Cable (1000)");
-  });
-
-  test("derived value comes from the injected clock", async () => {
-    await stack.http.writeOk(
-      "gadgetshop:write:gadget:create",
-      { name: "Cable", priceCents: 1000 },
-      TestUsers.admin,
-    );
-    const stampAt = async (iso: string): Promise<unknown> => {
-      readInstant = Temporal.Instant.from(iso);
-      const res = await stack.http.query("gadgetshop:query:gadget:list", {}, TestUsers.admin);
-      const body = (await res.json()) as { data: { rows: Array<Record<string, unknown>> } };
-      return body.data.rows[0]?.["asOfStamp"];
-    };
-
-    expect(await stampAt("2026-03-01T08:00:00Z")).toBe("2026-03-01T08:00:00Z");
-    expect(await stampAt("2027-01-02T03:04:05Z")).toBe("2027-01-02T03:04:05Z");
-  });
-
-  test("sql coalesce column: value, JS derive reads it, sort asc/desc with NULLs", async () => {
-    const gadgets = [
-      { name: "a", priceCents: 1, legacyName: "Alpha" },
-      { name: "b", priceCents: 1, nickname: "Zed" },
-      { name: "c", priceCents: 1 },
-      { name: "d", priceCents: 1, legacyName: "Delta" },
-    ];
-    for (const gadget of gadgets) {
-      await stack.http.writeOk("gadgetshop:write:gadget:create", gadget, TestUsers.admin);
-    }
-    const namesSorted = async (sortDirection: "asc" | "desc"): Promise<unknown[]> => {
-      const res = await stack.http.query(
-        "gadgetshop:query:gadget:list",
-        { sort: "displayName", sortDirection },
-        TestUsers.admin,
-      );
-      const body = (await res.json()) as { data: { rows: Array<Record<string, unknown>> } };
-      return body.data.rows.map((row) => row["name"]);
-    };
-
-    expect(await namesSorted("asc")).toEqual(["a", "d", "b", "c"]);
-    expect(await namesSorted("desc")).toEqual(["c", "b", "d", "a"]);
-
-    const res = await stack.http.query("gadgetshop:query:gadget:list", {}, TestUsers.admin);
-    const body = (await res.json()) as { data: { rows: Array<Record<string, unknown>> } };
-    const byName = new Map(body.data.rows.map((row) => [row["name"], row]));
-    expect(byName.get("b")?.["displayName"]).toBe("Zed");
-    expect(byName.get("c")?.["displayName"]).toBeNull();
-    expect(byName.get("a")?.["shownAs"]).toBe("[Alpha]");
-  });
-
-  test("derived fields produce no DB column — the stored row has only name + priceCents", async () => {
-    await stack.http.writeOk(
-      "gadgetshop:write:gadget:create",
-      { name: "Cable", priceCents: 1000 },
-      TestUsers.admin,
-    );
-
-    const rows = await selectMany(stack.db, gadgetTable);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).not.toHaveProperty("grossCents");
-    expect(rows[0]).not.toHaveProperty("label");
-    expect(rows[0]).not.toHaveProperty("asOfStamp");
-    expect(rows[0]).not.toHaveProperty("displayName");
-    expect(rows[0]?.["name"]).toBe("Cable");
-  });
+test("the stored row has none of them", async () => {
+  await gadgets.create({ name: "Cable", priceCents: 1000 });
+  const rows = await selectMany(stack.db, buildEntityTable(gadgetEntity));
+  expect(rows).toMatchObject([{ name: "Cable", priceCents: 1000 }]);
+  const stored = Object.keys(rows[0] ?? {});
+  expect(stored.filter((column) => column in (gadgetEntity.derivedFields ?? {}))).toEqual([]);
 });

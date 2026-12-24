@@ -60,7 +60,7 @@ describe("local cache sync bus", () => {
     bus.subscribe("b", (message) => other.push(message));
     bus.publish("a", { n: 1 });
     expect(seen).toEqual([{ n: 1 }]);
-    expect(other).toEqual([]);
+    expect(other).toStrictEqual([]);
   });
 
   test("remoteOnly skips local subscribers", () => {
@@ -110,7 +110,7 @@ describe("cache sync bus over a pub/sub signal", () => {
 
     busA.publish("t", { tenantId: "x" }, { remoteOnly: true });
 
-    expect(onA).toEqual([]);
+    expect(onA).toStrictEqual([]);
     expect(onB).toEqual([{ tenantId: "x" }]);
   });
 
@@ -141,7 +141,7 @@ describe("cache sync bus over a pub/sub signal", () => {
     ]) {
       signal.receive(CHANNEL, payload);
     }
-    expect(seen).toEqual([]);
+    expect(seen).toStrictEqual([]);
 
     signal.receive(CHANNEL, { origin: "b", topic: "t", message: "ok" });
     expect(seen).toEqual(["ok"]);
@@ -154,7 +154,7 @@ describe("cache sync bus over a pub/sub signal", () => {
     const unsubscribe = bus.subscribe("t", (message) => seen.push(message));
     unsubscribe();
     signal.receive(CHANNEL, { origin: "b", topic: "t", message: 1 });
-    expect(seen).toEqual([]);
+    expect(seen).toStrictEqual([]);
   });
 
   test("a throwing remote listener does not stop the others", () => {

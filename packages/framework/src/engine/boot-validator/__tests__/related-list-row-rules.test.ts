@@ -1,134 +1,98 @@
+// Boot rules of the rows of a relatedList: tone, actions, column edit and readOnly.
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
-import { listScreen, stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
-import { defineFeature } from "../../define-feature.ts";
+import {
+  booting,
+  listScreen,
+  stubQuery,
+  stubWrite,
+  textEntity,
+} from "../../__tests__/boot-fixtures.ts";
+import { createEntity } from "../../factories.ts";
+import { type Loose, recordOf, rowsOf, screenFrom } from "./_screen-fixtures.ts";
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
-function detailWithSection(extra: Record<string, unknown>) {
-  return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "item:detail",
-      schema: z.object({}),
-      handler: async () => ({ id: "i1", phase: "open" }),
-      access: OPEN_TO_ALL,
-      outputSchema: z.object({ id: z.string(), phase: z.string() }),
-    });
-    r.queryHandler({
-      name: "item:rows",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-      outputSchema: z.object({
-        rows: z.array(z.object({ id: z.string(), status: z.string() })),
-        nextCursor: z.string().nullable(),
+const shop = (section: Loose, rowFields = ["id", "status"]) =>
+  booting("shop", (r) => {
+    const status = { type: "select", options: ["open", "done"] } as const;
+    const phase = { type: "select", options: ["a", "b"] } as const;
+    r.entity(createEntity({ name: "item", fields: { status, phase } }));
+    r.queryHandler(stubQuery("item:detail", { outputSchema: recordOf("id", "phase") }));
+    r.queryHandler(stubQuery("item:rows", { outputSchema: rowsOf(...rowFields) }));
+    r.writeHandler(stubWrite("go"));
+    const schema = z.object({ id: z.string(), value: z.string() });
+    r.writeHandler(stubWrite("item:set-status", { schema }));
+    const query = "shop:query:item:rows";
+    const rows = { kind: "relatedList", title: "Rows", query, columns: ["id"], ...section };
+    r.screen(
+      screenFrom({
+        id: "item-detail",
+        type: "projectionDetail",
+        query: "shop:query:item:detail",
+        layout: { sections: [rows] },
       }),
-    });
-    r.writeHandler(stubWrite("go", { access: { roles: ["Admin"] }, data: null }));
-    r.screen({
-      id: "item-detail",
-      type: "projectionDetail",
-      query: "shop:query:item:detail",
-      layout: {
-        sections: [
-          {
-            kind: "relatedList",
-            title: "Rows",
-            query: "shop:query:item:rows",
-            columns: ["id", "status"],
-            ...extra,
-          },
-        ],
-      },
-    } as never);
-  });
-}
-
-const bootsWith = (extra: Record<string, unknown>) => () =>
-  validateBoot([detailWithSection(extra)]);
-
-const rule = (field: string, eq: string, tone: "bad" | "ok") => ({ field, eq, tone });
-const goAction = (active: Record<string, unknown>) => ({
-  rowActions: [{ id: "go", label: "Go", handler: "shop:write:go", active }],
-});
-
-describe("relatedList rowTone rules", () => {
-  test.each<[string, Record<string, unknown>]>([
-    [
-      "a rule list over row fields",
-      { rowTone: [rule("status", "lost", "bad"), rule("status", "edited", "ok")] },
-    ],
-    ["a rule with fill", { rowTone: [{ ...rule("status", "lost", "bad"), fill: true }] }],
-  ])("%s boots", (_case, extra) => {
-    expect(bootsWith(extra)).not.toThrow();
-  });
-
-  test.each<[string, Record<string, unknown>]>([
-    ["in a later rule", { rowTone: [rule("status", "lost", "bad"), rule("ghost", "x", "ok")] }],
-    ["in a single rule", { rowTone: rule("ghost", "x", "ok") }],
-  ])("an unknown field %s is rejected", (_case, extra) => {
-    expect(bootsWith(extra)).toThrow(/rowTone references field "ghost"/);
-  });
-});
-
-describe("relatedList rowActionsWhen", () => {
-  const when = (field: string) => bootsWith({ rowActionsWhen: { field, eq: "open" } });
-
-  test("a condition on a field of the parent record boots", () => {
-    expect(when("phase")).not.toThrow();
-  });
-
-  test.each<[string, string, RegExp]>([
-    [
-      "a field the detail query does not return",
-      "ghost",
-      /rowActionsWhen references field "ghost"/,
-    ],
-    [
-      "a row field that the parent record lacks",
-      "status",
-      /rowActionsWhen references field "status"/,
-    ],
-  ])("%s is rejected", (_case, field, message) => {
-    expect(when(field)).toThrow(message);
-  });
-});
-
-describe("rowAction active", () => {
-  test("a condition on a row field of a relatedList action boots", () => {
-    const active = { when: { field: "status", eq: "lost" }, style: "danger" };
-    expect(bootsWith(goAction(active))).not.toThrow();
-  });
-
-  test("an unknown field in active.when of a relatedList action is rejected", () => {
-    expect(bootsWith(goAction({ when: { field: "ghost", eq: "lost" } }))).toThrow(
-      /rowAction "go" active\.field references field "ghost"/,
     );
   });
 
-  function entityListWithActive(field: string) {
-    return defineFeature("shop", (r) => {
-      r.entity(textEntity("product", ["name"]));
-      r.screen(
-        listScreen("product-list", "product", ["name"], {
-          rowActions: [
-            {
-              id: "archive",
-              label: "actions.archive",
-              handler: "shop:write:archive",
-              active: { when: { field, eq: "x" } },
-            },
-          ],
-        }),
-      );
-      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
-    });
-  }
+const lost = { field: "status", eq: "lost", tone: "bad" };
+const ghost = { field: "ghost", eq: "x", tone: "ok" };
+const when = (field: string) => shop({ rowActionsWhen: { field, eq: "open" } });
+const go = { id: "go", label: "Go", handler: "shop:write:go" };
+const active = (field: string) =>
+  shop({ rowActions: [{ ...go, active: { when: { field, eq: "lost" }, style: "danger" } }] });
+const activeInEntityList = (field: string) =>
+  booting("shop", (r) => {
+    r.entity(textEntity("product", ["name"]));
+    r.writeHandler(stubWrite("go"));
+    const rowActions = [{ ...go, active: { when: { field, eq: "x" } } }];
+    r.screen(listScreen("product-list", "product", ["name"], { rowActions }));
+  });
+const edit = (rowFields: string[], options: Loose = {}) => {
+  const handler = "shop:write:item:set-status";
+  const columns = [{ field: "status", edit: { handler, ...options } }];
+  return shop({ entity: "item", columns }, rowFields);
+};
 
-  test("an entityList action checks active.when against the entity fields", () => {
-    expect(() => validateBoot([entityListWithActive("name")])).not.toThrow();
-    expect(() => validateBoot([entityListWithActive("ghost")])).toThrow(
-      /rowAction "archive" active\.field references unknown field "ghost"/,
-    );
+describe("relatedList rows", () => {
+  test.each<[string, () => void]>([
+    ["a list of rowTone rules", shop({ rowTone: [lost, { ...lost, eq: "edited", tone: "ok" }] })],
+    ["a rowTone rule with fill", shop({ rowTone: [{ ...lost, fill: true }] })],
+    ["rowActionsWhen on a field of the parent record", when("phase")],
+    ["active.when on a row field", active("status")],
+    ["active.when on an entity field of an entityList", activeInEntityList("name")],
+    [
+      "a column edit whose fields are all in the query",
+      edit(["id", "status", "phase"], { when: { field: "phase", eq: "a" } }),
+    ],
+    ["readOnly without row interaction", shop({ readOnly: true })],
+  ])("accept %s", (_name, boot) => {
+    expect(boot).not.toThrow();
+  });
+
+  test.each<[RegExp, () => void]>([
+    // The bad rule comes second in the list, then alone without a list.
+    [/rowTone references field "ghost"/, shop({ rowTone: [lost, ghost] })],
+    [/rowTone references field "ghost"/, shop({ rowTone: ghost })],
+    [/rowActionsWhen references field "ghost"/, when("ghost")],
+    // A field of the row, not of the parent record.
+    [/rowActionsWhen references field "status"/, when("status")],
+    [/rowAction "go" active\.field references field "ghost"/, active("ghost")],
+    [/rowAction "go" active\.field references unknown field "ghost"/, activeInEntityList("ghost")],
+    [
+      /column "status" edit\.field references field "phase"/,
+      edit(["id", "status"], { field: "phase" }),
+    ],
+    [/column "status" edit references field "id"/, edit(["status"])],
+    [
+      /column "status" edit\.when references field "phase"/,
+      edit(["id", "status"], { when: { field: "phase", ne: "a" } }),
+    ],
+    // The message names the feature once.
+    [
+      /unregistered\] \[Feature shop\] Screen [^[]*column "status" edit handler "shop:write:ghost" is not/,
+      edit(["id", "status"], { handler: "shop:write:ghost" }),
+    ],
+    [/readOnly but declares rowClick\/rowActions/, shop({ readOnly: true, rowActions: [go] })],
+  ])("reject %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
 });

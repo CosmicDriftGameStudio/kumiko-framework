@@ -1,5 +1,5 @@
 import type { WriteHandlerDef, WriteResult } from "@cosmicdrift/kumiko-types/handlers";
-import type { SaveContext } from "@cosmicdrift/kumiko-types/hooks";
+import type { LifecycleResult, SaveContext } from "@cosmicdrift/kumiko-types/hooks";
 import type { DbTx } from "../db/connection.ts";
 import { ConfigScopes } from "../engine/constants.ts";
 import { HookPhases } from "../engine/hook-helpers.ts";
@@ -26,6 +26,7 @@ import {
 import { buildHandlerContext } from "./handler-context.ts";
 import { perCommandNestedDenied } from "./handler-context-phase-denials.ts";
 import { runHandlerInstrumented } from "./handler-instrumentation.ts";
+import type { HookSource } from "./lifecycle-pipeline.ts";
 import { runPreHandlerGates } from "./pre-handler-gates.ts";
 import {
   type ConsumedReservation,
@@ -97,16 +98,39 @@ function publishConfigWrite(command: WriteCommand, result: SuccessfulWrite): voi
   command.ctx.cacheSync?.publish(CACHE_SYNC_TOPICS.tenantConfig, message);
 }
 
+// A handler may hand on the result of the write it dispatched, which bound and disposed of the files.
+// The outer handler only checks them for its own caller. A systemScope handler cannot even do that:
+// its database is closed to the files.
+const savesWithSettledFiles = new WeakSet<SaveContext>();
+
 async function settleSaveFileRefs(
+  type: string,
   handlerContext: HandlerContext,
   result: SaveContext,
   user: SessionUser,
 ): Promise<void> {
-  const fileRefArgs = { registry: handlerContext.registry, result, user, db: handlerContext.db };
+  const { registry } = handlerContext;
+  const isSettled = savesWithSettledFiles.has(result);
+  // skip: the dispatched write settled them
+  if (isSettled && registry.isHandlerSystemScoped(type)) return;
+  const fileRefArgs = { registry, result, user, db: handlerContext.db };
   const fileRefRows = await loadSaveFileRefs(fileRefArgs);
   assertFileRefsBelongToTenant({ ...fileRefArgs, fileRefRows });
+  // skip: a second bind would refuse the claim the dispatched write used up
+  if (isSettled) return;
   await bindPendingFileRefs({ ...fileRefArgs, fileRefRows });
   await disposeRemovedFileRefs(fileRefArgs);
+  savesWithSettledFiles.add(result);
+}
+
+// A handler may hand on the result of the write it dispatched. The hooks of that write ran as its
+// user, so the outer handler adds only its own.
+const resultsWithHooks = new WeakSet<LifecycleResult>();
+
+function claimHooks(result: LifecycleResult): HookSource {
+  if (resultsWithHooks.has(result)) return "handler";
+  resultsWithHooks.add(result);
+  return "all";
 }
 
 // Runs lifecycle hooks for a handler result. inTransaction hooks fire NOW
@@ -132,6 +156,7 @@ async function runLifecycle(
     return;
   }
   const result = data;
+  const source = claimHooks(result);
   const queueAfterCommit = (run: (afterCommitContext: HandlerContext) => Promise<void>): void => {
     afterCommitHooks.push(async () => {
       const afterCommitContext = await buildHandlerContext(ctx, type, user, origin, {
@@ -148,16 +173,16 @@ async function runLifecycle(
   await runProjections(result, handlerContext.registry, resolveDbSource(ctx, tx));
 
   if (result.kind === "save") {
-    await settleSaveFileRefs(handlerContext, result, user);
-    await lifecycle.runPostSave(type, result, handlerContext, HookPhases.inTransaction);
+    await settleSaveFileRefs(type, handlerContext, result, user);
+    await lifecycle.runPostSave(type, result, handlerContext, HookPhases.inTransaction, source);
     queueAfterCommit((afterCommitContext) =>
-      lifecycle.runPostSave(type, result, afterCommitContext, HookPhases.afterCommit),
+      lifecycle.runPostSave(type, result, afterCommitContext, HookPhases.afterCommit, source),
     );
   } else if (result.kind === "delete") {
-    const cascaded = await lifecycle.runPreDelete(type, result, handlerContext);
-    await lifecycle.runPostDelete(type, result, handlerContext, HookPhases.inTransaction);
+    const cascaded = await lifecycle.runPreDelete(type, result, handlerContext, source);
+    await lifecycle.runPostDelete(type, result, handlerContext, HookPhases.inTransaction, source);
     queueAfterCommit((afterCommitContext) =>
-      lifecycle.runPostDelete(type, result, afterCommitContext, HookPhases.afterCommit),
+      lifecycle.runPostDelete(type, result, afterCommitContext, HookPhases.afterCommit, source),
     );
     for (const child of cascaded) {
       queueAfterCommit((afterCommitContext) =>

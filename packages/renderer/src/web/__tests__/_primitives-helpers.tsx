@@ -15,6 +15,11 @@ export const {
   Section,
 } = defaultPrimitives;
 
+const byTestId = (target: string | Element) =>
+  typeof target === "string" ? screen.getByTestId(target) : target;
+
+export const classesOf = (target: string | Element): string[] => [...byTestId(target).classList];
+
 // Padding utilities of one element, sorted — every screen container must
 // resolve to the same set.
 export const paddingClasses = (el: Element | null | undefined): string[] =>

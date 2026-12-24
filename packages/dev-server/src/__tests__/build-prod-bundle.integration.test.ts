@@ -1,265 +1,152 @@
-// Integration tests for buildProdBundle — end-to-end path against the
-// real filesystem.
-//
-// Two scenarios:
-//
-//   1. Vanilla pipeline (no client.tsx, only public/ + HTML template):
-//      runs directly under Node-Vitest — no Bun.build or
-//      subprocess handling. Verifies discovery + HTML rendering +
-//      public copying + manifest format.
-//
-//   2. Full pipeline (client.tsx + Bun.build + hash + manifest):
-//      requires Bun. Spawns kumiko-build as a subprocess via PATH.
-//      Skipped when `bun` is unavailable — uncommon, but handled cleanly.
+// buildProdBundle on a real folder, and the kumiko-build program with a real Bun.build.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { buildProdBundle } from "@cosmicdrift/kumiko-server-runtime/build-prod-bundle";
+import { devServers } from "./dev-server-stage.ts";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const KUMIKO_BUILD_BIN = resolve(__dirname, "../../bin/kumiko-build.ts");
+const KUMIKO_BUILD_BIN = resolve(import.meta.dir, "../../bin/kumiko-build.ts");
 
-// Each of these tests spawns kumiko-build (real Bun.build + tailwind, ~1s). The
-// spawn is synchronous, so the test timeout only fires after the child exits:
-// BUILD_PROCESS_TIMEOUT_MS is what actually kills a hung build.
+// The spawn is synchronous, so the test timeout only fires after the child exits: this one is
+// what actually kills a hung build.
 const BUILD_PROCESS_TIMEOUT_MS = 6_000;
 
-function bunAvailable(): boolean {
-  try {
-    execFileSync("bun", ["--version"], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const { folder } = devServers();
 
-let tmp = "";
-
-function useTmpDir(prefix: string): void {
-  beforeEach(async () => {
-    tmp = await mkdtemp(join(tmpdir(), prefix));
-  });
-  afterEach(async () => {
-    await rm(tmp, { recursive: true, force: true });
-  });
-}
-
-async function put(relativePath: string, content: string): Promise<void> {
-  await mkdir(dirname(join(tmp, relativePath)), { recursive: true });
-  await writeFile(join(tmp, relativePath), content);
-}
-
-const dist = (relativePath: string) => readFile(join(tmp, "dist", relativePath), "utf8");
-
-const readManifest = async () => JSON.parse(await dist("manifest.json")) as Record<string, string>;
-
-const htmlWithScripts = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
+const page = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
 const scriptTag = (entry: string) => `<script type="module" src="/${entry}.js"></script>`;
+const packageJson = (kumiko?: object) =>
+  JSON.stringify({ name: "build-fixture", private: true, kumiko });
 
-describe("buildProdBundle (vanilla pipeline)", () => {
-  useTmpDir("kumiko-build-it-");
+const dist = (app: string, path: string) => readFileSync(join(app, "dist", path), "utf8");
+const manifestOf = (app: string): Record<string, string> => JSON.parse(dist(app, "manifest.json"));
 
-  test("copies public/ verbatim to dist/", async () => {
-    await put("public/favicon.txt", "fav-content");
-    await put("public/robots.txt", "User-agent: *\nDisallow:\n");
-    await put("public/index.html", htmlWithScripts("Hello"));
+describe("buildProdBundle without a client", () => {
+  test("copies public/, renders index.html as template and removes the old dist/", async () => {
+    const robots = "User-agent: *\nDisallow:\n";
+    const app = folder({
+      "public/favicon.txt": "fav-content",
+      "public/robots.txt": robots,
+      "public/index.html": `<html><head><title>Custom Title</title></head><body>Custom Body</body></html>`,
+      "dist/old/stale.js": "old content",
+    });
 
-    const result = await buildProdBundle({ cwd: tmp });
+    expect((await buildProdBundle({ cwd: app })).manifest).toEqual({});
 
-    expect(result.manifest).toEqual({});
-    expect(await dist("favicon.txt")).toBe("fav-content");
-    expect(await dist("robots.txt")).toContain("User-agent");
-  });
-
-  test("renders public/index.html as a template (preserving content)", async () => {
-    await put(
-      "public/index.html",
-      `<!doctype html><html><head><title>Custom Title</title></head><body>Custom Body</body></html>`,
-    );
-
-    await buildProdBundle({ cwd: tmp });
-
-    const html = await dist("index.html");
-    expect(html).toContain("Custom Title");
-    expect(html).toContain("Custom Body");
-  });
-
-  test("writes manifest.json even when empty", async () => {
-    await put("public/index.html", `<html></html>`);
-
-    await buildProdBundle({ cwd: tmp });
-
-    expect(await readManifest()).toEqual({});
-  });
-
-  test("public/index.html does NOT land as a raw file in dist/ (it is treated as a template)", async () => {
-    await put("public/index.html", htmlWithScripts("SOURCE"));
-    await put("public/other.txt", "ABC");
-
-    await buildProdBundle({ cwd: tmp });
-
-    expect(existsSync(join(tmp, "dist/index.html"))).toBe(true);
-    expect(existsSync(join(tmp, "dist/other.txt"))).toBe(true);
-    // No duplicate path where public/index.html and dist/index.html overwrite each other.
-    expect(await dist("index.html")).toContain("SOURCE");
-  });
-
-  test("clean wipe: removes existing dist/ junk", async () => {
-    await put("public/index.html", `<html></html>`);
-    await put("dist/old/stale.js", "old content");
-
-    await buildProdBundle({ cwd: tmp });
-
-    expect(existsSync(join(tmp, "dist/old/stale.js"))).toBe(false);
+    expect(manifestOf(app)).toEqual({});
+    expect(dist(app, "favicon.txt")).toBe("fav-content");
+    expect(dist(app, "robots.txt")).toBe(robots);
+    expect(dist(app, "index.html")).toContain("Custom Title");
+    expect(dist(app, "index.html")).toContain("Custom Body");
+    expect(existsSync(join(app, "dist/old/stale.js"))).toBe(false);
   });
 
   test("throws a clear message when neither public/ nor index.html nor client exists", async () => {
-    await expect(buildProdBundle({ cwd: tmp })).rejects.toThrow(/nothing to build/);
+    await expect(buildProdBundle({ cwd: folder() })).rejects.toThrow(/nothing to build/);
   });
 });
 
-// Full pipeline (Bun.build + Tailwind) against the actual CLI binary through a subprocess.
-describe.skipIf(!bunAvailable())("kumiko-build CLI (full pipeline with bun)", () => {
-  useTmpDir("kumiko-build-cli-");
-
-  const putPackage = (name: string, kumiko?: object) =>
-    put("package.json", JSON.stringify({ name, private: true, kumiko }));
-
-  test("client.ts → hashed bundle, manifest, HTML with injected script tag", async () => {
-    // A client without external deps leaves Bun.build nothing to resolve.
-    await put(
-      "src/client.ts",
-      `const root = document.getElementById("root"); if (root) root.textContent = "hi";`,
-    );
-    await put(
-      "public/index.html",
-      `<!doctype html><html><head></head><body><div id="root"></div>${scriptTag("client")}</body></html>`,
-    );
-    // Acts like stylesheet:false: no src/styles.css and outside the monorepo,
-    // so the renderer/web fallback fails and resolves to undefined.
-    await putPackage("build-it-fixture");
-
-    buildOrThrow(tmp);
-
-    const manifest = await readManifest();
-    expect(manifest["client.js"]).toMatch(/^\/assets\/client-[a-z0-9]+\.js$/);
-
-    const html = await dist("index.html");
-    expect(html).toContain(`src="${manifest["client.js"]}"`);
-    expect(html).toContain('id="root"');
-
-    expect(existsSync(join(tmp, "dist", manifest["client.js"] ?? ""))).toBe(true);
-    // Minification mangles identifiers, so only the "hi" literal proves the user code is in.
-    expect(await dist(manifest["client.js"] ?? "")).toContain('"hi"');
-  });
-
-  test.each<[string, string | undefined, string]>([
-    ["client.ts without index.html", undefined, "kein index.html gefunden"],
-    [
-      "index.html without /client.js placeholder",
-      htmlWithScripts("no script"),
-      "keinen Entry-Tag für /client.js",
-    ],
-  ])("%s → clear error with template suggestion", async (_case, indexHtml, message) => {
-    await put("src/client.ts", `console.log("hi");`);
-    if (indexHtml !== undefined) await put("public/index.html", indexHtml);
-    await putPackage("no-html");
-
-    const { status, stderr } = runKumikoBuild(tmp);
-
-    expect(status).not.toBe(0);
-    expect(stderr).toContain(message);
-    expect(stderr).toContain(scriptTag("client"));
-  });
-
-  // A killed child (ETIMEDOUT) used to surface as a bare spawn error; naming the elapsed time and the child's output shows whether the build or the process start stalled.
-  function runKumikoBuild(cwd: string): { status: number | null; stdout: string; stderr: string } {
+describe("kumiko-build", () => {
+  function kumikoBuild(app: string) {
     const startedAt = performance.now();
     // The fixtures have no node_modules, and since Bun 1.4.4 a missed resolve auto-installs the
     // package from the registry; --no-install keeps the build on what is actually installed.
-    const result = spawnSync("bun", ["--no-install", KUMIKO_BUILD_BIN, cwd], {
-      encoding: "utf8",
-      timeout: BUILD_PROCESS_TIMEOUT_MS,
-    });
-    if (result.error !== undefined) {
+    const { status, stdout, stderr, error } = spawnSync(
+      process.execPath,
+      ["--no-install", KUMIKO_BUILD_BIN, app],
+      { encoding: "utf8", timeout: BUILD_PROCESS_TIMEOUT_MS },
+    );
+    // Elapsed time and output show whether the build or the process start stalled.
+    if (error !== undefined) {
       const elapsedMs = Math.round(performance.now() - startedAt);
       throw new Error(
-        `kumiko-build did not finish after ${elapsedMs}ms (${result.error.message}); stdout: ${result.stdout} stderr: ${result.stderr}`,
-        { cause: result.error },
+        `kumiko-build did not finish after ${elapsedMs}ms (${error.message}); stdout: ${stdout} stderr: ${stderr}`,
+        { cause: error },
       );
     }
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    return { status, stderr };
   }
 
-  function buildOrThrow(cwd: string): void {
-    const result = runKumikoBuild(cwd);
-    if (result.status !== 0) {
-      throw new Error(`kumiko-build exited ${result.status}: ${result.stderr}`);
+  test("client.ts becomes a hashed bundle that the page loads, twice the same", () => {
+    // No src/styles.css and outside the monorepo: builds like `stylesheet: false`.
+    const app = folder({
+      "package.json": packageJson(),
+      "src/client.ts": `const root = document.getElementById("root"); if (root) root.textContent = "hi";`,
+      "public/index.html": page(`<div id="root"></div>${scriptTag("client")}`),
+    });
+    expect(kumikoBuild(app)).toMatchObject({ status: 0 });
+
+    const manifest = manifestOf(app);
+    const bundle = manifest["client.js"] ?? "";
+    expect(bundle).toMatch(/^\/assets\/client-[a-z0-9]+\.js$/);
+    expect(dist(app, "index.html")).toContain(`src="${bundle}"`);
+    expect(dist(app, "index.html")).toContain('id="root"');
+    // Minification mangles identifiers, so only the literal proves the user code is in.
+    expect(dist(app, bundle)).toContain('"hi"');
+
+    expect(kumikoBuild(app)).toMatchObject({ status: 0 });
+    expect(manifestOf(app)).toEqual(manifest);
+  });
+
+  test("kumiko.clientEntries builds one bundle per entry", () => {
+    const app = folder({
+      "package.json": packageJson({
+        clientEntries: [
+          { name: "admin", sourceFile: "./src/client-admin.ts" },
+          { name: "public", sourceFile: "./src/client-public.ts" },
+        ],
+      }),
+      "src/client-admin.ts": `console.log("admin-bundle");`,
+      "src/client-public.ts": `console.log("public-bundle");`,
+      "public/admin.html": page(scriptTag("client-admin")),
+      "public/index.html": page(scriptTag("client-public")),
+    });
+    expect(kumikoBuild(app)).toEqual({ status: 0, stderr: "" });
+
+    const manifest = manifestOf(app);
+    for (const name of ["admin", "public"]) {
+      const bundle = manifest[`client-${name}.js`] ?? "";
+      expect(bundle).toMatch(new RegExp(`^/assets/client-${name}-[a-z0-9]+\\.js$`));
+      expect(dist(app, bundle)).toContain(`${name}-bundle`);
     }
-  }
-
-  test("src/client-admin.tsx without a kumiko.clientEntries declaration is no entry: nothing to build", async () => {
-    await put("src/client-admin.tsx", `console.log("admin");`);
-    await putPackage("legacy-entry");
-
-    const result = runKumikoBuild(tmp);
-
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Nichts zu bauen");
-    expect(existsSync(join(tmp, "dist"))).toBe(false);
   });
 
-  test("clientEntry and clientEntries together → exit 1 through the shared error path", async () => {
-    await put("src/main.ts", `console.log("x");`);
-    await putPackage("both-declared", {
-      clientEntry: "./src/main.ts",
-      clientEntries: [{ name: "main", sourceFile: "./src/main.ts" }],
+  const client = { "package.json": packageJson(), "src/client.ts": `console.log("hi");` };
+
+  test.each<[string, Record<string, string>, string[]]>([
+    ["client.ts without index.html", client, ["kein index.html gefunden", scriptTag("client")]],
+    [
+      "index.html without the /client.js tag",
+      { ...client, "public/index.html": page("no script") },
+      ["keinen Entry-Tag für /client.js", scriptTag("client")],
+    ],
+    [
+      "clientEntry together with clientEntries",
+      {
+        "package.json": packageJson({
+          clientEntry: "./src/main.ts",
+          clientEntries: [{ name: "main", sourceFile: "./src/main.ts" }],
+        }),
+        "src/main.ts": `console.log("x");`,
+      },
+      ["mutually exclusive"],
+    ],
+  ])("%s exits with 1 and says why", (_case, files, messages) => {
+    const { status, stderr } = kumikoBuild(folder(files));
+    expect(status).toBe(1);
+    for (const message of messages) expect(stderr).toContain(message);
+  });
+
+  test("client-admin.tsx is no entry unless kumiko.clientEntries declares it", () => {
+    const app = folder({
+      "package.json": packageJson(),
+      "src/client-admin.tsx": `console.log("admin");`,
     });
-
-    const result = runKumikoBuild(tmp);
-
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("mutually exclusive");
-  });
-
-  test("a valid kumiko.clientEntries declaration builds both bundles", async () => {
-    await put("src/client-admin.ts", `console.log("admin-bundle");`);
-    await put("src/client-public.ts", `console.log("public-bundle");`);
-    await put("public/admin.html", htmlWithScripts(scriptTag("client-admin")));
-    await put("public/index.html", htmlWithScripts(scriptTag("client-public")));
-    await putPackage("multi-entry", {
-      clientEntries: [
-        { name: "admin", sourceFile: "./src/client-admin.ts" },
-        { name: "public", sourceFile: "./src/client-public.ts" },
-      ],
-    });
-
-    const result = runKumikoBuild(tmp);
-
-    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" });
-    const manifest = await readManifest();
-    expect(manifest["client-admin.js"]).toMatch(/^\/assets\/client-admin-[a-z0-9]+\.js$/);
-    expect(manifest["client-public.js"]).toMatch(/^\/assets\/client-public-[a-z0-9]+\.js$/);
-    expect(await dist(manifest["client-admin.js"] ?? "")).toContain("admin-bundle");
-    expect(await dist(manifest["client-public.js"] ?? "")).toContain("public-bundle");
-  });
-
-  test("Rebuild with unchanged source produces identical hash (reproducibility)", async () => {
-    await put("src/client.ts", `console.log("stable");`);
-    await put("public/index.html", htmlWithScripts(scriptTag("client")));
-    await putPackage("hash-stability");
-
-    buildOrThrow(tmp);
-    const manifest1 = await readManifest();
-    buildOrThrow(tmp);
-    const manifest2 = await readManifest();
-
-    expect(manifest2["client.js"]).toBe(manifest1["client.js"]);
+    const { status, stderr } = kumikoBuild(app);
+    expect(status).toBe(1);
+    expect(stderr).toContain("Nichts zu bauen");
+    expect(existsSync(join(app, "dist"))).toBe(false);
   });
 });

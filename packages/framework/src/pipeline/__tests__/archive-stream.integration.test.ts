@@ -1,347 +1,209 @@
-// archiveStream (Marten-aligned).
-//
-// Marten's session.Events.ArchiveStream(id): the stream becomes read-only,
-// loads return an empty slice, further appends throw. Restoring un-archives.
-// Kumiko carries this as a sparse kumiko_archived_streams table so active
-// streams never pay for extra metadata writes.
+// ctx.events.archive makes a stream read-only: loads come back empty, every further write is
+// refused, restore reopens it. Ops still reach the events through includeArchived.
 
-import { afterEach, describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { outcomeOf, probeWriteHandler, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { buildEntityTable } from "../../db/table-builder.ts";
-import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
+import { createEntity, defineFeature } from "../../engine/index.ts";
 import { ArchivedStreamError } from "../../event-store/errors.ts";
-import { isStreamArchived, loadAggregate as loadAggregateRaw } from "../../event-store/index.ts";
-
+import { isStreamArchived, loadAggregate } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
+import { pipelineStage, plainText } from "./pipeline-stage.ts";
+
+const { admin } = TestUsers;
+const access = { roles: ["Admin"] };
+const CREATED = "arch-item.created";
+const UPDATED = "arch-item.updated";
+const RELABELED = "archtest:event:relabeled";
 
 const itemEntity = createEntity({
   name: "arch-item",
   table: "read_arch_items",
-  fields: { label: createTextField({ personal: false, reason: "test_fixture", required: true }) },
+  fields: { label: plainText },
 });
-const itemTable = buildEntityTable(itemEntity);
 
-const byAdmin = { access: { roles: ["Admin"] } };
-const openAccess = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const idPayload = z.object({ id: z.uuid() });
-const granted = {
-  escapeHatch: {
+const archivePayload = idPayload.extend({
+  expectedVersion: z.number().int().optional(),
+  blindArchiveReason: z.string().optional(),
+});
+
+const archiveHandler = (name: string) =>
+  probeWriteHandler(
+    name,
+    archivePayload,
+    async (ctx, { id, expectedVersion, blindArchiveReason = "test fixture archives blind" }) => {
+      const expectation =
+        expectedVersion === undefined ? { blindArchiveReason } : { expectedVersion };
+      const reason = "cleanup";
+      await ctx.events.archive(id, { aggregateType: "arch-item", reason, ...expectation });
+    },
+    access.roles,
+  );
+const restoreHandler = (name: string) =>
+  probeWriteHandler(name, idPayload, (ctx, { id }) => ctx.events.restore(id), access.roles);
+
+const feature = defineFeature("archtest", (r) => {
+  r.crud(itemEntity, { write: { access }, read: { access } });
+  r.defineEvent("relabeled", z.object({}), { piiFields: "none" });
+  const escapeHatch = {
     reason: "test fixture archives and restores streams",
     grants: ["streamArchive"],
-  },
-} as const;
-const okId = (id: string) => ({ isSuccess: true as const, data: { id } });
-
-const archFeature = defineFeature("archtest", (r) => {
-  r.entity(itemEntity);
-
-  const labelChanged = r.defineEvent("label-changed", z.object({ label: z.string() }), {
-    piiFields: "none",
-  });
-
-  const executor = createEventStoreExecutor(itemTable, itemEntity, {
-    entityName: "arch-item",
-  });
-
-  r.writeHandler({
-    name: "item:create",
-    schema: z.object({ label: z.string() }),
-    handler: async (event, ctx) => executor.create(event.payload, event.user, ctx.db),
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:relabel",
-    schema: z.object({ id: z.uuid(), label: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "arch-item",
-        type: labelChanged.name,
-        payload: { label: event.payload.label },
-      });
-      return okId(event.payload.id);
-    },
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:archive",
-    schema: z.object({
-      id: z.uuid(),
-      reason: z.string().optional(),
-      expectedVersion: z.number().int().optional(),
-      blindArchiveReason: z.string().optional(),
+  } as const;
+  r.writeHandler({ ...archiveHandler("archive"), escapeHatch });
+  r.writeHandler({ ...restoreHandler("restore"), escapeHatch });
+  r.writeHandler(archiveHandler("archive-ungranted"));
+  r.writeHandler(restoreHandler("restore-ungranted"));
+  r.writeHandler(
+    probeWriteHandler(
+      "relabel",
+      idPayload,
+      (ctx, { id }) =>
+        ctx.events.unsafeAppend({
+          aggregateId: id,
+          blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
+          aggregateType: "arch-item",
+          type: RELABELED,
+          payload: {},
+        }),
+      access.roles,
+    ),
+  );
+  r.queryHandler({
+    name: "stream",
+    schema: idPayload,
+    handler: async ({ payload }, ctx) => ({
+      events: (await ctx.events.load(payload.id)).length,
+      archived: await ctx.events.isArchived(payload.id),
     }),
-    ...granted,
-    handler: async (event, ctx) => {
-      const { id, reason, expectedVersion, blindArchiveReason } = event.payload;
-      await ctx.events.archive(id, {
-        aggregateType: "arch-item",
-        reason,
-        ...(expectedVersion !== undefined
-          ? { expectedVersion }
-          : { blindArchiveReason: blindArchiveReason ?? "test fixture archives blind" }),
-      });
-      return okId(id);
-    },
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:restore",
-    schema: idPayload,
-    ...granted,
-    handler: async (event, ctx) => {
-      await ctx.events.restore(event.payload.id);
-      return okId(event.payload.id);
-    },
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:archive-ungranted",
-    schema: idPayload,
-    handler: async (event, ctx) => {
-      await ctx.events.archive(event.payload.id, {
-        aggregateType: "arch-item",
-        blindArchiveReason: "test fixture without the grant",
-      });
-      return okId(event.payload.id);
-    },
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:restore-ungranted",
-    schema: idPayload,
-    handler: async (event, ctx) => {
-      await ctx.events.restore(event.payload.id);
-      return okId(event.payload.id);
-    },
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:update",
-    schema: z.object({ id: z.uuid(), label: z.string() }),
-    handler: async (event, ctx) => {
-      const change = { id: event.payload.id, changes: { label: event.payload.label } };
-      return executor.update(change, event.user, ctx.db, { skipOptimisticLock: true });
-    },
-    ...byAdmin,
-  });
-
-  r.writeHandler({
-    name: "item:delete",
-    schema: idPayload,
-    handler: async (event, ctx) => executor.delete({ id: event.payload.id }, event.user, ctx.db),
-    ...byAdmin,
-    agent: { risk: "high" },
-  });
-
-  r.queryHandler({
-    name: "item:events",
-    schema: idPayload,
-    handler: async (query, ctx) => ctx.events.load(query.payload.id),
-    access: openAccess,
-  });
-
-  r.queryHandler({
-    name: "item:is-archived",
-    schema: idPayload,
-    handler: async (query, ctx) => ctx.events.isArchived(query.payload.id),
-    access: openAccess,
+    access,
   });
 });
 
-type ErrorBody = { error: { code: string; details: Record<string, unknown> } };
-
-const admin = TestUsers.admin;
-const auditEvents: EscapeHatchUseEvent[] = [];
-
-const stack = setupTestStackForSuite(() => ({
-  features: [archFeature],
-  systemHooks: [],
+const audited: EscapeHatchUseEvent[] = [];
+const stage = pipelineStage({
+  features: [feature],
   extraContext: {
     _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-      auditEvents.push(event);
+      audited.push(event);
     },
   },
-}));
+});
+const { stack } = stage;
 
-afterEach(async () => {
-  auditEvents.length = 0;
-  await resetEventStore(stack, ["read_arch_items"]);
+let id: string;
+beforeEach(async () => {
+  const values = { label: "first" };
+  ({ id } = await stack.http.writeOk<{ id: string }>(
+    "archtest:write:arch-item:create",
+    values,
+    admin,
+  ));
+  audited.length = 0;
 });
 
-const run = (name: string, payload: object) =>
-  stack.http.writeOk(`archtest:write:item:${name}`, payload, admin);
-const send = (name: string, payload: object) =>
-  stack.http.write(`archtest:write:item:${name}`, payload, admin);
-const ask = <T>(name: string, id: string) =>
-  stack.http.queryOk<T>(`archtest:query:item:${name}`, { id }, admin);
+const send = (command: string, payload: object = {}) =>
+  stack.http.write(`archtest:write:${command}`, { id, ...payload }, admin);
+const outcome = async (command: string, payload?: object) =>
+  outcomeOf(await send(command, payload));
+const update = () => outcome("arch-item:update", { version: 1, changes: { label: "second" } });
+const isArchived = () => isStreamArchived(stage.db, admin.tenantId, id);
+const storedTypes = async () => (await storedEvents(stage.db, {})).map(({ type }) => type);
 
-async function createItem(label: string): Promise<string> {
-  const command = "archtest:write:item:create";
-  return (await stack.http.writeOk<{ id: string }>(command, { label }, admin)).id;
-}
+describe("an archived stream", () => {
+  test("loads empty, only includeArchived still finds its events", async () => {
+    const stream = () => stack.http.queryOk("archtest:query:stream", { id }, admin);
+    await send("relabel");
+    expect(await stream()).toEqual({ events: 2, archived: false });
 
-const isArchived = (id: string) => isStreamArchived(stack.db, admin.tenantId, id);
-const rawEvents = (id: string) =>
-  loadAggregateRaw(stack.db, id, admin.tenantId, { includeArchived: true });
-const rawTypes = async (id: string) => (await rawEvents(id)).map((e) => e.type);
-
-describe("archiveStream — Marten ArchiveStream equivalent", () => {
-  test("archived stream returns empty from ctx.events.load", async () => {
-    const id = await createItem("alpha");
-    await run("relabel", { id, label: "beta" });
-    expect((await ask<unknown[]>("events", id)).length).toBe(2);
-
-    await run("archive", { id, reason: "cleanup" });
-
-    expect(await ask("events", id)).toEqual([]);
-    expect(await ask("is-archived", id)).toBe(true);
-    // The low-level loader with includeArchived surfaces the events for ops.
-    expect(await rawEvents(id)).toHaveLength(2);
-  });
-
-  test("appendEvent on an archived stream is rejected with ArchivedStreamError", async () => {
-    const id = await createItem("before-archive");
-    await run("archive", { id });
-
-    // The handler surfaces ArchivedStreamError as a masked 500, so the proof is structural.
-    const res = await send("relabel", { id, label: "too-late" });
-    expect(res.status).toBe(500);
-
-    const types = await rawTypes(id);
-    expect(types).toContain("arch-item.created");
-    expect(types).not.toContain("archtest:event:label-changed");
-  });
-
-  test("restoreStream reopens the stream for writes and reads", async () => {
-    const id = await createItem("phoenix");
-    await run("archive", { id });
-    expect(await isArchived(id)).toBe(true);
-
-    await run("restore", { id });
-    expect(await isArchived(id)).toBe(false);
-
-    // Writes go through again and keep the version lineage.
-    await run("relabel", { id, label: "reborn" });
-    const events = await loadAggregateRaw(stack.db, id, admin.tenantId);
-    expect(events.map((e) => e.version)).toEqual([1, 2]);
-  });
-
-  test("archive is idempotent — repeated archive calls do not throw", async () => {
-    const id = await createItem("repeat");
-
-    await run("archive", { id, reason: "first" });
-    await run("archive", { id, reason: "second" });
-
-    expect(await isArchived(id)).toBe(true);
-  });
-
-  test("ArchivedStreamError carries aggregateId + tenantId", () => {
-    const err = new ArchivedStreamError(admin.tenantId, "agg-1");
-    expect(err.aggregateId).toBe("agg-1");
-    expect(err.tenantId).toBe(admin.tenantId);
-    expect(err.name).toBe("ArchivedStreamError");
+    expect(await outcome("archive")).toBe("200");
+    expect(await stream()).toEqual({ events: 0, archived: true });
+    const all = await loadAggregate(stage.db, id, admin.tenantId, { includeArchived: true });
+    expect(all).toHaveLength(2);
   });
 
   // The CRUD executor appends without consulting the archive flag, so it needs its own guard.
-  describe("CRUD writes honour the archive guard", () => {
-    test.each<[string, object, string, string]>([
-      ["update", { label: "too-late" }, "before-archive", "arch-item.updated"],
-      ["delete", {}, "keep-me", "arch-item.deleted"],
-    ])(
-      "executor.%s on an archived stream is rejected, no event lands",
-      async (verb, extra, label, forbidden) => {
-        const id = await createItem(label);
-        await run("archive", { id });
-
-        const res = await send(verb, { id, ...extra });
-        expect(res.status).toBe(500);
-
-        expect(await rawTypes(id)).not.toContain(forbidden);
-      },
-    );
-
-    test("restoreStream re-opens the stream for CRUD updates", async () => {
-      const id = await createItem("v1");
-      await run("archive", { id });
-      await run("restore", { id });
-
-      await run("update", { id, label: "v2" });
-      const raw = await loadAggregateRaw(stack.db, id, admin.tenantId);
-      expect(raw.map((e) => e.type)).toEqual(["arch-item.created", "arch-item.updated"]);
-    });
+  test.each([
+    ["ctx.events.unsafeAppend", "relabel", {}],
+    ["an executor update", "arch-item:update", { version: 1, changes: { label: "too-late" } }],
+    ["an executor delete", "arch-item:delete", {}],
+  ])("refuses %s, no event lands", async (_name, command, payload) => {
+    await send("archive");
+    expect((await send(command, payload)).status).toBe(500);
+    expect(await storedTypes()).toEqual([CREATED]);
   });
 
-  describe("archiving states its expectation, needs the grant and leaves a trace", () => {
-    test("a pinned archive fails with version_conflict after a parallel append", async () => {
-      const id = await createItem("pinned");
-      await run("relabel", { id, label: "moved-on" });
+  test("takes appends and CRUD updates again after restore, in one version lineage", async () => {
+    await send("archive");
+    expect(await isArchived()).toBe(true);
+    expect(await outcome("restore")).toBe("200");
+    expect(await isArchived()).toBe(false);
 
-      const res = await send("archive", { id, expectedVersion: 1 });
-      expect(res.status).toBe(409);
-      const body = (await res.json()) as ErrorBody;
-      expect(body.error.code).toBe("version_conflict");
-      expect(body.error.details).toMatchObject({ expectedVersion: 1, currentVersion: 2 });
-      expect(await isArchived(id)).toBe(false);
+    expect(await update()).toBe("200");
+    expect(await outcome("relabel")).toBe("200");
+    const events = await loadAggregate(stage.db, id, admin.tenantId);
+    expect(events.map(({ type, version }) => [type, version])).toEqual([
+      [CREATED, 1],
+      [UPDATED, 2],
+      [RELABELED, 3],
+    ]);
+  });
+
+  test("can be archived again", async () => {
+    expect([await outcome("archive"), await outcome("archive")]).toEqual(["200", "200"]);
+    expect(await isArchived()).toBe(true);
+  });
+
+  test("ArchivedStreamError carries aggregateId and tenantId", () => {
+    const { name, aggregateId, tenantId } = new ArchivedStreamError(admin.tenantId, "agg-1");
+    expect({ name, aggregateId, tenantId }).toEqual({
+      name: "ArchivedStreamError",
+      aggregateId: "agg-1",
+      tenantId: admin.tenantId,
     });
+  });
+});
 
-    test("a pinned archive at the current version archives", async () => {
-      const id = await createItem("current");
-      await run("archive", { id, expectedVersion: 1 });
-      expect(await isArchived(id)).toBe(true);
+describe("archiving states its expectation, needs the grant and leaves a trace", () => {
+  test("a pinned archive fails with version_conflict after a parallel append", async () => {
+    await send("relabel");
+    const response = await send("archive", { expectedVersion: 1 });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { code: "version_conflict", details: { expectedVersion: 1, currentVersion: 2 } },
     });
+    expect(await isArchived()).toBe(false);
+  });
 
-    test("a blind archive without a usable reason is rejected", async () => {
-      const id = await createItem("blind");
-      for (const blindArchiveReason of ["", "todo"]) {
-        const res = await send("archive", { id, blindArchiveReason });
-        expect(res.status).toBe(500);
-      }
-      expect(await isArchived(id)).toBe(false);
-    });
+  test.each([
+    ["pinned to the current version", { expectedVersion: 1 }, "200", true],
+    ["blind with a reason", { blindArchiveReason: "retired whatever was appended" }, "200", true],
+    ["blind with an empty reason", { blindArchiveReason: "" }, "500 internal_error", false],
+    ["blind with a stub reason", { blindArchiveReason: "todo" }, "500 internal_error", false],
+  ])("%s", async (_name, expectation, expected, archived) => {
+    expect(await outcome("archive", expectation)).toBe(expected);
+    expect(await isArchived()).toBe(archived);
+  });
 
-    test("a blind archive with a reason archives as before", async () => {
-      const id = await createItem("blind-ok");
-      const blindArchiveReason = "stream is retired whatever was appended meanwhile";
-      await run("archive", { id, blindArchiveReason });
-      expect(await isArchived(id)).toBe(true);
-    });
+  test("archive and restore without the streamArchive grant are denied", async () => {
+    const codeOf = async (command: string) => (await (await send(command)).json()).error.code;
+    expect(await codeOf("archive-ungranted")).toBe("access_denied");
+    expect(await isArchived()).toBe(false);
 
-    test("archive and restore without the streamArchive grant are denied", async () => {
-      const id = await createItem("ungranted");
-      const errorCode = async (name: string) =>
-        ((await (await send(name, { id })).json()) as ErrorBody).error.code;
+    await send("archive");
+    expect(await codeOf("restore-ungranted")).toBe("access_denied");
+    expect(await isArchived()).toBe(true);
+  });
 
-      expect(await errorCode("archive-ungranted")).toBe("access_denied");
-      expect(await isArchived(id)).toBe(false);
-
-      await run("archive", { id });
-      expect(await errorCode("restore-ungranted")).toBe("access_denied");
-      expect(await isArchived(id)).toBe(true);
-    });
-
-    test("archive and restore with the grant report to the escape-hatch audit", async () => {
-      const id = await createItem("audited");
-      await run("archive", { id });
-      await run("restore", { id });
-
-      expect(auditEvents.map((e) => e.kind)).toEqual(["stream-archive", "stream-restore"]);
-      expect(auditEvents[0]).toMatchObject({
-        handler: "archtest:write:item:archive",
-        tenantId: admin.tenantId,
-        target: { id, tenantId: admin.tenantId },
-      });
-    });
+  test("archive and restore with the grant report to the escape-hatch audit", async () => {
+    await send("archive");
+    await send("restore");
+    const { tenantId } = admin;
+    const target = { id, tenantId };
+    expect(audited).toMatchObject([
+      { kind: "stream-archive", handler: "archtest:write:archive", tenantId, target },
+      { kind: "stream-restore", handler: "archtest:write:restore", tenantId, target: { id } },
+    ]);
   });
 });

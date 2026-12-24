@@ -1,304 +1,131 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
-import type { ComponentType } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ErrorNotice } from "../../app/error-reference.tsx";
-import { type ButtonProps, type DialogProps, PrimitivesProvider } from "../../primitives.tsx";
+import { PrimitivesProvider } from "../../primitives.tsx";
 import { createStubPrimitives } from "../../testing.ts";
 import { RenderEditActionButton } from "../render-edit-action-button.tsx";
 import type { RenderEditAction } from "../render-edit-types.ts";
+import { settle, TestButton, TestDialog } from "./_render-edit-stage.tsx";
 
-const TestButton: ComponentType<ButtonProps> = ({
-  children,
-  onClick,
-  testId,
-  type,
-  loading,
-  icon,
-  size,
-  ariaLabel,
-  title,
-  variant,
-}) => (
-  <button
-    type={type ?? "button"}
-    data-variant={variant}
-    data-testid={testId}
-    data-icon={icon}
-    data-size={size ?? "md"}
-    aria-label={ariaLabel}
-    title={title}
-    data-loading={loading ? "1" : "0"}
-    onClick={() => {
-      void onClick?.();
-    }}
-  >
-    {children}
-  </button>
-);
-
-const TestDialog: ComponentType<DialogProps> = ({
-  open,
-  onOpenChange,
-  title,
-  description,
-  confirmLabel,
-  variant,
-  onConfirm,
-  testId,
-}) =>
-  open ? (
-    <div data-testid={testId} data-variant={variant ?? "default"}>
-      <span data-testid={`${testId}-title`}>{title}</span>
-      {description !== undefined && (
-        <span data-testid={`${testId}-description`}>{description}</span>
-      )}
-      <button
-        type="button"
-        data-testid={`${testId}-confirm`}
-        onClick={() => {
-          void (async () => {
-            await onConfirm();
-            onOpenChange(false);
-          })();
-        }}
-      >
-        {confirmLabel ?? "Confirm"}
-      </button>
-      <button type="button" data-testid={`${testId}-cancel`} onClick={() => onOpenChange(false)}>
-        Cancel
-      </button>
-    </div>
-  ) : null;
-
-const primitives = createStubPrimitives({
-  FillContainer: ({ children }) => <div>{children}</div>,
-  Text: ({ children, testId }) => <span data-testid={testId}>{children}</span>,
-});
-
-function renderAction(
-  action: RenderEditAction,
-  onError: (notice: ErrorNotice | null) => void = () => {},
-  extra: { readonly iconOnly?: boolean; readonly hideIcon?: boolean } = {},
+/** Draws the button of the action `go` ("Go") and counts how often it ran. */
+function showAction(
+  action: Partial<RenderEditAction> = {},
+  place: { readonly iconOnly?: boolean; readonly hideIcon?: boolean } = {},
 ) {
-  return render(
-    <PrimitivesProvider value={primitives}>
+  const errors: (ErrorNotice | null)[] = [];
+  let presses = 0;
+  const onPress = () => {
+    presses += 1;
+  };
+  render(
+    <PrimitivesProvider value={createStubPrimitives({ FillContainer: (box) => box.children })}>
       <RenderEditActionButton
-        action={action}
-        {...extra}
+        action={{ id: "go", label: "Go", onPress, ...action }}
+        {...place}
         Button={TestButton}
         Dialog={TestDialog}
-        onError={onError}
+        onError={(notice) => errors.push(notice)}
       />
     </PrimitivesProvider>,
   );
+  return { errors, presses: () => presses };
 }
 
-describe("RenderEditActionButton variant", () => {
-  const variantOf = (action: Partial<RenderEditAction>): string | null => {
-    const view = renderAction({ id: "go", label: "Go", onPress: () => {}, ...action });
-    const variant = view.getByTestId("render-edit-action-go").getAttribute("data-variant");
-    view.unmount();
-    return variant;
-  };
-
-  test("display link draws the link variant, no display stays secondary", () => {
-    expect(variantOf({ display: "link" })).toBe("link");
-    expect(variantOf({})).toBe("secondary");
+const button = () => screen.getByTestId("render-edit-action-go");
+const dialogPart = (part: "" | "-description" | "-confirm" | "-cancel" = "") =>
+  screen.queryByTestId(`render-edit-action-go-dialog${part}`);
+const press = (target: HTMLElement | null) =>
+  settle(() => {
+    if (target === null) throw new Error("nothing to press");
+    fireEvent.click(target);
   });
 
-  test("an explicit style wins over display link", () => {
-    expect(variantOf({ display: "link", style: "danger", confirm: "sure" })).toBe("danger");
+describe("look", () => {
+  test.each<[string, Partial<RenderEditAction>, string]>([
+    ["no display is secondary", {}, "secondary"],
+    ["display link", { display: "link" }, "link"],
+    ["a style wins over display link", { display: "link", style: "danger" }, "danger"],
+  ])("variant: %s", (_name, action, variant) => {
+    showAction(action);
+    expect(button().dataset["variant"]).toBe(variant);
+  });
+
+  const icon = "archive" as const;
+  const iconButton = { text: "", icon, size: "icon", name: "Go", title: "Go" };
+  const textButton = { text: "Go", size: "md", name: null };
+
+  test.each([
+    ["iconOnly names the button for screen readers", { icon }, { iconOnly: true }, iconButton],
+    ["iconOnly without an icon keeps the text", {}, { iconOnly: true }, textButton],
+    ["the icon sits next to the text", { icon }, {}, { ...textButton, icon }],
+    ["hideIcon drops the icon of a text button", { icon }, { hideIcon: true }, textButton],
+    ["hideIcon spares an icon button", { icon }, { hideIcon: true, iconOnly: true }, iconButton],
+  ])("icon: %s", (_name, action, place, expected) => {
+    showAction(action, place);
+    expect(button().textContent).toBe(expected.text);
+    expect(button().dataset["size"]).toBe(expected.size);
+    expect(button().dataset["icon"]).toBe("icon" in expected ? expected.icon : undefined);
+    expect(button().getAttribute("aria-label")).toBe(expected.name);
+    expect(button().title).toBe("title" in expected ? expected.title : "");
   });
 });
 
-describe("RenderEditActionButton", () => {
-  test("secondary action without confirm runs onPress immediately", async () => {
-    let pressed = 0;
-    renderAction({
-      id: "ping",
-      label: "Ping",
-      onPress: async () => {
-        pressed += 1;
-      },
-    });
-
-    expect(rtlScreen.queryByTestId("render-edit-action-ping-dialog")).toBeNull();
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-ping"));
-    await waitFor(() => expect(pressed).toBe(1));
+describe("running", () => {
+  // confirmRequired: false is what navigate and drawer actions set: their form is the confirmation.
+  test.each<[string, Partial<RenderEditAction>]>([
+    ["a plain action", {}],
+    ["a danger action with confirmRequired: false", { style: "danger", confirmRequired: false }],
+  ])("%s runs at once, without a dialog", async (_name, action) => {
+    const { presses } = showAction(action);
+    await press(button());
+    expect(dialogPart()).toBeNull();
+    expect(presses()).toBe(1);
   });
 
-  test("explicit confirm text opens dialog; confirm runs onPress, cancel does not", async () => {
-    let pressed = 0;
-    renderAction({
-      id: "archive",
-      label: "Archive",
-      confirm: "Really archive?",
-      confirmLabel: "Yes, archive",
-      onPress: async () => {
-        pressed += 1;
-      },
-    });
+  test("a confirm text opens the dialog: cancel runs nothing, confirm runs and closes", async () => {
+    const { presses } = showAction({ confirm: "Really archive?", confirmLabel: "Yes, archive" });
+    await press(button());
+    expect(dialogPart("-description")?.textContent).toBe("Really archive?");
+    expect(dialogPart("-confirm")?.textContent).toBe("Yes, archive");
 
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-archive"));
-    rtlScreen.getByTestId("render-edit-action-archive-dialog");
-    expect(rtlScreen.getByTestId("render-edit-action-archive-dialog-description").textContent).toBe(
-      "Really archive?",
-    );
-    expect(rtlScreen.getByTestId("render-edit-action-archive-dialog-confirm").textContent).toBe(
-      "Yes, archive",
-    );
+    await press(dialogPart("-cancel"));
+    expect(dialogPart()).toBeNull();
+    expect(presses()).toBe(0);
 
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-archive-dialog-cancel"));
-    expect(rtlScreen.queryByTestId("render-edit-action-archive-dialog")).toBeNull();
-    expect(pressed).toBe(0);
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-archive"));
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-archive-dialog-confirm"));
-    await waitFor(() => expect(pressed).toBe(1));
-    await waitFor(() =>
-      expect(rtlScreen.queryByTestId("render-edit-action-archive-dialog")).toBeNull(),
-    );
+    await press(button());
+    await press(dialogPart("-confirm"));
+    expect(presses()).toBe(1);
+    expect(dialogPart()).toBeNull();
   });
 
-  test("danger style forces confirm dialog even without confirm text", async () => {
-    let pressed = 0;
-    renderAction({
-      id: "delete",
-      label: "Delete",
-      style: "danger",
-      onPress: async () => {
-        pressed += 1;
-      },
-    });
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-delete"));
-    const dialog = rtlScreen.getByTestId("render-edit-action-delete-dialog");
-    expect(dialog.getAttribute("data-variant")).toBe("danger");
-    expect(rtlScreen.queryByTestId("render-edit-action-delete-dialog-description")).toBeNull();
-    expect(pressed).toBe(0);
-
-    expect(rtlScreen.getByTestId("render-edit-action-delete-dialog-confirm").textContent).toBe(
-      "Delete",
-    );
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-delete-dialog-confirm"));
-    await waitFor(() => expect(pressed).toBe(1));
+  test("a danger action asks even without a confirm text", async () => {
+    const { presses } = showAction({ style: "danger" });
+    await press(button());
+    expect(dialogPart()?.dataset["variant"]).toBe("danger");
+    expect(dialogPart("-description")).toBeNull();
+    expect(dialogPart("-confirm")?.textContent).toBe("Go");
+    expect(presses()).toBe(0);
+    await press(dialogPart("-confirm"));
+    expect(presses()).toBe(1);
   });
 
-  // schema-driven navigate/drawer actions set confirmRequired: false
-  // to opt a danger-styled action out of the forced dialog — the colour still
-  // marks it destructive, but the target form is itself the confirmation.
-  test("danger style with confirmRequired=false fires onPress directly, no dialog", async () => {
-    let pressed = 0;
-    renderAction({
-      id: "open-terminate-form",
-      label: "Terminate",
-      style: "danger",
-      confirmRequired: false,
-      onPress: async () => {
-        pressed += 1;
-      },
-    });
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-open-terminate-form"));
-    expect(rtlScreen.queryByTestId("render-edit-action-open-terminate-form-dialog")).toBeNull();
-    await waitFor(() => expect(pressed).toBe(1));
+  test("a failure clears the old error first and is then reported", async () => {
+    const onPress = () => Promise.reject(new Error("action exploded"));
+    const { errors } = showAction({ onPress });
+    await press(button());
+    expect(errors).toEqual([null, { message: "action exploded" }]);
   });
 
-  test("onPress failure reports via onError", async () => {
-    const errors: Array<ErrorNotice | null> = [];
-    renderAction(
-      {
-        id: "boom",
-        label: "Boom",
-        onPress: async () => {
-          throw new Error("action exploded");
-        },
-      },
-      (notice) => {
-        errors.push(notice);
-      },
-    );
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-boom"));
-    await waitFor(() => expect(errors).toContainEqual({ message: "action exploded" }));
-    // Cleared at the start of trigger, then set on failure.
-    expect(errors[0]).toBeNull();
-  });
-
-  describe("icon rendering", () => {
-    const iconAction: RenderEditAction = {
-      id: "archive",
-      label: "Archive",
-      icon: "archive",
-      onPress: async () => {},
-    };
-
-    test("iconOnly with a resolved icon renders an unlabelled icon button with aria-label", () => {
-      renderAction(iconAction, () => {}, { iconOnly: true });
-
-      const button = rtlScreen.getByTestId("render-edit-action-archive");
-      expect(button.getAttribute("data-size")).toBe("icon");
-      expect(button.getAttribute("data-icon")).toBe("archive");
-      expect(button.getAttribute("aria-label")).toBe("Archive");
-      expect(button.getAttribute("title")).toBe("Archive");
-      expect(button.textContent).toBe("");
-    });
-
-    test("iconOnly without an icon keeps the text label", () => {
-      const { icon: _icon, ...withoutIcon } = iconAction;
-      renderAction(withoutIcon, () => {}, { iconOnly: true });
-
-      const button = rtlScreen.getByTestId("render-edit-action-archive");
-      expect(button.getAttribute("data-size")).toBe("md");
-      expect(button.getAttribute("data-icon")).toBeNull();
-      expect(button.textContent).toBe("Archive");
-    });
-
-    test("without iconOnly the icon sits next to the label", () => {
-      renderAction(iconAction);
-
-      const button = rtlScreen.getByTestId("render-edit-action-archive");
-      expect(button.getAttribute("data-icon")).toBe("archive");
-      expect(button.textContent).toBe("Archive");
-    });
-
-    test("hideIcon drops the icon on text buttons but not when collapsed to icon-only", () => {
-      const { unmount } = renderAction(iconAction, () => {}, { hideIcon: true });
-      const textButton = rtlScreen.getByTestId("render-edit-action-archive");
-      expect(textButton.getAttribute("data-icon")).toBeNull();
-      expect(textButton.textContent).toBe("Archive");
-      unmount();
-
-      renderAction(iconAction, () => {}, { hideIcon: true, iconOnly: true });
-      const iconButton = rtlScreen.getByTestId("render-edit-action-archive");
-      expect(iconButton.getAttribute("data-icon")).toBe("archive");
-      expect(iconButton.textContent).toBe("");
-    });
-  });
-
-  test("sets loading while onPress is in flight", async () => {
-    let resolvePress!: () => void;
-    const pressPromise = new Promise<void>((resolve) => {
-      resolvePress = resolve;
-    });
-    renderAction({
-      id: "slow",
-      label: "Slow",
-      onPress: () => pressPromise,
-    });
-
-    fireEvent.click(rtlScreen.getByTestId("render-edit-action-slow"));
-    await waitFor(() =>
-      expect(rtlScreen.getByTestId("render-edit-action-slow").getAttribute("data-loading")).toBe(
-        "1",
-      ),
-    );
-    resolvePress();
-    await waitFor(() =>
-      expect(rtlScreen.getByTestId("render-edit-action-slow").getAttribute("data-loading")).toBe(
-        "0",
-      ),
-    );
+  test("the button is loading until the action is done", async () => {
+    let finish = () => {};
+    const onPress = () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    showAction({ onPress });
+    await press(button());
+    expect(button().dataset["loading"]).toBe("true");
+    await settle(finish);
+    expect(button().dataset["loading"]).toBe("false");
   });
 });

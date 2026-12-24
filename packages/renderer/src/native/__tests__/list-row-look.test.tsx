@@ -1,129 +1,128 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+// What a row draws: tone, title line, lead sentence, time, and a column edited in place.
+import { describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { newDataNoticeProps } from "../../components/render-list-toolbar.tsx";
 import type { DataTableCellEditor } from "../../data-table-view-types.ts";
-import type { DataTableProps } from "../../primitives.tsx";
-import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.tsx";
+import { screen, within } from "../../web/__tests__/test-utils.tsx";
+import type { SystemMenuAction } from "../system-controls.ts";
+import { LEASE_COLUMNS, LEASE_ROWS } from "../test-setup/lease-fixture.ts";
+import { isDisabled, leaseTable, renderTable, type TableProps } from "./_list-stage.tsx";
+import { renderNative } from "./native-test-utils.tsx";
 
-await import("../test-setup/react-native-web-alias.ts");
-const { NativeDataTable } = await import("../data-table.tsx");
-const { RowSelectionContext } = await import("../row-selection.ts");
-const { SystemControlsContext } = await import("../system-controls.ts");
-const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 const { NativeButton } = await import("../button.tsx");
-const { newDataNoticeProps } = await import("../../components/render-list-toolbar.tsx");
 const { rowMutedFromField } = await import("../../components/render-list-row-tone.ts");
+const { RowSelectionContext } = await import("../row-selection.ts");
 
-afterEach(cleanup);
-
-const rowActions: DataTableProps["rowActions"] = [
-  { id: "print", label: "Drucken", onTrigger: () => {} },
-];
-
-const table = (props: Partial<DataTableProps> = {}) => (
-  <NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS} {...props} />
-);
-const titleStyle = (name: string) => getComputedStyle(screen.getByText(name));
-const rowBackground = (id: string) =>
-  getComputedStyle(screen.getByTestId(`row-${id}`)).backgroundColor;
+const text = (field: string) => ({ field, label: field, type: "text", sortable: false }) as const;
+const rowActions = [{ id: "print", label: "Print", onTrigger: () => {} }];
+const styleOf = (name: string) => getComputedStyle(screen.getByText(name));
 const inRow = (id: string) => within(screen.getByTestId(`row-${id}`));
-const trigger = (id = "l1") => inRow(id).getByRole("button", { name: "Status ändern" });
-const menuItem = (name: string, id = "l1") => inRow(id).getByRole("menuitemradio", { name });
-const isDisabled = (element: HTMLElement) =>
-  element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
 
-describe("a list with entries a reload would add and drop", () => {
-  test("the notice names both counts and the dropped row stands grey but stays in the list", () => {
+const whileSelecting = (ids: readonly string[], table: ReactNode) => (
+  <RowSelectionContext value={{ selecting: true, selectedIds: new Set(ids), toggle: () => {} }}>
+    {table}
+  </RowSelectionContext>
+);
+
+describe("a muted, struck or filled row", () => {
+  test("the new-data notice names both counts, the dropped row stays in the list, grey", () => {
     const translate = (key: string, params?: Readonly<Record<string, unknown>>): string =>
       key === "kumiko.list.newData.addedAndRemoved"
         ? `Show ${String(params?.["added"])} new, ${String(params?.["removed"])} gone`
         : key;
+    const removedIds = new Set(["l2"]);
     const { toolbarNotice, noticeAnnouncement } = newDataNoticeProps(NativeButton, translate, {
       added: 2,
       removed: 1,
       count: 3,
-      removedIds: new Set(["l2"]),
+      removedIds,
       show: () => {},
     });
-    render(table({ rowMuted: rowMutedFromField(undefined, new Set(["l2"])), toolbarNotice }));
+    renderTable({ rowMuted: rowMutedFromField(undefined, removedIds), toolbarNotice });
     expect(noticeAnnouncement).toBe("Show 2 new, 1 gone");
     screen.getByRole("button", { name: "Show 2 new, 1 gone" });
-    expect(titleStyle("Jonas Weber").color).not.toBe(titleStyle("Anna Becker").color);
+    expect(styleOf("Jonas Weber").color).not.toBe(styleOf("Anna Becker").color);
   });
-});
 
-describe("a muted, struck or filled row", () => {
   test("a row note leads the subtitle of its row only", () => {
-    render(table({ rowNote: (row) => (row.id === "l2" ? "gone" : undefined) }));
+    renderTable({ rowNote: (row) => (row.id === "l2" ? "gone" : undefined) });
     expect(screen.getAllByText("gone")).toHaveLength(1);
+    inRow("l2").getByText("gone");
   });
 
-  test("a muted row greys its title and a struck row also strikes it", () => {
-    render(table({ rowMuted: (row) => row.id === "l2", rowStruck: (row) => row.id === "l3" }));
-    const plain = titleStyle("Anna Becker");
-    const muted = titleStyle("Jonas Weber");
-    const struck = titleStyle("Familie Yilmaz");
-    expect(muted.color).not.toBe(plain.color);
-    expect(struck.color).toBe(muted.color);
-    expect(plain.textDecorationLine).not.toBe("line-through");
-    expect(muted.textDecorationLine).not.toBe("line-through");
-    expect(struck.textDecorationLine).toBe("line-through");
-  });
-
-  test("a struck row strikes its subtitle too", () => {
-    render(table({ rowStruck: (row) => row.id === "l3" }));
+  test("a muted row greys its title, a struck row also strikes it and its subtitle", () => {
+    renderTable({ rowMuted: (row) => row.id === "l2", rowStruck: (row) => row.id === "l3" });
+    const [plain, muted, struck] = ["Anna Becker", "Jonas Weber", "Familie Yilmaz"].map(styleOf);
+    expect(muted?.color).not.toBe(plain?.color);
+    expect(struck?.color).toBe(muted?.color);
+    expect(plain?.textDecorationLine).not.toBe("line-through");
+    expect(muted?.textDecorationLine).not.toBe("line-through");
+    expect(struck?.textDecorationLine).toBe("line-through");
     // The line's parts are nested texts; the strike sits on the line around them.
-    const part = inRow("l3").getByText(/Gartenweg 4, Haus/);
-    const line = part.parentElement?.parentElement ?? part;
-    expect(getComputedStyle(line).textDecorationLine).toBe("line-through");
+    const line = inRow("l3").getByText(/Gartenweg 4, Haus/).parentElement?.parentElement;
+    expect(getComputedStyle(line as HTMLElement).textDecorationLine).toBe("line-through");
   });
 
-  test("a filled row takes the tint of its tone, a plain row none", () => {
-    render(
-      table({ rowTone: (row) => (row.id === "l3" ? "warn" : undefined), rowFill: () => true }),
+  const warnRow = (row: { readonly id: string }) => (row.id === "l3" ? "warn" : undefined);
+  const filled = { rowActions, rowFill: () => true };
+  test.each([
+    ["takes the tint of its tone", leaseTable({ ...filled, rowTone: warnRow }), true],
+    ["stays plain without a tone", leaseTable(filled), false],
+    [
+      "keeps the selection color while selected",
+      whileSelecting(["l1", "l3"], leaseTable({ ...filled, rowTone: warnRow })),
+      false,
+    ],
+  ])("a filled row %s", (_name, table, tinted) => {
+    renderNative(table);
+    const [plain, toned] = ["row-l1", "row-l3"].map(
+      (id) => getComputedStyle(screen.getByTestId(id)).backgroundColor,
     );
-    expect(rowBackground("l3")).not.toBe(rowBackground("l1"));
-  });
-
-  test("a filled row without a tone stays plain", () => {
-    render(table({ rowFill: () => true }));
-    expect(rowBackground("l3")).toBe(rowBackground("l1"));
-  });
-
-  test("a selected row keeps the selection color even when its tone fills it", () => {
-    render(
-      <RowSelectionContext
-        value={{ selecting: true, selectedIds: new Set(["l1", "l3"]), toggle: () => {} }}
-      >
-        {table({
-          rowActions,
-          rowTone: (row) => (row.id === "l3" ? "warn" : undefined),
-          rowFill: () => true,
-        })}
-      </RowSelectionContext>,
-    );
-    expect(rowBackground("l3")).toBe(rowBackground("l1"));
+    expect(toned !== plain).toBe(tinted);
   });
 });
 
-type MenuStubProps = {
-  readonly actions: readonly { id: string; title: string; checked?: boolean; disabled?: boolean }[];
+test.each([false, true])("a title wraps only in a multiline column: %p", (multiline) => {
+  const [title, ...others] = LEASE_COLUMNS;
+  if (title === undefined) throw new Error("the fixture has no title column");
+  renderTable({ columns: [multiline ? { ...title, multiline } : title, ...others] });
+  expect(styleOf("Anna Becker").whiteSpace !== "nowrap").toBe(multiline);
+});
+
+test("the time of a row is the clock time today and a short date on an older day", () => {
+  const now = Date.now();
+  const oldDay = "2020-01-05T10:00:00Z";
+  const format = (at: number, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(undefined, options).format(at);
+  renderTable({
+    columns: [text("title"), { ...text("at"), type: "timestamp", cardTime: true }],
+    rows: [
+      { id: "a", values: { title: "Heute", at: new Date(now).toISOString() } },
+      { id: "b", values: { title: "Alt", at: oldDay } },
+    ],
+  });
+  const clock = format(now, { hour: "2-digit", minute: "2-digit" });
+  expect(screen.getAllByText(clock)).toHaveLength(1);
+  expect(screen.getAllByText(format(Date.parse(oldDay), { dateStyle: "short" }))).toHaveLength(1);
+});
+
+function MenuStub(props: {
+  readonly actions: readonly SystemMenuAction[];
   readonly onPick: (id: string) => void;
   readonly children: ReactNode;
-};
-
-function MenuStub({ actions, onPick, children }: MenuStubProps): ReactNode {
+}): ReactNode {
   return (
-    <div data-testid="menu-stub">
-      {children}
-      {actions.map((action) => (
+    <div>
+      {props.children}
+      {props.actions.map((action) => (
         <button
           key={action.id}
           type="button"
           role="menuitemradio"
           aria-checked={action.checked === true}
           disabled={action.disabled === true}
-          onClick={() => onPick(action.id)}
+          onClick={() => props.onPick(action.id)}
         >
           {action.title}
         </button>
@@ -132,95 +131,124 @@ function MenuStub({ actions, onPick, children }: MenuStubProps): ReactNode {
   );
 }
 
-const STATUS_OPTIONS = [
-  { value: "active", label: "Laufend" },
-  { value: "ended", label: "Beendet" },
-] as const;
+const STATUS_EDITOR: DataTableCellEditor = {
+  options: [
+    { value: "active", label: "Laufend" },
+    { value: "ended", label: "Beendet" },
+  ],
+  value: "active",
+  required: true,
+  placeholder: "Status wählen",
+  ariaLabel: "Status ändern",
+  onChange: () => {},
+};
 
-function statusEditor(patch: Partial<DataTableCellEditor> = {}): DataTableCellEditor {
-  return {
-    options: STATUS_OPTIONS,
-    value: "active",
-    required: true,
-    placeholder: "Status wählen",
-    ariaLabel: "Status ändern",
-    onChange: () => {},
-    ...patch,
-  };
-}
+describe("a row with a lead column", () => {
+  const SENTENCE = "Ends in 24 days, no handover date";
+  const lead = { ...text("todo"), hint: { emptyLabel: "", reasonLabel: "" } };
+  const columns = [{ ...text("tenant"), highlighted: true }, lead, text("unit")];
+  const anna = { tenant: "Anna Schneider", todo: SENTENCE, unit: "WE-03" };
+  const rows = [{ id: "l1", values: anna }];
+  const page = () => document.body.textContent ?? "";
 
-const editableTable = (
-  editorOf: (rowId: string) => DataTableCellEditor,
-  props: Partial<DataTableProps> = {},
-) => (
-  <SystemControlsContext value={{ Menu: MenuStub }}>
-    {table({
-      rows: LEASE_ROWS.slice(0, 2),
-      cellEditor: (row, field) => (field === "status" ? editorOf(row.id) : undefined),
-      ...props,
-    })}
-  </SystemControlsContext>
-);
-
-describe("a row that edits a column in place", () => {
-  test("shows the current choice at the edge, named by the aria label", () => {
-    render(editableTable(() => statusEditor()));
-    expect(trigger().textContent).toContain("Laufend");
+  test("shows the sentence in full between the title and the meta line", () => {
+    renderTable({ columns, rows });
+    expect(screen.getByTestId("row-lead").textContent).toBe(SENTENCE);
+    expect(page()).toMatch(/Anna Schneider.*Ends in 24 days.*WE-03/s);
   });
 
-  test("picking a choice changes the value and never opens the row", async () => {
+  test("a blank or missing lead draws nothing and the row stays as it was", () => {
+    renderTable({
+      columns,
+      rows: [
+        { id: "l2", values: { tenant: "Erika Muster", todo: "   ", unit: "WE-02" } },
+        { id: "l3", values: { tenant: "Lisa Hoffmann", unit: "WE-01" } },
+      ],
+    });
+    expect(screen.queryByTestId("row-lead")).toBeNull();
+    for (const kept of ["Erika Muster", "WE-02", "WE-01"]) expect(page()).toContain(kept);
+  });
+
+  test("uses the short sentence of the phone card when the hint has one", () => {
+    const short = { ...lead, hint: { ...lead.hint, narrowField: "todoShort" } };
+    renderTable({
+      columns: [...columns.slice(0, 1), short, ...columns.slice(2)],
+      rows: [{ id: "l1", values: { ...anna, todoShort: "Ends soon" } }],
+    });
+    expect(screen.getByTestId("row-lead").textContent).toBe("Ends soon");
+  });
+
+  test("edited in place it is not also written as the sentence under the title", () => {
+    const cellEditor = (_row: unknown, field: string) =>
+      field === "todo" ? STATUS_EDITOR : undefined;
+    renderTable({ columns, rows, cellEditor }, { controls: { Menu: MenuStub } });
+    screen.getByLabelText("Status ändern");
+    expect(screen.queryByTestId("row-lead")).toBeNull();
+    expect(page()).not.toContain("Ends in 24 days");
+  });
+});
+
+describe("a row that edits a column in place", () => {
+  type EditorPatch = Partial<DataTableCellEditor>;
+  const editable = (patchOf: (rowId: string) => EditorPatch, props: TableProps = {}) =>
+    leaseTable({
+      rows: LEASE_ROWS.slice(0, 2),
+      cellEditor: (row, field) =>
+        field === "status" ? { ...STATUS_EDITOR, ...patchOf(row.id) } : undefined,
+      ...props,
+    });
+  const renderEditable = (table: ReactNode) =>
+    renderNative(table, { controls: { Menu: MenuStub } });
+  const trigger = (id = "l1") => inRow(id).getByRole("button", { name: "Status ändern" });
+  const choice = (name: string, id = "l1") => inRow(id).getByRole("menuitemradio", { name });
+
+  test("shows the current choice at the edge and marks it in the menu", () => {
+    renderEditable(editable(() => ({})));
+    expect(trigger().textContent).toContain("Laufend");
+    expect(choice("Laufend").getAttribute("aria-checked")).toBe("true");
+    expect(choice("Beendet").getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("picking another choice writes it, the current one nothing; no row opens", async () => {
     const onChange = mock((_value: string) => {});
     const onRowClick = mock(() => {});
-    render(editableTable(() => statusEditor({ onChange }), { onRowClick }));
-    await userEvent.setup().click(menuItem("Beendet"));
+    renderEditable(editable(() => ({ onChange }), { onRowClick }));
+    const user = userEvent.setup();
+    await user.click(choice("Laufend"));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(choice("Beendet"));
     expect(onChange).toHaveBeenCalledWith("ended");
-    await userEvent.setup().click(trigger());
+    await user.click(trigger());
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
-  test("picking the current choice again writes nothing", async () => {
-    const onChange = mock((_value: string) => {});
-    render(editableTable(() => statusEditor({ onChange })));
-    await userEvent.setup().click(menuItem("Laufend"));
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  test("marks the chosen entry in the menu", () => {
-    render(editableTable(() => statusEditor()));
-    expect(menuItem("Laufend").getAttribute("aria-checked")).toBe("true");
-    expect(menuItem("Beendet").getAttribute("aria-checked")).toBe("false");
-  });
-
   test("is locked while its write is in flight", () => {
-    render(editableTable((id) => statusEditor({ disabled: id === "l1" })));
+    renderEditable(editable((id) => ({ disabled: id === "l1" })));
     expect(isDisabled(trigger("l1"))).toBe(true);
     expect(isDisabled(trigger("l2"))).toBe(false);
     expect(inRow("l1").queryByRole("menuitemradio")).toBeNull();
   });
 
-  test("an empty choice shows the placeholder; the placeholder can be picked only when not required", () => {
-    render(editableTable((id) => statusEditor({ value: null, required: id === "l1" })));
+  test("an empty choice shows the placeholder, which only an optional field can pick", () => {
+    renderEditable(editable((id) => ({ value: null, required: id === "l1" })));
     expect(trigger().textContent).toContain("Status wählen");
-    expect(menuItem("Status wählen", "l1").hasAttribute("disabled")).toBe(true);
-    expect(menuItem("Status wählen", "l2").hasAttribute("disabled")).toBe(false);
+    expect(choice("Status wählen", "l1").hasAttribute("disabled")).toBe(true);
+    expect(choice("Status wählen", "l2").hasAttribute("disabled")).toBe(false);
   });
 
   test("the edited column is not repeated in the subtitle", () => {
     // The column's own label for "active" is "Laufend"; the editor names it differently.
-    const options = [
-      { value: "active", label: "Aktiv" },
-      { value: "ended", label: "Beendet" },
-    ];
-    render(editableTable(() => statusEditor({ options })));
+    renderEditable(editable(() => ({ options: [{ value: "active", label: "Aktiv" }] })));
     expect(trigger().textContent).toContain("Aktiv");
     expect(inRow("l1").queryByText("Laufend")).toBeNull();
   });
 
   test("cannot be operated while rows are being selected", () => {
-    render(
-      <RowSelectionContext value={{ selecting: true, selectedIds: new Set(), toggle: () => {} }}>
-        {editableTable(() => statusEditor(), { rows: LEASE_ROWS.slice(0, 1), rowActions })}
-      </RowSelectionContext>,
+    renderEditable(
+      whileSelecting(
+        [],
+        editable(() => ({}), { rowActions }),
+      ),
     );
     expect(inRow("l1").queryByRole("menuitemradio", { name: "Beendet" })).toBeNull();
     expect(isDisabled(trigger())).toBe(true);

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityEditScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
-import { listScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
+import {
+  booting,
+  editScreen,
+  listScreen,
+  textEntity,
+  validateBoot,
+} from "../../__tests__/boot-fixtures.ts";
+import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEmbeddedField,
@@ -11,254 +18,154 @@ import {
   createImagesField,
   createJsonbField,
   createMultiSelectField,
-  createTextField,
 } from "../../factories.ts";
+import { customScreen, customScreenFeature, type Loose, screenFrom } from "./_screen-fixtures.ts";
 
+const statements = customScreenFeature("statements", "statement-upload-list");
+
+/** Boots an edit screen for product next to its list and the custom screen "overview". */
+const productEdit = (rest: Partial<EntityEditScreenDefinition>) => () =>
+  validateBoot([
+    defineFeature("shop", (r) => {
+      r.entity(textEntity("product", ["name", "sku"]));
+      r.screen(customScreen("overview"));
+      r.screen(listScreen("product-list", "product", ["name"]));
+      r.screen(editScreen("product-edit", "product", ["name", "sku"], rest));
+    }),
+    statements,
+  ]);
+type Layout = EntityEditScreenDefinition["layout"];
+const layout = (sections: Loose[], mode?: "wizard") =>
+  productEdit({ layout: { sections, ...(mode && { mode }) } as unknown as Layout });
+const redirect = (target: EntityEditScreenDefinition["redirect"]) =>
+  productEdit({ redirect: target });
 // A missing react/native marker would render the extension slot empty at runtime.
-describe("entityEdit extension section", () => {
-  function makeFeature(component: unknown) {
-    return defineFeature("shop", (r) => {
-      r.entity(textEntity("product", ["name"]));
-      r.screen({
-        id: "product-edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: {
-          sections: [{ kind: "extension", title: "Custom Fields", component: component as never }],
-        },
-      });
-    });
-  }
+const extension = (component: Loose) =>
+  layout([{ kind: "extension", title: "Custom Fields", component }]);
+const step1 = { title: "Step 1", fields: ["name"] };
 
-  test("extension section without a react/native component → throws", () => {
-    expect(() => validateBoot([makeFeature({})])).toThrow(
-      /extension section "Custom Fields" has no component — declare a react\/native component marker/,
-    );
-  });
-
-  test.each(["react", "native"])("extension section with a %s component → no throw", (platform) => {
-    expect(() => validateBoot([makeFeature({ [platform]: "CustomFieldsPanel" })])).not.toThrow();
-  });
-});
-
-describe("entityEdit wizard mode", () => {
-  function makeFeature(
-    sections: readonly { readonly title?: string; readonly fields: readonly string[] }[],
-    mode?: "single" | "wizard",
-  ) {
-    return defineFeature("shop", (r) => {
-      r.entity(textEntity("product", ["name", "sku"]));
-      r.screen({
-        id: "product-edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: { sections: sections as never, ...(mode !== undefined && { mode }) },
-      });
-    });
-  }
-  const step1 = { title: "Step 1", fields: ["name"] };
-
-  test("mode: wizard with only 1 section → throws", () => {
-    expect(() => validateBoot([makeFeature([step1], "wizard")])).toThrow(
-      /mode: "wizard" but only 1 section\(s\)/,
-    );
-  });
-
-  test("mode: wizard with a section without a title → throws", () => {
-    expect(() => validateBoot([makeFeature([step1, { fields: ["sku"] }], "wizard")])).toThrow(
-      /sections\[1\] has no title/,
-    );
-  });
-
-  test("mode: wizard with >= 2 titled sections → no throw", () => {
-    const step2 = { title: "Step 2", fields: ["sku"] };
-    expect(() => validateBoot([makeFeature([step1, step2], "wizard")])).not.toThrow();
-  });
-
-  test("mode omitted (default 'single') keeps the existing layout valid → no throw", () => {
-    expect(() =>
-      validateBoot([makeFeature([{ title: "Details", fields: ["name", "sku"] }])]),
-    ).not.toThrow();
-  });
-});
-
-// Post-save navigation target, validated like actionForm's redirect.
-describe("entityEdit redirect", () => {
-  function makeFeature(
-    redirect?: EntityEditScreenDefinition["redirect"],
-    extraScreens: readonly string[] = [],
-    listScreens: readonly string[] = [],
-  ) {
-    return defineFeature("shop", (r) => {
-      r.entity(textEntity("product", ["name", "sku"]));
-      for (const list of listScreens) r.screen(listScreen(list, "product", [{ field: "name" }]));
-      r.screen({
-        id: "product-edit",
-        type: "entityEdit",
-        entity: "product",
-        layout: { sections: [{ fields: ["name", "sku"] }] },
-        ...(redirect !== undefined && { redirect }),
-      });
-      for (const extra of extraScreens) {
-        r.screen({ id: extra, type: "custom", renderer: { react: "stub" } });
-      }
-    });
-  }
-  const statements = defineFeature("statements", (r) => {
-    r.screen({ id: "statement-upload-list", type: "custom", renderer: { react: "stub" } });
-  });
-  const toList = { screen: "product-list", idFrom: "parentId" };
-
-  test.each<[string, ReturnType<typeof makeFeature>[]]>([
-    ["existing screen-id", [makeFeature("product-list", ["product-list"])]],
-    ["no redirect set (default: list)", [makeFeature()]],
-    [
-      "fully qualified cross-feature QN",
-      [makeFeature("statements:screen:statement-upload-list"), statements],
-    ],
-    [
-      "object → existing id-carrying screen",
-      [makeFeature({ screen: "product-edit", idFrom: "parentId" })],
-    ],
+describe("entityEdit screen", () => {
+  test.each<[string, () => void]>([
+    ["a layout without mode and redirect", productEdit({})],
+    ["an extension section with a react component", extension({ react: "CustomFieldsPanel" })],
+    ["an extension section with a native component", extension({ native: "CustomFieldsPanel" })],
+    ["a wizard with two titled sections", layout([step1, { ...step1, title: "Step 2" }], "wizard")],
+    ["a redirect to a screen of the feature", redirect("overview")],
+    ["a redirect to another feature", redirect("statements:screen:statement-upload-list")],
+    ["idFrom for a record screen", redirect({ screen: "product-edit", idFrom: "parentId" })],
     // A custom screen reads the id from the route.
-    ["object with idFrom → custom screen", [makeFeature(toList, ["product-list"])]],
-  ])("%s → no throw", (_name, features) => {
-    expect(() => validateBoot(features)).not.toThrow();
+    ["idFrom for a custom screen", redirect({ screen: "overview", idFrom: "parentId" })],
+  ])("accepts %s", (_name, boot) => {
+    expect(boot).not.toThrow();
   });
 
-  test.each<[string, ReturnType<typeof makeFeature>, RegExp]>([
+  test.each<[RegExp, () => void]>([
     [
-      "onlyWith on an entityEdit",
-      makeFeature({ screen: "product-list", idFrom: "id", onlyWith: "id" }, ["product-list"]),
+      /extension section "Custom Fields" has no component — declare a react\/native component marker/,
+      extension({}),
+    ],
+    [/mode: "wizard" but only 1 section\(s\)/, layout([step1], "wizard")],
+    [/sections\[1\] has no title/, layout([step1, { fields: ["sku"] }], "wizard")],
+    [
       /onlyWith is only read for actionForm redirects/,
+      redirect({ screen: "overview", idFrom: "id", onlyWith: "id" }),
     ],
+    [/redirect "ghost-screen" does not resolve to a registered screen/, redirect("ghost-screen")],
     [
-      "unknown screen-id",
-      makeFeature("ghost-screen"),
       /redirect "ghost-screen" does not resolve to a registered screen/,
+      redirect({ screen: "ghost-screen", idFrom: "parentId" }),
     ],
     [
-      "unknown cross-feature QN",
-      makeFeature("statements:screen:ghost-screen"),
       /redirect "statements:screen:ghost-screen" does not resolve to a registered screen/,
+      redirect("statements:screen:ghost-screen"),
     ],
     [
-      "object with idFrom → screen without an id (entityList)",
-      makeFeature(toList, [], ["product-list"]),
       /redirect\.idFrom is set but target screen "product-list" \(entityList\) carries no id/,
+      redirect({ screen: "product-list", idFrom: "parentId" }),
     ],
-    [
-      "object → unknown screen-id",
-      makeFeature({ screen: "ghost-screen", idFrom: "parentId" }),
-      /redirect "ghost-screen" does not resolve to a registered screen/,
-    ],
-    [
-      "object with an empty idFrom",
-      makeFeature({ screen: "product-list", idFrom: "  " }, ["product-list"]),
-      /redirect\.idFrom is empty/,
-    ],
-  ])("%s → throws", (_name, feature, error) => {
-    expect(() => validateBoot([feature])).toThrow(error);
+    [/redirect\.idFrom is empty/, redirect({ screen: "overview", idFrom: "  " })],
+  ])("rejects %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
 });
 
 // jsonb/embedded render read-only on entityEdit, so a static `required: true` is unfillable.
 // A dynamic FieldCondition cannot be evaluated at boot; that gap is accepted.
-describe("no-widget field types + required", () => {
-  const lines = createEmbeddedField(
-    { note: { type: "text", allowPlaintext: "test_fixture" } },
-    { required: true },
-  );
-  const kind = createTextField({ personal: false, reason: "test_fixture" });
-  const editFeatures = (
-    entity: string,
-    fields: Parameters<typeof createEntity>[0]["fields"],
-    screenFields: EntityEditScreenDefinition["layout"]["sections"][number],
-  ) => [
-    defineFeature("shop", (r) => {
-      r.entity(createEntity({ name: entity, fields }));
-      r.screen({
-        id: `${entity}-edit`,
-        type: "entityEdit",
-        entity,
-        layout: { sections: [screenFields] },
-      });
-    }),
-  ];
-
-  test("embedded field, entity-level required: true → Throw", () => {
-    const features = editFeatures("order", { lines }, { fields: ["lines"] });
-    expect(() => validateBoot(features)).toThrow(
-      /field "lines" is type "embedded", which renders read-only/,
-    );
+describe("entityEdit — required fields without an input widget", () => {
+  const note = { note: { type: "text", allowPlaintext: "test_fixture" } } as const;
+  const businessFiles = { personal: false, reason: "is_business_data" } as const;
+  const orderEntity = createEntity({
+    name: "order",
+    fields: {
+      kind: plaintextText,
+      lines: createEmbeddedField(note, { required: true }),
+      grid: createEmbeddedListField(note, { required: true }),
+      data: createJsonbField(),
+      tags: createMultiSelectField({ options: ["a", "b"] as const, required: true }),
+      attachments: createFilesField(businessFiles),
+      gallery: createImagesField(businessFiles),
+    },
   });
-
-  test("jsonb field, screen-spec required: true override → Throw", () => {
-    const features = editFeatures(
-      "order",
-      { data: createJsonbField() },
-      { fields: [{ field: "data", required: true }] },
-    );
-    expect(() => validateBoot(features)).toThrow(
-      /field "data" is type "jsonb", which renders read-only/,
-    );
-  });
-
-  test.each<[string, ReturnType<typeof editFeatures>]>([
-    [
-      "embedded with screen-spec required: false override",
-      editFeatures("order", { lines }, { fields: [{ field: "lines", required: false }] }),
-    ],
-    [
-      "embedded with screen-spec readOnly: true",
-      editFeatures("order", { lines }, { fields: [{ field: "lines", readOnly: true }] }),
-    ],
-    [
-      "embedded with a dynamic screen-spec required condition",
-      editFeatures(
-        "order",
-        { kind, lines },
-        { fields: ["kind", { field: "lines", required: { field: "kind", eq: "b2b" } }] },
-      ),
-    ],
-    [
-      "multiSelect (has a combobox widget)",
-      editFeatures(
-        "product",
-        { tags: createMultiSelectField({ options: ["a", "b"] as const, required: true }) },
-        { fields: ["tags"] },
-      ),
-    ],
-    [
-      "embedded LIST (has an EmbeddedListField grid widget)",
-      editFeatures(
-        "invoice",
-        {
-          lines: createEmbeddedListField(
-            { note: { type: "text", allowPlaintext: "test_fixture" } },
-            { required: true },
-          ),
-        },
-        { fields: ["lines"] },
-      ),
-    ],
-  ])("required %s → no throw", (_name, features) => {
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("files and images field, screen-spec required: true → no throw (FileListField)", async () => {
-    const features = editFeatures(
-      "order",
-      { attachments: createFilesField(), gallery: createImagesField() },
-      {
-        fields: [
-          { field: "attachments", required: true },
-          { field: "gallery", required: true },
-        ],
-      },
-    );
-    await withEnv({ FILE_STORAGE_PROVIDER: "local" }, () => {
-      expect(() => validateBoot(features)).not.toThrow();
+  const showing = (...fields: (string | Loose)[]) =>
+    booting("shop", (r) => {
+      r.entity(orderEntity);
+      const sections = [{ fields }];
+      const edit = { id: "order-edit", type: "entityEdit", entity: "order", layout: { sections } };
+      r.screen(screenFrom(edit));
     });
+  // The entity has file fields, which demand a storage provider at boot.
+  const withStorage = (assertion: () => void) =>
+    withEnv({ FILE_STORAGE_PROVIDER: "local" }, assertion);
+
+  test.each<[RegExp, string | Loose]>([
+    [/field "lines" is type "embedded", which renders read-only/, "lines"],
+    [/field "data" is type "jsonb", which renders read-only/, { field: "data", required: true }],
+  ])("rejects %p", async (message, field) => {
+    await withStorage(() => expect(showing(field)).toThrow(message));
+  });
+
+  test.each<[string, (string | Loose)[]]>([
+    ["embedded with required: false", [{ field: "lines", required: false }]],
+    ["embedded with readOnly: true", [{ field: "lines", readOnly: true }]],
+    [
+      "embedded with a dynamic required condition",
+      ["kind", { field: "lines", required: { field: "kind", eq: "b2b" } }],
+    ],
+    ["a multiSelect, which has a combobox", ["tags"]],
+    ["an embedded list, which has a grid", ["grid"]],
+    ["a files field", [{ field: "attachments", required: true }]],
+    ["an images field", [{ field: "gallery", required: true }]],
+  ])("accepts %s", async (_name, fields) => {
+    await withStorage(() => expect(showing(...fields)).not.toThrow());
+  });
+});
+
+describe("screen ids and types", () => {
+  const settings = (feature: string, id: string) => customScreenFeature(feature, id);
+
+  test("a short id must be unique across features", () => {
+    expect(() =>
+      validateBoot([settings("shop", "settings"), settings("billing", "settings")]),
+    ).toThrow(/Screen short-id "settings" is registered by 2 features \(shop, billing\)/);
+    expect(() =>
+      validateBoot([settings("shop", "shop-settings"), settings("billing", "billing-settings")]),
+    ).not.toThrow();
+  });
+
+  // The renderer uses the id as URL parameter namespace (`<id>.sort=…`), so "." must not occur.
+  test('defineFeature rejects an id with "."', () => {
+    expect(() => settings("shop", "product.list")).toThrow(/kebab-case/);
+  });
+
+  test("an unknown type is reported as such, not as a missing nav entry", () => {
+    const mystery = (withNav: boolean) =>
+      booting("shop", (r) => {
+        r.screen(customScreen("home"));
+        if (withNav) r.nav({ id: "home", label: "Home", screen: "shop:screen:home" });
+        r.screen(screenFrom({ id: "mystery", type: "bogus" }));
+      });
+    expect(mystery(false)).toThrow(/Screen "mystery" has unknown type "bogus"\./);
+    expect(mystery(true)).toThrow(/Screen "mystery" has unknown type "bogus"\./);
+    expect(mystery(true)).not.toThrow(/Screen "mystery" has no nav entry/);
   });
 });

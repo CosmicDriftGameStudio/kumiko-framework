@@ -1,293 +1,154 @@
-// Signup marketing consent: the checkbox travels with the signup token, and only the confirmed
-// address records the proof event and the notification opt-ins.
+// Marketing consent at the signup: the ticked box travels with the token, and only a confirmed
+// address records the proof and the notification opt-ins.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
-import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
+import { storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import { PASSWORD } from "../../__tests__/account-stage.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { userTable } from "../../user/schema/user.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
 import type { AuthEmailPasswordOptions } from "../feature-options.ts";
 import { storePendingSignupConsent } from "../signup-consent.ts";
-import { AuthHandlers } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { authStackForSuite, SIGNUP, unusedEmail } from "./auth-stage.ts";
 
-const APP_ACTIVATION_URL = "https://app.example.com/signup/complete";
 const PROMO_TYPE = "consent-probe:notify:news";
-const CONSENT_EVENT_TYPE = "auth-email-password:event:signup-marketing-consent-given";
-const PASSWORD = "fresh-secure-pw-1234";
+const CONSENT_GIVEN = "auth-email-password:event:signup-marketing-consent-given";
+const TICKED = { marketingConsent: true, source: "web" };
 
-registerMailTranslations("de", localeDeBundle);
-
-const probeFeature = defineFeature("consent-probe", (r) => {
+const consentProbe = defineFeature("consent-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.notification({ name: "news", requiresOptIn: true, unsubscribe: true });
 });
 
-const emailTransport = createInMemoryTransport();
-
-async function bootStack(signupConsent: AuthEmailPasswordOptions["signupConsent"]) {
-  const stack = await setupTestStack({
-    features: [
-      ...identityFeatures(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-        ...(signupConsent !== undefined && { signupConsent }),
-      }),
-      probeFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
-    }),
+function stageWith(options: Pick<AuthEmailPasswordOptions, "signupConsent">) {
+  const stage = authStackForSuite({
+    mails: true,
+    features: [consentProbe],
+    auth: { signup: SIGNUP, ...options },
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
-    },
-    trustedProxyHops: 1,
   });
-  await seedAuthMailTemplates(stack);
-  return stack;
+  const { stack, post, signupToken } = stage;
+  async function confirmed(token: string): Promise<{ id: string; tenantId: string }> {
+    const response = await post("signup-confirm", { token, password: PASSWORD });
+    expect(response.status).toBe(200);
+    return (await response.json()).user;
+  }
+  return {
+    ...stage,
+    confirmed,
+    signUp: async (choices: object) => confirmed(await signupToken(unusedEmail(), choices)),
+    proofsOf: ({ tenantId }: { tenantId: string }) =>
+      storedEvents(stack.db, { type: CONSENT_GIVEN, tenantId }),
+    /** Every proof and every preference there is, whoever they belong to. */
+    recorded: async () => ({
+      proofs: await storedEvents(stack.db, { type: CONSENT_GIVEN }),
+      preferences: await selectMany(stack.db, notificationPreferencesTable),
+    }),
+    optInsOf: async ({ id: userId }: { id: string }) =>
+      (await selectMany(stack.db, notificationPreferencesTable, { userId }))
+        .filter((row) => row["enabled"] === true && row["channel"] === "email")
+        .map((row) => row["notificationType"]),
+  };
 }
 
-function extractTokenFromMail(text: string): string {
-  const match = text.match(/[?&]token=([^&"'<\s\]]+)/);
-  if (!match?.[1]) throw new Error(`No token in mail text: ${text.slice(0, 200)}`);
-  return decodeURIComponent(match[1]);
-}
+const proofWith = (payload: object) =>
+  expect.objectContaining({ payload: expect.objectContaining(payload) });
 
-type SignupBody = { readonly marketingConsent?: unknown; readonly source?: unknown };
-
-type SignUpHooks = {
-  readonly headers?: Record<string, string>;
-  readonly beforeConfirm?: (token: string) => Promise<void>;
-};
-
-async function signUp(
-  stack: TestStack,
-  email: string,
-  body: SignupBody = {},
-  hooks: SignUpHooks = {},
-) {
-  emailTransport.sent.length = 0;
-  const res = await stack.http.raw(
-    "POST",
-    "/api/auth/signup-request",
-    { email, ...body },
-    { "x-forwarded-for": email, ...hooks.headers },
-  );
-  expect(res.status).toBe(200);
-  const sent = emailTransport.sent[0];
-  if (!sent) throw new Error("no activation mail");
-  const token = extractTokenFromMail(sent.text ?? "");
-  await hooks.beforeConfirm?.(token);
-  const confirm = await stack.http.raw("POST", "/api/auth/signup-confirm", {
-    token,
-    password: PASSWORD,
+describe("with a consent box", () => {
+  const { stack, sentMails, signupToken, mailedToken, confirmed, signUp, ...records } = stageWith({
+    signupConsent: { notificationTypes: [PROMO_TYPE] },
   });
-  expect(confirm.status).toBe(200);
-  const { user } = (await confirm.json()) as { user: { id: string; tenantId: string } };
-  return { mail: sent, user };
-}
+  const { proofsOf, optInsOf, recorded } = records;
 
-async function consentEvents(stack: TestStack) {
-  const events = await selectMany(stack.db, eventsTable, {});
-  return events.filter((event) => event["type"] === CONSENT_EVENT_TYPE);
-}
+  test("ticking it is named in the mail, and proven and opted in once confirmed", async () => {
+    const user = await signUp({ marketingConsent: true, source: "app" });
 
-async function optedInTypes(stack: TestStack, userId: string): Promise<string[]> {
-  const rows = await selectMany(stack.db, notificationPreferencesTable, { userId });
-  return rows
-    .filter((row) => row["enabled"] === true && row["channel"] === "email")
-    .map((row) => String(row["notificationType"]));
-}
-
-describe("signup consent enabled", () => {
-  let stack: TestStack;
-  beforeAll(async () => {
-    stack = await bootStack({ notificationTypes: [PROMO_TYPE] });
-  });
-  afterAll(async () => {
-    await stack.cleanup();
-  });
-  beforeEach(async () => {
-    await resetTestTables(stack.db, [
-      userTable,
-      tenantMembershipsTable,
-      tenantTable,
-      eventsTable,
-      notificationPreferencesTable,
+    expect(sentMails[0]?.text).toContain("You agreed to receive tips and offers by email");
+    expect(await proofsOf(user)).toEqual([
+      expect.objectContaining({
+        createdBy: user.id,
+        // The confirm route is public, so the framework stamps the channel itself.
+        metadata: expect.objectContaining({ channel: "ui" }),
+        payload: expect.objectContaining({
+          userId: user.id,
+          tenantId: user.tenantId,
+          source: "app",
+          labelKey: "auth.signup.marketingConsent",
+          notificationTypes: [PROMO_TYPE],
+          locale: expect.any(String),
+        }),
+      }),
     ]);
-    await stack.redis.flushNamespace();
+    expect(await optInsOf(user)).toEqual([PROMO_TYPE]);
   });
 
-  test("ticked: the confirm records the proof and opts the user in; the mail names the consent", async () => {
-    const { mail, user } = await signUp(stack, "consent-yes@example.com", {
-      marketingConsent: true,
-      source: "app",
-    });
-
-    expect(mail.text).toContain("You agreed to receive tips and offers by email");
-    const [event] = await consentEvents(stack);
-    expect(event?.["payload"]).toMatchObject({
-      userId: user.id,
-      tenantId: user.tenantId,
-      source: "app",
-      labelKey: "auth.signup.marketingConsent",
-      notificationTypes: [PROMO_TYPE],
-    });
-    expect((event?.["payload"] as Record<string, unknown> | undefined)?.["locale"]).toEqual(
-      expect.any(String),
-    );
-    expect(event?.["tenantId"]).toBe(user.tenantId);
-    expect(event?.["createdBy"]).toBe(user.id);
-    // The confirm route is public, so the framework stamps the channel itself.
-    expect(event?.["metadata"]).toMatchObject({ channel: "ui" });
-    expect(await optedInTypes(stack, user.id)).toEqual([PROMO_TYPE]);
+  test("the proof has the language of the visitor, not that of the mail", async () => {
+    // There is no mail in "pl", so the mail falls back.
+    const payload = { email: unusedEmail(), ...TICKED };
+    const headers = { "x-locale": "pl" };
+    await stack.http.raw("POST", "/api/auth/signup-request", payload, headers);
+    const user = await confirmed(mailedToken());
+    expect(await proofsOf(user)).toEqual([proofWith({ locale: "pl" })]);
   });
 
-  test("the proof locale is the language the visitor sent, not the mail language", async () => {
-    // "pl" has no mail translations, so the mail falls back; the proof must still say "pl".
-    await signUp(
-      stack,
-      "consent-locale@example.com",
-      { marketingConsent: true, source: "web" },
-      { headers: { "x-locale": "pl" } },
-    );
-    const [event] = await consentEvents(stack);
-    expect(event?.["payload"]).toMatchObject({ locale: "pl" });
-  });
-
-  test("the proof follows the state frozen at request time, not the current config", async () => {
-    const { user } = await signUp(
-      stack,
-      "consent-frozen@example.com",
-      { marketingConsent: true, source: "web" },
-      {
-        beforeConfirm: async (token) => {
-          // Stand-in for the app changing its consent option between request and confirm.
-          await storePendingSignupConsent(stack.redis.redis, {
-            token,
-            consent: {
-              source: "web",
-              labelKey: "old.signup.consentText",
-              notificationTypes: [PROMO_TYPE, "dropped:notify:gone"],
-              locale: "en",
-            },
-            ttlSeconds: 600,
-          });
-        },
+  test("the proof has the text of the time of the request, not the current one", async () => {
+    const token = await signupToken(unusedEmail(), TICKED);
+    // As if the app had changed its consent option between request and confirmation.
+    await storePendingSignupConsent(stack.redis.redis, {
+      token,
+      consent: {
+        source: "web",
+        labelKey: "old.signup.consentText",
+        notificationTypes: [PROMO_TYPE, "dropped:notify:gone"],
+        locale: "en",
       },
-    );
-    const [event] = await consentEvents(stack);
-    expect(event?.["payload"]).toMatchObject({
-      labelKey: "old.signup.consentText",
-      notificationTypes: [PROMO_TYPE],
+      ttlSeconds: 600,
     });
-    expect(await optedInTypes(stack, user.id)).toEqual([PROMO_TYPE]);
+    const user = await confirmed(token);
+    expect(await proofsOf(user)).toEqual([
+      proofWith({ labelKey: "old.signup.consentText", notificationTypes: [PROMO_TYPE] }),
+    ]);
+    expect(await optInsOf(user)).toEqual([PROMO_TYPE]);
   });
 
-  test("not ticked: nothing recorded, no note in the mail", async () => {
-    const { mail, user } = await signUp(stack, "consent-no@example.com", {
-      marketingConsent: false,
-      source: "web",
-    });
-
-    expect(mail.text).not.toContain("tips and offers");
-    expect(await consentEvents(stack)).toHaveLength(0);
-    expect(await optedInTypes(stack, user.id)).toEqual([]);
+  test("not ticking it records nothing and is not in the mail", async () => {
+    const before = await recorded();
+    await signUp({ marketingConsent: false, source: "web" });
+    expect(sentMails[0]?.text).not.toContain("tips and offers");
+    expect(await recorded()).toEqual(before);
   });
 
-  test("ticked without a source: not recorded", async () => {
-    const { user } = await signUp(stack, "consent-nosource@example.com", {
-      marketingConsent: true,
-    });
-
-    expect(await consentEvents(stack)).toHaveLength(0);
-    expect(await optedInTypes(stack, user.id)).toEqual([]);
+  test("ticking it without a source records nothing", async () => {
+    const before = await recorded();
+    await signUp({ marketingConsent: true });
+    expect(await recorded()).toEqual(before);
   });
 
-  test("ticked but the link is never confirmed: nothing recorded", async () => {
-    emailTransport.sent.length = 0;
-    await stack.http.raw(
-      "POST",
-      "/api/auth/signup-request",
-      { email: "consent-unconfirmed@example.com", marketingConsent: true, source: "web" },
-      { "x-forwarded-for": "consent-unconfirmed@example.com" },
-    );
-
-    expect(await consentEvents(stack)).toHaveLength(0);
-    expect(await selectMany(stack.db, notificationPreferencesTable, {})).toHaveLength(0);
+  test("ticking it records nothing while the link is not confirmed", async () => {
+    const before = await recorded();
+    await signupToken(unusedEmail(), TICKED);
+    expect(await recorded()).toEqual(before);
   });
 });
 
-describe("signup consent not configured", () => {
-  let stack: TestStack;
-  beforeAll(async () => {
-    stack = await bootStack(undefined);
-  });
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+describe("without a consent box", () => {
+  const { sentMails, signUp, recorded } = stageWith({});
 
-  test("a ticked box in the payload is ignored", async () => {
-    const { mail, user } = await signUp(stack, "consent-ignored@example.com", {
-      marketingConsent: true,
-      source: "web",
-    });
-
-    expect(mail.text).not.toContain("tips and offers");
-    expect(await consentEvents(stack)).toHaveLength(0);
-    expect(await optedInTypes(stack, user.id)).toEqual([]);
+  test("a ticked one in the request is ignored", async () => {
+    await signUp(TICKED);
+    expect(sentMails[0]?.text).not.toContain("tips and offers");
+    expect(await recorded()).toEqual({ proofs: [], preferences: [] });
   });
 });
 
-describe("signup consent with its own checkbox text", () => {
-  let stack: TestStack;
-  beforeAll(async () => {
-    stack = await bootStack({
-      notificationTypes: [PROMO_TYPE],
-      labelKey: "shop.signup.promoConsent",
-    });
-  });
-  afterAll(async () => {
-    await stack.cleanup();
+describe("with a consent box that has its own text", () => {
+  const labelKey = "shop.signup.promoConsent";
+  const { signupStatus, signUp, proofsOf } = stageWith({
+    signupConsent: { notificationTypes: [PROMO_TYPE], labelKey },
   });
 
-  test("the status query offers it and the proof stores exactly that key", async () => {
-    const status = await stack.http.raw("POST", "/api/query", {
-      type: "auth-email-password:query:signup-registration-status",
-      payload: {},
-    });
-    const body = await status.text();
-    expect(JSON.parse(body).data, body).toMatchObject({
-      marketingConsent: { labelKey: "shop.signup.promoConsent" },
-    });
-
-    await signUp(stack, "consent-label@example.com", { marketingConsent: true, source: "web" });
-    const [event] = await consentEvents(stack);
-    expect(event?.["payload"]).toMatchObject({ labelKey: "shop.signup.promoConsent" });
+  test("the status offers that text and the proof has it", async () => {
+    expect(await signupStatus()).toMatchObject({ marketingConsent: { labelKey } });
+    expect(await proofsOf(await signUp(TICKED))).toEqual([proofWith({ labelKey })]);
   });
 });

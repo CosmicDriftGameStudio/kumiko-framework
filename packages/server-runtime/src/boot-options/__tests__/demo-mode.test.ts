@@ -39,7 +39,7 @@ describe("withDemoReadOnlyFetch", () => {
     expect(res.status).toBe(403);
     const body: unknown = await res.json();
     expect(body).toMatchObject({ isSuccess: false, error: { code: DEMO_READ_ONLY_ERROR_CODE } });
-    expect(inner.seen).toEqual([]);
+    expect(inner.seen).toStrictEqual([]);
   });
 
   test("queries, login and GETs pass, with the socket address forwarded", async () => {
@@ -50,7 +50,7 @@ describe("withDemoReadOnlyFetch", () => {
     await fetch(new Request("http://demo.test/api/auth/login", { method: "POST" }), "5.6.7.8");
     await fetch(new Request("http://demo.test/anything"), "9.9.9.9");
 
-    expect(inner.seen).toEqual(["1.2.3.4", "5.6.7.8", "9.9.9.9"]);
+    expect(inner.seen).toStrictEqual(["1.2.3.4", "5.6.7.8", "9.9.9.9"]);
   });
 
   test.each([
@@ -67,7 +67,7 @@ describe("withDemoReadOnlyFetch", () => {
     const res = await fetch(new Request(`http://demo.test${path}`, { method }));
 
     expect(res.status).toBe(403);
-    expect(inner.seen).toEqual([]);
+    expect(inner.seen).toStrictEqual([]);
   });
 
   test("allowedWritePaths opens an extra path", async () => {
@@ -92,7 +92,7 @@ describe("withDemoReadOnlyFetch", () => {
 
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: { code: "demo_read_only" } });
-    expect(inner.seen).toEqual([]);
+    expect(inner.seen).toStrictEqual([]);
   });
 
   test("a WebSocket route listed in allowedWritePaths may upgrade", async () => {

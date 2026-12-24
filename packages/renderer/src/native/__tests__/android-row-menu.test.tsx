@@ -10,6 +10,7 @@ const { RowMenu } = await import("../row-menu.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
 const { RowDetailContext, RowsOpenOwnPageContext } = await import("../row-detail-store.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+const { longPress } = await import("./native-test-utils.tsx");
 
 afterEach(cleanup);
 
@@ -25,8 +26,6 @@ function SymbolProbe({ name }: { readonly name: string }) {
   return <span data-testid={`symbol-${name}`} />;
 }
 
-const PRESS_HOLD_MS = 550;
-
 const ROWS = LEASE_ROWS.slice(0, 2);
 
 function renderWithDetail(table: DataTableProps, opened: string[]): void {
@@ -37,36 +36,15 @@ function renderWithDetail(table: DataTableProps, opened: string[]): void {
   );
 }
 
+const ACTION_LABELS = { post: "Update posten", fix: "Beheben", edit: "Bearbeiten" };
+
 function tableWith(called: string[], withActions = true): DataTableProps {
-  return {
-    columns: LEASE_COLUMNS,
-    rows: ROWS,
-    rowActions: withActions
-      ? [
-          {
-            id: "post",
-            label: "Update posten",
-            onTrigger: (row) => {
-              called.push(`post:${row.id}`);
-            },
-          },
-          {
-            id: "fix",
-            label: "Beheben",
-            onTrigger: (row) => {
-              called.push(`fix:${row.id}`);
-            },
-          },
-          {
-            id: "edit",
-            label: "Bearbeiten",
-            onTrigger: (row) => {
-              called.push(`edit:${row.id}`);
-            },
-          },
-        ]
-      : [],
-  };
+  const actions = Object.entries(ACTION_LABELS).map(([id, label]) => ({
+    id,
+    label,
+    onTrigger: (row: { readonly id: string }) => void called.push(`${id}:${row.id}`),
+  }));
+  return { columns: LEASE_COLUMNS, rows: ROWS, rowActions: withActions ? actions : [] };
 }
 
 describe("Android row menu behind the vertical dots", () => {
@@ -174,15 +152,10 @@ describe("Android row menu behind the vertical dots", () => {
     expect(screen.queryByTestId("row-l1-menu")).toBeNull();
   });
 
-  test("the dots are gone while a selection is running", async () => {
+  test("the dots are gone while a selection is running", () => {
     renderWithDetail(tableWith([]), []);
     expect(screen.getAllByTestId(/^row-l\d-menu$/)).toHaveLength(2);
-    const target = screen.getByTestId("row-l1-open");
-    fireEvent.mouseDown(target);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, PRESS_HOLD_MS));
-    });
-    fireEvent.mouseUp(target);
+    longPress("row-l1-open");
     expect(screen.queryByTestId("selection-bar")).not.toBeNull();
     expect(screen.queryAllByTestId(/^row-l\d-menu$/)).toEqual([]);
   });

@@ -1,35 +1,34 @@
-// A query that reads a multi-stream projection table or a store table announces itself through
-// liveSources: the frame goes out after the turn that wrote the data has committed, so a refetch
-// on that frame returns the new value. Real HTTP + setupTestStack; frames recorded off the SSE
-// broker's tenant channel.
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { createTestRedis, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { createRedisSseBroker } from "../../api/redis-sse-broker.ts";
+import type { SseEvent } from "../../api/sse-broker.ts";
 import { table as pgTable, text as pgText, uuid as pgUuid } from "../../db/dialect.ts";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
 import { insertOne, selectMany } from "../../db/query.ts";
 import { tenantChannel } from "../../engine/constants.ts";
-import { defineFeature } from "../../engine/index.ts";
+import { defineFeature, type HandlerContext } from "../../engine/index.ts";
 import { UnprocessableError, writeFailure } from "../../errors/index.ts";
-import { append, type StoredEvent } from "../../event-store/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 import { generateId } from "../../utils/index.ts";
-import { createEventDispatcher, type EventConsumer } from "../event-dispatcher.ts";
-import { getConsumerState } from "../index.ts";
+import { SSE_BROADCAST_CONSUMER_NAME } from "../index.ts";
+import { createSseBroadcastEventConsumer } from "../live-signal-consumer.ts";
+import { observer, pipelineStage } from "./pipeline-stage.ts";
 
 const admin = TestUsers.admin;
-const otherTenantUser = TestUsers.otherTenant;
+const addressee = createTestUser({ id: 2, roles: ["User"] });
+const access = { roles: ["Admin"] };
 
-const SUMMARY_EVENT_QN = "livesrc:event:label-set";
+const LABEL_SET = "livesrc:event:label-set";
 const SUMMARY_SOURCE = "livesrc:projection:summary";
 const STORE_SOURCE = "store_livesrc_items";
+const USER_SIGNAL = "livesrc:event:changed";
 
 const summaryTable = pgTable("read_livesrc_summary", {
   id: pgUuid("id").primaryKey(),
   label: pgText("label").notNull(),
 });
-
 const itemsStoreTable = defineUnmanagedTable({
   tableName: STORE_SOURCE,
   tenancy: "global",
@@ -37,233 +36,176 @@ const itemsStoreTable = defineUnmanagedTable({
 });
 
 const feature = defineFeature("livesrc", (r) => {
-  r.defineEvent("label-set", z.object({ id: z.uuid(), label: z.string() }), { piiFields: "none" });
+  r.defineEvent("label-set", z.object({ label: z.string() }), { piiFields: "none" });
   r.storeTable(itemsStoreTable, { reason: "live source fixture: signalled, never read" });
-
   r.multiStreamProjection({
     name: "summary",
     table: summaryTable,
     apply: {
-      [SUMMARY_EVENT_QN]: async (event, db) => {
-        await insertOne(db, summaryTable, {
-          id: generateId(),
-          label: String(event.payload["label"]),
-        });
+      [LABEL_SET]: async (event, db) => {
+        const label = String(event.payload["label"]);
+        await insertOne(db, summaryTable, { id: generateId(), label });
       },
     },
   });
 
+  const query = { schema: z.object({}), access };
   r.queryHandler({
+    ...query,
     name: "summary",
-    schema: z.object({}),
-    access: { roles: ["Admin"] },
     liveSources: [SUMMARY_SOURCE],
     handler: async () => {
-      const rows = await selectMany<{ label: string }>(stack.db, summaryTable);
+      const rows = await selectMany<{ label: string }>(stage.db, summaryTable);
       return { labels: rows.map((row) => row.label).sort() };
     },
   });
-
   r.queryHandler({
+    ...query,
     name: "items",
-    schema: z.object({}),
-    access: { roles: ["Admin"] },
     liveSources: [STORE_SOURCE],
     handler: async () => ({}),
   });
 
-  r.writeHandler({
-    name: "signal-items",
-    schema: z.object({ fail: z.boolean() }),
-    access: { roles: ["Admin"] },
-    handler: async (event, ctx) => {
-      await ctx.services.liveSources?.changed(STORE_SOURCE);
-      if (event.payload.fail) return writeFailure(new UnprocessableError("rolled_back"));
-      return { isSuccess: true as const, data: {} };
-    },
-  });
-
-  r.writeHandler({
-    name: "signal-unknown",
-    schema: z.object({}),
-    access: { roles: ["Admin"] },
-    handler: async (_event, ctx) => {
-      await ctx.services.liveSources?.changed("not-a-source");
-      return { isSuccess: true as const, data: {} };
-    },
-  });
+  const signals = {
+    items: (ctx) => ctx.services.liveSources?.changed(STORE_SOURCE),
+    unknown: (ctx) => ctx.services.liveSources?.changed("not-a-source"),
+    user: (ctx) => ctx.services.userLiveSignals?.push([addressee.id], { type: USER_SIGNAL }),
+  } satisfies Record<string, (ctx: HandlerContext) => Promise<unknown> | undefined>;
+  for (const [name, signal] of Object.entries(signals)) {
+    r.writeHandler({
+      name: `signal-${name}`,
+      schema: z.object({ fail: z.boolean() }),
+      access,
+      handler: async (event, ctx) => {
+        await signal(ctx);
+        if (event.payload.fail) return writeFailure(new UnprocessableError("rolled_back"));
+        return { isSuccess: true as const, data: {} };
+      },
+    });
+  }
 });
 
+const stage = pipelineStage({ features: [feature] });
+
 type Frame = { readonly type: string; readonly data: Record<string, unknown> };
+const adminFrames: Frame[] = [];
+const otherTenantFrames: Frame[] = [];
+const refetchAtFrame: Promise<{ labels: string[] }>[] = [];
 
-let adminFrames: Frame[] = [];
-let otherTenantFrames: Frame[] = [];
-let refetchAtFrame: Promise<{ labels: string[] }>[] = [];
-
-const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
+function recordFrames(tenantId: string, frames: Frame[], onFrame?: () => void): void {
+  const record = ({ type, data }: SseEvent) => {
+    frames.push({ type, data: z.record(z.string(), z.unknown()).parse(data) });
+    if (type === "source.changed") onFrame?.();
+  };
+  stage.stack.sseBroker.addClient(tenantChannel(tenantId), record, () => {});
+}
 
 beforeAll(() => {
-  stack.sseBroker.addClient(
-    tenantChannel(admin.tenantId),
-    (event) => {
-      adminFrames.push({ type: event.type, data: event.data as Record<string, unknown> });
-      // The refetch a client would make on this frame, started the moment the frame is delivered.
-      if (event.type === "source.changed") {
-        refetchAtFrame.push(stack.http.queryOk("livesrc:query:summary", {}, admin));
-      }
-    },
-    () => {},
-  );
-  stack.sseBroker.addClient(
-    tenantChannel(otherTenantUser.tenantId),
-    (event) =>
-      otherTenantFrames.push({ type: event.type, data: event.data as Record<string, unknown> }),
-    () => {},
-  );
+  // The refetch a client would make, started the moment the frame is delivered.
+  recordFrames(admin.tenantId, adminFrames, () => {
+    refetchAtFrame.push(stage.stack.http.queryOk("livesrc:query:summary", {}, admin));
+  });
+  recordFrames(TestUsers.otherTenant.tenantId, otherTenantFrames);
 });
 
 beforeEach(async () => {
-  adminFrames = [];
-  otherTenantFrames = [];
-  refetchAtFrame = [];
-  await resetEventStore(stack, ["read_livesrc_summary"]);
+  await resetEventStore(stage.stack, ["read_livesrc_summary"]);
+  for (const recorded of [adminFrames, otherTenantFrames, refetchAtFrame]) recorded.length = 0;
 });
 
-async function appendLabel(label: string): Promise<void> {
-  const aggregateId = generateId();
-  await append(stack.db, {
-    aggregateId,
-    aggregateType: "livesrc-label",
-    tenantId: admin.tenantId,
-    expectedVersion: 0,
-    type: SUMMARY_EVENT_QN,
-    eventVersion: 1,
-    payload: { id: aggregateId, label },
-    metadata: { userId: admin.id },
-  });
-}
+const appendLabel = (label: string) => stage.append(LABEL_SET, { payload: { label } });
+const framesOf = (source: string) =>
+  adminFrames.filter(({ data }) => data["aggregateType"] === source);
 
-const sourceFrames = (frames: readonly Frame[], source: string) =>
-  frames.filter((frame) => frame.data["aggregateType"] === source);
+describe("a projection announces its table as a live source", () => {
+  const summaryFrames = async () => {
+    await waitFor(async () => {
+      await stage.dispatcher.runOnce();
+      expect(framesOf(SUMMARY_SOURCE).length).toBeGreaterThan(0);
+    });
+    return framesOf(SUMMARY_SOURCE);
+  };
 
-describe("multi-stream projection source", () => {
-  test("the source frame arrives after the projection turn committed, so the refetch sees the new value", async () => {
+  test("after its turn is committed, so a refetch on the frame sees the rows", async () => {
     await appendLabel("first");
     await appendLabel("second");
 
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(sourceFrames(adminFrames, SUMMARY_SOURCE).length).toBeGreaterThan(0);
-    });
-
-    const frames = sourceFrames(adminFrames, SUMMARY_SOURCE);
-    expect(frames[0]?.type).toBe("source.changed");
-    expect(Object.keys(frames[0]?.data ?? {}).sort()).toEqual(["aggregateType", "createdAt"]);
-    const refetched = await Promise.all(refetchAtFrame);
-    expect(refetched[0]?.labels).toEqual(["first", "second"]);
+    const [frame] = await summaryFrames();
+    expect(frame?.type).toBe("source.changed");
+    expect(Object.keys(frame?.data ?? {}).sort()).toEqual(["aggregateType", "createdAt"]);
+    expect((await refetchAtFrame[0])?.labels).toEqual(["first", "second"]);
   });
 
-  test("one turn with several events gives one frame per tenant, not one per event", async () => {
+  test("once per turn, not once per event, and to its own tenant only", async () => {
     for (let index = 0; index < 5; index++) await appendLabel(`label-${index}`);
-
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(sourceFrames(adminFrames, SUMMARY_SOURCE).length).toBeGreaterThan(0);
-    });
-
-    expect(sourceFrames(adminFrames, SUMMARY_SOURCE)).toHaveLength(1);
-  });
-
-  test("another tenant receives nothing", async () => {
-    await appendLabel("private");
-
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(sourceFrames(adminFrames, SUMMARY_SOURCE).length).toBeGreaterThan(0);
-    });
-
+    expect(await summaryFrames()).toHaveLength(1);
     expect(otherTenantFrames).toEqual([]);
   });
 });
 
-describe("ctx.services.liveSources", () => {
-  test("a committed write sends one source frame to the caller's tenant only", async () => {
-    await stack.http.writeOk("livesrc:write:signal-items", { fail: false }, admin);
+describe("a signal from a write handler", () => {
+  const refused = (signal: string, fail: boolean) =>
+    stage.stack.http.writeErr(`livesrc:write:signal-${signal}`, { fail }, admin);
+  const committed = (signal: string) =>
+    stage.stack.http.writeOk(`livesrc:write:signal-${signal}`, { fail: false }, admin);
 
-    expect(sourceFrames(adminFrames, STORE_SOURCE)).toHaveLength(1);
+  test("goes to the caller's tenant only, once, when a source changed", async () => {
+    await committed("items");
+    expect(framesOf(STORE_SOURCE)).toHaveLength(1);
     expect(otherTenantFrames).toEqual([]);
   });
 
-  test("a rolled-back write sends no frame", async () => {
-    const error = await stack.http.writeErr("livesrc:write:signal-items", { fail: true }, admin);
+  test("goes to the addressed user, once", async () => {
+    await committed("user");
+    expect(adminFrames).toMatchObject([{ type: USER_SIGNAL, data: { userId: addressee.id } }]);
+  });
 
-    expect(error.httpStatus).toBe(422);
+  test.each([["items"], ["user"]])("is not sent when the write rolls back: %s", async (signal) => {
+    expect((await refused(signal, true)).httpStatus).toBe(422);
     expect(adminFrames).toEqual([]);
   });
 
-  test("an unknown source name fails the write instead of dropping the signal", async () => {
-    const error = await stack.http.writeErr("livesrc:write:signal-unknown", {}, admin);
-
-    expect(error.httpStatus).toBeGreaterThanOrEqual(400);
+  test("fails the write when it names an unknown source", async () => {
+    expect((await refused("unknown", false)).httpStatus).toBeGreaterThanOrEqual(400);
     expect(adminFrames).toEqual([]);
   });
 });
 
-describe("EventConsumer.afterTurnCommit", () => {
-  test("a throwing hook neither stalls the consumer nor moves the cursor back", async () => {
-    const consumerName = "livesrc:throwing-hook";
-    const handled: StoredEvent[] = [];
-    let hookCalls = 0;
-    const consumer: EventConsumer = {
-      name: consumerName,
-      handler: async (event) => {
-        handled.push(event);
-      },
-      afterTurnCommit: async () => {
-        hookCalls += 1;
-        throw new Error("signal push failed");
-      },
-    };
-    const dispatcher = createEventDispatcher({
-      db: stack.db,
-      consumers: [consumer],
-      context: { db: stack.db, redis: stack.redis.redis, registry: stack.registry },
-      pollIntervalMs: 60_000,
-    });
-    await dispatcher.ensureRegistered();
-
-    await appendLabel("one");
-    await dispatcher.runOnce();
-    const afterFirst = await getConsumerState(stack.db, consumerName);
-    await appendLabel("two");
-    await dispatcher.runOnce();
-    const afterSecond = await getConsumerState(stack.db, consumerName);
-
-    expect(handled).toHaveLength(2);
-    expect(hookCalls).toBe(2);
-    expect(afterFirst?.status).toBe("idle");
-    expect(afterSecond?.status).toBe("idle");
-    expect(afterSecond?.lastProcessedEventId).toBe(BigInt(handled[1]?.id ?? "0"));
+test("afterTurnCommit runs per turn with events, its failure holds no cursor", async () => {
+  let hookCalls = 0;
+  const consumer = observer("livesrc:throwing-hook", {
+    afterTurnCommit: async () => {
+      hookCalls += 1;
+      throw new Error("signal push failed");
+    },
   });
+  const dispatcher = await stage.dispatcherFor([consumer]);
+  await dispatcher.runOnce();
+  expect(hookCalls).toBe(0);
 
-  test("the hook does not run when the pass processed nothing", async () => {
-    let hookCalls = 0;
-    const consumer: EventConsumer = {
-      name: "livesrc:idle-hook",
-      handler: async () => {},
-      afterTurnCommit: async () => {
-        hookCalls += 1;
-      },
-    };
-    const dispatcher = createEventDispatcher({
-      db: stack.db,
-      consumers: [consumer],
-      context: { db: stack.db, redis: stack.redis.redis, registry: stack.registry },
-      pollIntervalMs: 60_000,
-    });
-    await dispatcher.ensureRegistered();
+  for (const [index, label] of ["one", "two"].entries()) {
+    const { id } = await appendLabel(label);
+    await dispatcher.runOnce();
+    expect(consumer.events).toHaveLength(index + 1);
+    expect(hookCalls).toBe(index + 1);
+    const lastProcessedEventId = BigInt(id);
+    expect(await stage.stateOf(consumer)).toMatchObject({ status: "idle", lastProcessedEventId });
+  }
+});
+
+test("a broadcast without Redis keeps the cursor, the event is redelivered", async () => {
+  const redis = await createTestRedis();
+  try {
+    const broker = createRedisSseBroker({ redisUrl: redis.redisUrl });
+    const dispatcher = await stage.dispatcherFor([createSseBroadcastEventConsumer(broker)]);
+    await broker.close();
+    await stage.append("widget.created", { payload: { name: "lost-push" } });
     await dispatcher.runOnce();
 
-    expect(hookCalls).toBe(0);
-  });
+    const state = await stage.stateOf({ name: SSE_BROADCAST_CONSUMER_NAME });
+    expect(state?.lastProcessedEventId).toBe(0n);
+    expect(state?.lastError).not.toBeNull();
+  } finally {
+    await redis.cleanup();
+  }
 });

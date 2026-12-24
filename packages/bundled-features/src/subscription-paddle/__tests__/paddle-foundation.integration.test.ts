@@ -1,514 +1,218 @@
-// Integration test: Paddle plugin -> billing-foundation -> database, plus the
-// Default Payment Link page, over real HTTP. Paddle's API is replaced by the
-// plugin's `send` seam (egress blocks private hosts); everything on our side of
-// it is the real stack.
+// Paddle plugin -> billing-foundation -> database, plus the Default Payment Link page, over HTTP.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, randomBytes } from "node:crypto";
-import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
-  createTestEnvelopeCipher,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+  configuredPiiSubjectKms,
+  decryptPiiFieldValues,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import {
-  paymentAggregateId,
-  subscriptionAggregateId,
-} from "../../billing-foundation/aggregate-id.ts";
-import { createBillingFoundationFeature } from "../../billing-foundation/feature.ts";
-import { createSubscriptionWebhookRoute } from "../../billing-foundation/index.ts";
-import {
-  paymentsProjectionTable,
-  subscriptionsProjectionTable,
-} from "../../billing-foundation/projection.ts";
-import type { BillingPlanCatalog } from "../../billing-foundation/types.ts";
-import {
-  SubscriptionFoundationHandlers,
-  SubscriptionStatuses,
-} from "../../billing-foundation/web/constants.ts";
-import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
+import { BASE_URL, planCatalog } from "../../billing-foundation/__tests__/billing-stage.ts";
+import { PAYMENT_RECEIVED_EVENT_QN } from "../../billing-foundation/events.ts";
 import { PADDLE_INIT_SCRIPT } from "../checkout-page.ts";
 import { PADDLE_CHECKOUT_PATH } from "../constants.ts";
-import { createSubscriptionPaddleFeature } from "../feature.ts";
-import {
-  createSendMock,
-  envelope,
-  type RecordedCall,
-  subscriptionData,
-  TEST_API_KEY,
-  TEST_WEBHOOK_SECRET,
-  tenantCustomData,
-  webhookHeaders,
-} from "./paddle-test-kit.ts";
+import { ONE_OFF_PRICE, paddleSuite, purchase } from "./paddle-stage.ts";
+import { subscriptionData, TEST_API_KEY } from "./paddle-test-kit.ts";
 
-const BILLING_LIVE_CONFIG_QN = "subscription-paddle:config:billing-live";
-const CLIENT_TOKEN_CONFIG_QN = "subscription-paddle:config:client-token";
-const PRICE_TO_TIER = { pri_starter: "starter", pri_pro: "pro" };
-const ONE_OFF_PRICE = "pri_topup";
-const CLIENT_TOKEN = "test_integration_client_token";
+// Without a providerName: with one provider mounted the catalog finds it by itself.
+const { providerName: _stripe, ...catalog } = planCatalog();
+const { stack, as, transactions, configure, deliver } = paddleSuite({ billing: { catalog } });
 
-let transactionCounter = 0;
+const CLIENT_TOKEN = "test-only-client-token";
+type Billing = ReturnType<typeof as>;
 
-function respondLikePaddle(call: RecordedCall) {
-  if (call.method === "GET" && call.url.includes("/prices")) {
-    const ids = (new URL(call.url).searchParams.get("id") ?? "").split(",");
-    return {
-      body: {
-        data: ids.map((id) => ({
-          id,
-          unit_price: { amount: id === "pri_pro" ? "1990" : "990", currency_code: "EUR" },
-          billing_cycle: { interval: "month", frequency: 1 },
-          status: "active",
-          custom_data: null,
-          product: { custom_data: null },
-        })),
-      },
-    };
-  }
-  if (call.method === "POST" && call.url.endsWith("/transactions")) {
-    transactionCounter += 1;
-    const id = `txn_${transactionCounter}`;
-    return {
-      body: {
-        data: {
-          id,
-          checkout: { url: `https://app.example.com/billing/paddle-checkout?_ptxn=${id}` },
-        },
-      },
-    };
-  }
-  return { body: {} };
-}
+beforeEach(() => configure("billing-live", true));
 
-const paddle = createSendMock(respondLikePaddle);
+const checkoutIdIn = (url: unknown) => new URL(String(url)).searchParams.get("_ptxn") ?? "";
+const planCheckout = async ({ startPlan }: Billing, tier: string) =>
+  checkoutIdIn((await startPlan(tier))["url"]);
 
-async function resolveCurrentTier(db: TenantDb, tenantId: string): Promise<string> {
-  const rows = await db.selectMany(
-    subscriptionsProjectionTable,
-    { id: subscriptionAggregateId(tenantId) },
-    { limit: 1 },
-  );
-  const row = rows[0];
-  if (!row) return "free";
-  const status = row["status"];
-  const tier = row["tier"];
-  return (status === SubscriptionStatuses.active || status === SubscriptionStatuses.trialing) &&
-    typeof tier === "string"
-    ? tier
-    : "free";
-}
-
-const catalog: BillingPlanCatalog = {
-  plans: ["starter", "pro"],
-  tierLabelKey: (tier) => `plan.${tier}.label`,
-  benefits: () => [],
-  resolveCurrentTier,
-  viewRoles: ["TenantAdmin", "SystemAdmin"],
-  successPath: "/billing/success",
-  cancelPath: "/billing/cancel",
-};
-
-const sysAdmin = createTestUser({ id: 9100, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] });
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  const resolver = createConfigResolver({ cipher: encryption });
-  const masterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
+const subscriptionOf = ({ tenantId }: Billing, transaction_id: string, tier: string) =>
+  subscriptionData({
+    id: `sub_${transaction_id}`,
+    transaction_id,
+    customer_id: `ctm_${tenantId}`,
+    items: [{ price: { id: `pri_${tier}` } }],
+    custom_data: { tenantId },
   });
-
-  return {
-    features: [
-      ...tenantLifecycleFeatures(),
-      createSecretsFeature(),
-      createBillingFoundationFeature({ baseUrl: "https://app.example.com", catalog }),
-      // No clientToken fallback on purpose: the page must read it from config.
-      createSubscriptionPaddleFeature({
-        apiKey: TEST_API_KEY,
-        webhookSecret: TEST_WEBHOOK_SECRET,
-        priceToTier: PRICE_TO_TIER,
-        oneOffPriceIds: [ONE_OFF_PRICE],
-        send: paddle.send,
-      }),
-    ],
-    masterKeyProvider,
-    extraContext: ({ db, registry }) => ({
-      configResolver: resolver,
-      configEncryption: encryption,
-      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      secrets: createSecretsContext({ db, masterKeyProvider, registry }),
-    }),
-    extraRoutes: [createSubscriptionWebhookRoute()],
-  };
-});
-
-beforeAll(async () => {
-  await stack.http.writeOk(
-    "config:write:set",
-    { key: BILLING_LIVE_CONFIG_QN, value: true, scope: "system" },
-    sysAdmin,
-  );
-});
-
-beforeEach(() => {
-  paddle.calls.length = 0;
-});
-
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
-}
-
-function nowSeconds(): string {
-  return String(Math.floor(Temporal.Now.instant().epochMilliseconds / 1000));
-}
-
-async function postPaddleWebhook(
-  eventId: string,
-  type: string,
-  data: unknown,
-  options: { readonly secret?: string } = {},
-) {
-  const body = envelope(type, data, eventId);
-  return stack.app.request("/api/subscription/webhook/paddle", {
-    method: "POST",
-    body,
-    headers: {
-      ...webhookHeaders({ timestamp: nowSeconds(), body, secret: options.secret }),
-      "content-type": "application/json",
-    },
-  });
-}
-
-type SubscriptionRows = { rows: Array<Record<string, unknown>> };
-
-async function subscriptionsOf(tenantNumber: number) {
-  return (await stack.http.queryOk(
-    "billing-foundation:query:subscription:list",
-    {},
-    adminFor(tenantNumber),
-  )) as SubscriptionRows;
-}
-
-function transactionIdOf(checkout: { readonly url: string }): string {
-  return new URL(checkout.url).searchParams.get("_ptxn") ?? "";
-}
-
-async function openPlanCheckout(tenantNumber: number, tier: string): Promise<string> {
-  const result = (await stack.http.writeOk(
-    SubscriptionFoundationHandlers.startPlanCheckout,
-    { tier },
-    adminFor(tenantNumber),
-  )) as { url: string };
-  return transactionIdOf(result);
-}
-
-async function openOneOffCheckout(tenantNumber: number): Promise<string> {
-  const result = (await stack.http.writeOk(
-    SubscriptionFoundationHandlers.createCheckoutSession,
-    {
-      providerName: "paddle",
-      priceId: ONE_OFF_PRICE,
-      successUrl: "https://app.example.com/billing/success",
-      cancelUrl: "https://app.example.com/billing/cancel",
-      mode: "payment",
-    },
-    adminFor(tenantNumber),
-  )) as { url: string };
-  return transactionIdOf(result);
-}
-
-function oneOffTransaction(tenantNumber: number, transactionId: string, quantity?: number) {
-  return {
-    id: transactionId,
-    subscription_id: null,
-    customer_id: `ctm_${tenantNumber}`,
-    custom_data: tenantCustomData(testTenantId(tenantNumber)),
-    items: [{ price: { id: ONE_OFF_PRICE }, ...(quantity !== undefined && { quantity }) }],
-  };
-}
-
-async function activateSubscription(tenantNumber: number, priceId = "pri_starter") {
-  const tier = priceId === "pri_pro" ? "pro" : "starter";
-  const transactionId = await openPlanCheckout(tenantNumber, tier);
-  const response = await postPaddleWebhook(
-    `evt_${tenantNumber}_created`,
-    "subscription.created",
-    subscriptionData({
-      id: `sub_${tenantNumber}`,
-      transaction_id: transactionId,
-      customer_id: `ctm_${tenantNumber}`,
-      items: [{ price: { id: priceId } }],
-      custom_data: tenantCustomData(testTenantId(tenantNumber)),
-    }),
-  );
-  expect(response.status).toBe(200);
-}
 
 describe("checkout page", () => {
-  const page = (query: string) => stack.app.request(`${PADDLE_CHECKOUT_PATH}?${query}`);
+  const page = async (query: Record<string, string>) => {
+    const path = `${PADDLE_CHECKOUT_PATH}?${new URLSearchParams(query)}`;
+    const response = await stack.app.request(path);
+    return { status: response.status, headers: response.headers, html: await response.text() };
+  };
 
   test("answers 503 while no client token is configured", async () => {
-    const response = await page("_ptxn=txn_1");
-    expect(response.status).toBe(503);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.text()).not.toContain("<script");
+    const { status, headers, html } = await page({ _ptxn: "txn_1" });
+    expect(status).toBe(503);
+    expect(headers.get("cache-control")).toBe("no-store");
+    expect(html).not.toContain("<script");
   });
 
-  test("serves the page with the token from config, a matching CSP hash and strict headers", async () => {
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: CLIENT_TOKEN_CONFIG_QN, value: CLIENT_TOKEN, scope: "system" },
-      sysAdmin,
+  describe("with a client token in the config", () => {
+    beforeEach(() => configure("client-token", CLIENT_TOKEN));
+
+    test("serves the page with the token, a matching CSP hash and strict headers", async () => {
+      const { status, headers, html } = await page({
+        _ptxn: "txn_REFLECTED_MARKER",
+        success: "/billing/success",
+        cancel: "/billing/cancel",
+        locale: "de",
+      });
+      expect(status).toBe(200);
+      for (const fragment of [
+        `data-client-token="${CLIENT_TOKEN}"`,
+        'data-success-url="/billing/success"',
+        'data-cancel-url="/billing/cancel"',
+        'data-locale="de"',
+        'data-environment="sandbox"',
+        `<script>${PADDLE_INIT_SCRIPT}</script>`,
+        '<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>',
+      ]) {
+        expect(html).toContain(fragment);
+      }
+      expect(html).not.toContain("integrity=");
+      expect(html).not.toContain("txn_REFLECTED_MARKER");
+
+      const hash = createHash("sha256").update(PADDLE_INIT_SCRIPT).digest("base64");
+      const csp = headers.get("content-security-policy");
+      expect(csp).toContain(`script-src 'sha256-${hash}' https://cdn.paddle.com`);
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(headers.get("cache-control")).toBe("no-store");
+      expect(headers.get("referrer-policy")).toBe("no-referrer");
+      expect(headers.get("x-content-type-options")).toBe("nosniff");
+      expect(headers.get("content-type")).toContain("text/html");
+    });
+
+    test.each(["//evil.com", "https://evil.com", "/\\evil.com", "javascript:alert(1)"])(
+      "falls back to / for the redirect target %s, which leaves the origin",
+      async (target) => {
+        const { html } = await page({ success: target, cancel: target });
+        expect(html).toContain('data-success-url="/"');
+        expect(html).toContain('data-cancel-url="/"');
+        expect(html).not.toContain("evil.com");
+      },
     );
-    const response = await page(
-      "_ptxn=txn_1&success=%2Fbilling%2Fsuccess&cancel=%2Fbilling%2Fcancel&locale=de",
-    );
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).toContain(`data-client-token="${CLIENT_TOKEN}"`);
-    expect(html).toContain('data-success-url="/billing/success"');
-    expect(html).toContain('data-cancel-url="/billing/cancel"');
-    expect(html).toContain('data-locale="de"');
-    expect(html).toContain('data-environment="sandbox"');
 
-    const csp = response.headers.get("content-security-policy") ?? "";
-    const hash = createHash("sha256").update(PADDLE_INIT_SCRIPT).digest("base64");
-    expect(csp).toContain(`script-src 'sha256-${hash}' https://cdn.paddle.com`);
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect(html).toContain(`<script>${PADDLE_INIT_SCRIPT}</script>`);
-    expect(html).toContain('<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>');
-    expect(html).not.toContain("integrity=");
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(response.headers.get("content-type")).toContain("text/html");
-  });
+    test("escapes attribute values and drops malformed locales", async () => {
+      const success = '/ok"><script>alert(1)</script>';
+      const { html } = await page({ success, locale: 'x"><b>' });
+      expect(html).not.toContain('"><script>alert(1)');
+      expect(html).toContain("&quot;");
+      expect(html).not.toContain("data-locale");
+    });
 
-  test("never reflects _ptxn into the body", async () => {
-    const response = await page("_ptxn=txn_REFLECTED_MARKER");
-    expect(await response.text()).not.toContain("txn_REFLECTED_MARKER");
-  });
+    test("start-plan-checkout opens a transaction and returns the url of the served page", async () => {
+      const { tenantId, startPlan } = as();
+      const url = new URL(String((await startPlan("pro"))["url"]));
+      const [transaction] = transactions("POST");
+      expect(transaction?.authorization).toBe(`Bearer ${TEST_API_KEY}`);
+      expect(transaction?.body).toMatchObject({
+        items: [{ price_id: "pri_pro", quantity: 1 }],
+        custom_data: { tenantId },
+      });
+      expect(transaction?.body).not.toHaveProperty("checkout");
+      expect(url.origin).toBe(BASE_URL);
+      expect(url.pathname).toBe(PADDLE_CHECKOUT_PATH);
+      const targets = { success: "/billing/success", cancel: "/billing/cancel" };
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({ _ptxn: "txn_1", ...targets });
 
-  test("falls back to / for redirect targets that leave the origin", async () => {
-    for (const target of ["//evil.com", "https://evil.com", "/\\evil.com", "javascript:alert(1)"]) {
-      const response = await page(
-        `success=${encodeURIComponent(target)}&cancel=${encodeURIComponent(target)}`,
-      );
-      const html = await response.text();
-      expect(html).toContain('data-success-url="/"');
-      expect(html).toContain('data-cancel-url="/"');
-      expect(html).not.toContain("evil.com");
-    }
-  });
-
-  test("escapes attribute values and drops malformed locales", async () => {
-    const response = await page(
-      `success=${encodeURIComponent('/ok"><script>alert(1)</script>')}&locale=${encodeURIComponent('x"><b>')}`,
-    );
-    const html = await response.text();
-    expect(html).not.toContain('"><script>alert(1)');
-    expect(html).toContain("&quot;");
-    expect(html).not.toContain("data-locale");
+      const { status, html } = await page(Object.fromEntries(url.searchParams));
+      expect(status).toBe(200);
+      expect(html).toContain('data-success-url="/billing/success"');
+    });
   });
 });
 
-describe("webhook", () => {
-  test("a signed subscription.created for a checkout the server opened writes the subscription", async () => {
-    await activateSubscription(8101);
-    const { rows } = await subscriptionsOf(8101);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      providerName: "paddle",
-      providerSubscriptionId: "sub_8101",
-      providerCustomerId: "ctm_8101",
-      tier: "starter",
-      status: "active",
-    });
+describe("webhook of a checkout the server opened", () => {
+  test("subscription.created writes the subscription", async () => {
+    const buyer = as();
+    const bought = subscriptionOf(buyer, await planCheckout(buyer, "starter"), "starter");
+    expect((await deliver("subscription.created", bought)).status).toBe(200);
+    expect(await buyer.subscriptions()).toMatchObject([
+      {
+        providerName: "paddle",
+        providerSubscriptionId: bought.id,
+        providerCustomerId: bought.customer_id,
+        tier: "starter",
+        status: "active",
+      },
+    ]);
   });
 
   test("a wrong signature is rejected with 401 and writes nothing", async () => {
-    const response = await postPaddleWebhook(
-      "evt_8102",
-      "subscription.created",
-      subscriptionData({ custom_data: tenantCustomData(testTenantId(8102)) }),
-      { secret: "not-the-secret" },
-    );
-    expect(response.status).toBe(401);
-    expect((await subscriptionsOf(8102)).rows).toHaveLength(0);
+    const buyer = as();
+    const bought = subscriptionOf(buyer, await planCheckout(buyer, "pro"), "pro");
+    const forged = { secret: "not-the-secret" };
+    expect((await deliver("subscription.created", bought, forged)).status).toBe(401);
+    expect(await buyer.subscriptions()).toEqual([]);
   });
 
-  test("an event naming a foreign tenant's tenantId without a checkout of that tenant is ignored", async () => {
-    const victim = 8103;
-    const attacker = 8104;
-    await activateSubscription(victim, "pri_starter");
-    const before = (await subscriptionsOf(victim)).rows[0];
-
-    // Valid Paddle signature, as if Paddle.js opened a checkout with forged customData.
-    const attackerTransaction = await openPlanCheckout(attacker, "pro");
-    for (const [suffix, type, transaction_id] of [
-      ["updated", "subscription.updated", attackerTransaction],
-      ["created", "subscription.created", attackerTransaction],
-    ] as const) {
-      const response = await postPaddleWebhook(
-        `evt_${victim}_${suffix}`,
-        type,
-        subscriptionData({
-          id: `sub_forged_${suffix}`,
-          transaction_id,
-          items: [{ price: { id: "pri_pro" } }],
-          custom_data: tenantCustomData(testTenantId(victim)),
-        }),
-      );
-      expect(response.status).toBe(200);
-    }
-
-    const after = (await subscriptionsOf(victim)).rows[0];
-    expect(after).toEqual(before);
-    expect(after).toMatchObject({ tier: "starter", providerSubscriptionId: `sub_${victim}` });
-    expect((await subscriptionsOf(attacker)).rows).toHaveLength(0);
-  });
-
-  test("a transaction.completed for a one-off checkout the server opened writes a payment row", async () => {
-    const tenantNumber = 8105;
-    const tenantId = testTenantId(tenantNumber);
-    const transactionId = await openOneOffCheckout(tenantNumber);
-    const response = await postPaddleWebhook(
-      "evt_8105_txn",
-      "transaction.completed",
-      oneOffTransaction(tenantNumber, transactionId),
-    );
-    expect(response.status).toBe(200);
-    const rows = await selectMany(stack.db, paymentsProjectionTable, { tenantId });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ providerName: "paddle", providerCustomerId: "ctm_8105" });
-  });
-
-  test("the bought quantity reaches the stored payment event, and defaults to 1", async () => {
-    const packs = 8106;
-    const single = 8107;
-    for (const [tenantNumber, quantity] of [
-      [packs, 3],
-      [single, undefined],
-    ] as const) {
-      const transactionId = await openOneOffCheckout(tenantNumber);
-      const response = await postPaddleWebhook(
-        `evt_txn_${tenantNumber}`,
-        "transaction.completed",
-        oneOffTransaction(tenantNumber, transactionId, quantity),
-      );
-      expect(response.status).toBe(200);
-    }
-    const paymentOf = async (tenantNumber: number) => {
-      const tenantId = testTenantId(tenantNumber);
-      const events = await loadAggregate(stack.db, paymentAggregateId(tenantId), tenantId);
-      return events.find((event) => event.type.endsWith("payment-received"))?.payload;
-    };
-    expect(await paymentOf(packs)).toMatchObject({ priceId: ONE_OFF_PRICE, quantity: 3 });
-    expect(await paymentOf(single)).toMatchObject({ priceId: ONE_OFF_PRICE, quantity: 1 });
-  });
-});
-
-describe("checkout", () => {
-  test("start-plan-checkout creates a transaction and returns the page url with relative targets", async () => {
-    const admin = adminFor(8110);
-    const result = (await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    )) as { url: string };
-
-    const transaction = paddle.calls.find((call) => call.url.endsWith("/transactions"));
-    expect(transaction?.authorization).toBe(`Bearer ${TEST_API_KEY}`);
-    expect(transaction?.body).toMatchObject({
-      items: [{ price_id: "pri_pro", quantity: 1 }],
-      custom_data: { tenantId: admin.tenantId },
+  test.each([
+    ["the bought quantity", { quantity: 3 }, 3],
+    ["quantity 1 when Paddle names none", {}, 1],
+  ])("transaction.completed writes the payment with %s", async (_case, item, quantity) => {
+    const { tenantId, checkout, payments, paymentEvents } = as();
+    const oneOff = { providerName: "paddle", priceId: ONE_OFF_PRICE, mode: "payment" };
+    const id = checkoutIdIn((await checkout(oneOff)).url);
+    const paid = purchase(id, { tenantId }, item);
+    expect((await deliver("transaction.completed", paid)).status).toBe(200);
+    const stored = await payments();
+    expect(stored).toMatchObject([{ providerName: "paddle" }]);
+    const kms = configuredPiiSubjectKms();
+    if (!kms) throw new Error("expected a configured subject key store");
+    const readable = await decryptPiiFieldValues({ ...stored[0] }, ["providerCustomerId"], kms, {
+      requestId: "test:paddle-payment",
     });
-    expect(transaction?.body).not.toHaveProperty("checkout");
-    const url = new URL(result.url);
-    expect(url.pathname).toBe(PADDLE_CHECKOUT_PATH);
-    expect(url.searchParams.get("_ptxn")).toBe(`txn_${transactionCounter}`);
-    expect(url.searchParams.get("success")).toBe("/billing/success");
-    expect(url.searchParams.get("cancel")).toBe("/billing/cancel");
-  });
-
-  test("the page url the checkout returns is served by the real page", async () => {
-    const result = (await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(8111),
-    )) as { url: string };
-    const url = new URL(result.url);
-    const response = await stack.app.request(`${url.pathname}${url.search}`);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('data-success-url="/billing/success"');
+    expect(readable["providerCustomerId"]).toBe(paid.customer_id);
+    expect(await paymentEvents()).toMatchObject([
+      { type: PAYMENT_RECEIVED_EVENT_QN, payload: { priceId: ONE_OFF_PRICE, quantity } },
+    ]);
   });
 });
 
-describe("checkout ledger: webhooks for checkouts the server never opened", () => {
-  async function openLegitCheckoutAndCaptureCustomData(tenantNumber: number) {
-    paddle.calls.length = 0;
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(tenantNumber),
-    );
-    const transaction = paddle.calls.find((call) => call.url.endsWith("/transactions"));
-    const customData = propertyOf(transaction?.body, "custom_data");
+// Every event below has a valid Paddle signature, as if Paddle.js opened a checkout with forged
+// customData.
+describe("webhook of a checkout the server never opened for that tenant", () => {
+  test.each(["subscription.updated", "subscription.created"])(
+    "%s naming a foreign tenant is ignored",
+    async (type) => {
+      const [victim, attacker] = [as(), as()];
+      const bought = subscriptionOf(victim, await planCheckout(victim, "starter"), "starter");
+      await deliver("subscription.created", bought);
+      const before = await victim.subscriptions();
+      expect(before).toMatchObject([{ tier: "starter", providerSubscriptionId: bought.id }]);
+
+      const forged = subscriptionOf(victim, await planCheckout(attacker, "pro"), "pro");
+      expect((await deliver(type, forged)).status).toBe(200);
+      expect(await victim.subscriptions()).toEqual(before);
+      expect(await attacker.subscriptions()).toEqual([]);
+    },
+  );
+
+  /** The custom_data of a real checkout, which the buyer can read and replay. */
+  async function replayableCustomData(buyer: Billing) {
+    await planCheckout(buyer, "pro");
+    const customData = propertyOf(transactions("POST")[0]?.body, "custom_data");
     if (!isPlainObject(customData)) throw new Error("checkout transaction carried no custom_data");
     return customData;
   }
 
-  test("a transaction.completed for a foreign transaction id with replayed custom_data writes no payment", async () => {
-    const tenantNumber = 8120;
-    const tenantId = testTenantId(tenantNumber);
-    const customData = await openLegitCheckoutAndCaptureCustomData(tenantNumber);
-
-    const response = await postPaddleWebhook("evt_8120_forged_txn", "transaction.completed", {
-      id: "txn_forged_8120",
-      subscription_id: null,
-      customer_id: "ctm_8120",
-      custom_data: { ...customData, consentId: "forged-consent" },
-      items: [{ price: { id: ONE_OFF_PRICE } }],
-    });
-    expect(response.status).toBe(200);
-    expect(await selectMany(stack.db, paymentsProjectionTable, { tenantId })).toHaveLength(0);
-    expect(
-      await loadAggregate(stack.db, paymentAggregateId(tenantId), tenantId),
-    ).not.toContainEqual(
-      expect.objectContaining({ type: expect.stringContaining("payment-received") }),
-    );
+  test("transaction.completed with replayed custom_data writes no payment", async () => {
+    const buyer = as();
+    const custom_data = { ...(await replayableCustomData(buyer)), consentId: "forged-consent" };
+    const forged = purchase("txn_forged", custom_data);
+    expect((await deliver("transaction.completed", forged)).status).toBe(200);
+    expect(await buyer.payments()).toEqual([]);
+    expect(await buyer.paymentEvents()).toEqual([]);
   });
 
-  test("a subscription.created naming an unknown transaction with replayed custom_data writes no subscription", async () => {
-    const tenantNumber = 8121;
-    const customData = await openLegitCheckoutAndCaptureCustomData(tenantNumber);
-
-    const response = await postPaddleWebhook(
-      "evt_8121_forged_sub",
-      "subscription.created",
-      subscriptionData({
-        id: "sub_forged_8121",
-        transaction_id: "txn_forged_8121",
-        items: [{ price: { id: "pri_pro" } }],
-        custom_data: customData,
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect((await subscriptionsOf(tenantNumber)).rows).toHaveLength(0);
+  test("subscription.created with replayed custom_data writes no subscription", async () => {
+    const buyer = as();
+    const custom_data = await replayableCustomData(buyer);
+    const forged = { ...subscriptionOf(buyer, "txn_forged", "pro"), custom_data };
+    expect((await deliver("subscription.created", forged)).status).toBe(200);
+    expect(await buyer.subscriptions()).toEqual([]);
   });
 });

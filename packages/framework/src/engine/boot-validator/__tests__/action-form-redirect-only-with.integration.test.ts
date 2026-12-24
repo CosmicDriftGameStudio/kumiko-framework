@@ -1,25 +1,24 @@
-// A real boot (setupTestStack) accepts success* next to a redirect that sets
-// onlyWith and rejects the same screen without it.
+// A real boot accepts success facts next to a redirect that sets onlyWith and rejects the same
+// screen without it.
 
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { stubWrite } from "../../__tests__/boot-fixtures.ts";
+import { stubWrite, translate } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 
-function makeFeature(withOnlyWith: boolean) {
-  return defineFeature("redirect-probe", (r) => {
+const boot = (onlyWith: { readonly onlyWith?: string }) => {
+  const probe = defineFeature("redirect-probe", (r) => {
     r.writeHandler(
       stubWrite("send", { schema: z.object({ note: z.string() }), access: { roles: ["User"] } }),
     );
-    r.translations({
-      keys: {
-        "screen:cockpit.title": { de: "Cockpit", en: "Cockpit" },
-        "screen:send-form.title": { de: "Senden", en: "Send" },
-        "redirect-probe:entity:__action-form__:field:note": { de: "Notiz", en: "Note" },
-        "redirect-probe.fact.sent": { de: "Gesendet", en: "Sent" },
-      },
-    });
+    translate(
+      r,
+      "screen:cockpit.title",
+      "screen:send-form.title",
+      "redirect-probe:entity:__action-form__:field:note",
+      "redirect-probe.fact.sent",
+    );
     r.screen({ id: "cockpit", type: "custom", renderer: { react: "stub" } });
     r.screen({
       id: "send-form",
@@ -27,32 +26,27 @@ function makeFeature(withOnlyWith: boolean) {
       handler: "redirect-probe:write:send",
       fields: { note: { type: "text" } },
       layout: { sections: [{ fields: ["note"] }] },
-      redirect: {
-        screen: "cockpit",
-        searchParams: { cmd: "commandId" },
-        ...(withOnlyWith && { onlyWith: "commandId" }),
-      },
+      redirect: { screen: "cockpit", searchParams: { cmd: "commandId" }, ...onlyWith },
       successFacts: [{ field: "sent", label: "redirect-probe.fact.sent" }],
     });
   });
-}
+  return setupTestStack({ features: [probe], validateBoot: "full" });
+};
 
-describe("actionForm redirect.onlyWith at boot", () => {
-  test("success facts next to a redirect with onlyWith boot", async () => {
-    const stack = await setupTestStack({ features: [makeFeature(true)], validateBoot: "full" });
-    try {
-      const screen = stack.registry.getScreen("redirect-probe:screen:send-form");
-      expect(screen?.type === "actionForm" ? screen.redirect : undefined).toMatchObject({
-        onlyWith: "commandId",
-      });
-    } finally {
-      await stack.cleanup();
-    }
-  });
+test("success facts next to a redirect with onlyWith boot", async () => {
+  const stack = await boot({ onlyWith: "commandId" });
+  try {
+    expect(stack.registry.getScreen("redirect-probe:screen:send-form")).toMatchObject({
+      type: "actionForm",
+      redirect: { onlyWith: "commandId" },
+    });
+  } finally {
+    await stack.cleanup();
+  }
+});
 
-  test("the same screen without onlyWith fails the boot", async () => {
-    await expect(
-      setupTestStack({ features: [makeFeature(false)], validateBoot: "full" }),
-    ).rejects.toThrow(/form\/success-facts-with-redirect|sets both redirect and successFacts/);
-  });
+test("the same screen without onlyWith fails the boot", async () => {
+  await expect(boot({})).rejects.toThrow(
+    /form\/success-facts-with-redirect|sets both redirect and successFacts/,
+  );
 });

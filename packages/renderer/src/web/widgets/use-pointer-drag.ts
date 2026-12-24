@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
 
 export type DragDelta = { readonly dx: number; readonly dy: number };
 
@@ -22,12 +22,24 @@ type ActiveDrag<TStart> = {
   readonly start: TStart;
 };
 
+const unlockTextSelection = (): void => {
+  document.body.style.removeProperty("user-select");
+};
+
 export function usePointerDrag<TStart>({
   onStart,
   onMove,
   onEnd,
 }: PointerDragOptions<TStart>): PointerDragHandlers {
   const dragRef = useRef<ActiveDrag<TStart> | null>(null);
+
+  // An element removed during the drag gets no pointerup, and the lock would stay on the page.
+  useEffect(
+    () => () => {
+      if (dragRef.current !== null) unlockTextSelection();
+    },
+    [],
+  );
 
   const onPointerDown = (event: PointerEvent<HTMLElement>): void => {
     event.preventDefault();
@@ -48,7 +60,7 @@ export function usePointerDrag<TStart>({
     }
     const wasDragging = dragRef.current !== null;
     dragRef.current = null;
-    document.body.style.removeProperty("user-select");
+    unlockTextSelection();
     // pointerup and the lostpointercapture it triggers both land here; only the first ends a drag.
     if (wasDragging) onEnd?.();
   };

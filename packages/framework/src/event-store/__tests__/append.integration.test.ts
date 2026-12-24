@@ -94,7 +94,7 @@ describe("append + load", () => {
     await add(aggregateId, 1, "task.updated", { metadata: { headers: changedHeaders } });
 
     const events = await load(aggregateId);
-    expect(events.map((e) => e.metadata.headers)).toEqual([headers, changedHeaders]);
+    expect(events.map((e) => e.metadata.headers)).toStrictEqual([headers, changedHeaders]);
   });
 
   // Idempotency is an HTTP-level concern (Redis); one request may write N events.
@@ -102,7 +102,7 @@ describe("append + load", () => {
     const requestId = uuid();
     const first = await add(uuid(), 0, "task.created", { metadata: { requestId } });
     const second = await add(uuid(), 0, "task.created", { metadata: { requestId } });
-    expect([first, second].map((e) => e.metadata.requestId)).toEqual([requestId, requestId]);
+    expect([first, second].map((e) => e.metadata.requestId)).toStrictEqual([requestId, requestId]);
     expect(first.aggregateId).not.toBe(second.aggregateId);
   });
 

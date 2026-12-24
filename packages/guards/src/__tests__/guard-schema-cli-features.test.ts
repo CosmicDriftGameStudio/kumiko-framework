@@ -1,165 +1,80 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Project } from "ts-morph";
-import type { RepoRoot } from "../_lib/roots";
 import { check, findSchemaCliFeatureProblems } from "../guard-schema-cli-features";
+import { checkRunner, rootOf } from "./_rule-stage";
+import { memoryProject, useTempDirs } from "./source-fixtures";
 
-function problemsOf(source: string) {
-  const project = new Project({ skipAddingFilesFromTsConfig: true, useInMemoryFileSystem: true });
-  return findSchemaCliFeatureProblems(project.createSourceFile("/repo/bin/kumiko.ts", source));
-}
+const CLI = "bin/kumiko.ts";
+const DIRECT = `import { runSchemaCli } from "@cosmicdrift/kumiko-framework/schema-cli";\n`;
+const NAMESPACE = `import * as cli from "@cosmicdrift/kumiko-framework/schema-cli";\n`;
+const RUN = "await runSchemaCli(rest, cwd, out";
+const RUN_NAMESPACE = "await cli.runSchemaCli(rest, cwd, out";
 
-const SCHEMA_CLI_IMPORT = `import { runSchemaCli } from "@cosmicdrift/kumiko-framework/schema-cli";\n`;
+const problemsOf = (source: string) =>
+  findSchemaCliFeatureProblems(memoryProject({ [CLI]: source }).getSourceFileOrThrow(CLI));
 
 describe("findSchemaCliFeatureProblems", () => {
-  test("accepts features: FEATURES imported from kumiko/schema", () => {
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}import { FEATURES } from "../kumiko/schema";
-await runSchemaCli(rest, cwd, out, { features: FEATURES, kmsSlots });`),
-    ).toEqual([]);
+  test.each([
+    `${DIRECT}import { FEATURES } from "../kumiko/schema";
+${RUN}, { features: FEATURES, kmsSlots });`,
+    `${DIRECT}import { FEATURES as features } from "../kumiko/schema";
+${RUN}, { features, kmsSlots });`,
+    `${DIRECT}import { FEATURES } from "../kumiko/schema.js";
+${RUN}, { features: FEATURES });`,
+    `${NAMESPACE}import * as schema from "../kumiko/schema";
+${RUN_NAMESPACE}, { features: schema.FEATURES });`,
+    // No runSchemaCli call at all.
+    "const features = allAppFeatures(appConfig);",
+  ])("accepts\n%s", (source) => {
+    expect(problemsOf(source)).toEqual([]);
   });
 
-  test("accepts the shorthand and an aliased import of FEATURES", () => {
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}import { FEATURES as features } from "../kumiko/schema";
-await runSchemaCli(rest, cwd, out, { features, kmsSlots });`),
-    ).toEqual([]);
+  test.each([
+    `${DIRECT}${RUN}, { features: [a, b], kmsSlots });`,
+    `${DIRECT}const features = compose();
+${RUN}, { features, kmsSlots });`,
+    `${DIRECT}import { FEATURES } from "./other";
+${RUN}, { features: FEATURES });`,
+    `${DIRECT}import { ENTITY_METAS } from "../kumiko/schema";
+${RUN}, { features: ENTITY_METAS });`,
+    `${DIRECT}${RUN});`,
+    `${DIRECT}${RUN}, { kmsSlots });`,
+    `${NAMESPACE}${RUN_NAMESPACE}, { features: allAppFeatures(appConfig) });`,
+    `${NAMESPACE}import * as schema from "../other/schema";
+${RUN_NAMESPACE}, { features: schema.FEATURES });`,
+  ])("flags\n%s", (source) => {
+    expect(problemsOf(source)).toHaveLength(1);
   });
 
   test("flags allAppFeatures(...) and names the fix", () => {
-    const problems = problemsOf(`${SCHEMA_CLI_IMPORT}
-await runSchemaCli(rest, cwd, out, { features: allAppFeatures(appConfig), kmsSlots });`);
+    const problems = problemsOf(
+      `${DIRECT}${RUN}, { features: allAppFeatures(appConfig), kmsSlots });`,
+    );
     expect(problems).toHaveLength(1);
     expect(problems[0]?.message).toContain("allAppFeatures(appConfig)");
     expect(problems[0]?.message).toContain('import { FEATURES } from "../kumiko/schema"');
   });
-
-  test("flags an array literal", () => {
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}
-await runSchemaCli(rest, cwd, out, { features: [a, b], kmsSlots });`),
-    ).toHaveLength(1);
-  });
-
-  test("flags a local features constant and a FEATURES from another module", () => {
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}const features = compose();
-await runSchemaCli(rest, cwd, out, { features, kmsSlots });`),
-    ).toHaveLength(1);
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}import { FEATURES } from "./other";
-await runSchemaCli(rest, cwd, out, { features: FEATURES });`),
-    ).toHaveLength(1);
-  });
-
-  test("flags another export of kumiko/schema", () => {
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}import { ENTITY_METAS } from "../kumiko/schema";
-await runSchemaCli(rest, cwd, out, { features: ENTITY_METAS });`),
-    ).toHaveLength(1);
-  });
-
-  test("flags missing options and a missing features property", () => {
-    expect(problemsOf(`${SCHEMA_CLI_IMPORT}await runSchemaCli(rest, cwd, out);`)).toHaveLength(1);
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}await runSchemaCli(rest, cwd, out, { kmsSlots });`),
-    ).toHaveLength(1);
-  });
-
-  test("ignores files without a runSchemaCli call", () => {
-    expect(problemsOf(`const features = allAppFeatures(appConfig);`)).toEqual([]);
-  });
 });
 
 describe("Schema CLI Features check", () => {
-  const BAD_CLI = `import { runSchemaCli } from "@cosmicdrift/kumiko-framework/schema-cli";
-await runSchemaCli(rest, cwd, out, { features: allAppFeatures(appConfig) });
-`;
-
-  function runIn(kind: RepoRoot["kind"], files: Record<string, string>, excludes?: string[]) {
-    const dir = mkdtempSync(join(tmpdir(), "schema-cli-features-"));
-    try {
-      for (const [rel, content] of Object.entries(files)) {
-        mkdirSync(join(dir, rel, ".."), { recursive: true });
-        writeFileSync(join(dir, rel), content);
-      }
-      const root: RepoRoot = {
-        name: "fixture-app",
-        absPath: dir,
-        kind,
-        manifest: { kind, sourceRoots: ["bin"], testGlobs: ["bin/**/*.test.ts"], excludes },
-        manifestSource: "derived",
-      };
-      return check.run([root]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
+  const tempDir = useTempDirs();
+  const runCheck = checkRunner(check, "appWithBin");
+  const BAD_CLI = { [CLI]: `${DIRECT}${RUN}, { features: allAppFeatures(appConfig) });\n` };
+  const BAD_APP = { ...BAD_CLI, "kumiko/schema.ts": "export const FEATURES = [];\n" };
 
   test("reports a violation in an app that has kumiko/schema.ts", async () => {
-    const outcome = await runIn("app", {
-      "kumiko/schema.ts": "export const FEATURES = [];\n",
-      "bin/kumiko.ts": BAD_CLI,
-    });
-    expect(outcome.notApplicable).toBe(false);
-    expect(outcome.violations).toHaveLength(1);
-    expect(outcome.violations[0]?.line).toBe(2);
+    const outcome = await runCheck(BAD_APP);
+    expect(outcome).toMatchObject({ notApplicable: false, violations: [{ line: 2 }] });
   });
 
   test("a manifest exclude cannot hide bin/kumiko.ts", async () => {
-    const outcome = await runIn(
-      "app",
-      { "kumiko/schema.ts": "export const FEATURES = [];\n", "bin/kumiko.ts": BAD_CLI },
-      ["bin/kumiko.ts"],
-    );
-    expect(outcome.violations).toHaveLength(1);
+    const root = rootOf("app", tempDir("schema-cli-", BAD_APP));
+    const manifest = { ...root.manifest, sourceRoots: ["bin"], excludes: [CLI] };
+    expect((await check.run([{ ...root, manifest }])).violations).toHaveLength(1);
   });
 
-  test("is not applicable without kumiko/schema.ts", async () => {
-    const outcome = await runIn("app", { "bin/kumiko.ts": BAD_CLI });
-    expect(outcome.notApplicable).toBe(true);
-    expect(outcome.violations).toEqual([]);
-  });
-
-  test("skips the framework repo", async () => {
-    const outcome = await runIn("framework", {
-      "kumiko/schema.ts": "export const FEATURES = [];\n",
-      "bin/kumiko.ts": BAD_CLI,
-    });
-    expect(outcome.notApplicable).toBe(true);
-  });
-});
-
-describe("findSchemaCliFeatureProblems: namespace and extension forms", () => {
-  test("accepts a .js specifier for the schema module", () => {
-    expect(
-      problemsOf(`${SCHEMA_CLI_IMPORT}import { FEATURES } from "../kumiko/schema.js";
-await runSchemaCli(rest, cwd, out, { features: FEATURES });`),
-    ).toEqual([]);
-  });
-
-  test("accepts features: schema.FEATURES from a namespace import of the schema module", () => {
-    expect(
-      problemsOf(`import * as cli from "@cosmicdrift/kumiko-framework/schema-cli";
-import * as schema from "../kumiko/schema";
-await cli.runSchemaCli(rest, cwd, out, { features: schema.FEATURES });`),
-    ).toEqual([]);
-  });
-
-  test("flags a namespace call to runSchemaCli with allAppFeatures", () => {
-    expect(
-      problemsOf(`import * as cli from "@cosmicdrift/kumiko-framework/schema-cli";
-await cli.runSchemaCli(rest, cwd, out, { features: allAppFeatures(appConfig) });`),
-    ).toHaveLength(1);
-  });
-
-  test("flags schema.FEATURES when the namespace is not the schema module", () => {
-    expect(
-      problemsOf(`import * as cli from "@cosmicdrift/kumiko-framework/schema-cli";
-import * as schema from "../other/schema";
-await cli.runSchemaCli(rest, cwd, out, { features: schema.FEATURES });`),
-    ).toHaveLength(1);
+  test("is not applicable without kumiko/schema.ts and in the framework repo", async () => {
+    const notApplicable = { notApplicable: true, violations: [] };
+    expect(await runCheck(BAD_CLI)).toMatchObject(notApplicable);
+    expect(await runCheck(BAD_APP, "framework")).toMatchObject(notApplicable);
   });
 });

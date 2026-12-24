@@ -1,137 +1,101 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
-import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
-import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { defineFeature } from "../../define-feature.ts";
-
-type FooterDrawerFixture = {
-  readonly screenActionIds?: readonly string[];
-  readonly drawerParams?: { readonly pick: readonly string[] };
-  readonly targetFields?: Record<string, unknown>;
-  readonly targetLayoutFields?: readonly unknown[];
-  readonly targetLoad?: boolean;
-};
+import { booting, stubWrite } from "../../__tests__/boot-fixtures.ts";
+import { type Loose, registerQueries, screenFrom } from "./_screen-fixtures.ts";
 
 const text = { type: "text" };
+const memo = z.string().optional();
 
-function footerDrawerFeature(fixture: FooterDrawerFixture) {
-  const {
-    screenActionIds = [],
-    drawerParams,
-    targetFields = { memo: text },
-    targetLayoutFields = ["memo"],
-    targetLoad = false,
-  } = fixture;
-  return defineFeature("shop", (r) => {
-    registerStubQueryHandler(r, "order-detail");
-    registerStubQueryHandler(r, "note-detail");
-    const memo = z.string().optional();
+type Footer = {
+  /** Id of an action in the header of the screen. */
+  readonly header?: string;
+  /** Extra options of the drawer action in the footer form. */
+  readonly drawer?: Loose;
+  /** Fields of the form that the drawer opens, and the rest of that screen. */
+  readonly fields?: Loose;
+  readonly listed?: readonly unknown[];
+  readonly target?: Loose;
+};
+
+/** A detail screen whose footer form has the field `memo`; its action "send-note" opens a drawer. */
+const footer = ({ header, drawer, fields = { memo: text }, listed = ["memo"], target }: Footer) =>
+  booting("shop", (r) => {
+    registerQueries(r, "order-detail", "note-detail");
     r.writeHandler(stubWrite("save", { schema: z.object({ id: z.string(), memo }) }));
     r.writeHandler(stubWrite("add-note", { schema: z.object({ memo }) }));
-    r.screen({
-      id: "order-detail",
-      type: "projectionDetail",
-      query: "shop:query:order-detail",
-      actions: screenActionIds.map((id) => ({
-        kind: "navigate",
-        id,
-        label: "actions.go",
-        icon: "lock",
-        screen: "note-form",
-      })),
-      layout: {
-        sections: [
-          { fields: ["total"] },
-          {
-            id: "footer",
-            kind: "writeForm",
-            placement: "footer",
-            fieldDefs: { memo: text },
-            fields: ["memo"],
-            actions: [
-              {
-                kind: "writeHandler",
-                id: "save",
-                label: "actions.save",
-                handler: "shop:write:save",
-              },
-              {
-                kind: "drawer",
-                id: "send-note",
-                label: "actions.sendNote",
-                screen: "note-form",
-                ...(drawerParams !== undefined && { params: drawerParams }),
-              },
-            ],
-          },
-        ],
-      },
-    } as never);
-    r.screen({
-      id: "note-form",
-      type: "actionForm",
-      handler: "shop:write:add-note",
-      fields: targetFields,
-      layout: { sections: [{ fields: targetLayoutFields }] },
-      ...(targetLoad && { load: { query: "shop:query:note-detail" } }),
-    } as never);
+    const screen = "note-form";
+    const inHeader = { kind: "navigate", id: header, label: "actions.go", icon: "lock", screen };
+    const save = { kind: "writeHandler", id: "save", label: "save", handler: "shop:write:save" };
+    const sendNote = { kind: "drawer", id: "send-note", label: "send", screen, ...drawer };
+    const form = {
+      id: "footer",
+      kind: "writeForm",
+      placement: "footer",
+      fieldDefs: { memo: text },
+      fields: ["memo"],
+      actions: [save, sendNote],
+    };
+    r.screen(
+      screenFrom({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order-detail",
+        actions: header === undefined ? [] : [inHeader],
+        layout: { sections: [{ fields: ["total"] }, form] },
+      }),
+    );
+    r.screen(
+      screenFrom({
+        id: screen,
+        type: "actionForm",
+        handler: "shop:write:add-note",
+        fields,
+        layout: { sections: [{ fields: listed }] },
+        ...target,
+      }),
+    );
   });
-}
 
-const boot = (fixture: FooterDrawerFixture) => () => validateBoot([footerDrawerFeature(fixture)]);
-
-describe("footer form drawer actions", () => {
-  test.each<[string, FooterDrawerFixture]>([
-    ["a drawer target listing every footer field", {}],
+describe("drawer actions of a footer form", () => {
+  test.each<[string, () => void]>([
+    ["a target listing every footer field", footer({})],
     [
       "a footer field the target lists with visible: false",
-      { targetLayoutFields: [{ field: "memo", visible: false }] },
+      footer({ listed: [{ field: "memo", visible: false }] }),
     ],
     [
-      "drawer params with a key that is no footer field",
-      {
-        drawerParams: { pick: ["orderRef"] },
-        targetFields: { memo: text, orderRef: text },
-        targetLayoutFields: ["memo", "orderRef"],
-      },
+      "params with a key that is no footer field",
+      footer({
+        drawer: { params: { pick: ["orderRef"] } },
+        fields: { memo: text, orderRef: text },
+        listed: ["memo", "orderRef"],
+      }),
     ],
-  ])("boots %s", (_case, fixture) => {
-    expect(boot(fixture)).not.toThrow();
+  ])("accept %s", (_name, boot) => {
+    expect(boot).not.toThrow();
   });
 
-  test.each<[string, FooterDrawerFixture, RegExp]>([
+  test.each<[RegExp, () => void]>([
+    [/action "send-note" has the id of an action of the screen/, footer({ header: "send-note" })],
+    [/action "save" has the id of an action of the screen/, footer({ header: "save" })],
     [
-      "a drawer action reusing a screen action id",
-      { screenActionIds: ["send-note"] },
-      /action "send-note" has the id of an action of the screen/,
-    ],
-    [
-      "a writeHandler action reusing a screen action id",
-      { screenActionIds: ["save"] },
-      /action "save" has the id of an action of the screen/,
-    ],
-    [
-      "a drawer params key equal to a footer field",
-      { drawerParams: { pick: ["memo"] } },
       /field "memo", which action "send-note" also sends in its payload/,
+      footer({ drawer: { params: { pick: ["memo"] } } }),
     ],
     [
-      "a target without the footer field in its layout",
-      { targetFields: { memo: text, other: text }, targetLayoutFields: ["other"] },
       /does not list the footer field\(s\) "memo"/,
+      footer({ fields: { memo: text, other: text }, listed: ["other"] }),
     ],
     [
-      "a target marking the footer field sensitive",
-      { targetFields: { memo: { type: "text", sensitive: true } } },
       /marks the footer field "memo" as sensitive or password/,
+      footer({ fields: { memo: { type: "text", sensitive: true } } }),
     ],
     [
-      "a target marking the footer field as password",
-      { targetFields: { memo: { type: "text", format: "password" } } },
       /marks the footer field "memo" as sensitive or password/,
+      footer({ fields: { memo: { type: "text", format: "password" } } }),
     ],
-    ["a target with load", { targetLoad: true }, /which declares load/],
-  ])("rejects %s", (_case, fixture, error) => {
-    expect(boot(fixture)).toThrow(error);
+    [/which declares load/, footer({ target: { load: { query: "shop:query:note-detail" } } })],
+  ])("reject %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
 });

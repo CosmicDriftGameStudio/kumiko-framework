@@ -36,7 +36,7 @@ describe("defineProdBootE2eConfig defaults", () => {
     const config = defineProdBootE2eConfig({ port: 4999 });
 
     expect(config.testDir).toBe("./e2e-prod-boot");
-    expect(config.projects?.map((project) => project.name)).toEqual(["prod-boot"]);
+    expect(config.projects?.map((project) => project.name)).toStrictEqual(["prod-boot"]);
   });
 });
 

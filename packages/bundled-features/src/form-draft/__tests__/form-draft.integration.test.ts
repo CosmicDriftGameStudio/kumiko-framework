@@ -1,243 +1,170 @@
-// Full-stack integration for the form-draft bundle. Drives save → get →
-// discard through the real dispatcher + entity-projection + DB:
-//   - save upserts (tenantId, ownerId, draftKey) — a second save for the
-//     same key updates the existing row, it never duplicates
-//   - get resolves { draft: null } for a foreign user / foreign tenant,
-//     never leaking the other owner's row
-//   - discard only ever removes the caller's own row
-//   - stepIndex + savedAt round-trip through the blob shape
-//   - list resolves a user's open drafts for a screenId (draftKey prefix
-//     match), never another user's/tenant's rows and never the blob values
+// Saving, resuming, listing and discarding drafts over HTTP. Every test has a tenant of its own.
 
-import { beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { createFormDraftFeature } from "../feature.ts";
-import type { GetDraftResult } from "../handlers/get.query.ts";
-import type { ListDraftsResult } from "../handlers/list.query.ts";
-import { FormDraftHandlers, FormDraftQueries } from "../web/constants.ts";
+import { describe, expect, test } from "bun:test";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  FORM_DRAFT_MAX_PER_OWNER,
+  FORM_DRAFT_VALUES_MAX_BYTES,
+  FormDraftHandlers,
+} from "../web/constants.ts";
+import { formDraftStage, newOwner } from "./form-draft-stage.ts";
 
-const stack = setupTestStackForSuite(() => ({
-  features: [createFormDraftFeature(), createConfigFeature()],
-}));
+const { stack, save, saveOutcome, discard, draft, listed, storedKeys } = formDraftStage();
+const KEY = "wizard:vehicle-create";
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [eventsTable, "read_form_drafts"]);
-});
+const listedKeys = async (user: SessionUser, screenId: string) =>
+  (await listed(user, screenId)).map(({ draftKey }) => draftKey);
 
-// Distinct ids (default createTestUser() shares TestUsers.admin.id).
-const owner = createTestUser({ id: 1, roles: ["TenantMember"] });
-const otherUser = createTestUser({ id: 2, roles: ["TenantMember"] });
-const otherTenant = createTestUser({
-  id: 1,
-  roles: ["TenantMember"],
-  tenantId: "00000000-0000-4000-8000-0000000000aa",
-});
+describe("a user's own drafts", () => {
+  test("come back as saved, stamped by the server and not by the client", async () => {
+    const owner = newOwner();
+    expect(await draft(owner, KEY)).toBeNull();
 
-async function saveDraft(
-  draftKey: string,
-  values: Record<string, unknown>,
-  stepIndex: number,
-  user = owner,
-): Promise<unknown> {
-  return stack.http.writeOk(FormDraftHandlers.save, { draftKey, values, stepIndex }, user);
-}
+    const before = Date.now();
+    const savedAt = "1999-01-01T00:00:00Z";
+    const payload = { draftKey: KEY, values: { name: "Van" }, stepIndex: 1, savedAt };
+    await stack.http.writeOk(FormDraftHandlers.save, payload, owner);
 
-async function getDraft(draftKey: string, user = owner): Promise<GetDraftResult> {
-  return stack.http.queryOk<GetDraftResult>(FormDraftQueries.get, { draftKey }, user);
-}
-
-async function discardDraft(draftKey: string, user = owner): Promise<unknown> {
-  return stack.http.writeOk(FormDraftHandlers.discard, { draftKey }, user);
-}
-
-async function listDrafts(screenId: string, user = owner): Promise<ListDraftsResult> {
-  return stack.http.queryOk<ListDraftsResult>(FormDraftQueries.list, { screenId }, user);
-}
-
-describe("form-draft integration — save + get", () => {
-  test("save then get round-trips values, stepIndex, and a stamped savedAt", async () => {
-    await saveDraft("wizard:vehicle-create", { name: "Van" }, 1);
-    const { draft } = await getDraft("wizard:vehicle-create");
-    expect(draft).not.toBeNull();
-    expect(draft?.values).toEqual({ name: "Van" });
-    expect(draft?.stepIndex).toBe(1);
-    expect(draft?.savedAt).toBeTruthy();
+    const saved = await draft(owner, KEY);
+    expect(saved).toMatchObject({ values: { name: "Van" }, stepIndex: 1 });
+    const stampedAt = Date.parse(saved?.savedAt ?? "");
+    expect(stampedAt).toBeGreaterThanOrEqual(before);
+    expect(stampedAt).toBeLessThanOrEqual(Date.now());
   });
 
-  test("get resolves { draft: null } when nothing was ever saved", async () => {
-    const { draft } = await getDraft("no-such-draft");
-    expect(draft).toBeNull();
+  test("saving the same key again replaces the draft instead of adding one", async () => {
+    const owner = newOwner();
+    await save(owner, KEY, { name: "Van" });
+    await save(owner, KEY, { name: "Van", plate: "B-XY-123" }, 2);
+
+    const values = { name: "Van", plate: "B-XY-123" };
+    expect(await draft(owner, KEY)).toMatchObject({ values, stepIndex: 2 });
+    expect((await draft(owner, KEY))?.values).toEqual(values);
+    expect(await storedKeys(owner)).toEqual([KEY]);
   });
 
-  test("savedAt is always a fresh server-side stamp, not a client-supplied value", async () => {
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      {
-        draftKey: "wizard:x",
-        values: {},
-        stepIndex: 0,
-        savedAt: "1999-01-01T00:00:00Z",
-      },
-      owner,
+  test("discarding removes the draft; a key never saved is no error", async () => {
+    const owner = newOwner();
+    await save(owner, KEY);
+    expect(await discard(owner, KEY)).toEqual({ discarded: true });
+    expect(await draft(owner, KEY)).toBeNull();
+    expect(await storedKeys(owner)).toEqual([]);
+
+    expect(await discard(owner, KEY)).toEqual({ discarded: false });
+    expect(await draft(owner, KEY)).toBeNull();
+  });
+});
+
+describe.each([
+  ["another user of the tenant", (owner: SessionUser) => colleagueOf(owner, ["TenantMember"])],
+  [
+    "the same user id in another tenant",
+    (owner: SessionUser) => ({ ...owner, tenantId: userOfNewTenant().tenantId }),
+  ],
+])("%s", (_who, strangerTo) => {
+  test("neither reads, lists nor discards the draft", async () => {
+    const owner = newOwner();
+    const stranger = strangerTo(owner);
+    await save(owner, KEY, { secret: "only mine" });
+
+    expect(await draft(stranger, KEY)).toBeNull();
+    expect(await listed(stranger, "wizard")).toEqual([]);
+    expect(await discard(stranger, KEY)).toEqual({ discarded: false });
+    expect((await draft(owner, KEY))?.values).toEqual({ secret: "only mine" });
+  });
+
+  test("saves a draft of their own under the same key", async () => {
+    const owner = newOwner();
+    const stranger = strangerTo(owner);
+    await save(owner, KEY, { secret: "only mine" });
+    await save(stranger, KEY, { secret: "not mine" }, 5);
+    await save(stranger, "wizard:theirs");
+
+    expect((await draft(owner, KEY))?.values).toEqual({ secret: "only mine" });
+    expect((await draft(stranger, KEY))?.values).toEqual({ secret: "not mine" });
+    expect(await listedKeys(owner, "wizard")).toEqual([KEY]);
+  });
+});
+
+describe("the open drafts of a screen", () => {
+  test("are listed newest first and without their values", async () => {
+    const owner = newOwner();
+    await save(owner, "wizard:a", { name: "First" });
+    await save(owner, "wizard:b", { name: "Second" }, 1);
+
+    const drafts = await listed(owner, "wizard");
+    const expected = (draftKey: string, stepIndex: number) => ({
+      id: expect.any(String),
+      draftKey,
+      stepIndex,
+      savedAt: expect.any(String),
+    });
+    const byKey = [...drafts].sort((a, b) => a.draftKey.localeCompare(b.draftKey));
+    expect(byKey).toEqual([expected("wizard:a", 0), expected("wizard:b", 1)]);
+    // Two saves within one millisecond tie; the id then decides.
+    const order = drafts.map(({ savedAt, id }) => `${savedAt} ${id}`);
+    expect(order).toEqual([...order].sort().reverse());
+  });
+
+  test.each([
+    ["a longer screen id", "wizard", "wizardry:a"],
+    ["the LIKE wildcard %", "scr%en", "screen:a"],
+    ["the LIKE wildcard _", "wizar_", "wizardX:a"],
+    ["the LIKE wildcard _ for one character", "wizar_", "wizard:a"],
+    ["a backslash", "wiz\\ard", "wizard:a"],
+  ])("match the screen id literally: %s", async (_case, screenId, otherKey) => {
+    const owner = newOwner();
+    await save(owner, `${screenId}:a`);
+    await save(owner, otherKey);
+
+    expect(await listedKeys(owner, screenId)).toEqual([`${screenId}:a`]);
+    expect(await listed(owner, "no-such-screen")).toEqual([]);
+  });
+});
+
+// Both limits exist because every save grows the append-only event store.
+describe("limits", () => {
+  test(`values may take ${FORM_DRAFT_VALUES_MAX_BYTES} bytes, not one more`, async () => {
+    const owner = newOwner();
+    const note = "x".repeat(FORM_DRAFT_VALUES_MAX_BYTES - JSON.stringify({ note: "" }).length);
+
+    expect(await saveOutcome(owner, "wizard:at-limit", { note })).toBe("200");
+    const tooLong = await saveOutcome(owner, "wizard:over", { note: `${note}x` });
+    expect(tooLong).toBe("400 validation_error");
+    expect(await storedKeys(owner)).toEqual(["wizard:at-limit"]);
+  });
+
+  async function ownerWithDrafts(count: number): Promise<SessionUser> {
+    const owner = newOwner();
+    for (let index = 0; index < count; index++) {
+      expect(await saveOutcome(owner, `wizard:draft-${index}`)).toBe("200");
+    }
+    return owner;
+  }
+
+  test("a full owner can only update; a colleague is not affected", async () => {
+    const owner = await ownerWithDrafts(FORM_DRAFT_MAX_PER_OWNER);
+
+    const payload = { draftKey: "wizard:overflow", values: {}, stepIndex: 0 };
+    const refused = await stack.http.write(FormDraftHandlers.save, payload, owner);
+    expect(refused.status).toBe(422);
+    const details = { reason: "draft_limit_reached", limit: FORM_DRAFT_MAX_PER_OWNER };
+    expect(await refused.json()).toMatchObject({ error: { details } });
+    expect(await storedKeys(owner)).toHaveLength(FORM_DRAFT_MAX_PER_OWNER);
+
+    expect(await saveOutcome(owner, "wizard:draft-0", { note: "updated" })).toBe("200");
+    expect(await saveOutcome(colleagueOf(owner), "wizard:first")).toBe("200");
+  });
+
+  test("of five parallel saves at the limit exactly one gets in", async () => {
+    const owner = await ownerWithDrafts(FORM_DRAFT_MAX_PER_OWNER - 1);
+    const outcomes = await Promise.all(
+      ["a", "b", "c", "d", "e"].map((name) => saveOutcome(owner, `wizard:race-${name}`)),
     );
-    const { draft } = await getDraft("wizard:x");
-    const savedAtMs = draft?.savedAt ? Date.parse(draft.savedAt) : Number.NaN;
-    expect(Number.isNaN(savedAtMs)).toBe(false);
-    expect(Date.now() - savedAtMs).toBeLessThan(10_000);
-  });
-});
 
-describe("form-draft integration — save is an upsert", () => {
-  test("saving the same draftKey twice updates the row, it never duplicates", async () => {
-    await saveDraft("wizard:vehicle-create", { name: "Van" }, 0);
-    await saveDraft("wizard:vehicle-create", { name: "Van", plate: "B-XY-123" }, 2);
-
-    const { draft } = await getDraft("wizard:vehicle-create");
-    expect(draft?.values).toEqual({ name: "Van", plate: "B-XY-123" });
-    expect(draft?.stepIndex).toBe(2);
-
-    const rows = await asRawClient(stack.db).unsafe(
-      "SELECT count(*)::int AS n FROM read_form_drafts WHERE draft_key = $1",
-      ["wizard:vehicle-create"],
-    );
-    expect((rows as Array<{ n: number }>)[0]?.n).toBe(1);
-  });
-
-  test("two different users saving the same draftKey each get their own draft", async () => {
-    await saveDraft("wizard:shared-key", { name: "Owner's" }, 0, owner);
-    await saveDraft("wizard:shared-key", { name: "Other's" }, 3, otherUser);
-
-    expect((await getDraft("wizard:shared-key", owner)).draft?.values).toEqual({
-      name: "Owner's",
-    });
-    expect((await getDraft("wizard:shared-key", otherUser)).draft?.values).toEqual({
-      name: "Other's",
-    });
-  });
-});
-
-describe("form-draft integration — discard", () => {
-  test("discard removes the draft — a subsequent get resolves null", async () => {
-    await saveDraft("wizard:to-discard", { name: "Gone soon" }, 0);
-    await discardDraft("wizard:to-discard");
-    expect((await getDraft("wizard:to-discard")).draft).toBeNull();
-  });
-
-  test("discarding a draftKey that was never saved is a no-op, not an error", async () => {
-    await discardDraft("wizard:never-saved");
-    expect((await getDraft("wizard:never-saved")).draft).toBeNull();
-  });
-});
-
-describe("form-draft integration — ownership isolation", () => {
-  test("a foreign user's get never sees another user's draft", async () => {
-    await saveDraft("wizard:private", { secret: "only mine" }, 0, owner);
-    expect((await getDraft("wizard:private", otherUser)).draft).toBeNull();
-  });
-
-  test("a foreign user's discard never removes another user's draft", async () => {
-    await saveDraft("wizard:private", { secret: "only mine" }, 0, owner);
-    await discardDraft("wizard:private", otherUser);
-    expect((await getDraft("wizard:private", owner)).draft?.values).toEqual({
-      secret: "only mine",
-    });
-  });
-
-  test("a foreign user's save under the same draftKey creates its own row, never overwrites", async () => {
-    await saveDraft("wizard:private", { secret: "only mine" }, 0, owner);
-    await saveDraft("wizard:private", { secret: "not mine" }, 5, otherUser);
-    expect((await getDraft("wizard:private", owner)).draft?.values).toEqual({
-      secret: "only mine",
-    });
-    expect((await getDraft("wizard:private", otherUser)).draft?.values).toEqual({
-      secret: "not mine",
-    });
-  });
-
-  test("a foreign tenant's get never sees another tenant's draft, even with the same user id", async () => {
-    await saveDraft("wizard:tenant-scoped", { secret: "tenant A" }, 0, owner);
-    expect((await getDraft("wizard:tenant-scoped", otherTenant)).draft).toBeNull();
-    expect((await getDraft("wizard:tenant-scoped", owner)).draft?.values).toEqual({
-      secret: "tenant A",
-    });
-  });
-});
-
-describe("form-draft integration — list", () => {
-  test("list returns open drafts for a screenId, newest first, without the blob's values", async () => {
-    await saveDraft("wizard:a", { name: "First" }, 0);
-    // savedAt is a millisecond stamp — sleep is best-effort only;
-    // under CI load two saves can still tie, so assert the comparator
-    // contract (savedAt desc, then id desc) rather than a fixed key order.
-    await Bun.sleep(20);
-    await saveDraft("wizard:b", { name: "Second" }, 1);
-
-    const { drafts } = await listDrafts("wizard");
-    expect(drafts).toHaveLength(2);
-    expect(new Set(drafts.map((d) => d.draftKey))).toEqual(new Set(["wizard:a", "wizard:b"]));
-    const [first, second] = drafts;
-    expect(first?.savedAt).toBeTruthy();
-    expect(first).not.toHaveProperty("values");
-    const byTime = second!.savedAt.localeCompare(first!.savedAt);
-    const byId = second!.id.localeCompare(first!.id);
-    expect(byTime < 0 || (byTime === 0 && byId < 0)).toBe(true);
-    if (first!.draftKey === "wizard:b") expect(first!.stepIndex).toBe(1);
-  });
-
-  test("list excludes a draft whose screenId is only a prefix, not a full segment match", async () => {
-    await saveDraft("wizard:a", {}, 0);
-    await saveDraft("wizardry:x", {}, 0);
-
-    const { drafts } = await listDrafts("wizard");
-    expect(drafts.map((d) => d.draftKey)).toEqual(["wizard:a"]);
-  });
-
-  test("a screenId containing LIKE metacharacters is matched literally, not as a wildcard", async () => {
-    await saveDraft("scr%en:a", {}, 0);
-    await saveDraft("wizard:a", {}, 0);
-
-    const { drafts } = await listDrafts("scr%en");
-    expect(drafts.map((d) => d.draftKey)).toEqual(["scr%en:a"]);
-  });
-
-  test("a screenId containing an underscore is matched literally, not as a single-char wildcard", async () => {
-    await saveDraft("wizar_:a", {}, 0);
-    await saveDraft("wizardX:a", {}, 0);
-
-    const { drafts } = await listDrafts("wizar_");
-    expect(drafts.map((d) => d.draftKey)).toEqual(["wizar_:a"]);
-  });
-
-  test("a screenId containing a literal backslash is matched literally", async () => {
-    await saveDraft("wiz\\ard:a", {}, 0);
-    await saveDraft("wizard:a", {}, 0);
-
-    const { drafts } = await listDrafts("wiz\\ard");
-    expect(drafts.map((d) => d.draftKey)).toEqual(["wiz\\ard:a"]);
-  });
-
-  test("list resolves an empty array when nothing was ever saved for the screenId", async () => {
-    expect((await listDrafts("no-such-screen")).drafts).toEqual([]);
-  });
-
-  test("list excludes another user's drafts for the same screenId", async () => {
-    await saveDraft("wizard:mine", { secret: "only mine" }, 0, owner);
-    await saveDraft("wizard:theirs", { secret: "not mine" }, 0, otherUser);
-
-    expect((await listDrafts("wizard", owner)).drafts.map((d) => d.draftKey)).toEqual([
-      "wizard:mine",
-    ]);
-    expect((await listDrafts("wizard", otherUser)).drafts.map((d) => d.draftKey)).toEqual([
-      "wizard:theirs",
-    ]);
-  });
-
-  test("list excludes another tenant's drafts, even with the same user id", async () => {
-    await saveDraft("wizard:tenant-a", { secret: "tenant A" }, 0, owner);
-    expect((await listDrafts("wizard", otherTenant)).drafts).toEqual([]);
+    const refused = Array.from({ length: 4 }, () => "422 draft_limit_reached");
+    expect(outcomes.sort()).toEqual(["200", ...refused]);
+    expect(await storedKeys(owner)).toHaveLength(FORM_DRAFT_MAX_PER_OWNER);
   });
 });

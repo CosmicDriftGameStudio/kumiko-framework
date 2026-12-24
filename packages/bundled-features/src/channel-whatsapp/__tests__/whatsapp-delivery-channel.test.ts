@@ -53,7 +53,7 @@ describe("whatsapp delivery channel on transient failures", () => {
         await expect(failure).rejects.toThrow("send_failed");
         await expect(failure).rejects.not.toBeInstanceOf(ChannelDeferredError);
       }
-      expect(calls.map((call) => call.callbackData)).toEqual([ATTEMPT_ID, ATTEMPT_ID]);
+      expect(calls.map((call) => call.callbackData)).toStrictEqual([ATTEMPT_ID, ATTEMPT_ID]);
     });
   }
 

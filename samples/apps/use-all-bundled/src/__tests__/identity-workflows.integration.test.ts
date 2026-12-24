@@ -1,8 +1,9 @@
-// Mount-order guard: APP_FEATURES (incl. auth-mfa + sessions) via composeFeatures
-// must complete login and the MFA challenge path. Full createKumikoServer boot
-// stays in full-stack-boot.integration.test.ts.
+// Mount-order guard: APP_FEATURES (incl. auth-mfa + sessions) via composeFeatures must complete
+// login and the MFA challenge path. The dev app before it bound database-backed revokers onto the
+// same module-level feature instances; after its stop() they must not reach the closed
+// connection: MFA enable-confirm calls the bound session and PAT revokers.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   AuthHandlers,
   hashPassword,
@@ -15,117 +16,81 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/config";
 import { tenantMembershipsTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
-import { UserHandlers, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
+import { UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { APP_FEATURES, AUTH_COMPOSE_OPTIONS } from "../run-config";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import { composedAppFeatures, devAppStartedAndStopped } from "./app-stage";
 
-const TENANT: TenantId = "00000000-0000-4000-8000-000000000020" as TenantId;
+const PASSWORD = "super-long-password";
 
-let stack: TestStack;
+devAppStartedAndStopped();
+beforeAll(() => configureEntityFieldEncryption(createTestEnvelopeCipher()));
+const stack = setupTestStackForSuite(() => ({
+  features: composedAppFeatures(),
+  extraContext: () => ({ configResolver: createConfigResolver() }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    mfaVerifyHandler: AuthMfaHandlers.verify,
+    switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
+  },
+}));
+beforeAll(() => unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable }));
+afterAll(() => configureEntityFieldEncryption(undefined));
 
-beforeAll(async () => {
-  configureEntityFieldEncryption(createTestEnvelopeCipher());
-  const features = composeFeatures([...APP_FEATURES], {
-    includeBundled: true,
-    authOptions: AUTH_COMPOSE_OPTIONS,
-  });
-  stack = await setupTestStack({
-    features,
-    extraContext: () => ({ configResolver: createConfigResolver() }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      mfaVerifyHandler: AuthMfaHandlers.verify,
-      switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
-    },
-  });
-
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-  configureEntityFieldEncryption(undefined);
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-});
-
-async function seedUser(email: string, password: string): Promise<{ id: string }> {
-  const hash = await hashPassword(password);
-  const created = await stack.http.writeOk<{ id: string }>(
+async function storedUser(email: string) {
+  const user = { email, passwordHash: await hashPassword(PASSWORD), displayName: "Member" };
+  const { id } = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
-    { email, passwordHash: hash, displayName: email.split("@")[0] ?? "u" },
+    user,
     TestUsers.systemAdmin,
   );
-  await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TENANT,
-    roles: ["User"],
-  });
-  return { id: created.id };
+  const { tenantId, roles } = userOfNewTenant(["User"]);
+  await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
+  return { id, tenantId, roles };
+}
+
+async function authPost(path: string, payload: Record<string, unknown>) {
+  const response = await stack.http.raw("POST", `/api/auth/${path}`, payload);
+  const body: { token?: string; mfaRequired?: boolean; challengeToken?: string } =
+    await response.json();
+  return { ...body, status: response.status };
 }
 
 describe("use-all-bundled identity workflows", () => {
   test("login without MFA returns JWT", async () => {
-    await seedUser("plain@use-all.test", "super-long-password");
-    const res = await stack.http.raw("POST", "/api/auth/login", {
-      email: "plain@use-all.test",
-      password: "super-long-password",
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token?: string; mfaRequired?: boolean };
-    expect(body.token).toBeTypeOf("string");
-    expect(body.mfaRequired).toBeUndefined();
+    await storedUser("plain@use-all.test");
+    const login = await authPost("login", { email: "plain@use-all.test", password: PASSWORD });
+    expect(login).toMatchObject({ status: 200, token: expect.any(String) });
+    expect(login.mfaRequired).toBeUndefined();
   });
 
   test("MFA enrolled → challenge → verify mints JWT", async () => {
-    const user = await seedUser("mfa@use-all.test", "super-long-password");
-    const sessionUser = { id: user.id, tenantId: TENANT, roles: ["User"] };
-
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
+    const email = "mfa@use-all.test";
+    const user = await storedUser(email);
+    const { setupToken, otpauthUri } = await stack.http.writeOk<Record<string, string>>(
       AuthMfaHandlers.enableStart,
-      { accountLabel: "mfa@use-all.test" },
-      sessionUser,
+      { accountLabel: email },
+      user,
     );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      sessionUser,
-    );
+    const secret = base32Decode(new URL(otpauthUri ?? "").searchParams.get("secret") ?? "");
+    const confirmation = { setupToken, code: currentTotpCode(secret) };
+    await stack.http.writeOk(AuthMfaHandlers.enableConfirm, confirmation, user);
 
-    const login = await stack.http.raw("POST", "/api/auth/login", {
-      email: "mfa@use-all.test",
-      password: "super-long-password",
-    });
-    expect(login.status).toBe(200);
-    const challenge = (await login.json()) as {
-      mfaRequired?: boolean;
-      challengeToken?: string;
-      token?: string;
-    };
-    expect(challenge.mfaRequired).toBe(true);
-    expect(challenge.token).toBeUndefined();
+    const { challengeToken, ...login } = await authPost("login", { email, password: PASSWORD });
+    expect(login).toMatchObject({ status: 200, mfaRequired: true });
+    expect(login.token).toBeUndefined();
 
-    const verify = await stack.http.raw("POST", "/api/auth/mfa/verify", {
-      challengeToken: challenge.challengeToken,
-      code: currentTotpCode(secret),
+    const answer = { challengeToken, code: currentTotpCode(secret) };
+    expect(await authPost("mfa/verify", answer)).toMatchObject({
+      status: 200,
+      token: expect.any(String),
     });
-    expect(verify.status).toBe(200);
-    const { token } = (await verify.json()) as { token: string };
-    expect(token).toBeTypeOf("string");
   });
 });

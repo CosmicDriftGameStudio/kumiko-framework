@@ -1,21 +1,23 @@
-// Integration test for the rate-limiting feature: proves the status
-// query handler is registered, accessible to admins, and reports the
-// real bucket state from the framework's RateLimitResolver.
-//
-// L3 dispatcher hook + resolver wiring are tested in framework-side
-// suites; here we only verify the feature's own surface area.
+// The rate-limiting feature over real HTTP and the Redis resolver: the status query is registered,
+// open to admins and reports the real bucket state, and several buckets on one handler apply each
+// on its own. The L3 dispatcher hook and the resolver wiring are tested in framework-side suites.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { outcomeOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRateLimitingFeature } from "../feature.ts";
 
-const admin = TestUsers.admin;
+const { admin, systemAdmin, user } = TestUsers;
+const STATUS = "rate-limiting:query:status";
+const PING = "rl-probe:query:ping";
+const SUBMIT = "rl-probe:write:submit";
+const HOUR = 3600;
+const SYSADMIN_TOKEN = "kpat_rl-sysadmin";
+const FOREIGN_TENANT_BUCKET = `tenant:${testTenantId(2)}`;
 
-// Helper handler with a tight rate limit so we can drain the bucket
-// fast enough for the status query to observe a non-trivial state.
+// Tight limits, so a few calls drain a bucket.
 const probeFeature = defineFeature("rl-probe", (r) => {
   r.queryHandler({
     name: "ping",
@@ -24,10 +26,17 @@ const probeFeature = defineFeature("rl-probe", (r) => {
     access: { roles: ["Admin"] },
     rateLimit: { per: "user", limit: 5, windowSeconds: 60 },
   });
+  r.writeHandler({
+    name: "submit",
+    schema: z.object({}),
+    handler: async () => ({ isSuccess: true as const, data: {} }),
+    access: { roles: ["Admin"] },
+    rateLimit: [
+      { per: "user", limit: 2, windowSeconds: HOUR },
+      { per: "tenant+handler", limit: 3, windowSeconds: HOUR },
+    ],
+  });
 });
-
-const SYSADMIN_TOKEN = "kpat_rl-sysadmin";
-const STATUS_QN = "rate-limiting:query:status";
 
 const stack = setupTestStackForSuite(() => ({
   features: [createRateLimitingFeature(), probeFeature],
@@ -36,180 +45,110 @@ const stack = setupTestStackForSuite(() => ({
     tokenVerifier: async (raw: string) =>
       raw === SYSADMIN_TOKEN
         ? {
-            ...TestUsers.systemAdmin,
+            ...systemAdmin,
             pat: {
               tokenId: "00000000-0000-4000-8000-0000000000b1",
               scopes: [],
-              allowedQns: [STATUS_QN],
+              allowedQns: [STATUS],
             },
           }
         : null,
   },
 }));
+beforeEach(() => stack.redis.flushNamespace());
 
-beforeEach(async () => {
-  await stack.redis.flushNamespace();
-});
+const statusOf = (bucket: string, caller: SessionUser, limit = 5, windowSeconds = 60) =>
+  stack.http.queryOk<{ remaining: number }>(STATUS, { bucket, limit, windowSeconds }, caller);
 
-describe("rate-limiting feature — status query", () => {
-  test("reports a fresh bucket as fully available before any traffic", async () => {
-    const status = await stack.http.queryOk<{
-      bucket: string;
-      limit: number;
-      remaining: number;
-      windowSeconds: number;
-    }>(
-      "rate-limiting:query:status",
-      { bucket: `user:${admin.id}`, limit: 5, windowSeconds: 60 },
-      admin,
-    );
-    expect(status.bucket).toBe(`user:${admin.id}`);
-    expect(status.limit).toBe(5);
-    expect(status.remaining).toBe(5);
-    expect(status.windowSeconds).toBe(60);
-  });
-
-  test("reports the deducted remaining tokens after real handler traffic", async () => {
-    // Drain the bucket via the probe handler — same per/limit/window
-    // as the status query peeks below, so the buckets line up.
-    for (let i = 0; i < 3; i++) {
-      await stack.http.queryOk("rl-probe:query:ping", {}, admin);
-    }
-
-    const status = await stack.http.queryOk<{ remaining: number }>(
-      "rate-limiting:query:status",
-      { bucket: `user:${admin.id}`, limit: 5, windowSeconds: 60 },
-      admin,
-    );
-    // 3 deductions of cost-1 → 2 tokens left.
-    expect(status.remaining).toBe(2);
+describe("status query", () => {
+  test("reports a fresh bucket as fully available and the tokens left after real traffic", async () => {
+    const bucket = `user:${admin.id}`;
+    const fresh = { bucket, limit: 5, remaining: 5, windowSeconds: 60 };
+    expect(await statusOf(bucket, admin)).toMatchObject(fresh);
+    for (let call = 0; call < 3; call++) await stack.http.queryOk(PING, {}, admin);
+    expect((await statusOf(bucket, admin)).remaining).toBe(2);
   });
 
   test("blocks with 429 once the bucket is drained", async () => {
-    // The status query only *reports* state; this proves enforcement —
-    // the L3 hook actually rejects traffic over the limit, not just counts.
-    for (let i = 0; i < 5; i++) {
-      const ok = await stack.http.query("rl-probe:query:ping", {}, admin);
-      expect(ok.status).toBe(200);
-    }
-    const blocked = await stack.http.query("rl-probe:query:ping", {}, admin);
-    expect(blocked.status).toBe(429);
+    // The status query only *reports* state; this proves that traffic over the limit is rejected.
+    for (let call = 0; call < 5; call++) await stack.http.queryOk(PING, {}, admin);
+    expect((await stack.http.query(PING, {}, admin)).status).toBe(429);
   });
 
   test("status access requires an admin role", async () => {
-    const guest = TestUsers.user;
-    const res = await stack.http.query(
-      "rate-limiting:query:status",
-      { bucket: "user:0", limit: 1, windowSeconds: 60 },
-      guest,
-    );
-    // Access-denied surfaces as 403 in the dispatcher's outer wrapper.
-    expect(res.status).toBe(403);
+    const payload = { bucket: "user:0", limit: 1, windowSeconds: 60 };
+    expect((await stack.http.query(STATUS, payload, user)).status).toBe(403);
   });
 });
 
-// The bucket key is caller-supplied, so the tenant boundary has to be drawn
-// on it server-side. i18nKey is asserted alongside the code because a plain
-// 403 could also come from tenant resolution and would pass either way.
-const OUTSIDE_TENANT_KEY = "rateLimiting.errors.bucketOutsideTenant";
-
-describe("rate-limiting feature — bucket tenant scope", () => {
-  test("denies an admin the bucket of another tenant", async () => {
-    const err = await stack.http.queryErr(
-      "rate-limiting:query:status",
-      { bucket: `tenant:${testTenantId(2)}`, limit: 5, windowSeconds: 60 },
-      admin,
-    );
-    expect(err.code).toBe("access_denied");
-    expect(err.i18nKey).toBe(OUTSIDE_TENANT_KEY);
-    expect(err.httpStatus).toBe(403);
-  });
-
-  test("denies a key that only starts with the caller's tenant id", async () => {
-    const err = await stack.http.queryErr(
-      "rate-limiting:query:status",
-      { bucket: `tenant:${admin.tenantId}-other`, limit: 5, windowSeconds: 60 },
-      admin,
-    );
-    expect(err.i18nKey).toBe(OUTSIDE_TENANT_KEY);
-  });
-
-  test("denies another user's bucket and the global IP buckets", async () => {
-    for (const bucket of [`user:${TestUsers.user.id}`, "l1:203.0.113.5", "ip:203.0.113.5"]) {
-      const err = await stack.http.queryErr(
-        "rate-limiting:query:status",
-        { bucket, limit: 5, windowSeconds: 60 },
-        admin,
-      );
-      expect(err.i18nKey).toBe(OUTSIDE_TENANT_KEY);
-    }
-  });
-
-  test("allows the caller's own tenant and handler-scoped buckets", async () => {
-    for (const bucket of [
-      `tenant:${admin.tenantId}`,
-      `user:${admin.id}`,
-      `tenant+handler:${admin.tenantId}:rl-probe:query:ping`,
-      `user+handler:${admin.id}:rl-probe:query:ping`,
-    ]) {
-      const status = await stack.http.queryOk<{ bucket: string; remaining: number }>(
-        "rate-limiting:query:status",
-        { bucket, limit: 5, windowSeconds: 60 },
-        admin,
-      );
-      expect(status.bucket).toBe(bucket);
-      expect(status.remaining).toBe(5);
-    }
-  });
-
-  test("a TenantAdmin without Admin peeks its own tenant bucket", async () => {
-    const tenantAdminOnly = createTestUser({
-      id: 55,
-      tenantId: admin.tenantId,
-      roles: ["TenantAdmin"],
+// The bucket key is caller-supplied, so the tenant boundary has to be drawn on it server-side.
+describe("bucket tenant scope", () => {
+  test.each<{ bucket: string; why: string }>([
+    { bucket: FOREIGN_TENANT_BUCKET, why: "another tenant" },
+    { bucket: `tenant:${admin.tenantId}-other`, why: "a key that only starts with the tenant id" },
+    { bucket: `user:${user.id}`, why: "another user" },
+    { bucket: "l1:203.0.113.5", why: "a global IP bucket" },
+    { bucket: "ip:203.0.113.5", why: "a global IP bucket" },
+    { bucket: `tenant+handler:${admin.tenantId}`, why: "own subject, handler missing" },
+    { bucket: `tenant:${admin.tenantId}:x`, why: "own subject, handler too much" },
+    { bucket: "ip+handler:1.2.3.4:x", why: "an IP bucket of a handler" },
+  ])("denies an admin $bucket: $why", async ({ bucket }) => {
+    const payload = { bucket, limit: 5, windowSeconds: 60 };
+    // The i18nKey, because a plain 403 could also come from tenant resolution.
+    expect(await stack.http.queryErr(STATUS, payload, admin)).toMatchObject({
+      code: "access_denied",
+      i18nKey: "rateLimiting.errors.bucketOutsideTenant",
+      httpStatus: 403,
     });
-    const bucket = `tenant:${admin.tenantId}`;
-    const status = await stack.http.queryOk<{ bucket: string }>(
-      "rate-limiting:query:status",
-      { bucket, limit: 5, windowSeconds: 60 },
-      tenantAdminOnly,
-    );
-    expect(status.bucket).toBe(bucket);
   });
 
-  test("denies own-subject buckets with the wrong handler arity", async () => {
-    for (const bucket of [
-      `tenant+handler:${admin.tenantId}`,
-      `tenant:${admin.tenantId}:x`,
-      "ip+handler:1.2.3.4:x",
-    ]) {
-      const err = await stack.http.queryErr(
-        "rate-limiting:query:status",
-        { bucket, limit: 5, windowSeconds: 60 },
-        admin,
-      );
-      expect(err.i18nKey).toBe(OUTSIDE_TENANT_KEY);
-    }
+  const tenantAdminOnly = createTestUser({
+    id: 55,
+    tenantId: admin.tenantId,
+    roles: ["TenantAdmin"],
   });
-
-  test("leaves SystemAdmin access to foreign buckets untouched", async () => {
-    const status = await stack.http.queryOk<{ bucket: string }>(
-      "rate-limiting:query:status",
-      { bucket: `tenant:${testTenantId(2)}`, limit: 5, windowSeconds: 60 },
-      TestUsers.systemAdmin,
-    );
-    expect(status.bucket).toBe(`tenant:${testTenantId(2)}`);
+  test.each<{ bucket: string; who: string; caller: SessionUser }>([
+    { bucket: `tenant:${admin.tenantId}`, who: "an admin", caller: admin },
+    { bucket: `user:${admin.id}`, who: "an admin", caller: admin },
+    { bucket: `tenant+handler:${admin.tenantId}:${PING}`, who: "an admin", caller: admin },
+    { bucket: `user+handler:${admin.id}:${PING}`, who: "an admin", caller: admin },
+    { bucket: `tenant:${admin.tenantId}`, who: "a mere TenantAdmin", caller: tenantAdminOnly },
+    { bucket: FOREIGN_TENANT_BUCKET, who: "a SystemAdmin", caller: systemAdmin },
+  ])("allows $who $bucket", async ({ bucket, caller }) => {
+    expect(await statusOf(bucket, caller)).toMatchObject({ bucket, remaining: 5 });
   });
 
   test("a SystemAdmin token is refused a foreign bucket like any other session bound to its tenant", async () => {
-    const res = await stack.app.request("/api/query", {
+    const response = await stack.app.request("/api/query", {
       method: "POST",
       headers: { Authorization: `Bearer ${SYSADMIN_TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        type: STATUS_QN,
-        payload: { bucket: `tenant:${testTenantId(2)}`, limit: 5, windowSeconds: 60 },
+        type: STATUS,
+        payload: { bucket: FOREIGN_TENANT_BUCKET, limit: 5, windowSeconds: 60 },
       }),
     });
-    expect(res.status).toBe(403);
+    expect(response.status).toBe(403);
   });
+});
+
+test("of several buckets on one handler each applies on its own, and a rejected request charges none", async () => {
+  const colleague = createTestUser({ id: 2001 });
+  const tenantBucket = `tenant+handler:${admin.tenantId}:${SUBMIT}`;
+  const submit = (caller: SessionUser) => stack.http.write(SUBMIT, {}, caller);
+  async function rejectingBucket(caller: SessionUser): Promise<string | undefined> {
+    const response = await submit(caller);
+    const { error }: { error: { details?: { bucket?: string } } } = await response.clone().json();
+    expect(await outcomeOf(response)).toBe("429 rate_limited");
+    return error.details?.bucket;
+  }
+
+  expect((await submit(admin)).status).toBe(200);
+  expect((await submit(admin)).status).toBe(200);
+  expect(await rejectingBucket(admin)).toBe("user");
+  expect((await statusOf(tenantBucket, admin, 3, HOUR)).remaining).toBe(1);
+
+  expect((await submit(colleague)).status).toBe(200);
+  expect(await rejectingBucket(colleague)).toBe("tenant+handler");
+  expect((await statusOf(`user:${colleague.id}`, colleague, 2, HOUR)).remaining).toBe(1);
+  expect((await statusOf(tenantBucket, colleague, 3, HOUR)).remaining).toBe(0);
 });

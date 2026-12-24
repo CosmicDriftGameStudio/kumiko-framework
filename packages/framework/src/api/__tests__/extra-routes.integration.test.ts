@@ -1,709 +1,531 @@
-// Full-stack proof for the declarative extraRoutes API:
-// each `entry` tier gets the matching guard + deps from buildServer, driven
-// via real HTTP (setupTestStack + app.request), never createTestDispatcher.
+// The declarative extraRoutes API over real HTTP: every `entry` kind gets its own guard and its
+// own deps from buildServer.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  type TestStackOptions,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { createHash, createHmac } from "node:crypto";
+import { probeWriteHandler, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import {
-  createRegistry,
-  defineFeature,
-  type SessionUser,
-  type TenantId,
-} from "../../engine/index.ts";
-import { isKumikoError, RateLimitError } from "../../errors/index.ts";
+import { createRegistry, defineFeature } from "../../engine/index.ts";
 import { createInMemoryFileProvider } from "../../files/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import {
   type AnonymousExtraRoute,
+  binaryBodySignatureRoute,
   type ExtraRouteDefinition,
   ExtraRouteRejection,
-  type SignatureExtraRoute,
   signatureRoute,
   type UserExtraRoute,
 } from "../extra-route.ts";
 import { buildServer } from "../server.ts";
+import {
+  ACCESS_DENIED,
+  type ApiCall,
+  answerOf,
+  OTHER_TENANT,
+  okBody,
+  probeQueryHandler,
+  refusalOf,
+  send,
+  TENANT,
+} from "./api-stage.ts";
 
-const TENANT_ID = "00000000-0000-4000-8000-000000000001" as TenantId;
-const JWT_SECRET = "test-extra-routes-secret-32-chars-min!!";
+const ONE_AND_A_HALF_MIB = 1_572_864;
+const UNSIGNED = "401 extra_route_signature_invalid";
+const TOO_LARGE = "413 Payload Too Large";
 
-const probeFeature = defineFeature("extra-route-probe", (r) => {
-  r.queryHandler({
-    name: "ping",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    rateLimit: { per: "ip", limit: 2, windowSeconds: 60 },
-    handler: async () => ({ pong: true }),
-  });
-  r.writeHandler({
-    name: "self-write",
-    schema: z.object({ note: z.string() }),
-    access: { roles: ["User", "Admin"] },
-    handler: async (event) => ({
-      isSuccess: true as const,
-      data: { userId: event.user.id, note: event.payload.note },
-    }),
-  });
-  r.writeHandler({
-    name: "admin-only-write",
-    schema: z.object({}),
-    access: { roles: ["Admin"] },
-    handler: async () => ({ isSuccess: true as const, data: { ok: true as const } }),
-  });
-  r.writeHandler({
-    name: "hmac-write",
-    schema: z.object({ note: z.string() }),
-    access: { roles: ["SystemAdmin"] },
-    handler: async (event) => ({
-      isSuccess: true as const,
-      data: { tenantSeen: event.user.tenantId, note: event.payload.note },
-    }),
-  });
-});
+const { admin, user } = TestUsers;
+const notePayload = z.object({ note: z.string() });
 
-// Module-level store — proves deps.write ran via a follow-up query, no DB needed.
-const anonymousWriteStore = new Map<string, string[]>();
+/** What the probe write handlers stored, as "<tenant> <note>". */
+const storedNotes: string[] = [];
+beforeEach(() => void storedNotes.splice(0));
 
-const anonymousWriteFeature = defineFeature("anonymous-write-probe", (r) => {
-  r.writeHandler({
-    name: "anon-write",
-    schema: z.object({ note: z.string() }),
-    access: { roles: ["anonymous"] },
-    handler: async (event) => {
-      const notes = anonymousWriteStore.get(event.user.tenantId) ?? [];
-      notes.push(event.payload.note);
-      anonymousWriteStore.set(event.user.tenantId, notes);
-      return { isSuccess: true as const, data: { tenantSeen: event.user.tenantId } };
+const noteHandler = (name: string, role: string) =>
+  probeWriteHandler(
+    name,
+    notePayload,
+    async (_ctx, { note }, { id, tenantId }) => {
+      storedNotes.push(`${tenantId} ${note}`);
+      return { note, tenantId, userId: id };
     },
-  });
-  r.writeHandler({
-    name: "anon-gated-write",
-    schema: z.object({}),
-    access: { roles: ["Admin"] },
-    handler: async () => ({ isSuccess: true as const, data: { ok: true as const } }),
-  });
-  r.queryHandler({
-    name: "anon-notes",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    handler: async (event) => ({ notes: anonymousWriteStore.get(event.user.tenantId) ?? [] }),
-  });
+    [role],
+  );
+
+const probe = defineFeature("probe", (r) => {
+  r.queryHandler(probeQueryHandler("tenant", ["anonymous"], ({ tenantId }) => ({ tenantId })));
+  r.queryHandler(probeQueryHandler("for-admins", ["Admin"]));
+  r.writeHandler(noteHandler("anonymous-note", "anonymous"));
+  r.writeHandler(noteHandler("user-note", "User"));
+  r.writeHandler(noteHandler("admin-note", "Admin"));
+  r.writeHandler(noteHandler("system-note", "SystemAdmin"));
 });
 
-type Headers = Record<string, string>;
-
-const post = (stack: TestStack, path: string, headers?: Headers, body?: string) =>
-  stack.app.request(path, { method: "POST", headers, body });
-const bearer = async (stack: TestStack, user: SessionUser) => ({
-  Authorization: `Bearer ${await stack.jwt.sign(user)}`,
-});
-
-async function expectError(res: Response, status: number, code: string) {
-  expect(res.status).toBe(status);
-  expect(await res.json()).toMatchObject({ error: { code } });
-}
-
-async function withStack(options: TestStackOptions, run: (stack: TestStack) => Promise<void>) {
-  const stack = await setupTestStack(options);
-  try {
-    await run(stack);
-  } finally {
-    await stack.cleanup();
-  }
-}
-
-function anonymousRoute(
+const anonymousRoute = (
   method: AnonymousExtraRoute["method"],
   path: string,
   handler: AnonymousExtraRoute["handler"],
-): AnonymousExtraRoute {
-  return { method, path, entry: "anonymous", handler };
-}
+): AnonymousExtraRoute => ({ method, path, entry: "anonymous", handler });
 
-describe("extraRoutes: entry:anonymous", () => {
-  const pingRoute = anonymousRoute("GET", "/public/ping", async (c, deps) => {
-    try {
-      const result = await deps.systemQuery("extra-route-probe:query:ping", {}, TENANT_ID);
-      return c.json(result as { pong: boolean }); // @cast-boundary engine-payload
-    } catch (e) {
-      if (e instanceof RateLimitError) {
-        return c.json({ error: { code: e.code } }, e.httpStatus);
-      }
-      throw e;
-    }
-  });
-  const formRoute = anonymousRoute("POST", "/public/form", async (c) =>
-    c.json({ received: (await c.req.text()).length }),
+const userRoute = (
+  method: UserExtraRoute["method"],
+  path: string,
+  handler: UserExtraRoute["handler"],
+): UserExtraRoute => ({ method, path, entry: "user", handler });
+
+const anonymousWrite = (path: string, handler: string) =>
+  anonymousRoute("POST", path, (_c, deps) =>
+    answerOf(() => deps.write(`probe:write:${handler}`, { note: "from-route" })),
   );
-
-  // trustedProxyHops: 1 — the default hops=0 ignores x-forwarded-for and would collapse the
-  // tests onto one shared "unknown" per-ip bucket, bleeding rate-limit state between them.
-  const stack = setupTestStackForSuite(() => ({
-    features: [probeFeature],
-    extraRoutes: [pingRoute, formRoute],
-    trustedProxyHops: 1,
-  }));
-
-  const ping = (ip: string) =>
-    stack.app.request("/public/ping", { headers: { "x-forwarded-for": ip } });
-
-  test("reachable without any session, outside /api", async () => {
-    const res = await ping("203.0.113.10");
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ pong: true });
-  });
-
-  test("an oversized body on an anonymous route outside /api is rejected with 413", async () => {
-    const rawBody = "x".repeat(2_000_000);
-    const headers = {
-      "x-forwarded-for": "203.0.113.30",
-      "content-type": "text/plain",
-      "content-length": String(rawBody.length),
-    };
-    expect((await post(stack, "/public/form", headers, rawBody)).status).toBe(413);
-  });
-
-  test("systemQuery wraps requestContext so a handler's per-ip rateLimit actually fires", async () => {
-    const ip = "203.0.113.20";
-    expect((await ping(ip)).status).toBe(200);
-    expect((await ping(ip)).status).toBe(200);
-    await expectError(await ping(ip), 429, "rate_limited");
-  });
-});
-
-describe("extraRoutes: entry:anonymous under /api/*", () => {
-  const apiPingRoute = anonymousRoute("GET", "/api/public-ping", async (c) =>
-    c.json({ pong: true }),
+const anonymousQuery = (path: string, handler: string) =>
+  anonymousRoute("POST", path, (_c, deps) =>
+    answerOf(() => deps.query(`probe:query:${handler}`, {})),
   );
-  const wired = { anonymousAccess: { defaultTenantId: TENANT_ID } };
-
-  // Without anonymousAccess wired, anonymous does NOT bypass /api/*.
-  test.each<[string, Partial<TestStackOptions>, number]>([
-    ["without anonymousAccess wired, the jwtGuard still 401s", {}, 401],
-    ["with anonymousAccess wired, the request clears the guard", wired, 200],
-  ])("%s", async (_name, options, status) => {
-    const setup = { features: [probeFeature], extraRoutes: [apiPingRoute], ...options };
-    await withStack(setup, async (stack) => {
-      expect((await stack.app.request("/api/public-ping")).status).toBe(status);
-    });
+const userWrite = (path: string, handler: string) =>
+  userRoute("POST", path, async (_c, deps) => {
+    const result = await deps.write(`probe:write:${handler}`, { note: "from-route" });
+    return Response.json({ ...result, depsUserId: deps.user.id });
   });
 
-  test("without the mcp-server feature, an app's own POST /api/mcp is reachable without a token", async () => {
-    const ownMcpRoute = anonymousRoute("POST", "/api/mcp", async (c) =>
-      c.json({ servedBy: "app" }),
-    );
-    const setup = { features: [probeFeature], extraRoutes: [ownMcpRoute], ...wired };
-    await withStack(setup, async (stack) => {
-      const headers = { "content-type": "application/json" };
-      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
-      const res = await post(stack, "/api/mcp", headers, body);
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ servedBy: "app" });
-    });
-  });
-});
+const apiPing = anonymousRoute("GET", "/api/public-ping", (c) => c.json({ pong: true }));
+const clientIp = anonymousRoute("GET", "/public/client-ip", (c, deps) => c.text(deps.clientIp));
 
-describe("extraRoutes: entry:anonymous deps.write", () => {
-  const writeRoute = anonymousRoute("POST", "/api/anon-write-probe", async (c, deps) => {
-    const note = { note: "from-anon" };
-    return c.json(await deps.write("anonymous-write-probe:write:anon-write", note));
-  });
-  const gatedWriteRoute = anonymousRoute("POST", "/api/anon-gated-write-probe", async (c, deps) =>
-    c.json(await deps.write("anonymous-write-probe:write:anon-gated-write", {})),
-  );
-  // Surfaces the thrown message: proves what deps.write throws, not just that something threw.
-  const outsideApiWriteRoute = anonymousRoute(
-    "POST",
-    "/public/anon-write-probe",
-    async (c, deps) => {
-      try {
-        const result = await deps.write("anonymous-write-probe:write:anon-write", {
-          note: "should-not-persist",
-        });
-        return c.json(result);
-      } catch (e) {
-        return c.json({ error: { message: e instanceof Error ? e.message : String(e) } }, 500);
-      }
-    },
-  );
+const hmacOf = (rawBody: string) =>
+  createHmac("sha256", "shared-hmac-key").update(rawBody).digest("hex");
 
-  const OTHER_TENANT_ID = "00000000-0000-4000-8000-000000000099" as TenantId;
-  // No defaultTenantId: X-Tenant picks the tenant per request, so the cross-tenant test is real.
-  const stack = setupTestStackForSuite(() => ({
-    features: [anonymousWriteFeature],
-    extraRoutes: [writeRoute, gatedWriteRoute, outsideApiWriteRoute],
-    anonymousAccess: {
-      tenantExists: async (id) => id === TENANT_ID || id === OTHER_TENANT_ID,
-    },
-  }));
-
-  beforeEach(() => anonymousWriteStore.clear());
-
-  test("under /api/ with anonymousAccess wired, deps.write runs against a handler allowing roles:['anonymous'] and actually persists", async () => {
-    const res = await post(stack, "/api/anon-write-probe", { "X-Tenant": TENANT_ID });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ isSuccess: true, data: { tenantSeen: TENANT_ID } });
-
-    const headers = { "content-type": "application/json", "X-Tenant": TENANT_ID };
-    const query = { type: "anonymous-write-probe:query:anon-notes", payload: {} };
-    const notesRes = await post(stack, "/api/query", headers, JSON.stringify(query));
-    expect(notesRes.status).toBe(200);
-    const notesBody = (await notesRes.json()) as { data: { notes: readonly string[] } };
-    expect(notesBody.data.notes).toContain("from-anon");
-  });
-
-  test("deps.write is access-checked as the anonymous session — a role-gated handler is denied, nothing written", async () => {
-    const res = await post(stack, "/api/anon-gated-write-probe", { "X-Tenant": TENANT_ID });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      isSuccess: false,
-      error: { code: "unauthenticated" },
-    });
-    expect(anonymousWriteStore.get(TENANT_ID)).toBeUndefined();
-  });
-
-  test("deps.write parity: a Bearer token whose role clears the gate succeeds, same as calling /api/write directly", async () => {
-    const headers = await bearer(stack, TestUsers.admin);
-    const res = await post(stack, "/api/anon-gated-write-probe", headers);
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ isSuccess: true });
-  });
-
-  test("deps.write lands in the request-resolved tenant, not a different one", async () => {
-    const res = await post(stack, "/api/anon-write-probe", { "X-Tenant": OTHER_TENANT_ID });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ data: { tenantSeen: OTHER_TENANT_ID } });
-    expect(anonymousWriteStore.get(OTHER_TENANT_ID)).toContain("from-anon");
-    expect(anonymousWriteStore.has(TENANT_ID)).toBe(false);
-  });
-
-  test("outside /api/, deps.write throws with a message naming the /api/ + anonymousAccess requirement, nothing written", async () => {
-    const res = await post(stack, "/public/anon-write-probe");
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { error: { message: string } };
-    expect(body.error.message).toMatch(/mounted\s+under\s+"\/api\/"\s+with\s+anonymousAccess/);
-    expect(anonymousWriteStore.get(TENANT_ID)).toBeUndefined();
-  });
-});
-
-const anonymousQueryFeature = defineFeature("anonymous-query-probe", (r) => {
-  r.queryHandler({
-    name: "anon-caller",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    handler: async (event) => ({ tenantSeen: event.user.tenantId }),
-  });
-  r.queryHandler({
-    name: "anon-gated-query",
-    schema: z.object({}),
-    access: { roles: ["Admin"] },
-    handler: async () => ({ ok: true as const }),
-  });
-});
-
-describe("extraRoutes: entry:anonymous deps.query", () => {
-  // Response.json, not c.json: deps.query yields unknown and KumikoError.httpStatus is a plain
-  // number, neither of which Hono's typed c.json accepts.
-  const queryRoute = (path: string, qn: string) =>
-    anonymousRoute("POST", path, async (_c, deps) => {
-      try {
-        return Response.json(await deps.query(qn, {}));
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        return Response.json(
-          { error: { code: errorCodeOf(e), message } },
-          { status: isKumikoError(e) ? e.httpStatus : 500 },
-        );
-      }
-    });
-
-  const stack = setupTestStackForSuite(() => ({
-    features: [anonymousQueryFeature],
-    extraRoutes: [
-      queryRoute("/api/anon-query-caller", "anonymous-query-probe:query:anon-caller"),
-      queryRoute("/api/anon-query-gated", "anonymous-query-probe:query:anon-gated-query"),
-      queryRoute("/public/anon-query-probe", "anonymous-query-probe:query:anon-caller"),
-    ],
-    anonymousAccess: { tenantExists: async (id) => id === TENANT_ID },
-  }));
-
-  test("without a token, deps.query runs as the anonymous session on the request-resolved tenant", async () => {
-    const res = await post(stack, "/api/anon-query-caller", { "X-Tenant": TENANT_ID });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ tenantSeen: TENANT_ID });
-  });
-
-  test("without a token, a role-gated query handler is denied as unauthenticated", async () => {
-    const res = await post(stack, "/api/anon-query-gated", { "X-Tenant": TENANT_ID });
-    await expectError(res, 401, "unauthenticated");
-  });
-
-  test("with a Bearer admin token, the role-gated query handler succeeds", async () => {
-    const res = await post(stack, "/api/anon-query-gated", await bearer(stack, TestUsers.admin));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-  });
-
-  test("outside /api/, deps.query throws with a message naming the /api/ + anonymousAccess requirement", async () => {
-    const res = await post(stack, "/public/anon-query-probe");
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { error: { message: string } };
-    expect(body.error.message).toContain("deps.query");
-    expect(body.error.message).toContain('"/api/"');
-    expect(body.error.message).toContain("anonymousAccess");
-  });
-});
-
-describe("extraRoutes: entry:user", () => {
-  const selfWriteRoute: UserExtraRoute = {
-    method: "POST",
-    path: "/api/user-probe",
-    entry: "user",
-    handler: async (c, deps) => {
-      const result = await deps.write("extra-route-probe:write:self-write", { note: "hi" });
-      return c.json({ userId: deps.user.id, result });
-    },
-  };
-  const adminOnlyRoute: UserExtraRoute = {
-    method: "POST",
-    path: "/api/user-admin-probe",
-    entry: "user",
-    handler: async (c, deps) =>
-      c.json(await deps.write("extra-route-probe:write:admin-only-write", {})),
-  };
-
-  const stack = setupTestStackForSuite(() => ({
-    features: [probeFeature],
-    extraRoutes: [selfWriteRoute, adminOnlyRoute],
-  }));
-
-  test("without a session → 401 (jwtGuard rejects before the route ever runs)", async () => {
-    await expectError(await post(stack, "/api/user-probe"), 401, "missing_token");
-  });
-
-  test("with a real session → 200, deps.user.id matches the JWT subject", async () => {
-    const res = await post(stack, "/api/user-probe", await bearer(stack, TestUsers.user));
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { userId: string; result: { isSuccess: boolean } };
-    expect(body.userId).toBe(TestUsers.user.id);
-    expect(body.result.isSuccess).toBe(true);
-  });
-
-  test("deps.write runs access-checked as the calling user — 'User' role denied on an Admin-only handler", async () => {
-    const res = await post(stack, "/api/user-admin-probe", await bearer(stack, TestUsers.user));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      isSuccess: false,
-      error: { code: "access_denied" },
-    });
-  });
-
-  test("deps.write succeeds for a user whose role clears the handler's access check", async () => {
-    const res = await post(stack, "/api/user-admin-probe", await bearer(stack, TestUsers.admin));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ isSuccess: true });
-  });
-});
-
-describe("extraRoutes: entry:user under an anonymousAccess-wired server", () => {
-  const selfWriteRoute: UserExtraRoute = {
-    method: "POST",
-    path: "/api/user-probe",
-    entry: "user",
-    handler: async (c, deps) => c.json({ userId: deps.user.id }),
-  };
-
-  test("no JWT: jwtGuard synthesises an anonymous user, buildExtraRouteHonoHandler's own ANONYMOUS_ROLE check still 401s", async () => {
-    const setup = {
-      features: [probeFeature],
-      extraRoutes: [selfWriteRoute],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-    };
-    await withStack(setup, async (stack) => {
-      await expectError(await post(stack, "/api/user-probe"), 401, "unauthenticated");
-    });
-  });
-});
-
-const boot =
-  (...extraRoutes: ExtraRouteDefinition[]) =>
-  () =>
-    buildServer({
-      registry: createRegistry([probeFeature]),
-      context: {},
-      jwtSecret: JWT_SECRET,
-      extraRoutes,
-    });
-
-const signature = (method: "GET" | "POST", path: string) =>
-  signatureRoute({
-    method,
-    path,
-    entry: "signature",
-    verify: async () => true,
-    handler: async (c) => c.json({}),
-  });
-
-const hooksUserRoute: UserExtraRoute = {
-  method: "GET",
-  path: "/api/hooks/me",
-  entry: "user",
-  handler: async (c) => c.json({}),
+const rejections: Readonly<Record<string, Error>> = {
+  "unknown provider": new ExtraRouteRejection(404, { error: "unknown-provider" }),
+  "not ready": new ExtraRouteRejection(503, { error: "not-ready" }),
+  "not ready, retry": new ExtraRouteRejection(503, { error: "not-ready" }, undefined, {
+    retryAfterSeconds: 30,
+  }),
+  "database down": new Error("connect ECONNREFUSED secrets-db.internal:5432"),
 };
 
-test("extraRoutes: entry:user route mounted outside /api throws at boot", () => {
-  const route: UserExtraRoute = { ...hooksUserRoute, path: "/user-outside-api" };
-  expect(boot(route)).toThrow(/must be\s+mounted under "\/api\/"/);
-});
+let verifyRuns = 0;
+let uploadHandlerRuns = 0;
 
-const FRAMEWORK_PATH = /must not\s+match the framework path "\/api\/[a-z/-]+"/;
+function verifyHmac(request: {
+  readonly rawBody: string;
+  readonly headers: Readonly<Record<string, string>>;
+}) {
+  verifyRuns += 1;
+  const rejection = rejections[request.headers["x-reject"] ?? ""];
+  if (rejection) throw rejection;
+  if (request.headers["x-hmac"] !== hmacOf(request.rawBody)) throw new Error("signature mismatch");
+}
 
-test.each<[string, RegExp]>([
-  ["/api/*", /must not\s+use a wildcard under "\/api\/"/],
-  ["/api/:hook", FRAMEWORK_PATH],
-  ["/:seg/write", FRAMEWORK_PATH],
-  ["/*", FRAMEWORK_PATH],
-])("extraRoutes: entry:signature route %s throws at boot", (path, message) => {
-  expect(boot(signature("POST", path))).toThrow(message);
-});
+const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const UPLOAD_MAX_BYTES = 3 * 1024 * 1024;
 
-test("extraRoutes: entry:signature route with a static prefix before :param still boots", () => {
-  expect(boot(signature("POST", "/api/webhooks/:provider"))).not.toThrow();
-});
-
-test("extraRoutes: an unknown entry value throws at boot", () => {
-  // A JS caller without the ExtraRouteDefinition type can construct this at
-  // runtime — buildServer must reject it at boot, not at first request.
-  const badRoute = {
-    method: "GET",
-    path: "/whatever",
-    entry: "admin",
-    handler: async () => new Response(),
-  } as unknown as ExtraRouteDefinition; // @cast-boundary simulates an untyped JS caller passing an unknown entry
-  expect(boot(badRoute)).toThrow(/unknown entry/);
-});
-
-describe("extraRoutes: entry:signature", () => {
-  const HMAC_KEY = "shared-hmac-key";
-
-  function signHmac(rawBody: string): string {
-    return createHmac("sha256", HMAC_KEY).update(rawBody).digest("hex");
-  }
-
-  const webhookRoute: SignatureExtraRoute<{ note: string }> = {
+const signatureRoutes = [
+  signatureRoute({
     method: "POST",
-    path: "/webhooks/probe",
+    path: "/webhooks/note",
     entry: "signature",
-    verify: async (req) => {
-      if (req.headers["x-force-404"] === "1") {
-        throw new ExtraRouteRejection(404, { error: "unknown-provider" });
-      }
-      if (req.headers["x-force-503"] === "retry") {
-        throw new ExtraRouteRejection(503, { error: "not-ready" }, undefined, {
-          retryAfterSeconds: 30,
-        });
-      }
-      if (req.headers["x-force-503"] === "plain") {
-        throw new ExtraRouteRejection(503, { error: "not-ready" });
-      }
-      if (req.headers["x-force-internal"] === "1") {
-        throw new Error("connect ECONNREFUSED secrets-db.internal:5432");
-      }
-      if (req.headers["x-hmac"] !== signHmac(req.rawBody)) {
-        throw new Error("signature mismatch");
-      }
-      return { note: (JSON.parse(req.rawBody) as { note: string }).note };
+    verify: async (request) => {
+      verifyHmac(request);
+      return notePayload.parse(JSON.parse(request.rawBody));
     },
-    handler: async (c, verified, deps) => {
-      const result = await deps.dispatchSystemWrite({
-        handlerQn: "extra-route-probe:write:hmac-write",
-        payload: { note: verified.note },
-        tenantId: TENANT_ID,
-      });
-      return c.json(result);
+    handler: async (c, payload, deps) => {
+      const handlerQn = "probe:write:system-note";
+      return c.json(await deps.dispatchSystemWrite({ handlerQn, payload, tenantId: TENANT }));
     },
-  };
-
-  const webhookParamRoute: SignatureExtraRoute<{ provider: string }> = {
+  }),
+  signatureRoute({
     method: "POST",
     path: "/api/webhooks/:provider",
     entry: "signature",
-    verify: async (req) => {
-      if (req.headers["x-hmac"] !== signHmac(req.rawBody)) throw new Error("signature mismatch");
-      return { provider: req.params["provider"] ?? "" };
+    verify: async (request) => {
+      verifyHmac(request);
+      return request.params["provider"];
     },
-    handler: async (c, verified) => c.json({ provider: verified.provider }),
-  };
-
-  const rawUrlRoute: SignatureExtraRoute<{ rawUrl: string }> = {
+    handler: (c, provider) => c.json({ provider }),
+  }),
+  signatureRoute({
     method: "GET",
     path: "/webhooks/raw-url",
     entry: "signature",
-    verify: async (req) => ({ rawUrl: req.rawUrl }),
-    handler: async (c, verified) => c.json({ rawUrl: verified.rawUrl }),
-  };
+    verify: async (request) => request.rawUrl,
+    handler: (c, rawUrl) => c.text(rawUrl),
+  }),
+  binaryBodySignatureRoute({
+    method: "POST",
+    path: "/binary/upload",
+    entry: "signature",
+    binaryBody: { maxBytes: UPLOAD_MAX_BYTES },
+    verify: async (request) => {
+      if (request.headers["x-allow"] !== "yes") {
+        throw new ExtraRouteRejection(401, { error: "invalid_token" });
+      }
+    },
+    handler: async (c) => {
+      uploadHandlerRuns += 1;
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      return c.json({ size: bytes.byteLength, sha256: sha256Of(bytes) });
+    },
+  }),
+];
 
-  const stack = setupTestStackForSuite(() => ({
-    features: [probeFeature],
-    extraRoutes: [
-      signatureRoute(webhookRoute),
-      signatureRoute(webhookParamRoute),
-      signatureRoute(rawUrlRoute),
-    ],
-  }));
+// Without anonymousAccess, and behind one trusted proxy.
+const stack = setupTestStackForSuite(() => ({
+  features: [probe],
+  trustedProxyHops: 1,
+  extraRoutes: [
+    anonymousRoute("GET", "/public/ping", async (_c, deps) =>
+      answerOf(() => deps.systemQuery("probe:query:tenant", {}, TENANT)),
+    ),
+    anonymousRoute("POST", "/public/form", async (c) => c.text(await c.req.text())),
+    apiPing,
+    clientIp,
+    userWrite("/api/user-note", "user-note"),
+    userWrite("/api/admin-note", "admin-note"),
+    ...signatureRoutes,
+  ],
+}));
 
-  const hook = (headers: Headers, body = JSON.stringify({ note: "x" }), path = "/webhooks/probe") =>
-    post(stack, path, { ...headers, "content-type": "application/json" }, body);
-  const signed = (body: string, path?: string) => hook({ "x-hmac": signHmac(body) }, body, path);
+// Without a default tenant, X-Tenant picks the tenant of each request.
+const tenantStack = setupTestStackForSuite(() => ({
+  features: [probe],
+  anonymousAccess: { tenantExists: async (id) => id === TENANT || id === OTHER_TENANT },
+  extraRoutes: [
+    clientIp,
+    anonymousWrite("/api/anonymous-note", "anonymous-note"),
+    anonymousWrite("/api/admin-note", "admin-note"),
+    anonymousWrite("/public/anonymous-note", "anonymous-note"),
+    anonymousQuery("/api/tenant", "tenant"),
+    anonymousQuery("/api/for-admins", "for-admins"),
+    anonymousQuery("/public/tenant", "tenant"),
+  ],
+}));
 
-  test("an oversized body on a signature route outside /api is rejected with 413 before verify() runs", async () => {
-    const rawBody = JSON.stringify({ note: "x".repeat(2_000_000) });
-    const headers = { "x-hmac": signHmac(rawBody), "content-length": String(rawBody.length) };
-    expect((await hook(headers, rawBody)).status).toBe(413);
+const defaultTenantStack = setupTestStackForSuite(() => ({
+  features: [probe],
+  anonymousAccess: { defaultTenantId: TENANT },
+  extraRoutes: [
+    apiPing,
+    anonymousRoute("POST", "/api/mcp", (c) => c.json({ servedBy: "app" })),
+    userWrite("/api/user-note", "user-note"),
+  ],
+}));
+
+const inTenant = (tenantId: string): ApiCall => ({ headers: { "x-tenant": tenantId } });
+
+describe("entry anonymous", () => {
+  test("is reachable without a session outside /api and queries as the system", async () => {
+    expect(await okBody(await send(stack, "GET /public/ping"))).toEqual({ tenantId: TENANT });
   });
 
-  test("wrong signature → 401 extra_route_signature_invalid", async () => {
-    await expectError(await hook({ "x-hmac": "wrong" }), 401, "extra_route_signature_invalid");
+  test("an oversized body is refused outside /api too", async () => {
+    const body = "x".repeat(ONE_AND_A_HALF_MIB);
+    const headers = { "content-type": "text/plain", "content-length": String(body.length) };
+    expect(await refusalOf(await send(stack, "POST /public/form", { headers, body }))).toBe(
+      TOO_LARGE,
+    );
+    const small = await send(stack, "POST /public/form", { body: "small" });
+    expect(await small.text()).toBe("small");
   });
 
-  test("verify() receives the request URL with the query exactly as sent", async () => {
-    const query = "z=1&a=%3A%20b&custom_data=t%3Ac&signature=abc&key_id=1";
-    const res = await stack.app.request(`/webhooks/raw-url?${query}`);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { rawUrl: string };
-    expect(new URL(body.rawUrl).search).toBe(`?${query}`);
+  test("under /api it needs anonymousAccess: without it the session guard refuses", async () => {
+    expect(await refusalOf(await send(stack, "GET /api/public-ping"))).toBe(
+      "401 missing_token auth.errors.missingToken",
+    );
+    const wired = await send(defaultTenantStack, "GET /api/public-ping");
+    expect(await okBody(wired)).toEqual({ pong: true });
   });
 
-  test("an infrastructure error thrown by verify() is not leaked in the 401 body", async () => {
-    const res = await hook({ "x-force-internal": "1" });
-    expect(res.status).toBe(401);
-    expect(await res.json()).toMatchObject({
-      error: { code: "extra_route_signature_invalid", message: "signature verification failed" },
-    });
+  test("without the mcp-server feature an app may serve its own POST /api/mcp", async () => {
+    const body = { jsonrpc: "2.0", id: 1, method: "ping" };
+    const answer = await send(defaultTenantStack, "POST /api/mcp", { body });
+    expect(await okBody(answer)).toEqual({ servedBy: "app" });
   });
 
-  test("right signature → 200, dispatchSystemWrite's SystemAdmin write is visible in the response", async () => {
-    const res = await signed(JSON.stringify({ note: "from-webhook" }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+  test("the client address is the socket's unless a proxy is trusted", async () => {
+    const call = { forwardedFor: "192.0.2.1, 203.0.113.10", socketIp: "198.51.100.9" };
+    const untrusted = await send(tenantStack, "GET /public/client-ip", call);
+    expect(await untrusted.text()).toBe("198.51.100.9");
+    const trusted = await send(stack, "GET /public/client-ip", call);
+    expect(await trusted.text()).toBe("203.0.113.10");
+  });
+});
+
+describe("entry anonymous: deps.write and deps.query", () => {
+  test.each([TENANT, OTHER_TENANT])("both run in the tenant of the request: %s", async (id) => {
+    const written = await send(tenantStack, "POST /api/anonymous-note", inTenant(id));
+    expect(await okBody(written)).toMatchObject({ isSuccess: true, data: { tenantId: id } });
+    expect(storedNotes).toEqual([`${id} from-route`]);
+    const queried = await send(tenantStack, "POST /api/tenant", inTenant(id));
+    expect(await okBody(queried)).toEqual({ tenantId: id });
+  });
+
+  test("a handler for admins refuses the visitor and lets a signed-in admin through", async () => {
+    const visitor = inTenant(TENANT);
+    expect(await refusalOf(await send(tenantStack, "POST /api/admin-note", visitor))).toBe(
+      "200 unauthenticated auth.errors.missingToken",
+    );
+    expect(await refusalOf(await send(tenantStack, "POST /api/for-admins", visitor))).toBe(
+      "401 unauthenticated",
+    );
+    expect(storedNotes).toEqual([]);
+
+    const written = await send(tenantStack, "POST /api/admin-note", { as: admin });
+    expect(await okBody(written)).toMatchObject({ isSuccess: true, data: { userId: admin.id } });
+    const queried = await send(tenantStack, "POST /api/for-admins", { as: admin });
+    expect(await okBody(queried)).toEqual({ ok: true });
+  });
+
+  test.each([
+    ["deps.write", "/public/anonymous-note"],
+    ["deps.query", "/public/tenant"],
+  ])("outside /api %s throws and names what is missing", async (name, path) => {
+    const answer = await send(tenantStack, `POST ${path}`);
+    expect(answer.status).toBe(500);
+    const { error } = z
+      .object({ error: z.object({ message: z.string() }) })
+      .parse(await answer.json());
+    expect(error.message).toContain(name);
+    expect(error.message).toMatch(/mounted\s+under\s+"\/api\/"\s+with\s+anonymousAccess/);
+    expect(storedNotes).toEqual([]);
+  });
+});
+
+describe("entry user", () => {
+  test("needs a real session, also where visitors become an anonymous user", async () => {
+    expect(await refusalOf(await send(stack, "POST /api/user-note"))).toBe(
+      "401 missing_token auth.errors.missingToken",
+    );
+    expect(await refusalOf(await send(defaultTenantStack, "POST /api/user-note"))).toBe(
+      "401 unauthenticated auth.errors.missingToken",
+    );
+    expect(storedNotes).toEqual([]);
+  });
+
+  test.each([
+    ["/api/user-note", user],
+    ["/api/admin-note", admin],
+  ])("%s writes as the signed-in user", async (path, as) => {
+    const answer = await okBody(await send(stack, `POST ${path}`, { as }));
+    expect(answer).toMatchObject({
       isSuccess: true,
-      data: { tenantSeen: TENANT_ID, note: "from-webhook" },
+      depsUserId: as.id,
+      data: { userId: as.id },
+    });
+    expect(storedNotes).toEqual([`${TENANT} from-route`]);
+  });
+
+  test("deps.write refuses a user the handler's own access rule refuses", async () => {
+    const answer = await send(stack, "POST /api/admin-note", { as: user });
+    expect(await refusalOf(answer)).toBe(ACCESS_DENIED.replace("403", "200"));
+    expect(storedNotes).toEqual([]);
+  });
+});
+
+describe("entry signature", () => {
+  const webhook = (
+    headers: Record<string, string>,
+    body = '{"note":"x"}',
+    path = "/webhooks/note",
+  ) => send(stack, `POST ${path}`, { headers, body });
+  const signed = (body: string, path?: string) => webhook({ "x-hmac": hmacOf(body) }, body, path);
+
+  test("the right signature writes as the system in the tenant the route names", async () => {
+    const answer = await okBody(await signed('{"note":"from-webhook"}'));
+    const data = { tenantId: TENANT, note: "from-webhook" };
+    expect(answer).toMatchObject({ isSuccess: true, data });
+    expect(storedNotes).toEqual([`${TENANT} from-webhook`]);
+  });
+
+  test("the wrong signature is refused and writes nothing", async () => {
+    expect(await refusalOf(await webhook({ "x-hmac": "wrong" }))).toBe(UNSIGNED);
+    expect(storedNotes).toEqual([]);
+  });
+
+  test("an infrastructure error in verify() stays out of the answer", async () => {
+    const answer = await webhook({ "x-reject": "database down" });
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({
+      error: {
+        code: "extra_route_signature_invalid",
+        message: "signature verification failed",
+      },
     });
   });
 
-  // Retry-After only when the rejection carries retryAfterSeconds.
-  test.each<[string, Headers, number, string, string | null]>([
-    ["404", { "x-force-404": "1" }, 404, "unknown-provider", null],
-    ["503 with options", { "x-force-503": "retry" }, 503, "not-ready", "30"],
-    ["503 without options", { "x-force-503": "plain" }, 503, "not-ready", null],
-  ])(
-    "verify() throwing ExtraRouteRejection (%s) surfaces exactly that body",
-    async (_name, headers, status, error, retryAfter) => {
-      const res = await hook(headers);
-      expect(res.status).toBe(status);
-      expect(await res.json()).toEqual({ error });
-      expect(res.headers.get("retry-after")).toBe(retryAfter);
-    },
-  );
+  test("an oversized body is refused before verify() runs", async () => {
+    verifyRuns = 0;
+    const body = JSON.stringify({ note: "x".repeat(ONE_AND_A_HALF_MIB) });
+    const headers = { "x-hmac": hmacOf(body), "content-length": String(body.length) };
+    expect(await refusalOf(await webhook(headers, body))).toBe(TOO_LARGE);
+    expect(verifyRuns).toBe(0);
+  });
 
-  test("mounted under /api/:provider — no session needed, honoPathToRegex matches the :param, rawBody arrives intact through /api/*", async () => {
-    const rawBody = JSON.stringify({ event: "payment.succeeded" });
-    const res = await signed(rawBody, "/api/webhooks/stripe");
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ provider: "stripe" });
+  test.each([
+    ["unknown provider", 404, "unknown-provider", null],
+    ["not ready", 503, "not-ready", null],
+    ["not ready, retry", 503, "not-ready", "30"],
+  ])("a rejection by verify() is answered as it is: %s", async (name, status, error, retry) => {
+    const answer = await webhook({ "x-reject": name });
+    expect(answer.status).toBe(status);
+    expect(await answer.json()).toEqual({ error });
+    expect(answer.headers.get("retry-after")).toBe(retry);
+  });
+
+  test("under /api it needs no session; verify() gets the :param and the raw body", async () => {
+    const answer = await signed('{"event": "payment.succeeded"}', "/api/webhooks/stripe");
+    expect(await okBody(answer)).toEqual({ provider: "stripe" });
+  });
+
+  test("verify() gets the query exactly as sent", async () => {
+    const query = "?z=1&a=%3A%20b&custom_data=t%3Ac&signature=abc&key_id=1";
+    const answer = await send(stack, `GET /webhooks/raw-url${query}`);
+    expect(answer.status).toBe(200);
+    expect(new URL(await answer.text()).search).toBe(query);
   });
 });
 
-describe("extraRoutes: entry:anonymous deps.clientIp", () => {
-  const clientIpRoute = anonymousRoute("GET", "/public/client-ip-probe", async (c, deps) =>
-    c.json({ clientIp: deps.clientIp }),
-  );
+describe("entry signature with binaryBody", () => {
+  const notUtf8 = (size: number) =>
+    Uint8Array.from({ length: size }, (_, index) => [0xff, 0xfe, 0x80][index % 3] ?? 0);
+  const upload = (body: Uint8Array<ArrayBuffer>, headers: Record<string, string>) =>
+    send(stack, "POST /binary/upload", {
+      body,
+      headers: { "content-type": "application/octet-stream", ...headers },
+    });
 
-  // Third column: the socket address handed to app.request.
-  test.each<[string, Partial<TestStackOptions>, string | undefined, string]>([
-    [
-      "default trustedProxyHops (0): a spoofed X-Forwarded-For is ignored, socket address wins",
-      {},
-      "198.51.100.9",
-      "198.51.100.9",
-    ],
-    [
-      "trustedProxyHops: 1 — the rightmost X-Forwarded-For entry is trusted",
-      { trustedProxyHops: 1 },
-      undefined,
-      "203.0.113.10",
-    ],
-  ])("%s", async (_name, options, socketIp, clientIp) => {
-    const setup = { features: [probeFeature], extraRoutes: [clientIpRoute], ...options };
-    await withStack(setup, async (stack) => {
-      const init = { headers: { "x-forwarded-for": "203.0.113.10" } };
-      const res = await stack.app.request("/public/client-ip-probe", init, socketIp);
-      expect(await res.json()).toEqual({ clientIp });
+  test("bytes that are no text arrive unchanged, also above the usual body limit", async () => {
+    const bytes = notUtf8(2 * 1024 * 1024 + 7);
+    expect(await okBody(await upload(bytes, { "x-allow": "yes" }))).toEqual({
+      size: bytes.byteLength,
+      sha256: sha256Of(bytes),
     });
   });
+
+  test("a body over the route's own maxBytes is refused", async () => {
+    const bytes = notUtf8(UPLOAD_MAX_BYTES + 1);
+    const headers = { "x-allow": "yes", "content-length": String(bytes.byteLength) };
+    expect(await refusalOf(await upload(bytes, headers))).toBe(TOO_LARGE);
+  });
+
+  test("a rejecting verify() keeps the handler from running", async () => {
+    uploadHandlerRuns = 0;
+    const answer = await upload(notUtf8(1024), {});
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: "invalid_token" });
+    expect(uploadHandlerRuns).toBe(0);
+  });
 });
 
-// Type-level contract for ExtraRouteDefinition: the
-// bodies below are never invoked — tsc checks them, bun:test does not run
-// them. Each `@ts-expect-error` turns into an "unused directive" compile
-// error if the constraint ever stops firing.
-function _requiresEntry(): ExtraRouteDefinition {
-  // @ts-expect-error — entry is required; a def without it must not satisfy ExtraRouteDefinition.
-  return { method: "GET", path: "/probe", handler: () => new Response() };
-}
+describe("what the server refuses to start with", () => {
+  const boot = (extraRoutes: readonly ExtraRouteDefinition[]) => () =>
+    buildServer({
+      registry: createRegistry([probe]),
+      context: {},
+      jwtSecret: "test-extra-routes-secret-32-chars-min!!",
+      extraRoutes,
+    });
 
-function _anonymousDepsHaveNoDispatchSystemWrite(): AnonymousExtraRoute {
-  return {
-    method: "GET",
-    path: "/probe",
-    entry: "anonymous",
-    handler: (c, deps) => {
-      // @ts-expect-error — anonymous deps expose systemQuery only, no dispatchSystemWrite.
-      void deps.dispatchSystemWrite;
-      return c.json({});
-    },
-  };
-}
+  const signature = (method: "GET" | "POST", path: string, limit = 1) =>
+    signatureRoute({
+      method,
+      path,
+      entry: "signature",
+      verify: async () => "caller",
+      verifiedRateLimit: { key: (caller) => caller, limit, windowSeconds: 60 },
+      handler: () => new Response(),
+    });
+  const binary = (path: string, maxBytes: number) =>
+    binaryBodySignatureRoute({
+      method: "POST",
+      path,
+      entry: "signature",
+      binaryBody: { maxBytes },
+      verify: async () => true,
+      handler: () => new Response(),
+    });
+  const limitedToNone = { per: "ip", limit: 0, windowSeconds: 60 } as const;
+  const hooksOfUser = userRoute("GET", "/api/hooks/me", () => new Response());
+  const hookById = signature("GET", "/api/hooks/:id");
+  // @cast-boundary simulates an untyped JS caller passing an unknown entry
+  const unknownEntry = { ...clientIp, entry: "admin" } as unknown as ExtraRouteDefinition;
 
-function _userDepsHaveNoDispatchSystemWrite(): UserExtraRoute {
-  return {
-    method: "GET",
-    path: "/api/probe",
-    entry: "user",
-    handler: (c, deps) => {
-      // @ts-expect-error — user deps expose query/write only, no dispatchSystemWrite.
-      void deps.dispatchSystemWrite;
-      return c.json({});
-    },
-  };
-}
+  const FRAMEWORK_PATH = /must not\s+match the framework path "\/api\/[a-z/-]+"/;
+  const OVERLAP = /must not\s+overlap the route "GET \/api\/hooks\/me"/;
+  const MAX_BYTES = /maxBytes must be a\s+safe integer >= 1/;
 
-test("extraRoutes: entry:signature route overlapping a user extraRoute throws at boot", () => {
-  const overlapMessage = /must not\s+overlap the route "GET \/api\/hooks\/me"/;
-  const hook = signature("GET", "/api/hooks/:id");
-  expect(boot(hooksUserRoute, hook)).toThrow(overlapMessage);
-  expect(boot(hook, hooksUserRoute)).toThrow(overlapMessage);
-});
+  test.each<[string, ExtraRouteDefinition[], RegExp]>([
+    ["an unknown entry", [unknownEntry], /unknown entry/],
+    [
+      "a user route outside /api",
+      [{ ...hooksOfUser, path: "/user-outside-api" }],
+      /must be\s+mounted under "\/api\/"/,
+    ],
+    [
+      "a wildcard under /api",
+      [signature("POST", "/api/*")],
+      /must not\s+use a wildcard under "\/api\/"/,
+    ],
+    ["a :param that covers /api/<x>", [signature("POST", "/api/:hook")], FRAMEWORK_PATH],
+    ["a :param that covers /api", [signature("POST", "/:seg/write")], FRAMEWORK_PATH],
+    ["a wildcard over everything", [signature("POST", "/*")], FRAMEWORK_PATH],
+    ["a signature route over a user route", [hooksOfUser, hookById], OVERLAP],
+    ["the same two in the other order", [hookById, hooksOfUser], OVERLAP],
+    [
+      "binaryBody under /api",
+      [binary("/api/binary", 1024)],
+      /must not\s+declare binaryBody under "\/api\/"/,
+    ],
+    ["a body limit of zero", [binary("/binary/zero", 0)], MAX_BYTES],
+    ["a fractional body limit", [binary("/binary/frac", 1.5)], MAX_BYTES],
+    [
+      "a rate limit of zero",
+      [{ ...clientIp, rateLimit: limitedToNone }],
+      /rateLimit needs positive integer\s+limit and windowSeconds/,
+    ],
+    [
+      "a verified rate limit of zero",
+      [signature("POST", "/hooks/bad", 0)],
+      /verifiedRateLimit needs positive integer\s+limit and windowSeconds/,
+    ],
+  ])("%s", (_name, routes, message) => {
+    expect(boot(routes)).toThrow(message);
+  });
 
-test("extraRoutes: entry:signature route overlapping a mounted framework sub-route throws at boot", async () => {
-  await expect(
-    setupTestStack({
-      features: [probeFeature],
+  test("a signature route over a mounted framework route", async () => {
+    const start = setupTestStack({
+      features: [probe],
       files: { storageProvider: createInMemoryFileProvider() },
       extraRoutes: [signature("GET", "/api/files/:id")],
-    }),
-  ).rejects.toThrow(
-    /route "GET \/api\/files\/:id" must not overlap the route "GET \/api\/files\/meta"/,
-  );
+    });
+    await expect(start).rejects.toThrow(
+      /route "GET \/api\/files\/:id" must not overlap the route "GET \/api\/files\/meta"/,
+    );
+  });
+
+  test.each<[string, ExtraRouteDefinition[]]>([
+    ["a fixed prefix before the :param", [signature("POST", "/api/webhooks/:provider")]],
+    ["the user route's path with another method", [hooksOfUser, signature("POST", hookById.path)]],
+    ["binaryBody outside /api", [binary("/binary/ok", 1024)]],
+  ])("but it starts with %s", (_name, routes) => {
+    expect(boot(routes)).not.toThrow();
+  });
 });
 
-test("extraRoutes: a signature route with a different method than the user route boots", () => {
-  expect(boot(hooksUserRoute, signature("POST", "/api/hooks/:id"))).not.toThrow();
-});
+// Checked by tsc alone: a directive that stops being needed fails the typecheck.
+// @ts-expect-error entry is required.
+const _withoutEntry: ExtraRouteDefinition = {
+  method: "GET",
+  path: "/x",
+  handler: () => new Response(),
+};
+const _withoutSystemWrite = [
+  anonymousRoute("GET", "/probe", (_c, deps) => {
+    // @ts-expect-error anonymous deps have no dispatchSystemWrite.
+    void deps.dispatchSystemWrite;
+    return new Response();
+  }),
+  userRoute("GET", "/api/probe", (_c, deps) => {
+    // @ts-expect-error user deps have no dispatchSystemWrite.
+    void deps.dispatchSystemWrite;
+    return new Response();
+  }),
+];

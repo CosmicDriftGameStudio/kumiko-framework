@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { Hono } from "hono";
 import * as z from "zod";
@@ -13,6 +13,7 @@ import { TestUsers } from "../../seeding/seed-users.ts";
 import { authMiddleware } from "../auth-middleware.ts";
 import { collectEntityReadAccess, collectEntityRowReadMaps } from "../entity-read-access.ts";
 import { createJwtHelper } from "../jwt.ts";
+import { requestContext } from "../request-context.ts";
 import {
   type AccessInvalidationCredential,
   createSseBroker,
@@ -25,550 +26,367 @@ import {
   SSE_STALLED_CLIENT_TIMEOUT_MS,
   type SseRouteOptions,
 } from "../sse-route.ts";
+import { createSseRowSource } from "../sse-row-source.ts";
+import { bearer, TEST_JWT_SECRET } from "./auth-stage.ts";
 
-const NO_ANONYMOUS_ENTITIES: SseRouteOptions = {
+type FrameReader = ReadableStreamDefaultReader<Uint8Array>;
+
+const USER_MAY_READ_USERS: SseRouteOptions = {
   anonymousLiveEntities: new Set(),
   entityReadAccess: new Map([["user", [{ roles: ["User"] }]]]),
 };
-
-const JWT_SECRET = "sse-route-unit-test-secret-at-least-32-characters";
-
 const USER_CHANNEL = "tenant:00000000-0000-4000-8000-000000000001";
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
 
-function stubBroker(overrides: Partial<SseBroker> = {}): SseBroker {
-  return {
-    addClient: () => "test-client-id",
-    removeClient() {},
-    pushToChannel() {},
-    getClientCount: () => 0,
-    getTotalClientCount: () => 0,
-    subscribeAccessInvalidation: () => () => {},
-    publishAccessInvalidation() {},
-    ...overrides,
-  };
-}
-
-async function buildSseApp(
-  broker: SseBroker,
-  options: SseRouteOptions = NO_ANONYMOUS_ENTITIES,
-  user: SessionUser = TestUsers.user, // tenantId = 1
-): Promise<{ app: Hono; token: string }> {
-  const jwt = createJwtHelper(JWT_SECRET);
-  const token = await jwt.sign(user);
-
+/** The SSE route behind the JWT middleware; `open` keeps the response's stream unread. */
+function sseApp(broker: SseBroker, options = USER_MAY_READ_USERS, ttlSeconds?: number) {
+  const jwt = createJwtHelper(TEST_JWT_SECRET, "kumiko", ttlSeconds);
   const app = new Hono();
   app.use("/api/*", authMiddleware(jwt));
   app.route("/api", createSseRoute(broker, options));
-  return { app, token };
+  const request = async (user: SessionUser = TestUsers.user, path = "/api/sse") =>
+    app.request(path, { headers: bearer(await jwt.sign(user)) });
+  const open = async (user?: SessionUser): Promise<FrameReader> =>
+    (await request(user)).body!.getReader();
+  return { app, request, open };
 }
 
-// The stream's first frame is always the immediate heartbeat `ping` (see
-// SSE_HEARTBEAT_INTERVAL_MS's while-loop in sse-route.ts) — skip it and
-// return the first real frame.
-async function readNextEntityFrame(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<{ event: string; data: string }> {
+// The first frame is always the immediate heartbeat `ping`: return the first real frame.
+async function readNextEntityFrame(reader: FrameReader): Promise<{ event: string; data: string }> {
   const decoder = new TextDecoder();
   let buffer = "";
   while (true) {
     const { value, done } = await reader.read();
     if (done) throw new Error("SSE stream ended before a non-ping frame arrived");
     buffer += decoder.decode(value, { stream: true });
-    let separatorIndex = buffer.indexOf("\n\n");
-    while (separatorIndex !== -1) {
-      const frame = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      const eventName = frame.match(/^event: (.*)$/m)?.[1];
-      if (eventName !== undefined && eventName !== "ping") {
-        const data = frame.match(/^data: (.*)$/m)?.[1] ?? "";
-        return { event: eventName, data };
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      const event = frame.match(/^event: (.*)$/m)?.[1];
+      if (event !== undefined && event !== "ping") {
+        return { event, data: frame.match(/^data: (.*)$/m)?.[1] ?? "" };
       }
-      separatorIndex = buffer.indexOf("\n\n");
     }
   }
 }
 
-function entityEvent(
-  aggregateType: string,
-  verb: "created" | "updated",
-  id: string,
-  version: number,
-  extra: object = {},
-): SseEvent {
-  return {
-    type: `${aggregateType}.${verb}`,
-    data: { id, aggregateType, version, createdAt: CREATED_AT, ...extra },
+const readId = async (reader: FrameReader): Promise<string> =>
+  JSON.parse((await readNextEntityFrame(reader)).data).id;
+
+const entityEvent = (type: string, id: string, version: number, extra: object = {}): SseEvent => {
+  const aggregateType = type.split(".")[0];
+  return { type, data: { id, aggregateType, version, createdAt: CREATED_AT, ...extra } };
+};
+
+const delivered = (data: Record<string, unknown>): SseEvent => ({
+  type: "channel-in-app:event:delivered",
+  data,
+});
+
+/** A broker that hands out what the route registered with it. */
+function recordingBroker() {
+  const send = Promise.withResolvers<(event: SseEvent) => void>();
+  const invalidate = Promise.withResolvers<() => void>();
+  const channels: string[] = [];
+  const credentials: (AccessInvalidationCredential | undefined)[] = [];
+  const released: string[] = [];
+  const broker: SseBroker = {
+    ...createSseBroker(),
+    addClient: (channel, sendFn) => {
+      channels.push(channel);
+      send.resolve(sendFn);
+      return "test-client-id";
+    },
+    removeClient: () => void released.push("client"),
+    subscribeAccessInvalidation: (_userId, onInvalidate, credential) => {
+      credentials.push(credential);
+      invalidate.resolve(onInvalidate);
+      return () => void released.push("subscription");
+    },
   };
+  const recorded = { channels, credentials, released };
+  return { broker, send: send.promise, invalidate: invalidate.promise, ...recorded };
 }
 
-// Opens a stream, pushes the events through the captured `send` and returns the first real frame.
+/** Opens a stream, sends the events to it and returns the first frame that reaches the client. */
 async function firstFrame(
   events: readonly SseEvent[],
   options?: SseRouteOptions,
   user?: SessionUser,
 ) {
-  let resolveSend!: (send: (event: SseEvent) => void) => void;
-  const send = new Promise<(event: SseEvent) => void>((resolve) => {
-    resolveSend = resolve;
-  });
-  const broker = stubBroker({
-    addClient: (_channel, sendFn) => {
-      resolveSend(sendFn);
-      return "test-client-id";
-    },
-  });
-  const { app, token } = await buildSseApp(broker, options, user);
-
-  const controller = new AbortController();
-  const responsePromise = Promise.resolve(
-    app.request("/api/sse", {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    }),
-  );
-  const sendEvent = await send;
-  const reader = (await responsePromise).body!.getReader();
-  for (const event of events) sendEvent(event);
-
-  const frame = await readNextEntityFrame(reader);
-  controller.abort();
-  return frame;
+  const recording = recordingBroker();
+  const reader = await sseApp(recording.broker, options).open(user);
+  const send = await recording.send;
+  for (const event of events) send(event);
+  const { event, data } = await readNextEntityFrame(reader);
+  await reader.cancel();
+  return { event, wire: JSON.parse(data) };
 }
 
-describe("sse-route security", () => {
-  test.each<[string, string]>([
-    ["a client query-param is ignored", "/api/sse?channel=tenant:999"],
-    ["even without any query-param", "/api/sse"],
-    [
-      "cross-tenant injection: tenant 1 cannot subscribe to tenant 2",
-      "/api/sse?channel=tenant:2&channel=tenant:3",
-    ],
-  ])("subscribes to the authenticated tenant channel: %s", async (_name, url) => {
-    let resolveChannel!: (channel: string) => void;
-    const subscribedChannel = new Promise<string>((resolve) => {
-      resolveChannel = resolve;
-    });
-    const broker = stubBroker({
-      addClient: (channel) => {
-        resolveChannel(channel);
-        return "test-client-id";
-      },
-    });
-    const { app, token } = await buildSseApp(broker);
-
-    const controller = new AbortController();
-    // The stream keeps the request open: fire without awaiting, then abort.
-    void Promise.resolve(
-      app.request(url, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: controller.signal,
-      }),
-    ).catch(() => {});
-
-    const channel = await subscribedChannel;
-    controller.abort();
-
-    expect(channel).toBe(USER_CHANNEL);
+describe("security", () => {
+  test.each([
+    ["without a query parameter", "/api/sse"],
+    ["with a channel of the client's choice", "/api/sse?channel=tenant:999"],
+    ["with channels of two other tenants", "/api/sse?channel=tenant:2&channel=tenant:3"],
+  ])("subscribes to the authenticated tenant only: %s", async (_label, path) => {
+    const recording = recordingBroker();
+    const response = await sseApp(recording.broker).request(TestUsers.user, path);
+    await recording.invalidate;
+    await response.body!.cancel();
+    expect(recording.channels).toEqual([USER_CHANNEL]);
   });
 
-  test("rejects request without Bearer token", async () => {
-    const { app } = await buildSseApp(stubBroker());
+  test("rejects a request without a token", async () => {
+    const { app } = sseApp(createSseBroker());
     expect((await app.request("/api/sse")).status).toBe(401);
   });
 });
 
-describe("sse-route frame naming", () => {
-  test("entity events broadcast under the entity-name frame, not the verb", async () => {
-    const frame = await firstFrame([entityEvent("user", "created", "u1", 1)]);
-
-    expect(frame.event).toBe("user");
-    expect(JSON.parse(frame.data)).toEqual({
-      id: "u1",
-      aggregateType: "user",
-      eventType: "user.created",
-      version: 1,
-      createdAt: CREATED_AT,
+describe("frames", () => {
+  test("an entity event is named after the entity, not the verb, and carries no payload", async () => {
+    const leak = {
+      payload: { changes: { email: "leak@example.test" } },
+      email: "leak@example.test",
+    };
+    expect(await firstFrame([entityEvent("user.updated", "u1", 2, leak)])).toEqual({
+      event: "user",
+      wire: {
+        id: "u1",
+        aggregateType: "user",
+        eventType: "user.updated",
+        version: 2,
+        createdAt: CREATED_AT,
+      },
     });
-  });
-
-  test("a payload smuggled into entity frame data never reaches the wire", async () => {
-    const frame = await firstFrame([
-      entityEvent("user", "updated", "u1", 2, {
-        payload: { changes: { email: "leak@example.test" } },
-        email: "leak@example.test",
-      }),
-    ]);
-
-    expect(frame.data).not.toContain("leak@example.test");
-    expect(JSON.parse(frame.data)).not.toHaveProperty("payload");
   });
 
   test("an entity no query lets the connection's role read gets no frame", async () => {
-    const frame = await firstFrame([
-      entityEvent("export-job", "created", "hidden", 1),
-      entityEvent("user", "created", "visible", 1),
-    ]);
-
-    expect(frame.event).toBe("user");
+    const hidden = entityEvent("export-job.created", "hidden", 1);
+    const { event } = await firstFrame([hidden, entityEvent("user.created", "visible", 1)]);
+    expect(event).toBe("user");
   });
 
-  const openToAll = { openToAll: { reason: "owner check lives in the handler" } };
-  const extractRegistry = createRegistry([
-    defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "documentExtract",
-          table: "document_extracts",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "list-extracts",
-        schema: z.object({}),
-        handler: async () => ({}),
-        access: openToAll,
-        liveEntities: ["documentExtract"],
-      });
-    }),
-  ]);
-
-  test.each<[string, SseRouteOptions["entityReadAccess"], string, string, number]>([
-    [
-      "an entity readable through an openToAll query",
-      new Map([["form-draft", [openToAll]]]),
-      "form-draft",
-      "someone-elses-draft",
-      7,
-    ],
-    [
-      "a camelCase entity signalled under its kebab-case aggregate type",
-      collectEntityReadAccess(extractRegistry),
-      "document-extract",
-      "someone-elses-extract",
-      3,
-    ],
-  ])("%s only signals the change, without id or version", async (...row) => {
-    const [, entityReadAccess, aggregateType, id, version] = row;
-    const frame = await firstFrame([entityEvent(aggregateType, "updated", id, version)], {
-      anonymousLiveEntities: new Set(),
-      entityReadAccess,
-    });
-
-    expect(frame.event).toBe(aggregateType);
-    const wire = JSON.parse(frame.data);
-    expect(wire).not.toHaveProperty("id");
-    expect(wire).not.toHaveProperty("version");
+  test("an event without aggregateType keeps its type as the frame name", async () => {
+    const own = { id: "m1", userId: TestUsers.user.id, notificationType: "info", title: "Hi" };
+    const { event } = await firstFrame([delivered(own)]);
+    expect(event).toBe("channel-in-app:event:delivered");
   });
 
-  describe("row-filtered read access", () => {
-    const registry = createRegistry([
-      defineFeature("demo", (r) => {
-        r.entity(
-          createEntity({
-            name: "contract",
-            table: "contracts",
-            fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-            access: { read: { Admin: "all", Driver: from("user:id", "assigneeId") } },
-          }),
-        );
-        r.queryHandler({
-          name: "list-contracts",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { roles: ["Admin", "Driver"] },
-          liveEntities: ["contract"],
-        });
-        const started = r.defineEvent("plan-started", z.object({}), { piiFields: "none" });
-        r.projection({
-          name: "plan",
-          source: "subscription",
-          table: pgTable("read_sse_route_plans", { id: pgUuid("id").primaryKey() }),
-          apply: { [started.name]: async () => {} },
-        });
-        r.queryHandler({
-          name: "current-plan",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { roles: ["Admin"] },
-          liveSources: ["subscription"],
-        });
-      }),
-    ]);
-
-    async function firstContractSignal(
-      user: SessionUser,
-      aggregateType = "contract",
-    ): Promise<Record<string, unknown>> {
-      const frame = await firstFrame(
-        [entityEvent(aggregateType, "updated", "unassigned-contract", 4)],
-        {
-          anonymousLiveEntities: new Set(),
-          entityReadAccess: collectEntityReadAccess(registry),
-          entityRowReadMaps: collectEntityRowReadMaps(registry),
-        },
-        user,
-      );
-      return JSON.parse(frame.data);
-    }
-
-    test.each<[string, SessionUser, string]>([
-      ["a role limited to its own rows", TestUsers.driver, "contract"],
-      ["an event stream named as live source, even to an admin,", TestUsers.admin, "subscription"],
-    ])("%s signals without id or version", async (_name, user, aggregateType) => {
-      const wire = await firstContractSignal(user, aggregateType);
-      expect(wire).toMatchObject({ aggregateType });
-      expect(wire).not.toHaveProperty("id");
-      expect(wire).not.toHaveProperty("version");
-    });
-
-    test("a role that reads every row still gets id and version", async () => {
-      const wire = await firstContractSignal(TestUsers.admin);
-      expect(wire).toMatchObject({ id: "unassigned-contract", version: 4 });
-    });
-  });
-
-  const delivered = (data: object): SseEvent => ({
-    type: "channel-in-app:event:delivered",
-    data: { ...data },
-  });
-
-  test("non-entity events (no aggregateType) keep event.type as the frame name", async () => {
-    const data = { id: "m1", userId: TestUsers.user.id, notificationType: "info", title: "Hi" };
-    const frame = await firstFrame([delivered(data)]);
-    expect(frame.event).toBe("channel-in-app:event:delivered");
-  });
-
-  test("frames addressed to another user or to nobody are dropped, only own frames pass", async () => {
-    const frame = await firstFrame([
+  test("frames addressed to another user or to nobody are dropped", async () => {
+    const { wire } = await firstFrame([
       delivered({ id: "other", userId: TestUsers.admin.id, title: "not for you" }),
       delivered({ id: "nobody", title: "no addressee" }),
       delivered({ id: "mine", userId: TestUsers.user.id, title: "for you" }),
     ]);
-    expect(JSON.parse(frame.data).id).toBe("mine");
+    expect(wire.id).toBe("mine");
   });
 });
 
-describe("sse-route access invalidation", () => {
-  type Recording = {
-    broker: SseBroker;
-    credentials: AccessInvalidationCredential[];
-    invalidate: Promise<() => void>;
-    removeClientCalls: number;
-    unsubscribeCalls: number;
+describe("whose signals name the record", () => {
+  const openToAll = { openToAll: { reason: "owner check lives in the handler" } };
+  const fields = { title: createTextField({ personal: false, reason: "test_fixture" }) };
+  const answer = { schema: z.object({}), handler: async () => ({}) };
+  const registry = createRegistry([
+    defineFeature("demo", (r) => {
+      const access = { read: { Admin: "all", Driver: from("user:id", "assigneeId") } } as const;
+      r.entity(createEntity({ name: "contract", table: "contracts", fields, access }));
+      r.entity(createEntity({ name: "documentExtract", table: "document_extracts", fields }));
+      const started = r.defineEvent("plan-started", z.object({}), { piiFields: "none" });
+      r.projection({
+        name: "plan",
+        source: "subscription",
+        table: pgTable("read_sse_route_plans", { id: pgUuid("id").primaryKey() }),
+        apply: { [started.name]: async () => {} },
+      });
+      r.queryHandler({
+        ...answer,
+        name: "list-extracts",
+        access: openToAll,
+        liveEntities: ["documentExtract"],
+      });
+      r.queryHandler({
+        ...answer,
+        name: "list-contracts",
+        access: { roles: ["Admin", "Driver"] },
+        liveEntities: ["contract"],
+      });
+      r.queryHandler({
+        ...answer,
+        name: "current-plan",
+        access: { roles: ["Admin"] },
+        liveSources: ["subscription"],
+      });
+    }),
+  ]);
+  const byRegistry: SseRouteOptions = {
+    anonymousLiveEntities: new Set(),
+    entityReadAccess: collectEntityReadAccess(registry),
+    entityRowReadMaps: collectEntityRowReadMaps(registry),
+  };
+  // Without row maps the openToAll rule alone has to hide the id.
+  const extractOnly = { ...byRegistry, entityRowReadMaps: undefined };
+  const draftOnly = { ...extractOnly, entityReadAccess: new Map([["form-draft", [openToAll]]]) };
+
+  test.each<[string, SseRouteOptions, SessionUser, string]>([
+    ["an entity readable through openToAll", draftOnly, TestUsers.user, "form-draft"],
+    [
+      "a camelCase entity under its kebab-case type",
+      extractOnly,
+      TestUsers.user,
+      "document-extract",
+    ],
+    ["a role limited to its own rows", byRegistry, TestUsers.driver, "contract"],
+    [
+      "an event stream as live source, even to an admin",
+      byRegistry,
+      TestUsers.admin,
+      "subscription",
+    ],
+  ])("no id or version: %s", async (_label, options, user, aggregateType) => {
+    const updated = entityEvent(`${aggregateType}.updated`, "someone-elses", 4);
+    const { event, wire } = await firstFrame([updated], options, user);
+    expect(event).toBe(aggregateType);
+    expect(wire).toMatchObject({ aggregateType });
+    expect(wire).not.toHaveProperty("id");
+    expect(wire).not.toHaveProperty("version");
+  });
+
+  test("a role that reads every row gets id and version", async () => {
+    const updated = entityEvent("contract.updated", "unassigned-contract", 4);
+    const { wire } = await firstFrame([updated], byRegistry, TestUsers.admin);
+    expect(wire).toMatchObject({ id: "unassigned-contract", version: 4 });
+  });
+});
+
+describe("the end of a stream", () => {
+  const session: SessionUser = { ...TestUsers.user, sid: "sid-1" };
+  const readToEnd = async (reader: FrameReader) => {
+    while (!(await reader.read()).done);
   };
 
-  function createRecordingBroker(): Recording {
-    let resolveInvalidate!: (cb: () => void) => void;
-    const recording: Recording = {
-      credentials: [],
-      invalidate: new Promise<() => void>((resolve) => {
-        resolveInvalidate = resolve;
-      }),
-      removeClientCalls: 0,
-      unsubscribeCalls: 0,
-      broker: stubBroker({
-        removeClient: () => {
-          recording.removeClientCalls++;
-        },
-        subscribeAccessInvalidation: (_userId, onInvalidate, credential) => {
-          if (credential) recording.credentials.push(credential);
-          resolveInvalidate(onInvalidate);
-          return () => {
-            recording.unsubscribeCalls++;
-          };
-        },
-      }),
-    };
-    return recording;
-  }
-
-  async function openStream(recording: Recording, sid: string, ttlSeconds?: number) {
-    const jwt = createJwtHelper(JWT_SECRET, "kumiko", ttlSeconds);
-    const token = await jwt.sign({ ...TestUsers.user, sid });
-    const app = new Hono();
-    app.use("/api/*", authMiddleware(jwt));
-    app.route("/api", createSseRoute(recording.broker, NO_ANONYMOUS_ENTITIES));
-    const response = await app.request("/api/sse", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    return response.body!.getReader();
-  }
-
-  async function expectReleasedOnceAtEnd(
-    reader: Awaited<ReturnType<typeof openStream>>,
-    recording: Recording,
-  ) {
-    let done = false;
-    while (!done) {
-      ({ done } = await reader.read());
-    }
-    expect(recording.removeClientCalls).toBe(1);
-    expect(recording.unsubscribeCalls).toBe(1);
-  }
-
-  test("subscribes with the session id of the token as credential", async () => {
-    const recording = createRecordingBroker();
-    const reader = await openStream(recording, "sid-1");
-    await recording.invalidate;
-    await reader.cancel();
-
-    expect(recording.credentials).toEqual([{ sid: "sid-1" }]);
-  });
-
-  test("invalidation ends the response and releases client and subscription exactly once", async () => {
-    const recording = createRecordingBroker();
-    const reader = await openStream(recording, "sid-1");
+  test("access invalidation, subscribed per session, releases client and subscription once", async () => {
+    const recording = recordingBroker();
+    const reader = await sseApp(recording.broker).open(session);
     const invalidate = await recording.invalidate;
-
+    expect(recording.credentials).toStrictEqual([{ sid: "sid-1" }]);
     invalidate();
-
-    await expectReleasedOnceAtEnd(reader, recording);
+    await readToEnd(reader);
+    expect(recording.released.sort()).toEqual(["client", "subscription"]);
   });
 
-  test("a stream outlasting its JWT ends on its own and releases client and subscription exactly once", async () => {
-    const recording = createRecordingBroker();
-    // exp is floor(now) + ttl: with a 1 s TTL the token can expire before the request is
-    // verified, the route never subscribes and the test hangs. 2 s leaves at least 1 s.
-    const reader = await openStream(recording, "sid-1", 2);
+  test("a stream outlasting its JWT ends on its own and releases both once", async () => {
+    const recording = recordingBroker();
+    // exp is floor(now) + ttl: with a 1 s TTL the token can expire before the request is verified,
+    // the route never subscribes and the test hangs. 2 s leaves at least 1 s.
+    const reader = await sseApp(recording.broker, USER_MAY_READ_USERS, 2).open(session);
     await recording.invalidate;
-
-    await expectReleasedOnceAtEnd(reader, recording);
+    await readToEnd(reader);
+    expect(recording.released.sort()).toEqual(["client", "subscription"]);
   });
 });
 
-describe("sse-route backpressure", () => {
-  const userUpdated = (n: number) => entityEvent("user", "updated", `u${n}`, n + 1);
+describe("backpressure", () => {
+  const channel = tenantChannel(TestUsers.user.tenantId);
 
-  async function openClients(clock: { now: number }) {
-    const local = createSseBroker();
-    let resolveNextAdded!: () => void;
-    let nextAdded = Promise.resolve();
-    const broker: SseBroker = {
-      ...local,
-      addClient(channel, send, close) {
-        const id = local.addClient(channel, send, close);
-        resolveNextAdded();
-        return id;
-      },
-    };
-    const { app, token } = await buildSseApp(broker, {
-      ...NO_ANONYMOUS_ENTITIES,
-      now: () => clock.now,
-    });
-    const open = async () => {
-      nextAdded = new Promise<void>((resolve) => {
-        resolveNextAdded = resolve;
-      });
-      const response = await app.request("/api/sse", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      await nextAdded;
-      return response.body!.getReader();
-    };
-    return { local, open, channel: tenantChannel(TestUsers.user.tenantId) };
+  async function openClients(count: number) {
+    const clock = { now: 0 };
+    const broker = createSseBroker();
+    const { open } = sseApp(broker, { ...USER_MAY_READ_USERS, now: () => clock.now });
+    const readers = await Promise.all(Array.from({ length: count }, () => open()));
+    await waitFor(async () => expect(broker.getClientCount(channel)).toBe(count));
+    const push = (n: number) =>
+      broker.pushToChannel(channel, entityEvent("user.updated", `u${n}`, n + 1));
+    return { clock, broker, readers, push };
   }
 
-  test("a reading client receives a synchronous burst far above the old queue limit and stays connected", async () => {
-    const clock = { now: 0 };
-    const { local, open, channel } = await openClients(clock);
-    const reader = await open();
-
-    const burst = 1000;
-    for (let n = 0; n < burst; n++) local.pushToChannel(channel, userUpdated(n));
-
-    for (let n = 0; n < burst; n++) {
-      const frame = await readNextEntityFrame(reader);
-      expect(JSON.parse(frame.data).id).toBe(`u${n}`);
-    }
-    expect(local.getClientCount(channel)).toBe(1);
-    await reader.cancel();
+  test("a reading client receives a burst far above the old queue limit", async () => {
+    const { broker, readers, push } = await openClients(1);
+    const burst = Array.from({ length: 1000 }, (_, n) => n);
+    for (const n of burst) push(n);
+    const ids: string[] = [];
+    for (const _ of burst) ids.push(await readId(readers[0]!));
+    expect(ids).toEqual(burst.map((n) => `u${n}`));
+    expect(broker.getClientCount(channel)).toBe(1);
+    await readers[0]!.cancel();
   });
 
-  test("a client without progress past the stall timeout is dropped and released while others keep receiving", async () => {
-    const clock = { now: 0 };
-    const { local, open, channel } = await openClients(clock);
-    await open();
-    const fastReader = await open();
-    expect(local.getClientCount(channel)).toBe(2);
-
-    for (let n = 0; n < 3; n++) {
-      local.pushToChannel(channel, userUpdated(n));
-      expect(JSON.parse((await readNextEntityFrame(fastReader)).data).id).toBe(`u${n}`);
+  test("a client without progress past the stall timeout is dropped, others keep receiving", async () => {
+    const { clock, broker, readers, push } = await openClients(2);
+    const fastReader = readers[1]!;
+    for (const n of [0, 1, 2]) {
+      push(n);
+      expect(await readId(fastReader)).toBe(`u${n}`);
     }
-    expect(local.getClientCount(channel)).toBe(2);
+    expect(broker.getClientCount(channel)).toBe(2);
 
     // let the fast client's last write settle before the clock jumps
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await Bun.sleep(0);
     clock.now += SSE_STALLED_CLIENT_TIMEOUT_MS + 1;
-    local.pushToChannel(channel, userUpdated(3));
-    expect(JSON.parse((await readNextEntityFrame(fastReader)).data).id).toBe("u3");
-
-    expect(local.getClientCount(channel)).toBe(1);
-    local.pushToChannel(channel, userUpdated(4));
-    expect(JSON.parse((await readNextEntityFrame(fastReader)).data).id).toBe("u4");
+    push(3);
+    expect(await readId(fastReader)).toBe("u3");
+    expect(broker.getClientCount(channel)).toBe(1);
+    push(4);
+    expect(await readId(fastReader)).toBe("u4");
     await fastReader.cancel();
   });
 });
 
-describe("sse-route connection limit", () => {
-  async function openLimitedApp() {
-    const { app, token } = await buildSseApp(createSseBroker());
-    const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
-    const requestSse = (bearer: string) =>
-      app.request("/api/sse", { headers: { Authorization: `Bearer ${bearer}` } });
-    const fillQuota = async () => {
-      for (let n = 0; n < SSE_MAX_CONNECTIONS_PER_USER; n++) {
-        const response = await requestSse(token);
-        expect(response.status).toBe(200);
-        readers.push(response.body!.getReader());
-      }
-    };
-    const cancelAll = async () => {
-      await Promise.all(readers.map((reader) => reader.cancel()));
-    };
-    return { token, readers, requestSse, fillQuota, cancelAll };
-  }
-
-  test("rejects the connection beyond SSE_MAX_CONNECTIONS_PER_USER with 429", async () => {
-    const { token, requestSse, fillQuota, cancelAll } = await openLimitedApp();
-    try {
-      await fillQuota();
-      const rejected = await requestSse(token);
-      expect(rejected.status).toBe(429);
-      const body = (await rejected.json()) as { error: { code: string } };
-      expect(body.error.code).toBe("sse_connection_limit");
-    } finally {
-      await cancelAll();
-    }
+describe("connection limit", () => {
+  const bodies: ReadableStream<Uint8Array>[] = [];
+  afterEach(async () => {
+    await Promise.all(bodies.splice(0).map((body) => body.cancel()));
   });
 
-  test("another user is not affected by the cap", async () => {
-    const { requestSse, fillQuota, cancelAll } = await openLimitedApp();
-    try {
-      await fillQuota();
-      const adminToken = await createJwtHelper(JWT_SECRET).sign(TestUsers.admin);
-      const response = await requestSse(adminToken);
-      expect(response.status).toBe(200);
-      await response.body!.cancel();
-    } finally {
-      await cancelAll();
-    }
+  async function fullQuota() {
+    const { request } = sseApp(createSseBroker());
+    const connect = async (user?: SessionUser) => {
+      const response = await request(user);
+      if (response.status === 200) bodies.push(response.body!);
+      return response;
+    };
+    const statuses: number[] = [];
+    for (let n = 0; n < SSE_MAX_CONNECTIONS_PER_USER; n += 1)
+      statuses.push((await connect()).status);
+    return { connect, statuses };
+  }
+
+  test("the connection beyond the quota gets 429, another user is not affected", async () => {
+    const { connect, statuses } = await fullQuota();
+    expect(statuses).toEqual(Array(SSE_MAX_CONNECTIONS_PER_USER).fill(200));
+    const rejected = await connect();
+    expect(rejected.status).toBe(429);
+    expect(await rejected.json()).toMatchObject({ error: { code: "sse_connection_limit" } });
+    expect((await connect(TestUsers.admin)).status).toBe(200);
   });
 
   test("closing a stream frees its slot", async () => {
-    const { token, readers, requestSse, fillQuota, cancelAll } = await openLimitedApp();
-    try {
-      await fillQuota();
-      expect((await requestSse(token)).status).toBe(429);
-      await readers[0]!.cancel();
-      await waitFor(async () => {
-        const response = await requestSse(token);
-        expect(response.status).toBe(200);
-        readers.push(response.body!.getReader());
-      });
-    } finally {
-      await cancelAll();
-    }
+    const { connect } = await fullQuota();
+    expect((await connect()).status).toBe(429);
+    await bodies.shift()!.cancel();
+    await waitFor(async () => expect((await connect()).status).toBe(200));
   });
+});
+
+test("a row load that runs into its timeout is cancelled and costs only the row", async () => {
+  const fields = { title: createTextField({ personal: false, reason: "test_fixture" }) };
+  const admins = { access: { roles: ["Admin"] } };
+  const registry = createRegistry([
+    defineFeature("demo", (r) => {
+      const thing = createEntity({ name: "thing", table: "row_source_things", fields });
+      r.crud(thing, { write: admins, read: admins });
+    }),
+  ]);
+  let signal: AbortSignal | undefined;
+  const source = createSseRowSource({
+    registry,
+    windowMs: 0,
+    loadTimeoutMs: 1,
+    query: () => {
+      signal = requestContext.get()?.signal;
+      return new Promise(() => {});
+    },
+  });
+  expect(source.mayCarryRow(TestUsers.admin, "thing")).toBe(true);
+  expect(await source.loadRow(TestUsers.admin, "thing", "id-1", 1)).toBeUndefined();
+  expect(signal?.aborted).toBe(true);
 });

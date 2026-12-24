@@ -211,7 +211,7 @@ describe("the check for abuse", () => {
     expect(alert?.key).toContain(tokenId);
     expect(alert?.unknown).toBe(false);
     // The idempotency key is what stops a second message.
-    expect((await checkTenant(tenantId)).map(({ key }) => key)).toEqual([alert?.key]);
+    expect((await checkTenant(tenantId)).map(({ key }) => key)).toStrictEqual([alert?.key]);
   });
 
   test("a token whose facts cannot be read still gets its warning, the others too", async () => {

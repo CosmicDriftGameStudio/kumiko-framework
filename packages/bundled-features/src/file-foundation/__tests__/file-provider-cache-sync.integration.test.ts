@@ -1,186 +1,120 @@
 // A provider-config write on one pod, or a secret write on any pod, must drop
 // the cached per-tenant file provider so the next upload rebuilds it.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { defineFeature, FILE_PROVIDER_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/engine";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  defineFeature,
+  FILE_PROVIDER_CONFIG_KEY,
+  FILE_STORAGE_PROVIDER_ENV,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   createFilesFeature,
   createInMemoryFileProvider,
-  type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   buildMultipartBody,
+  createTestMasterKeyProvider,
   patchFileInstanceofForBunTest,
   setupTestStackForSuite,
+  userOfNewTenant,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createTestDb,
-  setupTestStack,
-  type TestDb,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
+import { createTestDb, type TestDb, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { configStackOptions } from "../../config/__tests__/config-stage.ts";
 import { createDeclaredKeysFeature } from "../../secrets/__tests__/declared-keys-feature.ts";
-import { createSecretsFeature } from "../../secrets/feature.ts";
-import { createSecretsContext } from "../../secrets/secrets-context.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createFileFoundationFeature } from "../feature.ts";
 
-const admin = createTestUser({ id: 31, roles: ["TenantAdmin", "SystemAdmin"] });
-
-type CountingProvider = {
-  readonly store: InMemoryFileProvider;
-  readonly feature: ReturnType<typeof defineFeature>;
-  builds: () => number;
-};
-
-function createCountingProvider(name: string): CountingProvider {
+function countingProvider(name: string) {
   const store = createInMemoryFileProvider();
-  let buildCount = 0;
-  const feature = defineFeature(`test-file-provider-${name}`, (r) => {
+  let builds = 0;
+  const feature = defineFeature(`test-file-${name}`, (r) => {
     r.requires({ features: ["file-foundation"] });
     r.applyExtension({
       name: "fileProvider",
       entity: name,
       build: async () => {
-        buildCount += 1;
+        builds += 1;
         return store;
       },
     });
   });
-  return { store, feature, builds: () => buildCount };
+  return { store, feature, builds: () => builds };
 }
 
-async function upload(stack: TestStack): Promise<string> {
-  const token = await stack.jwt.sign(admin);
-  const fd = new FormData();
-  fd.append(
-    "file",
-    new File([Buffer.from("%PDF-1.4 minimal")], "doc.pdf", { type: "application/pdf" }),
-  );
-  const { body, contentType } = await buildMultipartBody(fd);
-  const res = await stack.app.request("/api/files", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-    body,
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { storageKey: string }).storageKey;
-}
+const newOperator = () => userOfNewTenant(["TenantAdmin", "SystemAdmin"]);
+const providerOld = countingProvider("provider-old");
+const providerNew = countingProvider("provider-new");
+const declared = createDeclaredKeysFeature();
+const masterKeyProvider = createTestMasterKeyProvider();
+let sharedDb: TestDb;
 
-function masterKeys() {
-  return createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-}
-
-describe("file provider cache across instances", () => {
-  const providerOld = createCountingProvider("provider-old");
-  const providerNew = createCountingProvider("provider-new");
-  let sharedDb: TestDb;
-  let podA: TestStack;
-  let podB: TestStack;
-
-  async function bootPod(sharedRedisWith?: TestStack): Promise<TestStack> {
-    const resolver = createConfigResolver();
-    const pod = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createFilesFeature(),
-        createFileFoundationFeature(),
-        providerOld.feature,
-        providerNew.feature,
-      ],
-      dbName: sharedDb.dbName,
-      persistentDb: true,
-      cacheSync: true,
-      ...(sharedRedisWith && { sharedRedisWith }),
-      extraContext: ({ registry }) => ({
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      }),
-    });
-    return pod;
-  }
-
-  beforeAll(async () => {
-    patchFileInstanceofForBunTest();
-    sharedDb = await createTestDb({ applicationRole: true });
-    podA = await bootPod();
-    podB = await bootPod(podA);
-  });
-
-  afterAll(async () => {
-    await podB.cleanup();
-    await podA.cleanup();
-    await sharedDb.cleanup();
-  });
-
-  test("a provider-config write on pod A redirects uploads on pod B", async () => {
-    await podA.http.writeOk(
-      "config:write:set",
-      { key: FILE_PROVIDER_CONFIG_KEY, value: "provider-old" },
-      admin,
-    );
-    const oldKey = await upload(podB);
-    expect(await providerOld.store.exists(oldKey)).toBe(true);
-
-    await podA.http.writeOk(
-      "config:write:set",
-      { key: FILE_PROVIDER_CONFIG_KEY, value: "provider-new" },
-      admin,
-    );
-
-    await waitFor(async () => providerNew.store.exists(await upload(podB)));
-  });
-});
-
-describe("file provider cache on secret writes", () => {
-  const counting = createCountingProvider("provider-secret");
-  const declared = createDeclaredKeysFeature();
-
-  const stack = setupTestStackForSuite(() => {
-    patchFileInstanceofForBunTest();
-    const resolver = createConfigResolver({
-      appOverrides: new Map([[FILE_PROVIDER_CONFIG_KEY, "provider-secret"]]),
-    });
-    const masterKeyProvider = masterKeys();
-
-    return {
-      features: [
-        createConfigFeature(),
+const podForSuite = (sharedRedisWith?: TestStack) =>
+  setupTestStackForSuite(() =>
+    configStackOptions(
+      [
         createFilesFeature(),
         createFileFoundationFeature(),
         createSecretsFeature(),
         declared.feature,
-        counting.feature,
+        providerOld.feature,
+        providerNew.feature,
       ],
-      extraContext: ({ registry, db }) => ({
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-        secrets: createSecretsContext({ db, masterKeyProvider, registry }),
-      }),
-    };
+      {
+        env: { [FILE_STORAGE_PROVIDER_ENV]: "provider-old" },
+        dbName: sharedDb.dbName,
+        persistentDb: true,
+        cacheSync: true,
+        sharedRedisWith,
+        context: ({ db, registry }) => ({
+          secrets: createSecretsContext({ db, masterKeyProvider, registry }),
+        }),
+      },
+    ),
+  );
+
+beforeAll(async () => {
+  patchFileInstanceofForBunTest();
+  sharedDb = await createTestDb({ applicationRole: true });
+});
+const podA = podForSuite();
+const podB = podForSuite(podA);
+afterAll(() => sharedDb.cleanup());
+
+async function upload(pod: TestStack, user: SessionUser): Promise<string> {
+  const form = new FormData();
+  form.append("file", new File(["%PDF-1.4 minimal"], "doc.pdf", { type: "application/pdf" }));
+  const { body, contentType } = await buildMultipartBody(form);
+  const response = await pod.app.request("/api/files", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await pod.jwt.sign(user)}`, "Content-Type": contentType },
+    body,
   });
+  expect(response.status).toBe(201);
+  const { storageKey }: { storageKey: string } = await response.json();
+  return storageKey;
+}
 
-  test("secrets:write:set drops the cached provider so the next upload rebuilds it", async () => {
-    await upload(stack);
-    await upload(stack);
-    expect(counting.builds()).toBe(1);
+test("a provider-config write on pod A redirects uploads on pod B", async () => {
+  const operator = newOperator();
+  expect(await providerOld.store.exists(await upload(podB, operator))).toBe(true);
 
-    await stack.http.writeOk(
-      "secrets:write:set",
-      { key: declared.keys.plain.name, value: "rotated" },
-      admin,
-    );
+  const selection = { key: FILE_PROVIDER_CONFIG_KEY, value: "provider-new" };
+  await podA.http.writeOk("config:write:set", selection, operator);
 
-    await upload(stack);
-    expect(counting.builds()).toBe(2);
-  });
+  await waitFor(async () => providerNew.store.exists(await upload(podB, operator)));
+});
+
+test("a secret write drops the cached provider so the next upload rebuilds it", async () => {
+  const operator = newOperator();
+  const buildsBefore = providerOld.builds();
+  await upload(podA, operator);
+  await upload(podA, operator);
+  expect(providerOld.builds()).toBe(buildsBefore + 1);
+
+  const secret = { key: declared.keys.plain.name, value: "test-only-rotated" };
+  await podA.http.writeOk("secrets:write:set", secret, operator);
+
+  await upload(podA, operator);
+  expect(providerOld.builds()).toBe(buildsBefore + 2);
 });

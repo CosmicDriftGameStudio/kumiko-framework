@@ -53,8 +53,8 @@ import {
   SignatureJobs,
   SignatureQueries,
 } from "../web/constants.ts";
-import { leaseHostFeature, seedLease } from "./lease-host.ts";
 import { makePng, toBase64 } from "./png-fixture.ts";
+import { leaseFeature, signaturesOf } from "./signature-stage.ts";
 
 const JOB = "signature:job:erase-keys-of-forgotten-signers";
 const TENANT = testTenantId(7);
@@ -72,7 +72,7 @@ const stack = setupTestStackForSuite(() => {
       ...identityFeatures(),
       ...userDataRightsFeatures(),
       createFilesFeature(),
-      leaseHostFeature,
+      leaseFeature,
       snapshotFeature,
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
@@ -155,7 +155,7 @@ async function requestWithAdaAndGrace() {
       subjectType: "lease",
       subjectId: "lease-1",
       hostType: "lease",
-      hostId: await seedLease(stack.db, TENANT, USER),
+      hostId: await signaturesOf(stack, USER).lease(),
       signers: [
         { name: "Ada", email: "ada@example.test" },
         { name: "Grace", email: "grace@example.test" },

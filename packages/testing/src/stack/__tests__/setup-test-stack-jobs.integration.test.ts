@@ -1,9 +1,4 @@
-// Drives the manual `ctx.services.jobRunner.dispatch(...)` path a write handler
-// uses directly — distinct from the auto-trigger path covered by
-// entrypoint-job-wiring.integration.test.ts, which reads a different
-// context slot and isn't guaranteed by this test passing.
-
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   buildEnvConfigOverrides,
@@ -13,269 +8,378 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
 import { createFileProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/file-provider-inmemory";
-import { defineFeature, FILE_STORAGE_PROVIDER_ENV } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  emitEvent,
+  FILE_STORAGE_PROVIDER_ENV,
+  SYSTEM_ROLE,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { DEFAULT_EVENT_DISPATCHER_BATCH_SIZE } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Redis } from "ioredis";
 import * as z from "zod";
-import { createTestEnvelopeCipher, waitFor } from "../../helpers/index.ts";
+import { createTestEnvelopeCipher, runJob, waitFor } from "../../helpers/index.ts";
+import { setupTestStackForSuite } from "../../helpers/test-stack-for-suite.ts";
+import { createJobFailureTracker, drainJobs } from "../drain-jobs.ts";
 import { testRunQueueNamePrefix } from "../test-run.ts";
-import { setupTestStack, type TestStack } from "../test-stack.ts";
+import { setupTestStack } from "../test-stack.ts";
 
-const jobRuns: Array<{ name: string; payload: Record<string, unknown> }> = [];
+const RECORD_JOB = "stackjobs:job:record";
 
-const manualDispatchFeature = defineFeature("manualdispatch", (r) => {
+/** What the jobs of the running test left behind. */
+const recorded: unknown[] = [];
+beforeEach(() => {
+  recorded.length = 0;
+});
+
+const stackJobsFeature = defineFeature("stackjobs", (r) => {
+  const value = z.object({ value: z.string() });
+  const started = r.defineEvent("started", value, { piiFields: "none" });
+  const relayed = r.defineEvent("relayed", value, { piiFields: "none" });
+  const filler = r.defineEvent("filler", z.object({ index: z.number() }), { piiFields: "none" });
+  const newAggregate = () => ({
+    aggregateId: crypto.randomUUID(),
+    expectedVersion: 0,
+    aggregateType: "stackjobs",
+  });
+
+  r.job({
+    name: "record",
+    trigger: { manual: true },
+    runIn: "worker",
+    handler: async (payload) => {
+      recorded.push(payload["value"]);
+    },
+  });
   r.writeHandler({
-    name: "create",
-    schema: z.object({ note: z.string() }),
+    name: "dispatch-record",
+    schema: value,
+    access: { roles: ["Admin"] },
     handler: async (event, ctx) => {
-      // Exact repro: bracket-access, dynamic context extension —
-      // not a typed HandlerContext field (mirrors trigger.write.ts).
+      // Not a typed HandlerContext field: apps reach it through the open context, as here.
       const jobRunner = ctx.services.jobRunner as
         | { dispatch: (name: string, payload: Record<string, unknown>) => Promise<string> }
         | undefined;
-      if (!jobRunner) {
-        return writeFailure(new InternalError({ message: "no jobRunner on ctx" }));
-      }
-      await jobRunner.dispatch("manualdispatch:job:record", { note: event.payload.note });
-      return { isSuccess: true as const, data: { id: 1, note: event.payload.note } };
-    },
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.job({
-    name: "record",
-    trigger: { manual: true },
-    runIn: "worker",
-    handler: async (payload) => {
-      jobRuns.push({ name: "manualdispatch:job:record", payload });
+      if (!jobRunner) return writeFailure(new InternalError({ message: "no jobRunner on ctx" }));
+      await jobRunner.dispatch(RECORD_JOB, event.payload);
+      return { isSuccess: true, data: {} };
     },
   });
-});
 
-// setupTestStack used to hand jobs a bare
-// `{ db, registry }` context literal — nothing else buildServer's request
-// path gets (obs.metricsFor, searchAdapter, ...). A job could pass in tests
-// while reading a field only prod's context has, then break silently on
-// deploy. This job records which fields actually arrived.
-const jobContextFields: Array<{
-  hasMetricsFor: boolean;
-  hasSearchAdapter: boolean;
-  hasEffectiveFeatures: boolean;
-}> = [];
-
-const jobContextFeature = defineFeature("jobcontextcheck", (r) => {
+  // start → event → job-a → relay → event → job-b: a job that leads to another one only through
+  // the event dispatcher.
+  r.writeHandler({
+    name: "start",
+    schema: value,
+    access: { roles: ["Admin"] },
+    handler: async (event, ctx) => {
+      await emitEvent(ctx, started, { ...newAggregate(), payload: event.payload });
+      return { isSuccess: true, data: {} };
+    },
+  });
   r.job({
-    name: "record",
-    trigger: { manual: true },
-    runIn: "worker",
-    handler: async (_payload, context) => {
-      jobContextFields.push({
-        hasMetricsFor: context.obs.metricsFor !== undefined,
-        hasSearchAdapter: context.services.searchAdapter !== undefined,
-        hasEffectiveFeatures: context.services.effectiveFeatures !== undefined,
+    name: "job-a",
+    trigger: { on: started.name },
+    retries: 0,
+    handler: async (payload, ctx) => {
+      await ctx.dispatch.write("stackjobs:write:relay", {
+        value: payload["value"],
+        fillerCount: 0,
       });
     },
   });
-});
-
-const jobFileReads: string[] = [];
-
-const jobFilesFeature = defineFeature("jobfilescheck", (r) => {
-  r.job({
-    name: "roundtrip",
-    trigger: { manual: true },
-    runIn: "worker",
-    handler: async (_payload, context) => {
-      const files = context.services.files;
-      if (!files) {
-        jobFileReads.push("no ctx.services.files");
-        return;
+  r.writeHandler({
+    name: "relay",
+    schema: value.extend({ fillerCount: z.number() }),
+    access: { roles: [SYSTEM_ROLE, "Admin"] },
+    handler: async (event, ctx) => {
+      for (let index = 0; index < event.payload.fillerCount; index++) {
+        await emitEvent(ctx, filler, { ...newAggregate(), payload: { index } });
       }
-      const handle = files.ref(`${context.systemUser.tenantId}/job-roundtrip.txt`);
-      await handle.write(new TextEncoder().encode("stored by the job"), "text/plain");
-      jobFileReads.push(new TextDecoder().decode(await handle.read()));
+      await emitEvent(ctx, relayed, {
+        ...newAggregate(),
+        payload: { value: event.payload.value },
+      });
+      return { isSuccess: true, data: {} };
     },
   });
-});
-
-const laneIsolationRuns: Array<{ from: unknown }> = [];
-
-const laneIsolationFeature = defineFeature("laneisolation", (r) => {
   r.job({
-    name: "record",
+    name: "job-b",
+    trigger: { on: relayed.name },
+    retries: 0,
+    handler: async (payload) => {
+      recorded.push(payload["value"]);
+    },
+  });
+
+  r.job({
+    name: "always-fails",
+    trigger: { manual: true },
+    retries: 0,
+    handler: async () => {
+      throw new Error("this job always fails");
+    },
+  });
+  r.job({
+    name: "second-attempt-succeeds",
+    trigger: { manual: true },
+    retries: 1,
+    backoff: { type: "fixed", delayMs: 10 },
+    handler: async () => {
+      recorded.push("attempt");
+      if (recorded.length === 1) throw new Error("first attempt fails on purpose");
+    },
+  });
+  // No tenant feature is mounted: the fan-out fails before a run of the job itself starts.
+  r.job({
+    name: "fan-out",
+    trigger: { manual: true },
+    perTenant: true,
+    retries: 0,
+    handler: async () => {},
+  });
+
+  r.job({
+    name: "look-at-context",
     trigger: { manual: true },
     runIn: "worker",
-    handler: async (payload) => {
-      laneIsolationRuns.push({ from: payload["from"] });
+    handler: async (_payload, { obs, services }) => {
+      recorded.push({
+        metricsFor: obs.metricsFor !== undefined,
+        searchAdapter: services.searchAdapter !== undefined,
+        effectiveFeatures: services.effectiveFeatures !== undefined,
+      });
+    },
+  });
+  r.job({
+    name: "store-a-file",
+    trigger: { manual: true },
+    runIn: "worker",
+    handler: async (_payload, { services, systemUser }) => {
+      if (!services.files) throw new Error("no ctx.services.files");
+      const file = services.files.ref(`${systemUser.tenantId}/job-roundtrip.txt`);
+      await file.write(new TextEncoder().encode("stored by the job"), "text/plain");
+      recorded.push(new TextDecoder().decode(await file.read()));
     },
   });
 });
 
-let stack: TestStack | undefined;
-let secondStack: TestStack | undefined;
+describe("a stack with jobs", () => {
+  const features = [
+    createConfigFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    stackJobsFeature,
+  ];
+  const stack = setupTestStackForSuite(() => ({
+    features,
+    jobs: { consumerLane: "worker" },
+    effectiveFeatures: () => new Set(features.map(({ name }) => name)),
+    // No `files` option: the provider comes from the mounted plugin, selected over config.
+    extraContext: ({ registry }) => {
+      const configResolver = createConfigResolver({
+        cipher: createTestEnvelopeCipher(randomBytes(32).toString("base64")),
+        appOverrides: new Map(
+          buildEnvConfigOverrides(registry, { [FILE_STORAGE_PROVIDER_ENV]: "inmemory" }),
+        ),
+      });
+      return {
+        configResolver,
+        configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
+      };
+    },
+  }));
 
-afterEach(async () => {
-  if (stack) await stack.cleanup();
-  if (secondStack) await secondStack.cleanup();
-  stack = undefined;
-  secondStack = undefined;
-});
-
-describe("setupTestStack({ jobs }) wires ctx.jobRunner for manual dispatch", () => {
-  test("write handler's ctx.jobRunner.dispatch(...) works end-to-end", async () => {
-    jobRuns.length = 0;
-    stack = await setupTestStack({
-      features: [manualDispatchFeature],
-      // consumerLane: this test has no separate consumer (unlike runDevApp's
-      // startDevJobRunners), so it must be the one running the job.
-      jobs: { consumerLane: "worker" },
-    });
-
-    await stack.http.writeOk("manualdispatch:write:create", { note: "hi" }, TestUsers.admin);
-
-    await waitFor(() => {
-      const run = jobRuns.find((e) => e.name === "manualdispatch:job:record");
-      expect(run).toBeDefined();
-      expect(run?.payload["note"]).toBe("hi");
-    });
+  test("a write handler starts a job through ctx.services.jobRunner", async () => {
+    await stack.http.writeOk("stackjobs:write:dispatch-record", { value: "hi" }, TestUsers.admin);
+    await stack.drainJobs();
+    expect(recorded).toEqual(["hi"]);
   });
 
-  test("without `jobs` opt-in, ctx.jobRunner stays undefined (no-op, not a throw)", async () => {
-    stack = await setupTestStack({ features: [manualDispatchFeature] });
-    expect(stack.jobRunner).toBeUndefined();
+  test("a job gets the request path context, without effectiveFeatures as in prod", async () => {
+    await runJob(stack, "stackjobs:job:look-at-context");
+    expect(recorded).toEqual([{ metricsFor: true, searchAdapter: true, effectiveFeatures: false }]);
+  });
 
-    // The handler itself guards against a missing jobRunner (writeFailure,
-    // not a thrown TypeError) — same contract as trigger.write.ts's cast.
-    const err = await stack.http.writeErr(
-      "manualdispatch:write:create",
-      { note: "hi" },
+  test("a job reaches the mounted file provider through ctx.services.files", async () => {
+    await runJob(stack, "stackjobs:job:store-a-file");
+    expect(recorded).toEqual(["stored by the job"]);
+  });
+
+  describe("drainJobs()", () => {
+    test("waits for the job that another job triggers through an event", async () => {
+      await stack.http.writeOk("stackjobs:write:start", { value: "hi" }, TestUsers.admin);
+      await stack.drainJobs();
+      expect(recorded).toEqual(["hi"]);
+    });
+
+    // Neither timer nor LISTEN/NOTIFY runs here: only drainJobs() itself moves the events on.
+    describe("while the event dispatcher is stopped", () => {
+      beforeAll(() => stack.eventDispatcher?.stop());
+      afterAll(() => stack.eventDispatcher?.start());
+
+      test("moves the events between the jobs on itself", async () => {
+        await stack.http.writeOk("stackjobs:write:start", { value: "alone" }, TestUsers.admin);
+        await stack.drainJobs();
+        expect(recorded).toEqual(["alone"]);
+      });
+
+      // Read through the enforced pool the newest event number was 0: every consumer counted as
+      // caught up and the drain ended after two batches.
+      test("works off a backlog of more than two dispatcher batches", async () => {
+        const fillerCount = 2 * DEFAULT_EVENT_DISPATCHER_BATCH_SIZE + 50;
+        const backlog = { value: "behind-the-backlog", fillerCount };
+        await stack.http.writeOk("stackjobs:write:relay", backlog, TestUsers.admin);
+        await stack.drainJobs();
+        expect(recorded).toEqual(["behind-the-backlog"]);
+      });
+    });
+
+    test("rejects once with the name and error of a failed job", async () => {
+      await expect(runJob(stack, "stackjobs:job:always-fails")).rejects.toThrow(
+        /stackjobs:job:always-fails.*this job always fails/s,
+      );
+      await expect(stack.drainJobs()).resolves.toBeUndefined();
+    });
+
+    test("rejects when a perTenant job cannot find out the tenants", async () => {
+      await expect(runJob(stack, "stackjobs:job:fan-out")).rejects.toThrow(
+        /requires either options.getActiveTenantIds/,
+      );
+    });
+
+    test("resolves when a retry succeeds", async () => {
+      await runJob(stack, "stackjobs:job:second-attempt-succeeds");
+      expect(recorded).toEqual(["attempt", "attempt"]);
+    });
+
+    const runnerCounting = (countPendingJobs: () => Promise<number>): JobRunner =>
+      Object.assign(Object.create(stack.jobRunner ?? null), { countPendingJobs });
+
+    test("an error of the drain itself keeps the job failures collected so far", async () => {
+      const tracker = createJobFailureTracker();
+      tracker.onJobFailed("stackjobs:job:always-fails", "job-1", "this job always fails");
+      const jobRunner = runnerCounting(async () => {
+        throw new Error("consumer dead");
+      });
+      await expect(drainJobs({ db: stack.db, jobRunner }, tracker)).rejects.toThrow(
+        /consumer dead.*stackjobs:job:always-fails: this job always fails/s,
+      );
+      expect(tracker.failures.size).toBe(0);
+    });
+
+    test("gives up at its deadline and says how many jobs are pending", async () => {
+      const jobRunner = runnerCounting(async () => 3);
+      await expect(
+        drainJobs({ db: stack.db, jobRunner }, createJobFailureTracker(), { timeoutMs: 100 }),
+      ).rejects.toThrow(/not drained after 100ms.*pending jobs: 3/s);
+    });
+  });
+});
+
+// On a stack of its own: a dead consumer stays dead.
+describe("drainJobs() and the event consumers", () => {
+  const stack = setupTestStackForSuite(() => ({
+    features: [
+      defineFeature("poisoned", (r) => {
+        const happened = r.defineEvent("happened", z.object({}), { piiFields: "none" });
+        r.writeHandler({
+          name: "poison",
+          schema: z.object({}),
+          access: { roles: ["Admin"] },
+          handler: async (_event, ctx) => {
+            await emitEvent(ctx, happened, {
+              aggregateId: crypto.randomUUID(),
+              expectedVersion: 0,
+              aggregateType: "poisoned",
+              payload: {},
+            });
+            return { isSuccess: true as const, data: {} };
+          },
+        });
+        r.multiStreamProjection({
+          name: "always-rejects",
+          apply: {
+            [happened.name]: async () => {
+              throw new Error("projection rejects every event");
+            },
+          },
+        });
+        r.job({ name: "idle", trigger: { manual: true }, handler: async () => {} });
+      }),
+    ],
+    jobs: { consumerLane: "worker" },
+  }));
+
+  test("a consumer without a state row rejects as not registered", async () => {
+    const { db, jobRunner, eventDispatcher } = stack;
+    if (!jobRunner || !eventDispatcher) throw new Error("expected a job runner and a dispatcher");
+    const unknownConsumer = Object.assign(Object.create(eventDispatcher), {
+      consumers: [{ name: "poisoned:consumer:unknown" }],
+      runOnce: async () => {},
+    });
+    await expect(
+      drainJobs({ db, jobRunner, eventDispatcher: unknownConsumer }, createJobFailureTracker()),
+    ).rejects.toThrow(/consumer "poisoned:consumer:unknown" not registered/);
+  });
+
+  test("a consumer that died rejects with its name and last error", async () => {
+    await stack.http.writeOk("poisoned:write:poison", {}, TestUsers.admin);
+    await expect(stack.drainJobs()).rejects.toThrow(
+      /consumer "poisoned:projection:always-rejects" is dead.*projection rejects every event/s,
+    );
+  });
+});
+
+test("without the jobs option handlers see no runner and drainJobs() says so", async () => {
+  const stack = await setupTestStack({ features: [stackJobsFeature] });
+  try {
+    expect(stack.jobRunner).toBeUndefined();
+    const refusal = await stack.http.writeErr(
+      "stackjobs:write:dispatch-record",
+      { value: "hi" },
       TestUsers.admin,
     );
-    expect(err.code).toBe("internal_error");
-  });
-});
-
-// Stack "api" consumes only the api lane, so its worker-lane job can only run
-// if the "worker" stack's consumer reads the same queue.
-describe("setupTestStack({ jobs }) queue isolation between parallel stacks", () => {
-  async function dispatchFromApiStackThenRunOwnJob(): Promise<void> {
-    await stack?.jobRunner?.dispatch("laneisolation:job:record", { from: "api-stack" });
-    await secondStack?.jobRunner?.dispatch("laneisolation:job:record", { from: "worker-stack" });
-    await waitFor(() => {
-      expect(laneIsolationRuns.some((run) => run.from === "worker-stack")).toBe(true);
-    });
+    expect(refusal.code).toBe("internal_error");
+    await expect(stack.drainJobs()).rejects.toThrow(/jobRunner is undefined/);
+  } finally {
+    await stack.cleanup();
   }
-
-  test("without an explicit queueNamePrefix, one stack's consumer never runs another stack's job", async () => {
-    laneIsolationRuns.length = 0;
-    [stack, secondStack] = await Promise.all([
-      setupTestStack({ features: [laneIsolationFeature], jobs: { consumerLane: "api" } }),
-      setupTestStack({ features: [laneIsolationFeature], jobs: { consumerLane: "worker" } }),
-    ]);
-
-    await dispatchFromApiStackThenRunOwnJob();
-
-    expect(laneIsolationRuns.map((run) => run.from)).toEqual(["worker-stack"]);
-  });
-
-  test("an explicit shared queueNamePrefix wins, so both stacks read one queue", async () => {
-    laneIsolationRuns.length = 0;
-    const queueNamePrefix = testRunQueueNamePrefix("laneisolation-shared");
-    [stack, secondStack] = await Promise.all([
-      setupTestStack({
-        features: [laneIsolationFeature],
-        jobs: { consumerLane: "api", queueNamePrefix },
-      }),
-      setupTestStack({
-        features: [laneIsolationFeature],
-        jobs: { consumerLane: "worker", queueNamePrefix },
-      }),
-    ]);
-
-    await dispatchFromApiStackThenRunOwnJob();
-
-    await waitFor(() => {
-      expect(laneIsolationRuns.map((run) => run.from).sort()).toEqual([
-        "api-stack",
-        "worker-stack",
-      ]);
-    });
-  });
 });
 
-describe("setupTestStack({ jobs }) job context matches the request-path context", () => {
-  test("job handler's context carries tracer + searchAdapter, mirrors prod's effectiveFeatures-less job context", async () => {
-    jobContextFields.length = 0;
-    stack = await setupTestStack({
-      features: [jobContextFeature],
-      jobs: { consumerLane: "worker" },
-      effectiveFeatures: () => new Set(["jobcontextcheck"]),
+// The first stack consumes only the api lane: its job can only run on the second one, and only if
+// both read the same queue.
+test.each([
+  { queues: "their own queues", queueNamePrefix: undefined, ran: ["worker-stack"] },
+  {
+    queues: "one queue under a shared queueNamePrefix",
+    queueNamePrefix: testRunQueueNamePrefix("stackjobs-shared"),
+    ran: ["api-stack", "worker-stack"],
+  },
+])("two parallel stacks read $queues", async ({ queueNamePrefix, ran }) => {
+  const stackConsuming = (consumerLane: "api" | "worker") =>
+    setupTestStack({
+      features: [stackJobsFeature],
+      jobs: { consumerLane, ...(queueNamePrefix && { queueNamePrefix }) },
     });
-
-    await stack.jobRunner?.dispatch("jobcontextcheck:job:record");
-
-    await waitFor(() => {
-      expect(jobContextFields.length).toBeGreaterThan(0);
-    });
-    // effectiveFeatures deliberately stays OUT of the job/appContext
-    // (prod only carries it in dispatcherOptions.effectiveFeatures, consumed
-    // by the command-dispatcher) — putting it here would let a job read
-    // `ctx.services.effectiveFeatures` green in tests and break on deploy.
-    expect(jobContextFields[0]).toEqual({
-      hasMetricsFor: true,
-      hasSearchAdapter: true,
-      hasEffectiveFeatures: false,
-    });
-  });
-
-  test("a job reaches the mounted file provider through ctx.services.files, as in prod", async () => {
-    jobFileReads.length = 0;
-    stack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createFileFoundationFeature(),
-        createFileProviderInMemoryFeature(),
-        jobFilesFeature,
-      ],
-      jobs: { consumerLane: "worker" },
-      // No `files` option: the provider comes from the mounted plugin, selected over config.
-      extraContext: ({ registry }) => {
-        const resolver = createConfigResolver({
-          cipher: createTestEnvelopeCipher(randomBytes(32).toString("base64")),
-          appOverrides: new Map(
-            buildEnvConfigOverrides(registry, { [FILE_STORAGE_PROVIDER_ENV]: "inmemory" }),
-          ),
-        });
-        return {
-          configResolver: resolver,
-          configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-        };
-      },
-    });
-
-    await stack.jobRunner?.dispatch("jobfilescheck:job:roundtrip");
-
-    await waitFor(() => {
-      expect(jobFileReads).toEqual(["stored by the job"]);
-    });
-  });
-});
-
-describe("setupTestStack({ jobs }) cleanup of derived queue keys", () => {
-  async function bullKeysFor(redisUrl: string, queuePrefix: string): Promise<string[]> {
-    const raw = new Redis(redisUrl);
-    try {
-      const keys: string[] = [];
-      for await (const batch of raw.scanStream({ match: `bull:${queuePrefix}-*`, count: 500 })) {
-        keys.push(...batch);
-      }
-      return keys;
-    } finally {
-      raw.disconnect();
-    }
+  const [apiStack, workerStack] = await Promise.all([
+    stackConsuming("api"),
+    stackConsuming("worker"),
+  ]);
+  try {
+    await apiStack.jobRunner?.dispatch(RECORD_JOB, { value: "api-stack" });
+    await runJob(workerStack, RECORD_JOB, { value: "worker-stack" });
+    expect(recorded.toSorted()).toEqual([...ran]);
+  } finally {
+    await apiStack.cleanup();
+    await workerStack.cleanup();
   }
+});
 
+describe("cleanup() of a stack with jobs", () => {
   // ioredis switches a connection to "monitoring" one microtask after MONITOR's OK. Command lines
   // arriving in the same TCP read as the OK meet an empty command queue and are emitted as
   // "Command queue state error" (redis.monitor() rejects on it). They predate the observation
@@ -298,133 +402,110 @@ describe("setupTestStack({ jobs }) cleanup of derived queue keys", () => {
     return monitor;
   }
 
-  test("cleanup() removes the BullMQ keys of the derived per-stack queues", async () => {
-    laneIsolationRuns.length = 0;
-    const live = await setupTestStack({
-      features: [laneIsolationFeature],
+  test("removes its queues without a SCAN; foreign keys and its namespace stay", async () => {
+    const stack = await setupTestStack({
+      features: [stackJobsFeature],
       jobs: { consumerLane: "worker" },
     });
-    const { redisUrl, keyPrefix } = live.redis;
-    const queuePrefix = keyPrefix.split(":").filter(Boolean).join("-");
-    try {
-      await live.jobRunner?.dispatch("laneisolation:job:record", { from: "cleanup-check" });
-      await waitFor(() => {
-        expect(laneIsolationRuns.some((run) => run.from === "cleanup-check")).toBe(true);
-      });
-      expect((await bullKeysFor(redisUrl, queuePrefix)).length).toBeGreaterThan(0);
-    } finally {
-      await live.cleanup();
-    }
-
-    expect(await bullKeysFor(redisUrl, queuePrefix)).toEqual([]);
-  });
-
-  test("cleanup() costs only the stack's own keys: no SCAN, foreign keys and the namespace stay", async () => {
-    laneIsolationRuns.length = 0;
-    const live = await setupTestStack({
-      features: [laneIsolationFeature],
-      jobs: { consumerLane: "worker" },
-    });
-    const { redisUrl, keyPrefix } = live.redis;
-    const queuePrefix = keyPrefix.split(":").filter(Boolean).join("-");
-    const foreignKeys = [`foreign-${generateId()}:key`, `bull:foreign-${generateId()}-api:meta`];
+    const { redisUrl, keyPrefix } = stack.redis;
+    const queuePrefix = `bull:${keyPrefix.split(":").filter(Boolean).join("-")}`;
+    const keptKeys = [
+      `foreign-${generateId()}:key`,
+      `bull:foreign-${generateId()}-api:meta`,
+      `${keyPrefix}namespace-key`,
+    ];
     const raw = new Redis(redisUrl);
+    const queueKeys = async (): Promise<string[]> => {
+      const found: string[] = [];
+      for await (const keys of raw.scanStream({ match: `${queuePrefix}-*`, count: 500 })) {
+        found.push(...keys);
+      }
+      return found;
+    };
     let monitor: Redis | undefined;
-    let liveCleanedUp = false;
     try {
-      // MONITOR sees every command the server runs; filtering on this stack's own key patterns keeps
-      // parallel tests' SCANs out of the count.
+      await Promise.all(keptKeys.map((key) => raw.set(key, "1")));
+      await runJob(stack, RECORD_JOB, { value: "before-cleanup" });
+      expect(recorded).toEqual(["before-cleanup"]);
+      expect((await queueKeys()).length).toBeGreaterThan(0);
+
+      // MONITOR sees every command the server runs; only this stack's own key patterns count, so
+      // SCANs of parallel tests stay out.
       monitor = await openMonitor(redisUrl);
       const ownScans: string[][] = [];
       const doneMarker = `cleanup-done-${generateId()}`;
       let doneSeen = false;
       monitor.on("monitor", (_time: string, args: string[]) => {
         if (args.includes(doneMarker)) doneSeen = true;
-        const isOwnPattern = (arg: string): boolean =>
-          arg.startsWith(keyPrefix) || arg.startsWith(`bull:${queuePrefix}`);
-        if (args[0]?.toLowerCase() === "scan" && args.some(isOwnPattern)) ownScans.push(args);
+        const isOwn = args.some((arg) => arg.startsWith(keyPrefix) || arg.startsWith(queuePrefix));
+        if (args[0]?.toLowerCase() === "scan" && isOwn) ownScans.push(args);
       });
-      await Promise.all(foreignKeys.map((key) => raw.set(key, "1")));
-      await live.redis.redis.set("namespace-key", "1");
-      await live.jobRunner?.dispatch("laneisolation:job:record", { from: "scope-check" });
-      await waitFor(() => {
-        expect(laneIsolationRuns.some((run) => run.from === "scope-check")).toBe(true);
-      });
-
-      liveCleanedUp = true;
-      await live.cleanup();
+      await stack.cleanup();
       await raw.echo(doneMarker);
       await waitFor(() => {
         expect(doneSeen).toBe(true);
       });
 
       expect(ownScans).toEqual([]);
-      expect(await raw.exists(...foreignKeys)).toBe(foreignKeys.length);
-      expect(await raw.exists(`${keyPrefix}namespace-key`)).toBe(1);
-      expect(await bullKeysFor(redisUrl, queuePrefix)).toEqual([]);
+      expect(await raw.exists(...keptKeys)).toBe(keptKeys.length);
+      expect(await queueKeys()).toEqual([]);
     } finally {
       monitor?.disconnect();
-      if (!liveCleanedUp) await live.cleanup();
-      await raw.del(...foreignKeys, `${keyPrefix}namespace-key`);
+      await stack.cleanup();
+      await raw.del(...keptKeys);
       raw.disconnect();
     }
   });
 });
 
-describe("setupTestStack({ jobs }) attaches the job dispatcher before the runner starts", () => {
-  test("a runOnBoot job's ctx.dispatch.write succeeds during setup", async () => {
-    let runnerStarted = false;
-    let markBootWriteSettled = (): void => {};
-    const bootWriteSettled = new Promise<void>((resolve) => {
-      markBootWriteSettled = resolve;
+test("a runOnBoot job can already write through ctx.dispatch during setup", async () => {
+  let runnerStarted = false;
+  const bootWriteSettled = Promise.withResolvers<void>();
+  const bootDispatchFeature = defineFeature("bootdispatch", (r) => {
+    r.writeHandler({
+      name: "mark",
+      schema: z.object({}),
+      access: { roles: [SYSTEM_ROLE] },
+      handler: async () => ({ isSuccess: true, data: {} }),
     });
-    const bootWriteOutcomes: string[] = [];
-    const bootDispatchFeature = defineFeature("bootdispatch", (r) => {
-      r.writeHandler({
-        name: "mark",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler the boot job writes through" } },
-      });
-      r.job({
-        name: "gate",
-        trigger: { manual: true },
-        bootGate: true,
-        handler: async () => {
-          runnerStarted = true;
-        },
-      });
-      r.job({
-        name: "write-on-boot",
-        trigger: { manual: true },
-        runOnBoot: true,
-        retries: 0,
-        handler: async (_payload, ctx) => {
-          try {
-            await ctx.dispatch.write("bootdispatch:write:mark", {});
-            bootWriteOutcomes.push("written");
-          } catch (error) {
-            bootWriteOutcomes.push(error instanceof Error ? error.message : String(error));
-            throw error;
-          } finally {
-            markBootWriteSettled();
-          }
-        },
-      });
-    });
-
-    stack = await setupTestStack({
-      features: [bootDispatchFeature],
-      jobs: { consumerLane: "worker" },
-      // Once the runner has started, setup is held here until the boot job ran, so the job always
-      // lands in whatever window this setup step sits in instead of racing it.
-      enrichAnonymousAccess: async (base) => {
-        if (runnerStarted) await bootWriteSettled;
-        return base;
+    r.job({
+      name: "gate",
+      trigger: { manual: true },
+      bootGate: true,
+      handler: async () => {
+        runnerStarted = true;
       },
     });
-    await stack.drainJobs();
-
-    expect(bootWriteOutcomes).toEqual(["written"]);
+    r.job({
+      name: "write-on-boot",
+      trigger: { manual: true },
+      runOnBoot: true,
+      retries: 0,
+      handler: async (_payload, ctx) => {
+        try {
+          await ctx.dispatch.write("bootdispatch:write:mark", {});
+          recorded.push("written");
+        } finally {
+          bootWriteSettled.resolve();
+        }
+      },
+    });
   });
+
+  const stack = await setupTestStack({
+    features: [bootDispatchFeature],
+    jobs: { consumerLane: "worker" },
+    // Once the runner has started, setup is held here until the boot job ran, so the job always
+    // lands in whatever window this setup step sits in instead of racing it.
+    enrichAnonymousAccess: async (base) => {
+      if (runnerStarted) await bootWriteSettled.promise;
+      return base;
+    },
+  });
+  try {
+    await stack.drainJobs();
+    expect(recorded).toEqual(["written"]);
+  } finally {
+    await stack.cleanup();
+  }
 });

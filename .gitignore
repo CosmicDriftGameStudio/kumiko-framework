@@ -41,7 +41,7 @@ playwright-report/
 .tmp-fixtures/
 e2e/hero-demos/.tmp/
 
-# build-prod-bundle / renderer-web-css-relocation integration test mkdtemp dirs
+# build-prod-bundle / renderer-web-css integration test mkdtemp dirs
 .inproc-styles-*/
 .reloc-*/
 

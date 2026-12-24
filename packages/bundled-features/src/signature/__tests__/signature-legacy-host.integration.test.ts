@@ -1,195 +1,87 @@
 // Requests stored before the host gate have no host in their created event; legacyHostOf supplies
 // it while the events are replayed, the stored events stay unchanged.
-
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
-import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { expect, test } from "bun:test";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
+import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import {
-  createFilesFeature,
-  createInMemoryFileProvider,
-  fileRefsTable,
-} from "@cosmicdrift/kumiko-framework/files";
-import {
-  createProjectionStateTable,
-  rebuildProjection,
-} from "@cosmicdrift/kumiko-framework/pipeline";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
-import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { signatureRequestTable, signatureSignerTable } from "../entity.ts";
-import { createSignatureFeature } from "../feature.ts";
-import type { SignatureHost, SignatureLegacyHostResolver } from "../options.ts";
-import { SignatureQueries } from "../web/constants.ts";
-import { leaseHostFeature, seedLease } from "./lease-host.ts";
+  colleagueOf,
+  setupTestStackForSuite,
+  storedEvents,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import type { SignatureHost } from "../options.ts";
+import { signatureApp, signaturesOf } from "./signature-stage.ts";
 
-const TENANT = testTenantId(11);
-const MEMBER = createTestUser({ id: 1, tenantId: TENANT, roles: ["TenantMember"] });
-const ADMIN = createTestUser({ id: 2, tenantId: TENANT, roles: ["TenantAdmin"] });
-const REQUEST_PROJECTION = "signature:projection:signature-request-entity";
-const LEGACY_SUBJECT_TYPE = "leaseContract";
+// What legacyHostOf answers per subject, and the subjects it was asked for.
+const legacyHosts = new Map<string, SignatureHost>();
+const asked: string[] = [];
 
-type Subject = Parameters<SignatureLegacyHostResolver>[0];
-
-let leaseId: string;
-let resolverCalls: Subject[] = [];
-let resolveHost: (subject: Subject) => SignatureHost | undefined = () => undefined;
-
-const features = [
-  createUserFeature(),
-  ...userDataRightsFeatures(),
-  createFilesFeature(),
-  createTemplateResolverFeature(),
-  createRendererFoundationFeature(),
-  createRendererPuppeteerClientFeature(),
-  leaseHostFeature,
-  createSignatureFeature({
-    retention: { keepFor: "10y" },
-    linkSecret: "signature-legacy-host-test-link-secret-0123456789",
-    hostEntities: ["lease"],
-    signaturePageUrl: "https://app.example/sign",
-    deliverLink: async () => {},
-    legacyHostOf: async (subject) => {
-      resolverCalls.push(subject);
-      return resolveHost(subject);
+const stack = setupTestStackForSuite(() =>
+  signatureApp({
+    legacyHostOf: async ({ subjectType, subjectId }) => {
+      asked.push(`${subjectType} ${subjectId}`);
+      return legacyHosts.get(subjectId);
     },
   }),
-];
+);
 
-const stack = setupTestStackForSuite(() => ({
-  features,
-  files: { storageProvider: createInMemoryFileProvider() },
-}));
+test("a rebuild asks for the host of old requests only and takes only leases", async () => {
+  const { lease, storedRequest, user } = signaturesOf(stack);
+  const hostId = await lease("team-a");
+  const host = { hostType: "lease", hostId };
 
-beforeAll(async () => {
-  await createProjectionStateTable(stack.db);
-});
+  async function storedOnlyAsEvent(
+    subjectId: string,
+    eventVersion: number,
+    ownHost?: SignatureHost,
+  ) {
+    const aggregateId = crypto.randomUUID();
+    await append(stack.db, {
+      aggregateId,
+      aggregateType: "signatureRequest",
+      tenantId: user.tenantId,
+      expectedVersion: 0,
+      type: "signatureRequest.created",
+      eventVersion,
+      payload: {
+        documentFileId: crypto.randomUUID(),
+        documentSha256: "0".repeat(64),
+        title: "Rental agreement",
+        level: "simple",
+        subjectType: "leaseContract",
+        subjectId,
+        status: "open",
+        expiresAt: "2099-01-01T00:00:00Z",
+        ...ownHost,
+      },
+      metadata: { userId: user.id, requestId: `legacy:${aggregateId}` },
+    });
+    return aggregateId;
+  }
+  legacyHosts.set("known", host).set("wrong-type", { hostType: "fileRef", hostId });
+  legacyHosts.set("has-host", { hostType: "lease", hostId: "other" });
+  const known = await storedOnlyAsEvent("known", 1);
+  const unknown = await storedOnlyAsEvent("unknown", 1);
+  const wrongType = await storedOnlyAsEvent("wrong-type", 1);
+  const oldWithHost = await storedOnlyAsEvent("has-host", 1, host);
+  const current = await storedOnlyAsEvent("has-host", 2, host);
+  const eventsBefore = await storedEvents(stack.db, { tenantId: user.tenantId });
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    signatureRequestTable,
-    signatureSignerTable,
-    fileRefsTable,
-    eventsTable,
+  const { db, registry } = stack;
+  await rebuildProjection("signature:projection:signature-request-entity", { db, registry });
+
+  expect(asked).toEqual([
+    "leaseContract known",
+    "leaseContract unknown",
+    "leaseContract wrong-type",
   ]);
-  resolverCalls = [];
-  resolveHost = () => undefined;
-  leaseId = await seedLease(stack.db, TENANT, ADMIN);
-});
-
-type RequestEvent = {
-  readonly id: string;
-  readonly eventVersion: number;
-  readonly host?: SignatureHost;
-};
-
-async function appendRequestCreated({ id, eventVersion, host }: RequestEvent): Promise<void> {
-  await append(stack.db, {
-    aggregateId: id,
-    aggregateType: "signatureRequest",
-    tenantId: TENANT,
-    expectedVersion: 0,
-    type: "signatureRequest.created",
-    eventVersion,
-    payload: {
-      documentFileId: generateId(),
-      documentSha256: "0".repeat(64),
-      title: "Rental agreement",
-      level: "simple",
-      subjectType: LEGACY_SUBJECT_TYPE,
-      subjectId: leaseId,
-      status: "open",
-      expiresAt: "2099-01-01T00:00:00Z",
-      ...host,
-    },
-    metadata: { userId: ADMIN.id, requestId: `legacy:${id}` },
-  });
-}
-
-async function replay(): Promise<void> {
-  await rebuildProjection(REQUEST_PROJECTION, {
-    db: stack.db,
-    registry: createRegistry(features),
-  });
-}
-
-async function storedRow(id: string) {
-  const rows = await selectMany(stack.db, signatureRequestTable, { id });
-  return rows[0];
-}
-
-async function visibleIds(): Promise<string[]> {
-  const page = await stack.http.queryOk<{ rows: { id: string }[] }>(
-    SignatureQueries.list,
-    { limit: 200 },
-    MEMBER,
-  );
-  return page.rows.map((row) => row.id);
-}
-
-describe("signature :: legacyHostOf", () => {
-  test("a request without host gets the host the resolver names and becomes visible", async () => {
-    const id = generateId();
-    await appendRequestCreated({ id, eventVersion: 1 });
-    resolveHost = (subject) =>
-      subject.subjectType === LEGACY_SUBJECT_TYPE
-        ? { hostType: "lease", hostId: subject.subjectId }
-        : undefined;
-
-    await replay();
-
-    const row = await storedRow(id);
-    expect(row?.["hostType"]).toBe("lease");
-    expect(row?.["hostId"]).toBe(leaseId);
-    expect(resolverCalls).toEqual([{ subjectType: LEGACY_SUBJECT_TYPE, subjectId: leaseId }]);
-    expect(await visibleIds()).toEqual([id]);
-  });
-
-  test("a resolver without an answer leaves the request without host and invisible", async () => {
-    const id = generateId();
-    await appendRequestCreated({ id, eventVersion: 1 });
-
-    await replay();
-
-    expect(resolverCalls).toHaveLength(1);
-    const row = await storedRow(id);
-    expect(row).toBeDefined();
-    expect(row?.["hostType"] ?? null).toBeNull();
-    expect(row?.["hostId"] ?? null).toBeNull();
-    expect(await visibleIds()).toEqual([]);
-  });
-
-  test("a host type outside hostEntities is ignored like no answer", async () => {
-    const id = generateId();
-    await appendRequestCreated({ id, eventVersion: 1 });
-    resolveHost = (subject) => ({ hostType: "fileRef", hostId: subject.subjectId });
-
-    await replay();
-
-    expect(resolverCalls).toHaveLength(1);
-    const row = await storedRow(id);
-    expect(row?.["hostType"] ?? null).toBeNull();
-    expect(await visibleIds()).toEqual([]);
-  });
-
-  test("events that already carry a host never reach the resolver", async () => {
-    const host = { hostType: "lease", hostId: leaseId };
-    const legacyWithHost = generateId();
-    const current = generateId();
-    await appendRequestCreated({ id: legacyWithHost, eventVersion: 1, host });
-    await appendRequestCreated({ id: current, eventVersion: 2, host });
-    resolveHost = () => ({ hostType: "lease", hostId: "other" });
-
-    await replay();
-
-    expect(resolverCalls).toEqual([]);
-    expect((await storedRow(legacyWithHost))?.["hostId"]).toBe(leaseId);
-    expect((await storedRow(current))?.["hostId"]).toBe(leaseId);
-    expect((await visibleIds()).sort()).toEqual([legacyWithHost, current].sort());
-  });
+  const noHost = { hostType: null, hostId: null };
+  expect(await storedRequest(known)).toMatchObject(host);
+  expect(await storedRequest(unknown)).toMatchObject(noHost);
+  expect(await storedRequest(wrongType)).toMatchObject(noHost);
+  expect(await storedRequest(oldWithHost)).toMatchObject(host);
+  expect(await storedRequest(current)).toMatchObject(host);
+  const member = { ...colleagueOf(user, ["TenantMember"]), claims: { team: "team-a" } };
+  const { rows } = await signaturesOf(stack, member).list();
+  expect(rows.map(({ id }) => id).sort()).toEqual([known, oldWithHost, current].sort());
+  expect(await storedEvents(stack.db, { tenantId: user.tenantId })).toEqual(eventsBefore);
 });

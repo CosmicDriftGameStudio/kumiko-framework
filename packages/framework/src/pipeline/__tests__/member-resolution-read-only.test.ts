@@ -1,7 +1,7 @@
 // crossTenantReads and db.outsideTransaction escape the READ ONLY transaction, so
 // applyMemberResolutionReadOnly drops them — this pins that, plus the write surfaces it
 // neutralizes. systemDb stays: for a member it is a createSystemDbView (no raw-runner handout,
-// no outside-transaction source), covered by query-as-member-system-scope.integration.test.ts.
+// no outside-transaction source), covered by query-as-member.integration.test.ts.
 import { describe, expect, test } from "bun:test";
 import { stubHandlerContext } from "../../engine/__tests__/handler-context-stub.ts";
 import type { HandlerContext } from "../../engine/types/index.ts";

@@ -2,273 +2,244 @@ import { describe, expect, test } from "bun:test";
 import { assignPinRows, StackedAreaChart } from "../widgets/charts.tsx";
 import { fireEvent, render, screen, within } from "./test-utils.tsx";
 
+type ChartProps = Parameters<typeof StackedAreaChart>[0];
+
 const jan = (year: number): number => Date.UTC(year, 0, 1);
-const points = (values: readonly number[]) =>
-  values.map((value, i) => ({ atMs: jan(2026 + i), value }));
+const pointsFrom = (firstYear: number, values: readonly number[]) =>
+  values.map((value, index) => ({ atMs: jan(firstYear + index), value }));
 
-function renderChart(
-  extra: Partial<Parameters<typeof StackedAreaChart>[0]> = {},
-): ReturnType<typeof render> {
-  return render(
-    <StackedAreaChart
-      series={[{ key: "a", label: "Plan", points: points([1000, 2000, 3000, 4000, 5000]) }]}
-      windowStartMs={jan(2026)}
-      windowEndMs={jan(2030)}
-      ariaLabel="Plan chart"
-      todayLabel="Today"
-      formatBucketLabel={(atMs) => `d${new Date(atMs).getUTCFullYear()}`}
-      formatValue={(value) => `full:${value}`}
-      testId="chart"
-      {...extra}
-    />,
-  );
-}
+/** One band "Plan" with a point each January of five years. */
+const chart = (extra: Partial<ChartProps> = {}, firstYear = 2026) => (
+  <StackedAreaChart
+    series={[
+      { key: "a", label: "Plan", points: pointsFrom(firstYear, [1000, 2000, 3000, 4000, 5000]) },
+    ]}
+    windowStartMs={jan(firstYear)}
+    windowEndMs={jan(firstYear + 4)}
+    ariaLabel="Plan chart"
+    todayLabel="Today"
+    formatBucketLabel={(atMs) => `d${new Date(atMs).getUTCFullYear()}`}
+    formatValue={(value) => `full:${value}`}
+    testId="chart"
+    {...extra}
+  />
+);
 
-describe("StackedAreaChart", () => {
-  test("y ticks use formatAxisValue while legend totals keep formatValue", () => {
-    renderChart({ formatAxisValue: (value) => `axis:${value}` });
-    expect(screen.getAllByText(/^axis:/).length).toBe(3);
-    expect(screen.queryByText(/^full:0$/)).toBeNull();
-    within(screen.getByTestId("chart-legend-a")).getByText("full:15000");
-  });
+const texts = (testId: string) =>
+  screen.queryAllByTestId(testId).map((element) => element.textContent);
 
-  test("y ticks fall back to formatValue without formatAxisValue", () => {
-    renderChart();
-    screen.getByText("full:0");
-  });
-
-  test("draws a dashed grid line per y tick", () => {
-    renderChart();
+describe("StackedAreaChart axes, bands and lines", () => {
+  test("y ticks use formatAxisValue with a grid line each, legend totals keep formatValue", () => {
+    render(chart({ formatAxisValue: (value) => `axis:${value}` }));
+    expect(screen.getAllByText(/^axis:/)).toHaveLength(3);
     expect(screen.getAllByTestId("chart-grid-line")).toHaveLength(3);
+    expect(screen.queryByText("full:0")).toBeNull();
+    expect(screen.getByTestId("chart-legend-a").textContent).toContain("full:15000");
+  });
+
+  test("y ticks fall back to formatValue", () => {
+    render(chart());
+    expect(screen.getAllByText("full:0")).toHaveLength(1);
   });
 
   test("the x axis carries formatted inner ticks plus both edge labels", () => {
-    renderChart({ dateFormat: "month" });
-    const labels = screen.getAllByTestId("chart-axis-tick").map((tick) => tick.textContent);
-    expect(labels.length).toBeGreaterThan(0);
-    expect(labels.every((label) => /^d20\d\d$/.test(label ?? ""))).toBe(true);
+    render(chart({ dateFormat: "month" }));
+    const ticks = texts("chart-axis-tick");
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(ticks.filter((label) => !/^d20\d\d$/.test(label ?? ""))).toEqual([]);
     expect(screen.getAllByText("d2026").length).toBeGreaterThan(0);
     expect(screen.getAllByText("d2030").length).toBeGreaterThan(0);
   });
 
-  test("markerLabels groups markers sharing a timestamp into one label", () => {
-    renderChart({
-      markerLabels: true,
-      markers: [
-        { atMs: jan(2028), label: "A", color: "red" },
-        { atMs: jan(2028), label: "B" },
-        { atMs: jan(2029), label: "C" },
-      ],
-    });
-    const labels = screen.getAllByTestId("chart-marker-label");
-    expect(labels.map((label) => label.textContent)).toEqual(["A, B", "C"]);
-    expect(labels[0]?.style.color).toBe("red");
-  });
-
-  test("no marker labels without the prop, pins stay", () => {
-    renderChart({ markers: [{ atMs: jan(2028), label: "A" }] });
-    expect(screen.queryByTestId("chart-marker-label")).toBeNull();
-    expect(screen.getAllByTestId("chart-marker-pin")).toHaveLength(1);
-  });
-
-  test("markerLabels with markerLegend legend adds numbered pins and a list hidden from @2xl", () => {
-    renderChart({
-      markerLabels: true,
-      markerLegend: "legend",
-      markers: [
-        { atMs: jan(2028), label: "Loan A paid", color: "red", legendLabel: "Payoff" },
-        { atMs: jan(2029), label: "Loan B paid", color: "red", legendLabel: "Payoff" },
-      ],
-    });
-    const items = screen.getAllByTestId("chart-marker-item");
-    expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Loan A paid"),
-      expect.stringContaining("Loan B paid"),
-    ]);
-    expect(items[0]?.parentElement?.className).toContain("@2xl:hidden");
-    expect(screen.getAllByTestId("chart-marker-pin").map((pin) => pin.textContent)).toEqual([
-      "1",
-      "2",
-    ]);
-    screen.getByTestId("chart-legend-marker-Payoff-red");
-  });
-
-  test("markerLabels with the default list legend hides the numbered list from @2xl too", () => {
-    renderChart({
-      markerLabels: true,
-      markers: [{ atMs: jan(2028), label: "Loan A paid" }],
-    });
-    expect(screen.getByTestId("chart-marker-item").parentElement?.className).toContain(
-      "@2xl:hidden",
-    );
-  });
-
-  test("without markerLabels the list legend stays visible", () => {
-    renderChart({ markers: [{ atMs: jan(2028), label: "Loan A paid" }] });
-    expect(screen.getByTestId("chart-marker-item").parentElement?.className).not.toContain(
-      "@2xl:hidden",
-    );
-  });
-
-  test("a line sharing its key with a series gets its own legend entry", () => {
-    renderChart({
-      lines: [{ key: "a", label: "Plan line", points: points([900, 800, 700, 600, 500]) }],
-    });
-    expect(screen.getByTestId("chart-legend-a").textContent).toContain("Plan");
-    expect(screen.getByTestId("chart-legend-line-a").textContent).toBe("Plan line");
-  });
-
-  describe("tooltip", () => {
-    function plotOverlay(): HTMLElement {
-      const overlay = screen.getByTestId("chart-tooltip-overlay");
-      overlay.getBoundingClientRect = () =>
-        ({ left: 0, top: 0, width: 400, height: 100, right: 400, bottom: 100 }) as DOMRect;
-      return overlay;
-    }
-    function tap(overlay: HTMLElement, clientX: number): void {
-      fireEvent.pointerDown(overlay, { pointerType: "touch", clientX, clientY: 50 });
-      fireEvent.pointerUp(overlay, { pointerType: "touch", clientX, clientY: 50 });
-    }
-    const lineSeries = {
-      key: "l",
-      label: "Restschuld",
-      dashed: true,
-      points: points([900, 800, 700, 600, 500]),
-    };
-
-    test("mouse hover shows the nearest bucket with compact values and lines, leaving hides it", () => {
-      renderChart({ lines: [lineSeries], formatAxisValue: (value) => `axis:${value}` });
-      const overlay = plotOverlay();
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-      fireEvent.pointerMove(overlay, { pointerType: "mouse", clientX: 200 });
-      const card = screen.getByTestId("chart-tooltip");
-      expect(card.textContent).toContain("d2028");
-      within(card).getByText("axis:3000");
-      within(card).getByText("Restschuld");
-      within(card).getByText("axis:700");
-      fireEvent.pointerLeave(overlay, { pointerType: "mouse" });
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-    });
-
-    test("the card flips to the left of the hover line past the middle", () => {
-      renderChart();
-      const overlay = plotOverlay();
-      fireEvent.pointerMove(overlay, { pointerType: "mouse", clientX: 100 });
-      expect(screen.getByTestId("chart-tooltip").dataset["side"]).toBe("right");
-      fireEvent.pointerMove(overlay, { pointerType: "mouse", clientX: 380 });
-      expect(screen.getByTestId("chart-tooltip").dataset["side"]).toBe("left");
-    });
-
-    test("touch taps open the card, a second tap on the same bucket closes it", () => {
-      renderChart();
-      const overlay = plotOverlay();
-      tap(overlay, 200);
-      expect(screen.getByTestId("chart-tooltip").textContent).toContain("d2028");
-      tap(overlay, 205);
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-      tap(overlay, 0);
-      tap(overlay, 400);
-      expect(screen.getByTestId("chart-tooltip").textContent).toContain("d2030");
-    });
-
-    test("a shifted window keeps the card on the same date, and closes it once that date is gone", () => {
-      const view = renderChart();
-      tap(plotOverlay(), 200);
-      expect(screen.getByTestId("chart-tooltip").textContent).toContain("d2028");
-      const rerenderFrom = (firstYear: number): void =>
-        view.rerender(
-          <StackedAreaChart
-            series={[
-              {
-                key: "a",
-                label: "Plan",
-                points: [1, 2, 3, 4, 5].map((value, i) => ({ atMs: jan(firstYear + i), value })),
-              },
-            ]}
-            windowStartMs={jan(firstYear)}
-            windowEndMs={jan(firstYear + 4)}
-            ariaLabel="Plan chart"
-            todayLabel="Today"
-            formatBucketLabel={(atMs) => `d${new Date(atMs).getUTCFullYear()}`}
-            testId="chart"
-          />,
-        );
-      rerenderFrom(2027);
-      expect(screen.getByTestId("chart-tooltip").textContent).toContain("d2028");
-      rerenderFrom(2029);
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-    });
-
-    test("a swipe over the plot does not open the card", () => {
-      renderChart();
-      const overlay = plotOverlay();
-      fireEvent.pointerDown(overlay, { pointerType: "touch", clientX: 200, clientY: 50 });
-      fireEvent.pointerUp(overlay, { pointerType: "touch", clientX: 230, clientY: 50 });
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-      fireEvent.pointerDown(overlay, { pointerType: "touch", clientX: 200, clientY: 50 });
-      fireEvent.pointerCancel(overlay, { pointerType: "touch" });
-      fireEvent.pointerUp(overlay, { pointerType: "touch", clientX: 200, clientY: 50 });
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-    });
-
-    test("a pointerdown outside the plot closes the card", () => {
-      renderChart();
-      tap(plotOverlay(), 200);
-      screen.getByTestId("chart-tooltip");
-      fireEvent.pointerDown(document.body, { pointerType: "touch" });
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-    });
-
-    test("Escape closes the card", () => {
-      renderChart();
-      tap(plotOverlay(), 200);
-      fireEvent.keyDown(document, { key: "Escape" });
-      expect(screen.queryByTestId("chart-tooltip")).toBeNull();
-    });
-  });
-
   test("bands fill with a vertical gradient and carry a top edge line", () => {
-    renderChart({
-      series: [
-        { key: "a", label: "A", points: points([1, 2, 3, 4, 5]) },
-        { key: "b", label: "B", points: points([1, 1, 1, 1, 1]) },
-      ],
-    });
+    const series = ["a", "b"].map((key) => ({
+      key,
+      label: key,
+      points: pointsFrom(2026, [1, 2, 3, 4, 5]),
+    }));
+    render(chart({ series }));
     expect(document.querySelectorAll("linearGradient")).toHaveLength(2);
-    const edge = screen.getAllByTestId("chart-band-edge-a")[0];
+    const [edge] = screen.getAllByTestId("chart-band-edge-a");
     expect(edge?.getAttribute("stroke-width")).toBe("1.5");
     expect(edge?.getAttribute("vector-effect")).toBe("non-scaling-stroke");
-    expect(edge?.getAttribute("d")?.startsWith("M ")).toBe(true);
-    expect(edge?.getAttribute("d")).not.toContain("Z");
+    expect(edge?.getAttribute("d")).toMatch(/^M [^Z]*$/);
   });
 
-  test("a single bucket still draws the dot, not a gradient band", () => {
-    renderChart({
-      series: [{ key: "a", label: "A", points: [{ atMs: jan(2028), value: 5 }] }],
-    });
+  test("a single bucket draws the dot, not a gradient band", () => {
+    render(chart({ series: [{ key: "a", label: "A", points: pointsFrom(2028, [5]) }] }));
     expect(screen.getAllByTestId("stacked-area-single-point").length).toBeGreaterThan(0);
     expect(screen.queryByTestId("chart-band-edge-a")).toBeNull();
   });
 
-  test("assignPinRows puts pins closer than the minimum gap on separate rows and falls back to the last row past three", () => {
+  test("a line sharing its key with a band gets its own legend entry", () => {
+    const line = { key: "a", label: "Plan line", points: pointsFrom(2026, [900, 800, 700]) };
+    render(chart({ lines: [line] }));
+    expect(screen.getByTestId("chart-legend-a").textContent).toContain("Plan");
+    expect(texts("chart-legend-line-a")).toEqual(["Plan line"]);
+  });
+});
+
+describe("StackedAreaChart markers", () => {
+  const paid = (loan: string, year: number) => ({
+    atMs: jan(year),
+    label: `Loan ${loan} paid`,
+    color: "red",
+    legendLabel: "Payoff",
+  });
+
+  test("markerLabels joins the markers of one date into one label", () => {
+    const markers = [
+      { atMs: jan(2028), label: "A", color: "red" },
+      { atMs: jan(2028), label: "B" },
+      { atMs: jan(2029), label: "C" },
+    ];
+    render(chart({ markerLabels: true, markers }));
+    expect(texts("chart-marker-label")).toEqual(["A, B", "C"]);
+    expect(screen.getAllByTestId("chart-marker-label")[0]?.style.color).toBe("red");
+  });
+
+  test("without markerLabels only the pins are drawn", () => {
+    render(chart({ markers: [paid("A", 2028)] }));
+    expect(texts("chart-marker-label")).toEqual([]);
+    expect(texts("chart-marker-pin")).toHaveLength(1);
+  });
+
+  // The labels in the plot replace the numbered list once there is room for them.
+  test.each([
+    ["with labels and a legend it hides on wide charts", { markerLegend: "legend" as const }, true],
+    ["with labels and the default list as well", {}, true],
+    ["without labels it stays", { markerLabels: false }, false],
+  ])("the numbered marker list: %s", (_name, extra, hidden) => {
+    render(chart({ markerLabels: true, markers: [paid("A", 2028), paid("B", 2029)], ...extra }));
+    expect(texts("chart-marker-item")).toEqual([
+      expect.stringContaining("Loan A paid"),
+      expect.stringContaining("Loan B paid"),
+    ]);
+    const list = screen.getAllByTestId("chart-marker-item")[0]?.parentElement;
+    expect(list?.className.includes("@2xl:hidden")).toBe(hidden);
+  });
+
+  test("markerLegend legend numbers the pins and names each kind once", () => {
+    const markers = [paid("A", 2028), paid("B", 2029)];
+    render(chart({ markerLabels: true, markerLegend: "legend", markers }));
+    expect(texts("chart-marker-pin")).toEqual(["1", "2"]);
+    expect(texts("chart-legend-marker-Payoff-red")).toEqual(["Payoff"]);
+  });
+
+  test("assignPinRows moves pins closer than the minimum gap to further rows", () => {
     expect(assignPinRows([0.5, 0.52, 0.9])).toEqual([0, 1, 0]);
-    // Documents the limit: a fourth close pin shares the last row and overlaps there.
+    // The limit: a fourth close pin shares the last row and overlaps there.
     expect(assignPinRows([0.5, 0.51, 0.52, 0.53])).toEqual([0, 1, 2, 2]);
   });
 
-  test("close marker pins stagger into separate rows, distant ones share row 0", () => {
+  test("close pins stagger into rows, a distant one is back in the first", () => {
     const span = jan(2030) - jan(2026);
-    renderChart({
-      markerLabels: true,
-      markerLegend: "legend",
-      markers: [
-        { atMs: jan(2026) + span * 0.5, label: "A" },
-        { atMs: jan(2026) + span * 0.52, label: "B" },
-        { atMs: jan(2026) + span * 0.9, label: "C" },
-      ],
+    const markers = [0.5, 0.52, 0.9].map((share) => ({
+      atMs: jan(2026) + span * share,
+      label: `at ${share}`,
+    }));
+    render(chart({ markerLabels: true, markerLegend: "legend", markers }));
+    const pins = screen.getAllByTestId("chart-marker-pin");
+    expect(pins.map((pin) => pin.style.top)).toEqual(["0px", "18px", "0px"]);
+    expect(pins[0]?.parentElement?.style.height).toBe("36px");
+  });
+});
+
+describe("StackedAreaChart tooltip", () => {
+  const plotWidth = 400;
+
+  /** Renders the chart with a measured plot: 100 px per year. */
+  function mountPlot(extra?: Partial<ChartProps>) {
+    const view = render(chart(extra));
+    const plot = screen.getByTestId("chart-tooltip-overlay");
+    plot.getBoundingClientRect = () => new DOMRect(0, 0, plotWidth, 100);
+    const hover = (clientX: number) =>
+      fireEvent.pointerMove(plot, { pointerType: "mouse", clientX });
+    const down = (clientX: number) =>
+      fireEvent.pointerDown(plot, { pointerType: "touch", clientX, clientY: 50 });
+    const up = (clientX: number) =>
+      fireEvent.pointerUp(plot, { pointerType: "touch", clientX, clientY: 50 });
+    const tap = (clientX: number) => {
+      down(clientX);
+      up(clientX);
+    };
+    return { ...view, plot, hover, down, up, tap };
+  }
+
+  const card = () => screen.queryByTestId("chart-tooltip");
+  const cardText = () => card()?.textContent ?? "";
+
+  test("hovering shows the nearest bucket with compact values and lines, leaving hides it", () => {
+    const debt = {
+      key: "l",
+      label: "Debt",
+      dashed: true,
+      points: pointsFrom(2026, [900, 800, 700]),
+    };
+    const { plot, hover } = mountPlot({
+      lines: [debt],
+      formatAxisValue: (value) => `axis:${value}`,
     });
-    const tops = screen.getAllByTestId("chart-marker-pin").map((pin) => pin.style.top);
-    expect(tops).toEqual(["0px", "18px", "0px"]);
-    expect(screen.getAllByTestId("chart-marker-pin")[0]?.parentElement?.style.height).toBe("36px");
+    expect(card()).toBeNull();
+
+    hover(200);
+    const tooltip = within(screen.getByTestId("chart-tooltip"));
+    expect(cardText()).toContain("d2028");
+    expect(["axis:3000", "Debt", "axis:700"].filter((text) => !tooltip.queryByText(text))).toEqual(
+      [],
+    );
+
+    fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+    expect(card()).toBeNull();
+  });
+
+  test("the card stands right of the hover line, past the middle left of it", () => {
+    const { hover } = mountPlot();
+    hover(100);
+    expect(card()?.dataset["side"]).toBe("right");
+    hover(380);
+    expect(card()?.dataset["side"]).toBe("left");
+  });
+
+  test("a tap opens the card, a second one on the same bucket closes it, on another moves it", () => {
+    const { tap } = mountPlot();
+    tap(200);
+    expect(cardText()).toContain("d2028");
+    tap(205);
+    expect(card()).toBeNull();
+    tap(0);
+    tap(plotWidth);
+    expect(cardText()).toContain("d2030");
+  });
+
+  test("a shifted window keeps the card on its date and closes it once the date is gone", () => {
+    const { tap, rerender } = mountPlot();
+    tap(200);
+    rerender(chart({}, 2027));
+    expect(cardText()).toContain("d2028");
+    rerender(chart({}, 2029));
+    expect(card()).toBeNull();
+  });
+
+  test("a swipe or a cancelled touch does not open the card", () => {
+    const { plot, down, up } = mountPlot();
+    down(200);
+    up(230);
+    expect(card()).toBeNull();
+    down(200);
+    fireEvent.pointerCancel(plot, { pointerType: "touch" });
+    up(200);
+    expect(card()).toBeNull();
+  });
+
+  test.each([
+    ["a touch outside the plot", () => fireEvent.pointerDown(document.body)],
+    ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+  ])("%s closes the card", (_name, close) => {
+    const { tap } = mountPlot();
+    tap(200);
+    expect(cardText()).toContain("d2028");
+    close();
+    expect(card()).toBeNull();
   });
 });

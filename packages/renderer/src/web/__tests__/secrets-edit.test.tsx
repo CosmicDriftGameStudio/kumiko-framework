@@ -1,243 +1,143 @@
-//
-// Unit tests for the secretsEdit screen type. Secrets are write-only — the
-// security invariant this file exists to pin: an input NEVER starts pre-filled
-// with the redacted preview, and no dispatched payload ever carries that
-// preview string next to the plaintext the user typed.
-
-import { describe, expect, mock, test } from "bun:test";
+// Secrets are write-only. The security invariant this file pins: an input NEVER starts pre-filled
+// with the redacted preview, and no payload carries that preview next to the typed plaintext.
+import { describe, expect, test } from "bun:test";
 import type { SecretsEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { Command, DispatcherError } from "../../headless/index.ts";
 import {
-  type MockBatchHandler,
-  type MockWriteHandler,
+  click,
+  type MockDispatcherOptions,
   type MountScreenOptions,
   mountScreen,
   screen,
   waitFor,
 } from "./test-utils.tsx";
 
+const PARAM = "stripe:secret:api-param";
+const HOOK = "stripe:secret:webhook";
+
 const secretsScreen: SecretsEditScreenDefinition = {
   id: "secrets",
   type: "secretsEdit",
-  secretKeys: { "stripe-api-key": "stripe:secret:api-key" },
-  fieldLabels: { "stripe-api-key": "config.secret.stripe.api-key.label" },
-  sections: [{ fields: ["stripe-api-key"] }],
-};
-const requiredScreen: SecretsEditScreenDefinition = {
-  ...secretsScreen,
-  requiredFields: ["stripe-api-key"],
+  secretKeys: { param: PARAM, hook: HOOK },
+  fieldLabels: { param: "Param label", hook: "Hook label" },
+  sections: [{ fields: ["param"] }, { fields: ["hook"] }],
 };
 
-const secretsCopy = {
+const translations = {
   en: {
     "config.secrets.saved": "Saved",
     "config.secrets.notSet": "Not set",
     "config.secrets.stored": "Stored: {preview}",
+    "integrations:secrets.explainer": "Rotate these keys every 90 days.",
   },
 };
 
-const storedKey = {
-  key: "stripe:secret:api-key",
-  redactedPreview: "sk_***abc",
-  hint: null,
-};
+const PREVIEW = "sk_***abc";
+const stored = [{ key: PARAM, redactedPreview: PREVIEW, hint: null }];
 
-async function mountSecrets(
-  options: MountScreenOptions & { readonly definition?: SecretsEditScreenDefinition } = {},
+async function showSecrets(
+  extra: Partial<SecretsEditScreenDefinition> = {},
+  options: MountScreenOptions = {},
 ) {
-  const { definition = secretsScreen, ...mountOptions } = options;
-  mountScreen(definition, { data: [], appFeatures: [], ...mountOptions });
+  const { dispatcher } = mountScreen(
+    { ...secretsScreen, ...extra },
+    { data: [], translations, ...options },
+  );
   await screen.findByTestId("secrets-edit-form");
+  return dispatcher.sent;
 }
 
-const input = (field = "stripe-api-key") =>
-  screen.getByTestId(`secret-input-${field}`) as HTMLInputElement;
-const submit = () => screen.getByTestId("secrets-edit-submit") as HTMLButtonElement;
-
-const batchOk = () =>
-  mock<MockBatchHandler>(async (_commands: readonly Command[]) => ({
-    isSuccess: true as const,
-    results: [],
-  }));
-const writeOk = () =>
-  mock<MockWriteHandler>(async (_type: string, _payload: unknown) => ({
-    isSuccess: true as const,
-    data: {},
-  }));
-
-function firstBatch(batchSpy: ReturnType<typeof batchOk>) {
-  const commands = batchSpy.mock.calls[0]?.[0];
-  if (!commands) throw new Error("batchSpy not called");
-  return commands;
-}
+const input = (field: string) => screen.getByTestId<HTMLInputElement>(`secret-input-${field}`);
+const type = (field: string, text: string) => userEvent.type(input(field), text);
+const saveButton = () => screen.getByTestId<HTMLButtonElement>("secrets-edit-submit");
+const badge = (state: "saved" | "not-set") => screen.queryByTestId(`secret-${state}-param`);
 
 describe("KumikoScreen / secretsEdit", () => {
   test("a set secret shows its redacted preview while the input stays empty", async () => {
-    await mountSecrets({ data: [storedKey], translations: secretsCopy });
-
-    await screen.findByText("Stored: sk_***abc");
-    expect(screen.getByTestId("secret-saved-stripe-api-key").textContent).toContain("Saved");
-    expect(input().value).toBe("");
-  });
-
-  test("untitled feature sections share ONE band with one labelled row per secret", async () => {
-    await mountSecrets({
-      definition: {
-        id: "secrets",
-        type: "secretsEdit",
-        secretKeys: { "a-key": "a:secret:key", "b-key": "b:secret:key" },
-        fieldLabels: { "a-key": "A label", "b-key": "B label" },
-        sections: [{ fields: ["a-key"] }, { fields: ["b-key"] }],
-      },
-    });
-    expect(document.querySelectorAll("section").length).toBe(1);
-    expect(screen.getByTestId("field-a-key").textContent).toContain("A label");
-    expect(screen.getByTestId("field-b-key").textContent).toContain("B label");
-  });
-
-  test("submitting with no input dispatches nothing", async () => {
-    const batchSpy = batchOk();
-    await mountSecrets({ server: { batch: batchSpy } });
-    await userEvent.setup().click(submit());
-    expect(batchSpy).not.toHaveBeenCalled();
-  });
-
-  test("Save disabled while clean; typing enables it, Discard clears the input", async () => {
-    const user = userEvent.setup();
-    await mountSecrets();
-    expect(submit().disabled).toBe(true);
-    expect(screen.queryByTestId("secrets-edit-discard")).toBeNull();
-
-    await user.type(input(), "abc");
-    expect(submit().disabled).toBe(false);
-    await user.click(screen.getByTestId("secrets-edit-discard"));
-    expect(input().value).toBe("");
-    expect(submit().disabled).toBe(true);
-  });
-
-  test("saving dispatches one secrets:write:set with plaintext, never the preview", async () => {
-    const batchSpy = batchOk();
-    const user = userEvent.setup();
-    await mountSecrets({ data: [storedKey], server: { batch: batchSpy } });
-
-    await user.type(input(), "sk_live_newvalue");
-    await user.click(submit());
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    const commands = firstBatch(batchSpy);
-    expect(commands).toEqual([
-      {
-        type: "secrets:write:set",
-        payload: { key: "stripe:secret:api-key", value: "sk_live_newvalue" },
-      },
-    ]);
-    // The security invariant this test exists for: the preview never rides
-    // along in a write payload next to the plaintext.
-    expect(JSON.stringify(commands)).not.toContain("sk_***abc");
+    await showSecrets({ requiredFields: ["param"] }, { data: stored });
+    await screen.findByText(`Stored: ${PREVIEW}`);
+    expect(badge("saved")?.textContent).toContain("Saved");
+    expect(badge("not-set")).toBeNull();
+    expect(input("param").value).toBe("");
   });
 
   test("an unset required secret shows a Not set badge in the bad tone", async () => {
-    await mountSecrets({ definition: requiredScreen, translations: secretsCopy });
-
-    const badge = await screen.findByTestId("secret-not-set-stripe-api-key");
-    expect(badge.textContent).toContain("Not set");
-    expect(badge.className).toContain("status-bad");
+    await showSecrets({ requiredFields: ["param"] });
+    const notSet = await screen.findByTestId("secret-not-set-param");
+    expect(notSet.textContent).toContain("Not set");
+    expect(notSet.className).toContain("status-bad");
   });
 
-  test("a set required secret shows Saved, not Not set", async () => {
-    const qualifiedKey = requiredScreen.secretKeys["stripe-api-key"];
-    await mountSecrets({
-      definition: requiredScreen,
-      data: [{ ...storedKey, key: qualifiedKey }],
-      translations: secretsCopy,
-    });
-
-    await screen.findByText("Stored: sk_***abc");
-    expect(screen.queryByTestId("secret-not-set-stripe-api-key")).toBeNull();
-    screen.getByTestId("secret-saved-stripe-api-key");
+  test("untitled feature sections share ONE band with one labelled row per secret", async () => {
+    await showSecrets();
+    expect(document.querySelectorAll("section").length).toBe(1);
+    expect(screen.getByTestId("field-param").textContent).toContain("Param label");
+    expect(screen.getByTestId("field-hook").textContent).toContain("Hook label");
   });
 
-  test("an unset required secret does not block saving a different secret", async () => {
-    const API_PARAM = "stripe:secret:[REDACTED:API key param]";
-    const HOOK_PARAM = "stripe:secret:[REDACTED:webhook param]";
-    const batchSpy = batchOk();
-    const user = userEvent.setup();
-    await mountSecrets({
-      definition: {
-        id: "secrets",
-        type: "secretsEdit",
-        secretKeys: { "stripe-api-key": API_PARAM, "webhook-secret": HOOK_PARAM },
-        fieldLabels: {
-          "stripe-api-key": "config.secret.stripe.api-key.label",
-          "webhook-secret": "config.secret.stripe.webhook.label",
-        },
-        sections: [{ fields: ["stripe-api-key", "webhook-secret"] }],
-        requiredFields: ["stripe-api-key"],
-      },
-      server: { batch: batchSpy },
-    });
-    expect(input().required).toBe(false);
-
-    await user.type(input("webhook-secret"), "whsec_newvalue");
-    await user.click(submit());
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(firstBatch(batchSpy)).toEqual([
-      { type: "secrets:write:set", payload: { key: HOOK_PARAM, value: "whsec_newvalue" } },
-    ]);
+  test.each([
+    ["plain text", "Shared across every integration.", "Shared across every integration."],
+    ["an i18n key", "integrations:secrets.explainer", "Rotate these keys every 90 days."],
+  ])("description as %s renders as the form's subtitle", async (_name, description, text) => {
+    await showSecrets({ description });
+    expect(screen.getByTestId("secrets-edit-form-subtitle").textContent).toBe(text);
   });
 
-  async function openDeleteDialog() {
-    const writeSpy = writeOk();
-    const user = userEvent.setup();
-    await mountSecrets({ data: [storedKey], server: { write: writeSpy } });
-    await user.click(screen.getByTestId("secret-delete-stripe-api-key"));
-    return { writeSpy, user };
-  }
-
-  test("delete dispatches secrets:write:delete with the qualified key", async () => {
-    const { writeSpy, user } = await openDeleteDialog();
-    expect(writeSpy).not.toHaveBeenCalled();
-    await user.click(await screen.findByTestId("secrets-delete-dialog-confirm"));
-
-    await waitFor(() => expect(writeSpy).toHaveBeenCalledTimes(1));
-    expect(writeSpy).toHaveBeenCalledWith("secrets:write:delete", {
-      key: "stripe:secret:api-key",
-    });
+  test("without a description there is no subtitle", async () => {
+    await showSecrets();
+    expect(screen.queryByTestId("secrets-edit-form-subtitle")).toBeNull();
   });
 
-  test("cancelling the delete confirmation dispatches nothing", async () => {
-    const { writeSpy, user } = await openDeleteDialog();
-    await user.click(await screen.findByTestId("secrets-delete-dialog-cancel"));
+  test("Save is disabled and sends nothing while clean; Discard clears the typed input", async () => {
+    const sent = await showSecrets();
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByTestId("secrets-edit-discard")).toBeNull();
+    await click(saveButton());
+    expect(sent).toEqual([]);
 
-    expect(writeSpy).not.toHaveBeenCalled();
+    await type("param", "abc");
+    expect(saveButton().disabled).toBe(false);
+    await click(screen.getByTestId("secrets-edit-discard"));
+    expect(input("param").value).toBe("");
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  test.each([
+    ["a new value over a stored one", "param", PARAM, stored],
+    ["one secret while a required other one is unset", "hook", HOOK, []],
+  ])("saving %s sends one command with only the plaintext", async (_name, field, key, data) => {
+    const sent = await showSecrets({ requiredFields: ["param"] }, { data });
+    expect(input("param").required).toBe(false);
+    await type(field, "new-plaintext");
+    await click(saveButton());
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent).toEqual([{ type: "secrets:write:set", payload: { key, value: "new-plaintext" } }]);
+  });
+
+  test.each([
+    ["confirm", [{ type: "secrets:write:delete", payload: { key: PARAM } }]],
+    ["cancel", []],
+  ])("the delete dialog: %s decides whether the secret is deleted", async (answer, commands) => {
+    const sent = await showSecrets({}, { data: stored });
+    await click(screen.getByTestId("secret-delete-param"));
+    const button = await screen.findByTestId(`secrets-delete-dialog-${answer}`);
+    expect(sent).toEqual([]);
+    await click(button);
+    expect(sent).toEqual(commands);
   });
 
   test("a failed save shows the error and never renders the typed plaintext", async () => {
-    const plaintext = "sk_live_wouldbeleakedifechoed";
-    const serverError: DispatcherError = {
-      code: "TENANT_SECRET_WRITE_CONFLICT",
-      httpStatus: 409,
-      i18nKey: "secrets:errors.writeConflict",
-      message: "Could not save secret: a concurrent update conflicted, please retry.",
-    };
-    const batch = mock<MockBatchHandler>(async (_commands: readonly Command[]) => ({
-      isSuccess: false as const,
-      error: serverError,
+    const message = "Could not save secret: a concurrent update conflicted, please retry.";
+    const batch: MockDispatcherOptions["batch"] = async () => ({
+      isSuccess: false,
+      error: { code: "conflict", httpStatus: 409, i18nKey: "secrets:errors.conflict", message },
       failedIndex: 0,
       results: [],
-    }));
-    const user = userEvent.setup();
-    await mountSecrets({ server: { batch } });
-
-    await user.type(input(), plaintext);
-    await user.click(submit());
-
-    await screen.findByTestId("secrets-edit-error");
-    expect(screen.getByTestId("secrets-edit-error").textContent).toContain(serverError.message);
-    // The drafted plaintext must never leak into the error surface (or
-    // anywhere else in the DOM besides the input's own `value`).
-    expect(document.body.textContent).not.toContain(plaintext);
+    });
+    await showSecrets({}, { server: { batch } });
+    await type("param", "wouldbeleakedifechoed");
+    await click(saveButton());
+    expect((await screen.findByTestId("secrets-edit-error")).textContent).toContain(message);
+    expect(document.body.textContent).not.toContain("wouldbeleakedifechoed");
   });
 });

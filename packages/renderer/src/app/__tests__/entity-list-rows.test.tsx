@@ -1,0 +1,200 @@
+// Rows of an entityList that change after the first load: a sub-list opening under a row, and
+// live entries that wait behind the "Show new" button.
+
+import { describe, expect, test } from "bun:test";
+import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
+import { act, fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import {
+  failedWrite,
+  listScreen,
+  press,
+  type ScreenSetup,
+  settle,
+  showScreen,
+} from "./_screen-stage.tsx";
+
+describe("entityList expandableRow", () => {
+  const RENTS = "app:query:rent:list";
+  const POSTS = "app:query:post:list";
+  const MARK_POSTED = "action-post-of-rent-1-mark-posted";
+  const parentOf = (payload: unknown): unknown => Object(payload).filter?.value;
+
+  async function open(server?: ScreenSetup["server"], expandable = true) {
+    const view = showScreen(
+      listScreen({
+        ...(expandable && {
+          expandableRow: {
+            kind: "relatedList",
+            title: "Posts",
+            query: POSTS,
+            parentFilter: { field: "rent" },
+            columns: [{ field: "date", label: "Date" }],
+            rowActions: [
+              {
+                kind: "writeHandler",
+                id: "mark-posted",
+                label: "Mark posted",
+                handler: "app:write:post:mark-posted",
+              },
+            ],
+          },
+        }),
+      }),
+      {
+        ...(server && { server }),
+        answers: {
+          [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }],
+          [POSTS]: (payload) => [{ id: `post-of-${parentOf(payload)}`, date: "2026-10-01" }],
+        },
+      },
+    );
+    await screen.findByTestId("row-rent-1");
+    const loads = (query: string) => view.queries.filter(({ type }) => type === query);
+    return {
+      posts: () => loads(POSTS),
+      counts: () => ({ rents: loads(RENTS).length, posts: loads(POSTS).length }),
+    };
+  }
+
+  test("a screen without expandableRow offers no toggle", async () => {
+    await open(undefined, false);
+    expect(screen.queryByTestId("toggle-rent-1")).toBeNull();
+  });
+
+  test("a closed row loads nothing; opening it loads the sub-list of that row", async () => {
+    const { posts } = await open();
+    expect(posts()).toEqual([]);
+    await press("toggle-rent-1");
+    await screen.findByTestId(MARK_POSTED);
+    expect(posts().map(({ payload }) => parentOf(payload))).toEqual(["rent-1"]);
+    expect(screen.getByTestId("toggle-rent-1").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("several rows stay open and closing one leaves the other", async () => {
+    await open();
+    const isOpen = (id: string) => screen.queryByTestId(`expansion-${id}`) !== null;
+    await press("toggle-rent-1");
+    await press("toggle-rent-2");
+    expect([isOpen("rent-1"), isOpen("rent-2")]).toEqual([true, true]);
+    await press("toggle-rent-1");
+    expect([isOpen("rent-1"), isOpen("rent-2")]).toEqual([false, true]);
+  });
+
+  test.each<[string, ScreenSetup["server"], number]>([
+    ["a successful sub-list write reloads both lists once", undefined, 1],
+    ["a failed one reloads neither", { write: () => failedWrite }, 0],
+  ])("%s", async (_name, server, reloads) => {
+    const { counts } = await open(server);
+    await press("toggle-rent-1");
+    await screen.findByTestId(MARK_POSTED);
+    const before = counts();
+    await press(MARK_POSTED);
+    await settle();
+    expect(counts()).toEqual({ rents: before.rents + reloads, posts: before.posts + reloads });
+  });
+});
+
+describe("entityList new-data button", () => {
+  type Rent = { readonly id: string; readonly version: number; readonly name: string };
+  const rent = (id: string, version = 1): Rent => ({ id, version, name: "x" });
+  const BUTTON = "render-list-new-data";
+  const newDataButton = () => {
+    const button = screen.queryByTestId(BUTTON);
+    return button && [button.textContent, button.dataset["collapsed"]];
+  };
+  /** Every row with its note; a muted row shows as `~`. */
+  const rows = () =>
+    screen.queryAllByTestId(/^row-/).map((row) => {
+      const isMuted = row.querySelector("[data-muted=true]") !== null;
+      return `${isMuted ? "~" : ""}${row.textContent}${row.dataset["note"] ?? ""}`;
+    });
+
+  async function open(...initial: Rent[]) {
+    let stored = initial;
+    let fullLoads = 0;
+    let emit: (event: LiveEvent) => void = () => {};
+    showScreen(listScreen(), {
+      answers: {
+        // An id filter fetches changed rows, `fields` asks which rows exist, the rest loads all.
+        "app:query:rent:list": (payload) => {
+          const [filter] = Array.isArray(payload["filters"]) ? payload["filters"] : [];
+          if (filter?.field === "id") return stored.filter(({ id }) => filter.value.includes(id));
+          if ("fields" in payload) return stored.map(({ id }) => ({ id }));
+          fullLoads += 1;
+          return { rows: stored, nextCursor: null, total: stored.length };
+        },
+      },
+      frame: (view) => (
+        <LiveEventsProvider
+          value={(_entity, listener) => {
+            emit = listener;
+            return () => {};
+          }}
+        >
+          {view}
+        </LiveEventsProvider>
+      ),
+    });
+    await screen.findByTestId("row-rent-1");
+    expect(newDataButton()).toBeNull();
+    /** What the server holds from now on, and the live events that tell so. */
+    const change = (next: Rent[], ...events: [id: string, eventType: string][]) => {
+      stored = next;
+      const createdAt = "2026-01-01T00:00:00.000Z";
+      act(() => {
+        for (const [id, eventType] of events) {
+          emit({ type: "rent", data: { id, aggregateType: "rent", eventType, createdAt } });
+        }
+      });
+    };
+    return { change, fullLoads: () => fullLoads };
+  }
+  const buttonBecomes = (texts: [string, string] | null) =>
+    waitFor(() => expect(newDataButton()).toEqual(texts));
+
+  test("a new entry waits behind the button, leaves the rows alone and loads on click", async () => {
+    const { change, fullLoads } = await open(rent("rent-1"));
+    const loads = fullLoads();
+    change([rent("new"), rent("rent-1")], ["new", "created"]);
+    await buttonBecomes(["Show 1 new entry", "1 new"]);
+    expect(rows()).toEqual(["rent-1"]);
+    expect(fullLoads()).toBe(loads);
+    fireEvent.click(screen.getByTestId(BUTTON));
+    await waitFor(() => expect(rows()).toEqual(["new", "rent-1"]));
+    expect(newDataButton()).toBeNull();
+    expect(fullLoads()).toBe(loads + 1);
+  });
+
+  test("a deleted row stays grey with a note until the click", async () => {
+    const { change } = await open(rent("rent-1"), rent("rent-2"));
+    expect(rows()).toEqual(["rent-1", "rent-2"]);
+    change([rent("rent-1")], ["rent-2", "deleted"]);
+    await buttonBecomes(["1 entry gone, refresh", "1 gone"]);
+    expect(rows()).toEqual(["rent-1", "~rent-2gone"]);
+    fireEvent.click(screen.getByTestId(BUTTON));
+    await waitFor(() => expect(rows()).toEqual(["rent-1"]));
+    expect(newDataButton()).toBeNull();
+  });
+
+  test("a deleted row that comes back is no longer grey and the button leaves", async () => {
+    const { change } = await open(rent("rent-1"), rent("rent-2"));
+    change([rent("rent-1")], ["rent-2", "deleted"]);
+    await waitFor(() => expect(rows()).toEqual(["rent-1", "~rent-2gone"]));
+    change([rent("rent-1"), rent("rent-2", 2)], ["rent-2", "updated"]);
+    await buttonBecomes(null);
+    expect(rows()).toEqual(["rent-1", "rent-2"]);
+  });
+
+  test("new and gone entries share one button", async () => {
+    const { change } = await open(rent("rent-1"), rent("rent-2"));
+    change([rent("new"), rent("rent-1")], ["new", "created"], ["rent-2", "deleted"]);
+    await buttonBecomes(["Show 1 new, 1 gone", "1 new, 1 gone"]);
+    expect(rows()).toEqual(["rent-1", "~rent-2gone"]);
+  });
+
+  test("several new entries are counted", async () => {
+    const { change } = await open(rent("rent-1"));
+    change([rent("n1"), rent("n2"), rent("rent-1")], ["n1", "created"], ["n2", "created"]);
+    await buttonBecomes(["Show 2 new entries", "2 new"]);
+  });
+});

@@ -1,258 +1,185 @@
-// EmbeddedListField Tests — RTL + happy-dom, style follows
-// render-field-app-locale.test.tsx: mount under real Locale/Dispatcher/
-// Primitives providers, capture the props the (mocked) EmbeddedListInput
-// primitive receives, then invoke its callbacks the way the real
-// primitive would (a user clicking/typing) and assert the resulting
-// onChange call.
+// An embedded list field between the form and the EmbeddedListInput primitive: which columns, totals
+// and issues the primitive gets, and which rows its callbacks report back.
 
 import { describe, expect, test } from "bun:test";
-import { act, render, waitFor } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import type { Dispatcher, EditFieldViewModel, FieldIssue } from "../../headless/index.ts";
+import { act } from "@testing-library/react";
+import type { EmbeddedListCellViewModel, FieldIssue } from "../../headless/index.ts";
 import {
   REFERENCE_COMBOBOX_LIMIT,
   REFERENCE_LIST_LOOKUP_LIMIT,
 } from "../../hooks/reference-limits.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
-import {
-  type CorePrimitives,
-  type EmbeddedListInputProps,
-  PrimitivesProvider,
-} from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
-import { EmbeddedListField } from "../embedded-list-field.tsx";
-import { RenderField, type RenderFieldProps } from "../render-field.tsx";
+import type { EmbeddedListInputProps } from "../../primitives.tsx";
+import { createMockDispatcher } from "../../testing.ts";
+import { type FieldOverrides, showField, viewField } from "./_render-field-stage.tsx";
 
-let captured: EmbeddedListInputProps | undefined;
-const captureEmbeddedListInput: ComponentType<EmbeddedListInputProps> = (props) => {
-  captured = {
-    ...props,
-    onCellChange: (...args) => act(() => props.onCellChange(...args)),
-    onAddRow: () => act(() => props.onAddRow()),
-    onRemoveRow: (rowIndex) => act(() => props.onRemoveRow(rowIndex)),
-    onDuplicateRow: (rowIndex) => act(() => props.onDuplicateRow(rowIndex)),
-    onMoveRow: (fromIndex, toIndex) => act(() => props.onMoveRow(fromIndex, toIndex)),
-    ...(props.onPasteCells !== undefined && {
-      onPasteCells: (...args: Parameters<NonNullable<EmbeddedListInputProps["onPasteCells"]>>) =>
-        act(() => props.onPasteCells?.(...args)),
-    }),
-  };
-  return null;
+const PRODUCT_LIST = "invoices:query:product:list";
+const product: EmbeddedListCellViewModel = {
+  field: "product",
+  label: "Product",
+  type: "reference",
+  required: true,
+  refEntity: "product",
+  refFeature: "invoices",
+  refLabelField: "name",
 };
-const noop = (): ReactNode => null;
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
+const unit: EmbeddedListCellViewModel = {
+  field: "unit",
+  label: "Unit",
+  type: "select",
+  required: true,
+  options: ["pcs", "hours", "kg"],
+};
+const quantity: EmbeddedListCellViewModel = {
+  field: "quantity",
+  label: "Qty",
+  type: "number",
+  required: true,
+};
+const unitPrice: EmbeddedListCellViewModel = {
+  field: "unitPrice",
+  label: "Unit Price",
+  type: "money",
+  required: true,
+};
+const amount: EmbeddedListCellViewModel = {
+  field: "amount",
+  label: "Amount",
+  type: "money",
+  required: false,
+};
 
-function testPrimitives(): CorePrimitives {
-  return createStubPrimitives({
-    Button: noop,
-    Banner: noop,
-    Field: passChildren,
-    Input: noop,
-    EmbeddedListInput: captureEmbeddedListInput,
-    DataTable: noop,
-    Form: passChildren,
-    Section: passChildren,
-    Card: passChildren,
-    Grid: passChildren,
-    GridCell: passChildren,
-    Text: passChildren,
-    Heading: noop,
-    Dialog: noop,
-    Modal: noop,
-    Lightbox: noop,
-    ConfigSourceBadge: noop,
-    ConfigCascadeView: noop,
-    Link: noop,
-  });
-}
+const pcsRow = { product: "p1", unit: "pcs", quantity: 1, unitPrice: 100, amount: 100 };
 
-type ProductRow = { readonly id: string; readonly name: string };
+const numberCell = (
+  field: string,
+  extra: Partial<EmbeddedListCellViewModel> = {},
+): EmbeddedListCellViewModel => ({
+  field,
+  label: field,
+  type: "number",
+  required: false,
+  ...extra,
+});
 
-// Mirrors the entity list handler: an `id in` filter narrows, `limit` caps the page.
-function productPage(productRows: readonly ProductRow[], payload: unknown): readonly ProductRow[] {
-  const { limit, filters } = payload as {
-    readonly limit: number;
-    readonly filters?: readonly { field: string; op: string; value: readonly string[] }[];
-  };
-  const idFilter = filters?.find((filter) => filter.field === "id" && filter.op === "in");
-  const matching =
-    idFilter === undefined
-      ? productRows
-      : productRows.filter((row) => idFilter.value.includes(row.id));
-  return matching.slice(0, limit);
-}
+type ListQuery = {
+  readonly limit: number;
+  readonly filters?: readonly { readonly field: string; readonly value: readonly string[] }[];
+};
 
-function stubDispatcher(productRows: readonly ProductRow[] = []): Dispatcher {
-  return createMockDispatcher({
-    query: async (type: string, payload: unknown) => {
-      if (type === "invoices:query:product:list") {
-        // The real list handler validates `limit` with `.max(MAX_LIST_LIMIT)`.
-        if ((payload as { limit: number }).limit > REFERENCE_LIST_LOOKUP_LIMIT) {
-          return {
-            isSuccess: false,
-            error: { code: "validation_failed", httpStatus: 422, i18nKey: "x", message: "limit" },
-          };
-        }
-        return { isSuccess: true, data: { rows: productPage(productRows, payload) } };
+const isListQuery = (payload: unknown): payload is ListQuery =>
+  typeof payload === "object" && payload !== null && "limit" in payload;
+
+/** `Product 1` … under the ids `p-001` …, answered like the entity list handler does. */
+const products = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `p-${String(index + 1).padStart(3, "0")}`,
+    name: `Product ${index + 1}`,
+  }));
+
+const dispatcherWith = (rows: ReturnType<typeof products>) =>
+  createMockDispatcher({
+    query: (type, payload) => {
+      if (type !== PRODUCT_LIST || !isListQuery(payload))
+        return { isSuccess: true, data: { rows: [] } };
+      if (payload.limit > REFERENCE_LIST_LOOKUP_LIMIT) {
+        const error = {
+          code: "validation_failed",
+          httpStatus: 422,
+          i18nKey: "x",
+          message: "limit",
+        };
+        return { isSuccess: false, error };
       }
-      return { isSuccess: true, data: { rows: [] } };
+      const ids = payload.filters?.find((filter) => filter.field === "id")?.value;
+      const matching = rows.filter((row) => ids?.includes(row.id) ?? true);
+      return { isSuccess: true, data: { rows: matching.slice(0, payload.limit) } };
     },
   });
-}
 
-function invoiceLinesField(overrides: Partial<EditFieldViewModel> = {}): EditFieldViewModel {
-  return {
+type ListSetup = {
+  readonly issues?: Readonly<Record<string, readonly FieldIssue[]>>;
+  readonly productCount?: number;
+};
+
+const linesField = (value: unknown, overrides: FieldOverrides = {}) =>
+  viewField({
     field: "lines",
-    label: "Lines",
     type: "embedded",
-    value: [],
-    visible: true,
-    readOnly: false,
-    required: true,
-    embeddedListCells: [
-      {
-        field: "product",
-        label: "Product",
-        type: "reference",
-        required: true,
-        refEntity: "product",
-        refFeature: "invoices",
-        refLabelField: "name",
-      },
-      {
-        field: "unit",
-        label: "Unit",
-        type: "select",
-        required: true,
-        options: ["pcs", "hours", "kg"],
-      },
-      { field: "quantity", label: "Qty", type: "number", required: true },
-      { field: "unitPrice", label: "Unit Price", type: "money", required: true },
-      { field: "amount", label: "Amount", type: "money", required: false },
-    ],
+    value,
+    embeddedListCells: [product, unit, quantity, unitPrice, amount],
     embeddedListDerived: { amount: { op: "multiply", from: ["quantity", "unitPrice"] } },
     embeddedListTotals: ["amount"],
     embeddedListMinItems: 1,
     embeddedListMaxItems: 5,
     ...overrides,
+  });
+
+/** Mounts invoice lines; the columns are product, unit, quantity, unitPrice and amount. */
+async function showLines(value: unknown, overrides: FieldOverrides = {}, setup: ListSetup = {}) {
+  const shown = showField(linesField(value, overrides), {
+    featureName: "invoices",
+    allIssues: setup.issues,
+    dispatcher: dispatcherWith(products(setup.productCount ?? 0)),
+  });
+  const settle = (use: () => void = () => {}) => act(async () => use());
+  await settle();
+  const list = (): EmbeddedListInputProps => {
+    const last = shown.embeddedLists.at(-1);
+    if (last === undefined) throw new Error("no embedded list was drawn");
+    return last;
+  };
+  return {
+    ...shown,
+    list,
+    settle,
+    column: (field: string) => list().columns.find((candidate) => candidate.field === field),
+    /** Uses the list like the primitive does and returns the rows the field then reports. */
+    use: async (operate: (input: EmbeddedListInputProps) => void) => {
+      await settle(() => operate(list()));
+      return shown.changes.at(-1);
+    },
+    paste: async (rowIndex: number, columnIndex: number, cells: string[][]) => {
+      await settle(() => list().onPasteCells?.(rowIndex, columnIndex, cells));
+      return shown.changes.at(-1);
+    },
   };
 }
 
-type ProvidersProps = { readonly children: ReactNode; readonly dispatcher?: Dispatcher };
-
-function Providers({ children, dispatcher = stubDispatcher() }: ProvidersProps) {
-  return (
-    <LocaleProvider
-      resolver={createStaticLocaleResolver()}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={dispatcher}>
-        <PrimitivesProvider value={testPrimitives()}>{children}</PrimitivesProvider>
-      </DispatcherProvider>
-    </LocaleProvider>
-  );
-}
-
-function forgetCapture(): void {
-  captured = undefined;
-}
-
-// Resolves to every value the field reported through onChange.
-async function mount(
-  field: EditFieldViewModel,
-  options: {
-    readonly issues?: Readonly<Record<string, readonly FieldIssue[]>>;
-    readonly productRows?: readonly ProductRow[];
-  } = {},
-): Promise<unknown[]> {
-  forgetCapture();
-  const changes: unknown[] = [];
-  render(
-    <Providers dispatcher={stubDispatcher(options.productRows)}>
-      <EmbeddedListField
-        field={field}
-        id="kumiko-edit-lines"
-        onChange={(value) => changes.push(value)}
-        allIssues={options.issues ?? {}}
-        featureName="invoices"
-      />
-    </Providers>,
-  );
-  await act(async () => {});
-  return changes;
-}
-
-type Row = Record<string, unknown>;
-
-const lastRows = (changes: readonly unknown[]) => changes.at(-1) as readonly Row[];
-const column = (field: string) => captured?.columns.find((c) => c.field === field);
-
-const pcsRow = { product: "p1", unit: "pcs", quantity: 1, unitPrice: 100, amount: 100 };
-
-const withoutFooter = { embeddedListDerived: undefined, embeddedListTotals: undefined };
-
-describe("EmbeddedListField — cell change recomputes derived", () => {
-  // 2.5 * 923 = 2307.5 is a fractional minor-unit amount the money target can't
-  // store: the preview must show the rounded value, like the server persists it.
-  test.each<[string, number, number, number]>([
-    ["updates the cell and recomputes amount in the same row", 500, 4, 2000],
-    ["shows the rounded preview for a fractional money amount", 923, 2.5, 2308],
-  ])("changing quantity %s", async (_name, unitPrice, quantity, amount) => {
-    const row = { ...pcsRow, quantity: 2, unitPrice, amount: 2 * unitPrice };
-    const changes = await mount(invoiceLinesField({ value: [row] }));
-
-    captured?.onCellChange(0, "quantity", quantity);
-
-    expect(changes.at(-1)).toEqual([{ ...row, quantity, amount }]);
+describe("a cell change recomputes the derived cells of its row", () => {
+  // 2.5 * 923 = 2307.5 is no storable minor-unit amount: the preview shows the rounded value,
+  // like the server persists it.
+  test.each([
+    ["a whole amount", 500, 4, 2000],
+    ["a fractional money amount is rounded", 923, 2.5, 2308],
+  ])("%s", async (_name, price, newQuantity, expected) => {
+    const row = { ...pcsRow, quantity: 2, unitPrice: price, amount: 2 * price };
+    const { use } = await showLines([row]);
+    expect(await use((list) => list.onCellChange(0, "quantity", newQuantity))).toEqual([
+      { ...row, quantity: newQuantity, amount: expected },
+    ]);
   });
 
-  // The client preview uses the shared withDerivedCells, so a chain resolves in declaration
-  // order exactly like the server: net is listed before gross, so gross reads the fresh net.
-  test("chained derived cells recompute in declaration order, like the server", async () => {
-    const changes = await mount(
-      invoiceLinesField({
-        value: [{ qty: 2, price: 3, tax: 1, net: 6, gross: 7 }],
-        embeddedListCells: [
-          { field: "qty", label: "Qty", type: "number", required: true },
-          { field: "price", label: "Price", type: "number", required: true },
-          { field: "tax", label: "Tax", type: "number", required: true },
-          { field: "net", label: "Net", type: "number", required: false },
-          { field: "gross", label: "Gross", type: "number", required: false },
-        ],
-        embeddedListDerived: {
-          net: { op: "multiply", from: ["qty", "price"] },
-          gross: { op: "sum", from: ["net", "tax"] },
-        },
-      }),
-    );
-
-    captured?.onCellChange(0, "qty", 4);
-
-    expect(changes.at(-1)).toEqual([{ qty: 4, price: 3, tax: 1, net: 12, gross: 13 }]);
+  // net is listed before gross, so gross reads the fresh net, like on the server.
+  test("a chain resolves in declaration order", async () => {
+    const { use } = await showLines([{ qty: 2, price: 3, tax: 1, net: 6, gross: 7 }], {
+      embeddedListCells: ["qty", "price", "tax", "net", "gross"].map((field) => numberCell(field)),
+      embeddedListDerived: {
+        net: { op: "multiply", from: ["qty", "price"] },
+        gross: { op: "sum", from: ["net", "tax"] },
+      },
+    });
+    const changed = await use((list) => list.onCellChange(0, "qty", 4));
+    expect(changed).toEqual([{ qty: 4, price: 3, tax: 1, net: 12, gross: 13 }]);
   });
 });
 
-describe("EmbeddedListField — per-row cell state", () => {
-  const isNotOk = { field: "result", eq: "not_ok" } as const;
-  const isMeasurement = { field: "kind", eq: "measurement" } as const;
-  const checklist: EditFieldViewModel["embeddedListCells"] = [
+describe("cells that depend on their row", () => {
+  const isNotOk = { field: "result", eq: "not_ok" };
+  const isMeasurement = { field: "kind", eq: "measurement" };
+  const embeddedListCells: readonly EmbeddedListCellViewModel[] = [
     { field: "kind", label: "Kind", type: "text", required: true },
-    {
-      field: "measured",
-      label: "Measured",
-      type: "number",
-      required: false,
-      visibleWhen: isMeasurement,
-    },
-    {
-      field: "result",
-      label: "Result",
-      type: "select",
-      required: false,
-      options: ["ok", "not_ok"],
-    },
+    numberCell("measured", { visibleWhen: isMeasurement }),
+    { ...unit, field: "result", required: false, options: ["ok", "not_ok"] },
     {
       field: "finding",
       label: "Finding",
@@ -264,21 +191,18 @@ describe("EmbeddedListField — per-row cell state", () => {
   ];
 
   test("hidden, required and derived are evaluated per row", async () => {
-    await mount(
-      invoiceLinesField({
-        value: [{ kind: "check" }],
-        embeddedListCells: checklist,
-        embeddedListDerived: {
-          result: {
-            op: "inRange",
-            from: ["measured", "min", "max"],
-            inside: "ok",
-            outside: "not_ok",
-            when: isMeasurement,
-          },
+    const { column } = await showLines([{ kind: "check" }], {
+      embeddedListCells,
+      embeddedListDerived: {
+        result: {
+          op: "inRange",
+          from: ["measured", "min", "max"],
+          inside: "ok",
+          outside: "not_ok",
+          when: isMeasurement,
         },
-      }),
-    );
+      },
+    });
     expect(column("measured")?.isHiddenInRow?.({ kind: "check" })).toBe(true);
     expect(column("measured")?.isHiddenInRow?.({ kind: "measurement" })).toBe(false);
     expect(column("finding")?.isHiddenInRow?.({ result: "ok" })).toBe(true);
@@ -290,68 +214,37 @@ describe("EmbeddedListField — per-row cell state", () => {
 
   test("a hidden cell keeps its value when another cell changes", async () => {
     const row = { kind: "check", result: "ok", finding: "old note" };
-    const changes = await mount(
-      invoiceLinesField({
-        value: [row],
-        embeddedListCells: checklist,
-        embeddedListDerived: undefined,
-      }),
-    );
-
-    captured?.onCellChange(0, "result", "ok");
-
-    expect(changes.at(-1)).toEqual([{ kind: "check", result: "ok", finding: "old note" }]);
+    const { use } = await showLines([row], { embeddedListCells, embeddedListDerived: undefined });
+    expect(await use((list) => list.onCellChange(0, "result", "ok"))).toEqual([row]);
   });
 });
 
-describe("EmbeddedListField — row operations", () => {
+describe("row operations", () => {
   const first = pcsRow;
   const second = { product: "p2", unit: "hours", quantity: 2, unitPrice: 200, amount: 400 };
-  const rows = [first, second];
-  const untouched = structuredClone(rows);
-  type Operate = (input: EmbeddedListInputProps | undefined) => void;
+  const emptyRow = { amount: undefined };
 
-  test.each<[string, Operate, unknown[]]>([
-    [
-      "onAddRow appends an empty row with derived recomputed",
-      (input) => input?.onAddRow(),
-      [first, second, { amount: undefined }],
-    ],
-    ["onRemoveRow removes exactly the targeted row", (input) => input?.onRemoveRow(0), [second]],
-    [
-      "onDuplicateRow inserts a copy right after the source row",
-      (input) => input?.onDuplicateRow(0),
-      [first, first, second],
-    ],
-    ["onMoveRow moves an element, immutably", (input) => input?.onMoveRow(1, 0), [second, first]],
+  // undefined: an index out of range reports nothing.
+  test.each<[string, (list: EmbeddedListInputProps) => void, unknown[] | undefined]>([
+    ["add appends an empty row", (list) => list.onAddRow(), [first, second, emptyRow]],
+    ["remove drops the row", (list) => list.onRemoveRow(0), [second]],
+    ["duplicate copies below the row", (list) => list.onDuplicateRow(0), [first, first, second]],
+    ["duplicate out of range", (list) => list.onDuplicateRow(99), undefined],
+    ["move swaps the rows", (list) => list.onMoveRow(1, 0), [second, first]],
+    ["move out of range", (list) => list.onMoveRow(0, 5), undefined],
   ])("%s", async (_name, operate, expected) => {
-    const changes = await mount(invoiceLinesField({ value: rows }));
-
-    operate(captured);
-
-    expect(changes.at(-1)).toEqual(expected);
-    expect(rows).toEqual(untouched);
-  });
-
-  test.each<[string, Operate]>([
-    ["onDuplicateRow with an out-of-range index", (input) => input?.onDuplicateRow(99)],
-    ["onMoveRow with an out-of-range target index", (input) => input?.onMoveRow(0, 5)],
-  ])("%s is a no-op", async (_name, operate) => {
-    const changes = await mount(invoiceLinesField({ value: rows }));
-
-    operate(captured);
-
-    expect(changes).toEqual([]);
+    const rows = [first, second];
+    const { use, changes } = await showLines(rows);
+    expect(await use(operate)).toEqual(expected);
+    expect(changes).toHaveLength(expected === undefined ? 0 : 1);
+    expect(rows).toEqual([
+      { product: "p1", unit: "pcs", quantity: 1, unitPrice: 100, amount: 100 },
+      { product: "p2", unit: "hours", quantity: 2, unitPrice: 200, amount: 400 },
+    ]);
   });
 });
 
-// Columns in order: product, unit, quantity, unitPrice, amount.
-describe("EmbeddedListField — paste coercion", () => {
-  const threeRows = [
-    ["1", "100"],
-    ["2", "200"],
-    ["3", "300"],
-  ];
+describe("pasting cells", () => {
   const listIssue = (code: string) => ({
     path: "lines",
     code,
@@ -359,266 +252,131 @@ describe("EmbeddedListField — paste coercion", () => {
     params: { count: 1 },
   });
 
-  test("pastes number/money/select cells with correct coercion per column type", async () => {
-    const changes = await mount(invoiceLinesField({ value: [pcsRow] }));
-
-    captured?.onPasteCells?.(0, 1, [["hours", "3", "12,50"]]);
-
-    expect(changes.at(-1)).toEqual([
+  test("each column takes its own type, derived cells follow", async () => {
+    const { paste } = await showLines([pcsRow]);
+    expect(await paste(0, 1, [["hours", "3", "12,50"]])).toEqual([
       { product: "p1", unit: "hours", quantity: 3, unitPrice: 1250, amount: 3750 },
     ]);
   });
 
-  // JPY has 0 decimals: a hardcoded ×100 in the paste path turned "1234" into 123400.
-  // A naive `replace(",", ".")` turned a DE "1.234,56" into NaN and cleared the cell.
-  test.each<[string, string | undefined, string, number]>([
-    ["a zero-decimal currency (JPY) without a ×100", "JPY", "1234", 1234],
-    ["a DE-locale value with a thousands separator", undefined, "1.234,56", 123456],
-    ["an en-US value with a thousands separator", undefined, "1,234.56", 123456],
-  ])("pastes a money cell: %s", async (_name, currency, pasted, unitPrice) => {
+  // JPY has no decimals, a fixed factor 100 would turn 1234 into 123400. Replacing only the comma
+  // of "1.234,56" gives NaN and clears the cell.
+  test.each([
+    ["JPY", "1234", 1234],
+    [undefined, "1.234,56", 123456],
+    [undefined, "1,234.56", 123456],
+  ])("money in %s: %s", async (embeddedListCurrency, pasted, minorUnits) => {
     const row = { ...pcsRow, unitPrice: 0, amount: 0 };
-    const changes = await mount(
-      invoiceLinesField({
-        value: [row],
-        ...(currency !== undefined && { embeddedListCurrency: currency }),
-      }),
-    );
-
-    captured?.onPasteCells?.(0, 3, [[pasted]]);
-
-    expect(lastRows(changes)[0]?.["unitPrice"]).toBe(unitPrice);
+    const { paste } = await showLines([row], { embeddedListCurrency });
+    expect(await paste(0, 3, [[pasted]])).toMatchObject([{ unitPrice: minorUnits }]);
   });
 
-  test("paste beyond maxItems appends up to the cap and reports the dropped-row count", async () => {
-    const changes = await mount(invoiceLinesField({ value: [pcsRow], embeddedListMaxItems: 2 }));
-
-    act(() => {
-      captured?.onPasteCells?.(0, 2, threeRows);
-    });
-
-    expect(lastRows(changes).length).toBe(2);
-    await waitFor(() => {
-      expect(captured?.listIssues).toEqual([listIssue("paste-rows-truncated")]);
-    });
+  test("rows beyond maxItems are dropped and counted", async () => {
+    const { paste, list } = await showLines([pcsRow], { embeddedListMaxItems: 2 });
+    const threeRows = ["1", "2", "3"].map((text) => [text, `${text}00`]);
+    expect(await paste(0, 2, threeRows)).toHaveLength(2);
+    expect(list().listIssues).toEqual([listIssue("paste-rows-truncated")]);
   });
 
-  test.each<[string, number, string]>([
-    ["a select value with no matching option", 1, "not-a-unit"],
-    ["an unparseable money value", 3, "not-a-number"],
-  ])("%s leaves the cell unchanged and surfaces a listIssue", async (_name, at, pasted) => {
-    const changes = await mount(invoiceLinesField({ value: [pcsRow] }));
-
-    act(() => {
-      captured?.onPasteCells?.(0, at, [[pasted]]);
-    });
-
-    expect(changes.at(-1)).toEqual([pcsRow]);
-    await waitFor(() => {
-      expect(captured?.listIssues).toEqual([listIssue("paste-cells-unmatched")]);
-    });
+  test.each([
+    ["a select value without an option", 1, "not-a-unit"],
+    ["unreadable money", 3, "not-a-number"],
+  ])("%s leaves the cell as it is and is reported", async (_name, at, pasted) => {
+    const { paste, list } = await showLines([pcsRow]);
+    expect(await paste(0, at, [[pasted]])).toEqual([pcsRow]);
+    expect(list().listIssues).toEqual([listIssue("paste-cells-unmatched")]);
   });
-});
 
-describe("EmbeddedListField — reference column populated via useQuery", () => {
-  test("referenceOptions come from the product list query", async () => {
-    await mount(invoiceLinesField({ value: [] }), {
-      productRows: [{ id: "p1", name: "Widget A" }],
+  test("a read-only cell is never written", async () => {
+    const { paste } = await showLines([pcsRow], {
+      embeddedListCells: [{ ...quantity, readOnly: true }, unitPrice],
+      embeddedListDerived: undefined,
+      embeddedListTotals: undefined,
     });
-    await waitFor(() => {
-      expect(column("product")?.referenceOptions).toEqual([{ value: "p1", label: "Widget A" }]);
-    });
+    const pasted = await paste(0, 0, [["9", "5,00"]]);
+    expect(pasted).toMatchObject([{ quantity: 1, unitPrice: 500 }]);
+  });
+
+  test("fixedRows: a paste past the last row appends none", async () => {
+    const { paste } = await showLines([pcsRow], { embeddedListFixedRows: true });
+    const pasted = await paste(0, 2, [
+      ["2", "200"],
+      ["3", "300"],
+    ]);
+    expect(pasted).toHaveLength(1);
+    expect(pasted).toMatchObject([{ quantity: 2 }]);
   });
 });
 
-describe("EmbeddedListField — reference cell set changing in place", () => {
-  test("dropping the reference cell between renders does not break the hook order", async () => {
-    const withReference = invoiceLinesField({ value: [] });
-    const withoutReference = invoiceLinesField({
-      value: [],
-      embeddedListCells: (withReference.embeddedListCells ?? []).filter(
-        (c) => c.type !== "reference",
-      ),
+describe("issues reach the cell or the list they belong to", () => {
+  const badAmount = { path: "lines.0.amount", code: "custom", i18nKey: "Bad amount" };
+  const tooFew = { path: "lines", code: "custom", i18nKey: "Too few lines" };
+
+  test("lines.0.amount is an issue of that cell only", async () => {
+    const issues = { "lines.0.amount": [badAmount] };
+    const { list } = await showLines([pcsRow], {}, { issues });
+    expect(list().cellIssues?.["0.amount"]).toEqual([badAmount]);
+    expect(list().rowIssues ?? {}).toEqual({});
+    expect(list().listIssues ?? []).toEqual([]);
+  });
+
+  test("lines is an issue of the list", async () => {
+    const { list } = await showLines([], {}, { issues: { lines: [tooFew] } });
+    expect(list().listIssues).toEqual([tooFew]);
+  });
+});
+
+describe("columns and totals", () => {
+  test("readOnly, display and fixedRows are passed on", async () => {
+    const { list, column } = await showLines([pcsRow], {
+      embeddedListFixedRows: true,
+      embeddedListCells: [
+        { ...unit, display: "radio" },
+        { ...quantity, readOnly: true },
+      ],
+      embeddedListDerived: undefined,
+      embeddedListTotals: undefined,
     });
-    const dispatcher = stubDispatcher();
-    const tree = (field: EditFieldViewModel) => (
-      <Providers dispatcher={dispatcher}>
-        <EmbeddedListField
-          field={field}
-          id="lines"
-          onChange={() => {}}
-          allIssues={{}}
-          featureName="invoices"
-        />
-      </Providers>
-    );
-    const { rerender } = render(tree(withReference));
-    await act(async () => {});
-    expect(() => rerender(tree(withoutReference))).not.toThrow();
-    await act(async () => {});
-    expect(captured?.columns.some((c) => c.type === "reference")).toBe(false);
-  });
-});
-
-const badAmount: FieldIssue = { path: "lines.0.amount", code: "custom", i18nKey: "Bad amount" };
-
-describe("EmbeddedListField — issue grouping wiring", () => {
-  test("a lines.0.amount issue is routed as a cellIssue at 0.amount", async () => {
-    await mount(invoiceLinesField({ value: [pcsRow] }), {
-      issues: { "lines.0.amount": [badAmount] },
-    });
-    expect(captured?.cellIssues?.["0.amount"]).toEqual([badAmount]);
-    expect(captured?.rowIssues ?? {}).toEqual({});
-    expect(captured?.listIssues ?? []).toEqual([]);
-  });
-
-  test("a lines-level issue is routed as a listIssue", async () => {
-    const issue: FieldIssue = { path: "lines", code: "custom", i18nKey: "Too few lines" };
-    await mount(invoiceLinesField({ value: [] }), { issues: { lines: [issue] } });
-    expect(captured?.listIssues).toEqual([issue]);
-  });
-});
-
-describe("RenderField — routes embedded-list fields to EmbeddedListField (plumbing)", () => {
-  test("field.embeddedListCells set → RenderField mounts EmbeddedListField, allIssues propagate", async () => {
-    forgetCapture();
-    const allIssues: RenderFieldProps["allIssues"] = { "lines.0.amount": [badAmount] };
-    render(
-      <Providers>
-        <RenderField
-          field={invoiceLinesField({ value: [pcsRow] })}
-          onChange={() => {}}
-          allIssues={allIssues}
-          featureName="invoices"
-        />
-      </Providers>,
-    );
-    await act(async () => {});
-    expect(captured?.cellIssues?.["0.amount"]).toEqual([badAmount]);
-  });
-});
-
-describe("EmbeddedListField — read-only cells, fixed rows, segmented select", () => {
-  const quantity = {
-    field: "quantity",
-    label: "Qty",
-    type: "number",
-    required: true,
-    readOnly: true,
-  } as const;
-
-  test("forwards readOnly and display of the cells and the fixedRows flag", async () => {
-    await mount(
-      invoiceLinesField({
-        value: [pcsRow],
-        embeddedListFixedRows: true,
-        embeddedListCells: [
-          {
-            field: "unit",
-            label: "Unit",
-            type: "select",
-            required: true,
-            options: ["pcs", "kg"],
-            display: "radio",
-          },
-          quantity,
-        ],
-        ...withoutFooter,
-      }),
-    );
-    expect(captured?.fixedRows).toBe(true);
+    expect(list().fixedRows).toBe(true);
     expect(column("unit")?.display).toBe("radio");
     expect(column("quantity")?.readOnly).toBe(true);
     expect(column("unit")?.readOnly).toBeUndefined();
   });
 
-  test("a paste never writes into a readOnly cell", async () => {
-    const changes = await mount(
-      invoiceLinesField({
-        value: [pcsRow],
-        embeddedListCells: [
-          quantity,
-          { field: "unitPrice", label: "Unit Price", type: "money", required: true },
-        ],
-        ...withoutFooter,
-      }),
-    );
-
-    captured?.onPasteCells?.(0, 0, [["9", "5,00"]]);
-
-    expect(lastRows(changes)[0]?.["quantity"]).toBe(1);
-    expect(lastRows(changes)[0]?.["unitPrice"]).toBe(500);
-  });
-
-  test("with fixedRows a paste past the last row does not append rows", async () => {
-    const changes = await mount(
-      invoiceLinesField({ value: [pcsRow], embeddedListFixedRows: true }),
-    );
-
-    captured?.onPasteCells?.(0, 2, [
-      ["2", "200"],
-      ["3", "300"],
-    ]);
-
-    expect(lastRows(changes).length).toBe(1);
-    expect(lastRows(changes)[0]?.["quantity"]).toBe(2);
-  });
-});
-
-describe("EmbeddedListField — labelled footer totals", () => {
-  test("a labelled entry sums its from columns under the translated label; a string keeps the column label", async () => {
-    await mount(
-      invoiceLinesField({
-        value: [
-          { amount: 10000, vatAmount: 1900 },
-          { amount: 5000, vatAmount: 950 },
-        ],
-        embeddedListCells: [
-          { field: "amount", label: "Amount", type: "money", required: true },
-          { field: "vatAmount", label: "VAT amount", type: "money", required: false },
-        ],
-        embeddedListDerived: {},
-        embeddedListTotals: [
-          "amount",
-          { label: "kumiko.actionForm.success", from: ["amount", "vatAmount"] },
-        ],
-      }),
-    );
-    expect(captured?.totals).toEqual([
+  test("a labelled total sums its columns, a plain one keeps the label of its column", async () => {
+    const rows = [
+      { amount: 10000, vatAmount: 1900 },
+      { amount: 5000, vatAmount: 950 },
+    ];
+    const label = "kumiko.actionForm.success";
+    const { list } = await showLines(rows, {
+      embeddedListCells: [amount, { ...amount, field: "vatAmount", label: "VAT amount" }],
+      embeddedListDerived: {},
+      embeddedListTotals: ["amount", { label, from: ["amount", "vatAmount"] }],
+    });
+    expect(list().totals).toEqual([
       { field: "amount", label: "Amount", value: 15000 },
-      {
-        field: "amount+vatAmount:kumiko.actionForm.success",
-        label: "Done.",
-        value: 17850,
-        money: true,
-      },
+      { field: `amount+vatAmount:${label}`, label: "Done.", value: 17850, money: true },
     ]);
   });
-});
-
-describe("EmbeddedListField — measurement card placement", () => {
-  const limit = (field: string, label: string, readOnly: boolean) =>
-    ({ field, label, type: "number", required: false, ...(readOnly && { readOnly }) }) as const;
 
   // Editable limits stay their own rows so phone users can still fill them.
-  test.each<[string, boolean, { min: string; max: string } | undefined, boolean | undefined]>([
-    ["read-only limits fold into the value's hint", true, { min: "min", max: "max" }, true],
-    ["editable limits stay their own rows", false, undefined, undefined],
-  ])("%s", async (_name, readOnly, cardLimits, hiddenInCard) => {
-    await mount(
-      invoiceLinesField({
-        value: [{ measured: 5, min: 1, max: 9 }],
-        embeddedListCells: [
-          { field: "measured", label: "Measured", type: "number", required: true },
-          limit("min", "Min", readOnly),
-          limit("max", "Max", readOnly),
-          { field: "ok", label: "OK", type: "text", required: false },
-        ],
-        embeddedListDerived: {
-          ok: { op: "inRange", from: ["measured", "min", "max"] },
-        } as unknown as EditFieldViewModel["embeddedListDerived"],
-        embeddedListTotals: undefined,
-      }),
-    );
+  test.each([
+    ["read-only limits fold into the hint of the value", true, { min: "min", max: "max" }, true],
+    ["editable limits stay their own rows", undefined, undefined, undefined],
+  ])("measurement card: %s", async (_name, readOnly, cardLimits, hiddenInCard) => {
+    const { column } = await showLines([{ measured: 5, min: 1, max: 9 }], {
+      embeddedListCells: [
+        numberCell("measured"),
+        numberCell("min", { readOnly }),
+        numberCell("max", { readOnly }),
+        { field: "ok", label: "OK", type: "text", required: false },
+      ],
+      embeddedListDerived: {
+        ok: { op: "inRange", from: ["measured", "min", "max"], inside: "ok", outside: "not_ok" },
+      },
+      embeddedListTotals: undefined,
+    });
     expect(column("measured")?.cardLimits).toEqual(cardLimits);
     expect(column("min")?.hiddenInCard).toBe(hiddenInCard);
     expect(column("max")?.hiddenInCard).toBe(hiddenInCard);
@@ -626,37 +384,36 @@ describe("EmbeddedListField — measurement card placement", () => {
   });
 });
 
-describe("EmbeddedListField — reference cells", () => {
-  const products = (count: number) =>
-    Array.from({ length: count }, (_, index) => ({
-      id: `p-${String(index + 1).padStart(3, "0")}`,
-      name: `Product ${index + 1}`,
-    }));
-  const rowFor = (product: string) => ({ product, unit: "pcs", quantity: 1, unitPrice: 100 });
+describe("reference cells", () => {
+  const rowsFor = (count: number) => products(count).map(({ id }) => ({ ...pcsRow, product: id }));
 
-  test("more distinct stored references than the list handler's limit still resolve the first chunk", async () => {
-    const productRows = products(REFERENCE_LIST_LOOKUP_LIMIT + 1);
-    const value = productRows.map((product) => rowFor(product.id));
-    await mount(invoiceLinesField({ value, embeddedListMaxItems: 500 }), { productRows });
+  test("the options are the referenced records", async () => {
+    const { column } = await showLines([], {}, { productCount: 1 });
+    expect(column("product")?.referenceOptions).toEqual([{ value: "p-001", label: "Product 1" }]);
+  });
 
-    await waitFor(() => {
-      expect(column("product")?.referenceOptions).toContainEqual({
-        value: "p-150",
-        label: "Product 150",
-      });
+  test("more stored references than one lookup may ask for still resolve", async () => {
+    const productCount = REFERENCE_LIST_LOOKUP_LIMIT + 1;
+    const lines = rowsFor(productCount);
+    const { column } = await showLines(lines, { embeddedListMaxItems: 500 }, { productCount });
+    const label = { value: "p-150", label: "Product 150" };
+    expect(column("product")?.referenceOptions).toContainEqual(label);
+  });
+
+  test("a stored reference beyond the first page of options keeps its label", async () => {
+    const productCount = REFERENCE_COMBOBOX_LIMIT + 10;
+    const { column } = await showLines(rowsFor(productCount).slice(-1), {}, { productCount });
+    expect(column("product")?.referenceOptions).toContainEqual({
+      value: `p-${String(productCount).padStart(3, "0")}`,
+      label: `Product ${productCount}`,
     });
   });
 
-  test("a stored reference beyond the first options page keeps its label", async () => {
-    const productRows = products(REFERENCE_COMBOBOX_LIMIT + 10);
-    const last = productRows.at(-1);
-    await mount(invoiceLinesField({ value: [rowFor(last?.id ?? "")] }), { productRows });
-
-    await waitFor(() => {
-      expect(column("product")?.referenceOptions).toContainEqual({
-        value: last?.id ?? "",
-        label: `Product ${productRows.length}`,
-      });
-    });
+  test("dropping the reference column between renders keeps the hook order", async () => {
+    const { update, list, settle } = await showLines([]);
+    const withoutReference = linesField([], { embeddedListCells: [unit, quantity] });
+    expect(() => update(withoutReference)).not.toThrow();
+    await settle();
+    expect(list().columns.map((column) => column.type)).toEqual(["select", "number"]);
   });
 });

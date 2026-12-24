@@ -39,6 +39,7 @@ export class FileSweepError extends Error {
   constructor(
     readonly code: Exclude<FileRefPurgeOutcome, "purged">,
     readonly entityName: string,
+    readonly tenantId: TenantId,
   ) {
     super(`[files-purge] ${code} while purging files of entity ${entityName}`);
     this.name = "FileSweepError";
@@ -215,7 +216,7 @@ function sweepFailureOf(
     missingStorage.warn(tenantId);
     return undefined;
   }
-  return new FileSweepError(outcome, entityName);
+  return new FileSweepError(outcome, entityName, tenantId);
 }
 
 // Rows of the same subject are all erased, so they must not keep the file alive for each

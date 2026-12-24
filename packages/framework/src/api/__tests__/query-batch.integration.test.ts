@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
-  resetTestTables,
+  emptyStackBeforeEachTest,
   seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
@@ -12,71 +12,59 @@ import {
   defineFeature,
   type SessionUser,
 } from "../../engine/index.ts";
-import type { TenantId } from "../../engine/types/identifiers.ts";
-import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
-import type { TokenVerifier } from "../auth-middleware.ts";
+import {
+  ACCESS_DENIED,
+  type ApiCall,
+  dispatch,
+  okBody,
+  refusalOf,
+  send,
+  TENANT,
+} from "./api-stage.ts";
 
-const itemEntity = createEntity({
-  name: "item",
-  table: "qb_items",
-  fields: { name: createTextField({ personal: false, reason: "test_fixture", required: true }) },
-});
-const noteEntity = createEntity({
-  name: "note",
-  table: "qb_notes",
-  fields: { name: createTextField({ personal: false, reason: "test_fixture", required: true }) },
-});
-const secretEntity = createEntity({
-  name: "secret",
-  table: "qb_secrets",
-  fields: { name: createTextField({ personal: false, reason: "test_fixture", required: true }) },
-});
-const itemTable = buildEntityTable(itemEntity);
-const noteTable = buildEntityTable(noteEntity);
-const secretTable = buildEntityTable(secretEntity);
-
-const openRead = {
+const { admin, user, otherTenant } = TestUsers;
+const ADMINS = { access: { roles: ["Admin"] } };
+const EVERYONE = {
   access: { openToAll: { reason: "test fixture readable by any signed-in user" } },
 } as const;
 
-const feature = defineFeature("qb", (r) => {
-  r.crud(itemEntity, { write: { access: { roles: ["Admin"] } }, read: openRead });
-  r.crud(noteEntity, { write: { access: { roles: ["Admin"] } }, read: openRead });
-  r.crud(secretEntity, {
-    write: { access: { roles: ["Admin"] } },
-    read: { access: { roles: ["Admin"] } },
+const named = (name: string) =>
+  createEntity({
+    name,
+    table: `qb_${name}s`,
+    fields: { name: createTextField({ personal: false, reason: "test_fixture", required: true }) },
   });
+const itemEntity = named("item");
+const noteEntity = named("note");
+const itemTable = buildEntityTable(itemEntity);
+const noteTable = buildEntityTable(noteEntity);
+
+const feature = defineFeature("qb", (r) => {
+  r.crud(itemEntity, { write: ADMINS, read: EVERYONE });
+  r.crud(noteEntity, { write: ADMINS, read: EVERYONE });
+  r.crud(named("secret"), { write: ADMINS, read: ADMINS });
 });
 
-const TENANT_A = TestUsers.admin.tenantId;
-const TENANT_B = TestUsers.otherTenant.tenantId;
 const PAT_TOKEN = "kpat_query-batch-test-token";
 const patUser: SessionUser = {
   id: "query-batch-pat-user",
-  tenantId: TENANT_A as TenantId,
+  tenantId: TENANT,
   roles: [],
-  pat: {
-    tokenId: "query-batch-pat-token-id",
-    scopes: ["qb:read"],
-    allowedQns: ["qb:query:item:list"],
-  },
+  pat: { tokenId: "token-id", scopes: ["qb:read"], allowedQns: ["qb:query:item:list"] },
 };
-const tokenVerifier: TokenVerifier = async (raw) => (raw === PAT_TOKEN ? patUser : null);
-
-const COUNT_PAYLOAD = { limit: 1, totalCount: true };
-const countOf = (type: string) => ({ type, payload: COUNT_PAYLOAD });
-
-type Slot = { data?: { total?: number }; error?: { code: string }; httpStatus?: number };
 
 const stack = setupTestStackForSuite(() => ({
   features: [feature],
-  authConfig: { membershipQuery: "qb:query:nonexistent", tokenVerifier },
+  authConfig: {
+    membershipQuery: "qb:query:nonexistent",
+    tokenVerifier: async (raw) => (raw === PAT_TOKEN ? patUser : null),
+  },
 }));
+emptyStackBeforeEachTest(stack);
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [itemTable, noteTable, secretTable, eventsTable]);
-});
+const payload = { limit: 1, totalCount: true };
+const countOf = (entity: string) => ({ type: `qb:query:${entity}:list`, payload });
 
 async function seed(table: typeof itemTable, tenantId: string, count: number): Promise<void> {
   for (let i = 0; i < count; i++) {
@@ -84,177 +72,90 @@ async function seed(table: typeof itemTable, tenantId: string, count: number): P
   }
 }
 
-async function postBatch(
-  body: unknown,
-  headers: Record<string, string>,
-): Promise<{ status: number; json: { results?: Slot[]; error?: { code: string } } }> {
-  const res = await stack.http.raw("POST", "/api/query-batch", body, headers);
-  return { status: res.status, json: await res.json() };
+type Slot = { data?: { total: number }; error?: { code: string }; httpStatus?: number };
+
+/** One slot per query: its total, or its refusal as `refusalOf` names it. */
+async function batch(queries: unknown[], call: ApiCall): Promise<(number | string)[]> {
+  const answer = await send(stack, "POST /api/query-batch", { ...call, body: { queries } });
+  const { results } = (await okBody(answer)) as { results: Slot[] };
+  return Promise.all(
+    results.map(
+      ({ data, error, httpStatus }) =>
+        data?.total ?? refusalOf(Response.json({ error }, { status: httpStatus })),
+    ),
+  );
 }
 
-async function singleQueryStatus(
-  type: string,
-  payload: unknown,
-  headers: Record<string, string>,
-): Promise<number> {
-  const res = await stack.http.raw("POST", "/api/query", { type, payload }, headers);
-  return res.status;
-}
-
-async function userHeaders(user: SessionUser): Promise<Record<string, string>> {
-  return { Authorization: `Bearer ${await stack.jwt.sign(user)}` };
-}
+const queryAlone = async (entity: string, call: ApiCall) =>
+  refusalOf(await dispatch(stack, "query", countOf(entity).type, payload, call));
 
 describe("POST /api/query-batch", () => {
-  test("one request with several count queries answers one slot per query, in order", async () => {
-    await seed(itemTable, TENANT_A, 3);
-    await seed(noteTable, TENANT_A, 1);
-
-    const res = await stack.http.queryBatch(
-      [
-        countOf("qb:query:item:list"),
-        countOf("qb:query:note:list"),
-        countOf("qb:query:item:list"),
-        countOf("qb:query:secret:list"),
-      ],
-      TestUsers.admin,
-    );
-
-    expect(res.status).toBe(200);
-    const { results } = (await res.json()) as { results: Slot[] };
-    expect(results.map((slot) => slot.data?.total)).toEqual([3, 1, 3, 0]);
+  test("answers one slot per query, in order", async () => {
+    await seed(itemTable, TENANT, 3);
+    await seed(noteTable, TENANT, 1);
+    const queries = ["item", "note", "item", "secret"].map(countOf);
+    expect(await batch(queries, { as: admin })).toEqual([3, 1, 3, 0]);
   });
 
   test("a slot is the body /api/query gives for that query alone", async () => {
-    await seed(itemTable, TENANT_A, 2);
-    const single = await stack.http.queryOk<{ total: number }>(
-      "qb:query:item:list",
-      COUNT_PAYLOAD,
-      TestUsers.admin,
-    );
-
-    const res = await stack.http.queryBatch([countOf("qb:query:item:list")], TestUsers.admin);
-    const { results } = (await res.json()) as { results: Slot[] };
-
-    expect(results).toEqual([{ data: single }]);
+    await seed(itemTable, TENANT, 2);
+    const alone = await stack.http.queryOk<{ total: number }>(countOf("item").type, payload, admin);
+    expect(alone.total).toBe(2);
+    const answer = await stack.http.queryBatch([countOf("item")], admin);
+    expect(await okBody(answer)).toEqual({ results: [{ data: alone }] });
   });
 
   test("a query the user may not run fails only its own slot, like /api/query", async () => {
-    await seed(itemTable, TENANT_A, 2);
-    const single = await stack.http.queryErr("qb:query:secret:list", COUNT_PAYLOAD, TestUsers.user);
-
-    const res = await stack.http.queryBatch(
-      [
-        countOf("qb:query:item:list"),
-        countOf("qb:query:secret:list"),
-        countOf("qb:query:note:list"),
-      ],
-      TestUsers.user,
-    );
-
-    expect(res.status).toBe(200);
-    const { results } = (await res.json()) as { results: Slot[] };
-    expect(results[0]?.data?.total).toBe(2);
-    expect(results[1]?.data).toBeUndefined();
-    expect(results[1]?.error?.code).toBe(single.code);
-    expect(results[1]?.httpStatus).toBe(
-      await singleQueryStatus(
-        "qb:query:secret:list",
-        COUNT_PAYLOAD,
-        await userHeaders(TestUsers.user),
-      ),
-    );
-    expect(results[1]?.httpStatus).not.toBe(200);
-    expect(results[2]?.data?.total).toBe(0);
+    await seed(itemTable, TENANT, 2);
+    expect(await queryAlone("secret", { as: user })).toBe(ACCESS_DENIED);
+    const queries = ["item", "secret", "note"].map(countOf);
+    expect(await batch(queries, { as: user })).toEqual([2, ACCESS_DENIED, 0]);
   });
 
-  test("an unknown query type and malformed entries fail their slots, the rest runs", async () => {
-    await seed(itemTable, TENANT_A, 1);
-    const single = await stack.http.queryErr("qb:query:nope", {}, TestUsers.admin);
-
-    const headers = await userHeaders(TestUsers.admin);
-    const { status, json } = await postBatch(
-      {
-        queries: [
-          countOf("qb:query:item:list"),
-          { type: "qb:query:nope", payload: {} },
-          "not-an-object",
-          { payload: {} },
-          countOf("qb:query:item:list"),
-        ],
-      },
-      headers,
-    );
-
-    expect(status).toBe(200);
-    const results = json.results ?? [];
-    expect(results).toHaveLength(5);
-    expect(results[0]?.data?.total).toBe(1);
-    expect(results[1]?.error?.code).toBe(single.code);
-    expect(results[1]?.httpStatus).toBe(await singleQueryStatus("qb:query:nope", {}, headers));
-    expect(results[1]?.httpStatus).toBe(404);
-    expect(results[2]?.error?.code).toBe("validation_error");
-    expect(results[2]?.httpStatus).toBe(400);
-    expect(results[3]?.error?.code).toBe("validation_error");
-    expect(results[3]?.httpStatus).toBe(400);
-    expect(results[4]?.data?.total).toBe(1);
+  test("an unknown query and malformed entries fail their slots, the rest runs", async () => {
+    await seed(itemTable, TENANT, 1);
+    const unknown = await queryAlone("nope", { as: admin });
+    expect(unknown).toStartWith("404 not_found");
+    const invalid = "400 validation_error errors.validation.failed";
+    const queries = [countOf("item"), countOf("nope"), "not-an-object", { payload: {} }];
+    expect(await batch([...queries, countOf("item")], { as: admin })).toEqual([
+      1,
+      unknown,
+      invalid,
+      invalid,
+      1,
+    ]);
   });
 
-  test("the tenant comes from the session: every slot counts only the caller's tenant", async () => {
-    await seed(itemTable, TENANT_A, 3);
-    await seed(itemTable, TENANT_B, 5);
-    await seed(noteTable, TENANT_B, 2);
-
-    const queries = [countOf("qb:query:item:list"), countOf("qb:query:note:list")];
-    const asA = await (await stack.http.queryBatch(queries, TestUsers.admin)).json();
-    const asB = await (await stack.http.queryBatch(queries, TestUsers.otherTenant)).json();
-
-    expect((asA as { results: Slot[] }).results.map((slot) => slot.data?.total)).toEqual([3, 0]);
-    expect((asB as { results: Slot[] }).results.map((slot) => slot.data?.total)).toEqual([5, 2]);
+  test("every slot counts only the tenant of the session", async () => {
+    await seed(itemTable, TENANT, 3);
+    await seed(itemTable, otherTenant.tenantId, 5);
+    await seed(noteTable, otherTenant.tenantId, 2);
+    const queries = ["item", "note"].map(countOf);
+    expect(await batch(queries, { as: admin })).toEqual([3, 0]);
+    expect(await batch(queries, { as: otherTenant })).toEqual([5, 2]);
   });
 
-  test("a body that is not a usable query list is a 400 for the whole request", async () => {
-    const headers = await userHeaders(TestUsers.admin);
-    const tooMany = Array.from({ length: QUERY_BATCH_MAX_SIZE + 1 }, () =>
-      countOf("qb:query:item:list"),
-    );
-
-    for (const body of [
+  test("a body without a usable query list is refused as a whole", async () => {
+    const full = Array.from({ length: QUERY_BATCH_MAX_SIZE }, () => countOf("item"));
+    const unusable = [
       { queries: [] },
-      { queries: tooMany },
+      { queries: [...full, countOf("item")] },
       { queries: "qb:query:item:list" },
       { queries: { type: "qb:query:item:list" } },
       {},
       [],
-    ]) {
-      const { status, json } = await postBatch(body, headers);
-      expect(status).toBe(400);
-      expect(json.error?.code).toBe("validation_error");
+    ];
+    for (const body of unusable) {
+      const answer = await send(stack, "POST /api/query-batch", { as: admin, body });
+      expect(await refusalOf(answer)).toBe("400 validation_error errors.validation.failed");
     }
+    expect(await batch(full, { as: admin })).toEqual(full.map(() => 0));
   });
 
-  test("a list of exactly the maximum size is accepted", async () => {
-    const queries = Array.from({ length: QUERY_BATCH_MAX_SIZE }, () =>
-      countOf("qb:query:item:list"),
-    );
-    const res = await stack.http.queryBatch(queries, TestUsers.admin);
-
-    expect(res.status).toBe(200);
-    const { results } = (await res.json()) as { results: Slot[] };
-    expect(results).toHaveLength(QUERY_BATCH_MAX_SIZE);
-  });
-
-  test("a PAT may use the route, and each query is checked against its scope", async () => {
-    await seed(itemTable, TENANT_A, 2);
-
-    const { status, json } = await postBatch(
-      { queries: [countOf("qb:query:item:list"), countOf("qb:query:note:list")] },
-      { Authorization: `Bearer ${PAT_TOKEN}` },
-    );
-
-    expect(status).toBe(200);
-    expect(json.results?.[0]?.data?.total).toBe(2);
-    expect(json.results?.[1]?.data).toBeUndefined();
-    expect(json.results?.[1]?.error?.code).toBe("access_denied");
+  test("a personal access token is held to its scope query by query", async () => {
+    await seed(itemTable, TENANT, 2);
+    const slots = await batch(["item", "note"].map(countOf), { token: PAT_TOKEN });
+    expect(slots).toEqual([2, ACCESS_DENIED]);
   });
 });

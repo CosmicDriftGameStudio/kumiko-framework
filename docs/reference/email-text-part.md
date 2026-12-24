@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-10-04
-evidence: "packages/bundled-features/src/channel-email/types.ts; packages/bundled-features/src/channel-email/smtp-transport.ts; packages/bundled-features/src/channel-email/email-channel.ts; packages/bundled-features/src/user-data-rights/mail-notifications.ts; packages/bundled-features/src/delivery/__tests__/delivery-email-text-part.integration.test.ts"
+evidence: "packages/bundled-features/src/channel-email/types.ts; packages/bundled-features/src/channel-email/smtp-transport.ts; packages/bundled-features/src/channel-email/email-channel.ts; packages/bundled-features/src/user-data-rights/mail-notifications.ts; packages/bundled-features/src/delivery/__tests__/delivery-mail-content.integration.test.ts"
 ---
 
 # Email text part

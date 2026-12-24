@@ -1,202 +1,154 @@
-// streamTenantId addresses another tenant's stream without rewriting the acting user.
-// Only a system-mode db or a tenant-mode db bound to that stream tenant may use it, and only for the tenant of the row it loaded.
+// Which tenant's stream a write goes to: the caller's own, SYSTEM for tenant-independent entities,
+// or another tenant's stream named through `streamTenantId`.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { selectMany } from "../../db/query.ts";
-import { createEntity, createTextField } from "../../engine/index.ts";
-import { eventsTable } from "../../event-store/index.ts";
+import { describe, expect, test } from "bun:test";
+import { createEntity } from "../../engine/index.ts";
+import { SYSTEM_TENANT_ID } from "../../engine/types/identifiers.ts";
+import { AccessDeniedError } from "../../errors/index.ts";
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
-import { createEventStoreExecutor } from "../event-store-executor.ts";
-import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb } from "../tenant-db.ts";
+import { dbStage, entityStore, refused, requiredText, tenantDbOf, written } from "./db-stage.ts";
 
-const noteEntity = createEntity({
-  name: "streamNote",
-  table: "streamtenant_notes",
-  fields: { label: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
-});
-const noteTable = buildEntityTable(noteEntity);
-const noteExec = createEventStoreExecutor(noteTable, noteEntity, { entityName: "streamNote" });
-
-const owner = TestUsers.otherTenant;
-const operator = TestUsers.systemAdmin;
-const ownerTenantId = testTenantId(2);
-
-let testDb: TestDb;
-
-beforeAll(async () => {
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, noteEntity, "streamNote");
+const fields = { name: requiredText };
+const noteEntity = createEntity({ name: "streamNote", fields });
+const systemEntity = createEntity({ name: "streamSystem", systemStream: true, fields });
+const globalEntity = createEntity({
+  name: "streamGlobal",
+  tenancy: "global",
+  systemStream: true,
+  fields,
 });
 
-afterAll(async () => {
-  await testDb.cleanup();
+const stage = dbStage({ entities: [noteEntity, systemEntity, globalEntity] });
+const notes = entityStore(stage, noteEntity);
+
+const { admin, otherTenant: owner, systemAdmin: operator } = TestUsers;
+const third = { tenantId: testTenantId(3) };
+const skipOptimisticLock = true;
+
+const systemDb = () =>
+  createTenantDb({
+    db: stage.db,
+    tenantId: operator.tenantId,
+    mode: "system",
+    reason: "test writes streams for a tenant other than the row's tenant",
+  });
+const adminDb = () => tenantDbOf(stage.db, admin);
+const ownerDb = () => tenantDbOf(stage.db, owner);
+const thirdDb = () => tenantDbOf(stage.db, third);
+
+const created = { type: "streamNote.created", tenantId: owner.tenantId, createdBy: owner.id };
+
+describe("streamTenantId", () => {
+  test.each([
+    ["a system-mode db", systemDb],
+    ["a tenant-mode db bound to the stream tenant", ownerDb],
+  ])("%s updates the row's stream with the operator as actor", async (_, db) => {
+    const id = await notes.add({ name: "before" }, owner);
+
+    await written(
+      notes
+        .as(operator, db())
+        .update(
+          { id, changes: { name: "after" } },
+          { skipOptimisticLock, streamTenantId: owner.tenantId },
+        ),
+    );
+
+    expect(await notes.events()).toMatchObject([
+      created,
+      { type: "streamNote.updated", tenantId: owner.tenantId, createdBy: operator.id },
+    ]);
+  });
+
+  test.each([
+    ["naming another tenant than the row's", systemDb, third.tenantId, "access_denied"],
+    ["through a db of another tenant, which cannot see it", thirdDb, owner.tenantId, "not_found"],
+  ])("an update %s is refused and writes nothing", async (_, db, streamTenantId, code) => {
+    const id = await notes.add({ name: "before" }, owner);
+
+    const update = notes
+      .as(operator, db())
+      .update({ id, changes: { name: "nope" } }, { skipOptimisticLock, streamTenantId });
+
+    expect((await refused(update)).code).toBe(code);
+    expect(await notes.events()).toMatchObject([created]);
+  });
+
+  test("a create on a system-mode db lands in the target tenant", async () => {
+    const { id } = await written(
+      notes
+        .as(operator, systemDb())
+        .create({ name: "into-owner" }, { streamTenantId: owner.tenantId }),
+    );
+
+    expect(await notes.events()).toMatchObject([
+      { aggregateId: id, tenantId: owner.tenantId, createdBy: operator.id },
+    ]);
+    expect(await notes.rows()).toMatchObject([{ id, tenantId: owner.tenantId }]);
+  });
+
+  test.each([
+    ["by the operator on a db of a third tenant", operator, thirdDb, owner.tenantId, {}],
+    ["by the owner for a third tenant", owner, ownerDb, third.tenantId, {}],
+    ["with another tenantId in the payload", operator, systemDb, owner.tenantId, third],
+  ])("a create %s is refused and writes nothing", async (_, user, db, streamTenantId, extra) => {
+    const create = notes.as(user, db()).create({ name: "nope", ...extra }, { streamTenantId });
+
+    expect((await refused(create)).code).toBe("access_denied");
+    expect(await notes.events()).toEqual([]);
+    expect(await notes.rows()).toEqual([]);
+  });
 });
 
-async function createOwnerRow(): Promise<string> {
-  const created = await noteExec.create(
-    { label: "before" },
-    owner,
-    createTenantDb({ db: testDb.db, tenantId: owner.tenantId }),
-  );
-  if (!created.isSuccess) throw new Error("create failed");
-  return String(created.data.id);
-}
+describe("without streamTenantId", () => {
+  // Addressing the caller's tenant would read stream version 0 and end in a version conflict. The
+  // policy of a tenant table refuses a systemStream row from a tenant, hence the system-mode db.
+  test.each([
+    ["systemStream", systemEntity, systemDb, SYSTEM_TENANT_ID],
+    ["global", globalEntity, adminDb, SYSTEM_TENANT_ID],
+    ["tenant", noteEntity, adminDb, testTenantId(1)],
+  ])("create and update of a %s entity share one stream", async (_, entity, db, tenantId) => {
+    const store = entityStore(stage, entity);
+    const writes = store.as(admin, db());
+    const { id } = await written(writes.create({ name: "a" }));
+    await written(writes.update({ id, changes: { name: "b" } }, { skipOptimisticLock }));
 
-describe("executor streamTenantId", () => {
-  test("a system-mode db writes to the row's stream with the operator as actor", async () => {
-    const id = await createOwnerRow();
-    const systemDb = createTenantDb({
-      db: testDb.db,
-      tenantId: operator.tenantId,
-      mode: "system",
-      reason: "test writes streams for a tenant other than the row's tenant",
-    });
-
-    const updated = await noteExec.update({ id, changes: { label: "after" } }, operator, systemDb, {
-      skipOptimisticLock: true,
-      streamTenantId: ownerTenantId,
-    });
-    expect(updated.isSuccess).toBe(true);
-
-    const events = await selectMany<{ type: string; tenantId: string; createdBy: string }>(
-      testDb.db,
-      eventsTable,
-      { aggregateId: id },
-    );
-    const updateEvent = events.find((event) => event.type.includes("updated"));
-    expect(updateEvent?.tenantId).toBe(ownerTenantId);
-    expect(updateEvent?.createdBy).toBe(operator.id);
+    expect(await store.events()).toMatchObject([
+      { type: `${entity.name}.created`, aggregateId: id, tenantId },
+      { type: `${entity.name}.updated`, aggregateId: id, tenantId },
+    ]);
   });
 
-  test("a streamTenantId that is not the row's tenant is refused and nothing is written", async () => {
-    const id = await createOwnerRow();
-    const systemDb = createTenantDb({
-      db: testDb.db,
-      tenantId: operator.tenantId,
-      mode: "system",
-      reason: "test writes streams for a tenant other than the row's tenant",
-    });
+  test.each([
+    ["tenant", noteEntity, /tenant of the stream/],
+    ["global", globalEntity, /tenantId must be SYSTEM_TENANT_ID or omitted/],
+  ])("a foreign tenantId in the values of a %s entity is denied", async (_, entity, message) => {
+    const store = entityStore(stage, entity);
+    const id = await store.add({ name: "a" });
+    const before = await store.rows();
+    const foreign = { tenantId: owner.tenantId };
 
-    const result = await noteExec.update({ id, changes: { label: "wrong" } }, operator, systemDb, {
-      skipOptimisticLock: true,
-      streamTenantId: testTenantId(3),
-    });
-    expect(result.isSuccess).toBe(false);
-    if (!result.isSuccess) expect(result.error.code).toBe("access_denied");
+    const create = store.create({ name: "b", ...foreign });
+    await expect(create).rejects.toBeInstanceOf(AccessDeniedError);
+    await expect(create).rejects.toThrow(message);
+    const update = store.update({ id, changes: foreign }, { skipOptimisticLock });
+    await expect(update).rejects.toBeInstanceOf(AccessDeniedError);
+    await expect(update).rejects.toThrow(message);
 
-    const events = await selectMany<{ type: string }>(testDb.db, eventsTable, { aggregateId: id });
-    expect(events.some((event) => event.type.includes("updated"))).toBe(false);
+    expect(await store.rows()).toEqual(before);
+    expect(await store.events()).toHaveLength(1);
   });
+});
 
-  test("a tenant-mode db bound to a different tenant may not address the stream", async () => {
-    const otherTenantDb = createTenantDb({ db: testDb.db, tenantId: testTenantId(3) });
-    const eventsBefore = await selectMany(testDb.db, eventsTable);
+test("a key that is neither field nor column is rejected and never reaches an event", async () => {
+  await expect(notes.create({ name: "x", bogusKey: "y" })).rejects.toThrow(/bogusKey/);
+  const id = await notes.add({ name: "x" });
+  await expect(
+    notes.update({ id, version: 1, changes: { name: "z", otherBogus: 1 } }),
+  ).rejects.toThrow(/otherBogus/);
 
-    const created = await noteExec.create({ label: "nope" }, operator, otherTenantDb, {
-      streamTenantId: ownerTenantId,
-    });
-    expect(created.isSuccess).toBe(false);
-    if (!created.isSuccess) expect(created.error.code).toBe("access_denied");
-    expect(await selectMany(testDb.db, eventsTable)).toHaveLength(eventsBefore.length);
-  });
-
-  test("an update through a db bound to another tenant cannot even see the row", async () => {
-    const id = await createOwnerRow();
-    const otherTenantDb = createTenantDb({ db: testDb.db, tenantId: testTenantId(3) });
-
-    const result = await noteExec.update(
-      { id, changes: { label: "nope" } },
-      operator,
-      otherTenantDb,
-      { skipOptimisticLock: true, streamTenantId: ownerTenantId },
-    );
-    expect(result.isSuccess).toBe(false);
-    if (!result.isSuccess) expect(result.error.code).toBe("not_found");
-    const events = await selectMany<{ type: string }>(testDb.db, eventsTable, { aggregateId: id });
-    expect(events.some((event) => event.type.includes("updated"))).toBe(false);
-  });
-
-  test("a tenant-mode db bound to the stream tenant carries the override with the operator as actor", async () => {
-    const id = await createOwnerRow();
-    const ownerTenantDb = createTenantDb({ db: testDb.db, tenantId: ownerTenantId });
-
-    const updated = await noteExec.update(
-      { id, changes: { label: "via-tenant-db" } },
-      operator,
-      ownerTenantDb,
-      { skipOptimisticLock: true, streamTenantId: ownerTenantId },
-    );
-    expect(updated.isSuccess).toBe(true);
-
-    const events = await selectMany<{ type: string; tenantId: string; createdBy: string }>(
-      testDb.db,
-      eventsTable,
-      { aggregateId: id },
-    );
-    const updateEvent = events.find((event) => event.type.includes("updated"));
-    expect(updateEvent?.tenantId).toBe(ownerTenantId);
-    expect(updateEvent?.createdBy).toBe(operator.id);
-  });
-
-  test("create on a system-mode db lands in the target stream with the operator as actor", async () => {
-    const systemDb = createTenantDb({
-      db: testDb.db,
-      tenantId: operator.tenantId,
-      mode: "system",
-      reason: "test writes streams for a tenant other than the row's tenant",
-    });
-
-    const created = await noteExec.create({ label: "into-owner" }, operator, systemDb, {
-      streamTenantId: ownerTenantId,
-    });
-    expect(created.isSuccess).toBe(true);
-    if (!created.isSuccess) return;
-    const id = String(created.data.id);
-
-    const events = await selectMany<{ type: string; tenantId: string; createdBy: string }>(
-      testDb.db,
-      eventsTable,
-      { aggregateId: id },
-    );
-    expect(events).toHaveLength(1);
-    expect(events[0]?.tenantId).toBe(ownerTenantId);
-    expect(events[0]?.createdBy).toBe(operator.id);
-
-    const rows = await selectMany<{ tenantId: string }>(testDb.db, noteTable, { id });
-    expect(rows[0]?.tenantId).toBe(ownerTenantId);
-  });
-
-  test("create refuses a payload tenantId that differs from streamTenantId", async () => {
-    const systemDb = createTenantDb({
-      db: testDb.db,
-      tenantId: operator.tenantId,
-      mode: "system",
-      reason: "test writes streams for a tenant other than the row's tenant",
-    });
-
-    const result = await noteExec.create(
-      { label: "mismatch", tenantId: testTenantId(3) },
-      operator,
-      systemDb,
-      { streamTenantId: ownerTenantId },
-    );
-    expect(result.isSuccess).toBe(false);
-    if (!result.isSuccess) expect(result.error.code).toBe("access_denied");
-  });
-
-  test("create on a tenant-mode db bound to a different tenant may not address the stream", async () => {
-    const tenantDb = createTenantDb({ db: testDb.db, tenantId: owner.tenantId });
-
-    const result = await noteExec.create({ label: "nope" }, owner, tenantDb, {
-      streamTenantId: testTenantId(3),
-    });
-    expect(result.isSuccess).toBe(false);
-    if (!result.isSuccess) expect(result.error.code).toBe("access_denied");
-  });
+  expect(await notes.events()).toMatchObject([
+    { type: "streamNote.created", tenantId: admin.tenantId, payload: { name: "x" } },
+  ]);
 });

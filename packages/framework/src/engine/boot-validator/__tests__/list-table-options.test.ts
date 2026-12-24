@@ -1,379 +1,181 @@
+// Boot rules of the `table` block and of the column options that depend on it.
 import { describe, expect, test } from "bun:test";
-import type { EntityListExpandableRow, ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { listScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
-import { defineFeature } from "../../define-feature.ts";
+import { booting, stubQuery, textEntity } from "../../__tests__/boot-fixtures.ts";
+import { type Loose, rowsOf, screenFrom } from "./_screen-fixtures.ts";
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-const rowsSchema = z.object({
-  rows: z.array(z.object({ id: z.string(), name: z.string() })),
-  nextCursor: z.string().nullable(),
-});
-
-type ScreenKind = "entityList" | "projectionList" | "relatedList";
-
-// `table` is deliberately untyped: the boot validator is the net for JS and
-// agent-authored features that the type system never sees.
-function featureWith(
-  kind: ScreenKind,
-  table: unknown,
-  columns: readonly ListColumnSpec[] = ["name"],
-  facets?: readonly unknown[],
-  sectionExtras: Record<string, unknown> = {},
-) {
-  return defineFeature("shop", (r) => {
+const query = "shop:query:item:rows";
+const shop = (screen: Loose) =>
+  booting("shop", (r) => {
     r.entity(textEntity("item", ["name"]));
-    r.queryHandler({
-      name: "item:rows",
-      schema: z.object({
-        filters: z
-          .array(z.object({ field: z.string(), op: z.literal("in"), value: z.unknown() }))
-          .optional(),
-      }),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-      outputSchema: rowsSchema,
-    });
-    if (kind === "entityList") {
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns,
-        ...(table !== undefined && { table }),
-      } as never);
-    } else if (kind === "projectionList") {
-      r.screen({
-        id: "item-rows",
-        type: "projectionList",
-        query: "shop:query:item:rows",
-        columns,
-        ...(table !== undefined && { table }),
-        ...(facets !== undefined && { facets }),
-      } as never);
-    } else {
-      r.screen({
-        id: "item-detail",
-        type: "projectionDetail",
-        query: "shop:query:item:rows",
-        layout: {
-          sections: [
-            {
-              kind: "relatedList",
-              title: "Rows",
-              query: "shop:query:item:rows",
-              columns,
-              ...(table !== undefined && { table }),
-              ...(facets !== undefined && { facets }),
-              ...sectionExtras,
-            },
-          ],
+    const filter = z.object({ field: z.string(), op: z.literal("in"), value: z.unknown() });
+    const schema = z.object({ filters: z.array(filter).optional() });
+    r.queryHandler(stubQuery("item:rows", { schema, outputSchema: rowsOf("id", "name") }));
+    r.screen(screenFrom(screen));
+  });
+
+const entityList = (rest: Loose) =>
+  shop({ id: "item-list", type: "entityList", entity: "item", columns: ["name"], ...rest });
+const projectionList = (rest: Loose) =>
+  shop({ id: "item-rows", type: "projectionList", query, columns: ["name"], ...rest });
+const relatedList = (rest: Loose) => {
+  const section = { kind: "relatedList", title: "Rows", query, columns: ["name"], ...rest };
+  const layout = { sections: [section] };
+  return shop({ id: "item-detail", type: "projectionDetail", query, layout });
+};
+const LIST_SCREENS = [
+  ["entityList", entityList],
+  ["projectionList", projectionList],
+] as const;
+
+const hiddenId = { columns: ["name", { field: "id", hidden: true }] };
+const pinnedName = { columns: [{ field: "name", pinned: "left" }] };
+const sized = (options: Loose, table: Loose = { resizing: true }) => ({
+  table,
+  columns: [{ field: "name", ...options }],
+});
+const notAWidth = /column "name" has width .* must be a finite number of pixels greater than 0/;
+
+describe.each([...LIST_SCREENS, ["relatedList", relatedList]] as const)(
+  "table of a %s",
+  (_kind, list) => {
+    test.each<[string, Loose]>(
+      Object.entries({
+        "rememberState, columnPicker, density and a hidden column": {
+          ...hiddenId,
+          table: {
+            rememberState: true,
+            columnPicker: true,
+            density: { default: "compact", userChoice: true },
+          },
         },
-      } as never);
-    }
-  });
-}
-
-const KINDS: ScreenKind[] = ["entityList", "projectionList", "relatedList"];
-
-describe("validateBoot — list table block", () => {
-  test.each(KINDS)("%s: a valid block passes", (kind) => {
-    const table = {
-      rememberState: true,
-      columnPicker: true,
-      density: { default: "compact", userChoice: true },
-    };
-    expect(() =>
-      validateBoot([featureWith(kind, table, ["name", { field: "id", hidden: true }])]),
-    ).not.toThrow();
-  });
-
-  test.each(KINDS)("%s: an unknown key lists the allowed keys", (kind) => {
-    expect(() => validateBoot([featureWith(kind, { rememberStatee: true })])).toThrow(
-      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, columnPicker, density/,
-    );
-  });
-
-  test.each(KINDS)("%s: a non-object block is rejected", (kind) => {
-    expect(() => validateBoot([featureWith(kind, true)])).toThrow(/table must be an object/);
-  });
-
-  test.each(KINDS)("%s: a non-boolean flag is rejected", (kind) => {
-    expect(() => validateBoot([featureWith(kind, { rememberState: "yes" })])).toThrow(
-      /table\.rememberState must be a boolean/,
-    );
-  });
-
-  test.each(KINDS)("%s: density.default outside the union is rejected", (kind) => {
-    expect(() => validateBoot([featureWith(kind, { density: { default: "tight" } })])).toThrow(
-      /table\.density\.default is "tight" — must be one of "comfortable", "compact", "relaxed"/,
-    );
-  });
-
-  test.each(KINDS)("%s: an unknown density key is rejected", (kind) => {
-    expect(() => validateBoot([featureWith(kind, { density: { size: 1 } })])).toThrow(
-      /table\.density has unknown key\(s\) "size"\. Allowed keys: default, userChoice/,
-    );
-  });
-
-  test.each(KINDS)("%s: table.frame accepts card and rejects other values", (kind) => {
-    expect(() => validateBoot([featureWith(kind, { frame: "card" })])).not.toThrow();
-    expect(() => validateBoot([featureWith(kind, { frame: "panel" })])).toThrow(
-      /table\.frame is "panel" — must be one of "card"/,
-    );
-  });
-
-  test("an empty density block is rejected", () => {
-    expect(() => validateBoot([featureWith("entityList", { density: {} })])).toThrow(
-      /table\.density is empty/,
-    );
-  });
-
-  test("a non-boolean density.userChoice is rejected", () => {
-    expect(() => validateBoot([featureWith("entityList", { density: { userChoice: 1 } })])).toThrow(
-      /table\.density\.userChoice must be a boolean/,
-    );
-  });
-
-  test.each(KINDS)("%s: a hidden column without columnPicker is rejected", (kind) => {
-    expect(() =>
-      validateBoot([
-        featureWith(kind, { rememberState: true }, ["name", { field: "id", hidden: true }]),
-      ]),
-    ).toThrow(/column "id" is hidden but table\.columnPicker is not enabled/);
-  });
-
-  test.each(KINDS)("%s: a hidden column without any table block is rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, undefined, ["name", { field: "id", hidden: true }])]),
-    ).toThrow(/column "id" is hidden but table\.columnPicker is not enabled/);
-  });
-
-  test("a hidden column that backs a facet needs no columnPicker", () => {
-    const facets = [
-      {
-        field: "id",
-        type: "select",
-        label: "shop:filter.id",
-        options: [{ value: "a", label: "A" }],
-      },
-    ];
-    expect(() =>
-      validateBoot([
-        featureWith("projectionList", undefined, ["name", { field: "id", hidden: true }], facets),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("relatedList: a hidden column that backs a facet needs no columnPicker", () => {
-    const facets = [
-      {
-        field: "id",
-        type: "select",
-        label: "shop:filter.id",
-        options: [{ value: "a", label: "A" }],
-      },
-    ];
-    expect(() =>
-      validateBoot([
-        featureWith("relatedList", undefined, ["name", { field: "id", hidden: true }], facets),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("relatedList: a hidden column that feeds headerProgress needs no columnPicker", () => {
-    const columns = ["name", { field: "id", hidden: true }] as const;
-    const progress = { headerProgress: { field: "id", equals: "a" } };
-    expect(() =>
-      validateBoot([featureWith("relatedList", undefined, columns, undefined, progress)]),
-    ).not.toThrow();
-  });
-
-  test.each(KINDS)("%s: hiding every column is rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { columnPicker: true }, [{ field: "name", hidden: true }])]),
-    ).toThrow(/hides every column/);
-  });
-
-  test("a non-boolean hidden is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWith("entityList", { columnPicker: true }, [
-          "name",
-          { field: "id", hidden: "yes" } as never,
-        ]),
-      ]),
-    ).toThrow(/column "id" has a non-boolean "hidden"/);
-  });
-
-  test.each(KINDS)(
-    "%s: a valid pinning, resizing and compact header combination passes",
-    (kind) => {
-      const table = { pinning: true, resizing: true, compactHeader: true };
-      expect(() =>
-        validateBoot([
-          featureWith(kind, table, [
+        "frame card": { table: { frame: "card" } },
+        "pinning, resizing and compactHeader": {
+          table: { pinning: true, resizing: true, compactHeader: true },
+          columns: [
             { field: "name", pinned: "left", width: 240, minWidth: 120 },
             { field: "id", pinned: "right", width: 100 },
-          ]),
-        ]),
-      ).not.toThrow();
-    },
-  );
-
-  test.each(["pinning", "resizing", "compactHeader"])("a non-boolean %s is rejected", (key) => {
-    expect(() => validateBoot([featureWith("entityList", { [key]: "yes" })])).toThrow(
-      new RegExp(`table\\.${key} must be a boolean`),
-    );
-  });
-
-  test("pinned outside the union lists the allowed values", () => {
-    expect(() =>
-      validateBoot([
-        featureWith("entityList", { pinning: true }, [{ field: "name", pinned: "top" } as never]),
-      ]),
-    ).toThrow(/column "name" has pinned "top" — must be one of "left", "right"/);
-  });
-
-  test.each(KINDS)("%s: pinned without table.pinning is rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { resizing: true }, [{ field: "name", pinned: "left" }])]),
-    ).toThrow(/column "name" is pinned but table\.pinning is not enabled/);
-  });
-
-  test("pinned without any table block is rejected", () => {
-    expect(() =>
-      validateBoot([featureWith("entityList", undefined, [{ field: "name", pinned: "left" }])]),
-    ).toThrow(/column "name" is pinned but table\.pinning is not enabled/);
-  });
-
-  test.each([
-    ["negative", -5],
-    ["zero", 0],
-    ["NaN", Number.NaN],
-    ["Infinity", Number.POSITIVE_INFINITY],
-    ["a string", "120"],
-  ])("a %s width is rejected", (_label, width) => {
-    expect(() =>
-      validateBoot([
-        featureWith("entityList", { resizing: true }, [{ field: "name", width } as never]),
-      ]),
-    ).toThrow(/column "name" has width .* must be a finite number of pixels greater than 0/);
-  });
-
-  test.each(["width", "minWidth"] as const)(
-    "a %s above the renderer's maximum is rejected",
-    (key) => {
-      expect(() =>
-        validateBoot([
-          featureWith("entityList", { resizing: true }, [{ field: "name", [key]: 2001 }]),
-        ]),
-      ).toThrow(new RegExp(`column "name" has ${key} 2001 .* at most 2000`));
-    },
-  );
-
-  test("a non-positive minWidth is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWith("entityList", { resizing: true }, [{ field: "name", minWidth: 0 }]),
-      ]),
-    ).toThrow(/column "name" has minWidth 0/);
-  });
-
-  test("minWidth greater than width is rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWith("entityList", { resizing: true }, [
-          { field: "name", width: 100, minWidth: 200 },
-        ]),
-      ]),
-    ).toThrow(/column "name" has minWidth 200 greater than width 100/);
-  });
-
-  test.each(["width", "minWidth"] as const)("%s without table.resizing is rejected", (key) => {
-    expect(() =>
-      validateBoot([featureWith("entityList", { pinning: true }, [{ field: "name", [key]: 100 }])]),
-    ).toThrow(new RegExp(`column "name" sets ${key} but table\\.resizing is not enabled`));
-  });
-
-  test("expandableRow rejects a table block that slipped past the types", () => {
-    const expandableRow = {
-      kind: "relatedList",
-      title: "Rows",
-      query: "shop:query:item:rows",
-      columns: ["name"],
-      table: { columnPicker: true },
-    } as unknown as EntityListExpandableRow;
-    const feature = defineFeature("shop", (r) => {
-      r.entity(textEntity("item", ["name"]));
-      r.queryHandler({
-        name: "item:rows",
-        schema: z.object({
-          filters: z
-            .array(z.object({ field: z.string(), op: z.literal("in"), value: z.unknown() }))
-            .optional(),
-        }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: OPEN_TO_ALL,
-        outputSchema: rowsSchema,
-      });
-      r.screen(listScreen("item-list", "item", ["name"], { expandableRow }));
+          ],
+        },
+      }),
+    )("accepts %s", (_name, rest) => {
+      expect(list(rest)).not.toThrow();
     });
-    expect(() => validateBoot([feature])).toThrow(
-      /expandableRow.*supports only table\.grouping, not table\.columnPicker/,
-    );
+
+    test.each<[RegExp, Loose]>([
+      [
+        /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, columnPicker, density/,
+        { table: { rememberStatee: true } },
+      ],
+      [/table must be an object/, { table: true }],
+      [/table\.rememberState must be a boolean/, { table: { rememberState: "yes" } }],
+      [/table\.pinning must be a boolean/, { table: { pinning: "yes" } }],
+      [/table\.resizing must be a boolean/, { table: { resizing: "yes" } }],
+      [/table\.compactHeader must be a boolean/, { table: { compactHeader: "yes" } }],
+      [/table\.frame is "panel" — must be one of "card"/, { table: { frame: "panel" } }],
+      [
+        /table\.density\.default is "tight" — must be one of "comfortable", "compact", "relaxed"/,
+        { table: { density: { default: "tight" } } },
+      ],
+      [
+        /table\.density has unknown key\(s\) "size"\. Allowed keys: default, userChoice/,
+        { table: { density: { size: 1 } } },
+      ],
+      [/table\.density is empty/, { table: { density: {} } }],
+      [/table\.density\.userChoice must be a boolean/, { table: { density: { userChoice: 1 } } }],
+      [/column "id" is hidden but table\.columnPicker is not enabled/, hiddenId],
+      [
+        /column "id" is hidden but table\.columnPicker is not enabled/,
+        { ...hiddenId, table: { rememberState: true } },
+      ],
+      [/hides every column/, sized({ hidden: true }, { columnPicker: true })],
+      [
+        /column "name" has a non-boolean "hidden"/,
+        sized({ hidden: "yes" }, { columnPicker: true }),
+      ],
+      [
+        /column "name" has pinned "top" — must be one of "left", "right"/,
+        sized({ pinned: "top" }, { pinning: true }),
+      ],
+      [/column "name" is pinned but table\.pinning is not enabled/, pinnedName],
+      [
+        /column "name" is pinned but table\.pinning is not enabled/,
+        { ...pinnedName, table: { resizing: true } },
+      ],
+      [notAWidth, sized({ width: -5 })],
+      [notAWidth, sized({ width: 0 })],
+      [notAWidth, sized({ width: Number.NaN })],
+      [notAWidth, sized({ width: Number.POSITIVE_INFINITY })],
+      [notAWidth, sized({ width: "120" })],
+      [/column "name" has width 2001 .* at most 2000/, sized({ width: 2001 })],
+      [/column "name" has minWidth 2001 .* at most 2000/, sized({ minWidth: 2001 })],
+      [/column "name" has minWidth 0/, sized({ minWidth: 0 })],
+      [
+        /column "name" has minWidth 200 greater than width 100/,
+        sized({ width: 100, minWidth: 200 }),
+      ],
+      [
+        /column "name" sets width but table\.resizing is not enabled/,
+        sized({ width: 100 }, { pinning: true }),
+      ],
+      [
+        /column "name" sets minWidth but table\.resizing is not enabled/,
+        sized({ minWidth: 100 }, { pinning: true }),
+      ],
+    ])("rejects %p", (message, rest) => {
+      expect(list(rest)).toThrow(message);
+    });
+  },
+);
+
+describe("a hidden column needs no columnPicker", () => {
+  const options = [{ value: "a", label: "A" }];
+  const facets = [{ field: "id", type: "select", label: "shop:filter.id", options }];
+
+  test.each<[string, () => void]>([
+    ["when it backs a facet of a projectionList", projectionList({ ...hiddenId, facets })],
+    ["when it backs a facet of a relatedList", relatedList({ ...hiddenId, facets })],
+    [
+      "when it feeds headerProgress of a relatedList",
+      relatedList({ ...hiddenId, headerProgress: { field: "id", equals: "a" } }),
+    ],
+  ])("%s", (_name, boot) => {
+    expect(boot).not.toThrow();
   });
 });
 
-describe("validateBoot — table.export", () => {
-  const LIST_KINDS: ScreenKind[] = ["entityList", "projectionList"];
+test("an expandableRow rejects a table block that slipped past the types", () => {
+  const rows = { kind: "relatedList", title: "Rows", query, columns: ["name"] };
+  expect(entityList({ expandableRow: { ...rows, table: { columnPicker: true } } })).toThrow(
+    /expandableRow.*supports only table\.grouping, not table\.columnPicker/,
+  );
+});
 
-  test.each(LIST_KINDS)("%s: a valid export block passes", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { export: { xlsx: true, maxRows: 500 } })]),
-    ).not.toThrow();
-    expect(() => validateBoot([featureWith(kind, { export: { xlsx: true } })])).not.toThrow();
+describe.each(LIST_SCREENS)("table.export of a %s", (_kind, list) => {
+  const exporting = (block: unknown) => list({ table: { export: block } });
+
+  test.each([{ xlsx: true, maxRows: 500 }, { xlsx: true }])("accepts %p", (block) => {
+    expect(exporting(block)).not.toThrow();
   });
 
-  test.each([0, -1])("maxRows %d is rejected", (maxRows) => {
-    expect(() =>
-      validateBoot([featureWith("entityList", { export: { xlsx: true, maxRows } })]),
-    ).toThrow(/table\.export\.maxRows is .* must be an integer >= 1/);
+  test.each<[RegExp, unknown]>([
+    [/table\.export\.maxRows is .* must be an integer >= 1/, { xlsx: true, maxRows: 0 }],
+    [/table\.export\.maxRows is .* must be an integer >= 1/, { xlsx: true, maxRows: -1 }],
+    [/must be an integer >= 1/, { xlsx: true, maxRows: 2.5 }],
+    [/must be at most 100000/, { xlsx: true, maxRows: 100001 }],
+    [
+      /table\.export has unknown key\(s\) "csv"\. Allowed keys: xlsx, maxRows/,
+      { xlsx: true, csv: true },
+    ],
+    [/table\.export\.xlsx must be true/, { xlsx: false }],
+    [/table\.export must be an object/, true],
+  ])("rejects %p for %p", (message, block) => {
+    expect(exporting(block)).toThrow(message);
   });
+});
 
-  test("a non-integer maxRows is rejected", () => {
-    expect(() =>
-      validateBoot([featureWith("entityList", { export: { xlsx: true, maxRows: 2.5 } })]),
-    ).toThrow(/must be an integer >= 1/);
-  });
-
-  test("maxRows above the hard cap is rejected", () => {
-    expect(() =>
-      validateBoot([featureWith("projectionList", { export: { xlsx: true, maxRows: 100001 } })]),
-    ).toThrow(/must be at most 100000/);
-  });
-
-  test("an unknown export key lists the allowed keys", () => {
-    expect(() =>
-      validateBoot([featureWith("entityList", { export: { xlsx: true, csv: true } })]),
-    ).toThrow(/table\.export has unknown key\(s\) "csv"\. Allowed keys: xlsx, maxRows/);
-  });
-
-  test("xlsx: false is rejected", () => {
-    expect(() => validateBoot([featureWith("entityList", { export: { xlsx: false } })])).toThrow(
-      /table\.export\.xlsx must be true/,
-    );
-  });
-
-  test("a non-object export is rejected", () => {
-    expect(() => validateBoot([featureWith("entityList", { export: true })])).toThrow(
-      /table\.export must be an object/,
-    );
-  });
-
-  test("relatedList rejects export", () => {
-    expect(() => validateBoot([featureWith("relatedList", { export: { xlsx: true } })])).toThrow(
-      /export is only available on entityList and projectionList screens/,
-    );
-  });
+test("a relatedList has no table.export", () => {
+  expect(relatedList({ table: { export: { xlsx: true } } })).toThrow(
+    /export is only available on entityList and projectionList screens/,
+  );
 });

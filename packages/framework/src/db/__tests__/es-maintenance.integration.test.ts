@@ -1,199 +1,132 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { TenantId } from "../../engine/types/index.ts";
-import { archiveStream } from "../../event-store/archive.ts";
+// The event store is append-only for every role: only inside the maintenance helper may a statement
+// change or remove its rows. Runs as superuser, so no policy hides a row from these statements.
+
+import { beforeEach, describe, expect, test } from "bun:test";
+import { archivedStreamsTable, archiveStream } from "../../event-store/archive.ts";
 import { append } from "../../event-store/index.ts";
-import { saveSnapshot } from "../../event-store/snapshot.ts";
-import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
-import { generateId as uuid } from "../../utils/index.ts";
+import { saveSnapshot, snapshotsTable } from "../../event-store/snapshot.ts";
+import { TestUsers } from "../../seeding/seed-users.ts";
+import { generateId } from "../../utils/index.ts";
 import {
   enableEsMaintenance,
   ensureEventStoreAppendOnlyGuard,
   withEsMaintenance,
 } from "../queries/es-maintenance.ts";
 import { asRawClient, transaction } from "../query.ts";
-import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
+import { dbStage } from "./db-stage.ts";
 
-let bun: BunTestDb;
-const tenant = uuid() as TenantId;
+const { admin } = TestUsers;
+const stage = dbStage({ applicationRole: false, tables: [snapshotsTable, archivedStreamsTable] });
+const db = () => stage.unscopedDb;
+const run = (statement: string, runner: unknown = db()) => asRawClient(runner).unsafe(statement);
+const DELETE_EVENTS = "DELETE FROM kumiko_events";
+const BLOCKED = /is blocked/;
 
-async function count(table: string): Promise<number> {
-  const rows = await asRawClient(bun.db).unsafe<{ n: number }>(
-    `SELECT count(*)::int AS n FROM ${table}`,
-  );
-  return rows[0]?.n ?? 0;
-}
-
-async function seed(): Promise<string> {
-  const aggregateId = uuid();
-  await append(bun.db, {
-    aggregateId,
-    aggregateType: "guard-probe",
-    tenantId: tenant,
+const stream = {
+  aggregateId: generateId(),
+  aggregateType: "guard-probe",
+  tenantId: admin.tenantId,
+};
+const snapshotAndArchive = async (n: number) => {
+  await saveSnapshot(db(), { ...stream, version: 1, state: { n } });
+  await archiveStream(db(), { ...stream, archivedBy: admin.id, reason: `archived ${n}` });
+};
+beforeEach(async () => {
+  await append(db(), {
+    ...stream,
     expectedVersion: 0,
     type: "guard-probe.created",
     payload: {},
-    metadata: { userId: uuid() },
+    metadata: { userId: admin.id },
   });
-  await saveSnapshot(bun.db, {
-    aggregateId,
-    tenantId: tenant,
-    aggregateType: "guard-probe",
-    version: 1,
-    state: { n: 1 },
-  });
-  await archiveStream(bun.db, {
-    tenantId: tenant,
-    aggregateId,
-    aggregateType: "guard-probe",
-    archivedBy: uuid(),
-  });
-  return aggregateId;
-}
-
-beforeAll(async () => {
-  await ensureTemporalPolyfill();
-  bun = await createTestDb();
+  await snapshotAndArchive(1);
 });
 
-afterAll(async () => {
-  await bun.cleanup();
+const rowsIn = async (table: string) => (await run(`SELECT 1 FROM ${table}`)).length;
+const eventsLeft = () => rowsIn("kumiko_events");
+
+test.each([
+  ["UPDATE kumiko_events SET type = 'x'", "kumiko_events", 1],
+  ["DELETE FROM kumiko_events", "kumiko_events", 0],
+  ["TRUNCATE kumiko_events", "kumiko_events", 0],
+  ["DELETE FROM kumiko_snapshots", "kumiko_snapshots", 0],
+  ["TRUNCATE kumiko_snapshots", "kumiko_snapshots", 0],
+  ["DELETE FROM kumiko_archived_streams", "kumiko_archived_streams", 0],
+  ["TRUNCATE kumiko_archived_streams", "kumiko_archived_streams", 0],
+])("%s is blocked outside withEsMaintenance and runs inside", async (statement, table, left) => {
+  await expect(run(statement)).rejects.toThrow(BLOCKED);
+  expect(await rowsIn(table)).toBe(1);
+
+  await withEsMaintenance(db(), (tx) => run(statement, tx));
+  expect(await rowsIn(table)).toBe(left);
 });
 
-beforeEach(async () => {
-  await withEsMaintenance(bun.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams RESTART IDENTITY`,
-    ),
-  );
+test("the inserts and upserts of normal operation stay free", async () => {
+  await snapshotAndArchive(2);
+  expect(await run("SELECT state FROM kumiko_snapshots")).toEqual([{ state: { n: 2 } }]);
+  expect(await run("SELECT reason FROM kumiko_archived_streams")).toEqual([
+    { reason: "archived 2" },
+  ]);
 });
 
-const ALL_TABLES = ["kumiko_events", "kumiko_snapshots", "kumiko_archived_streams"] as const;
+test("installing the guard twice leaves two triggers per table", async () => {
+  for (const table of ["kumiko_events", "kumiko_snapshots", "kumiko_archived_streams"] as const) {
+    await ensureEventStoreAppendOnlyGuard(db(), table);
+    await ensureEventStoreAppendOnlyGuard(db(), table);
+    const triggers = await run(
+      `SELECT 1 FROM pg_trigger WHERE tgrelid = '${table}'::regclass AND NOT tgisinternal`,
+    );
+    expect(triggers).toHaveLength(2);
+  }
+});
 
-const BLOCKED = [
-  { table: "kumiko_events", statement: "UPDATE kumiko_events SET type = 'x'" },
-  { table: "kumiko_events", statement: "DELETE FROM kumiko_events" },
-  { table: "kumiko_events", statement: "TRUNCATE kumiko_events" },
-  { table: "kumiko_snapshots", statement: "DELETE FROM kumiko_snapshots" },
-  { table: "kumiko_snapshots", statement: "TRUNCATE kumiko_snapshots" },
-  { table: "kumiko_archived_streams", statement: "DELETE FROM kumiko_archived_streams" },
-  { table: "kumiko_archived_streams", statement: "TRUNCATE kumiko_archived_streams" },
-] as const;
+describe("the permission", () => {
+  test("ends with the transaction of the helper", async () => {
+    const setting = (runner: unknown) =>
+      run(`SELECT coalesce(current_setting('kumiko.es_maintenance', true), '') AS on`, runner);
 
-describe("event-store append-only trigger", () => {
-  test.each(BLOCKED)("blocks $statement outside the helper", async ({ table, statement }) => {
-    await seed();
-    await expect(asRawClient(bun.db).unsafe(statement)).rejects.toThrow(/is blocked/);
-    expect(await count(table)).toBe(1);
+    expect(await withEsMaintenance(db(), setting)).toEqual([{ on: "on" }]);
+    expect(await setting(db())).toEqual([{ on: "" }]);
+    await expect(run(DELETE_EVENTS)).rejects.toThrow(BLOCKED);
   });
 
-  test.each(BLOCKED)("allows $statement inside withEsMaintenance", async ({ table, statement }) => {
-    await seed();
-    await withEsMaintenance(bun.db, (tx) => asRawClient(tx).unsafe(statement));
-    // The UPDATE keeps the row, the others remove it.
-    expect(await count(table)).toBe(statement.startsWith("UPDATE") ? 1 : 0);
-  });
-
-  test("INSERT and the upserts of normal operation stay free", async () => {
-    const aggregateId = await seed();
-    await saveSnapshot(bun.db, {
-      aggregateId,
-      tenantId: tenant,
-      aggregateType: "guard-probe",
-      version: 1,
-      state: { n: 2 },
+  test("a rolled-back helper removes nothing and leaves the lock closed", async () => {
+    const aborted = withEsMaintenance(db(), async (tx) => {
+      await run(DELETE_EVENTS, tx);
+      throw new Error("abort");
     });
-    await archiveStream(bun.db, {
-      tenantId: tenant,
-      aggregateId,
-      aggregateType: "guard-probe",
-      archivedBy: uuid(),
-      reason: "again",
-    });
-    expect(await count("kumiko_snapshots")).toBe(1);
-    expect(await count("kumiko_archived_streams")).toBe(1);
+    await expect(aborted).rejects.toThrow("abort");
+    expect(await eventsLeft()).toBe(1);
+    await expect(run(DELETE_EVENTS)).rejects.toThrow(BLOCKED);
   });
 
-  test("the setting ends with the transaction", async () => {
-    const raw = asRawClient(bun.db);
-    const read = `SELECT current_setting('kumiko.es_maintenance', true) AS v`;
-    await withEsMaintenance(bun.db, async (tx) => {
-      const inside = await asRawClient(tx).unsafe<{ v: string | null }>(read);
-      expect(inside[0]?.v).toBe("on");
-    });
-    const after = await raw.unsafe<{ v: string | null }>(read);
-    expect(after[0]?.v === null || after[0]?.v === "").toBe(true);
-    await seed();
-    await expect(raw.unsafe("DELETE FROM kumiko_events")).rejects.toThrow(/is blocked/);
-  });
-
-  test("a rolled-back transaction does not leave the lock open", async () => {
-    await seed();
-    await expect(
-      withEsMaintenance(bun.db, async (tx) => {
-        await asRawClient(tx).unsafe("DELETE FROM kumiko_events");
-        throw new Error("abort");
-      }),
-    ).rejects.toThrow("abort");
-    expect(await count("kumiko_events")).toBe(1);
-  });
-
-  test("enableEsMaintenance on an open transaction covers its statements", async () => {
-    await seed();
-    await transaction(bun.db, async (tx) => {
+  test("enableEsMaintenance covers its transaction, also after a nested helper", async () => {
+    await transaction(db(), async (tx) => {
       await enableEsMaintenance(tx);
-      await asRawClient(tx).unsafe("DELETE FROM kumiko_events");
+      await withEsMaintenance(tx, (inner) => run("SELECT 1", inner));
+      await run(DELETE_EVENTS, tx);
     });
-    expect(await count("kumiko_events")).toBe(0);
+    expect(await eventsLeft()).toBe(0);
   });
 
-  test("withEsMaintenance on a transaction handle gives the lock back afterwards", async () => {
-    await seed();
+  test("a helper on an open transaction takes it back afterwards", async () => {
     // The blocked statement aborts the transaction, so its COMMIT is refused by the server.
-    await expect(
-      transaction(bun.db, async (tx) => {
-        await withEsMaintenance(tx, (inner) =>
-          asRawClient(inner).unsafe("DELETE FROM kumiko_events"),
-        );
-        await expect(asRawClient(tx).unsafe("TRUNCATE kumiko_events")).rejects.toThrow(
-          /is blocked/,
-        );
-      }),
-    ).rejects.toThrow(/already aborted/);
-  });
-
-  test("withEsMaintenance on a transaction handle gives the lock back after a caught JS error", async () => {
-    await seed();
-    await transaction(bun.db, async (tx) => {
-      await expect(
-        withEsMaintenance(tx, async () => {
-          throw new Error("handler failed");
-        }),
-      ).rejects.toThrow("handler failed");
-      await expect(asRawClient(tx).unsafe("DELETE FROM kumiko_events")).rejects.toThrow(
-        /is blocked/,
-      );
-    }).catch(() => undefined);
-    expect(await count("kumiko_events")).toBe(1);
-  });
-
-  test("a nested helper keeps the outer enableEsMaintenance active", async () => {
-    await seed();
-    await transaction(bun.db, async (tx) => {
-      await enableEsMaintenance(tx);
-      await withEsMaintenance(tx, (inner) => asRawClient(inner).unsafe("SELECT 1"));
-      await asRawClient(tx).unsafe("DELETE FROM kumiko_events");
+    const attempt = transaction(db(), async (tx) => {
+      await withEsMaintenance(tx, (inner) => run(DELETE_EVENTS, inner));
+      await expect(run("TRUNCATE kumiko_events", tx)).rejects.toThrow(BLOCKED);
     });
-    expect(await count("kumiko_events")).toBe(0);
+    await expect(attempt).rejects.toThrow(/already aborted/);
   });
 
-  test("installing the guard twice leaves two triggers per table", async () => {
-    for (const table of ALL_TABLES) {
-      await ensureEventStoreAppendOnlyGuard(bun.db, table);
-      await ensureEventStoreAppendOnlyGuard(bun.db, table);
-      const rows = await asRawClient(bun.db).unsafe<{ n: number }>(
-        `SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid = '${table}'::regclass AND NOT tgisinternal`,
-      );
-      expect(rows[0]?.n).toBe(2);
-    }
+  test("a helper on an open transaction takes it back after a caught error", async () => {
+    const attempt = transaction(db(), async (tx) => {
+      const failing = withEsMaintenance(tx, async () => {
+        throw new Error("handler failed");
+      });
+      await expect(failing).rejects.toThrow("handler failed");
+      await expect(run(DELETE_EVENTS, tx)).rejects.toThrow(BLOCKED);
+    });
+    await expect(attempt).rejects.toThrow(/already aborted/);
+    expect(await eventsLeft()).toBe(1);
   });
 });

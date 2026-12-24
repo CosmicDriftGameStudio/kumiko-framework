@@ -1,116 +1,97 @@
 import { describe, expect, test } from "bun:test";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
+import * as apiBarrel from "../index.ts";
 import { requestContext } from "../request-context.ts";
 import { requestIdMiddleware } from "../request-id-middleware.ts";
 
-type Options = Parameters<typeof requestIdMiddleware>[0];
+type RequestContextData = NonNullable<ReturnType<typeof requestContext.get>>;
 
-function probeApp(handler: (c: Context) => Response | Promise<Response>, options?: Options) {
+/** The request context a handler sees; `during` runs while that handler is still working. */
+async function seenContext(
+  init: RequestInit,
+  options?: Parameters<typeof requestIdMiddleware>[0],
+  during: () => void = () => {},
+): Promise<RequestContextData> {
+  const seen: RequestContextData[] = [];
   const app = new Hono();
   app.use("/probe", requestIdMiddleware(options));
-  app.get("/probe", handler);
-  return app;
-}
-
-// A real Request (not string + RequestInit) so headers and AbortSignal flow as in production.
-const probeRequest = (init: RequestInit) => new Request("http://test.local/probe", init);
-
-async function seenContext(init: RequestInit, options?: Options) {
-  let seen: ReturnType<typeof requestContext.get>;
-  const app = probeApp((c) => {
-    seen = requestContext.get();
+  app.get("/probe", (c) => {
+    const current = requestContext.get();
+    if (current) seen.push(current);
+    during();
     return c.text("ok");
-  }, options);
-  const res = await app.request(probeRequest(init));
+  });
+  // A real Request (not string + RequestInit) so headers and signal flow as in production.
+  const res = await app.request(new Request("http://test.local/probe", init));
   expect(res.status).toBe(200);
-  return seen;
+  const [context] = seen;
+  if (!context) throw new Error("the handler ran without a request context");
+  return context;
 }
 
-describe("requestIdMiddleware — signal propagation", () => {
-  test("AbortSignal from c.req.raw lands in requestContext.signal", async () => {
-    const ctx = await seenContext({ signal: new AbortController().signal });
+describe("signal", () => {
+  test("the request's signal lands in the context and is not aborted", async () => {
+    const context = await seenContext({ signal: new AbortController().signal });
 
-    expect(ctx?.requestId).toBeDefined();
-    expect(ctx?.signal).toBeInstanceOf(AbortSignal);
-    expect(ctx?.signal?.aborted).toBe(false);
+    expect(context.requestId).toBeDefined();
+    expect(context.signal).toBeInstanceOf(AbortSignal);
+    expect(context.signal?.aborted).toBe(false);
   });
 
-  // abort() fires while the handler is still awaiting, which proves real propagation and
-  // not just "the field exists".
-  test("abort during handler execution flips ctx.signal.aborted to true", async () => {
-    let captured: AbortSignal | undefined;
-    const app = probeApp(async (c) => {
-      captured = requestContext.get()?.signal;
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      return c.text("ok");
-    });
+  test("an abort while the handler runs reaches the context's signal", async () => {
+    const client = new AbortController();
+    const context = await seenContext({ signal: client.signal }, undefined, () => client.abort());
 
-    const controller = new AbortController();
-    const fetchPromise = app.request(probeRequest({ signal: controller.signal }));
-    setTimeout(() => controller.abort(), 20);
-
-    try {
-      await fetchPromise;
-    } catch {
-      // node may surface the abort as a thrown AbortError on the outer
-      // promise; we only care about the handler's view via captured.
-    }
-
-    expect(captured).toBeDefined();
-    expect(captured?.aborted).toBe(true);
+    expect(context.signal?.aborted).toBe(true);
   });
 });
 
-describe("requestIdMiddleware — ip + userAgent capture (603/2)", () => {
+describe("ip and userAgent", () => {
   // With no trusted proxy, x-forwarded-for (spoofable) is ignored and the socket address is
   // used, which is "unknown" because app.request() has none. With one hop, the last entry
   // (appended by the trusted proxy) wins.
   test.each([
-    ["default (trustedProxyHops=0): ignores x-forwarded-for", undefined, "unknown"],
-    ["trustedProxyHops=1: takes the last x-forwarded-for entry", 1, "10.0.0.1"],
-  ])("%s", async (_case, trustedProxyHops, ip) => {
-    const headers = {
-      "x-forwarded-for": "203.0.113.7, 10.0.0.1",
-      "user-agent": "Mozilla/5.0 (probe-test)",
-    };
-    const options = trustedProxyHops === undefined ? undefined : { trustedProxyHops };
+    ["no trusted proxy (default): ignores x-forwarded-for", undefined, "unknown"],
+    ["trustedProxyHops=1: the last x-forwarded-for entry", { trustedProxyHops: 1 }, "10.0.0.1"],
+  ])("%s", async (_case, options, ip) => {
+    const userAgent = "Mozilla/5.0 (probe-test)";
+    const headers = { "x-forwarded-for": "203.0.113.7, 10.0.0.1", "user-agent": userAgent };
 
-    const ctx = await seenContext({ headers }, options);
-
-    expect(ctx?.ip).toBe(ip);
-    expect(ctx?.userAgent).toBe("Mozilla/5.0 (probe-test)");
+    expect(await seenContext({ headers }, options)).toMatchObject({ ip, userAgent });
   });
 
-  test("no User-Agent header → userAgent stays undefined, not an empty string", async () => {
-    const ctx = await seenContext({ headers: {} });
-
-    expect(ctx?.userAgent).toBeUndefined();
+  test("without a User-Agent header, userAgent is undefined, not an empty string", async () => {
+    expect((await seenContext({ headers: {} })).userAgent).toBeUndefined();
   });
 });
 
-describe("requestIdMiddleware — client-supplied id sanitization (input-validation)", () => {
-  test("oversized X-Request-ID is rejected, a fresh id is generated instead", async () => {
-    const junk = "x".repeat(5000);
+describe("client-supplied ids", () => {
+  const FRESH = expect.stringMatching(/^[\w-]{1,127}$/);
 
-    const ctx = await seenContext({ headers: { "X-Request-ID": junk } });
-
-    expect(ctx?.requestId).toBeDefined();
-    expect(ctx?.requestId).not.toBe(junk);
-    expect(ctx?.requestId?.length).toBeLessThan(128);
+  test.each<[string, Record<string, string>, object]>([
+    [
+      "a well-formed id is preserved",
+      { "X-Request-ID": "trace-abc123.def" },
+      { requestId: "trace-abc123.def" },
+    ],
+    [
+      "an oversized id is replaced by a fresh one",
+      { "X-Request-ID": "x".repeat(5000) },
+      { requestId: FRESH },
+    ],
+    [
+      "a correlation id with disallowed characters falls back to the request id",
+      { "X-Request-ID": "req-1", "X-Correlation-ID": "corr injected; drop table" },
+      { requestId: "req-1", correlationId: "req-1" },
+    ],
+  ])("%s", async (_case, headers, ids) => {
+    expect(await seenContext({ headers })).toMatchObject(ids);
   });
+});
 
-  test("disallowed-character X-Correlation-ID falls back to the (sanitized) requestId", async () => {
-    const headers = { "X-Request-ID": "req-1", "X-Correlation-ID": "corr injected; drop table" };
-
-    const ctx = await seenContext({ headers });
-
-    expect(ctx?.requestId).toBe("req-1");
-    expect(ctx?.correlationId).toBe("req-1");
-  });
-
-  test("a well-formed client id is preserved", async () => {
-    const ctx = await seenContext({ headers: { "X-Request-ID": "trace-abc123.def" } });
-
-    expect(ctx?.requestId).toBe("trace-abc123.def");
-  });
+test("the /api barrel exposes the request context for reading only", () => {
+  expect(apiBarrel).not.toHaveProperty("runAsAgentToolCallEntry");
+  expect(apiBarrel).not.toHaveProperty("run");
+  expect(apiBarrel.requestContext.get).toBeFunction();
+  expect(apiBarrel.requestContext).not.toHaveProperty("run");
 });

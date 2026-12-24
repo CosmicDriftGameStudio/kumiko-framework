@@ -1,173 +1,159 @@
 import { describe, expect, test } from "bun:test";
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createRegistry,
-  defineFeature,
   SYSTEM_TENANT_ID,
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
-import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { seedNotificationTemplates } from "../seeding.ts";
-import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
-import { TemplateResolverHandlers } from "../web/qualified-names.ts";
+import { seedNotificationTemplates, seedSystemTemplate } from "../seeding.ts";
+import { templateResourcesTable } from "../table.ts";
+import { mail, mailerFeature, mailRenderer, says, templateSuite } from "./template-stage.ts";
 
-function mailerFeature(bodyDe: string) {
-  return defineFeature("mailer", (r) => {
-    r.writeHandler({
-      name: "create",
-      schema: z.object({}),
-      access: { roles: ["TenantAdmin"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
-    r.notification({
-      name: "welcome-mail",
-      trigger: { on: "create" },
-      recipient: () => null,
-      data: () => ({}),
-      variables: { name: templateVariable.text({ required: true }) },
-      template: {
-        de: { body: bodyDe },
-        en: { body: '<p>Hello <span data-variable="name"></span></p>' },
-      },
-      meta: { de: { subject: "Willkommen {{name}}" }, en: { subject: "Welcome {{name}}" } },
-    });
+const REMOVED = "mailer:notify:removed";
+const RENAMED_AWAY = "mailer:notify:old-name";
+const greeted = (text: string) => `<p>${text} <span data-variable="name"></span></p>`;
+
+/** The mailer as code: every notification greets with this text in German. */
+const mailer = (greeting: string) => {
+  const notification = {
+    variables: { name: templateVariable.text({ required: true }) },
+    template: { de: { body: greeted(greeting) }, en: { body: greeted("Hello") } },
+    meta: { de: { subject: "Willkommen {{name}}" }, en: { subject: "Welcome {{name}}" } },
+  };
+  return mailerFeature("mailer", {
+    welcome: { ...notification, renamedFrom: [RENAMED_AWAY] },
+    archived: notification,
+    drafted: notification,
   });
-}
+};
 
-const bodyV1 = '<p>Hallo <span data-variable="name"></span></p>';
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    createTemplateResolverFeature(),
-    createRendererFoundationFeature(),
-    createRendererMailHtmlFeature(),
-    mailerFeature(bodyV1),
-  ],
-}));
-const platformAdmin = createTestUser({
-  id: 90,
-  roles: ["SystemAdmin"],
-  tenantId: SYSTEM_TENANT_ID,
+const { stack, as, system, inSystemTenant, storedRow } = templateSuite({
+  openSlugs: [REMOVED],
+  features: [...mailRenderer(), mailer("Hallo")],
 });
 
-const SLUG = "mailer:notify:welcome-mail";
-
-function readRow(locale: string) {
-  return fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-    tenantId: SYSTEM_TENANT_ID,
-    slug: SLUG,
-    kind: "mail",
-    locale,
-  });
-}
+const seed = () => seedNotificationTemplates(stack.db, stack.registry);
+const seedChanged = (greeting: string) =>
+  seedNotificationTemplates(
+    stack.db,
+    createRegistry([createTemplateResolverFeature(), ...mailRenderer(), mailer(greeting)]),
+  );
+const systemMail = (slug: string, locale = "de") =>
+  storedRow({ tenantId: SYSTEM_TENANT_ID, slug, kind: "mail", locale });
 
 describe("seedNotificationTemplates", () => {
-  test("seeds one system mail row per locale with meta and html", async () => {
-    await seedNotificationTemplates(stack.db, stack.registry);
-    const de = await readRow("de");
-    expect(de).toMatchObject({ contentFormat: "html", scope: "system", status: "active" });
-    expect(de?.content).toContain('data-variable="name"');
-    expect(JSON.parse(de?.meta ?? "null")).toEqual({ subject: "Willkommen {{name}}" });
-    expect(JSON.parse((await readRow("en"))?.meta ?? "null")).toEqual({
-      subject: "Welcome {{name}}",
+  test("stores one system mail per locale, a second run writes no event", async () => {
+    await seed();
+    const german = await systemMail("mailer:notify:welcome");
+    expect(german).toMatchObject({
+      contentFormat: "html",
+      scope: "system",
+      status: "active",
+      content: greeted("Hallo"),
     });
+    expect(JSON.parse(german.meta ?? "null")).toEqual({ subject: "Willkommen {{name}}" });
+    const english = await systemMail("mailer:notify:welcome", "en");
+    expect(JSON.parse(english.meta ?? "null")).toEqual({ subject: "Welcome {{name}}" });
+
+    const eventsBefore = await storedEvents(stack.db, { aggregateId: german.id });
+    await seed();
+    expect(await storedEvents(stack.db, { aggregateId: german.id })).toEqual(eventsBefore);
   });
 
-  test("a second run writes no new event", async () => {
-    const row = await readRow("de");
-    const before = await selectMany(stack.db, eventsTable, { aggregateId: String(row?.id) });
-    await seedNotificationTemplates(stack.db, stack.registry);
-    const after = await selectMany(stack.db, eventsTable, { aggregateId: String(row?.id) });
-    expect(after).toHaveLength(before.length);
-  });
-
-  test("a re-seed keeps an archived system row archived", async () => {
-    const archived = await readRow("de");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.archiveSystem,
-      { id: String(archived?.id) },
-      TestUsers.systemAdmin,
-    );
-    expect((await readRow("de"))?.status).toBe("archived");
-    const versionBefore = (await readRow("de"))?.version;
-
-    await seedNotificationTemplates(stack.db, stack.registry);
-
-    expect(await readRow("de")).toMatchObject({ status: "archived", version: versionBefore });
-  });
-
-  test("a changed body updates an archived row but keeps it archived", async () => {
-    const changed = createRegistry([
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailerFeature('<p>Servus <span data-variable="name"></span></p>'),
-    ]);
-    await seedNotificationTemplates(stack.db, changed);
-    expect(await readRow("de")).toMatchObject({ status: "archived" });
-    expect((await readRow("de"))?.content).toContain("Servus");
+  test("an archived row stays archived, also when its body changes", async () => {
+    await seed();
+    const { id } = await systemMail("mailer:notify:archived");
+    await system.call("archiveSystem", { id });
+    const archived = await storedRow(id);
+    expect(archived.status).toBe("archived");
+    await seed();
+    expect(await storedRow(id)).toMatchObject({ status: "archived", version: archived.version });
+    await seedChanged("Servus");
+    expect(await storedRow(id)).toMatchObject({ status: "archived", content: greeted("Servus") });
   });
 
   test("a changed body drops an open system draft", async () => {
-    const row = await readRow("de");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.publishSystem,
-      { id: String(row?.id) },
-      platformAdmin,
-    );
-    await stack.http.writeOk(
-      TemplateResolverHandlers.copyLocale,
-      {
-        slug: SLUG,
-        kind: "mail",
-        fromLocale: "en",
-        toLocale: "de",
-        overwrite: true,
-        scope: "system",
-      },
-      platformAdmin,
-    );
-    expect((await readRow("de"))?.draft).not.toBeNull();
-
-    const changed = createRegistry([
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailerFeature('<p>Moin <span data-variable="name"></span></p>'),
-    ]);
-    await seedNotificationTemplates(stack.db, changed);
-
-    expect(await readRow("de")).toMatchObject({ draft: null, status: "active" });
-    expect((await readRow("de"))?.content).toContain("Moin");
+    await seed();
+    const slug = "mailer:notify:drafted";
+    const { id } = await systemMail(slug);
+    await inSystemTenant.call("copyLocale", {
+      slug,
+      kind: "mail",
+      fromLocale: "en",
+      toLocale: "de",
+      overwrite: true,
+      scope: "system",
+    });
+    expect((await storedRow(id)).draft).not.toBeNull();
+    await seedChanged("Moin");
+    expect(await storedRow(id)).toMatchObject({
+      draft: null,
+      status: "active",
+      content: greeted("Moin"),
+    });
   });
 
-  test("templates without the template-resolver feature fail loudly", async () => {
-    const withoutResolver = createRegistry([mailerFeature(bodyV1)]);
-    await expect(seedNotificationTemplates(stack.db, withoutResolver)).rejects.toThrow(
-      /template-resolver/,
-    );
-  });
-
-  test("templates without a mail renderer plugin fail loudly at seed time", async () => {
-    const withoutMailRenderer = createRegistry([
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      mailerFeature(bodyV1),
-    ]);
-    await expect(seedNotificationTemplates(stack.db, withoutMailRenderer)).rejects.toThrow(
+  test.each([
+    ["the template-resolver", [mailer("Hallo")], /template-resolver/],
+    [
+      "a mail renderer",
+      [createTemplateResolverFeature(), createRendererFoundationFeature(), mailer("Hallo")],
       /renderer plugin for kind "mail"/,
+    ],
+  ])("templates without %s fail loudly", async (_, features, message) => {
+    await expect(seedNotificationTemplates(stack.db, createRegistry(features))).rejects.toThrow(
+      message,
     );
   });
 
   test("a registry without mail templates is a no-op", async () => {
-    await expect(
-      seedNotificationTemplates(stack.db, createRegistry([createTemplateResolverFeature()])),
-    ).resolves.toBeUndefined();
+    const registry = createRegistry([createTemplateResolverFeature()]);
+    await expect(seedNotificationTemplates(stack.db, registry)).resolves.toBeUndefined();
+  });
+});
+
+describe("rows of notifications the code no longer has", () => {
+  const seedOld = (slug: string) =>
+    seedSystemTemplate(stack.db, {
+      slug,
+      kind: "mail",
+      locale: "de",
+      contentFormat: "html",
+      content: "<p>Old</p>",
+      meta: { subject: "Old" },
+    });
+  const systemRows = (slug: string) =>
+    selectMany(stack.db, templateResourcesTable, { tenantId: SYSTEM_TENANT_ID, slug });
+  const lastEvent = async (aggregateId: string) =>
+    (await storedEvents(stack.db, { aggregateId })).at(-1)?.type;
+
+  test("removed and renamed ones are deleted, everything else is kept", async () => {
+    const admin = as();
+    const removed = await seedOld(REMOVED);
+    const renamedAway = await seedOld(RENAMED_AWAY);
+    const unmounted = await seedOld("elsewhere:notify:unknown");
+    const own = await admin.save(mail(REMOVED, says("Ours", { status: "active" })));
+    await seed();
+    for (const { id } of [removed, renamedAway]) {
+      expect(await selectMany(stack.db, templateResourcesTable, { id })).toEqual([]);
+      expect(await lastEvent(id)).toBe("template-resource.deleted");
+    }
+    expect(await systemRows("mailer:notify:welcome")).toHaveLength(2);
+    expect((await storedRow(unmounted.id)).content).toBe("<p>Old</p>");
+    expect((await storedRow(own.id)).content).toBe("<p>Ours</p>");
+  });
+
+  test("a system admin's edit keeps an unknown one, but not a renamed one", async () => {
+    const unknown = "mailer:notify:conditional";
+    for (const slug of [unknown, RENAMED_AWAY]) {
+      await seedOld(slug);
+      await system.saveSystem(mail(slug, says("Edited by a system admin")));
+    }
+    await seed();
+    expect((await systemMail(unknown)).content).toBe("<p>Edited by a system admin</p>");
+    expect(await systemRows(RENAMED_AWAY)).toEqual([]);
   });
 });
