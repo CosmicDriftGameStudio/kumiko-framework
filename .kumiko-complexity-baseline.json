@@ -10,7 +10,6 @@
     "packages/framework/src/engine/schema-builder.ts": 1,
     "packages/renderer/src/app/action-form-body.tsx": 1,
     "packages/renderer/src/app/entity-edit-update.tsx": 1,
-    "packages/renderer/src/app/entity-list-screen.tsx": 1,
     "packages/renderer/src/app/projection-detail-body.tsx": 1,
     "packages/renderer/src/app/return-to.tsx": 1,
     "packages/renderer/src/web/app/dashboard-stat-panel.tsx": 1,

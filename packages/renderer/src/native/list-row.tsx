@@ -1,6 +1,14 @@
 import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useContext, useMemo } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { useArrange } from "../app/arrange-context.tsx";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import { useOptionalNav } from "../app/nav.tsx";
@@ -461,6 +469,55 @@ function subtitleOf({
   };
 }
 
+function RowTitleLine({
+  title,
+  wraps,
+  regular,
+  dotTone,
+  countLabel,
+  time,
+  look,
+}: {
+  readonly title: string;
+  readonly wraps: boolean;
+  readonly regular: boolean;
+  readonly dotTone: NativeToneName | undefined;
+  readonly countLabel: string;
+  readonly time: string;
+  readonly look: RowLook;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View style={styles.titleLine}>
+      {dotTone === undefined ? null : (
+        <View
+          testID="row-status-dot"
+          style={[styles.statusDot, { backgroundColor: toneFill(theme, dotTone) }]}
+        />
+      )}
+      <Text
+        numberOfLines={wraps ? 2 : 1}
+        style={[
+          styles.title,
+          regular ? styles.titleRegular : undefined,
+          styles.titleText,
+          look.muted ? styles.textMuted : undefined,
+          look.struck ? styles.textStruck : undefined,
+        ]}
+      >
+        {title}
+      </Text>
+      {countLabel === "" ? null : (
+        <Text numberOfLines={1} style={styles.count}>
+          {countLabel}
+        </Text>
+      )}
+      {time === "" ? null : <Text style={styles.time}>{time}</Text>}
+    </View>
+  );
+}
+
 /** A row inside a card of its parent: dot, name, status word, chevron. */
 function CompactRowContent({
   props,
@@ -595,32 +652,15 @@ function RowContent({
           !hasChevron && !hasButton ? styles.bodyAtEdge : undefined,
         ]}
       >
-        <View style={styles.titleLine}>
-          {dotTone === undefined ? null : (
-            <View
-              testID="row-status-dot"
-              style={[styles.statusDot, { backgroundColor: toneFill(theme, dotTone) }]}
-            />
-          )}
-          <Text
-            numberOfLines={roles.title?.multiline === true ? 2 : 1}
-            style={[
-              styles.title,
-              regularTitle ? styles.titleRegular : undefined,
-              styles.titleText,
-              dimmed,
-              struck,
-            ]}
-          >
-            {text(roles.title)}
-          </Text>
-          {countLabel === "" ? null : (
-            <Text numberOfLines={1} style={styles.count}>
-              {countLabel}
-            </Text>
-          )}
-          {time === "" ? null : <Text style={styles.time}>{time}</Text>}
-        </View>
+        <RowTitleLine
+          title={text(roles.title)}
+          wraps={roles.title?.multiline === true}
+          regular={regularTitle}
+          dotTone={dotTone}
+          countLabel={countLabel}
+          time={time}
+          look={look}
+        />
         {summary === "" ? (
           <>
             <RowLead
@@ -837,6 +877,120 @@ function RowRule({
   );
 }
 
+type RowExpansion = NonNullable<ReturnType<typeof useListRowParts>["expansion"]>;
+
+/** Which of a row's controls, lines and opened content it draws. */
+function rowLayoutOf({
+  props,
+  row,
+  parts,
+  selecting,
+  first,
+  last,
+}: {
+  readonly props: DataTableProps;
+  readonly row: ListRowViewModel;
+  readonly parts: ReturnType<typeof useListRowParts>;
+  readonly selecting: boolean;
+  readonly first: boolean;
+  readonly last: boolean;
+}) {
+  const { actions, detailOpener, expansion, expandsOnPage, inCard, inline, arranged } = parts;
+  const offeredButton = rowButtonOf(actions, selecting);
+  // An expandable row already gives up width for its toggle, so its button waits below the opened content.
+  const button = expansion === undefined && !expandsOnPage ? offeredButton : undefined;
+  const android = Platform.OS === "android";
+  // Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
+  // An arranged row has its handle and its toggle already, the actions wait on its page.
+  const showsRowMenu = android && !inCard && !arranged ? !selecting : detailOpener === undefined;
+  const expandable = !arranged || hasSubRows(row, props.phoneRow);
+  const toggledExpansion = expandable ? expansion : undefined;
+  const openedExpansion = props.expandedRowIds?.has(row.id) === true ? toggledExpansion : undefined;
+  const opensInline = arranged && openedExpansion !== undefined;
+  // Android draws the line at the top of every row but the first: a line at the bottom of an early row can land under the next row's background and vanish.
+  const ruled = android ? inline || !first : !last || opensInline;
+  const ruleLeft = inline ? INNER_RULE_INSET : arranged && !inCard ? ROW_INSET : undefined;
+  return {
+    offeredButton,
+    button,
+    showsRowMenu,
+    toggledExpansion,
+    openedExpansion,
+    endsWithToggle: arranged && toggledExpansion !== undefined,
+    ruled,
+    ruleLeft,
+  };
+}
+
+function rowLineStyle(
+  styles: ReturnType<(typeof rowStyles)["create"]>,
+  theme: ReturnType<typeof useNativeTheme>,
+  state: {
+    readonly chevronInLine: boolean;
+    readonly onPageGround: boolean;
+    readonly fillTone: RowLook["fillTone"];
+    readonly checked: boolean;
+  },
+): StyleProp<ViewStyle> {
+  return [
+    styles.row,
+    state.chevronInLine && styles.chevronInLine,
+    state.onPageGround ? { backgroundColor: theme.card } : undefined,
+    state.fillTone !== undefined && {
+      backgroundColor: toneColors(theme, state.fillTone).surface,
+    },
+    state.checked && styles.rowSelected,
+    state.checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
+  ];
+}
+
+/** What an expanded row opens under itself. */
+function ExpandedRowContent({
+  row,
+  rowTestId,
+  title,
+  arranged,
+  inCard,
+  expansion,
+  offeredButton,
+}: {
+  readonly row: ListRowViewModel;
+  readonly rowTestId: string;
+  readonly title: string;
+  readonly arranged: boolean;
+  readonly inCard: boolean;
+  readonly expansion: RowExpansion;
+  readonly offeredButton: DataTableRowAction | undefined;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <View testID={`${rowTestId}-expansion`} style={arranged ? undefined : styles.expansion}>
+      <ExpandedParentContext value={title}>
+        {/* The inner rows are not part of the outer list's selection. */}
+        <RowSelectionContext value={undefined}>
+          <EmbeddedRowsContext value>
+            <RelatedCardContext value={arranged || inCard}>
+              <InlineRowsContext value={arranged}>
+                {expansion.renderExpandedRow(row)}
+              </InlineRowsContext>
+            </RelatedCardContext>
+          </EmbeddedRowsContext>
+        </RowSelectionContext>
+      </ExpandedParentContext>
+      {!arranged && offeredButton !== undefined && (
+        <View style={styles.expansionAction}>
+          <RowButton
+            key={offeredButton.id}
+            action={offeredButton}
+            row={row}
+            testId={`${rowTestId}-button-${offeredButton.id}`}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function ListRow({
   props,
   row,
@@ -852,19 +1006,8 @@ export function ListRow({
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
-  const {
-    locale,
-    actions,
-    title,
-    detailOpener,
-    open,
-    preview,
-    expansion,
-    expandsOnPage,
-    inCard,
-    inline,
-    arranged,
-  } = useListRowParts(props, row);
+  const parts = useListRowParts(props, row);
+  const { locale, actions, title, detailOpener, open, preview, inCard, inline, arranged } = parts;
   const lineRef = useArrangeRowRef(row.id);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
@@ -873,25 +1016,20 @@ export function ListRow({
   const inset = useInsetList();
   const embedded = useEmbeddedRows();
   // A plain list on the page ground reads as Mail's: each row is a white cell across the full width.
-  const cellBackground =
-    system && !inset && !embedded ? { backgroundColor: theme.card } : undefined;
+  const onPageGround = system && !inset && !embedded;
   const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);
-  const offeredButton = rowButtonOf(actions, selecting);
-  // An expandable row already gives up width for its toggle, so its button waits below the opened content.
-  const button = expansion === undefined && !expandsOnPage ? offeredButton : undefined;
-  const android = Platform.OS === "android";
-  // Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
-  // An arranged row has its handle and its toggle already, the actions wait on its page.
-  const showsRowMenu = android && !inCard && !arranged ? !selecting : detailOpener === undefined;
-  const expandable = !arranged || hasSubRows(row, props.phoneRow);
-  const opened = expansion !== undefined && expanded && expandable;
-  const endsWithToggle = arranged && expansion !== undefined && expandable;
-  const opensInline = arranged && opened;
-  // Android draws the line at the top of every row but the first: a line at the bottom of an early row can land under the next row's background and vanish.
-  const ruled = android ? inline || !first : !last || opensInline;
-  const ruleLeft = inline ? INNER_RULE_INSET : arranged && !inCard ? ROW_INSET : undefined;
+  const {
+    offeredButton,
+    button,
+    showsRowMenu,
+    toggledExpansion,
+    openedExpansion,
+    endsWithToggle,
+    ruled,
+    ruleLeft,
+  } = rowLayoutOf({ props, row, parts, selecting, first, last });
   const contentOf = (floating: boolean): ReactNode =>
     inCard ? (
       <CompactRowContent
@@ -915,13 +1053,13 @@ export function ListRow({
         hasButton={button !== undefined || endsWithToggle || floating}
       />
     );
-  const toggleNode = expansion !== undefined && expandable && (
+  const toggleNode = toggledExpansion !== undefined && (
     <ExpansionToggle
       title={title}
       expanded={expanded}
       testId={`${rowTestId}-toggle`}
       atEnd={arranged}
-      onToggle={() => expansion.onToggleRowExpanded(row.id)}
+      onToggle={() => toggledExpansion.onToggleRowExpanded(row.id)}
     />
   );
   // The menu, button and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
@@ -932,16 +1070,12 @@ export function ListRow({
           ref={lineRef}
           {...(arranged && { collapsable: false })}
           testID={rowTestId}
-          style={[
-            styles.row,
-            arranged && !inCard && !endsWithToggle && styles.chevronInLine,
-            cellBackground,
-            look.fillTone !== undefined && {
-              backgroundColor: toneColors(theme, look.fillTone).surface,
-            },
-            checked && styles.rowSelected,
-            checked && android && { backgroundColor: theme.secondaryContainer },
-          ]}
+          style={rowLineStyle(styles, theme, {
+            chevronInLine: arranged && !inCard && !endsWithToggle,
+            onPageGround,
+            fillTone: look.fillTone,
+            checked,
+          })}
         >
           {hasCircle && <SelectCircle checked={checked} />}
           {arranged && !selecting && (
@@ -983,31 +1117,16 @@ export function ListRow({
         </View>
       </RowSwipe>
       {arranged && <ArrangeSlotUnder rowId={row.id} />}
-      {opened && (
-        <View testID={`${rowTestId}-expansion`} style={arranged ? undefined : styles.expansion}>
-          <ExpandedParentContext value={title}>
-            {/* The inner rows are not part of the outer list's selection. */}
-            <RowSelectionContext value={undefined}>
-              <EmbeddedRowsContext value>
-                <RelatedCardContext value={arranged || inCard}>
-                  <InlineRowsContext value={arranged}>
-                    {expansion.renderExpandedRow(row)}
-                  </InlineRowsContext>
-                </RelatedCardContext>
-              </EmbeddedRowsContext>
-            </RowSelectionContext>
-          </ExpandedParentContext>
-          {!arranged && offeredButton !== undefined && (
-            <View style={styles.expansionAction}>
-              <RowButton
-                key={offeredButton.id}
-                action={offeredButton}
-                row={row}
-                testId={`${rowTestId}-button-${offeredButton.id}`}
-              />
-            </View>
-          )}
-        </View>
+      {openedExpansion !== undefined && (
+        <ExpandedRowContent
+          row={row}
+          rowTestId={rowTestId}
+          title={title}
+          arranged={arranged}
+          inCard={inCard}
+          expansion={openedExpansion}
+          offeredButton={offeredButton}
+        />
       )}
     </View>
   );

@@ -56,15 +56,13 @@ export function CardSortSelect({
   return <ColumnSortSelect {...props} />;
 }
 
-function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelectProps): ReactNode {
-  const translate = useOptionalTranslation();
-  const sortableColumns = columns.filter((col) => col.sortable);
-  if (onSortChange === undefined || sortableColumns.length === 0) return null;
-
-  const sortOptions: readonly SortOption[] = sortableColumns.flatMap((col) => [
-    { value: `${col.field}:asc`, field: col.field, dir: "asc", label: `${col.label} ↑` },
-    { value: `${col.field}:desc`, field: col.field, dir: "desc", label: `${col.label} ↓` },
-  ]);
+/** How the current sort reads on the closed control and among its options. */
+function currentSortOf(
+  columns: readonly SortableColumn[],
+  sort: CardSortSelectProps["sort"],
+  sortOptions: readonly SortOption[],
+  translate: ReturnType<typeof useOptionalTranslation>,
+) {
   const sortColumn = sort ? columns.find((col) => col.field === sort.field)?.label : undefined;
   // Sorted by a field that is no column: the order the list was given, e.g. by dragging.
   const isOwnOrder = Boolean(sort) && sortColumn === undefined;
@@ -75,20 +73,37 @@ function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelec
       ? ownOrderLabel
       : (translate?.("kumiko.list.sort.by", { column: sortColumn ?? "" }) ??
         `Sorted by ${sortColumn}`);
-  const SortArrow = sort?.dir === "desc" ? ArrowDown : ArrowUp;
   // URL state can carry a sort on a column that is not sortable; without an
   // option for it the select would claim "Unsorted" while the list is sorted.
-  const currentSortValue = sort !== undefined && sort !== null ? `${sort.field}:${sort.dir}` : "";
-  const currentSortIsUnlisted =
-    sort !== undefined && sort !== null && !sortOptions.some((o) => o.value === currentSortValue);
+  const value = sort !== undefined && sort !== null ? `${sort.field}:${sort.dir}` : "";
+  const unlistedLabel =
+    sort !== undefined && sort !== null && !sortOptions.some((o) => o.value === value)
+      ? isOwnOrder
+        ? ownOrderLabel
+        : `${sortColumn} ${sort.dir === "desc" ? "↓" : "↑"}`
+      : undefined;
+  return { isOwnOrder, sortLabel, value, unlistedLabel };
+}
+
+function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelectProps): ReactNode {
+  const translate = useOptionalTranslation();
+  const sortableColumns = columns.filter((col) => col.sortable);
+  if (onSortChange === undefined || sortableColumns.length === 0) return null;
+
+  const sortOptions: readonly SortOption[] = sortableColumns.flatMap((col) => [
+    { value: `${col.field}:asc`, field: col.field, dir: "asc", label: `${col.label} ↑` },
+    { value: `${col.field}:desc`, field: col.field, dir: "desc", label: `${col.label} ↓` },
+  ]);
+  const current = currentSortOf(columns, sort, sortOptions, translate);
+  const SortArrow = sort?.dir === "desc" ? ArrowDown : ArrowUp;
   return (
     <div className="relative flex h-[37px] items-center gap-1.5 px-4 text-[13px] text-foreground-secondary">
-      <span aria-hidden="true">{sortLabel}</span>
-      {sort && !isOwnOrder && <SortArrow className="size-3.5" aria-hidden="true" />}
+      <span aria-hidden="true">{current.sortLabel}</span>
+      {sort && !current.isOwnOrder && <SortArrow className="size-3.5" aria-hidden="true" />}
       <select
         aria-label={translate?.("kumiko.list.sort.label") ?? "Sort"}
         data-testid={testId !== undefined ? `${testId}-sort` : "render-list-sort"}
-        value={currentSortValue}
+        value={current.value}
         onChange={(e) => {
           const raw = e.target.value;
           if (raw === "") {
@@ -101,13 +116,11 @@ function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelec
         }}
         className="absolute inset-0 size-full cursor-pointer opacity-0"
       >
-        {!isOwnOrder && (
+        {!current.isOwnOrder && (
           <option value="">{translate?.("kumiko.list.sort.unsorted") ?? "Unsorted"}</option>
         )}
-        {currentSortIsUnlisted && (
-          <option value={currentSortValue}>
-            {isOwnOrder ? ownOrderLabel : `${sortColumn} ${sort.dir === "desc" ? "↓" : "↑"}`}
-          </option>
+        {current.unlistedLabel !== undefined && (
+          <option value={current.value}>{current.unlistedLabel}</option>
         )}
         {sortOptions.map((o) => (
           <option key={o.value} value={o.value}>

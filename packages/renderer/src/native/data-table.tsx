@@ -549,6 +549,58 @@ function useExpandAll(
   };
 }
 
+function tableShapeOf({
+  arranged,
+  inset,
+  sections: { grouped, letterSections },
+  anyOpen,
+  rowCount,
+}: {
+  readonly arranged: boolean;
+  readonly inset: boolean;
+  readonly sections: ReturnType<typeof useListSections>;
+  readonly anyOpen: boolean;
+  readonly rowCount: number;
+}) {
+  const onAndroid = Platform.OS === "android";
+  const hasSections = grouped !== undefined || letterSections !== undefined;
+  const sectionCount = grouped?.sections.length ?? letterSections?.length ?? 0;
+  return {
+    hasSections,
+    // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
+    sliced: arranged || (inset && (onAndroid || hasSections)),
+    // A section heading ends the toolbar's card, and Android's empty state stands on the page, not on a card.
+    closesBelow: sectionCount > 0 || anyOpen || (onAndroid && rowCount === 0),
+  };
+}
+
+/** What keeps the end of the list clear of whatever floats over it. */
+function scrollClearanceOf(
+  styles: ReturnType<(typeof tableStyles)["create"]>,
+  state: Parameters<typeof contentStyleOf>[1] & {
+    readonly arranged: boolean;
+    readonly searchInset: number;
+    readonly toastClearance: number;
+  },
+) {
+  const { arranged, selecting, hasNotice, searchInset, toastClearance } = state;
+  const bottomInset = Math.max(!selecting && hasNotice ? FAB_CLEARANCE : 0, searchInset);
+  return {
+    contentContainerStyle: [
+      contentStyleOf(styles, state),
+      arranged && {
+        paddingBottom: Math.max(
+          Platform.OS === "android" ? FAB_CLEARANCE : ARRANGED_BOTTOM_PADDING,
+          selecting ? SELECTION_TOOLBAR_SPACE : 0,
+          toastClearance,
+        ),
+      },
+    ],
+    // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
+    contentInset: bottomInset > 0 ? { bottom: bottomInset } : undefined,
+  };
+}
+
 function StandaloneDataTable(props: DataTableProps): ReactNode {
   const styles = useThemedStyles(tableStyles);
   // A swiped row is gone from the list at once, so a list left with none shows its empty state while the delete waits.
@@ -567,7 +619,6 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const allSections = useListSections(props, rows);
   // Letters follow the title, an arranged list its stored order.
   const listSections = arranged ? { ...allSections, letterSections: undefined } : allSections;
-  const { grouped, letterSections } = listSections;
   const listRef = useRef<SectionList<DataTableProps["rows"][number], RowSection>>(null);
   const rememberOffset = useKeptLargeTitle(listRef);
   const arrangeScroll = useArrangeScroll((y) =>
@@ -578,16 +629,14 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const onAndroid = Platform.OS === "android";
   const selecting = bar !== undefined;
   const hasNotice = isRenderedNode(props.toolbarNotice);
-  const hasSections = grouped !== undefined || letterSections !== undefined;
-  // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
-  const sliced = arranged || (inset && (onAndroid || hasSections));
-  const sectionCount = grouped?.sections.length ?? letterSections?.length ?? 0;
-  const { toolbar, pageChips } = toolbarOf(props, header, {
-    sliced,
-    // A section heading ends the toolbar's card, and Android's empty state stands on the page, not on a card.
-    closesBelow: sectionCount > 0 || expandAll.anyOpen || (onAndroid && rows.length === 0),
+  const { hasSections, sliced, closesBelow } = tableShapeOf({
+    arranged,
+    inset,
+    sections: listSections,
+    anyOpen: expandAll.anyOpen,
+    rowCount: rows.length,
   });
-  const bottomInset = Math.max(!selecting && hasNotice ? FAB_CLEARANCE : 0, searchInset);
+  const { toolbar, pageChips } = toolbarOf(props, header, { sliced, closesBelow });
   const empty = <ListEmpty props={props} searchText={header.searchText} />;
   // One list for every shape, so the scroll view stays the same while groups or rows still load: iOS ties the
   // large title to the scroll view it finds when the page appears, and a new one starts with the title folded away.
@@ -597,19 +646,16 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
       testID={props.testId}
       style={styles.list}
       contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={[
-        contentStyleOf(styles, { inset, sliced, selecting, hasNotice }),
-        arranged && {
-          paddingBottom: Math.max(
-            onAndroid ? FAB_CLEARANCE : ARRANGED_BOTTOM_PADDING,
-            selecting ? SELECTION_TOOLBAR_SPACE : 0,
-            toastClearance,
-          ),
-        },
-      ]}
+      {...scrollClearanceOf(styles, {
+        inset,
+        sliced,
+        selecting,
+        hasNotice,
+        arranged,
+        searchInset,
+        toastClearance,
+      })}
       {...(arranged && { removeClippedSubviews: false })}
-      // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
-      contentInset={bottomInset > 0 ? { bottom: bottomInset } : undefined}
       keyboardShouldPersistTaps="handled"
       // Lets the list scroll to where its large title shows, which lies before the first row.
       scrollToOverflowEnabled

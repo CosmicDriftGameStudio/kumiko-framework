@@ -5,14 +5,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import {
-  type ComponentProps,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { ListGroupPageBridges } from "../components/list-group-page-bridges.tsx";
 import { RenderList } from "../components/render-list.tsx";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
@@ -33,6 +26,13 @@ import { useClientActionRuntime } from "./client-actions.tsx";
 import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
 import { createExpansionEpoch, EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
 import { resolveEntityFacetSpecs } from "./entity-list-facet-specs.ts";
+import {
+  displayPropsFor,
+  expandableRowPropsFor,
+  facetPropsFor,
+  showsStoredOrder,
+  toolbarAndCreatePropsFor,
+} from "./entity-list-render-props.ts";
 import { FacetCountBridges, FacetValueCountBridges } from "./facet-count-bridge.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { LinkFilterGate } from "./link-filter-gate.tsx";
@@ -157,81 +157,6 @@ function isEntityListSearchable(
   entity: EntityDefinition,
 ): boolean {
   return schema.searchAdapterMissing !== true && entityListDeclaresSearch(screen, entity);
-}
-
-type RenderListProps = Partial<ComponentProps<typeof RenderList>>;
-
-function facetPropsFor({
-  filterFacets,
-  range,
-  filterValues,
-  defaultFilterValues,
-  onFilterChange,
-  onFilterReset,
-  onShowAll,
-}: {
-  readonly filterFacets: readonly DataTableFacet[];
-  readonly range: ReturnType<typeof useEntityRangeFacets>;
-  readonly filterValues: RenderListProps["filterValues"];
-  readonly defaultFilterValues: RenderListProps["defaultFilterValues"];
-  readonly onFilterChange: RenderListProps["onFilterChange"];
-  readonly onFilterReset: RenderListProps["onFilterReset"];
-  readonly onShowAll: RenderListProps["onShowAll"];
-}): RenderListProps {
-  const hasFacets = filterFacets.length > 0;
-  const hasRange = range.rangeFacets.length > 0;
-  return {
-    ...(hasFacets && { filterFacets, onFilterChange }),
-    ...(hasRange && { rangeFacets: range.rangeFacets, onRangeChange: range.onRangeChange }),
-    ...((hasFacets || hasRange) && { filterValues, defaultFilterValues, onFilterReset, onShowAll }),
-  };
-}
-
-// The trash view lists deleted rows: no create button and no toolbar actions.
-function toolbarAndCreatePropsFor({
-  trashActive,
-  toolbarActions,
-  onCreate,
-  createDisabledReason,
-}: {
-  readonly trashActive: boolean;
-  readonly toolbarActions: RenderListProps["toolbarActions"];
-  readonly onCreate: RenderListProps["onCreate"];
-  readonly createDisabledReason: string | undefined;
-}): RenderListProps {
-  if (trashActive) return {};
-  return {
-    ...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions }),
-    ...(onCreate !== undefined && {
-      onCreate,
-      ...(createDisabledReason !== undefined && { createDisabledReason }),
-    }),
-  };
-}
-
-function expandableRowPropsFor({
-  trashActive,
-  expandableSection,
-  expandedRowIds,
-  onToggleRowExpanded,
-  onExpandedRowsChange,
-  renderExpandedRow,
-}: {
-  readonly trashActive: boolean;
-  readonly expandableSection: { readonly title: string } | undefined;
-  readonly expandedRowIds: RenderListProps["expandedRowIds"];
-  readonly onToggleRowExpanded: RenderListProps["onToggleRowExpanded"];
-  readonly onExpandedRowsChange: RenderListProps["onExpandedRowsChange"];
-  readonly renderExpandedRow: RenderListProps["renderExpandedRow"];
-}): RenderListProps {
-  if (trashActive || expandableSection === undefined) return {};
-  return {
-    expandedRowIds,
-    expandedRowsTitle: expandableSection.title,
-    onToggleRowExpanded,
-    onExpandedRowsChange,
-    renderExpandedRow,
-  };
 }
 
 type OpenDrawer = ReturnType<typeof useDrawerAction>["openDrawer"];
@@ -437,6 +362,38 @@ function rowClickHandlerFor({
   return onRowClick === undefined ? undefined : (row) => onRowClick(row, entityName);
 }
 
+function EntityListDrawer({
+  schema,
+  drawer,
+  userRoles,
+  translate,
+  onSuccess,
+}: {
+  readonly schema: FeatureSchema;
+  readonly drawer: ReturnType<typeof useDrawerAction>;
+  readonly userRoles: ReturnType<typeof useUserRoles>;
+  readonly translate: Translate | undefined;
+  readonly onSuccess: () => void;
+}): ReactNode {
+  const { drawerAction, drawerScreen, drawerInitialValues, drawerRecordId, drawerHeadingValues } =
+    drawer;
+  return (
+    <DrawerHost
+      schema={schema}
+      drawerAction={drawerAction}
+      drawerScreen={drawerScreen}
+      {...(drawerInitialValues !== undefined && { drawerInitialValues })}
+      {...(drawerRecordId !== undefined && { drawerRecordId })}
+      {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
+      renderDetail={renderDetailInDrawer}
+      userRoles={userRoles}
+      {...(translate !== undefined && { translate })}
+      onClose={drawer.closeDrawer}
+      onSuccess={onSuccess}
+    />
+  );
+}
+
 function EntityListBody({
   schema,
   screen,
@@ -469,15 +426,8 @@ function EntityListBody({
   const host = useReturnHost();
   const userRoles = useUserRoles();
   const appFeatures = useAppFeatures();
-  const {
-    drawerAction,
-    drawerScreen,
-    drawerInitialValues,
-    drawerRecordId,
-    drawerHeadingValues,
-    openDrawer,
-    closeDrawer,
-  } = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema);
+  const { openDrawer, closeDrawer } = drawer;
   const defaultEditScreen = useMemo(
     () => findEditScreenFor(screen.entity, appFeatures, userRoles),
     [appFeatures, screen.entity, userRoles],
@@ -785,19 +735,21 @@ function EntityListBody({
     onWriteSuccess: refreshRowsAfterWrite,
   });
 
-  // Dragging sets the stored order, so it needs the whole list in exactly that order.
-  const showsWholeList = useInfinite
-    ? listRows.infinite?.hasMore !== true
-    : urlState.page === 1 && listRows.rows.length < limit;
-  const showsStoredOrder =
-    showsWholeList &&
-    !trashActive &&
-    listTable.groupField === undefined &&
-    activeNamedFilter === undefined &&
-    !isListNarrowed(urlState.q, urlState.filters, defaultFilters) &&
-    (urlState.sort === undefined || urlState.sort === null);
+  const narrowed =
+    activeNamedFilter !== undefined || isListNarrowed(urlState.q, urlState.filters, defaultFilters);
+  const storedOrderShown = showsStoredOrder({
+    infinite: useInfinite,
+    hasMore: listRows.infinite?.hasMore,
+    page: urlState.page,
+    rowCount: listRows.rows.length,
+    limit,
+    trashActive,
+    grouped: listTable.groupField !== undefined,
+    narrowed,
+    sort: urlState.sort,
+  });
   const arrangeApi = useArrangeApi(
-    showsStoredOrder ? screen.expandableRow?.arrange : undefined,
+    storedOrderShown ? screen.expandableRow?.arrange : undefined,
     refreshAfterRowAction,
   );
   const {
@@ -943,29 +895,25 @@ function EntityListBody({
           rows={listRows.rows}
           featureName={featureName}
           searchable={searchable}
-          narrowed={
-            activeNamedFilter !== undefined ||
-            isListNarrowed(urlState.q, urlState.filters, defaultFilters)
-          }
+          narrowed={narrowed}
           namedFilterEmpty={namedFilterEmpty}
           defaultFilterActive={isDefaultFilterActive(urlState.q, urlState.filters, defaultFilters)}
-          {...(trashHint !== undefined
-            ? { description: trashHint }
-            : toolbarDescription !== undefined && { description: toolbarDescription })}
-          {...(emptyContent !== undefined && { emptyContent })}
           searchValue={urlState.q}
           onSearchChange={urlState.setQ}
           sort={effectiveSort}
           onSortChange={urlState.setSort}
           {...translatedSortOptionProps(screen.sortOptions, effectiveTranslate)}
-          {...(isEmbeddedScreen
-            ? { screenPadding: false, chromeless: true }
-            : { screenPadding: true })}
-          {...(screenFillsHeight(screen) && { scrollBody: true })}
-          {...(pager !== undefined && { pager })}
-          {...(shownRowActions !== undefined && { rowActions: shownRowActions })}
-          {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
-          {...(bulk !== undefined && { bulk })}
+          {...displayPropsFor({
+            trashHint,
+            description: toolbarDescription,
+            emptyContent,
+            isEmbedded: isEmbeddedScreen,
+            fillsHeight: screenFillsHeight(screen),
+            pager,
+            rowActions: shownRowActions,
+            rowActionMode: screen.rowActionMode,
+            bulk,
+          })}
           {...toolbarAndCreateProps}
           {...(listRows.liveNotices && {
             newData: { ...listRows.waiting, show: listRows.showNewData },
@@ -979,17 +927,11 @@ function EntityListBody({
         />
       </ArrangeProvider>
       {toolbarGateQueries}
-      <DrawerHost
+      <EntityListDrawer
         schema={schema}
-        drawerAction={drawerAction}
-        drawerScreen={drawerScreen}
-        {...(drawerInitialValues !== undefined && { drawerInitialValues })}
-        {...(drawerRecordId !== undefined && { drawerRecordId })}
-        {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
-        renderDetail={renderDetailInDrawer}
+        drawer={drawer}
         userRoles={userRoles}
-        {...(translate !== undefined && { translate })}
-        onClose={closeDrawer}
+        translate={translate}
         onSuccess={() => {
           closeDrawer();
           invalidateExpansions();
