@@ -1,8 +1,8 @@
-// Shared stage of the dev-server integration tests: real servers on ports of their own and app
-// folders of their own, all taken down after each test, also after a failed one.
+// Shared stage of the dev-server tests: real servers on ports of their own and app folders of
+// their own, all taken down after each test, also after a failed one.
 
 import { afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { requestContext } from "@cosmicdrift/kumiko-framework/api";
@@ -62,6 +62,9 @@ export const probeFeature = defineFeature("dev-server-probe", (r) => {
 type DevAppBoot = Partial<Omit<RunDevAppOptions, "envSource">> & {
   readonly env?: Readonly<Record<string, string | undefined>>;
 };
+
+/** Relative path to content; an object is written as JSON. */
+type FolderFiles = Readonly<Record<string, string | object>>;
 
 type Stoppable = { readonly stop: () => Promise<void> };
 
@@ -123,13 +126,21 @@ export function devServers(cleanUpHook: (cleanUp: () => Promise<void>) => void =
       running.splice(0, running.length, ...running.filter((other) => other !== server));
       await server.stop();
     },
-    /** A new folder with these files; `cwd: true` also makes it the working directory. */
-    folder(files: Readonly<Record<string, string>> = {}, { cwd = false } = {}): string {
-      const dir = realpathSync(mkdtempSync(join(tmpdir(), "kumiko-dev-server-")));
+    /**
+     * A new folder with these files; `cwd: true` also makes it the working directory. Code that
+     * runs from the folder and imports workspace packages needs `inRepo: true`.
+     */
+    folder(files: FolderFiles = {}, { cwd = false, inRepo = false } = {}): string {
+      const parent = inRepo ? join(import.meta.dir, ".tmp-fixtures") : tmpdir();
+      mkdirSync(parent, { recursive: true });
+      const dir = realpathSync(mkdtempSync(join(parent, "kumiko-dev-server-")));
       folders.push(dir);
       for (const [name, content] of Object.entries(files)) {
         mkdirSync(dirname(join(dir, name)), { recursive: true });
-        writeFileSync(join(dir, name), content);
+        writeFileSync(
+          join(dir, name),
+          typeof content === "string" ? content : JSON.stringify(content),
+        );
       }
       if (cwd) {
         cwdBefore ??= process.cwd();
@@ -138,6 +149,26 @@ export function devServers(cleanUpHook: (cleanUp: () => Promise<void>) => void =
       return dir;
     },
   };
+}
+
+/** Reads the files of one folder as text. */
+export const textOf =
+  (dir: string) =>
+  (file: string): string =>
+    readFileSync(join(dir, file), "utf-8");
+
+/** Runs a command to its end; `env` is its whole environment. */
+export async function runProcess(
+  cmd: string[],
+  { cwd, env = process.env }: { cwd: string; env?: Record<string, string | undefined> },
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  const proc = Bun.spawn({ cmd, cwd, env, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { stdout, stderr, code };
 }
 
 export const get = (

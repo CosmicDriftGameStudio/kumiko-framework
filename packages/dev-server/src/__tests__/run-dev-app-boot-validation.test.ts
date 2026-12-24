@@ -1,16 +1,20 @@
-// runDevApp must run the same boot validator as runProdApp:
-// an entire class of errors (unqualified nav-/handler-QNs, unresolved
-// navigate targets, screen access) used to pass silently through the dev server
-// and only crash the production pod in CrashLoopBackOff. This feature has a
-// rowAction-navigate to an unregistered screen—runDevApp must throw
-// SYNCHRONOUSLY at boot, before binding a port.
+// runDevApp runs the boot validator of runProdApp. Otherwise mistakes such as a navigate target
+// that does not exist pass in the dev server and only crash the production pod.
 
 import { describe, expect, test } from "bun:test";
-import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { runDevApp } from "../run-dev-app.ts";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createEntity,
+  createTextField,
+  defineFeature,
+  FILE_PROVIDER_CONFIG_KEY,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { type RunDevAppOptions, runDevApp } from "../run-dev-app.ts";
+import { resolveDevBootConfig, validateDevBoot } from "../run-dev-app-config.ts";
 
-function unresolvableNavFeature() {
-  return defineFeature("shop", (r) => {
+test("an unresolvable navigate target rejects the boot before a port is bound", async () => {
+  const shop = defineFeature("shop", (r) => {
     r.entity(
       createEntity({
         name: "product",
@@ -22,46 +26,60 @@ function unresolvableNavFeature() {
       type: "entityList",
       entity: "product",
       columns: ["name"],
-      // "ghost-screen" is never registered via r.screen → validateBoot throws.
       rowActions: [{ kind: "navigate", id: "edit", label: "actions.edit", screen: "ghost-screen" }],
     });
   });
-}
+  await expect(runDevApp({ features: [shop] })).rejects.toThrow(
+    /navigate-target "ghost-screen" does not resolve/,
+  );
+});
 
-function fileFieldFeature() {
-  return defineFeature("docs", (r) => {
+test("validateBootOptions.env is the environment the boot validator sees", async () => {
+  const docs = defineFeature("docs", (r) => {
     r.entity(
       createEntity({ name: "doc", table: "dev_boot_docs", fields: { contract: { type: "file" } } }),
     );
   });
-}
-
-describe("runDevApp validateBootOptions", () => {
-  const FILE_STORAGE_PROVIDER = "FILE_STORAGE_PROVIDER";
-
-  test("validateBootOptions.env reaches validateBoot (a file field needs a provider in THAT env)", async () => {
-    const saved = process.env[FILE_STORAGE_PROVIDER];
-    // process.env satisfies the gate, so only the option's own (empty) env can make it throw.
-    process.env[FILE_STORAGE_PROVIDER] = "local";
-    try {
-      await expect(
-        runDevApp({
-          features: [fileFieldFeature()],
-          port: 0,
-          validateBootOptions: { env: {} },
-        }),
-      ).rejects.toThrow(/FILE_STORAGE_PROVIDER.*required/);
-    } finally {
-      if (saved === undefined) delete process.env[FILE_STORAGE_PROVIDER];
-      else process.env[FILE_STORAGE_PROVIDER] = saved;
-    }
-  });
+  // process.env has a file provider, so only the option's own (empty) env can make it throw.
+  await withEnv({ FILE_STORAGE_PROVIDER: "local" }, () =>
+    expect(
+      runDevApp({ features: [docs], port: 0, validateBootOptions: { env: {} } }),
+    ).rejects.toThrow(/FILE_STORAGE_PROVIDER.*required/),
+  );
 });
 
-describe("runDevApp boot-validation", () => {
-  test("unresolvable navigate-target throws at boot — dev/prod parity, no port bound", async () => {
-    await expect(runDevApp({ features: [unresolvableNavFeature()] })).rejects.toThrow(
-      /navigate-target "ghost-screen" does not resolve/,
+describe("validateDevBoot with an image field and no file provider in the environment", () => {
+  const gallery = defineFeature("gallery-app", (r) => {
+    r.entity(
+      createEntity({
+        name: "photo",
+        table: "Photos",
+        fields: { image: { type: "image", personal: false, reason: "is_business_data" } },
+      }),
     );
+  });
+
+  async function validateWith(overrides: Pick<RunDevAppOptions, "appOverrides">): Promise<void> {
+    const options: RunDevAppOptions = {
+      features: [createConfigFeature(), gallery],
+      envSource: {},
+      validateBootOptions: { env: {} },
+      ...overrides,
+    };
+    const config = await resolveDevBootConfig(options, { release: undefined });
+    try {
+      validateDevBoot(options, config);
+    } finally {
+      await config.wiring.kms.close();
+    }
+  }
+
+  test("a provider set via appOverrides satisfies the boot gate", async () => {
+    const appOverrides = { [FILE_PROVIDER_CONFIG_KEY]: "s3-env" };
+    await expect(validateWith({ appOverrides })).resolves.toBeUndefined();
+  });
+
+  test("without env or override the boot gate rejects", async () => {
+    await expect(validateWith({})).rejects.toThrow(/FILE_STORAGE_PROVIDER/);
   });
 });
