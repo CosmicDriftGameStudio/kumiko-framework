@@ -1,29 +1,15 @@
 // The system check end to end: the write starts a run, the worker job fills it after commit, and
-// the queries show each caller only the rows they may see.
+// the queries behind the screen show each caller only the rows they may see.
 
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import { defineFeature, ProbeFailure } from "@cosmicdrift/kumiko-framework/engine";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTestEnvelopeCipher,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import {
-  PROBE_TARGET_CONCURRENCY,
-  ProbeTextKeys,
-  ReadinessQueries,
-  ReadinessWrites,
-} from "../constants.ts";
-import { createReadinessFeature } from "../feature.ts";
+import { colleagueOf, outcomeOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { PROBE_TARGET_CONCURRENCY, ProbeTextKeys, ReadinessWrites } from "../constants.ts";
+import { SYSTEM_CHECK_SCREEN_QN } from "../screens.ts";
+import { type ProbeRow, readinessSuite, type StartedRun } from "./readiness-test-stack.ts";
 
 const SECRET_IN_ERROR = "super-secret-smtp-password";
+const TARGET_COUNT = PROBE_TARGET_CONCURRENCY + 2;
 
 let paidRuns = 0;
 let targetsInFlight = 0;
@@ -40,25 +26,18 @@ const fixtureFeature = defineFeature("probe-fixture", (r) => {
       "fixture.fail": { en: "broken" },
     },
   });
-  const common = { area: "fixture.area", label: "fixture.label" } as const;
-  r.probe({
-    ...common,
-    name: "free-tenant",
+  const tenantProbe = {
+    area: "fixture.area",
+    label: "fixture.label",
     scope: "tenant",
     cost: "free",
-    run: async () => okVerdict,
-  });
+    fixScreen: SYSTEM_CHECK_SCREEN_QN,
+  } as const;
+  r.probe({ ...tenantProbe, name: "free-tenant", run: async () => okVerdict });
+  r.probe({ ...tenantProbe, name: "free-system", scope: "system", run: async () => okVerdict });
   r.probe({
-    ...common,
-    name: "free-system",
-    scope: "system",
-    cost: "free",
-    run: async () => okVerdict,
-  });
-  r.probe({
-    ...common,
+    ...tenantProbe,
     name: "paid-tenant",
-    scope: "tenant",
     cost: "paid",
     run: async () => {
       paidRuns += 1;
@@ -66,29 +45,23 @@ const fixtureFeature = defineFeature("probe-fixture", (r) => {
     },
   });
   r.probe({
-    ...common,
+    ...tenantProbe,
     name: "hanging",
-    scope: "tenant",
-    cost: "free",
     timeoutMs: 50,
     run: () => new Promise(() => undefined),
   });
   r.probe({
-    ...common,
+    ...tenantProbe,
     name: "throwing",
-    scope: "tenant",
-    cost: "free",
     run: async () => {
       throw new Error(`login failed with ${SECRET_IN_ERROR}`);
     },
   });
   r.probe({
-    ...common,
+    ...tenantProbe,
     name: "many-targets",
-    scope: "tenant",
-    cost: "free",
     targets: async () =>
-      Array.from({ length: PROBE_TARGET_CONCURRENCY + 2 }, (_, index) => ({
+      Array.from({ length: TARGET_COUNT }, (_, index) => ({
         id: `target-${index}`,
         label: { key: "fixture.label" },
       })),
@@ -101,210 +74,156 @@ const fixtureFeature = defineFeature("probe-fixture", (r) => {
     },
   });
   r.probe({
-    ...common,
+    ...tenantProbe,
     name: "explained",
-    scope: "tenant",
-    cost: "free",
     run: async () => {
       throw new ProbeFailure({ key: "fixture.fail" });
     },
   });
 });
 
-type Row = {
-  id: string;
-  probe: string;
-  status: "ok" | "failed" | "skipped";
-  message: { i18nKey: string; i18nParams?: Record<string, string | number> };
-};
-type Latest = { rows: Row[] };
-
-let nextTenant = 700;
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  const resolver = createConfigResolver({ cipher: encryption });
-  const masterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-
-  return {
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createSecretsFeature(),
-      createReadinessFeature(),
-      fixtureFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-    extraContext: ({ db, registry }) => ({
-      configResolver: resolver,
-      configEncryption: encryption,
-      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      secrets: createSecretsContext({ db, masterKeyProvider, registry }),
-    }),
-  };
+const { stack, runChecks, latestRows, checkedRows, summary, rowsOfRun, history } = readinessSuite({
+  features: [fixtureFeature],
 });
 
-function usersOfFreshTenant() {
-  nextTenant += 1;
-  const tenantId = testTenantId(nextTenant);
-  return {
-    tenantAdmin: createTestUser({ id: nextTenant, tenantId, roles: ["TenantAdmin"] }),
-    systemAdmin: createTestUser({ id: nextTenant + 1000, tenantId, roles: ["SystemAdmin"] }),
-  };
-}
-
-async function runChecks(user: ReturnType<typeof createTestUser>, includePaid = false) {
-  const started = await stack.http.writeOk<{ runId: string; isExisting: boolean }>(
-    ReadinessWrites.runProbes,
-    { includePaid },
-    user,
-  );
-  await stack.drainJobs();
-  return started;
-}
-
-const latest = (user: ReturnType<typeof createTestUser>) =>
-  stack.http.queryOk<Latest>(ReadinessQueries.latestResults, {}, user);
-const byProbe = (rows: Row[], name: string) =>
+const rowOf = (rows: readonly ProbeRow[], name: string) =>
   rows.find((row) => row.probe === `probe-fixture:probe:${name}`);
+const hasBuiltInRows = (rows: readonly ProbeRow[]) =>
+  rows.some((row) => row.probe.startsWith("readiness:probe:"));
 
-describe("readiness run-probes", () => {
+describe("results of a run", () => {
+  test("a TenantAdmin run shows tenant probes only and explains each failure without the raw error", async () => {
+    const admin = userOfNewTenant();
+    paidRuns = 0;
+
+    const rows = await checkedRows(admin);
+
+    expect(rowOf(rows, "free-tenant")?.status).toBe("ok");
+    expect(rowOf(rows, "free-system")).toBeUndefined();
+    expect(hasBuiltInRows(rows)).toBe(false);
+    expect(rowOf(rows, "paid-tenant")).toMatchObject({
+      status: "skipped",
+      message: { i18nKey: ProbeTextKeys.paidNotRequested },
+    });
+    expect(paidRuns).toBe(0);
+    expect(rowOf(rows, "hanging")).toMatchObject({
+      status: "failed",
+      message: { i18nKey: ProbeTextKeys.timeout },
+    });
+    expect(rowOf(rows, "throwing")?.message.i18nKey).toBe(ProbeTextKeys.failed);
+    expect(JSON.stringify(rows)).not.toContain(SECRET_IN_ERROR);
+    expect(rowOf(rows, "explained")?.message.i18nKey).toBe("fixture.fail");
+  });
+
+  test("a SystemAdmin run includes system probes and the built-ins; the TenantAdmin still sees none", async () => {
+    const tenantAdmin = userOfNewTenant();
+
+    const rows = await checkedRows(colleagueOf(tenantAdmin, ["SystemAdmin"]));
+
+    expect(rowOf(rows, "free-system")?.status).toBe("ok");
+    expect(rows.find((row) => row.probe === "readiness:probe:database")?.status).toBe("ok");
+    const tenantView = await latestRows(tenantAdmin);
+    expect(rowOf(tenantView, "free-tenant")?.status).toBe("ok");
+    expect(rowOf(tenantView, "free-system")).toBeUndefined();
+    expect(hasBuiltInRows(tenantView)).toBe(false);
+  });
+
   test("targets of one probe run at most PROBE_TARGET_CONCURRENCY at a time and all get a row", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
     maxTargetsInFlight = 0;
 
-    await runChecks(tenantAdmin);
-    const targetRows = (await latest(tenantAdmin)).rows.filter(
-      (row) => row.probe === "probe-fixture:probe:many-targets",
-    );
+    const rows = await checkedRows(userOfNewTenant());
 
-    expect(targetRows).toHaveLength(PROBE_TARGET_CONCURRENCY + 2);
-    expect(targetRows.every((row) => row.status === "ok")).toBe(true);
+    const targetRows = rows.filter((row) => row.probe === "probe-fixture:probe:many-targets");
+    expect(targetRows.map((row) => row.status)).toEqual(Array(TARGET_COUNT).fill("ok"));
     expect(maxTargetsInFlight).toBe(PROBE_TARGET_CONCURRENCY);
   });
 
-  test("a TenantAdmin run shows tenant probes only; paid is skipped and never called", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
-    paidRuns = 0;
+  test("a run shows up in summary, results and history; only failed rows link a fix", async () => {
+    const admin = userOfNewTenant();
 
-    await runChecks(tenantAdmin);
-    const { rows } = await latest(tenantAdmin);
+    const { runId } = await runChecks(admin);
 
-    expect(byProbe(rows, "free-tenant")?.status).toBe("ok");
-    expect(byProbe(rows, "free-system")).toBeUndefined();
-    expect(rows.some((row) => row.probe === "readiness:probe:database")).toBe(false);
-    expect(byProbe(rows, "paid-tenant")?.status).toBe("skipped");
-    expect(byProbe(rows, "paid-tenant")?.message.i18nKey).toBe(ProbeTextKeys.paidNotRequested);
-    expect(paidRuns).toBe(0);
+    expect(await summary(admin)).toMatchObject({
+      id: runId,
+      runId,
+      okCount: 1 + TARGET_COUNT,
+      failedCount: 3,
+      skippedCount: 1,
+    });
+    const rows = await rowsOfRun(admin, runId);
+    const linked = rows.filter((row) => row.fixScreen === SYSTEM_CHECK_SCREEN_QN);
+    expect(linked).toEqual(rows.filter((row) => row.status === "failed"));
+    expect(rows.filter((row) => row.fixScreen !== undefined)).toEqual(linked);
+    expect(linked).toHaveLength(3);
+    // Without the user feature mounted the starter falls back to the user id.
+    expect(await history(admin)).toMatchObject([
+      { id: runId, triggeredByName: admin.id, outcome: "failed" },
+    ]);
   });
 
-  test("includePaid from a SystemAdmin runs the paid probe", async () => {
-    const { systemAdmin } = usersOfFreshTenant();
-    paidRuns = 0;
-
-    await runChecks(systemAdmin, true);
-
-    expect(byProbe((await latest(systemAdmin)).rows, "paid-tenant")?.status).toBe("ok");
-    expect(paidRuns).toBe(1);
+  test("the summary has a row before the first run", async () => {
+    const admin = userOfNewTenant();
+    expect(await summary(admin)).toMatchObject({
+      id: admin.tenantId,
+      runId: null,
+      okCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+    });
   });
+});
 
-  test("includePaid from a TenantAdmin is rejected and starts no run", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
+describe("starting a run", () => {
+  test("only a SystemAdmin is offered the paid probes and may run them", async () => {
+    const tenantAdmin = userOfNewTenant();
+    const systemAdmin = colleagueOf(tenantAdmin, ["SystemAdmin"]);
     paidRuns = 0;
 
-    const response = await stack.http.write(
+    expect((await summary(tenantAdmin))["hasPaidProbes"]).toBe(false);
+    const refused = await stack.http.write(
       ReadinessWrites.runProbes,
       { includePaid: true },
       tenantAdmin,
     );
     await stack.drainJobs();
-
-    expect(response.status).toBe(403);
+    expect(await outcomeOf(refused)).toBe("403 field_access_denied");
     expect(paidRuns).toBe(0);
-    expect((await latest(tenantAdmin)).rows).toEqual([]);
+    expect(await latestRows(tenantAdmin)).toEqual([]);
+
+    expect((await summary(systemAdmin))["hasPaidProbes"]).toBe(true);
+    await runChecks(systemAdmin, { includePaid: true });
+    expect(rowOf(await latestRows(systemAdmin), "paid-tenant")?.status).toBe("ok");
+    expect(paidRuns).toBe(1);
   });
 
-  test("a hanging probe times out while the others finish", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
+  test("a second click during an active run returns the same run, a finished one does not block", async () => {
+    const admin = userOfNewTenant();
+    const click = () => stack.http.writeOk<StartedRun>(ReadinessWrites.runProbes, {}, admin);
 
-    await runChecks(tenantAdmin);
-    const { rows } = await latest(tenantAdmin);
-
-    expect(byProbe(rows, "hanging")?.status).toBe("failed");
-    expect(byProbe(rows, "hanging")?.message.i18nKey).toBe(ProbeTextKeys.timeout);
-    expect(byProbe(rows, "free-tenant")?.status).toBe("ok");
-  });
-
-  test("a thrown error stores the generic text, a ProbeFailure keeps its own", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
-
-    await runChecks(tenantAdmin);
-    const { rows } = await latest(tenantAdmin);
-
-    expect(byProbe(rows, "throwing")?.message.i18nKey).toBe(ProbeTextKeys.failed);
-    expect(JSON.stringify(rows)).not.toContain(SECRET_IN_ERROR);
-    expect(byProbe(rows, "explained")?.message.i18nKey).toBe("fixture.fail");
-  });
-
-  test("a SystemAdmin run includes system probes and the built-ins; the TenantAdmin still sees none", async () => {
-    const { tenantAdmin, systemAdmin } = usersOfFreshTenant();
-
-    await runChecks(systemAdmin);
-
-    const system = await latest(systemAdmin);
-    expect(byProbe(system.rows, "free-system")?.status).toBe("ok");
-    expect(system.rows.find((row) => row.probe === "readiness:probe:database")?.status).toBe("ok");
-    const tenantView = await latest(tenantAdmin);
-    expect(byProbe(tenantView.rows, "free-system")).toBeUndefined();
-    expect(tenantView.rows.some((row) => row.probe.startsWith("readiness:probe:"))).toBe(false);
-  });
-
-  test("a second click during an active run returns the same run", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
-
-    const first = await stack.http.writeOk<{ runId: string; isExisting: boolean }>(
-      ReadinessWrites.runProbes,
-      {},
-      tenantAdmin,
-    );
-    const second = await stack.http.writeOk<{ runId: string; isExisting: boolean }>(
-      ReadinessWrites.runProbes,
-      {},
-      tenantAdmin,
-    );
+    const first = await click();
+    const second = await click();
     await stack.drainJobs();
 
     expect(first.isExisting).toBe(false);
     expect(second).toEqual({ runId: first.runId, isExisting: true });
-    expect((await latest(tenantAdmin)).rows.length).toBeGreaterThan(0);
-  });
+    expect((await latestRows(admin)).length).toBeGreaterThan(0);
 
-  test("a finished run no longer blocks a new one", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
-
-    const first = await runChecks(tenantAdmin);
-    const second = await runChecks(tenantAdmin);
-
-    expect(second.isExisting).toBe(false);
-    expect(second.runId).not.toBe(first.runId);
+    const third = await runChecks(admin);
+    expect(third.isExisting).toBe(false);
+    expect(third.runId).not.toBe(first.runId);
   });
 
   test("runs beyond the hourly limit are rejected", async () => {
-    const { tenantAdmin } = usersOfFreshTenant();
-    for (let run = 0; run < 10; run += 1) await runChecks(tenantAdmin);
+    const admin = userOfNewTenant();
+    for (let run = 0; run < 10; run += 1) await runChecks(admin);
 
-    const res = await stack.http.write(ReadinessWrites.runProbes, {}, tenantAdmin);
-    expect(res.status).toBe(429);
+    const response = await stack.http.write(ReadinessWrites.runProbes, {}, admin);
+    expect(response.status).toBe(429);
   });
 
-  test("Member is denied", async () => {
-    const member = createTestUser({ id: 9001, tenantId: testTenantId(9001), roles: ["Member"] });
-    const res = await stack.http.write(ReadinessWrites.runProbes, {}, member);
-    expect(res.status).toBe(403);
+  test("a member is denied", async () => {
+    const member = userOfNewTenant(["Member"]);
+    const response = await stack.http.write(ReadinessWrites.runProbes, {}, member);
+    expect(await outcomeOf(response)).toBe("403 access_denied");
   });
 });

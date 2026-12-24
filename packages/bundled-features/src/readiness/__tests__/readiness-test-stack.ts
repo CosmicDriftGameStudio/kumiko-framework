@@ -1,48 +1,92 @@
-import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import type { FeatureDefinition, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, type StoredEvent } from "@cosmicdrift/kumiko-framework/event-store";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  createTestMasterKeyProvider,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
+import { ReadinessQueries, ReadinessWrites } from "../constants.ts";
 import { createReadinessFeature } from "../feature.ts";
 
-// Stack with config, tenant, secrets and readiness mounted; the worker lane runs the probe job on drainJobs().
-export async function setupReadinessStack(options: {
-  readonly features: readonly FeatureDefinition[];
+export type StartedRun = { runId: string; isExisting: boolean };
+export type ProbeRow = {
+  probe: string;
+  status: "ok" | "failed" | "skipped";
+  durationMs: number | null;
+  targetId?: string;
+  fixScreen?: string;
+  label: { i18nKey: string; i18nParams?: { name: string } };
+  message: { i18nKey: string };
+};
+type HistoryRow = { id: string; status: string; triggeredByName: string; outcome: string };
+
+/** Config, tenant, secrets and readiness; the worker lane runs the probe job on drainJobs(). */
+export function readinessSuite(options: {
+  readonly features?: readonly FeatureDefinition[];
   readonly extraContext?: Readonly<Record<string, unknown>>;
-}): Promise<TestStack> {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  const resolver = createConfigResolver({ cipher: encryption });
-  const masterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
+}) {
+  const stack = setupTestStackForSuite(() => {
+    const configEncryption = createTestEnvelopeCipher();
+    const configResolver = createConfigResolver({ cipher: configEncryption });
+    const masterKeyProvider = createTestMasterKeyProvider();
+    return {
+      features: [
+        createConfigFeature(),
+        createTenantFeature(),
+        createSecretsFeature(),
+        createReadinessFeature(),
+        ...(options.features ?? []),
+      ],
+      jobs: { consumerLane: "worker" },
+      extraContext: ({ db, registry }) => ({
+        configResolver,
+        configEncryption,
+        configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
+        secrets: createSecretsContext({ db, masterKeyProvider, registry }),
+        ...options.extraContext,
+      }),
+    };
   });
-  const stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createSecretsFeature(),
-      createReadinessFeature(),
-      ...options.features,
-    ],
-    jobs: { consumerLane: "worker" },
-    extraContext: ({ db, registry }) => ({
-      configResolver: resolver,
-      configEncryption: encryption,
-      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      secrets: createSecretsContext({ db, masterKeyProvider, registry }),
-      ...options.extraContext,
-    }),
-  });
-  return stack;
+
+  async function runChecks(user: SessionUser, payload = {}): Promise<StartedRun> {
+    const started = await stack.http.writeOk<StartedRun>(ReadinessWrites.runProbes, payload, user);
+    await stack.drainJobs();
+    return started;
+  }
+  const latestRows = async (user: SessionUser) =>
+    (await stack.http.queryOk<{ rows: ProbeRow[] }>(ReadinessQueries.latestResults, {}, user)).rows;
+  /** The rows of a run started now. */
+  const checkedRows = async (user: SessionUser) => {
+    await runChecks(user);
+    return latestRows(user);
+  };
+
+  return {
+    stack,
+    runChecks,
+    latestRows,
+    checkedRows,
+    checkedRow: async (user: SessionUser, probe: string) =>
+      (await checkedRows(user)).find((row) => row.probe === probe),
+    summary: <T extends Record<string, unknown>>(user: SessionUser) =>
+      stack.http.queryOk<T>(ReadinessQueries.latestSummary, {}, user),
+    rowsOfRun: async (user: SessionUser, runId: string) =>
+      (await stack.http.queryOk<{ rows: ProbeRow[] }>(ReadinessQueries.runResults, { runId }, user))
+        .rows,
+    history: async (user: SessionUser) =>
+      (await stack.http.queryOk<{ rows: HistoryRow[] }>(ReadinessQueries.runList, {}, user)).rows,
+    setConfig: (user: SessionUser, key: string, value: string) =>
+      stack.http.writeOk("config:write:set", { key, value }, user),
+    setSecret: (user: SessionUser, key: string, value: string) =>
+      stack.http.writeOk("secrets:write:set", { key, value }, user),
+  };
 }
 
 // Marks the current end of the event log; the returned reader lists only events appended after it.
