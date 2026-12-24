@@ -131,6 +131,7 @@ function isUuid(value: unknown): value is string;
 function isValidIban(value: string): boolean;
 function isValidQn(value: string): boolean;
 function listAllPages<Row>(fetchPage: (request: ListPageRequest) => Promise<ListPage<Row>>, options?: ListAllPagesOptions): Promise<Row[]>;
+function loadRecordLabel(registry: Registry, db: TenantDb, user: SessionUser, entityName: string, entityId: string): Promise<string | undefined>; // `recordLabelOf` for a record not loaded yet; the caller checks that the user may read the entity.
 function maskWriteOnlyFields<T extends Readonly<Record<string, unknown>>>(entity: EntityDefinition, row: T): T;
 function mayOverrideTenant(user: SessionUser): boolean;
 function mergeAssignedRoles(actorRoles: string[], assignedRoles: string[], targetCurrentRoles: string[], assignableAppRoles: AssignableAppRoles): string[];
@@ -154,6 +155,7 @@ function projectionUpdateColumns(table: ProjectionTable, event: ProjectionEvent)
 function qn(scope: string, type: QnType, name: string): string;
 function readClaim<T extends ClaimKeyType>(user: SessionUser, handle: ClaimKeyHandle<T>): ClaimKeyJsType<T> | undefined;
 function readSoftDeleteGraceDays(config: ((qualifiedKey: string) => Promise<unknown>) | undefined): Promise<number>;
+function recordLabelOf(registry: Registry, user: SessionUser, entityName: string, row: Readonly<Record<string, unknown>>): string | undefined; // The name of a record, its first searchable field, as far as the user may read it.
 function referenceGroupLabels(ctx: HandlerContext, user: SessionUser, sourceTableName: string, groupByField: string, keys: AggregateKey[], db: TenantDb): Promise<ReadonlyMap<string, string>>;
 function registeredEntityExecutor(registry: Pick<Registry, "getEntity">, entityName: string): EventStoreExecutor | undefined;
 function requireTierResolverPlugin(usage: RegistrarExtensionRegistration): TierResolverPlugin;

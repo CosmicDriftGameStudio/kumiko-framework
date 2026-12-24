@@ -2871,6 +2871,27 @@ type DrawerProps = { // Side panel hosting a self-contained form or detail witho
 };
 ```
 
+## packages/renderer/src/primitives-link-types.ts
+
+```ts
+type LinkProps = { // Navigation link.
+  href: string;
+  variant?: "default" | "button" | "muted";
+  target?: "_blank" | "_self" | "_parent" | "_top"; // `_blank` makes the web impl set `rel="noopener noreferrer"` unless `rel` is set explicitly.
+  rel?: string;
+  download?: string; // Saves the target as a file under this name instead of navigating (empty = name chosen by the browser) and then also allows `blob:` and `data:image/` hrefs.
+  onPress?: () => void; // Plain left-click handler (SPA navigation); `href` stays set for modifier/middle clicks, which the browser handles itself.
+  opensFile?: {
+    name: string;
+    mimeType: string;
+  }; // The target is a file of this app: native shows it in the system viewer under this name instead of navigating.
+  className?: string; // Layout extras (self-center, text-xs), merged via cn().
+  children: ReactNode;
+  testId?: string;
+  dataAttributes?: DataAttributes;
+};
+```
+
 ## packages/renderer/src/primitives-record-guidance.ts
 
 ```ts
@@ -3057,6 +3078,7 @@ type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   variant?: "default" | "danger"; // `default` = Confirm primary, `danger` = Confirm danger.
   initialFocus?: "confirm" | "cancel"; // Which button takes focus on open.
   onConfirm: () => void | Promise<void>; // Called when the user confirms.
+  confirmDisabled?: boolean; // Disables the confirm button while the dialog's own `children` are incomplete.
   typeToConfirm?: string; // Shows an input labelled "Type {value} to confirm"; the confirm button stays disabled until the input equals this text exactly.
   children?: ReactNode; // Optional additional content between the description and buttons, such as an input when the dialog also collects data.
   testId?: string;
@@ -3095,18 +3117,6 @@ type LightboxImage = {
   alt: string;
 };
 type LightboxProps = LightboxBaseProps & ({ src: string; alt: string; } | { images: LightboxImage[]; index: number; onIndexChange: (index: number) => void; }); // Image lightbox — full-size preview on click.
-type LinkProps = { // Navigation link.
-  href: string;
-  variant?: "default" | "button" | "muted";
-  target?: "_blank" | "_self" | "_parent" | "_top"; // `_blank` makes the web impl set `rel="noopener noreferrer"` unless `rel` is set explicitly.
-  rel?: string;
-  download?: string; // Saves the target as a file under this name instead of navigating (empty = name chosen by the browser) and then also allows `blob:` and `data:image/` hrefs.
-  onPress?: () => void; // Plain left-click handler (SPA navigation); `href` stays set for modifier/middle clicks, which the browser handles itself.
-  className?: string; // Layout extras (self-center, text-xs), merged via cn().
-  children: ReactNode;
-  testId?: string;
-  dataAttributes?: DataAttributes;
-};
 type ModalProps = { // Bare content shell for hosting an existing self-contained form/widget (own submit/cancel buttons) inside a modal overlay — unlike `Dialog`, it renders no footer buttons of its own.
   open: boolean;
   onOpenChange: (open: boolean) => void;

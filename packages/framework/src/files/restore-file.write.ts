@@ -32,6 +32,7 @@ export const restoreFileWrite = defineWriteHandler({
   access: {
     openToAll: { reason: "the handler requires write access to the record that held the file" },
   },
+  agent: { expose: false },
   description: "Brings a removed file back into the field of the record it was removed from.",
   handler: async ({ payload: { fileRefId }, user }, ctx) => {
     const found = await loadDeletedFileRow(ctx.db, fileRefId, user.tenantId);

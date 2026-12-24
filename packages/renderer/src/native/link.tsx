@@ -86,7 +86,6 @@ export function NativeLink({
       style={[styles.base, variant === "button" ? styles.button : undefined]}
     >
       {download === undefined ? null : <ReportGap name="Link download" />}
-      {cannotOpen ? <ReportGap name="Link file" /> : null}
       {asText(children, textStyle)}
     </Pressable>
   );
