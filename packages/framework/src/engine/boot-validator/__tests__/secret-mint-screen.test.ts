@@ -1,226 +1,104 @@
 import { describe, expect, test } from "bun:test";
-import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
-import { defineFeature } from "../../define-feature.ts";
+import { booting } from "../../__tests__/boot-fixtures.ts";
+import { customScreen, type Loose, registerWrites, screenFrom } from "./_screen-fixtures.ts";
 
-// Mint-form → one-time reveal → confirm. Shares its six inline-form checks
-// with actionForm (validateInlineFormScreen), plus its own reveal.fields
-// checks: non-empty, unique `field`, non-empty `label`.
-describe("secretMint screen", () => {
-  type SecretMintOverride = {
-    readonly handler?: string | undefined;
-    readonly fields?: Record<string, unknown>;
-    readonly sections?: ReadonlyArray<{
-      readonly title: string;
-      readonly fields: readonly string[];
-    }>;
-    readonly reveal?: {
-      readonly fields: ReadonlyArray<{
-        readonly field: string;
-        readonly label: string;
-        readonly display?: "code" | "list";
-      }>;
-    };
-    readonly redirect?: string;
-    readonly extraScreens?: readonly string[];
-    readonly confirm?: {
-      readonly handler?: string;
-      readonly fields?: Record<string, unknown>;
-      readonly sections?: ReadonlyArray<{
-        readonly title: string;
-        readonly fields: readonly string[];
-      }>;
-      readonly carry?: readonly string[];
-      readonly mode?: "single" | "wizard" | "tabs";
-      readonly draft?: boolean;
-    };
-  };
+const TEXT = { type: "text" };
+const MONEY = { type: "money" };
+const EUR = { type: "money", currency: { kind: "literal", code: "EUR" } };
+const GHOST_LAYOUT = { layout: { sections: [{ title: "x", fields: ["ghost"] }] } };
+const layoutOf = (fields: Loose) => ({
+  sections: Object.keys(fields).length === 0 ? [] : [{ title: "x", fields: Object.keys(fields) }],
+});
 
-  function makeFeature(override: SecretMintOverride = {}) {
-    const handler = override.handler ?? "shop:write:token:mint";
-    const fields = override.fields ?? { label: { type: "text" } };
-    const sections = override.sections ?? [{ title: "Mint", fields: ["label"] }];
-    const reveal = override.reveal ?? {
-      fields: [{ field: "token", label: "shop:screen:mint-token.field:token" }],
-    };
-    const confirmOverride = override.confirm;
-    return defineFeature("shop", (r) => {
-      r.writeHandler(stubWrite("token:mint", { schema: { _type: "stub" } as never }));
-      if (confirmOverride !== undefined) {
-        r.writeHandler(stubWrite("token:confirm", { schema: { _type: "stub" } as never }));
-      }
-      r.screen({
+/** Mint form, one-time reveal of the secret, optional confirm step. */
+const mint = (screen: Loose = {}, fields: Loose = { label: TEXT }) =>
+  booting("shop", (r) => {
+    registerWrites(r, "token:mint", "token:confirm");
+    r.screen(customScreen("after-mint"));
+    r.screen(
+      screenFrom({
         id: "mint-token",
         type: "secretMint",
-        handler,
-        fields: fields as never,
-        layout: { sections: sections as never },
-        reveal: reveal as never,
-        ...(override.redirect !== undefined && { redirect: override.redirect }),
-        ...(confirmOverride !== undefined && {
-          confirm: {
-            handler: confirmOverride.handler ?? "shop:write:token:confirm",
-            fields: (confirmOverride.fields ?? { code: { type: "text" } }) as never,
-            layout: {
-              sections: (confirmOverride.sections ?? [
-                { title: "Confirm", fields: ["code"] },
-              ]) as never,
-              ...(confirmOverride.mode !== undefined && { mode: confirmOverride.mode }),
-              ...(confirmOverride.draft !== undefined && { draft: confirmOverride.draft }),
-            },
-            ...(confirmOverride.carry !== undefined && { carry: confirmOverride.carry }),
-          },
-        }),
-      });
-      for (const extra of override.extraScreens ?? []) {
-        r.screen({
-          id: extra,
-          type: "custom",
-          renderer: { react: "stub" },
-        });
-      }
-    });
-  }
+        handler: "shop:write:token:mint",
+        fields,
+        layout: layoutOf(fields),
+        reveal: { fields: [{ field: "token", label: "Token" }] },
+        ...screen,
+      }),
+    );
+  });
+const confirming = (confirm: Loose = {}, fields: Loose = { code: TEXT }) => {
+  const handler = "shop:write:token:confirm";
+  return mint({ confirm: { handler, fields, layout: layoutOf(fields), ...confirm } });
+};
+const confirmLayout = (rest: Loose) =>
+  confirming({ layout: { ...layoutOf({ code: TEXT }), ...rest } });
+const reveal = (...fields: Loose[]) => mint({ reveal: { fields } });
 
-  test("happy path: handler + fields + layout + reveal consistent → no throw", () => {
-    expect(() => validateBoot([makeFeature()])).not.toThrow();
+describe("secretMint screen", () => {
+  test.each<[string, () => void]>([
+    ["consistent handler, fields, layout and reveal", mint()],
+    // The secret is server-generated: the mint step is just its submit button.
+    ["a mint without any input", mint({}, {})],
+    ["a redirect to an existing screen", mint({ redirect: "after-mint" })],
+    ["a confirm step", confirming()],
+    ["a carry field the confirm step does not ask for", confirming({ carry: ["setupToken"] })],
+    ["money with a declared currency", mint({}, { fee: EUR })],
+    [
+      "money with a declared currency in the confirm step",
+      confirming({}, { topUp: { ...MONEY, currency: { kind: "tenant" } } }),
+    ],
+  ])("accepts %s", (_name, boot) => {
+    expect(boot).not.toThrow();
   });
 
-  test("handler not registered as a write-handler → throws", () => {
-    expect(() => validateBoot([makeFeature({ handler: "shop:query:token:list" })])).toThrow(
+  test.each<[RegExp, () => void]>([
+    [
       /\(secretMint\) handler "shop:query:token:list" is not a registered write-handler/,
-    );
-  });
-
-  // secretMint allows an empty fields map (input-less mint) — but
-  // the default `sections` still references "label", which no longer
-  // exists once `fields` is empty, so this still throws (just via the
-  // layout check instead of the fields-map check).
-  test("fields empty-Map without also clearing sections → Throw", () => {
-    expect(() => validateBoot([makeFeature({ fields: {} })])).toThrow(
-      /\(secretMint\) layout references unknown field "label"/,
-    );
-  });
-
-  test("layout referenziert unknown field → Throw", () => {
-    expect(() =>
-      validateBoot([makeFeature({ sections: [{ title: "x", fields: ["ghost"] }] })]),
-    ).toThrow(/\(secretMint\) layout references unknown field "ghost"/);
-  });
-
-  test("redirect → existing screen-id → no throw", () => {
-    expect(() =>
-      validateBoot([makeFeature({ redirect: "after-mint", extraScreens: ["after-mint"] })]),
-    ).not.toThrow();
-  });
-
-  test("redirect → unknown screen-id → Throw", () => {
-    expect(() => validateBoot([makeFeature({ redirect: "ghost-screen" })])).toThrow(
+      mint({ handler: "shop:query:token:list" }),
+    ],
+    [/\(secretMint\) layout references unknown field "ghost"/, mint(GHOST_LAYOUT)],
+    [/\(secretMint\) layout references unknown field "ghost"/, mint(GHOST_LAYOUT, {})],
+    [/\(secretMint\) has an empty sections list/, mint({ layout: { sections: [] } })],
+    [
       /\(secretMint\) redirect "ghost-screen" does not resolve to a registered screen/,
-    );
-  });
+      mint({ redirect: "ghost-screen" }),
+    ],
+    [
+      /Screen "mint-token" \(secretMint\) money field "fee" must declare where its currency comes from/,
+      mint({}, { fee: MONEY }),
+    ],
+    [/has an empty reveal\.fields list/, reveal()],
+    [
+      /has a reveal\.fields entry with an empty or non-string "field"/,
+      reveal({ field: "", label: "Token" }),
+    ],
+    [
+      /reveal\.fields has a duplicate field "token"/,
+      reveal({ field: "token", label: "a" }, { field: "token", label: "b" }),
+    ],
+    [
+      /reveal\.fields entry "token" has an empty or non-string "label"/,
+      reveal({ field: "token", label: "" }),
+    ],
 
-  test("empty reveal.fields → Throw", () => {
-    expect(() => validateBoot([makeFeature({ reveal: { fields: [] } })])).toThrow(
-      /has an empty reveal\.fields list/,
-    );
-  });
-
-  test("reveal.fields entry with an empty field → throws", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({ reveal: { fields: [{ field: "", label: "shop:reveal:token" }] } }),
-      ]),
-    ).toThrow(/has a reveal\.fields entry with an empty or non-string "field"/);
-  });
-
-  test("reveal.fields with a duplicate field → throws", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          reveal: {
-            fields: [
-              { field: "token", label: "a" },
-              { field: "token", label: "b" },
-            ],
-          },
-        }),
-      ]),
-    ).toThrow(/reveal\.fields has a duplicate field "token"/);
-  });
-
-  test("reveal.fields entry with an empty label → throws", () => {
-    expect(() =>
-      validateBoot([makeFeature({ reveal: { fields: [{ field: "token", label: "" }] } })]),
-    ).toThrow(/reveal\.fields entry "token" has an empty or non-string "label"/);
-  });
-
-  // --- input-less mint: fields: {} + layout.sections: [] is the
-  // only valid empty shape — the secret is server-generated, the mint step
-  // is just its submit button.
-  test("empty fields + empty sections (input-less mint) → no throw", () => {
-    expect(() => validateBoot([makeFeature({ fields: {}, sections: [] })])).not.toThrow();
-  });
-
-  test("empty fields but non-empty sections list → Throw", () => {
-    expect(() =>
-      validateBoot([makeFeature({ fields: {}, sections: [{ title: "x", fields: ["ghost"] }] })]),
-    ).toThrow(/\(secretMint\) layout references unknown field "ghost"/);
-  });
-
-  test("non-empty fields but empty sections list → Throw", () => {
-    expect(() => validateBoot([makeFeature({ sections: [] })])).toThrow(
-      /\(secretMint\) has an empty sections list/,
-    );
-  });
-
-  // --- confirm step ---
-  describe("confirm step", () => {
-    test("happy path: confirm handler + fields + layout consistent → no throw", () => {
-      expect(() => validateBoot([makeFeature({ confirm: {} })])).not.toThrow();
-    });
-
-    test("confirm.handler not a registered write-handler → Throw", () => {
-      expect(() =>
-        validateBoot([makeFeature({ confirm: { handler: "shop:query:token:list" } })]),
-      ).toThrow(
-        /\(secretMint confirm\) handler "shop:query:token:list" is not a registered write-handler/,
-      );
-    });
-
-    test("confirm.fields empty map → Throw", () => {
-      expect(() => validateBoot([makeFeature({ confirm: { fields: {} } })])).toThrow(
-        /\(secretMint confirm\) has empty fields map/,
-      );
-    });
-
-    test("confirm layout references unknown field → Throw", () => {
-      expect(() =>
-        validateBoot([makeFeature({ confirm: { sections: [{ title: "x", fields: ["ghost"] }] } })]),
-      ).toThrow(/\(secretMint confirm\) layout references unknown field "ghost"/);
-    });
-
-    test("confirm layout mode 'wizard' → Throw", () => {
-      expect(() => validateBoot([makeFeature({ confirm: { mode: "wizard" } })])).toThrow(
-        /\(secretMint confirm\) sets layout\.mode: "wizard"/,
-      );
-    });
-
-    test("confirm layout draft true → Throw", () => {
-      expect(() => validateBoot([makeFeature({ confirm: { draft: true } })])).toThrow(
-        /\(secretMint confirm\) sets layout\.draft: true/,
-      );
-    });
-
-    test("carry entry colliding with a confirm.fields name → Throw", () => {
-      expect(() => validateBoot([makeFeature({ confirm: { carry: ["code"] } })])).toThrow(
-        /\(secretMint confirm\) carry field "code" also names a confirm\.fields entry/,
-      );
-    });
-
-    test("carry entry that is not a confirm.fields name → no throw", () => {
-      expect(() =>
-        validateBoot([makeFeature({ confirm: { carry: ["setupToken"] } })]),
-      ).not.toThrow();
-    });
+    [
+      /\(secretMint confirm\) handler "shop:query:token:list" is not a registered write-handler/,
+      confirming({ handler: "shop:query:token:list" }),
+    ],
+    [/\(secretMint confirm\) has empty fields map/, confirming({}, {})],
+    [/\(secretMint confirm\) layout references unknown field "ghost"/, confirming(GHOST_LAYOUT)],
+    [/\(secretMint confirm\) sets layout\.mode: "wizard"/, confirmLayout({ mode: "wizard" })],
+    [/\(secretMint confirm\) sets layout\.draft: true/, confirmLayout({ draft: true })],
+    [
+      /\(secretMint confirm\) carry field "code" also names a confirm\.fields entry/,
+      confirming({ carry: ["code"] }),
+    ],
+    [
+      /Screen "mint-token" \(secretMint confirm\) money field "topUp" must declare where its currency comes from/,
+      confirming({}, { topUp: MONEY }),
+    ],
+  ])("rejects %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
 });

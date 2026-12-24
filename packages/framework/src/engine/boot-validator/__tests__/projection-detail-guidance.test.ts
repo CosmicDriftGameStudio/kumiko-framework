@@ -1,230 +1,212 @@
+// Boot rules of the projectionDetail around its fields: guidance blocks (breadcrumb, summary,
+// banner, steps, metrics), section options, and actions in the header, at a field and in a footer.
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
-import { defineFeature } from "../../define-feature.ts";
-import { BootValidationError } from "../boot-rule.ts";
+import { booting, ruleIdsOf, stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
+import {
+  customScreen,
+  type Loose,
+  recordOf,
+  registerQueries,
+  screenFrom,
+} from "./_screen-fixtures.ts";
 
-function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly string[] {
-  try {
-    validateBootRaw(withBootValidatorFixture(features));
-  } catch (e) {
-    if (e instanceof BootValidationError) return e.violations.map((v) => v.ruleId);
-    throw e;
-  }
-  return [];
-}
-
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-const ALL_FIELDS = ["title", "path", "line", "tone", "notice", "steps", "sub"];
-
-function detailFeature(screen: Record<string, unknown>, outputFields = ALL_FIELDS) {
-  return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:detail",
-      schema: z.object({}),
-      handler: async () => ({}),
-      access: OPEN_TO_ALL,
-      outputSchema: z.object(Object.fromEntries(outputFields.map((f) => [f, z.string()]))),
-    });
-    r.writeHandler(stubWrite("archive", { schema: z.object({ id: z.string() }) }));
-    r.screen({
-      id: "order-detail",
-      type: "projectionDetail",
-      query: "shop:query:order:detail",
-      layout: { sections: [{ title: "s", fields: ["title"] }] },
-      ...screen,
-    } as never);
+const RECORD = recordOf("title", "path", "line", "tone", "notice", "steps", "sub");
+const detail = (rest: Loose) =>
+  booting("shop", (r) => {
+    r.queryHandler(stubQuery("order:detail", { outputSchema: RECORD }));
+    registerQueries(r, "order:lines", "order:pdf");
+    const schema = z.object({ id: z.string(), memo: z.string().optional() });
+    r.writeHandler(stubWrite("archive", { schema }));
+    r.screen(customScreen("order-edit"));
+    r.screen(
+      screenFrom({
+        id: "order-detail",
+        type: "projectionDetail",
+        query: "shop:query:order:detail",
+        layout: { sections: [{ title: "s", fields: ["title"] }] },
+        ...rest,
+      }),
+    );
   });
-}
 
 const archive = {
   kind: "writeHandler",
   id: "archive",
   label: "actions.archive",
   handler: "shop:write:archive",
-} as const;
+};
+const edit = { kind: "navigate", id: "edit", label: "actions.edit", screen: "order-edit" };
+const banner = (action: Loose) => detail({ banner: { field: "notice", actions: [action] } });
+const steps = (action: Loose) => detail({ steps: { field: "steps", actions: [action] } });
+const metric = (rest: Loose) =>
+  detail({ metrics: [{ field: "title", label: "shop:metric:title", ...rest }] });
+const besideSteps = { progress: { field: "steps", placement: "beside-steps" } };
+const afterMetrics = { summary: { field: "line", placement: "after-metrics" } };
 
-describe("projectionDetail record guidance blocks", () => {
-  test("all four blocks with actions boot", () => {
-    const feature = detailFeature({
-      breadcrumb: { field: "path" },
-      summary: { field: "line", toneField: "tone" },
-      banner: { field: "notice", actions: [archive] },
-      steps: { field: "steps", subtitleField: "sub", actions: [archive] },
-    });
-    expect(ruleIdsOf([feature])).toEqual([]);
+const facts = { id: "facts", title: "Facts", fields: ["title"] };
+const more = { ...facts, id: "more", title: "More" };
+const layout = (options: Loose, ...sections: Loose[]) =>
+  detail({ layout: { ...options, sections } });
+const section = (rest: Loose) => layout({}, { ...facts, ...rest });
+const card = (rest: Loose) => layout({ sectionStyle: "cards" }, { ...facts, ...rest });
+const stepsAt = (tab: string, options: Loose) =>
+  detail({
+    steps: { field: "steps", placement: { tab } },
+    layout: { ...options, sections: [facts, more] },
+  });
+const hints = (rest: Loose) =>
+  section({
+    kind: "relatedList",
+    fields: undefined,
+    query: "shop:query:order:lines",
+    columns: [{ field: "name" }],
+    ...rest,
+  });
+const textBlocks = { display: "textBlocks", valueField: "name" };
+
+const download = (query: string) =>
+  detail({
+    actions: [{ kind: "download", id: "pdf", label: "actions.pdf", query, icon: "download" }],
+  });
+const atField = (action: Loose) => section({ fields: [{ field: "title", actions: [action] }] });
+const inFooter = (action: Loose) => {
+  const memo = { fieldDefs: { memo: { type: "text" } }, fields: ["memo"] };
+  const form = { id: "footer", kind: "writeForm", placement: "footer", ...memo };
+  return layout({}, facts, { ...form, actions: [action] });
+};
+const custom = { ...archive, id: "custom-thing" };
+const unregisteredIcon = { ...custom, icon: "refresh-cw" };
+
+describe("projectionDetail", () => {
+  test.each<[string, () => void]>(
+    Object.entries({
+      "all four guidance blocks with actions": detail({
+        breadcrumb: { field: "path" },
+        summary: { field: "line", toneField: "tone" },
+        banner: { field: "notice", actions: [archive] },
+        steps: { field: "steps", subtitleField: "sub", actions: [archive] },
+      }),
+      "progress beside steps": detail({ ...besideSteps, steps: { field: "steps" } }),
+      "a summary after metrics": detail({
+        ...afterMetrics,
+        metrics: [{ field: "title", label: "Title" }],
+      }),
+      "a metric with toneField": metric({ toneField: "tone" }),
+      "a metric with subField": metric({ subField: "sub" }),
+      "a metric with visibleWhen": metric({ visibleWhen: { field: "tone", eq: "x" } }),
+      mobileSummary: detail({ mobileSummary: "line" }),
+      "textBlocks on a column": hints(textBlocks),
+      "showHeader false on a plain table": hints({ showHeader: false }),
+      "a section width with sectionStyle cards": card({ width: "half" }),
+      "a download with a registered query": download("shop:query:order:pdf"),
+      "a field action visible on a field of the record": atField({
+        ...archive,
+        visible: { field: "title", eq: "x" },
+      }),
+      // Both places show text buttons, so an action without a known icon is fine there.
+      "a footer action without an icon": inFooter(custom),
+      "a field action without an icon": atField(custom),
+    }),
+  )("accepts %s", (_name, boot) => {
+    expect(ruleIdsOf(boot)).toEqual([]);
   });
 
-  test("an empty field name is projection-detail/guidance-field-empty", () => {
-    expect(ruleIdsOf([detailFeature({ summary: { field: "" } })])).toContain(
-      "projection-detail/guidance-field-empty",
-    );
-  });
-
-  test("an empty progress field name is projection-detail/guidance-field-empty", () => {
-    expect(ruleIdsOf([detailFeature({ progress: { field: " " } })])).toContain(
-      "projection-detail/guidance-field-empty",
-    );
-  });
-
-  test('progress.placement "beside-steps" without steps is projection-detail/progress-beside-steps-without-steps', () => {
-    const besideSteps = { progress: { field: "steps", placement: "beside-steps" } };
-    expect(ruleIdsOf([detailFeature(besideSteps)])).toContain(
-      "projection-detail/progress-beside-steps-without-steps",
-    );
-    expect(ruleIdsOf([detailFeature({ ...besideSteps, steps: { field: "steps" } })])).toEqual([]);
-  });
-
-  test('summary.placement "after-metrics" without metrics is projection-detail/summary-after-metrics-without-metrics', () => {
-    const afterMetrics = { summary: { field: "line", placement: "after-metrics" } };
-    expect(ruleIdsOf([detailFeature(afterMetrics)])).toContain(
-      "projection-detail/summary-after-metrics-without-metrics",
-    );
-    expect(
-      ruleIdsOf([
-        detailFeature({ ...afterMetrics, metrics: [{ field: "title", label: "Title" }] }),
-      ]),
-    ).toEqual([]);
-  });
-
-  test("rowClick on a steps action is screen/header-action-row-click", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.queryHandler(stubQuery("order:detail", { result: {} }));
-      r.screen({ id: "order-edit", type: "custom", renderer: { react: "stub" } });
-      r.screen({
-        id: "order-detail",
-        type: "projectionDetail",
-        query: "shop:query:order:detail",
-        layout: { sections: [{ title: "s", fields: ["title"] }] },
-        steps: {
-          field: "steps",
-          actions: [
-            {
-              kind: "navigate",
-              id: "edit",
-              label: "actions.edit",
-              screen: "order-edit",
-              rowClick: true,
-            },
-          ],
-        },
-      });
-    });
-    expect(ruleIdsOf([feature])).toContain("screen/header-action-row-click");
-  });
-
-  test("showOnTabs on a banner action is projection-detail/guidance-action-show-on-tabs", () => {
-    const feature = detailFeature({
-      banner: { field: "notice", actions: [{ ...archive, showOnTabs: ["a"] }] },
-    });
-    expect(ruleIdsOf([feature])).toContain("projection-detail/guidance-action-show-on-tabs");
-  });
-
-  test.each(["banner", "steps"] as const)(
-    "confirmTitle without confirm on a %s action is screen/confirm-title-without-dialog",
-    (block) => {
-      const field = block === "banner" ? "notice" : "steps";
-      const feature = detailFeature({
-        [block]: { field, actions: [{ ...archive, confirmTitle: "actions.archive-title" }] },
-      });
-      expect(ruleIdsOf([feature])).toContain("screen/confirm-title-without-dialog");
-    },
-  );
-
-  test("tabBadge without layout.mode tabs is projection-detail/presentation-option-invalid", () => {
-    const feature = detailFeature({
-      layout: { sections: [{ title: "s", fields: ["title"], tabBadge: "count" }] },
-    });
-    expect(ruleIdsOf([feature])).toContain("projection-detail/presentation-option-invalid");
-  });
-
-  test("a steps navigate action to an unknown screen is screen/navigate-target-unresolved", () => {
-    const feature = detailFeature({
-      steps: {
-        field: "steps",
-        actions: [{ kind: "navigate", id: "edit", label: "actions.edit", screen: "ghost" }],
+  describe.each(
+    Object.entries<Record<string, () => void>>({
+      "projection-detail/guidance-field-empty": {
+        "an empty summary field": detail({ summary: { field: "" } }),
+        "a blank progress field": detail({ progress: { field: " " } }),
+        "an empty metric toneField": metric({ toneField: "" }),
       },
-    });
-    expect(ruleIdsOf([feature])).toContain("screen/navigate-target-unresolved");
-  });
-
-  test("a banner action without a resolvable icon is rejected", () => {
-    const feature = detailFeature({
-      banner: { field: "notice", actions: [{ ...archive, id: "zzz-unknown" }] },
-    });
-    expect(ruleIdsOf([feature])).toContain("screen/action-icon");
-  });
-
-  test("a summary.field missing from the outputSchema is query/output-field-missing", () => {
-    const feature = detailFeature({ summary: { field: "line" } }, ["title"]);
-    expect(ruleIdsOf([feature])).toContain("query/output-field-missing");
-  });
-
-  test("a steps.subtitleField missing from the outputSchema is query/output-field-missing", () => {
-    const feature = detailFeature({ steps: { field: "steps", subtitleField: "sub" } }, [
-      "title",
-      "steps",
-    ]);
-    expect(ruleIdsOf([feature])).toContain("query/output-field-missing");
-  });
-
-  test("a metrics toneField missing from the outputSchema is query/output-field-missing", () => {
-    const feature = detailFeature(
-      { metrics: [{ field: "title", label: "shop:metric:title", toneField: "tone" }] },
-      ["title"],
-    );
-    expect(ruleIdsOf([feature])).toContain("query/output-field-missing");
-  });
-
-  test("an empty metrics toneField is projection-detail/guidance-field-empty", () => {
-    const feature = detailFeature({
-      metrics: [{ field: "title", label: "shop:metric:title", toneField: "" }],
-    });
-    expect(ruleIdsOf([feature])).toContain("projection-detail/guidance-field-empty");
-  });
-
-  test("a metrics toneField present in the outputSchema raises neither rule", () => {
-    const feature = detailFeature({
-      metrics: [{ field: "title", label: "shop:metric:title", toneField: "tone" }],
-    });
-    const ids = ruleIdsOf([feature]);
-    expect(ids).not.toContain("query/output-field-missing");
-    expect(ids).not.toContain("projection-detail/guidance-field-empty");
-  });
-
-  test("a mobileSummary missing from the outputSchema is query/output-field-missing", () => {
-    expect(ruleIdsOf([detailFeature({ mobileSummary: "line" }, ["title"])])).toContain(
-      "query/output-field-missing",
-    );
-    expect(ruleIdsOf([detailFeature({ mobileSummary: "line" })])).toEqual([]);
-  });
-
-  test("a metric visibleWhen field missing from the outputSchema is query/output-field-missing", () => {
-    const metric = (visibleWhen: unknown) => ({
-      metrics: [{ field: "title", label: "shop:metric:title", visibleWhen }],
-    });
-    expect(ruleIdsOf([detailFeature(metric({ field: "tone", eq: "x" }), ["title"])])).toContain(
-      "query/output-field-missing",
-    );
-    expect(ruleIdsOf([detailFeature(metric({ field: "tone", eq: "x" }))])).toEqual([]);
-  });
-
-  test("an empty all in a metric or section visibleWhen is field-condition/all-needs-two-conditions", () => {
-    expect(
-      ruleIdsOf([
-        detailFeature({
-          metrics: [{ field: "title", label: "shop:metric:title", visibleWhen: { all: [] } }],
+      "projection-detail/progress-beside-steps-without-steps": {
+        "progress beside missing steps": detail(besideSteps),
+      },
+      "projection-detail/summary-after-metrics-without-metrics": {
+        "a summary after missing metrics": detail(afterMetrics),
+      },
+      "projection-detail/guidance-action-show-on-tabs": {
+        "showOnTabs on a banner action": banner({ ...archive, showOnTabs: ["a"] }),
+      },
+      "screen/header-action-row-click": {
+        "rowClick on a steps action": steps({ ...edit, rowClick: true }),
+      },
+      "screen/confirm-title-without-dialog": {
+        "confirmTitle alone on a banner action": banner({ ...archive, confirmTitle: "title" }),
+        "confirmTitle alone on a steps action": steps({ ...archive, confirmTitle: "title" }),
+      },
+      "screen/navigate-target-unresolved": {
+        "a steps action to an unknown screen": steps({ ...edit, screen: "ghost" }),
+      },
+      "screen/action-icon": {
+        "a banner action without an icon": banner(custom),
+        "a section title action without an icon": section({ actions: [custom] }),
+        "an unregistered icon in the footer": inFooter(unregisteredIcon),
+        "an unregistered icon at a field": atField(unregisteredIcon),
+      },
+      "query/output-field-missing": {
+        "an unknown summary field": detail({ summary: { field: "ghost" } }),
+        "an unknown steps.subtitleField": detail({
+          steps: { field: "steps", subtitleField: "ghost" },
         }),
-      ]),
-    ).toContain("field-condition/all-needs-two-conditions");
-    expect(
-      ruleIdsOf([
-        detailFeature({
-          layout: { sections: [{ title: "s", fields: ["title"], visibleWhen: { all: [] } }] },
+        "an unknown metric toneField": metric({ toneField: "ghost" }),
+        "an unknown metric subField": metric({ subField: "ghost" }),
+        "an unknown metric visibleWhen field": metric({ visibleWhen: { field: "ghost", eq: "x" } }),
+        "an unknown mobileSummary": detail({ mobileSummary: "ghost" }),
+      },
+      "field-condition/all-needs-two-conditions": {
+        "an empty all in a metric": metric({ visibleWhen: { all: [] } }),
+        "an empty all in a section": section({ visibleWhen: { all: [] } }),
+      },
+      "query/not-registered": {
+        "a download with an unknown query": download("shop:query:ghost"),
+      },
+      "projection-detail/presentation-option-invalid": {
+        "tabBadge without tabs": section({ tabBadge: "count" }),
+        "steps in a tab without tabs": stepsAt("facts", {}),
+        "steps in an unknown tab": stepsAt("nope", { mode: "tabs" }),
+        "stackWithPrevious without cards": layout({}, facts, { ...more, stackWithPrevious: true }),
+        "stackWithPrevious on the first section": card({ stackWithPrevious: true }),
+        "a section width without cards": section({ width: "half" }),
+        "a half section only on narrow": card({ width: "half", showOnNarrowOnly: true }),
+        "cards with photosBeside": detail({
+          photosBeside: true,
+          layout: { sectionStyle: "cards", sections: [facts] },
         }),
-      ]),
-    ).toContain("field-condition/all-needs-two-conditions");
+        "textBlocks without valueField": hints({ display: "textBlocks" }),
+        "textBlocks titleField that is no column": hints({ ...textBlocks, titleField: "typo" }),
+        "textBlocks metaField that is no column": hints({ ...textBlocks, metaField: "typo" }),
+        "textBlocks valueField that is no column": hints({ ...textBlocks, valueField: "typo" }),
+        "valueField without textBlocks": hints({ valueField: "body" }),
+        "headerProgress on a field that is no column": hints({
+          headerProgress: { field: "typo", equals: true },
+        }),
+        "showHeader false with textBlocks": hints({ showHeader: false, ...textBlocks }),
+        "showHeader false with a photoGrid": hints({
+          showHeader: false,
+          photoGrid: { imageField: "file" },
+        }),
+        "a photoGrid with both image sources": hints({
+          photoGrid: { imageField: "file", imageUrlField: "url" },
+        }),
+      },
+    }),
+  )("%s", (rule, cases) => {
+    test.each(Object.entries(cases))("rejects %s", (_name, boot) => {
+      expect(ruleIdsOf(boot)).toContain(rule);
+    });
+  });
+
+  test.each<[RegExp, () => void]>([
+    [
+      /fieldAction "title\.archive" visible\.field references unknown field "ghost"/,
+      atField({ ...archive, visible: { field: "ghost", eq: 1 } }),
+    ],
+    [
+      /fieldAction "title\.archive" payload references unknown field "ghost"/,
+      atField({ ...archive, payload: { pick: ["ghost"] } }),
+    ],
+  ])("rejects %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
 });

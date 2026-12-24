@@ -1,326 +1,252 @@
 import { describe, expect, test } from "bun:test";
-import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
-import * as z from "zod";
-import {
-  booting,
-  editScreen,
-  listScreen,
-  stubQuery,
-  stubWrite,
-  textEntity,
-  validateBoot,
-} from "../../__tests__/boot-fixtures.ts";
-import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
+import { editScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import type {
-  EntityEditScreenDefinition,
-  ProjectionDetailScreenDefinition,
-  RowFieldExtractor,
-} from "../../types/screen.ts";
+import { createEntity, createTextField } from "../../factories.ts";
+import { validateEntityListScreens } from "../entity-list-screens.ts";
+import { type Loose, registerQueries, registerWrites, screenFrom } from "./_screen-fixtures.ts";
 
-const drawer = (screen: string, id = "add-note") => ({
-  kind: "drawer" as const,
-  id,
+const drawer = (screen: string, rest: Loose = {}) => ({
+  kind: "drawer",
+  id: "open-drawer",
   label: "actions.addNote",
   screen,
+  ...rest,
 });
 
-function actionForm(
-  r: FeatureRegistrar,
-  form: {
-    readonly id: string;
-    readonly feature: string;
-    readonly name: string;
-    readonly fields: Record<string, unknown>;
-    readonly layoutFields?: readonly string[];
+const TEXT = { type: "text" };
+const restockForm = (feature: string) => ({
+  id: "restock-form",
+  type: "actionForm",
+  handler: `${feature}:write:restock`,
+  fields: {
+    qty: { type: "number" },
+    secret: { ...TEXT, sensitive: true },
+    pw: { ...TEXT, format: "password" },
+    hidden: TEXT,
   },
-): void {
-  r.writeHandler(
-    stubWrite(form.name, { schema: z.object({}), access: { roles: ["Admin"] }, data: null }),
-  );
-  r.screen({
-    id: form.id,
-    type: "actionForm",
-    handler: `${form.feature}:write:${form.name}`,
-    fields: form.fields as never,
-    layout: { sections: [{ fields: [...(form.layoutFields ?? Object.keys(form.fields))] }] },
+  layout: { sections: [{ fields: ["qty", "secret", "pw"] }] },
+});
+const detail = (id: string, rest: Loose = {}) => ({
+  id,
+  type: "projectionDetail",
+  query: "shop:query:order-detail",
+  layout: { sections: [{ fields: ["total"] }] },
+  ...rest,
+});
+
+/** Boots `screen` in feature "shop" next to an actionForm, a list and a detail as targets. */
+const shop = (screen: Loose) => () =>
+  validateBoot([
+    defineFeature("shop", (r) => {
+      r.entity(textEntity("product", ["name"]));
+      registerQueries(r, "products", "order-detail", "order-positions");
+      registerWrites(r, "restock");
+      r.screen(screenFrom(restockForm("shop")));
+      r.screen(screenFrom(detail("order-detail")));
+      r.screen(screenFrom({ ...entityList, id: "product-list-2" }));
+      r.screen(screenFrom(screen));
+    }),
+    defineFeature("app", (r) => {
+      registerWrites(r, "restock");
+      r.screen(screenFrom({ ...restockForm("app"), id: "app-form" }));
+    }),
+  ]);
+
+const entityList = { type: "entityList", entity: "product", columns: ["name"] };
+const list = (rest: Loose) => shop({ ...entityList, id: "product-list", ...rest });
+const projection = (rest: Loose) =>
+  shop({
+    id: "product-projection",
+    type: "projectionList",
+    query: "shop:query:products",
+    columns: ["name"],
+    ...rest,
   });
-}
+const edit = (action: Loose) =>
+  shop({
+    id: "product-edit",
+    type: "entityEdit",
+    entity: "product",
+    layout: { sections: [{ fields: ["name"] }] },
+    actions: [action],
+  });
+const detailAction = (action: Loose) => shop(detail("shown", { actions: [action] }));
+const positions = (rest: Loose) => ({
+  kind: "relatedList",
+  title: "Positions",
+  query: "shop:query:order-positions",
+  columns: [{ field: "name" }],
+  ...rest,
+});
+const related = (rest: Loose) => shop(detail("shown", { layout: { sections: [positions(rest)] } }));
+const prefill = (params: Loose) => projection({ rowActions: [drawer("restock-form", { params })] });
 
-const restockForm = (r: FeatureRegistrar, id = "restock-form", feature = "shop") =>
-  actionForm(r, { id, feature, name: "restock", fields: { qty: { type: "number" } } });
+const sortable = [{ field: "name", sortable: true }];
+const byName = { field: "name", dir: "asc" };
+const rowClick = { rowClick: true, width: "wide" };
 
-const productEdit = (action: EntityEditScreenDefinition["actions"]) =>
-  booting("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(editScreen("product-edit", "product", ["name"], { actions: action }));
+describe("drawer actions", () => {
+  test.each<[string, () => void]>([
+    ["entityEdit.actions onto an actionForm", edit(drawer("restock-form"))],
+    [
+      "entityList.toolbarActions onto an actionForm",
+      list({ toolbarActions: [drawer("restock-form")] }),
+    ],
+    ["entityList.rowActions onto an actionForm", list({ rowActions: [drawer("restock-form")] })],
+    [
+      "projectionList.rowActions onto an actionForm",
+      projection({ rowActions: [drawer("restock-form")] }),
+    ],
+    [
+      "a rowAction onto a projectionDetail",
+      projection({ rowActions: [drawer("order-detail", rowClick)] }),
+    ],
+    ["params picking a field the target declares", prefill({ pick: ["qty"] })],
+    ["params mapping to a declared target key", prefill({ map: { qty: "productQty" } })],
+    [
+      "a relatedList sorted by a sortable column",
+      related({ columns: sortable, defaultSort: byName }),
+    ],
+  ])("accept %s", (_name, boot) => {
+    expect(boot).not.toThrow();
   });
 
-function orderDetail(screen: Pick<ProjectionDetailScreenDefinition, "layout" | "actions">) {
-  return booting("shop", (r) => {
-    registerStubQueryHandler(r, "order-detail");
-    registerStubQueryHandler(r, "order-positions");
-    r.screen({
-      id: "order-detail",
-      type: "projectionDetail",
-      query: "shop:query:order-detail",
-      ...screen,
-    });
-  });
-}
-
-const positions = <const TExtra extends object>(extra: TExtra) =>
-  ({
-    kind: "relatedList",
-    title: "Positions",
-    query: "shop:query:order-positions",
-    columns: [{ field: "name" }],
-    ...extra,
-  }) as const;
-
-// The list call sites are covered below; these pin that the drawer branch is
-// reached (not skipped or mis-nested) at the other RowAction call sites too.
-describe("drawer-target reachability at the remaining RowAction call sites", () => {
-  test.each([
+  // The drawer branch must be reached at every call site, not skipped or mis-nested. A params key
+  // the target does not declare is dropped by the renderer, so it has to fail at boot instead.
+  test.each<[RegExp, () => void]>([
     [
-      'projectionDetail.actions drawer-target unknown (actionLabel "action")',
-      orderDetail({
-        layout: { sections: [{ fields: ["total"] }] },
-        actions: [drawer("ghost-form")],
-      }),
-      /action "add-note" drawer-target "ghost-form" does not resolve to a registered screen/,
+      / action "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
+      detailAction(drawer("ghost-form")),
     ],
     [
-      'entityEdit.actions drawer-target unknown (actionLabel "action")',
-      productEdit([drawer("ghost-form")]),
-      /action "add-note" drawer-target "ghost-form" does not resolve to a registered screen/,
+      / action "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
+      edit(drawer("ghost-form")),
     ],
     [
-      "entityEdit header action with a malformed clientAction name",
-      productEdit([
-        { kind: "clientAction", id: "send", label: "actions.send", action: "Not Valid" },
-      ]),
-      /\(entityEdit\) action "send" action "Not Valid" is not a client action name/,
+      /rowAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
+      related({ rowActions: [drawer("ghost-form")] }),
     ],
     [
-      'relatedList rowAction drawer-target unknown (actionLabel "rowAction")',
-      orderDetail({ layout: { sections: [positions({ rowActions: [drawer("ghost-form")] })] } }),
-      /rowAction "add-note" drawer-target "ghost-form" does not resolve to a registered screen/,
+      /rowAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
+      list({ rowActions: [drawer("ghost-form")] }),
     ],
     [
-      "projectionDetail tabs-mode fields section with both groups and actions",
-      orderDetail({
-        layout: {
-          mode: "tabs",
-          sections: [
-            {
-              id: "billing",
-              title: "Billing",
-              groups: [{ title: "Amounts", fields: ["name"] }],
-              actions: [
-                { kind: "navigate", id: "edit", label: "actions.edit", screen: "order-detail" },
-              ],
-            },
-            positions({ id: "positions" }),
-          ],
-        },
-      }),
-      /section "billing" declares both groups and actions in tabs mode/,
+      /rowAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
+      projection({ rowActions: [drawer("ghost-form")] }),
     ],
     [
-      "relatedList defaultSort.field that is not a listed column",
-      orderDetail({
-        layout: {
-          sections: [
-            positions({
-              columns: [{ field: "name", sortable: true }],
-              defaultSort: { field: "price", dir: "asc" },
-            }),
-          ],
-        },
-      }),
-      /defaultSort\.field "price" is not a listed column/,
+      /toolbarAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
+      list({ toolbarActions: [drawer("ghost-form")] }),
+    ],
+    // A form of another feature does not count.
+    [
+      /toolbarAction "open-drawer" drawer-target "app-form" does not resolve to a registered screen in this feature/,
+      list({ toolbarActions: [drawer("app-form")] }),
     ],
     [
-      "relatedList defaultSort.field that is not sortable",
-      orderDetail({
-        layout: { sections: [positions({ defaultSort: { field: "name", dir: "asc" } })] },
-      }),
-      /defaultSort\.field "name" is not sortable/,
+      /toolbarAction "open-drawer" drawer-target "product-list-2" is a "entityList" screen, not an actionForm/,
+      list({ toolbarActions: [drawer("product-list-2")] }),
     ],
-  ])("rejects %s", (_name, boot, message) => {
+    [
+      /rowAction "open-drawer" drawer-target "product-list-2" is a "entityList" screen, not an actionForm/,
+      list({ rowActions: [drawer("product-list-2")] }),
+    ],
+    [
+      / action "open-drawer" drawer-target "order-detail" is a "projectionDetail" screen, not an actionForm/,
+      detailAction(drawer("order-detail")),
+    ],
+    // A toolbar has no row id.
+    [
+      /toolbarAction "open-drawer" drawer-target "order-detail" is a "projectionDetail" screen/,
+      projection({ toolbarActions: [drawer("order-detail")] }),
+    ],
+    [
+      /rowAction "open-drawer" params prefills "nope", which drawer-target "restock-form" does not declare as a field/,
+      prefill({ pick: ["nope"] }),
+    ],
+    [
+      /params prefills "nope", which drawer-target "restock-form" does not declare/,
+      prefill({ map: { nope: "productQty" } }),
+    ],
+    [
+      /params prefills "secret", which drawer-target "restock-form" marks as sensitive/,
+      prefill({ pick: ["secret"] }),
+    ],
+    [
+      /params prefills "pw", which drawer-target "restock-form" marks as sensitive/,
+      prefill({ pick: ["pw"] }),
+    ],
+    [
+      /params prefills "hidden", which drawer-target "restock-form" does not render/,
+      prefill({ pick: ["hidden"] }),
+    ],
+  ])("reject %p", (message, boot) => {
     expect(boot).toThrow(message);
   });
 
-  test.each([
+  test.each<[RegExp, () => void]>([
     [
-      "entityEdit.actions drawer-target pointing at a registered actionForm",
-      booting("shop", (r) => {
-        r.entity(textEntity("product", ["name"]));
+      /\(entityEdit\) action "send" action "Not Valid" is not a client action name/,
+      edit({ kind: "clientAction", id: "send", label: "actions.send", action: "Not Valid" }),
+    ],
+    [
+      /section "billing" declares both groups and actions in tabs mode/,
+      shop(
+        detail("shown", {
+          layout: {
+            mode: "tabs",
+            sections: [
+              {
+                id: "billing",
+                title: "Billing",
+                groups: [{ title: "Amounts", fields: ["name"] }],
+                actions: [{ kind: "navigate", id: "edit", label: "actions.edit", screen: "shown" }],
+              },
+              positions({ id: "positions" }),
+            ],
+          },
+        }),
+      ),
+    ],
+    [
+      /defaultSort\.field "price" is not a listed column/,
+      related({ columns: sortable, defaultSort: { field: "price", dir: "asc" } }),
+    ],
+    [/defaultSort\.field "name" is not sortable/, related({ defaultSort: byName })],
+  ])("their screens reject %p", (message, boot) => {
+    expect(boot).toThrow(message);
+  });
+});
+
+describe("entity-list/detail-without-navigate with a drawer detail", () => {
+  /** The raw rule: `validateBoot` of the fixtures would add the missing row navigation. */
+  const listNextToDetail = (rest: Loose, detailFor?: string) => () =>
+    validateEntityListScreens([
+      defineFeature("shop", (r) => {
+        const name = createTextField({ personal: false, reason: "test_fixture", sortable: true });
+        r.entity(createEntity({ name: "product", fields: { name } }));
+        r.screen(editScreen("product-edit", "product", ["name"]));
         r.screen(
-          editScreen("product-edit", "product", ["name"], { actions: [drawer("note-form")] }),
+          screenFrom(detail("product-detail", detailFor === undefined ? {} : { detailFor })),
         );
-        actionForm(r, {
-          id: "note-form",
-          feature: "shop",
-          name: "add-note",
-          fields: { note: { type: "text" } },
-        });
+        const rowActions = [drawer("product-detail", rest)];
+        r.screen(
+          screenFrom({ ...entityList, id: "product-list", defaultSort: byName, rowActions }),
+        );
       }),
-    ],
-    [
-      "relatedList defaultSort.field that is sortable",
-      orderDetail({
-        layout: {
-          sections: [
-            positions({
-              columns: [{ field: "name", sortable: true }],
-              defaultSort: { field: "name", dir: "asc" },
-            }),
-          ],
-        },
-      }),
-    ],
-  ])("accepts %s", (_name, boot) => {
-    expect(boot).not.toThrow();
-  });
-});
+    ]);
 
-function productList(
-  slot: "toolbarActions" | "rowActions",
-  targetId: string,
-  setup: (r: FeatureRegistrar) => void = () => {},
-) {
-  return defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        [slot]: [drawer(targetId, "open-drawer")],
-      }),
-    );
-    setup(r);
-  });
-}
-
-describe.each([
-  [
-    "toolbarActions" as const,
-    /toolbarAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
-    /toolbarAction "open-drawer" drawer-target "product-list-2" is a "entityList" screen, not an actionForm/,
-  ],
-  [
-    "rowActions" as const,
-    /rowAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
-    /rowAction "open-drawer" drawer-target "product-list-2" is a "entityList" screen, not an actionForm/,
-  ],
-])("entityList %s drawer", (slot, unknownTarget, notAnActionForm) => {
-  test("accepts a registered actionForm as target", () => {
-    const shop = productList(slot, "restock-form", (r) => restockForm(r));
-    expect(() => validateBoot([shop])).not.toThrow();
+  test.each<[string, () => void]>([
+    ["onto the projectionDetail of the entity", listNextToDetail(rowClick, "product")],
+    ["onto a projectionDetail without detailFor", listNextToDetail(rowClick)],
+  ])("a rowClick drawer %s satisfies the rule", (_name, check) => {
+    expect(check).not.toThrow();
   });
 
-  test("rejects an unknown target", () => {
-    expect(() => validateBoot([productList(slot, "ghost-form")])).toThrow(unknownTarget);
-  });
-
-  test("rejects a target screen that is not an actionForm", () => {
-    const shop = productList(slot, "product-list-2", (r) => {
-      r.screen(listScreen("product-list-2", "product", ["name"]));
-    });
-    expect(() => validateBoot([shop])).toThrow(notAnActionForm);
-  });
-});
-
-test("entityList toolbarAction drawer resolves same-feature only", () => {
-  const consumer = defineFeature("app", (r) => restockForm(r, "restock-form", "app"));
-  expect(() => validateBoot([productList("toolbarActions", "restock-form"), consumer])).toThrow(
-    /toolbarAction "open-drawer" drawer-target "restock-form" does not resolve to a registered screen in this feature/,
-  );
-});
-
-// projectionList rowActions run through a different branch of validateScreens
-// than entityList's. A params key the target doesn't declare is dropped by the
-// renderer, so it has to fail at boot instead.
-describe("projectionList rowAction drawer", () => {
-  interface Options {
-    readonly targetId?: string;
-    readonly params?: RowFieldExtractor;
-    readonly targetFields?: Record<string, unknown>;
-    readonly layoutFields?: readonly string[];
-  }
-
-  function bootProjection({ targetId = "restock-form", params, ...target }: Options) {
-    return booting("shop", (r) => {
-      r.queryHandler(stubQuery("products"));
-      r.screen({
-        id: "product-projection",
-        type: "projectionList",
-        query: "shop:query:products",
-        columns: ["name"],
-        rowActions: [{ ...drawer(targetId, "open-drawer"), ...(params && { params }) }],
-      });
-      actionForm(r, {
-        id: "restock-form",
-        feature: "shop",
-        name: "restock",
-        fields: target.targetFields ?? { qty: { type: "number" } },
-        layoutFields: target.layoutFields ?? ["qty"],
-      });
-    });
-  }
-
-  test.each<[string, Options]>([
-    ["a registered actionForm as target", {}],
-    ["params picking a field the target declares", { params: { pick: ["qty"] } }],
-    ["params mapping to a declared target key", { params: { map: { qty: "productQty" } } }],
-  ])("accepts %s", (_name, options) => {
-    expect(bootProjection(options)).not.toThrow();
-  });
-
-  test.each<[string, Options, RegExp]>([
-    [
-      "an unknown target",
-      { targetId: "ghost-form" },
-      /rowAction "open-drawer" drawer-target "ghost-form" does not resolve to a registered screen/,
-    ],
-    [
-      "params picking a field the target does not declare",
-      { params: { pick: ["nope"] } },
-      /rowAction "open-drawer" params prefills "nope", which drawer-target "restock-form" does not declare as a field/,
-    ],
-    [
-      "params mapping to a key the target does not declare",
-      { params: { map: { nope: "productQty" } } },
-      /params prefills "nope", which drawer-target "restock-form" does not declare/,
-    ],
-    [
-      "params prefilling a sensitive target field",
-      {
-        params: { pick: ["secret"] },
-        targetFields: { secret: { type: "text", sensitive: true } },
-        layoutFields: ["secret"],
-      },
-      /params prefills "secret", which drawer-target "restock-form" marks as sensitive/,
-    ],
-    [
-      "params prefilling a password-format target field",
-      {
-        params: { pick: ["pw"] },
-        targetFields: { pw: { type: "text", format: "password" } },
-        layoutFields: ["pw"],
-      },
-      /params prefills "pw", which drawer-target "restock-form" marks as sensitive/,
-    ],
-    [
-      "params prefilling a declared field the target layout does not render",
-      {
-        params: { pick: ["hidden"] },
-        targetFields: { qty: { type: "number" }, hidden: { type: "text" } },
-        layoutFields: ["qty"],
-      },
-      /params prefills "hidden", which drawer-target "restock-form" does not render/,
-    ],
-  ])("rejects %s", (_name, options, message) => {
-    expect(bootProjection(options)).toThrow(message);
+  test.each<[string, () => void]>([
+    ["a drawer without rowClick", listNextToDetail({}, "product")],
+    ["a drawer onto a projectionDetail of another entity", listNextToDetail(rowClick, "order")],
+  ])("%s does not satisfy the rule", (_name, check) => {
+    expect(check).toThrow(/detail screen exists/);
   });
 });

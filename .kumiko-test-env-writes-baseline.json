@@ -32,7 +32,6 @@
     "packages/framework/src/db/__tests__/entity-field-encryption.test.ts": 3,
     "packages/framework/src/db/__tests__/query/coerce-row-plain-date.test.ts": 3,
     "packages/framework/src/engine/__tests__/boot-validator-gdpr-storage.test.ts": 4,
-    "packages/framework/src/engine/boot-validator/__tests__/list-table-aggregate-options.test.ts": 2,
     "packages/framework/src/errors/__tests__/classes.test.ts": 16,
     "packages/framework/src/errors/__tests__/write-failures.test.ts": 12,
     "packages/framework/src/es-ops/__tests__/runner.test.ts": 2,

@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
-import { stubQuery, validateBoot } from "../../__tests__/boot-fixtures.ts";
-import { defineFeature } from "../../define-feature.ts";
+// Boot rules of table.grouping, table.totals and the facets that count or take a range.
+import { describe, expect, test } from "bun:test";
+import { withEnvForEachTest } from "@cosmicdrift/kumiko-testing/helpers";
+import { booting } from "../../__tests__/boot-fixtures.ts";
 import {
   createEntity,
   createMoneyField,
@@ -11,108 +11,63 @@ import {
   createTextField,
 } from "../../factories.ts";
 import { validateEntityListAggregateOptions } from "../entity-list-aggregate-options.ts";
+import { type Loose, registerQueries, screenFrom } from "./_screen-fixtures.ts";
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-const LIST_QUERY = "shop:query:order:list";
-const PLAIN_QUERY = "shop:query:order:rows";
-const COLUMNS: readonly ListColumnSpec[] = [
-  "name",
-  "status",
-  "amount",
-  "qty",
-  { field: "vaultKey", hideOnNarrow: true },
-];
+// The encrypted field needs a key at boot.
+const testKey = Buffer.from("0123456789abcdef0123456789abcdef").toString("base64");
+withEnvForEachTest({ KUMIKO_SECRETS_MASTER_KEY_V1: testKey });
 
+const plain = { personal: false, reason: "test_fixture" } as const;
 const orderEntity = createEntity({
   name: "order",
   fields: {
-    name: createTextField({ personal: false, reason: "test_fixture" }),
+    name: createTextField(plain),
     status: createSelectField({ options: ["open", "paid"] as const }),
     amount: createMoneyField({ filterable: true }),
     qty: createNumberField({ filterable: true }),
-    vaultKey: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
+    vaultKey: createTextField({ ...plain, encrypted: true }),
   },
 });
+/** The generated list query takes `aggregate`, a query without that input does not. */
+const query = "shop:query:order:list";
+const withoutAggregate = "shop:query:order:rows";
+const columns = ["name", "status", "amount", "qty", { field: "vaultKey", hideOnNarrow: true }];
 
-type ScreenKind = "entityList" | "projectionList" | "relatedList" | "expandableRow";
-const KINDS: ScreenKind[] = ["entityList", "projectionList", "relatedList"];
-
-type ScreenOptions = {
-  readonly table?: unknown;
-  readonly query?: string;
-  readonly groupBy?: unknown;
-  readonly facets?: unknown;
-};
-
-// The screen definitions are deliberately untyped: the boot validator is the net for
-// JS and agent-authored features that the type system never sees.
-function featureWith(kind: ScreenKind, options: ScreenOptions) {
-  const { table, query = LIST_QUERY, groupBy, facets } = options;
-  return defineFeature("shop", (r) => {
+const shop = (screen: Loose) =>
+  booting("shop", (r) => {
     r.crud(orderEntity, {
       write: { access: { roles: ["Admin"] } },
-      read: { access: OPEN_TO_ALL },
+      read: { access: { openToAll: { reason: "test handler for any signed-in test user" } } },
     });
-    r.queryHandler(stubQuery("order:rows"));
-    const tableBlock = table === undefined ? {} : { table };
-    const relatedList = {
-      kind: "relatedList",
-      title: "Orders",
-      query,
-      columns: COLUMNS,
-      ...tableBlock,
-      ...(groupBy !== undefined && { groupBy }),
-    };
-    if (kind === "expandableRow") {
-      r.screen({
-        id: "order-list",
-        type: "entityList",
-        entity: "order",
-        columns: ["name"],
-        expandableRow: relatedList,
-      } as never);
-    } else if (kind === "entityList") {
-      r.screen({
-        id: "order-list",
-        type: "entityList",
-        entity: "order",
-        columns: COLUMNS,
-        ...tableBlock,
-        ...(facets !== undefined && { facets }),
-      } as never);
-    } else if (kind === "projectionList") {
-      r.screen({
-        id: "order-rows",
-        type: "projectionList",
-        query,
-        columns: COLUMNS,
-        defaultSort: { field: "name", direction: "asc" },
-        ...tableBlock,
-      } as never);
-    } else {
-      r.screen({
-        id: "order-detail",
-        type: "projectionDetail",
-        query: PLAIN_QUERY,
-        layout: { sections: [relatedList] },
-      } as never);
-    }
+    registerQueries(r, "order:rows");
+    r.screen(screenFrom(screen));
   });
-}
+const orderList = { id: "order-list", type: "entityList", entity: "order" };
+const entityList = (rest: Loose) => shop({ ...orderList, columns, ...rest });
+const projectionList = (rest: Loose) => {
+  const defaultSort = { field: "name", direction: "asc" };
+  return shop({ id: "order-rows", type: "projectionList", query, columns, defaultSort, ...rest });
+};
+const rows = (rest: Loose) => ({ kind: "relatedList", title: "Orders", query, columns, ...rest });
+const relatedList = (rest: Loose) =>
+  shop({
+    id: "order-detail",
+    type: "projectionDetail",
+    query: withoutAggregate,
+    layout: { sections: [rows(rest)] },
+  });
+const expandableRow = (rest: Loose) =>
+  shop({ ...orderList, columns: ["name"], expandableRow: rows(rest) });
 
-// The encrypted fixture field needs a key at boot; a fixed test key, removed after each test.
-beforeEach(() => {
-  process.env["KUMIKO_SECRETS_MASTER_KEY_V1"] = Buffer.from(
-    "0123456789abcdef0123456789abcdef",
-  ).toString("base64");
-});
+const grouping = (block: Loose) => ({ table: { grouping: block } });
+const total = (field: string, kind: string) => ({ table: { totals: [{ field, kind }] } });
 
-afterEach(() => {
-  delete process.env["KUMIKO_SECRETS_MASTER_KEY_V1"];
-});
-
-describe("validateBoot — table.grouping and table.totals", () => {
-  test.each(KINDS)("%s: grouping with userChoice and totals pass", (kind) => {
+describe.each([
+  ["entityList", entityList],
+  ["projectionList", projectionList],
+  ["relatedList", relatedList],
+] as const)("table.grouping and table.totals of a %s", (_kind, list) => {
+  test("grouping with userChoice and totals boot", () => {
     const table = {
       grouping: { field: "status", userChoice: true, fields: ["name"], collapsedWhen: "paid" },
       totals: [
@@ -121,166 +76,107 @@ describe("validateBoot — table.grouping and table.totals", () => {
         { field: "name", kind: "count" },
       ],
     };
-    expect(() => validateBoot([featureWith(kind, { table })])).not.toThrow();
+    expect(list({ table })).not.toThrow();
   });
 
-  test.each(KINDS)("%s: a field that is not a column is rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { totals: [{ field: "price", kind: "sum" }] } })]),
-    ).toThrow(/table\.totals\[0\]\.field "price" is not a column of this screen/);
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { grouping: { field: "customer" } } })]),
-    ).toThrow(/table\.grouping field "customer" is not a column of this screen/);
+  test.each<[RegExp, Loose]>([
+    [/table\.totals\[0\]\.field "price" is not a column of this screen/, total("price", "sum")],
+    [
+      /table\.grouping field "customer" is not a column of this screen/,
+      grouping({ field: "customer" }),
+    ],
+    [/"vaultKey" is encrypted, personal or secret/, grouping({ field: "vaultKey" })],
+    [/"sum" is not supported on text field "name"/, total("name", "sum")],
+    [
+      /table\.grouping field "amount" \(money\) cannot be grouped by/,
+      grouping({ field: "amount" }),
+    ],
+    [/table\.totals\[0\]\.kind must be one of sum, avg, count, min, max/, total("qty", "median")],
+    [
+      /table\.grouping has unknown key\(s\) "dateField"/,
+      grouping({ field: "status", dateField: "x" }),
+    ],
+    // Without a field the user must be able to choose one of several.
+    [/table\.grouping has no field/, grouping({ userChoice: true })],
+    [/table\.grouping has no field/, grouping({ fields: ["status"] })],
+  ])("rejects %p", (message, rest) => {
+    expect(list(rest)).toThrow(message);
   });
+});
 
-  test.each(KINDS)("%s: an encrypted or secret field is rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { grouping: { field: "vaultKey" } } })]),
-    ).toThrow(/"vaultKey" is encrypted, personal or secret/);
-  });
-
-  test.each(KINDS)("%s: sum on a text field is rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { totals: [{ field: "name", kind: "sum" }] } })]),
-    ).toThrow(/"sum" is not supported on text field "name"/);
-  });
-
-  test.each(KINDS)("%s: a money field cannot be grouped by", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { grouping: { field: "amount" } } })]),
-    ).toThrow(/table\.grouping field "amount" \(money\) cannot be grouped by/);
-  });
-
-  test.each(KINDS)("%s: an unknown measure kind and unknown keys are rejected", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { totals: [{ field: "qty", kind: "median" }] } })]),
-    ).toThrow(/table\.totals\[0\]\.kind must be one of sum, avg, count, min, max/);
-    expect(() =>
-      validateBoot([
-        featureWith(kind, { table: { grouping: { field: "status", dateField: "x" } } }),
-      ]),
-    ).toThrow(/table\.grouping has unknown key\(s\) "dateField"/);
-  });
-
-  test.each(KINDS)("%s: grouping without a field needs userChoice with fields", (kind) => {
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { grouping: { userChoice: true } } })]),
-    ).toThrow(/table\.grouping has no field/);
-    expect(() =>
-      validateBoot([featureWith(kind, { table: { grouping: { fields: ["status"] } } })]),
-    ).toThrow(/table\.grouping has no field/);
-  });
-
-  test.each(["projectionList", "relatedList"] as const)(
-    "%s: grouping on a query without aggregate in its schema is rejected",
-    (kind) => {
-      expect(() =>
-        validateBoot([
-          featureWith(kind, { query: PLAIN_QUERY, table: { grouping: { field: "status" } } }),
-        ]),
-      ).toThrow(
-        /table\.grouping\/table\.totals need query "shop:query:order:rows" to accept "aggregate"/,
-      );
-    },
-  );
-
-  test.each(["relatedList", "expandableRow"] as const)(
-    "%s: the removed groupBy is rejected with a pointer to table.grouping",
-    (kind) => {
-      const groupBy = { field: "status", label: "shop.group" };
-      expect(() => validateBoot([featureWith(kind, { groupBy })])).toThrow(
-        /uses groupBy, which was removed\. Use table\.grouping/,
-      );
-    },
+test.each([
+  ["projectionList", projectionList],
+  ["relatedList", relatedList],
+  ["expandableRow", expandableRow],
+] as const)("the query of a grouped %s must accept aggregate", (_kind, list) => {
+  expect(list({ query: withoutAggregate, ...grouping({ field: "status" }) })).toThrow(
+    /table\.grouping\/table\.totals need query "shop:query:order:rows" to accept "aggregate"/,
   );
 });
 
-describe("validateBoot — table.grouping on an expandableRow", () => {
-  test("a fixed grouping field passes", () => {
-    const grouping = { field: "status", collapsedWhen: "paid", labels: { paid: "shop.paid" } };
-    expect(() =>
-      validateBoot([featureWith("expandableRow", { table: { grouping } })]),
-    ).not.toThrow();
+test.each([
+  ["relatedList", relatedList],
+  ["expandableRow", expandableRow],
+] as const)("the removed groupBy of a %s points to table.grouping", (_kind, list) => {
+  expect(list({ groupBy: { field: "status", label: "shop.group" } })).toThrow(
+    /uses groupBy, which was removed\. Use table\.grouping/,
+  );
+});
+
+describe("table of an expandableRow", () => {
+  const byStatus = (rest: Loose) => expandableRow(grouping({ field: "status", ...rest }));
+
+  test("a fixed grouping field boots", () => {
+    expect(byStatus({ collapsedWhen: "paid", labels: { paid: "shop.paid" } })).not.toThrow();
   });
 
-  test("the bound query must accept aggregate", () => {
-    expect(() =>
-      validateBoot([
-        featureWith("expandableRow", {
-          query: PLAIN_QUERY,
-          table: { grouping: { field: "status" } },
-        }),
-      ]),
-    ).toThrow(/need query "shop:query:order:rows" to accept "aggregate"/);
-  });
-
-  test.each(["userChoice", "fields"] as const)("grouping.%s is rejected", (key) => {
-    const grouping = { field: "status", [key]: key === "userChoice" ? true : ["name"] };
-    expect(() => validateBoot([featureWith("expandableRow", { table: { grouping } })])).toThrow(
-      new RegExp(`does not support table\\.grouping\\.${key}`),
-    );
-  });
-
-  test("totals and the other table options are rejected", () => {
-    expect(() =>
-      validateBoot([
-        featureWith("expandableRow", {
-          table: { grouping: { field: "status" }, totals: [{ field: "qty", kind: "sum" }] },
-        }),
-      ]),
-    ).toThrow(/supports only table\.grouping, not table\.totals/);
+  test.each<[RegExp, () => void]>([
+    [/does not support table\.grouping\.userChoice/, byStatus({ userChoice: true })],
+    [/does not support table\.grouping\.fields/, byStatus({ fields: ["name"] })],
+    [
+      /supports only table\.grouping, not table\.totals/,
+      expandableRow({ table: { grouping: { field: "status" }, ...total("qty", "sum").table } }),
+    ],
+  ])("rejects %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
 });
 
-describe("validateBoot — range facets", () => {
-  test("a filterable number or money field takes display range", () => {
-    const facets = { qty: { display: "range" }, amount: { display: "range" } };
-    expect(() => validateBoot([featureWith("entityList", { facets })])).not.toThrow();
+describe("facets of an entityList", () => {
+  const counted = { display: "chips", showCounts: true } as const;
+
+  test.each<[string, Loose]>([
+    [
+      "display range on filterable number and money fields",
+      { qty: { display: "range" }, amount: { display: "range" } },
+    ],
+    ["chips with showCounts on a select field", { status: counted }],
+  ])("accept %s", (_name, facets) => {
+    expect(entityList({ facets })).not.toThrow();
   });
 
-  test("display range on a text or a non-filterable field is rejected", () => {
-    expect(() =>
-      validateBoot([featureWith("entityList", { facets: { name: { display: "range" } } })]),
-    ).toThrow(/facets\.name: display "range" needs a number, decimal, money or bigInt field/);
-  });
-});
-
-describe("validateBoot — counted chip facets", () => {
-  test("chips with showCounts on a select field are accepted", () => {
-    const facets = { status: { display: "chips", showCounts: true } };
-    expect(() => validateBoot([featureWith("entityList", { facets })])).not.toThrow();
-  });
-
-  test("chips with showCounts on an encrypted field are rejected", () => {
-    const facets = { vaultKey: { display: "chips", showCounts: true } };
-    expect(() => validateBoot([featureWith("entityList", { facets })])).toThrow(
-      /facets\.vaultKey: chips with showCounts or hideEmpty/,
-    );
-  });
-
-  test("chips with hideEmpty on a text field are rejected", () => {
-    const facets = { name: { display: "chips", hideEmpty: true } };
-    expect(() => validateBoot([featureWith("entityList", { facets })])).toThrow(
+  test.each<[RegExp, Loose]>([
+    [
+      /facets\.name: display "range" needs a number, decimal, money or bigInt field/,
+      { name: { display: "range" } },
+    ],
+    [/facets\.vaultKey: chips with showCounts or hideEmpty/, { vaultKey: counted }],
+    [
       /facets\.name: chips with showCounts or hideEmpty/,
-    );
+      { name: { display: "chips", hideEmpty: true } },
+    ],
+  ])("reject %p", (message, facets) => {
+    expect(entityList({ facets })).toThrow(message);
   });
 
   test("chips with showCounts on a multiple reference are rejected", () => {
-    const entity = createEntity({
-      name: "entity",
-      fields: { tags: createReferenceField({ entity: "tag", multiple: true, filterable: true }) },
-    });
+    const tags = createReferenceField({ entity: "tag", multiple: true, filterable: true });
+    const list = { id: "x", type: "entityList", entity: "order", columns: ["tags"] } as const;
     expect(() =>
       validateEntityListAggregateOptions(
         '[Feature shop] Screen "x" (entityList)',
-        {
-          id: "x",
-          type: "entityList",
-          entity: "order",
-          columns: ["tags"],
-          facets: { tags: { display: "chips", showCounts: true } },
-        },
-        entity,
+        { ...list, facets: { tags: counted } },
+        createEntity({ name: "entity", fields: { tags } }),
       ),
     ).toThrow(/facets\.tags: chips with showCounts or hideEmpty/);
   });

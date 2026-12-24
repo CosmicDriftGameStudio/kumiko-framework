@@ -1,442 +1,334 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { stubQuery } from "../../__tests__/boot-fixtures.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { booting, ruleIdsOf, stubQuery, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { BootValidationError } from "../boot-rule.ts";
+import { type Loose, registerQueries, screenFrom } from "./_screen-fixtures.ts";
 
-function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly string[] {
-  try {
-    validateBootRaw(withBootValidatorFixture(features));
-  } catch (e) {
-    if (e instanceof BootValidationError) return e.violations.map((v) => v.ruleId);
-    throw e;
-  }
-  return [];
-}
+const query = "shop:query:order:now";
+const orders = { id: "orders", type: "projectionList", query, columns: ["number"] };
+const detail = (feature: string, id: string, rest: Loose = {}) => ({
+  id,
+  type: "projectionDetail",
+  query: `${feature}:query:order:detail`,
+  idParam: "id",
+  layout: { sections: [{ id: "main", title: "Main", fields: ["number"] }] },
+  ...rest,
+});
+const overview = (panel: Loose, rest: Loose = {}) => ({
+  id: "overview",
+  type: "dashboard",
+  panels: [panel],
+  ...rest,
+});
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
-const ORDERS = {
-  id: "orders",
-  type: "projectionList",
-  query: "shop:query:order:now",
-  columns: ["number"],
-};
-
-function screensFeature(screens: readonly Record<string, unknown>[]) {
-  return defineFeature("shop", (r) => {
-    for (const name of ["order:now", "order:detail"]) {
-      r.queryHandler(stubQuery(name, { result: { rows: [] } }));
-    }
-    for (const screen of screens) r.screen(screen as never);
+const shop = (...screens: Loose[]) =>
+  booting("shop", (r) => {
+    registerQueries(r, "order:now", "order:detail");
+    for (const screen of screens) r.screen(screenFrom(screen));
   });
-}
-
-const overview = (panels: readonly Record<string, unknown>[], layout?: string) =>
-  screensFeature([
-    ORDERS,
-    { id: "overview", type: "dashboard", panels, ...(layout !== undefined && { layout }) },
-  ]);
-
-const rulesFor = (...panels: Record<string, unknown>[]) => ruleIdsOf([overview(panels)]);
-
-const LIST = {
-  kind: "list",
-  id: "now",
-  label: "shop:today:now",
-  query: "shop:query:order:now",
-  columns: [{ field: "number" }],
-};
-const FOOTER_LINK = { label: "shop:today:all", screen: "orders" };
-const WITH_FOOTER = { ...LIST, footerLink: FOOTER_LINK };
-const HINTED = { ...LIST, columns: [{ field: "number", hint: { detailField: "number" } }] };
-
-// The query declares its output shape (number, extra): fields beyond the columns are checkable.
-const withOutput = (panel: Record<string, unknown>) =>
-  defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:now",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: OPEN_TO_ALL,
-      outputSchema: z.object({
-        rows: z.array(z.object({ number: z.string(), extra: z.string() })),
-      }),
-    });
-    r.screen(ORDERS as never);
-    r.screen({ id: "overview", type: "dashboard", panels: [panel] } as never);
+const panel = (definition: Loose, rest?: Loose) =>
+  shop(orders, detail("shop", "order-detail"), overview(definition, rest));
+/** The query declares its output (number, extra), so fields beyond the columns are checked too. */
+const typedPanel = (definition: Loose) =>
+  booting("shop", (r) => {
+    const rows = z.array(z.object({ number: z.string(), extra: z.string() }));
+    r.queryHandler(stubQuery("order:now", { outputSchema: z.object({ rows }) }));
+    r.screen(screenFrom(orders));
+    r.screen(screenFrom(overview(definition)));
   });
-const outputRulesFor = (panel: Record<string, unknown>) => ruleIdsOf([withOutput(panel)]);
 
-const STAT = {
-  kind: "stat",
-  id: "open",
-  label: "shop:today:open",
-  query: "shop:query:order:now",
-  valueField: "total",
-};
-const LATE = { ...STAT, id: "late" };
+const LIST = { kind: "list", id: "now", label: "shop:now", query, columns: [{ field: "number" }] };
+const list = (rest: Loose, layout?: Loose) => panel({ ...LIST, ...rest }, layout);
+const typedList = (rest: Loose) => typedPanel({ ...LIST, ...rest });
+const column = (rest: Loose) => ({ columns: [{ field: "number", ...rest }] });
+const hint = (options: Loose) => column({ hint: options });
+const footerLink = { label: "shop:today:all", screen: "orders" };
+const onlyNarrow = { footerLink: { ...footerLink, narrowOnly: true } };
+const line = (narrow: Loose = {}) => ({ footerLink, narrow: { layout: "line", ...narrow } });
+const mainSide = { layout: "main-side" };
+
+const STAT = { kind: "stat", id: "open", label: "shop:today:open", query, valueField: "total" };
 const OTHER = { ...STAT, id: "other" };
-const BARE_GROUP = { kind: "stat-group", id: "inbox", stats: [STAT, LATE] };
-const CARDS = { ...BARE_GROUP, label: "shop:today:inbox", layout: "cards" };
-const STRIP = { ...CARDS, layout: "strip" };
-const cardsOf = (...stats: Record<string, unknown>[]) => ({ ...CARDS, stats });
+const BARE_GROUP = { kind: "stat-group", id: "inbox", stats: [STAT, OTHER] };
+const TITLED = { ...BARE_GROUP, label: "shop:today:inbox" };
+const CARDS = { ...TITLED, layout: "cards" };
+const STRIP = { ...TITLED, layout: "strip" };
+const group = (base: Loose, rest: Loose) => panel({ ...base, ...rest });
+const cardsOf = (...stats: Loose[]) => panel({ ...CARDS, stats });
+const inApp = { ...STAT, hideInNativeApp: true };
+const shortLabel = { stats: [{ ...STAT, narrowLabel: "shop:today:open-short" }] };
 
-describe("dashboard narrow rules", () => {
-  test("a cards list with limit boots", () => {
-    expect(rulesFor({ ...LIST, narrow: { layout: "cards", limit: 3 } })).toEqual([]);
+const text = { kind: "text", id: "tips" };
+const blocks = [{ kind: "paragraph", text: "shop:today:tip" }];
+const rowLink = (link: Loose) => list({ rowLink: link });
+const typedRowLink = (link: Loose) => typedList({ rowLink: link });
+const toDetail = { screen: "order-detail", paramField: "number" };
+const rent = (rest: Loose) =>
+  shop({ ...orders, columns: [{ field: "number" }, { field: "rent", ...rest }] });
+const steps = (narrowLimit: number) =>
+  shop(detail("shop", "order-detail", { steps: { field: "steps", narrowLimit } }));
+
+const popupIntoOtherFeature = () => {
+  const link = { screen: "other:screen:x-detail", paramField: "number", presentation: "popup" };
+  validateBoot([
+    defineFeature("shop", (r) => {
+      registerQueries(r, "order:now");
+      r.screen(screenFrom(overview({ ...LIST, rowLink: link })));
+    }),
+    defineFeature("other", (r) => {
+      registerQueries(r, "order:detail");
+      r.screen(screenFrom(detail("other", "x-detail")));
+    }),
+  ]);
+};
+
+describe("narrow rules", () => {
+  test.each<[string, () => void]>(
+    Object.entries({
+      "a cards list with limit": list({ narrow: { layout: "cards", limit: 3 } }),
+      "the line layout with a footerLink": list(line()),
+      "the line layout with a narrowOnly footerLink": list({ ...line(), ...onlyNarrow }),
+      "narrow.field naming a column": list(line({ field: "number" })),
+      "narrow.field naming any field of the query output": typedList(line({ field: "extra" })),
+      "narrow.titleField with a hint column": list({
+        ...hint({ detailField: "number" }),
+        narrow: { titleField: "number" },
+      }),
+      "narrow.titleField naming any field of the query output": typedList({
+        ...hint({ detailField: "number" }),
+        narrow: { titleField: "extra" },
+      }),
+      "icon and moreText in the line layout": list({
+        icon: "clock",
+        ...line({ moreText: "shop:more" }),
+      }),
+      "rowToneMarker dot": list({ rowToneMarker: "dot" }),
+      "narrowOrder 2": list({ narrowOrder: 2 }),
+      "column side with layout main-side": list({ column: "side" }, mainSide),
+      "column top with layout main-side": list({ column: "top" }, mainSide),
+      "a column variant with display button": list(
+        column({ variant: "primary", display: "button", linkScreenField: "number" }),
+      ),
+      "showOnNarrowOnly in a dashboard list": list(column({ showOnNarrowOnly: true })),
+      "narrowBlocks next to blocks": panel({ ...text, blocks, narrowBlocks: blocks }),
+      "hint.narrowDetailField with detailField": list(
+        hint({ detailField: "number", narrowDetailField: "number" }),
+      ),
+      "reasonOpenField with reasonField": list(
+        hint({ reasonField: "number", reasonOpenField: "number" }),
+      ),
+      "showOnNarrowOnly in a projectionList": rent({ showOnNarrowOnly: true }),
+      "showOnNarrowOnly with hideOnNarrow and hidden off": rent({
+        showOnNarrowOnly: true,
+        hideOnNarrow: false,
+        hidden: false,
+      }),
+      "steps.narrowLimit 3": steps(3),
+    }),
+  )("accept %s", (_name, boot) => {
+    expect(ruleIdsOf(boot)).toEqual([]);
   });
 
-  test.each([
-    ["a non-positive limit", { limit: 0 }],
-    ["an unknown layout", { layout: "grid" }],
-  ])("%s is rejected", (_name, narrow) => {
-    expect(rulesFor({ ...LIST, narrow })).toContain("dashboard/list-narrow-invalid");
-  });
-
-  test("the line layout needs a footerLink", () => {
-    expect(rulesFor({ ...LIST, narrow: { layout: "line" } })).toContain(
-      "dashboard/list-narrow-line-without-footer-link",
-    );
-    expect(rulesFor({ ...WITH_FOOTER, narrow: { layout: "line" } })).toEqual([]);
-  });
-
-  test("stat-group columns need the cards layout and 2 to 4", () => {
-    const RULE = "dashboard/stat-group-columns-invalid";
-    expect(rulesFor({ ...CARDS, columns: 3 })).toEqual([]);
-    expect(rulesFor({ ...CARDS, columns: 5 })).toContain(RULE);
-    expect(rulesFor({ ...BARE_GROUP, layout: "strip", columns: 3 })).toContain(RULE);
-  });
-
-  test("a stat-group child may hide itself unless every child does", () => {
-    expect(rulesFor(cardsOf({ ...STAT, hideOnNarrow: true }, OTHER))).toEqual([]);
-    expect(rulesFor(cardsOf({ ...STAT, hideOnNarrow: true }))).toContain(
-      "dashboard/stat-group-child-hide-on-narrow",
-    );
-  });
-
-  test("a group whose children all leave the native app is rejected, web narrow hides differ", () => {
-    const inApp = { ...STAT, hideInNativeApp: true };
-    expect(rulesFor(cardsOf(inApp, OTHER))).toEqual([]);
-    expect(rulesFor(cardsOf(inApp, { ...OTHER, hideOnNarrow: "web" }))).toEqual([]);
-    expect(rulesFor(cardsOf(inApp, { ...OTHER, hideInNativeApp: true }))).toContain(
-      "dashboard/stat-group-child-hide-on-narrow",
-    );
-  });
-
-  test("one child hidden on the web phone and another in the app is no group that vanishes", () => {
-    const stats = [
-      { ...STAT, hideOnNarrow: "web" },
-      { ...OTHER, hideOnNarrow: "native" },
-    ];
-    expect(rulesFor(cardsOf(...stats))).toEqual([]);
-  });
-
-  test("column side needs layout main-side and a group child has none", () => {
-    const panels = [{ ...LIST, column: "side" }];
-    const rulesWithLayout = (layout?: string) => ruleIdsOf([overview(panels, layout)]);
-    expect(rulesWithLayout()).toContain("dashboard/layout-invalid");
-    expect(rulesWithLayout("main-side")).toEqual([]);
-    expect(rulesWithLayout("three-col")).toContain("dashboard/layout-invalid");
-    expect(rulesFor(cardsOf({ ...STAT, column: "side" }))).toContain("dashboard/layout-invalid");
-  });
-
-  test("column top needs layout main-side", () => {
-    const panels = [{ ...LIST, column: "top" }];
-    expect(ruleIdsOf([overview(panels)])).toContain("dashboard/layout-invalid");
-    expect(ruleIdsOf([overview(panels, "main-side")])).toEqual([]);
-  });
-
-  test("a list column variant needs display button", () => {
-    const column = { field: "number", variant: "primary" };
-    expect(rulesFor({ ...LIST, columns: [column] })).toContain(
-      "dashboard/list-column-variant-invalid",
-    );
-    expect(rulesFor({ ...LIST, columns: [{ ...column, display: "button" }] })).not.toContain(
-      "dashboard/list-column-variant-invalid",
-    );
-  });
-
-  test("narrowBlocks need blocks", () => {
-    const text = { kind: "text", id: "tips" };
-    const narrowBlocks = [{ kind: "paragraph", text: "shop:today:tip" }];
-    expect(rulesFor({ ...text, narrowBlocks })).toContain(
-      "dashboard/text-narrow-blocks-without-blocks",
-    );
-    expect(rulesFor({ ...text, blocks: narrowBlocks, narrowBlocks })).toEqual([]);
+  describe.each(
+    Object.entries<Record<string, () => void>>({
+      "dashboard/list-narrow-invalid": {
+        "limit 0": list({ narrow: { limit: 0 } }),
+        "an unknown layout": list({ narrow: { layout: "grid" } }),
+        "a narrowOnly footerLink without narrow": list(onlyNarrow),
+        "a narrowOnly footerLink with the cards layout": list({
+          ...onlyNarrow,
+          narrow: { layout: "cards" },
+        }),
+        "moreText without the line layout": list({ narrow: { moreText: "shop:more" } }),
+        "icon without the line layout": list({ icon: "clock" }),
+      },
+      "dashboard/list-narrow-line-without-footer-link": {
+        "the line layout without a footerLink": list({ narrow: { layout: "line" } }),
+      },
+      "dashboard/list-narrow-field-unknown": {
+        "narrow.field that is no column": list(line({ field: "notAColumn" })),
+        "narrow.field in the cards layout": list({
+          footerLink,
+          narrow: { layout: "cards", field: "number" },
+        }),
+        "narrow.titleField without a hint column": list({ narrow: { titleField: "number" } }),
+        "narrow.titleField in the line layout": list({
+          ...hint({ detailField: "number" }),
+          ...line({ titleField: "number" }),
+        }),
+      },
+      "query/output-field-missing": {
+        "narrow.field missing from the query output": typedList(line({ field: "nope" })),
+        "narrow.titleField missing from the query output": typedList({
+          ...hint({ detailField: "number" }),
+          narrow: { titleField: "nope" },
+        }),
+      },
+      "dashboard/list-row-tone-marker-invalid": {
+        "rowToneMarker star": list({ rowToneMarker: "star" }),
+      },
+      "dashboard/narrow-order-invalid": {
+        "narrowOrder -1": list({ narrowOrder: -1 }),
+        "narrowOrder 1.5": list({ narrowOrder: 1.5 }),
+      },
+      "dashboard/layout-invalid": {
+        "column side without a layout": list({ column: "side" }),
+        "column top without a layout": list({ column: "top" }),
+        "an unknown dashboard layout": list({ column: "side" }, { layout: "three-col" }),
+      },
+      "dashboard/list-column-variant-invalid": {
+        "a column variant without display button": list(column({ variant: "primary" })),
+      },
+      "dashboard/text-narrow-blocks-without-blocks": {
+        "narrowBlocks without blocks": panel({ ...text, narrowBlocks: blocks }),
+      },
+      "list/narrow-detail-field-without-detail-field": {
+        "hint.narrowDetailField without detailField": list(hint({ narrowDetailField: "number" })),
+      },
+      "list/reason-option-without-reason-field": {
+        "reasonTitleField without reasonField in a dashboard list": list(
+          hint({ reasonTitleField: "number" }),
+        ),
+        "reasonOpenField without reasonField in a projectionList": shop({
+          ...orders,
+          ...hint({ reasonOpenField: "number" }),
+        }),
+      },
+      "list/narrow-only-conflict": {
+        "showOnNarrowOnly with hideOnNarrow": rent({ showOnNarrowOnly: true, hideOnNarrow: true }),
+        "showOnNarrowOnly with a pin": rent({ showOnNarrowOnly: true, pinned: "left" }),
+      },
+      "projection-detail/steps-narrow-limit-invalid": {
+        "steps.narrowLimit 0": steps(0),
+      },
+    }),
+  )("%s", (rule, cases) => {
+    test.each(Object.entries(cases))("rejects %s", (_name, boot) => {
+      expect(ruleIdsOf(boot)).toContain(rule);
+    });
   });
 });
 
-describe("list and detail narrow rules", () => {
-  const rulesForColumn = (column: Record<string, unknown>) =>
-    ruleIdsOf([
-      screensFeature([{ ...ORDERS, columns: [{ field: "number" }, { field: "rent", ...column }] }]),
-    ]);
-
-  test("showOnNarrowOnly boots alone and conflicts with hideOnNarrow", () => {
-    expect(rulesForColumn({ showOnNarrowOnly: true })).toEqual([]);
-    expect(rulesForColumn({ showOnNarrowOnly: true, hideOnNarrow: true })).toContain(
-      "list/narrow-only-conflict",
-    );
+describe("dashboard stat-group", () => {
+  test.each<[string, () => void]>(
+    Object.entries({
+      "3 columns in the cards layout": group(CARDS, { columns: 3 }),
+      "one child hidden on narrow": cardsOf({ ...STAT, hideOnNarrow: true }, OTHER),
+      "one child hidden in the native app": cardsOf(inApp, OTHER),
+      "one child hidden in the app and the other on the web phone": cardsOf(inApp, {
+        ...OTHER,
+        hideOnNarrow: "web",
+      }),
+      "hideOnNarrow web on one child and native on the other": cardsOf(
+        { ...STAT, hideOnNarrow: "web" },
+        { ...OTHER, hideOnNarrow: "native" },
+      ),
+      "an icon on a titled strip": group(STRIP, { icon: "inbox" }),
+      "narrowLabel in a titled strip": group(STRIP, shortLabel),
+      "narrowOrder on the group": group(CARDS, { narrowOrder: 1 }),
+      "narrow.tone on a titled strip": group(STRIP, { narrow: { tone: "accent" } }),
+    }),
+  )("accepts %s", (_name, boot) => {
+    expect(ruleIdsOf(boot)).toEqual([]);
   });
 
-  test("hideOnNarrow: false and hidden: false do not conflict, a pin does", () => {
-    const off = { showOnNarrowOnly: true, hideOnNarrow: false, hidden: false };
-    expect(rulesForColumn(off)).toEqual([]);
-    expect(rulesForColumn({ showOnNarrowOnly: true, pinned: "left" })).toContain(
-      "list/narrow-only-conflict",
-    );
-  });
-
-  test("showOnNarrowOnly boots in a dashboard list panel", () => {
-    const columns = [{ field: "number", showOnNarrowOnly: true }];
-    expect(rulesFor({ ...LIST, columns })).toEqual([]);
-  });
-
-  test("narrow.field needs the line layout, any field of the query output may be named", () => {
-    const line = (field: string) => ({ ...WITH_FOOTER, narrow: { layout: "line", field } });
-    expect(rulesFor(line("number"))).toEqual([]);
-    expect(outputRulesFor(line("extra"))).toEqual([]);
-    expect(outputRulesFor(line("nope"))).toContain("query/output-field-missing");
-    expect(rulesFor(line("notAColumn"))).toContain("dashboard/list-narrow-field-unknown");
-    expect(rulesFor({ ...WITH_FOOTER, narrow: { layout: "cards", field: "number" } })).toContain(
-      "dashboard/list-narrow-field-unknown",
-    );
-  });
-
-  test("footerLink.narrowOnly satisfies the line layout's footerLink", () => {
-    const narrowOnly = { ...LIST, footerLink: { ...FOOTER_LINK, narrowOnly: true } };
-    expect(rulesFor({ ...narrowOnly, narrow: { layout: "line" } })).toEqual([]);
-    expect(rulesFor({ ...LIST, narrow: { layout: "line" } })).toContain(
-      "dashboard/list-narrow-line-without-footer-link",
-    );
-    expect(rulesFor(narrowOnly)).toContain("dashboard/list-narrow-invalid");
-    expect(rulesFor({ ...narrowOnly, narrow: { layout: "cards" } })).toContain(
-      "dashboard/list-narrow-invalid",
-    );
-  });
-
-  test("narrow.titleField needs the cards layout and a hint column", () => {
-    const narrow = { titleField: "number" };
-    expect(rulesFor({ ...HINTED, narrow })).toEqual([]);
-    expect(rulesFor({ ...LIST, narrow })).toContain("dashboard/list-narrow-field-unknown");
-    const asLine = { ...HINTED, footerLink: FOOTER_LINK, narrow: { layout: "line", ...narrow } };
-    expect(rulesFor(asLine)).toContain("dashboard/list-narrow-field-unknown");
-  });
-
-  test("narrow.titleField must be a field of the query output", () => {
-    expect(outputRulesFor({ ...HINTED, narrow: { titleField: "extra" } })).toEqual([]);
-    expect(outputRulesFor({ ...HINTED, narrow: { titleField: "nope" } })).toContain(
-      "query/output-field-missing",
-    );
-  });
-
-  test("narrow.moreText and icon need the line layout", () => {
-    const narrow = { layout: "line", moreText: "shop:today:more" };
-    expect(rulesFor({ ...WITH_FOOTER, icon: "clock", narrow })).toEqual([]);
-    expect(rulesFor({ ...LIST, narrow: { moreText: "shop:today:more" } })).toContain(
-      "dashboard/list-narrow-invalid",
-    );
-    expect(rulesFor({ ...LIST, icon: "clock" })).toContain("dashboard/list-narrow-invalid");
-  });
-
-  test("rowToneMarker is bar or dot", () => {
-    expect(rulesFor({ ...LIST, rowToneMarker: "dot" })).toEqual([]);
-    expect(rulesFor({ ...LIST, rowToneMarker: "star" })).toContain(
-      "dashboard/list-row-tone-marker-invalid",
-    );
-  });
-
-  test("narrowOrder must be a non-negative integer", () => {
-    expect(rulesFor({ ...LIST, narrowOrder: 2 })).toEqual([]);
-    expect(rulesFor({ ...LIST, narrowOrder: -1 })).toContain("dashboard/narrow-order-invalid");
-    expect(rulesFor({ ...LIST, narrowOrder: 1.5 })).toContain("dashboard/narrow-order-invalid");
-  });
-
-  test("narrowLabel on a stat outside a group is rejected", () => {
-    expect(rulesFor({ ...STAT, narrowLabel: "shop:today:open-short" })).toContain(
-      "dashboard/stat-narrow-label-outside-group",
-    );
-  });
-
-  test("a stat-group icon needs a label and the strip layout", () => {
-    const RULE = "dashboard/stat-group-icon-without-titled-strip";
-    expect(rulesFor({ ...BARE_GROUP, icon: "inbox" })).toContain(RULE);
-    expect(rulesFor({ ...STRIP, icon: "inbox" })).toEqual([]);
-    expect(rulesFor({ ...CARDS, icon: "inbox" })).toContain(RULE);
-    expect(rulesFor({ ...STRIP, layout: undefined, icon: "inbox" })).toContain(RULE);
-  });
-
-  test("narrowLabel on a group child needs a titled group with the strip layout", () => {
-    const RULE = "dashboard/stat-narrow-label-outside-group";
-    const short = "shop:today:open-short";
-    const labelled = (group: Record<string, unknown>, narrowLabel: string) => ({
-      ...group,
-      stats: [{ ...STAT, narrowLabel }],
+  describe.each(
+    Object.entries<Record<string, () => void>>({
+      "dashboard/stat-group-columns-invalid": {
+        "5 columns": group(CARDS, { columns: 5 }),
+        "columns in the strip layout": group(STRIP, { columns: 3 }),
+      },
+      "dashboard/stat-group-child-hide-on-narrow": {
+        "every child hidden on narrow": cardsOf({ ...STAT, hideOnNarrow: true }),
+        "every child hidden in the native app": cardsOf(inApp, { ...OTHER, hideInNativeApp: true }),
+      },
+      "dashboard/layout-invalid": {
+        "column on a child": cardsOf({ ...STAT, column: "side" }),
+      },
+      "dashboard/narrow-order-invalid": {
+        "narrowOrder on a child": cardsOf({ ...STAT, narrowOrder: 1 }),
+      },
+      "dashboard/stat-group-icon-without-titled-strip": {
+        "an icon without a label": group(BARE_GROUP, { icon: "inbox" }),
+        "an icon in the cards layout": group(CARDS, { icon: "inbox" }),
+        "an icon with layout undefined": group(STRIP, { layout: undefined, icon: "inbox" }),
+      },
+      "dashboard/stat-narrow-label-outside-group": {
+        "narrowLabel on a stat without a group": panel({
+          ...STAT,
+          narrowLabel: "shop:today:open-short",
+        }),
+        "narrowLabel in a group without a label": group(BARE_GROUP, shortLabel),
+        "narrowLabel in the cards layout": group(CARDS, shortLabel),
+        "a blank narrowLabel": group(STRIP, { stats: [{ ...STAT, narrowLabel: " " }] }),
+      },
+      "dashboard/stat-group-narrow-without-titled-strip": {
+        "narrow without a titled strip": group(BARE_GROUP, { narrow: { tone: "accent" } }),
+      },
+      "dashboard/stat-group-narrow-tone-invalid": {
+        "an unknown tone": group(STRIP, { narrow: { tone: "info" } }),
+      },
+    }),
+  )("%s", (rule, cases) => {
+    test.each(Object.entries(cases))("rejects %s", (_name, boot) => {
+      expect(ruleIdsOf(boot)).toContain(rule);
     });
-    expect(rulesFor(labelled(STRIP, short))).toEqual([]);
-    expect(rulesFor(labelled({ kind: "stat-group", id: "inbox" }, short))).toContain(RULE);
-    expect(rulesFor(labelled(CARDS, short))).toContain(RULE);
-    expect(rulesFor(labelled(STRIP, " "))).toContain(RULE);
+  });
+});
+
+describe("rowLink of a dashboard list", () => {
+  test.each<[string, () => void]>(
+    Object.entries({
+      "a screen with a known icon": rowLink({ screen: "orders", icon: "chevron" }),
+      screenField: rowLink({ screenField: "number" }),
+      "paramField of the query output": typedRowLink({ screen: "orders", paramField: "number" }),
+      "screenField and paramsField of the query output": typedRowLink({
+        screenField: "number",
+        paramsField: "number",
+      }),
+      "a popup onto a projectionDetail": rowLink({ ...toDetail, presentation: "popup" }),
+      "presentation page": rowLink({ ...toDetail, presentation: "page" }),
+    }),
+  )("accepts %s", (_name, boot) => {
+    expect(ruleIdsOf(boot)).toEqual([]);
   });
 
-  test("narrowOrder on a group child is rejected, the group itself may set it", () => {
-    expect(rulesFor(cardsOf({ ...STAT, narrowOrder: 1 }))).toContain(
-      "dashboard/narrow-order-invalid",
-    );
-    expect(rulesFor({ ...cardsOf(STAT), narrowOrder: 1 })).toEqual([]);
-  });
-
-  test("hint.narrowDetailField needs hint.detailField", () => {
-    const withHint = (hint: Record<string, unknown>) => ({
-      ...LIST,
-      columns: [{ field: "number", hint }],
-    });
-    expect(rulesFor(withHint({ narrowDetailField: "number" }))).toContain(
-      "list/narrow-detail-field-without-detail-field",
-    );
-    expect(rulesFor(withHint({ detailField: "number", narrowDetailField: "number" }))).toEqual([]);
-  });
-
-  test("rowLink.paramField must be a field of the query output", () => {
-    const RULE = "query/output-field-missing";
-    const linked = (rowLink: Record<string, unknown>) => outputRulesFor({ ...LIST, rowLink });
-    expect(linked({ screen: "orders", paramField: "number" })).toEqual([]);
-    expect(linked({ screen: "orders", paramField: "nope" })).toContain(RULE);
-    expect(linked({ screenField: "number", paramsField: "number" })).toEqual([]);
-    expect(linked({ screenField: "nope" })).toContain(RULE);
-    expect(linked({ screenField: "number", paramsField: "nope" })).toContain(RULE);
-  });
-
-  test("rowLink names screen xor screenField", () => {
-    const RULE = "dashboard/list-row-link-invalid";
-    const linked = (rowLink: Record<string, unknown>) => rulesFor({ ...LIST, rowLink });
-    expect(linked({ screenField: "number" })).toEqual([]);
-    expect(linked({ screen: "orders", screenField: "number" })).toContain(RULE);
-    expect(linked({ icon: "arrow" })).toContain(RULE);
-    expect(linked({ paramsField: "number" })).toContain(RULE);
-    expect(linked({ screenField: "notAColumn" })).toContain(RULE);
-    expect(linked({ screen: "orders", paramsField: "number" })).toContain(RULE);
-  });
-
-  test("rowLink needs an existing screen, a non-empty paramField and a known icon", () => {
-    const RULE = "dashboard/list-row-link-invalid";
-    const linked = (rowLink: Record<string, unknown>) => rulesFor({ ...LIST, rowLink });
-    expect(linked({ screen: "orders", icon: "chevron" })).toEqual([]);
-    expect(linked({ screen: "missing" }).length).toBe(1);
-    expect(linked({ screen: "orders", paramField: " " })).toContain(RULE);
-    expect(linked({ screen: "orders", icon: "star" })).toContain(RULE);
-  });
-
-  describe("rowLink.presentation", () => {
-    const detailScreen = (id: string, query: string) => ({
-      id,
-      type: "projectionDetail",
-      query,
-      idParam: "id",
-      layout: { sections: [{ id: "main", title: "Main", fields: ["number"] }] },
-    });
-    const linkedFeature = (rowLink: Record<string, unknown>) =>
-      screensFeature([
-        ORDERS,
-        detailScreen("order-detail", "shop:query:order:detail"),
-        { id: "overview", type: "dashboard", panels: [{ ...LIST, rowLink }] },
-      ]);
-    const linked = (rowLink: Record<string, unknown>) => ruleIdsOf([linkedFeature(rowLink)]);
-    const POPUP_ID = "dashboard/list-row-link-invalid";
-    const toDetail = { screen: "order-detail", paramField: "number" };
-
-    test("a popup onto a same-feature projectionDetail with paramField boots", () => {
-      expect(linked({ ...toDetail, presentation: "popup" })).toEqual([]);
-      expect(linked({ ...toDetail, presentation: "page" })).toEqual([]);
-    });
-
-    test("a popup with screenField is rejected", () => {
-      expect(linked({ screenField: "number", presentation: "popup" })).toContain(POPUP_ID);
-      expect(linked({ screenField: "number", presentation: "page" })).toContain(POPUP_ID);
-    });
-
-    test("a popup onto a projectionDetail of another feature is rejected", () => {
-      const other = defineFeature("other", (r) => {
-        r.queryHandler(stubQuery("order:detail", { result: { rows: [] } }));
-        r.screen(detailScreen("x-detail", "other:query:order:detail") as never);
-      });
-      const rowLink = {
-        screen: "other:screen:x-detail",
+  test.each<[string, () => void]>(
+    Object.entries({
+      "screen together with screenField": rowLink({ screen: "orders", screenField: "number" }),
+      "neither screen nor screenField": rowLink({ icon: "arrow" }),
+      "paramsField alone": rowLink({ paramsField: "number" }),
+      "paramsField next to screen": rowLink({ screen: "orders", paramsField: "number" }),
+      "a screenField that is no column": rowLink({ screenField: "notAColumn" }),
+      "a blank paramField": rowLink({ screen: "orders", paramField: " " }),
+      "an unknown icon": rowLink({ screen: "orders", icon: "star" }),
+      "a popup with screenField": rowLink({ screenField: "number", presentation: "popup" }),
+      "presentation page with screenField": rowLink({
+        screenField: "number",
+        presentation: "page",
+      }),
+      "a popup onto a projectionDetail of another feature": popupIntoOtherFeature,
+      "a popup without paramField": rowLink({ screen: "order-detail", presentation: "popup" }),
+      "a popup onto a screen that is no projectionDetail": rowLink({
+        screen: "orders",
         paramField: "number",
         presentation: "popup",
-      };
-      const dashboardFeature = screensFeature([
-        { id: "overview", type: "dashboard", panels: [{ ...LIST, rowLink }] },
-      ]);
-      expect(ruleIdsOf([dashboardFeature, other])).toContain(POPUP_ID);
-    });
-
-    test("a popup without paramField is rejected", () => {
-      expect(linked({ screen: "order-detail", presentation: "popup" })).toContain(POPUP_ID);
-    });
-
-    test("a popup onto a screen that is no projectionDetail is rejected", () => {
-      const toList = { screen: "orders", paramField: "number", presentation: "popup" };
-      expect(linked(toList)).toContain(POPUP_ID);
-    });
-
-    test("an unknown presentation is rejected", () => {
-      expect(linked({ ...toDetail, presentation: "modal" })).toContain(POPUP_ID);
-    });
+      }),
+      "an unknown presentation": rowLink({ ...toDetail, presentation: "modal" }),
+    }),
+  )("rejects %s", (_name, boot) => {
+    expect(ruleIdsOf(boot)).toContain("dashboard/list-row-link-invalid");
   });
 
-  test("steps.narrowLimit must be a positive integer", () => {
-    const detail = (narrowLimit: number) =>
-      screensFeature([
-        {
-          id: "order-detail",
-          type: "projectionDetail",
-          query: "shop:query:order:detail",
-          layout: { sections: [{ title: "Order", fields: ["name"] }] },
-          steps: { field: "steps", narrowLimit },
-        },
-      ]);
-    expect(ruleIdsOf([detail(3)])).toEqual([]);
-    expect(ruleIdsOf([detail(0)])).toContain("projection-detail/steps-narrow-limit-invalid");
-  });
-});
-
-describe("stat-group narrow tone", () => {
-  test("narrow needs a titled strip", () => {
-    expect(rulesFor({ ...BARE_GROUP, narrow: { tone: "accent" } })).toContain(
-      "dashboard/stat-group-narrow-without-titled-strip",
-    );
-    expect(rulesFor({ ...STRIP, narrow: { tone: "accent" } })).toEqual([]);
+  test.each<[string, Loose]>([
+    ["paramField", { screen: "orders", paramField: "nope" }],
+    ["screenField", { screenField: "nope" }],
+    ["paramsField", { screenField: "number", paramsField: "nope" }],
+  ])("rejects a %s missing from the query output", (_name, link) => {
+    expect(ruleIdsOf(typedRowLink(link))).toContain("query/output-field-missing");
   });
 
-  test("an unknown tone is rejected", () => {
-    expect(rulesFor({ ...STRIP, narrow: { tone: "info" } })).toContain(
-      "dashboard/stat-group-narrow-tone-invalid",
-    );
-  });
-});
-
-describe("reason options on dashboard and projection lists", () => {
-  test("a dashboard list panel needs reasonField for reasonTitleField", () => {
-    const withHint = (hint: Record<string, unknown>) => ({
-      ...LIST,
-      columns: [{ field: "number", hint }],
-    });
-    expect(rulesFor(withHint({ reasonTitleField: "number" }))).toContain(
-      "list/reason-option-without-reason-field",
-    );
-    expect(rulesFor(withHint({ reasonField: "number", reasonOpenField: "number" }))).not.toContain(
-      "list/reason-option-without-reason-field",
-    );
-  });
-
-  test("a projectionList needs reasonField for reasonOpenField", () => {
-    const columns = [{ field: "number", hint: { reasonOpenField: "number" } }];
-    expect(ruleIdsOf([screensFeature([{ ...ORDERS, columns }])])).toContain(
-      "list/reason-option-without-reason-field",
-    );
+  test("reports an unknown screen once", () => {
+    expect(ruleIdsOf(rowLink({ screen: "missing" }))).toEqual(["dashboard/panel-link-target"]);
   });
 });
