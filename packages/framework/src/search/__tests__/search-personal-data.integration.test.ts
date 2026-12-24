@@ -264,6 +264,26 @@ describe("reindexEntity", () => {
     expect((await hits(user, "person")).toSorted()).toEqual([id, bystander].toSorted());
   });
 
+  test("a row whose key cannot be read again leaves the index and is named", async () => {
+    const { user, id, bystander } = await addContacts("Unreadable");
+    class UnreachableKms extends InMemoryKmsAdapter {
+      override async getKey(): Promise<never> {
+        throw new Error("kms is down");
+      }
+    }
+    try {
+      const { failures } = await reindex(user, async () => {
+        configurePiiSubjectKms(new UnreachableKms());
+      });
+      expect(failures.map((failure) => failure.entityId).toSorted()).toEqual(
+        [id, bystander].toSorted(),
+      );
+    } finally {
+      configurePiiSubjectKms(kms);
+    }
+    expect(await hits(user, "person")).toEqual([]);
+  });
+
   test("a write between the purge of a running erasure and its key erase leaves nothing in the index", async () => {
     const { user, id, bystander } = await addContacts("Between");
     const purged = Promise.withResolvers<void>();

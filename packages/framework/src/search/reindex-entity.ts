@@ -148,16 +148,16 @@ async function buildBatchDocs(
 }
 
 // A crypto-shred changes no read-table column, so an unchanged version proves nothing about erasure.
-async function rowHasErasedSubjectField(
-  run: ReindexRun,
-  row: Record<string, unknown>,
-): Promise<boolean> {
-  try {
-    return (await decryptSearchState(run, row)).erased;
-  } catch {
-    // skip: a row that cannot be decrypted was already reported by buildBatchDocs
-    return false;
-  }
+// A field that cannot be decrypted (key service down) counts as erased: its text must not stay in the
+// index on a guess. The failure asks for another run.
+async function rowMustLeaveIndex(run: ReindexRun, row: Record<string, unknown>): Promise<boolean> {
+  const stored = rowToState(row, run.fieldNames);
+  const { state, erased } = await decryptSearchState(run, row);
+  const unreadable = Object.keys(stored).find((name) => !Object.hasOwn(state, name));
+  if (unreadable === undefined) return erased;
+  const reason = `field "${unreadable}" could not be decrypted, its text left the index`;
+  run.failures.push({ entityId: String(row["id"]), reason });
+  return true;
 }
 
 async function writeBatchDocs(run: ReindexRun, docs: readonly IndexedDoc[]): Promise<number> {
@@ -244,7 +244,7 @@ async function reconcileBatch(
   const erasedIds = new Set<string>();
   for (const row of live) {
     const id = String(row["id"]);
-    if (!changedIds.has(id) && (await rowHasErasedSubjectField(run, row))) erasedIds.add(id);
+    if (!changedIds.has(id) && (await rowMustLeaveIndex(run, row))) erasedIds.add(id);
   }
 
   const rewriteDropped = (id: string) => changedIds.has(id) && !rewrittenIds.has(id);
