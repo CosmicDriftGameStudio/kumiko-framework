@@ -266,7 +266,7 @@ describe("visibleWhen", () => {
     await screen.findByText("always-value");
     await waitFor(() => expect(asked("gate").length).toBeGreaterThan(1));
     expect(gated.filter(({ id }) => !noPanel(id))).toEqual([]);
-    expect(["total", "global", "child", "events"].flatMap(asked)).toEqual([]);
+    expect(["total", "global", "child", "events"].flatMap(asked)).toStrictEqual([]);
     const payloads = new Set(asked("gate").map((payload) => JSON.stringify(payload)));
     expect([...payloads].sort()).toEqual(['{"region":"eu"}', "{}"]);
   });

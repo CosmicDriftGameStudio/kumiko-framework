@@ -154,7 +154,7 @@ describe("money", () => {
     const { sent } = await show({ total: null });
     await submitWith("note", "nx");
     await waitFor(() => expect(inputOf("total").getAttribute("aria-invalid")).toBe("true"));
-    expect(sent()).toEqual([]);
+    expect(sent()).toStrictEqual([]);
   });
 
   test("prefilled only through URL params, untouched amounts are left out", async () => {

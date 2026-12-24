@@ -1,550 +1,354 @@
-// Exercises the real navigation stack end to end (real useBrowserNavApi),
-// asserting on window.location instead of a captured NavTarget.
-import { afterEach, describe, expect, test } from "bun:test";
-import type {
-  DashboardScreenDefinition,
-  EntityDefinition,
-  FeatureSchema,
-  ScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import userEvent from "@testing-library/user-event";
+// Exercises the real navigation stack end to end, asserting on window.location.
+import { describe, expect, mock, test } from "bun:test";
+import type { FeatureSchema, ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import type { Dispatcher } from "../../headless/index.ts";
+import { KumikoScreen, qualifyScreenId, useNav } from "../../index.ts";
+import { BrowserNav, goTo, path, resetUrlAfterEach } from "./_browser-nav-stage.tsx";
+import { entityWith, submitButton } from "./_render-edit-stage.tsx";
 import {
-  AppFeaturesProvider,
-  DashboardBodyProvider,
-  DispatcherProvider,
-  KumikoScreen,
-  NavProvider,
-  qualifyScreenId,
-  UserRolesProvider,
-  useNav,
-} from "../../index.ts";
-import { WebDashboardBody } from "../app/dashboard-body.tsx";
-import { useBrowserNavApi } from "../app/nav.tsx";
-import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
+  click as clickElement,
+  inputOf,
+  type MockWriteHandler,
+  mountScreen,
+  screen,
+  typeInto,
+  waitFor,
+} from "./test-utils.tsx";
 
-const tokenEntity: EntityDefinition = {
-  name: "token",
-  fields: {
-    name: {
-      type: "text",
-      allowPlaintext: "test fixture value, not personal data",
-      required: false,
-      searchable: false,
-      sortable: false,
-    },
+const navigateTo = (id: string, screenId: string) => ({
+  kind: "navigate" as const,
+  id,
+  label: id,
+  screen: screenId,
+});
+
+const emptyForm = { type: "actionForm" as const, fields: {}, layout: { sections: [] } };
+
+// Its `?tab=` is the host state a returnTo jump has to bring back.
+const tabsScreen = (id: string, target: string): ScreenDefinition => ({
+  id,
+  type: "projectionDetail",
+  query: "tokens:query:token:detail",
+  layout: {
+    mode: "tabs",
+    sections: [
+      { id: "overview", title: "Overview", fields: ["name"] },
+      { id: "keys", title: "Keys", fields: ["name"] },
+    ],
   },
-};
+  actions: [navigateTo("jump", target)],
+});
 
-const dashboardScreen: DashboardScreenDefinition = {
+const dashboard: ScreenDefinition = {
   id: "settings",
   type: "dashboard",
   panels: [
     { kind: "screen", id: "list", screen: "token-list" },
     { kind: "screen", id: "stats", screen: "token-stats" },
+    { kind: "screen", id: "profile", screen: "profile-edit" },
   ],
 };
 
-function goTo(id: string, screenId: string) {
-  return { kind: "navigate" as const, id, label: id, screen: screenId };
-}
-
-const listScreen: ScreenDefinition = {
-  id: "token-list",
-  type: "entityList",
-  entity: "token",
-  columns: ["name"],
-  toolbarActions: [goTo("create", "token-create"), goTo("action", "token-action")],
-  rowActions: [goTo("open", "token-open")],
-};
-
-const secretMintScreen: ScreenDefinition = {
-  id: "token-create",
-  type: "secretMint",
-  handler: "tokens:write:token-secret:mint",
-  fields: { label: { type: "text", required: false, searchable: false, sortable: false } },
-  layout: { sections: [{ fields: ["label"] }] },
-  reveal: { fields: [{ field: "secret", label: "secret" }] },
-  redirect: "token-list",
-  cancelTarget: "token-list",
-};
-
-const emptyForm = { type: "actionForm" as const, fields: {}, layout: { sections: [] } };
-
-const tokenActionScreen: ScreenDefinition = {
-  ...emptyForm,
-  id: "token-action",
-  handler: "tokens:write:token:action",
-  redirect: "token-list",
-};
-
-const tokenOpenScreen: ScreenDefinition = {
-  ...emptyForm,
-  id: "token-open",
-  handler: "tokens:write:token:open",
-  redirect: { screen: "token-edit", idFrom: "id" },
-};
-
-const tokenEditScreen: ScreenDefinition = {
-  id: "token-edit",
-  type: "entityEdit",
-  entity: "token",
-  layout: { sections: [{ fields: ["name"] }] },
-  actions: [goTo("edit-action", "token-action")],
-};
-
-// Tabs-mode detail screen — its `?tab=` is the host state a returnTo jump
-// has to bring back.
-function tabsScreen(id: string, action: ReturnType<typeof goTo>): ScreenDefinition {
-  return {
-    id,
+const screens: ScreenDefinition[] = [
+  {
+    id: "token-list",
+    type: "entityList",
+    entity: "token",
+    columns: ["name"],
+    toolbarActions: [navigateTo("create", "token-create"), navigateTo("action", "token-action")],
+    rowActions: [navigateTo("open", "token-open")],
+  },
+  {
+    id: "token-create",
+    type: "secretMint",
+    handler: "tokens:write:token-secret:mint",
+    fields: { label: { type: "text" } },
+    layout: { sections: [{ fields: ["label"] }] },
+    reveal: { fields: [{ field: "secret", label: "secret" }] },
+    redirect: "token-list",
+    cancelTarget: "token-list",
+  },
+  {
+    ...emptyForm,
+    id: "token-action",
+    handler: "tokens:write:token:action",
+    redirect: "token-list",
+  },
+  {
+    ...emptyForm,
+    id: "token-open",
+    handler: "tokens:write:token:open",
+    redirect: { screen: "token-edit", idFrom: "id" },
+  },
+  {
+    id: "token-edit",
+    type: "entityEdit",
+    entity: "token",
+    layout: { sections: [{ fields: ["name"] }] },
+    actions: [navigateTo("jump", "token-action")],
+  },
+  tabsScreen("token-tabs", "token-action"),
+  tabsScreen("token-tabs-mint", "token-create"),
+  // A second record screen for the same id, so returnTo can name a record screen
+  // that is NOT the one being deleted.
+  {
+    id: "token-detail",
     type: "projectionDetail",
     query: "tokens:query:token:detail",
     layout: {
-      mode: "tabs",
       sections: [
-        { id: "overview", title: "Overview", fields: ["name"] },
-        { id: "keys", title: "Keys", fields: ["name"] },
+        { fields: ["name"] },
+        {
+          kind: "relatedList",
+          title: "Related",
+          query: "tokens:query:token:related",
+          columns: ["name"],
+          toolbarActions: [navigateTo("related", "token-action")],
+        },
       ],
     },
-    actions: [action],
-  };
-}
-
-// A second record screen for the same entity/id, so returnTo can name a record screen
-// that is NOT the one being deleted. Its relatedList section covers host threading.
-const tokenDetailScreen: ScreenDefinition = {
-  id: "token-detail",
-  type: "projectionDetail",
-  query: "tokens:query:token:detail-view",
-  layout: {
-    sections: [
-      { fields: ["name"] },
-      {
-        kind: "relatedList",
-        title: "Related",
-        query: "tokens:query:token:related",
-        columns: ["name"],
-        toolbarActions: [goTo("related-action", "token-action")],
-      },
-    ],
   },
-};
-
-const tokenStatsScreen: ScreenDefinition = {
-  id: "token-stats",
-  type: "projectionList",
-  query: "tokens:query:token:stats",
-  columns: [{ field: "name", label: "name" }],
-  toolbarActions: [goTo("stats-action", "token-action")],
-  rowActions: [goTo("stats-row-action", "token-action")],
-};
-
-const adminOnlyScreen: ScreenDefinition = {
-  id: "admin-only",
-  type: "custom",
-  renderer: { react: "stub" },
-  access: { roles: ["Admin"] },
-};
-
-const schema: FeatureSchema = {
-  featureName: "tokens",
-  entities: { token: tokenEntity },
-  screens: [
-    dashboardScreen,
-    listScreen,
-    secretMintScreen,
-    tokenActionScreen,
-    tokenOpenScreen,
-    tokenEditScreen,
-    tabsScreen("token-tabs", goTo("tabs-action", "token-action")),
-    // Same tabs host, but the header action opens the secretMint screen.
-    tabsScreen("token-tabs-mint", goTo("mint-action", "token-create")),
-    tokenDetailScreen,
-    tokenStatsScreen,
-    adminOnlyScreen,
-  ],
-};
-
-// entityList and stats render on the same dashboard, so their row data must differ.
-const queryData: Readonly<Record<string, unknown>> = {
-  "tokens:query:token:list": {
-    rows: [{ id: "tok-1", name: "Token 1" }],
-    nextCursor: null,
-    total: 1,
+  {
+    id: "token-stats",
+    type: "projectionList",
+    query: "tokens:query:token:stats",
+    columns: [{ field: "name", label: "name" }],
+    toolbarActions: [navigateTo("stats", "token-action")],
+    rowActions: [navigateTo("stats-row", "token-action")],
   },
-  "tokens:query:token:stats": {
-    rows: [{ id: "stat-1", name: "Stat A" }],
-    nextCursor: null,
-    total: 1,
+  {
+    id: "admin-only",
+    type: "custom",
+    renderer: { react: "stub" },
+    access: { roles: ["Admin"] },
   },
-  "tokens:query:token:detail": { id: "tok-1", version: 1, name: "Token 1" },
-  "tokens:query:token:related": { rows: [{ id: "rel-1", name: "Related A" }], nextCursor: null },
+  {
+    id: "profile-edit",
+    type: "entityEdit",
+    entity: "profile",
+    singleton: true,
+    layout: { sections: [{ fields: ["title"] }] },
+  },
+];
+
+const entities = {
+  token: entityWith({ name: { type: "text" } }),
+  profile: entityWith({ title: { type: "text" } }),
 };
 
-const writeData: Readonly<Record<string, unknown>> = {
+const written: Readonly<Record<string, unknown>> = {
   "tokens:write:token-secret:mint": { secret: "shh-secret" },
   "tokens:write:token:open": { id: "tok-1" },
   "tokens:write:token:create": { id: "new-tok" },
+  "tokens:write:profile:create": { id: "p1" },
 };
 
-function makeDispatcher(): Dispatcher {
-  return createMockDispatcher({
-    query: async (type: string) => ({ isSuccess: true, data: queryData[type] ?? {} }),
-    write: async (command: string) => ({ isSuccess: true, data: writeData[command] ?? {} }),
-  });
-}
-
-function RouterScreen({ appSchema }: { readonly appSchema: FeatureSchema }): ReactNode {
-  const nav = useNav();
-  if (nav.route === undefined) return null;
-  const qn = qualifyScreenId(appSchema.featureName, nav.route.screenId);
-  return (
-    <KumikoScreen
-      schema={appSchema}
-      qn={qn}
-      {...(nav.route.entityId !== undefined && { entityId: nav.route.entityId })}
-    />
-  );
-}
-
-function BrowserNavRoot({ appSchema }: { readonly appSchema: FeatureSchema }): ReactNode {
-  const nav = useBrowserNavApi({ hasWorkspaces: false });
-  return (
-    <NavProvider value={nav}>
-      <RouterScreen appSchema={appSchema} />
-    </NavProvider>
-  );
-}
-
-function App({
-  appSchema,
-  dispatcher,
-}: {
-  readonly appSchema: FeatureSchema;
-  readonly dispatcher: Dispatcher;
-}): ReactNode {
-  return (
-    <DispatcherProvider dispatcher={dispatcher}>
-      <AppFeaturesProvider features={[appSchema]}>
-        <UserRolesProvider roles={["User"]}>
-          <DashboardBodyProvider value={WebDashboardBody}>
-            <BrowserNavRoot appSchema={appSchema} />
-          </DashboardBodyProvider>
-        </UserRolesProvider>
-      </AppFeaturesProvider>
-    </DispatcherProvider>
-  );
+function RoutedScreen({ schema }: { readonly schema: FeatureSchema }): ReactNode {
+  const { route } = useNav();
+  if (route === undefined) return null;
+  const qn = qualifyScreenId(schema.featureName, route.screenId);
+  return <KumikoScreen schema={schema} qn={qn} {...(route.entityId && route)} />;
 }
 
 function openApp(url: string) {
-  const user = userEvent.setup();
-  window.history.replaceState(null, "", url);
-  render(<App appSchema={schema} dispatcher={makeDispatcher()} />);
-  const click = async (testId: string) => user.click(await screen.findByTestId(testId));
-  return { user, click };
+  goTo(url);
+  const write = mock<MockWriteHandler>(async (command) => ({
+    isSuccess: true,
+    data: written[command] ?? {},
+  }));
+  const profileSaved = () => write.mock.calls.some(([type]) => type.endsWith("profile:create"));
+  mountScreen(dashboard, {
+    feature: { featureName: "tokens", entities, screens },
+    roles: ["User"],
+    server: { write },
+    answers: {
+      "tokens:query:token:list": [{ id: "tok-1", name: "Token 1" }],
+      "tokens:query:token:stats": [{ id: "stat-1", name: "Stat A" }],
+      "tokens:query:token:detail": { id: "tok-1", version: 1, name: "Token 1" },
+      "tokens:query:token:related": [{ id: "rel-1", name: "Related A" }],
+      "tokens:query:profile:list": () => (profileSaved() ? [{ id: "p1", title: "Saved" }] : []),
+      "tokens:query:profile:detail": { id: "p1", version: 1, title: "Saved" },
+    },
+    frame: (_view, schema) => (
+      <BrowserNav>
+        <RoutedScreen schema={schema} />
+      </BrowserNav>
+    ),
+  });
+  return write;
 }
 
-type Session = ReturnType<typeof openApp>;
+const click = async (testId: string) => clickElement(await screen.findByTestId(testId));
+const cancel = () => click("render-edit-cancel");
 
-async function openAndWaitForRows(url: string): Promise<Session> {
-  const app = openApp(url);
-  await waitFor(() => screen.getByText("Token 1"));
-  return app;
+async function submit(): Promise<void> {
+  await screen.findByTestId("render-edit-submit");
+  await waitFor(() => expect(submitButton().disabled).toBe(false));
+  await clickElement(submitButton());
 }
 
-async function waitForEnabled(testId: string): Promise<HTMLButtonElement> {
-  const btn = screen.getByTestId(testId) as HTMLButtonElement;
-  await waitFor(() => expect(btn.disabled).toBe(false));
-  return btn;
+async function createRecord(): Promise<void> {
+  await screen.findByTestId("field-name");
+  typeInto("name", "New Token");
+  await submit();
 }
 
-async function submit({ user }: Session): Promise<void> {
-  await user.click(await waitForEnabled("render-edit-submit"));
+async function renameRecord(): Promise<void> {
+  await screen.findByTestId("field-name");
+  await waitFor(() => expect(inputOf("name").value).toBe("Token 1"));
+  typeInto("name", "Renamed");
+  await submit();
 }
 
-async function inputOf(fieldId: string): Promise<HTMLInputElement> {
-  const field = await screen.findByTestId(`field-${fieldId}`);
-  return field.querySelector("input") as HTMLInputElement;
-}
-
-async function fill(fieldId: string, value: string): Promise<void> {
-  fireEvent.change(await inputOf(fieldId), { target: { value } });
-}
-
-async function renameLoadedRecord(): Promise<void> {
-  const input = await inputOf("name");
-  await waitFor(() => expect(input.value).toBe("Token 1"));
-  fireEvent.change(input, { target: { value: "Renamed" } });
-}
-
-async function confirmSecret({ user }: Session): Promise<void> {
-  await waitFor(() => screen.getByTestId("kumiko-screen-secret-mint-reveal"));
-  await user.click(await waitForEnabled("kumiko-screen-secret-mint-confirm"));
-}
-
-async function deleteRecord({ click }: Session): Promise<void> {
+async function deleteRecord(): Promise<void> {
   await screen.findByTestId("field-name");
   await click("render-edit-delete");
   await click("render-edit-delete-dialog-confirm");
 }
 
-const path = () => window.location.pathname;
-const param = (name: string) => new URLSearchParams(window.location.search).get(name);
-const waitForPath = (expected: string) => waitFor(() => expect(path()).toBe(expected));
-
-function expectAt(pathname: string, search: string): void {
-  expect(path()).toBe(pathname);
-  expect(window.location.search).toBe(search);
+async function mintSecret(): Promise<void> {
+  await screen.findByTestId("field-label");
+  typeInto("label", "My token");
+  await submit();
+  await screen.findByTestId("kumiko-screen-secret-mint-reveal");
+  const confirm = screen.getByTestId<HTMLButtonElement>("kumiko-screen-secret-mint-confirm");
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  await clickElement(confirm);
 }
 
-const SORTED_LIST = "token-list?token-list.sort=name&token-list.dir=desc";
+/** The place a URL names: its path and its decoded params. */
+const place = (url: string) => {
+  const { pathname, searchParams } = new URL(url, "http://app.test");
+  return { path: pathname, ...Object.fromEntries(searchParams) };
+};
+const here = () => place(window.location.href);
+const arriveAt = (url: string, params = {}) =>
+  waitFor(() => expect(here()).toEqual({ ...place(url), ...params }));
 
-function expectSortRestored(): void {
-  expect(param("token-list.sort")).toBe("name");
-  expect(param("token-list.dir")).toBe("desc");
-  expect(param("returnTo")).toBeNull();
-}
+resetUrlAfterEach();
 
-const manipulated = [
-  "unknown-screen",
-  "//evil.com",
-  "https://evil.com",
-  "tokens:screen:settings",
-  "admin-only",
-  "token-create",
-  "settings/x/y",
-].map((value): [string, string, string] => [
-  `7. manipulated returnTo=${value} falls back to cancelTarget`,
-  `/token-create?returnTo=${encodeURIComponent(value)}`,
-  "/token-list",
-]);
+const toolbar = (id: string) => `render-list-toolbar-action-${id}`;
+const headerJump = "render-edit-action-jump";
+const withReturnTo = (url: string, returnTo: string) =>
+  `${url}?${new URLSearchParams({ returnTo })}`;
 
-describe("returnTo", () => {
-  afterEach(() => {
-    window.history.replaceState(null, "", "/");
+const finishes = { cancel, submit, createRecord, renameRecord, deleteRecord, mintSecret };
+type Finish = keyof typeof finishes;
+
+describe("a jump from a screen comes back to it", () => {
+  const sortedList = "/token-list?token-list.sort=name&token-list.dir=desc";
+
+  test.each<[start: string, jump: string, form: string, Finish]>([
+    ["/settings", toolbar("create"), "/token-create", "cancel"],
+    ["/settings", toolbar("create"), "/token-create", "mintSecret"],
+    ["/settings", toolbar("action"), "/token-action", "submit"],
+    ["/settings", toolbar("action"), "/token-action", "cancel"],
+    ["/settings", "render-list-create", "/token-edit", "createRecord"],
+    ["/settings", toolbar("stats"), "/token-action", "cancel"],
+    ["/settings", "row-stat-1-action-stats-row", "/token-action", "cancel"],
+    ["/token-list", toolbar("create"), "/token-create", "cancel"],
+    ["/token-tabs/tok-1?tab=keys", headerJump, "/token-action", "cancel"],
+    ["/token-tabs-mint/tok-1?tab=keys", headerJump, "/token-create", "cancel"],
+    ["/token-tabs-mint/tok-1?tab=keys", headerJump, "/token-create", "mintSecret"],
+    [sortedList, "render-list-create", "/token-edit", "createRecord"],
+    [sortedList, "row-tok-1-action-edit", "/token-edit/tok-1", "deleteRecord"],
+  ])("%s → %s → %s → %s", async (start, jump, form, finish) => {
+    openApp(start);
+    await click(jump);
+    await arriveAt(form, { returnTo: start.slice(1) });
+    await finishes[finish]();
+    await arriveAt(start);
   });
 
-  test.each<[string, string, string]>([
-    ["1. embedded list create sets returnTo=settings; cancel returns", "/settings", "settings"],
-    ["8. non-embedded list create sets returnTo=token-list", "/token-list", "token-list"],
-  ])("%s", async (_name, start, returnTo) => {
-    const { click } = await openAndWaitForRows(start);
-    await click("render-list-toolbar-action-create");
-    expectAt("/token-create", `?returnTo=${returnTo}`);
-    await click("render-edit-cancel");
-    expect(path()).toBe(start);
+  test("a relatedList jump also prefills its parentParam", async () => {
+    openApp("/token-detail/tok-1");
+    await click(toolbar("related"));
+    await arriveAt("/token-action", { returnTo: "token-detail/tok-1", id: "tok-1" });
   });
 
-  test("2. embedded list create → submit reveals the secret → confirm returns to settings", async () => {
-    const app = await openAndWaitForRows("/settings");
-    await app.click("render-list-toolbar-action-create");
-    expect(path()).toBe("/token-create");
-    await fill("label", "My token");
-    await submit(app);
-    await confirmSecret(app);
-    expect(path()).toBe("/settings");
+  test("a row action whose redirect names the record lands there, not on returnTo", async () => {
+    openApp("/settings");
+    await click("row-tok-1-actions-menu");
+    await click("row-tok-1-action-open");
+    await arriveAt("/token-open", { returnTo: "settings" });
+    await submit();
+    await arriveAt("/token-edit/tok-1");
   });
 
-  test("3. embedded list toolbar action → submit returns to settings", async () => {
-    const app = await openAndWaitForRows("/settings");
-    await app.click("render-list-toolbar-action-action");
-    expectAt("/token-action", "?returnTo=settings");
-    await submit(app);
-    await waitForPath("/settings");
+  test("a chain edit(returnTo=settings) → action → cancel → save unwinds step by step", async () => {
+    openApp("/token-edit/tok-1?returnTo=settings");
+    await click(headerJump);
+    await arriveAt("/token-action/tok-1", { returnTo: "token-edit/tok-1?returnTo=settings" });
+    await cancel();
+    await arriveAt("/token-edit/tok-1?returnTo=settings");
+    await renameRecord();
+    await arriveAt("/settings");
   });
 
-  test("3b. embedded list toolbar action → cancel returns to settings", async () => {
-    const { click } = await openAndWaitForRows("/settings");
-    await click("render-list-toolbar-action-action");
-    expect(path()).toBe("/token-action");
-    await click("render-edit-cancel");
-    expect(path()).toBe("/settings");
-  });
-
-  test("4. + New on embedded list → token-edit create → save returns to settings", async () => {
-    const app = await openAndWaitForRows("/settings");
-    await app.click("render-list-create");
-    expectAt("/token-edit", "?returnTo=settings");
-    await fill("name", "New Token");
-    await submit(app);
-    await waitForPath("/settings");
-  });
-
-  test("5. row action with a record-targeting redirect lands on token-edit/<id>, not settings", async () => {
-    const app = await openAndWaitForRows("/settings");
-    await app.click("row-tok-1-actions-menu");
-    await app.click("row-tok-1-action-open");
-    expectAt("/token-open", "?returnTo=settings");
-    await submit(app);
-    await waitForPath("/token-edit/tok-1");
-  });
-
-  test.each<[string, string, string]>([
-    ["6. no returnTo → cancel falls back to cancelTarget", "/token-create", "/token-list"],
-    ...manipulated,
-    ["10. no returnTo → action cancel falls back to its redirect", "/token-action", "/token-list"],
+  const nested = withReturnTo("token-list", "token-detail?returnTo=settings");
+  test.each([
     [
-      "14. entityEdit update with returnTo=settings → cancel returns to settings",
-      "/token-edit/tok-1?returnTo=settings",
-      "/settings",
+      "a chain already at the depth cap loses its nested part, not the jump",
+      withReturnTo("/token-edit/tok-1", nested),
+      "/token-action/tok-1",
+      "/token-edit/tok-1",
     ],
     [
-      "17. manipulated entityId (returnTo=token-edit/%2e%2e) → cancel falls back to cancelTarget",
-      "/token-create?returnTo=token-edit/%2e%2e",
-      "/token-list",
+      "an over-long host state is dropped, the jump still works",
+      `/token-tabs/tok-1?tab=keys&note=${"x".repeat(600)}`,
+      "/token-action",
+      "/token-tabs/tok-1",
     ],
-  ])("%s", async (_name, url, expected) => {
-    const { click } = openApp(url);
-    await click("render-edit-cancel");
-    expect(path()).toBe(expected);
+  ])("%s", async (_name, start, form, record) => {
+    openApp(start);
+    await click(headerJump);
+    await arriveAt(form, { returnTo: record.slice(1) });
+    await cancel();
+    await arriveAt(record);
+  });
+});
+
+describe("a form opened by URL", () => {
+  test.each<[string, string, Finish, string]>([
+    ["cancelTarget", "/token-create", "cancel", "/token-list"],
+    ["redirect", "/token-create", "mintSecret", "/token-list"],
+    ["its redirect", "/token-action", "cancel", "/token-list"],
+    ["its redirect", "/token-action", "submit", "/token-list"],
+    ["the entity's list", "/token-edit", "createRecord", "/token-list"],
+    ["returnTo", "/token-edit/tok-1?returnTo=settings", "cancel", "/settings"],
+    ["returnTo", "/token-edit/tok-1?returnTo=settings", "renameRecord", "/settings"],
+    ["returnTo", "/token-edit/tok-1?returnTo=settings", "deleteRecord", "/settings"],
+    // returnTo names another screen of the record that is gone after the delete.
+    ["the list", "/token-edit/tok-1?returnTo=token-detail/tok-1", "deleteRecord", "/token-list"],
+  ])("goes to %s: %s → %s", async (_target, url, finish, end) => {
+    openApp(url);
+    await finishes[finish]();
+    await arriveAt(end);
   });
 
-  test("9. no returnTo → action submit falls back to its own redirect", async () => {
-    await submit(openApp("/token-action"));
-    await waitForPath("/token-list");
+  test.each([
+    "unknown-screen",
+    "//evil.com",
+    "https://evil.com",
+    "tokens:screen:settings",
+    "admin-only",
+    "token-create",
+    "settings/x/y",
+    "token-edit/..",
+    "token-edit/%2e%2e",
+  ])("a manipulated returnTo=%s falls back to cancelTarget", async (returnTo) => {
+    openApp(withReturnTo("/token-create", returnTo));
+    await cancel();
+    await arriveAt("/token-list");
   });
 
-  test("11. no returnTo → mint submit → reveal → confirm falls back to redirect", async () => {
-    const app = openApp("/token-create");
-    await fill("label", "My token");
-    await submit(app);
-    await confirmSecret(app);
-    expect(path()).toBe("/token-list");
-  });
-
-  test("12. no returnTo → token-edit create save falls back to the entity's list", async () => {
-    const app = openApp("/token-edit");
-    await fill("name", "New Token");
-    await submit(app);
-    await waitForPath("/token-list");
-  });
-
-  test("13. entityEdit update with returnTo=settings → save returns to settings", async () => {
-    const app = openApp("/token-edit/tok-1?returnTo=settings");
-    await renameLoadedRecord();
-    await submit(app);
-    await waitForPath("/settings");
-  });
-
-  test.each<[string, string, string]>([
-    ["15. delete with returnTo=settings returns to settings", "settings", "/settings"],
-    [
-      "16. delete-guard: returnTo pointing at the deleted record falls back to the list",
-      "token-detail/tok-1",
-      "/token-list",
-    ],
-  ])("%s", async (_name, returnTo, expected) => {
-    await deleteRecord(openApp(`/token-edit/tok-1?returnTo=${returnTo}`));
-    await waitForPath(expected);
-  });
-
-  test.each<[string, string]>([
-    ["18. embedded projectionList toolbar", "render-list-toolbar-action-stats-action"],
-    ["19. embedded projectionList row action", "row-stat-1-action-stats-row-action"],
-  ])("%s navigate carries returnTo=settings", async (_name, testId) => {
-    await openApp("/settings").click(testId);
-    expectAt("/token-action", "?returnTo=settings");
-  });
-
-  test("20. relatedList toolbar navigate sets returnTo=<detail>/<id> and its parentParam prefill", async () => {
-    await openApp("/token-detail/tok-1").click("render-list-toolbar-action-related-action");
-    expect(path()).toBe("/token-action");
-    expect(param("returnTo")).toBe("token-detail/tok-1");
-    expect(param("id")).toBe("tok-1");
-  });
-
-  test("21. projectionDetail ?tab=keys → header action → cancel returns to the same tab", async () => {
-    const { click } = openApp("/token-tabs/tok-1?tab=keys");
-    await click("render-edit-action-tabs-action");
-    expect(path()).toBe("/token-action");
-    expect(param("returnTo")).toBe("token-tabs/tok-1?tab=keys");
-
-    await click("render-edit-cancel");
-    expect(path()).toBe("/token-tabs/tok-1");
-    expect(param("tab")).toBe("keys");
-  });
-
-  test("21b. projectionDetail ?tab=keys → secretMint → cancel returns to the same tab", async () => {
-    const { click } = openApp("/token-tabs-mint/tok-1?tab=keys");
-    await click("render-edit-action-mint-action");
-    expect(path()).toBe("/token-create");
-    expect(param("returnTo")).toBe("token-tabs-mint/tok-1?tab=keys");
-
-    await click("render-edit-cancel");
-    expect(path()).toBe("/token-tabs-mint/tok-1");
-    expect(param("tab")).toBe("keys");
-    expect(param("returnTo")).toBeNull();
-  });
-
-  test("21c. projectionDetail ?tab=keys → secretMint → confirm after reveal returns to the same tab", async () => {
-    const app = openApp("/token-tabs-mint/tok-1?tab=keys");
-    await app.click("render-edit-action-mint-action");
-    await fill("label", "My token");
-    await submit(app);
-    await confirmSecret(app);
-    await waitForPath("/token-tabs-mint/tok-1");
-    expect(param("tab")).toBe("keys");
-    expect(param("returnTo")).toBeNull();
-  });
-
-  test("22. list with sort in the URL → create → save restores the sort", async () => {
-    const app = await openAndWaitForRows(`/${SORTED_LIST}`);
-    await app.click("render-list-create");
-    expect(path()).toBe("/token-edit");
-    expect(param("returnTo")).toBe(SORTED_LIST);
-
-    await fill("name", "New Token");
-    await submit(app);
-    await waitForPath("/token-list");
-    expectSortRestored();
-  });
-
-  test("22b. list with sort in the URL → open record → delete restores the sort", async () => {
-    const app = await openAndWaitForRows(`/${SORTED_LIST}`);
-    await app.click("row-tok-1-action-edit");
-    await waitForPath("/token-edit/tok-1");
-    expect(param("returnTo")).toBe(SORTED_LIST);
-
-    await deleteRecord(app);
-    await waitForPath("/token-list");
-    expectSortRestored();
-  });
-
-  test("23. chain: edit(returnTo=settings) → action form → cancel → edit → save → settings", async () => {
-    const app = openApp("/token-edit/tok-1?returnTo=settings");
-    await app.click("render-edit-action-edit-action");
-    expect(path()).toBe("/token-action/tok-1");
-    expect(param("returnTo")).toBe("token-edit/tok-1?returnTo=settings");
-
-    await app.click("render-edit-cancel");
-    expect(path()).toBe("/token-edit/tok-1");
-    expect(param("returnTo")).toBe("settings");
-
-    await renameLoadedRecord();
-    await submit(app);
-    await waitForPath("/settings");
-  });
-
-  test("24. a chain already at the depth cap loses its nested part, not the jump", async () => {
-    const nested = `token-list?returnTo=${encodeURIComponent("token-detail?returnTo=settings")}`;
-    const { click } = openApp(`/token-edit/tok-1?returnTo=${encodeURIComponent(nested)}`);
-    await click("render-edit-action-edit-action");
-    expect(path()).toBe("/token-action/tok-1");
-    expect(param("returnTo")).toBe("token-edit/tok-1");
-
-    await click("render-edit-cancel");
-    expect(path()).toBe("/token-edit/tok-1");
-  });
-
-  test("25. an over-long host state is dropped, the jump still works", async () => {
-    const { click } = openApp(`/token-tabs/tok-1?tab=keys&note=${"x".repeat(600)}`);
-    await click("render-edit-action-tabs-action");
-    expect(path()).toBe("/token-action");
-    expect(param("returnTo")).toBe("token-tabs/tok-1");
-
-    await click("render-edit-cancel");
-    expectAt("/token-tabs/tok-1", "");
+  test("a singleton ignores returnTo: saving flips it to the update form in place", async () => {
+    const write = openApp("/profile-edit?returnTo=settings");
+    await screen.findByTestId("field-title");
+    typeInto("title", "Saved title");
+    await submit();
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(inputOf("title").value).toBe("Saved"));
+    expect(path()).toBe("/profile-edit");
   });
 });

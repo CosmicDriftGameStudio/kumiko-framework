@@ -221,16 +221,16 @@ describe("layout main-side", () => {
   test("a desktop stacks main panels left, side panels right, no top row", async () => {
     showDashboard(panels, {}, { board, width: 1280 });
     await findPanel("a");
-    expect(panelIds(column("main"))).toEqual(["a", "b"]);
-    expect(panelIds(column("side")).sort()).toEqual(["s1", "s2"]);
+    expect(panelIds(column("main"))).toStrictEqual(["a", "b"]);
+    expect(panelIds(column("side")).sort()).toStrictEqual(["s1", "s2"]);
     expect(screen.queryByTestId("dashboard-column-top")).toBeNull();
   });
 
   test("top panels stand above both columns, in declared order", async () => {
     showDashboard([top1, text("a", "A"), top2], {}, { board, width: 1280 });
     await findPanel("a");
-    expect(panelIds(column("top"))).toEqual(["t1", "t2"]);
-    expect(panelIds(column("main"))).toEqual(["a"]);
+    expect(panelIds(column("top"))).toStrictEqual(["t1", "t2"]);
+    expect(panelIds(column("main"))).toStrictEqual(["a"]);
     expect(within(column("side")).queryByTestId(/^dashboard-panel-/)).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe("layout main-side", () => {
     await findPanel("a");
     expect(noPanel("s1")).toBe(false);
     expect(screen.queryByTestId("dashboard-column-side")).toBeNull();
-    expect(panelIds(container)).toEqual(["a", "s1", "b", "s2"]);
+    expect(panelIds(container)).toStrictEqual(["a", "s1", "b", "s2"]);
   });
 
   test("sideWidth wide gives the side column two fifths, by default a third", async () => {

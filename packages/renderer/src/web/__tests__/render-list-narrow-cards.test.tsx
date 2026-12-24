@@ -159,11 +159,9 @@ describe("what stands where in a card", () => {
       cellOf("u1", "to"),
       cellOf("u1", "city"),
     ]);
-    expect(Array.from(meta.children).map((line) => line.lastElementChild?.textContent)).toEqual([
-      "4. Okt. 2026",
-      "5. Okt.",
-      "Köln",
-    ]);
+    expect(
+      Array.from(meta.children).map((line) => line.lastElementChild?.textContent),
+    ).toStrictEqual(["4. Okt. 2026", "5. Okt.", "Köln"]);
     expect(meta.className).not.toContain("overflow-hidden");
     expect(meta.parentElement?.className).not.toContain("overflow-hidden");
     expect(document.querySelector("[class*='max-h-']")).toBeNull();

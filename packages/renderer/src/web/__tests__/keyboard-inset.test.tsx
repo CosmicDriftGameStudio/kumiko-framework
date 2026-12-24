@@ -1,108 +1,77 @@
 // iOS Safari ignores interactive-widget=resizes-content, so fixed bottom bars follow
 // window.visualViewport instead.
-
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act } from "react";
-import { defaultPrimitives } from "../primitives/index.tsx";
+import { afterEach, expect, test } from "bun:test";
 import { StickyActionBar } from "../primitives/sticky-action-bar.tsx";
-import { render, screen, setViewportWidth } from "./test-utils.tsx";
+import { Button, Form } from "./_primitives-helpers.tsx";
+import {
+  act,
+  render,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+} from "./test-utils.tsx";
 
 class FakeVisualViewport extends EventTarget {
-  constructor(
-    public height: number,
-    public offsetTop = 0,
-  ) {
-    super();
+  height = window.innerHeight;
+  offsetTop = 0;
+
+  /** The keyboard takes this many pixels, the page is scrolled by offsetTop under it. */
+  takeAway(keyboardPx: number, offsetTop = 0, event = "resize"): void {
+    this.height = window.innerHeight - keyboardPx;
+    this.offsetTop = offsetTop;
+    this.dispatchEvent(new Event(event));
   }
 }
 
-const originalDescriptor = Object.getOwnPropertyDescriptor(window, "visualViewport");
+const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+const setVisualViewport = (descriptor: PropertyDescriptor) =>
+  Object.defineProperty(window, "visualViewport", { configurable: true, ...descriptor });
 
-function installVisualViewport(value: FakeVisualViewport | undefined): void {
-  Object.defineProperty(window, "visualViewport", { configurable: true, value });
+function openKeyboard(keyboardPx: number): FakeVisualViewport {
+  const viewport = new FakeVisualViewport();
+  viewport.takeAway(keyboardPx);
+  setVisualViewport({ value: viewport });
+  return viewport;
 }
 
+restoreViewportWidthAfterEach();
 afterEach(() => {
-  if (originalDescriptor !== undefined) {
-    Object.defineProperty(window, "visualViewport", originalDescriptor);
-  } else {
-    Reflect.deleteProperty(window, "visualViewport");
-  }
+  Reflect.deleteProperty(window, "visualViewport");
+  if (original !== undefined) setVisualViewport(original);
 });
 
-function renderBar(): HTMLElement {
-  render(
-    <StickyActionBar testId="bar">
-      <button type="button">Save</button>
-    </StickyActionBar>,
-  );
+function showBar(): HTMLElement {
+  render(<StickyActionBar testId="bar">Save</StickyActionBar>);
   return screen.getByTestId("bar");
 }
 
-describe("StickyActionBar keyboard inset", () => {
-  test("lifts the bar by the height the keyboard takes from the visual viewport", () => {
-    installVisualViewport(new FakeVisualViewport(window.innerHeight - 300));
-    expect(renderBar().style.bottom).toBe("300px");
-  });
-
-  test("a visual viewport resize event updates the offset, offsetTop is subtracted", () => {
-    const viewport = new FakeVisualViewport(window.innerHeight);
-    installVisualViewport(viewport);
-    const bar = renderBar();
-    expect(bar.style.bottom).toBe("");
-    act(() => {
-      viewport.height = window.innerHeight - 250;
-      viewport.dispatchEvent(new Event("resize"));
-    });
-    expect(bar.style.bottom).toBe("250px");
-    act(() => {
-      viewport.offsetTop = 50;
-      viewport.dispatchEvent(new Event("scroll"));
-    });
-    expect(bar.style.bottom).toBe("200px");
-    act(() => {
-      viewport.height = window.innerHeight;
-      viewport.offsetTop = 0;
-      viewport.dispatchEvent(new Event("resize"));
-    });
-    expect(bar.style.bottom).toBe("");
-  });
-
-  test("without a visual viewport the bar gets no inline style", () => {
-    installVisualViewport(undefined);
-    expect(renderBar().hasAttribute("style")).toBe(false);
-  });
+test("a sticky action bar is lifted by the keyboard and follows it", () => {
+  const viewport = openKeyboard(300);
+  const { style } = showBar();
+  expect(style.bottom).toBe("300px");
+  act(() => viewport.takeAway(250));
+  expect(style.bottom).toBe("250px");
+  act(() => viewport.takeAway(250, 50, "scroll"));
+  expect(style.bottom).toBe("200px");
+  act(() => viewport.takeAway(0));
+  expect(style.bottom).toBe("");
 });
 
-describe("pinned narrow FormFooter keyboard inset", () => {
-  const { Form, Button } = defaultPrimitives;
-  let wideInnerWidth = 0;
-  beforeEach(() => {
-    wideInnerWidth = window.innerWidth;
-    setViewportWidth(390);
-  });
-  afterEach(() => {
-    setViewportWidth(wideInnerWidth);
-  });
+test("without a visual viewport the bar gets no inline style", () => {
+  setVisualViewport({ value: undefined });
+  expect(showBar().hasAttribute("style")).toBe(false);
+});
 
-  function renderPinned(): HTMLElement {
-    render(
-      <Form onSubmit={() => {}} fillHeight stickyActions actions={<Button>Save</Button>} testId="f">
-        <div>body</div>
-      </Form>,
-    );
-    return screen.getByTestId("f-actions");
-  }
-
-  test("lifts the in-flow footer by the keyboard height", () => {
-    installVisualViewport(new FakeVisualViewport(window.innerHeight - 300));
-    const footer = renderPinned();
-    expect(footer.style.transform).toBe("translateY(-300px)");
-    expect(footer.style.position).toBe("relative");
-  });
-
-  test("without keyboard inset the footer gets no inline style", () => {
-    installVisualViewport(new FakeVisualViewport(window.innerHeight));
-    expect(renderPinned().hasAttribute("style")).toBe(false);
-  });
+test.each([
+  [300, "transform: translateY(-300px); position: relative; z-index: 10;"],
+  [0, null],
+])("a pinned form footer on a phone, keyboard of %ipx: style %p", (keyboardPx, style) => {
+  setViewportWidth(390);
+  openKeyboard(keyboardPx);
+  render(
+    <Form onSubmit={() => {}} fillHeight stickyActions actions={<Button>Save</Button>} testId="f">
+      body
+    </Form>,
+  );
+  expect(screen.getByTestId("f-actions").getAttribute("style")).toBe(style);
 });

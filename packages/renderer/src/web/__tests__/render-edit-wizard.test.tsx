@@ -186,7 +186,7 @@ describe("wizard step rail", () => {
     ]);
     const current = () =>
       [0, 1].map((index) => rail(`step-${index}`)?.getAttribute("aria-current"));
-    expect(current()).toEqual(["step", null]);
+    expect(current()).toStrictEqual(["step", null]);
     expect(nextButton()?.textContent).toContain("Details");
     // One copy in the rail, one in the step's own header for narrow screens.
     const copies = screen.getAllByText("Name the order.");
@@ -196,7 +196,7 @@ describe("wizard step rail", () => {
     expect([subtitle(0), subtitle(1)]).toEqual([null, null]);
 
     await next();
-    expect(current()).toEqual([null, "step"]);
+    expect(current()).toStrictEqual([null, "step"]);
     // Step 1 stays mounted but hidden: only its own header copy remains.
     expect(screen.getAllByText("Name the order.")).toHaveLength(1);
     expect(screen.getAllByText("Count the items.")).toHaveLength(2);

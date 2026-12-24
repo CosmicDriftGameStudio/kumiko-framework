@@ -1,278 +1,203 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityEditScreenDefinition,
-  ProjectionDetailScreenDefinition,
-  ScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { act, fireEvent, waitFor } from "@testing-library/react";
+// How a read-only file value shows: name and download per file, a preview for PDFs, a gallery with
+// lightbox for pictures, and the same through `renderer: { format }` of a screen field.
+
+import { describe, expect, test } from "bun:test";
 import type { ComponentProps } from "react";
-import { DispatcherProvider, type FeatureSchema, KumikoScreen } from "../../index.ts";
+import { RelatedPhotoGrid } from "../../components/related-photo-grid.tsx";
 import { FileValueList } from "../primitives/file-value-list.tsx";
-import { createMockDispatcher, render } from "./test-utils.tsx";
+import { stubFetch, withFiles } from "./_file-meta-stage.tsx";
+import { editScreen, entityWith, section } from "./_render-edit-stage.tsx";
+import { click, mountScreen, render, screen, waitFor } from "./test-utils.tsx";
 
-const PDF_ID = "11111111-2222-4333-8444-555555555555";
-const PNG_ID = "66666666-7777-4888-8999-000000000000";
-const NEWER_PDF_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-const SECOND_PNG_ID = "12121212-3434-4565-8787-909090909090";
-const realFetch = globalThis.fetch;
+const PDF = "11111111-2222-4333-8444-555555555555";
+const PNG = "66666666-7777-4888-8999-000000000000";
+const NEWER_PDF = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const SECOND_PNG = "12121212-3434-4565-8787-909090909090";
 
-const METAS: Record<string, { fileName: string; mimeType: string }> = {
-  [PDF_ID]: { fileName: "Rechnung-Oktober.pdf", mimeType: "application/pdf" },
-  [PNG_ID]: { fileName: "Beleg-Foto.png", mimeType: "image/png" },
-  [NEWER_PDF_ID]: { fileName: "Expose-November.pdf", mimeType: "application/pdf" },
-  [SECOND_PNG_ID]: { fileName: "Zweites-Foto.png", mimeType: "image/png" },
-};
-
-beforeEach(() => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (!url.startsWith("/api/files/meta?ids=")) return new Response("not found", { status: 404 });
-    const files = Object.entries(METAS)
-      .filter(([id]) => url.includes(id))
-      .map(([id, meta]) => ({ id, ...meta, size: 1 }));
-    return new Response(JSON.stringify({ files }), { status: 200 });
-  }) as unknown as typeof fetch;
-});
-afterEach(() => {
-  globalThis.fetch = realFetch;
+withFiles({
+  [PDF]: { fileName: "Rechnung-Oktober.pdf" },
+  [PNG]: { fileName: "Beleg-Foto.png", mimeType: "image/png" },
+  [NEWER_PDF]: { fileName: "Expose-November.pdf" },
+  [SECOND_PNG]: { fileName: "Zweites-Foto.png", mimeType: "image/png" },
 });
 
-function renderList(fileIds: string[], props: Partial<ComponentProps<typeof FileValueList>> = {}) {
-  return render(<FileValueList fileIds={fileIds} testId="files" {...props} />);
-}
-
-const clickInAct = (element: HTMLElement) =>
-  act(async () => {
-    fireEvent.click(element);
-  });
+const showList = (fileIds: string[], props: Partial<ComponentProps<typeof FileValueList>> = {}) =>
+  render(<FileValueList fileIds={fileIds} testId="files" {...props} />);
+const toggleOf = (id: string) => screen.queryByTestId(`files-${id}-preview-toggle`);
+const previewOf = (id: string) => screen.queryByTestId(`file-preview-${id}`);
 
 describe("FileValueList", () => {
   test("lists name and download link per file, and a preview toggle only for the PDF", async () => {
-    const { findByText, getByTestId, queryByTestId } = renderList([PDF_ID, PNG_ID]);
-    await findByText("Beleg-Foto.png");
-    await findByText("Rechnung-Oktober.pdf");
-    for (const id of [PDF_ID, PNG_ID]) {
-      expect(getByTestId(`files-${id}-download`).getAttribute("href")).toBe(`/api/files/${id}`);
-    }
-    getByTestId(`files-${PDF_ID}-preview-toggle`);
-    expect(queryByTestId(`files-${PNG_ID}-preview-toggle`)).toBeNull();
+    showList([PDF, PNG]);
+    await screen.findByText("Beleg-Foto.png");
+    await screen.findByText("Rechnung-Oktober.pdf");
+    const hrefOf = (id: string) => screen.getByTestId(`files-${id}-download`).getAttribute("href");
+    expect([PDF, PNG].map(hrefOf)).toEqual([`/api/files/${PDF}`, `/api/files/${PNG}`]);
+    // Only asImages turns a picture into a button.
+    const buttons = screen.getAllByRole("button").map((button) => button.dataset["testid"]);
+    expect(buttons).toStrictEqual([`files-${PDF}-preview-toggle`]);
   });
 
-  test("the toggle mounts and hides the PDF preview container", async () => {
-    const { findByTestId, getByTestId, queryByTestId } = renderList([PDF_ID]);
-    const toggle = await findByTestId(`files-${PDF_ID}-preview-toggle`);
-    expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull();
-    await clickInAct(toggle);
-    getByTestId(`file-preview-${PDF_ID}`);
-    await clickInAct(toggle);
-    await waitFor(() => expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull());
+  test("the preview starts closed, the toggle opens and closes it", async () => {
+    showList([PDF]);
+    const toggle = await screen.findByTestId(`files-${PDF}-preview-toggle`);
+    expect(previewOf(PDF)).toBeNull();
+    await click(toggle);
+    expect(previewOf(PDF)).not.toBeNull();
+    await click(toggle);
+    await waitFor(() => expect(previewOf(PDF)).toBeNull());
   });
 
-  test("previewOpenByDefault opens only the newest file's preview, the last uploaded id", async () => {
-    const { findByTestId, getByTestId, queryByTestId } = renderList([PDF_ID, NEWER_PDF_ID], {
-      previewOpenByDefault: true,
-    });
-    await findByTestId(`file-preview-${NEWER_PDF_ID}`);
-    getByTestId(`files-${PDF_ID}-preview-toggle`);
-    expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull();
+  test("previewOpenByDefault opens only the last uploaded file", async () => {
+    showList([PDF, NEWER_PDF], { previewOpenByDefault: true });
+    await waitFor(() => expect(previewOf(NEWER_PDF)).not.toBeNull());
+    expect(toggleOf(PDF)).not.toBeNull();
+    expect(previewOf(PDF)).toBeNull();
   });
 
-  test("without previewOpenByDefault the preview starts closed", async () => {
-    const { findByTestId, queryByTestId } = renderList([PDF_ID]);
-    await findByTestId(`files-${PDF_ID}-preview-toggle`);
-    expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull();
-  });
-
-  test("a non-uuid id is plain text and triggers no request", () => {
-    let requests = 0;
-    globalThis.fetch = (async () => {
-      requests += 1;
-      return new Response("{}");
-    }) as unknown as typeof fetch;
-    const { getByText, container } = renderList(["../x"]);
-    getByText("../x");
-    expect(container.querySelector("a")).toBeNull();
-    expect(requests).toBe(0);
+  test.each([
+    ["list", false],
+    ["gallery", true],
+  ])("a non-uuid id is plain text in the %s and triggers no request", (_name, asImages) => {
+    const requests = stubFetch(() => Response.json({}));
+    const { container } = showList(["../x"], { asImages });
+    expect(container.textContent).toContain("../x");
+    expect(container.querySelector("a, button")).toBeNull();
+    expect(requests).toEqual([]);
   });
 });
 
 describe("FileValueList as picture gallery", () => {
-  const renderGallery = (...fileIds: string[]) =>
-    renderList(fileIds, { asImages: true, testId: "pics" });
+  async function openPicture(name: string): Promise<void> {
+    showList([PNG, SECOND_PNG], { asImages: true });
+    await screen.findByText("Beleg-Foto.png");
+    await screen.findByText("Zweites-Foto.png");
+    await click(screen.getByRole("button", { name: `View: ${name}` }));
+  }
 
-  test("each photo is a button that opens the lightbox on that photo, with download in it", async () => {
-    const { findByText, getByRole, getByAltText, queryByAltText } = renderGallery(
-      PNG_ID,
-      SECOND_PNG_ID,
-    );
-    await findByText("Beleg-Foto.png");
-    await findByText("Zweites-Foto.png");
-    await clickInAct(getByRole("button", { name: "View: Zweites-Foto.png" }));
-    expect(getByAltText("Zweites-Foto.png").getAttribute("src")).toBe(
-      `/api/files/${SECOND_PNG_ID}`,
-    );
-    expect(queryByAltText("Beleg-Foto.png")).toBeNull();
+  test("each photo is a button that opens the lightbox on it, with its download", async () => {
+    await openPicture("Zweites-Foto.png");
+    const url = `/api/files/${SECOND_PNG}`;
+    expect(screen.getByAltText("Zweites-Foto.png").getAttribute("src")).toBe(url);
+    expect(screen.queryByAltText("Beleg-Foto.png")).toBeNull();
     // The page behind the open lightbox is hidden from the tree, so this is the link inside it.
-    expect(getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
-      `/api/files/${SECOND_PNG_ID}`,
-    );
+    expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(url);
   });
 
   test("the lightbox pages through all photos of the field", async () => {
-    const { findByText, getByRole, getByLabelText, getByAltText } = renderGallery(
-      PNG_ID,
-      SECOND_PNG_ID,
-    );
-    await findByText("Zweites-Foto.png");
-    await clickInAct(getByRole("button", { name: "View: Beleg-Foto.png" }));
-    getByAltText("Beleg-Foto.png");
-    await clickInAct(getByLabelText(/next/i));
-    getByAltText("Zweites-Foto.png");
+    await openPicture("Beleg-Foto.png");
+    expect(screen.queryByAltText("Beleg-Foto.png")).not.toBeNull();
+    await click(screen.getByLabelText(/next/i));
+    expect(screen.queryByAltText("Zweites-Foto.png")).not.toBeNull();
   });
 
   test("the photo stands above its name and a download link", async () => {
-    const { findByText, getByTestId, getByRole } = renderGallery(PNG_ID);
-    await findByText("Beleg-Foto.png");
-    getByTestId(`pics-${PNG_ID}-image`);
-    const link = getByRole("link", { name: "Download" });
+    showList([PNG], { asImages: true });
+    await screen.findByText("Beleg-Foto.png");
+    expect(screen.queryByTestId(`files-${PNG}-image`)).not.toBeNull();
+    const link = screen.getByRole("link", { name: "Download" });
     expect(link.getAttribute("download")).toBe("Beleg-Foto.png");
-    expect(link.getAttribute("href")).toBe(`/api/files/${PNG_ID}`);
-  });
-
-  test("a non-uuid id stays plain text without a button", () => {
-    const { getByText, container } = renderGallery("../x");
-    getByText("../x");
-    expect(container.querySelector("button")).toBeNull();
-  });
-
-  test("without asImages the list has no picture buttons", async () => {
-    const { findByText, container } = renderList([PNG_ID]);
-    await findByText("Beleg-Foto.png");
-    expect(container.querySelector("button")).toBeNull();
+    expect(link.getAttribute("href")).toBe(`/api/files/${PNG}`);
   });
 });
 
-type Data = Record<string, unknown>;
-
-function renderScreen(
-  screenDef: ScreenDefinition,
-  data: Data,
-  options: { entities?: FeatureSchema["entities"]; entityId?: string } = {},
-) {
-  const schema: FeatureSchema = {
-    featureName: "demo",
-    entities: options.entities ?? {},
-    screens: [screenDef as FeatureSchema["screens"][number]],
-  };
-  const dispatcher = createMockDispatcher({
-    query: (async () => ({ isSuccess: true, data })) as never,
-  });
-  return render(
-    <DispatcherProvider dispatcher={dispatcher}>
-      <KumikoScreen
-        schema={schema}
-        qn={`demo:screen:${screenDef.id}`}
-        {...(options.entityId !== undefined && { entityId: options.entityId })}
-      />
-    </DispatcherProvider>,
-  );
-}
-
-type DetailSection = Extract<
-  ProjectionDetailScreenDefinition["layout"]["sections"][number],
-  { fields: unknown }
->;
-
-function renderDetail(title: string, fields: DetailSection["fields"], data: Data) {
-  const screenDef = {
-    id: "expose-detail",
-    type: "projectionDetail",
-    query: "demo:query:expose",
-    singleton: true,
-    layout: { sections: [{ title, fields }] },
-  } as ProjectionDetailScreenDefinition;
-  return renderScreen(screenDef, { id: "e1", ...data });
-}
-
-const fileField = (field: string) => ({ field, renderer: { format: "file" as const } });
-
-const withAction = (field: string, actionId: string) => ({
-  ...fileField(field),
-  actions: [
-    { kind: "navigate" as const, id: actionId, label: "actions.go", screen: "expose-detail" },
-  ],
-});
-
-describe("renderer format file on read-only fields", () => {
-  test("a projectionDetail layout field shows the file list instead of the raw ids", async () => {
-    const { findByText, getByTestId, queryByText } = renderDetail(
-      "Unterlagen",
-      [fileField("exposeFiles")],
-      { exposeFiles: [PDF_ID, PNG_ID] },
-    );
-    await findByText("Rechnung-Oktober.pdf");
-    getByTestId(`field-value-exposeFiles-${PDF_ID}-download`);
-    expect(queryByText(PDF_ID)).toBeNull();
+describe("renderer format file and image on read-only fields", () => {
+  const asFile = { renderer: { format: "file" } };
+  const withAction = (id: string) => ({
+    ...asFile,
+    actions: [{ kind: "navigate", id, label: "actions.go", screen: "expose" }],
   });
 
-  test("format image shows the picture above the name instead of the raw id", async () => {
-    const { findByTestId, queryByText } = renderDetail(
-      "Fotos",
-      [{ field: "photo", renderer: { format: "image" } }],
-      { photo: PNG_ID },
+  function showRecord(fields: Record<string, object>, data: object) {
+    const layout = {
+      sections: [
+        {
+          title: "Unterlagen",
+          fields: Object.entries(fields).map(([field, spec]) => ({ field, ...spec })),
+        },
+      ],
+    };
+    mountScreen(
+      {
+        id: "expose",
+        type: "projectionDetail",
+        query: "app:query:expose",
+        singleton: true,
+        layout,
+      },
+      { data: { id: "e1", ...data } },
     );
-    const picture = await findByTestId(`field-value-photo-${PNG_ID}-image`);
-    expect(picture.outerHTML).toContain(PNG_ID);
-    expect(queryByText(PNG_ID)).toBeNull();
+  }
+
+  test("a file field lists the files instead of the raw ids", async () => {
+    showRecord({ docs: asFile }, { docs: [PDF, PNG] });
+    await screen.findByText("Rechnung-Oktober.pdf");
+    expect(screen.queryByTestId(`field-value-docs-${PDF}-download`)).not.toBeNull();
+    expect(screen.queryByText(PDF)).toBeNull();
   });
 
-  test("a file field with actions gets its download as an outlined button, one without keeps the link", async () => {
-    const { findByText, getByTestId } = renderDetail(
-      "Unterlagen",
-      [withAction("exposeFiles", "go"), fileField("otherFiles")],
-      { exposeFiles: [PDF_ID], otherFiles: [PNG_ID] },
-    );
-    await findByText("Rechnung-Oktober.pdf");
-    await findByText("Beleg-Foto.png");
-    expect(getByTestId(`field-value-exposeFiles-${PDF_ID}-download`).className).toContain("border");
-    expect(getByTestId(`field-value-otherFiles-${PNG_ID}-download`).className).toContain(
-      "underline",
-    );
+  test("format image shows the picture instead of the raw id", async () => {
+    showRecord({ photo: { renderer: { format: "image" } } }, { photo: PNG });
+    const picture = await screen.findByTestId(`field-value-photo-${PNG}-image`);
+    expect(picture.outerHTML).toContain(PNG);
+    expect(screen.queryByText(PNG)).toBeNull();
   });
 
-  test("a file field with actions and a file sits in a primary box, one without a file shows a dash", async () => {
-    const { findByText, getByTestId } = renderDetail(
-      "Unterlagen",
-      [withAction("exposeFiles", "go"), withAction("emptyFiles", "go-empty")],
-      { exposeFiles: [PDF_ID], emptyFiles: [] },
+  test("with actions the file sits in a primary box and its download is a button", async () => {
+    showRecord(
+      { docs: withAction("go"), otherDocs: asFile, emptyDocs: withAction("go-empty") },
+      { docs: [PDF], otherDocs: [PNG], emptyDocs: [] },
     );
-    const fileName = await findByText("Rechnung-Oktober.pdf");
+    const fileName = await screen.findByText("Rechnung-Oktober.pdf");
+    await screen.findByText("Beleg-Foto.png");
+    const classOf = (testId: string) => screen.getByTestId(testId).className;
+    expect(classOf(`field-value-docs-${PDF}-download`)).toContain("border");
+    expect(classOf(`field-value-otherDocs-${PNG}-download`)).toContain("underline");
+
     const box = fileName.closest(".rounded-lg");
     expect(box?.className).toContain("border-primary/40");
     expect(box?.className).toContain("bg-primary/5");
     expect(fileName.className).toContain("font-semibold");
-    expect(getByTestId("field-emptyFiles").querySelector(".rounded-lg")).toBeNull();
-    expect(getByTestId("field-value-emptyFiles").textContent).toBe("—");
+    expect(screen.getByTestId("field-emptyDocs").querySelector(".rounded-lg")).toBeNull();
+    expect(screen.getByTestId("field-value-emptyDocs").textContent).toBe("—");
   });
 
-  test("a readOnly entityEdit field behaves the same", async () => {
-    const entity = {
-      fields: { docs: { type: "text", required: false } },
-    } as unknown as EntityDefinition;
-    const screenDef: EntityEditScreenDefinition = {
-      id: "thing-edit",
-      type: "entityEdit",
-      entity: "thing",
-      layout: { sections: [{ fields: [{ ...fileField("docs"), readOnly: true }] }] },
-    };
-    const { findByText, getByTestId, queryByText } = renderScreen(
-      screenDef,
-      { id: "t1", docs: PNG_ID },
-      { entities: { thing: entity }, entityId: "t1" },
-    );
-    await findByText("Beleg-Foto.png");
-    getByTestId(`field-value-docs-${PNG_ID}-download`);
-    expect(queryByText(PNG_ID)).toBeNull();
+  test("a readOnly field of an entityEdit screen shows the stored record the same way", async () => {
+    const docs = { field: "docs", renderer: { format: "file" as const }, readOnly: true };
+    mountScreen(editScreen({ sections: [section("Files", docs)] }), {
+      feature: { entities: { order: entityWith({ docs: { type: "text" } }) } },
+      data: { id: "t1", docs: PNG },
+      entityId: "t1",
+    });
+    await screen.findByText("Beleg-Foto.png");
+    expect(screen.queryByTestId(`field-value-docs-${PNG}-download`)).not.toBeNull();
+    expect(screen.queryByText(PNG)).toBeNull();
   });
+});
+
+test("a related photo grid has one tile per row, an action only on rows it fits", async () => {
+  const triggered: string[] = [];
+  const remove = {
+    id: "remove",
+    label: "Remove",
+    onTrigger: (row: { readonly id: string }) => {
+      triggered.push(row.id);
+    },
+    isVisible: (row: { readonly id: string }) => row.id === "a",
+  };
+  render(
+    <RelatedPhotoGrid
+      rows={[
+        { id: "a", photo: PNG, label: "Front" },
+        { id: "b", photo: SECOND_PNG, label: "Back" },
+      ]}
+      photoGrid={{ imageField: "photo", captionField: "label" }}
+      rowActions={[remove]}
+      onActionError={() => {}}
+      testId="grid"
+    />,
+  );
+  expect(screen.getAllByText(/^(Front|Back)$/)).toHaveLength(2);
+  await click(screen.getByRole("button", { name: "Remove" }));
+  expect(triggered).toEqual(["a"]);
 });

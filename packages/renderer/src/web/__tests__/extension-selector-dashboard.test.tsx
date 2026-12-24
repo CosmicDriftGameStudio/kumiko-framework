@@ -3,7 +3,7 @@
 // provider's settings and secrets, shown for the provider picked in the form. The
 // chromeless dashboard panel is what an owner with extra panels embeds that form in.
 
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   access,
   buildConfigFeatureSchema,
@@ -11,28 +11,12 @@ import {
   createTenantConfig,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
+import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import * as z from "zod";
-import type { Dispatcher } from "../../headless/index.ts";
-import type { FeatureSchema } from "../../index.ts";
-import {
-  AppFeaturesProvider,
-  DashboardBodyProvider,
-  DispatcherProvider,
-  KumikoScreen,
-  NavProvider,
-  UserRolesProvider,
-} from "../../index.ts";
-import { WebDashboardBody } from "../app/dashboard-body.tsx";
-import { useBrowserNavApi } from "../app/nav.tsx";
-import {
-  createMockDispatcher,
-  type MockQueryHandler,
-  render,
-  screen,
-  waitFor,
-} from "./test-utils.tsx";
+import { BrowserNav } from "./_browser-nav-stage.tsx";
+import { submitButton } from "./_render-edit-stage.tsx";
+import { click, inputOf, mountScreen, screen, waitFor } from "./test-utils.tsx";
 
 const TENANT_ADMIN_WRITE = access.roles("TenantAdmin");
 
@@ -86,166 +70,101 @@ const inmemory = defineFeature("mail-inmemory", (r) => {
   });
 });
 
-const generated = buildConfigFeatureSchema(
+const { screens: hubScreens } = buildConfigFeatureSchema(
   createRegistry([secretsMount, mailFoundation, smtp, inmemory]),
 );
-const hubSchema: FeatureSchema = {
-  featureName: "config",
-  entities: {},
-  screens: generated.screens,
-};
-
-const PROVIDER_FORM_ID = "mail-foundation-tenant";
-const EMBEDDED_FORM_ID = "mail-foundation-tenant-selection";
-
-function dashboardAroundForm(chromeless: boolean): FeatureSchema {
-  return {
-    ...hubSchema,
-    screens: [
-      ...generated.screens.map((screenDef) =>
-        screenDef.id === PROVIDER_FORM_ID
-          ? { ...screenDef, id: EMBEDDED_FORM_ID, dormant: true }
-          : screenDef,
-      ),
-      {
-        id: PROVIDER_FORM_ID,
-        type: "dashboard",
-        panels: [{ kind: "screen", id: "selection", screen: EMBEDDED_FORM_ID, chromeless }],
-        access: { roles: ["TenantAdmin"] },
-      },
-    ],
-  };
+function generatedScreen(wanted: string): ScreenDefinition {
+  const found = hubScreens.find(({ id }) => id === wanted);
+  if (found === undefined) throw new Error(`the generator built no screen "${wanted}"`);
+  return found;
 }
+const providerForm = generatedScreen("mail-foundation-tenant");
 
-function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const nav = useBrowserNavApi({ hasWorkspaces: false });
-  return <NavProvider value={nav}>{children}</NavProvider>;
-}
-
-function renderHub(dispatcher: Dispatcher, schema: FeatureSchema = hubSchema): void {
-  render(
-    <DispatcherProvider dispatcher={dispatcher}>
-      <AppFeaturesProvider features={[schema]}>
-        <UserRolesProvider roles={["TenantAdmin"]}>
-          <BrowserNav>
-            <DashboardBodyProvider value={WebDashboardBody}>
-              <KumikoScreen schema={schema} qn="config:screen:mail-foundation-tenant" />
-            </DashboardBodyProvider>
-          </BrowserNav>
-        </UserRolesProvider>
-      </AppFeaturesProvider>
-    </DispatcherProvider>,
-  );
-}
-
-type HubState = { readonly provider?: string; readonly passwordStored?: boolean };
+/** The provider form as the only panel of a dashboard that took over its screen id. */
+const inPanel = (chromeless: boolean): ScreenDefinition => ({
+  id: providerForm.id,
+  type: "dashboard",
+  panels: [{ kind: "screen", id: "selection", screen: "embedded-form", chromeless }],
+  access: { roles: ["TenantAdmin"] },
+});
 
 const SMTP_PASSWORD_KEY = "mail-smtp:secret:password";
+const smtpSaved = {
+  "mail-foundation:config:provider": { value: "smtp", scope: "tenant", source: "tenant-row" },
+};
+const storedPassword = { key: SMTP_PASSWORD_KEY, redactedPreview: null };
 
-function hubQuery(state: HubState): MockQueryHandler {
-  return async (type: string) => {
-    if (type === "config:query:values") {
-      return {
-        isSuccess: true,
-        data:
-          state.provider === undefined
-            ? {}
-            : {
-                "mail-foundation:config:provider": {
-                  value: state.provider,
-                  scope: "tenant",
-                  source: "tenant-row",
-                },
-              },
-      };
-    }
-    if (type === "secrets:query:list") {
-      return {
-        isSuccess: true,
-        data: state.passwordStored ? [{ key: SMTP_PASSWORD_KEY, redactedPreview: null }] : [],
-      };
-    }
-    return { isSuccess: true, data: {} };
-  };
+function showHub(
+  options: {
+    definition?: ScreenDefinition;
+    values?: Record<string, unknown>;
+    secrets?: unknown[];
+  } = {},
+) {
+  const { definition = providerForm, values = smtpSaved, secrets = [] } = options;
+  const { dispatcher } = mountScreen(definition, {
+    data: {},
+    answers: {
+      "config:query:values": values,
+      "secrets:query:list": { isSuccess: true, data: secrets },
+    },
+    feature: {
+      featureName: "config",
+      screens: [...hubScreens, { ...providerForm, id: "embedded-form", dormant: true }],
+    },
+    roles: ["TenantAdmin"],
+    frame: (view) => <BrowserNav>{view}</BrowserNav>,
+  });
+  return dispatcher.sent;
 }
 
-function batchSpy() {
-  return mock(async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-    isSuccess: true as const,
-    results: [],
-  }));
-}
-
-function inputOf(fieldName: string): HTMLInputElement {
-  const input = screen.getByTestId(`field-${fieldName}`).querySelector("input");
-  if (!input) throw new Error(`expected an input for ${fieldName}`);
-  return input;
-}
+const findField = (name: string) => screen.findByTestId(`field-${name}`);
+const field = (name: string) => screen.queryByTestId(`field-${name}`);
+const pick = async (provider: string) =>
+  click(await screen.findByRole("radio", { name: provider }));
+const set = (key: string, value: string) => ({
+  type: "config:write:set",
+  payload: { key, value, scope: "tenant" },
+});
 
 describe("generated extension-selector dashboard", () => {
-  test("shows the saved provider's settings and secret, not the other provider's", async () => {
-    renderHub(createMockDispatcher({ query: hubQuery({ provider: "smtp" }) }));
-
-    await waitFor(() => screen.getByTestId("field-mail-smtp-host"));
-    screen.getByTestId("field-mail-smtp-password");
-    expect(screen.queryByTestId("field-mail-inmemory-capture")).toBeNull();
+  test("shows the picked provider's settings and secret, before anything is saved", async () => {
+    showHub();
+    await findField("mail-smtp-host");
+    expect(field("mail-smtp-password")).not.toBeNull();
+    expect(field("mail-inmemory-capture")).toBeNull();
     expect(screen.queryByTestId("dashboard-panel-mail-smtp-config")).toBeNull();
+
+    await pick("inmemory");
+    await findField("mail-inmemory-capture");
+    expect(field("mail-smtp-host")).toBeNull();
+    expect(field("mail-smtp-password")).toBeNull();
   });
 
-  test("a chromeless panel renders the embedded form without a padded scroll surface or card", async () => {
-    const embedded = dashboardAroundForm(true);
-    renderHub(createMockDispatcher({ query: hubQuery({ provider: "smtp" }) }), embedded);
-    await waitFor(() => screen.getByTestId("field-mail-smtp-host"));
+  test.each([
+    ["a chromeless panel drops the padded scroll surface and card of the form", true],
+    ["without the chromeless option the form keeps its padded surface", false],
+  ])("%s", async (_name, chromeless) => {
+    showHub({ definition: inPanel(chromeless) });
+    await findField("mail-smtp-host");
     const panel = screen.getByTestId("dashboard-panel-selection");
-    expect(panel.querySelector("form")).not.toBeNull();
+    expect(panel.querySelectorAll("form")).toHaveLength(1);
     expect(panel.querySelector("[data-slot=card]")).toBeNull();
-    expect(panel.querySelector("[data-testid=render-edit-form-scroll]")).toBeNull();
-  });
-
-  test("without the chromeless option the embedded form keeps its padded screen-form surface", async () => {
-    const framed = dashboardAroundForm(false);
-    renderHub(createMockDispatcher({ query: hubQuery({ provider: "smtp" }) }), framed);
-    await waitFor(() => screen.getByTestId("field-mail-smtp-host"));
-    const panel = screen.getByTestId("dashboard-panel-selection");
-    expect(panel.querySelector("[data-testid=render-edit-form-scroll]")).not.toBeNull();
-  });
-
-  test("picking another provider swaps the settings before anything is saved", async () => {
-    renderHub(createMockDispatcher({ query: hubQuery({ provider: "smtp" }) }));
-    await waitFor(() => screen.getByTestId("field-mail-smtp-host"));
-
-    await userEvent.setup().click(screen.getByRole("radio", { name: "inmemory" }));
-
-    await waitFor(() => screen.getByTestId("field-mail-inmemory-capture"));
-    expect(screen.queryByTestId("field-mail-smtp-host")).toBeNull();
-    expect(screen.queryByTestId("field-mail-smtp-password")).toBeNull();
+    const surfaces = panel.querySelectorAll("[data-testid=render-edit-form-scroll]");
+    expect(surfaces).toHaveLength(chromeless ? 0 : 1);
   });
 
   test("one save writes the provider, its settings and its password", async () => {
-    const batch = batchSpy();
-    renderHub(
-      createMockDispatcher({
-        query: hubQuery({}),
-        batch: batch,
-      }),
-    );
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("radio", { name: "smtp" }));
-    await waitFor(() => screen.getByTestId("field-mail-smtp-host"));
-    await user.type(inputOf("mail-smtp-host"), "smtp.example.test");
-    await user.type(inputOf("mail-smtp-password"), "smtp-password-for-the-test");
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
-    expect(batch.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "mail-foundation:config:provider", value: "smtp", scope: "tenant" },
-      },
-      {
-        type: "config:write:set",
-        payload: { key: "mail-smtp:config:host", value: "smtp.example.test", scope: "tenant" },
-      },
+    const sent = showHub({ values: {} });
+    await pick("smtp");
+    await findField("mail-smtp-host");
+    await userEvent.type(inputOf("mail-smtp-host"), "smtp.example.test");
+    await userEvent.type(inputOf("mail-smtp-password"), "smtp-password-for-the-test");
+    await click(submitButton());
+    await waitFor(() => expect(sent).not.toHaveLength(0));
+    expect(sent).toEqual([
+      set("mail-foundation:config:provider", "smtp"),
+      set("mail-smtp:config:host", "smtp.example.test"),
       {
         type: "secrets:write:set",
         payload: { key: SMTP_PASSWORD_KEY, value: "smtp-password-for-the-test" },
@@ -254,49 +173,26 @@ describe("generated extension-selector dashboard", () => {
   });
 
   test("input for a provider that is no longer picked is not saved", async () => {
-    const batch = batchSpy();
-    renderHub(
-      createMockDispatcher({
-        query: hubQuery({}),
-        batch: batch,
-      }),
-    );
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("radio", { name: "smtp" }));
-    await waitFor(() => screen.getByTestId("field-mail-smtp-host"));
-    await user.type(inputOf("mail-smtp-host"), "smtp.example.test");
-    await user.click(screen.getByRole("radio", { name: "inmemory" }));
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
-    expect(batch.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "mail-foundation:config:provider", value: "inmemory", scope: "tenant" },
-      },
-    ]);
+    const sent = showHub({ values: {} });
+    await pick("smtp");
+    await findField("mail-smtp-host");
+    await userEvent.type(inputOf("mail-smtp-host"), "smtp.example.test");
+    await pick("inmemory");
+    await click(submitButton());
+    await waitFor(() => expect(sent).not.toHaveLength(0));
+    expect(sent).toEqual([set("mail-foundation:config:provider", "inmemory")]);
   });
 
   test("a stored password shows as set, and Replace then Remove deletes the secret", async () => {
-    const batch = batchSpy();
-    renderHub(
-      createMockDispatcher({
-        query: hubQuery({ provider: "smtp", passwordStored: true }),
-        batch: batch,
-      }),
-    );
-    await waitFor(() => screen.getByTestId("field-mail-smtp-password"));
-    screen.getByText("•••••••••• set");
+    const sent = showHub({ secrets: [storedPassword] });
+    await findField("mail-smtp-password");
+    expect(screen.queryByText("•••••••••• set")).not.toBeNull();
 
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Replace" }));
+    await click(screen.getByRole("button", { name: "Replace" }));
     expect(inputOf("mail-smtp-password").placeholder).toBe("Set — leave empty to keep it");
-    await user.click(screen.getByRole("button", { name: "Remove stored value" }));
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
-    expect(batch.mock.calls[0]?.[0]).toEqual([
-      { type: "secrets:write:delete", payload: { key: SMTP_PASSWORD_KEY } },
-    ]);
+    await click(screen.getByRole("button", { name: "Remove stored value" }));
+    await click(submitButton());
+    await waitFor(() => expect(sent).not.toHaveLength(0));
+    expect(sent).toEqual([{ type: "secrets:write:delete", payload: { key: SMTP_PASSWORD_KEY } }]);
   });
 });

@@ -1,473 +1,383 @@
-// shadcn form pattern: action buttons sit in a footer at the END of the
-// form (separated by border-t, right-aligned, within the max-w body), NOT
-// as a sticky bar in the header. The title is a heading above. Structural
-// assertions (classes/DOM) — the visual proof runs through the test runner.
-
+// The form surface: actions sit in a footer at the END of the form, the title is a heading above,
+// and only the fields scroll. happy-dom has no layout, so the classes that carry it are asserted.
 import { describe, expect, mock, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityEditScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { type ComponentProps, type ReactNode, useState } from "react";
-import { DispatcherProvider, FOOTER_ACTION_ROLE_PROP, RenderEdit } from "../../index.ts";
-import { BareFormProvider, defaultPrimitives } from "../primitives/index.tsx";
+import { type ComponentProps, type ReactElement, type ReactNode, useState } from "react";
+import { FormScreenLayout } from "../../components/form-screen-layout.tsx";
+import { FOOTER_ACTION_ROLE_PROP } from "../../index.ts";
+import { InsideDrawerProvider } from "../../inside-drawer.ts";
+import { BareFormProvider } from "../primitives/index.tsx";
+import { Button, Form, Section } from "./_primitives-helpers.tsx";
+import { editScreen, mount, section } from "./_render-edit-stage.tsx";
 import {
-  createMockDispatcher,
+  click,
+  mountScreen,
   render,
   restoreViewportWidthAfterEach,
   screen,
   setViewportWidth,
+  taskEntity,
   waitFor,
 } from "./test-utils.tsx";
 
-const { Form, Section, Button } = defaultPrimitives;
+type FormProps = Partial<ComponentProps<typeof Form>>;
 
-type FormProps = ComponentProps<typeof Form>;
-
-function form(props: Partial<FormProps> = {}) {
-  return (
-    <Form onSubmit={() => {}} testId="f" {...props}>
-      {props.children ?? <div>body</div>}
-    </Form>
-  );
-}
-
-function renderForm(props: Partial<FormProps> = {}) {
-  return render(form(props));
-}
-
-function renderBare(props: Partial<FormProps>) {
+const form = (props: FormProps = {}) => (
+  <Form onSubmit={() => {}} testId="f" {...props}>
+    {props.children ?? <div>body</div>}
+  </Form>
+);
+const showForm = (props: FormProps = {}) => render(form(props));
+const showBare = (props: FormProps = {}) =>
   render(<BareFormProvider>{form(props)}</BareFormProvider>);
-}
-
-function renderSection(props: Partial<ComponentProps<typeof Section>> & { testId: string }) {
+const showSection = (props: Partial<ComponentProps<typeof Section>> = {}) =>
   render(
-    <Section {...props}>
+    <Section testId="s" {...props}>
       <div>x</div>
     </Section>,
   );
-}
 
-const twoSections = (
-  <>
-    <Section testId="s1">
-      <div>a</div>
-    </Section>
-    <Section testId="s2">
-      <div>b</div>
-    </Section>
-  </>
-);
+const el = (testId: string) => screen.getByTestId(testId);
+const none = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+const parentOf = (testId: string) => el(testId).parentElement as HTMLElement;
+const named = (name: string) => screen.getByRole("button", { name });
 
 const save = <Button>Save</Button>;
-const deleteButton = <Button variant="danger-ghost">Delete</Button>;
-const cancelButton = <Button variant="danger-ghost">Cancel</Button>;
+const discard = <Button variant="danger-ghost">Discard</Button>;
+const submitAction = <Button type="submit">Save</Button>;
 const backAndNext = (
   <>
     <Button type="button">Back</Button>
     <Button type="submit">Next</Button>
   </>
 );
+const twoSections = (
+  <>
+    <Section testId="s1">a</Section>
+    <Section testId="s2">b</Section>
+  </>
+);
 
-describe("DefaultForm Action-Footer", () => {
-  test("Actions sit at the end of the form (border-t, sm:justify-between), title is a heading", () => {
-    renderForm({ title: "Titel", actions: save });
-    const actions = screen.getByTestId("f-actions");
-    // The border/layout classes live on the outer footer, which also wraps the
-    // optional secondaryActions group.
-    const footer = actions.parentElement as HTMLElement;
+describe("Form footer", () => {
+  test("actions end the form below a border, the title is a heading above", () => {
+    showForm({ title: "Title", actions: save });
+    // The border/layout classes live on the outer footer, which also wraps the secondary group.
+    const footer = parentOf("f-actions");
     expect(footer.className).toContain("sm:justify-between");
     expect(footer.className).toContain("border-t");
-    // Footer sits in the form shell (buttons align with the field edge).
-    expect(actions.closest(".max-w-4xl")).toBeTruthy();
-    expect(actions.textContent).not.toContain("Titel");
-    expect(screen.getByTestId("f-title").textContent).toBe("Titel");
+    // Buttons align with the field edge.
+    expect(footer.closest(".max-w-4xl")).not.toBeNull();
+    expect(el("f-actions").textContent).toBe("Save");
+    expect(el("f-title").textContent).toBe("Title");
+    none("f-actions-secondary");
+    // justify-between pushes a lone flex child to the start, so the group needs its own margin.
+    expect(el("f-actions").className).toContain("sm:ml-auto");
   });
 
-  test("secondaryActions + actions: two groups with their own testIds, container flex-col-reverse", () => {
-    renderForm({ actions: save, secondaryActions: deleteButton });
-    const secondary = screen.getByTestId("f-actions-secondary");
-    const main = screen.getByTestId("f-actions");
-    expect(secondary.textContent).toBe("Delete");
-    // Link-variant secondary buttons are h-auto, so the group enforces the
-    // same mobile touch-target height as the primary group.
-    expect(secondary.className).toContain("max-sm:[&_button]:min-h-11");
-    expect(main.textContent).toBe("Save");
-    expect(secondary.parentElement).toBe(main.parentElement);
-    const footer = main.parentElement as HTMLElement;
+  test("secondaryActions are a group of their own beside the actions", () => {
+    showForm({ actions: save, secondaryActions: discard });
+    expect(el("f-actions-secondary").textContent).toBe("Discard");
+    // Link-variant secondary buttons are h-auto, so the group enforces the touch-target height.
+    expect(el("f-actions-secondary").className).toContain("max-sm:[&_button]:min-h-11");
+    expect(el("f-actions").textContent).toBe("Save");
+    const footer = parentOf("f-actions");
+    expect(parentOf("f-actions-secondary")).toBe(footer);
     expect(footer.className).toContain("flex-col-reverse");
     expect(footer.className).toContain("sm:justify-between");
   });
 
-  test("only actions (no secondaryActions): no -actions-secondary group", () => {
-    renderForm({ actions: save });
-    expect(screen.queryByTestId("f-actions-secondary")).toBeNull();
-    expect(screen.getByTestId("f-actions").textContent).toBe("Save");
-  });
+  const onlyButton = <Button type="button">Only</Button>;
+  test.each<[string, FormProps, primary: string, secondary: string | undefined, fixed: boolean]>([
+    ["without stickyActions", { secondaryActions: discard }, "BackNext", "Discard", false],
+    ["Back joins", { secondaryActions: discard, stickyActions: true }, "Next", "DiscardBack", true],
+    ["Back alone is secondary", { stickyActions: true }, "Next", "Back", true],
+    ["no submit action", { stickyActions: true, actions: onlyButton }, "Only", undefined, true],
+  ])(
+    "sticky on a phone is only the submit action: %s",
+    (_name, props, primary, secondary, fixed) => {
+      showForm({ actions: backAndNext, ...props });
+      expect(el("f-actions").textContent).toBe(primary);
+      expect(el("f-actions").classList.contains("max-sm:fixed")).toBe(fixed);
+      const group = screen.queryByTestId("f-actions-secondary");
+      expect(group?.textContent).toBe(secondary);
+      expect(group?.className ?? "").not.toContain("max-sm:fixed");
+    },
+  );
 
-  test("only actions (no secondaryActions): group remains right-aligned (sm:ml-auto)", () => {
-    renderForm({ actions: save });
-    // justify-between pushes a lone flex child to the start, so the group needs its own margin.
-    expect(screen.getByTestId("f-actions").className).toContain("sm:ml-auto");
-  });
-});
-
-describe("DefaultForm Action-Footer with stickyActions (Wizard, mobile fix)", () => {
-  test("only the submit action remains max-sm:fixed — Back (type=button) moves to secondary", () => {
-    renderForm({ actions: backAndNext, secondaryActions: cancelButton, stickyActions: true });
-    const primary = screen.getByTestId("f-actions");
-    const secondary = screen.getByTestId("f-actions-secondary");
-    expect(primary.textContent).toBe("Next");
-    expect(secondary.textContent).toBe("CancelBack");
-    expect(primary.className).toContain("max-sm:fixed");
-    expect(secondary.className).not.toContain("max-sm:fixed");
-  });
-
-  test("without stickyActions, the previous arrangement remains unchanged (no fixed, Back stays with actions)", () => {
-    renderForm({ actions: backAndNext, secondaryActions: cancelButton });
-    const primary = screen.getByTestId("f-actions");
-    const secondary = screen.getByTestId("f-actions-secondary");
-    expect(primary.textContent).toBe("BackNext");
-    expect(secondary.textContent).toBe("Cancel");
-    expect(primary.className).not.toContain("max-sm:fixed");
-  });
-
-  test("stickyActions without secondaryActions: Back alone forms the secondary group", () => {
-    renderForm({ actions: backAndNext, stickyActions: true });
-    expect(screen.getByTestId("f-actions").textContent).toBe("Next");
-    expect(screen.getByTestId("f-actions-secondary").textContent).toBe("Back");
-  });
-
-  test("stickyActions without a submit action: all actions remain fixed instead of disappearing (regression)", () => {
-    renderForm({ actions: <Button type="button">Only Button</Button>, stickyActions: true });
-    const primary = screen.getByTestId("f-actions");
-    expect(primary.textContent).toBe("Only Button");
-    expect(primary.className).toContain("max-sm:fixed");
-    expect(screen.queryByTestId("f-actions-secondary")).toBeNull();
-  });
-});
-
-describe("DefaultSection without a title", () => {
-  test("does not render an empty header", () => {
-    renderSection({ testId: "s" });
-    expect(screen.getByTestId("s").querySelector("h3")).toBeNull();
-  });
-});
-
-describe("Form = one Card, Sections as inner sections", () => {
-  test("Section in Form has no own Card surface, title and footer live in the same Card", () => {
-    renderForm({ title: "Titel", actions: save, children: twoSections });
-    const s1 = screen.getByTestId("s1");
-    const s2 = screen.getByTestId("s2");
-    expect(s1.className).not.toContain("bg-card");
-    // Siblings in one body wrapper: CSS draws the divider between them.
-    expect(s1.parentElement).toBe(s2.parentElement);
-    const card = screen.getByTestId("f").querySelector(".bg-card");
-    expect(card).toBeTruthy();
-    expect(card?.querySelectorAll(".bg-card").length).toBe(0);
-    expect(card?.querySelector("[data-testid='f-title']")).toBeTruthy();
-    expect(card?.querySelector("[data-testid='f-actions']")).toBeTruthy();
-  });
-
-  test("BareFormProvider: Form renders bare (no own Card) — prevents Card-in-Card in AuthCard", () => {
-    renderBare({});
-    const element = screen.getByTestId("f");
-    expect(element.tagName).toBe("FORM");
-    expect(element.className).not.toContain("max-w-3xl");
-    expect(element.querySelector(".bg-card")).toBeNull();
-    expect(element.className).toContain("gap-4");
-  });
-
-  test("BareFormProvider: headerRegion is rendered inside the form, before the fields", () => {
-    renderBare({ headerRegion: <div data-testid="bare-header-region">head</div> });
-    const element = screen.getByTestId("f");
-    expect(element.querySelector("[data-testid='bare-header-region']")).not.toBeNull();
-    expect(element.firstElementChild?.getAttribute("data-testid")).toBe("bare-header-region");
-  });
-
-  test("BareFormProvider: sections get the divider rule between them", () => {
-    renderBare({ children: twoSections });
-    const element = screen.getByTestId("f");
-    // jsdom doesn't run Tailwind's JIT, so check what the selector relies on (both
-    // sections are direct <form> children, in order) plus the utility class itself.
-    const sectionChildren = Array.from(element.children).filter((el) => el.tagName === "SECTION");
-    expect(sectionChildren.length).toBe(2);
-    expect(sectionChildren[0]).toBe(screen.getByTestId("s1"));
-    expect(sectionChildren[1]).toBe(screen.getByTestId("s2"));
-    expect(element.className).toContain("[&>section:not(:first-child)]:border-t");
-  });
-
-  test("BareFormProvider: flat AuthCard-shaped fields render no <section> — the divider rule stays inert", () => {
-    renderBare({ children: <div>field one</div> });
-    expect(screen.getByTestId("f").querySelectorAll("section").length).toBe(0);
-  });
-
-  test("standalone Section (outside Form) remains its own Card", () => {
-    renderSection({ testId: "solo", title: "Solo" });
-    expect(screen.getByTestId("solo").className).toContain("bg-card");
-  });
-});
-
-describe("DefaultSection Card-Standard (subtitle + title-row actions)", () => {
-  test("standalone: subtitle renders muted, no divider under the title", () => {
-    renderSection({ testId: "sc", title: "Ergebnis", subtitle: "Kontext-Zeile" });
-    expect(screen.getByTestId("sc-subtitle").textContent).toBe("Kontext-Zeile");
-    expect(screen.getByTestId("sc-subtitle").className).toContain("text-muted-foreground");
-    expect(screen.getByTestId("sc").querySelector(".border-b")).toBeNull();
-  });
-
-  test("standalone: actions render at the top right in the title row, no footer", () => {
-    renderSection({ testId: "sc", title: "Ergebnis", actions: <Button>Übernehmen</Button> });
-    const actions = screen.getByTestId("sc-actions");
-    expect(actions.className).not.toContain("border-t");
-    expect(actions.textContent).toContain("Übernehmen");
-    expect(screen.getByTestId("sc").querySelector(".border-t")).toBeNull();
-  });
-
-  test("standalone without a title: actions alone still span the title row, right-aligned", () => {
-    renderSection({ testId: "sc-no-title", actions: <Button>X</Button> });
-    const actions = screen.getByTestId("sc-no-title-actions");
-    expect(actions.textContent).toContain("X");
-    expect(actions.className).toContain("ml-auto");
-  });
-
-  test('standalone: variant="destructive" adds a destructive border, default variant does not', () => {
-    renderSection({ testId: "danger", title: "Danger zone", variant: "destructive" });
-    expect(screen.getByTestId("danger").className).toContain("border-destructive/40");
-  });
-
-  test("title-only standalone (existing consumer) no longer has a divider", () => {
-    renderSection({ testId: "legacy", title: "Stammdaten" });
-    expect(screen.getByTestId("legacy").querySelector(".border-b")).toBeNull();
-  });
-
-  test("in Form: actions are in the title row WITHOUT border-t (the Form provides the footer)", () => {
-    renderForm({
-      children: (
-        <Section testId="inner" actions={<Button>X</Button>}>
-          <div>x</div>
-        </Section>
-      ),
-    });
-    const actions = screen.getByTestId("inner-actions");
-    expect(actions.textContent).toContain("X");
-    expect(actions.className).not.toContain("border-t");
-  });
-});
-
-const orderEntity = {
-  fields: { title: { type: "text", required: true } },
-} as unknown as EntityDefinition; // @cast-boundary test-fixture
-
-function makeScreen(sectionTitle: string): EntityEditScreenDefinition {
-  return {
-    id: "orders:screen:order-edit",
-    type: "entityEdit",
-    entity: "order",
-    layout: { sections: [{ title: sectionTitle, columns: 1, fields: ["title"] }] },
-  };
-}
-
-describe("RenderEdit Section-Titel-Dopplung", () => {
-  // Without a translation bundle the form title falls back to screen.id, so a
-  // section titled like that reproduces the duplication.
-  test.each<[string, string, string | undefined]>([
-    ["Section title == Form title → Header suppressed", "orders:screen:order-edit", undefined],
-    ["different Section title remains visible", "Basics", "Basics"],
-  ])("%s", (_name, sectionTitle, heading) => {
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher()}>
-        <RenderEdit
-          screen={makeScreen(sectionTitle)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "" }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
-    const section = screen.getByTestId(`section-${sectionTitle}`);
-    expect(section.querySelector("h3")?.textContent).toBe(heading);
-  });
-});
-
-describe("DefaultForm pinned footer (fillHeight + stickyActions)", () => {
-  test("footer is a sibling after the body, in flow (no max-sm:fixed, no spacer)", () => {
-    renderForm({ fillHeight: true, stickyActions: true, actions: save });
-    const primary = screen.getByTestId("f-actions");
-    expect(primary.className).not.toContain("max-sm:fixed");
-    const footer = primary.parentElement as HTMLElement;
+  test("with fillHeight the sticky footer is in flow, a sibling after the body", () => {
+    showForm({ fillHeight: true, stickyActions: true, actions: save });
+    expect(el("f-actions").className).not.toContain("max-sm:fixed");
+    const footer = parentOf("f-actions");
     expect(footer.className).toContain("shrink-0");
     expect(footer.className).toContain("border-t");
     expect(footer.nextElementSibling).toBeNull();
     expect(footer.previousElementSibling?.textContent).toContain("body");
     expect(footer.querySelector('[aria-hidden="true"].h-20')).toBeNull();
   });
+});
 
-  test("stickyActions without fillHeight keeps the fixed mobile bar", () => {
-    renderForm({ stickyActions: true, actions: save });
-    expect(screen.getByTestId("f-actions").className).toContain("max-sm:fixed");
+describe("Form scroll surface", () => {
+  // Without `relative` the absolutely positioned switch/radio inputs overflow the surface; the real
+  // overflow is measured in the ui-walkthrough e2e (form-scroll-surface.spec.ts).
+  const positionedScroller = ["overflow-y-auto", "relative"];
+  test("the body of a drawer form scrolls in a positioned container", () => {
+    render(<InsideDrawerProvider value={true}>{form()}</InsideDrawerProvider>);
+    expect([...el("f-scroll").classList]).toEqual(expect.arrayContaining(positionedScroller));
+  });
+  test("the body of a pinned-footer form scrolls in a positioned container", () => {
+    const child = <div data-testid="surface-child" />;
+    showForm({ fillHeight: true, stickyActions: true, children: child });
+    const surface = parentOf("surface-child");
+    expect([...surface.classList]).toEqual(expect.arrayContaining(positionedScroller));
+  });
+
+  const showLayout = () =>
+    render(
+      <FormScreenLayout
+        testId="fsl"
+        description="Upload receipts"
+        actions={<Button testId="to-review">Review</Button>}
+      >
+        <Section title="Files" icon="upload" subtitle="PDF or photo" testId="sec">
+          zone
+        </Section>
+      </FormScreenLayout>,
+    );
+
+  test("FormScreenLayout pins its actions outside the scroll surface", () => {
+    showLayout();
+    expect(el("sec-title").textContent).toContain("Files");
+    expect(el("sec-title").querySelector("svg")).not.toBeNull();
+    expect(el("sec-subtitle").textContent).toBe("PDF or photo");
+    expect(el("fsl").textContent).toContain("Upload receipts");
+    expect(el("fsl-actions").contains(el("to-review"))).toBe(true);
+    expect(el("fsl-scroll").contains(el("fsl-actions"))).toBe(false);
+  });
+
+  test("FormScreenLayout has the surface and left-aligned column of an entityEdit form", () => {
+    const classesOf = (scroll: string) => [
+      el(scroll).className,
+      el(scroll).firstElementChild?.firstElementChild?.className,
+    ];
+    showLayout();
+    mountScreen(
+      {
+        id: "task-edit",
+        type: "entityEdit",
+        entity: "task",
+        layout: { sections: [{ fields: ["title"] }] },
+      },
+      { feature: { entities: { task: taskEntity } } },
+    );
+    const [surface, column] = classesOf("fsl-scroll");
+    expect([surface, column]).toEqual(classesOf("render-edit-form-scroll"));
+    expect(column).toContain("max-w-[640px]");
+    expect(column).not.toContain("mx-auto");
   });
 });
 
-function RendersNothing(): ReactNode {
-  return null;
-}
+describe("Form and Section cards", () => {
+  test("a form is ONE card with title and footer; its sections are plain siblings", () => {
+    showForm({ title: "Title", actions: save, children: twoSections });
+    expect(el("s1").className).not.toContain("bg-card");
+    // Siblings in one body wrapper: CSS draws the divider between them.
+    expect(parentOf("s1")).toBe(parentOf("s2"));
+    const cards = el("f").querySelectorAll(".bg-card");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.contains(el("f-title"))).toBe(true);
+    expect(cards[0]?.contains(el("f-actions"))).toBe(true);
+  });
+
+  // An AuthCard already is the card.
+  test("a bare form has no card; headerRegion comes first, sections get the divider rule", () => {
+    showBare({ headerRegion: <div data-testid="head">head</div>, children: twoSections });
+    const bare = el("f");
+    expect(bare.tagName).toBe("FORM");
+    expect(bare.className).not.toContain("max-w-3xl");
+    expect(bare.querySelector(".bg-card")).toBeNull();
+    expect(bare.className).toContain("gap-4");
+    // The rule only matches sections that are direct children of the form.
+    expect([...bare.children]).toEqual([el("head"), el("s1"), el("s2")]);
+    expect(bare.className).toContain("[&>section:not(:first-child)]:border-t");
+  });
+
+  test("a bare form around flat fields renders no section, so the divider rule stays inert", () => {
+    showBare({ children: <div>field one</div> });
+    expect(el("f").querySelectorAll("section").length).toBe(0);
+  });
+
+  test("a standalone section is its own card: muted subtitle, no divider below the title", () => {
+    showSection({ title: "Result", subtitle: "Context" });
+    expect(el("s").className).toContain("bg-card");
+    expect(el("s-subtitle").textContent).toBe("Context");
+    expect(el("s-subtitle").className).toContain("text-muted-foreground");
+    expect(el("s").querySelector(".border-b")).toBeNull();
+  });
+
+  test("section actions sit in the title row, not in a footer", () => {
+    showSection({ title: "Result", actions: <Button>Apply</Button> });
+    expect(el("s-actions").textContent).toContain("Apply");
+    expect(el("s-actions").className).not.toContain("border-t");
+    expect(el("s").querySelector(".border-t")).toBeNull();
+  });
+
+  test("a section without a title has no empty header; its actions stay right-aligned", () => {
+    showSection({ actions: <Button>X</Button> });
+    expect(el("s").querySelector("h3")).toBeNull();
+    expect(el("s-actions").textContent).toContain("X");
+    expect(el("s-actions").className).toContain("ml-auto");
+  });
+
+  test.each([
+    ["destructive", true],
+    [undefined, false],
+  ] as const)("variant=%s: destructive border %p", (variant, marked) => {
+    showSection({ title: "Danger zone", variant });
+    expect(el("s").classList.contains("border-destructive/40")).toBe(marked);
+  });
+
+  test("inside a form section actions get no border-t, the form provides the footer", () => {
+    showForm({
+      children: (
+        <Section testId="s" actions={<Button>X</Button>}>
+          x
+        </Section>
+      ),
+    });
+    expect(el("s-actions").textContent).toContain("X");
+    expect(el("s-actions").className).not.toContain("border-t");
+  });
+
+  // Without a translation bundle the form title falls back to the screen id.
+  test.each<[string, string, string | undefined]>([
+    ["equal to the form title is suppressed", "orders:screen:order-edit", undefined],
+    ["of its own stays visible", "Basics", "Basics"],
+  ])("RenderEdit: a section title %s", (_name, title, heading) => {
+    mount({ screen: editScreen({ sections: [section(title, "title")] }) });
+    expect(el(`section-${title}`).querySelector("h3")?.textContent).toBe(heading);
+  });
+});
 
 function ActionWithDialog(): ReactNode {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>Löschen</Button>
-      {open && <div role="alertdialog">Wirklich löschen?</div>}
+      <Button onClick={() => setOpen(true)}>Delete</Button>
+      {open && <div role="alertdialog">Really delete?</div>}
     </>
   );
 }
+const RendersNothing = () => null;
 
-describe("DefaultForm pinned footer below sm", () => {
+describe("pinned footer on a phone", () => {
   restoreViewportWidthAfterEach();
 
-  const speichern = <Button type="submit">Speichern</Button>;
-  const discard = <Button>Verwerfen</Button>;
-  const pinned = (props: Partial<FormProps>) =>
-    form({ fillHeight: true, stickyActions: true, actions: speichern, ...props });
-
-  function renderNarrow(props: Partial<FormProps>) {
+  const pinned = (props: FormProps) =>
+    form({ fillHeight: true, stickyActions: true, actions: submitAction, ...props });
+  function showPinned(props: FormProps, wrap = (ui: ReactElement) => ui) {
     setViewportWidth(390);
-    return render(pinned(props));
+    return render(wrap(pinned(props)));
+  }
+  const overflowHidden = () => el("f-overflow").classList.contains("hidden");
+  const overflowShown = () => waitFor(() => expect(overflowHidden()).toBe(false));
+  async function openOverflow(): Promise<void> {
+    await overflowShown();
+    await click(el("f-overflow"));
   }
 
-  const overflowClass = () => screen.getByTestId("f-overflow").className;
-  const waitForTrigger = () => waitFor(() => expect(overflowClass()).not.toContain("hidden"));
-  const openOverflow = () => userEvent.click(screen.getByTestId("f-overflow"));
-
-  test("a dirty edit form shows one row: badge on the overflow trigger, discard inside, no unsaved text", async () => {
-    renderNarrow({ unsavedCount: 2, secondaryActions: discard });
-    expect(screen.getByTestId("f-actions").className).toContain("h-14");
-    screen.getByTestId("f-overflow-badge");
-    expect(screen.queryByTestId("f-unsaved")).toBeNull();
-    expect(screen.getByText("Verwerfen").closest(".hidden")).not.toBeNull();
+  test("unsaved changes: one row, the badge on the trigger, discard inside the overflow", async () => {
+    showPinned({ unsavedCount: 2, secondaryActions: discard });
+    expect(el("f-actions").className).toContain("h-14");
+    expect(el("f-overflow").contains(el("f-overflow-badge"))).toBe(true);
+    none("f-unsaved");
+    const inOverflow = screen.getByText("Discard");
+    expect(inOverflow.closest(".hidden")).not.toBeNull();
     expect(document.querySelector("[data-radix-popper-content-wrapper]")).toBeNull();
+
     await openOverflow();
-    const popover = screen.getByText("Verwerfen").closest("[data-state]") as HTMLElement;
-    expect(popover.getAttribute("data-state")).toBe("open");
-    expect(screen.getByText("Verwerfen").closest(".hidden")).toBeNull();
-    expect(screen.getByTestId("f-overflow").getAttribute("aria-label")).toContain("2");
-    screen.getByRole("button", { name: "Speichern" });
+    expect(screen.getByText("Discard").closest("[data-state]")?.getAttribute("data-state")).toBe(
+      "open",
+    );
+    expect(screen.getByText("Discard").closest(".hidden")).toBeNull();
+    expect(el("f-overflow").getAttribute("aria-label")).toContain("2");
+    expect(named("Save")).not.toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Discard"));
   });
 
-  test("a clean form has no badge", () => {
-    renderNarrow({ unsavedCount: 0, secondaryActions: discard });
-    expect(screen.queryByTestId("f-overflow-badge")).toBeNull();
-  });
-
-  test("the overflow trigger stays hidden until an overflow action is enabled", async () => {
-    const { rerender } = renderNarrow({
+  test("the trigger stays hidden until an overflow action is enabled; clean shows no badge", async () => {
+    const { rerender } = showPinned({
       unsavedCount: 0,
-      secondaryActions: <Button disabled>Verwerfen</Button>,
+      secondaryActions: <Button disabled>Discard</Button>,
     });
-    expect(overflowClass()).toContain("hidden");
+    expect(overflowHidden()).toBe(true);
     rerender(pinned({ unsavedCount: 0, secondaryActions: discard }));
-    await waitForTrigger();
+    await overflowShown();
+    none("f-overflow-badge");
   });
 
   test("an overflow node that renders nothing keeps the trigger hidden", () => {
-    renderNarrow({ unsavedCount: 0, secondaryActions: <RendersNothing /> });
-    expect(overflowClass()).toContain("hidden");
+    showPinned({ unsavedCount: 0, secondaryActions: <RendersNothing /> });
+    expect(overflowHidden()).toBe(true);
   });
 
   test("Escape closes the surrounding drawer while the overflow popover is closed", async () => {
-    setViewportWidth(390);
     const onOpenChange = mock((_open: boolean) => {});
-    render(
+    showPinned({ unsavedCount: 0, secondaryActions: discard }, (ui) => (
       <DialogPrimitive.Root open onOpenChange={onOpenChange}>
-        <DialogPrimitive.Portal>
-          <DialogPrimitive.Content aria-describedby={undefined}>
-            <DialogPrimitive.Title>Drawer</DialogPrimitive.Title>
-            {pinned({ unsavedCount: 0, secondaryActions: discard })}
-          </DialogPrimitive.Content>
-        </DialogPrimitive.Portal>
-      </DialogPrimitive.Root>,
-    );
-    await waitForTrigger();
+        <DialogPrimitive.Content aria-describedby={undefined}>
+          <DialogPrimitive.Title>Drawer</DialogPrimitive.Title>
+          {ui}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Root>
+    ));
+    await overflowShown();
     await userEvent.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  test("opening the overflow focuses its first action", async () => {
-    renderNarrow({ unsavedCount: 0, secondaryActions: discard });
-    await waitForTrigger();
+  test("a dialog owned by an overflow action opens and survives the popover closing", async () => {
+    showPinned({ unsavedCount: 0, secondaryActions: <ActionWithDialog /> });
     await openOverflow();
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Verwerfen"));
+    await click(await screen.findByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alertdialog")).textContent).toBe("Really delete?");
   });
 
-  test("a dialog owned by an overflow action still opens and survives the popover closing", async () => {
-    renderNarrow({ unsavedCount: 0, secondaryActions: <ActionWithDialog /> });
-    await waitForTrigger();
-    await openOverflow();
-    await userEvent.click(await screen.findByRole("button", { name: "Löschen" }));
-    await screen.findByRole("alertdialog");
-  });
-
-  test("a lone primary action renders without an overflow trigger", () => {
-    renderNarrow({});
-    expect(screen.queryByTestId("f-overflow")).toBeNull();
-    screen.getByRole("button", { name: "Speichern" });
+  test.each([undefined, 0])("a lone primary action with unsavedCount %p has no badge", (count) => {
+    showPinned({ ...(count !== undefined && { unsavedCount: count }) });
+    none("f-overflow");
+    none("f-primary-badge");
+    expect(named("Save").querySelector(".sr-only")).toBeNull();
   });
 
   test("a lone primary action with unsaved changes shows the badge and an accessible status", () => {
-    renderNarrow({ unsavedCount: 2 });
-    expect(screen.queryByTestId("f-overflow")).toBeNull();
-    const primary = screen.getByTestId("f-primary-badge").closest("button") as HTMLElement;
-    expect(primary.textContent).toContain("Speichern");
-    expect(primary.querySelector(".sr-only")?.textContent).toContain("2");
+    showPinned({ unsavedCount: 2 });
+    none("f-overflow");
+    const primary = el("f-primary-badge").closest("button");
+    expect(primary?.textContent).toContain("Save");
+    expect(primary?.querySelector(".sr-only")?.textContent).toContain("2");
   });
 
-  test("a clean lone primary action has no badge", () => {
-    renderNarrow({ unsavedCount: 0 });
-    expect(screen.queryByTestId("f-primary-badge")).toBeNull();
-  });
+  const roleAction = (role: "primary" | "back", label: ReactNode) => (
+    <Button {...{ [FOOTER_ACTION_ROLE_PROP]: role }}>{label}</Button>
+  );
 
   test("an explicit primary marker wins over a later submit button", () => {
-    renderNarrow({
-      actions: (
-        <>
-          <Button {...{ [FOOTER_ACTION_ROLE_PROP]: "primary" as const }}>Weiter</Button>
-          <Button type="submit">Speichern und schließen</Button>
-        </>
-      ),
-    });
-    expect(screen.getByRole("button", { name: "Weiter" }).className).toContain("flex-1");
-    expect(screen.getByRole("button", { name: "Speichern und schließen" }).className).not.toContain(
-      "flex-1",
-    );
+    showPinned({ actions: [roleAction("primary", "Continue"), submitAction] });
+    expect(named("Continue").className).toContain("flex-1");
+    expect(named("Save").className).not.toContain("flex-1");
   });
 
-  function renderWithBack(back: ReactNode) {
-    renderNarrow({
-      actions: (
-        <>
-          <Button {...{ [FOOTER_ACTION_ROLE_PROP]: "back" as const }}>{back}</Button>
-          {speichern}
-        </>
-      ),
-    });
-  }
+  test("Back collapses to an icon button only when its label is a string", () => {
+    const { unmount } = showPinned({ actions: [roleAction("back", "Back"), submitAction] });
+    expect(named("Back").textContent).toBe("");
+    expect(named("Back").getAttribute("aria-label")).toBe("Back");
+    unmount();
 
-  test("Back with a string label collapses to a named icon button", () => {
-    renderWithBack("Zurück");
-    const back = screen.getByRole("button", { name: "Zurück" });
-    expect(back.textContent).toBe("");
-    expect(back.getAttribute("aria-label")).toBe("Zurück");
-  });
-
-  test("Back without a determinable name stays a regular action in the overflow", () => {
-    renderWithBack(<span>Zurück</span>);
-    const back = screen.getByText("Zurück").closest("button") as HTMLElement;
-    expect(back.getAttribute("aria-label")).toBeNull();
-    expect(back.textContent).toBe("Zurück");
-    screen.getByTestId("f-overflow");
+    showPinned({ actions: [roleAction("back", <span>Back</span>), submitAction] });
+    const back = screen.getByText("Back").closest("button");
+    expect(back?.getAttribute("aria-label")).toBeNull();
+    expect(back?.textContent).toBe("Back");
+    expect(screen.queryByTestId("f-overflow")).not.toBeNull();
   });
 });

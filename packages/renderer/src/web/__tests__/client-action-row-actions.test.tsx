@@ -1,167 +1,110 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { Dispatcher } from "../../headless/index.ts";
-import {
-  type ClientActionHandler,
-  ClientActionsProvider,
-  DispatcherProvider,
-  type FeatureSchema,
-  KumikoScreen,
-} from "../../index.ts";
+import { type ClientActionHandler, ClientActionsProvider } from "../../index.ts";
 import { ToastActionNotifier } from "../app/toast-action-notifier.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
-import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
+import { click, mountScreen, screen, waitFor } from "./test-utils.tsx";
 
-type RowActionOverrides = Partial<
-  Extract<
-    NonNullable<ProjectionListScreenDefinition["rowActions"]>[number],
-    { kind: "clientAction" }
-  >
->;
+type RowAction = NonNullable<ProjectionListScreenDefinition["rowActions"]>[number];
 
-function schemaWith(overrides: RowActionOverrides): FeatureSchema {
-  const screenDefinition: ProjectionListScreenDefinition = {
-    id: "user-list",
-    type: "projectionList",
-    query: "admin:query:users",
-    columns: [{ field: "email", label: "admin:col:email" }],
-    rowActions: [
-      {
-        kind: "clientAction",
-        id: "send-reset",
-        label: "admin:action:send-reset",
-        action: "admin:send-reset",
-        ...overrides,
-      },
-    ],
-  };
-  return { featureName: "admin", entities: {}, screens: [screenDefinition] };
-}
+const succeeds = () =>
+  mock<ClientActionHandler>(async () => ({
+    ok: true,
+  }));
 
-let queryCalls = 0;
-
-function makeDispatcher(): Dispatcher {
-  return createMockDispatcher({
-    query: async () => {
-      queryCalls += 1;
-      return {
-        isSuccess: true,
-        data: { rows: [{ id: "u1", email: "ada@example.com" }], nextCursor: null },
-      };
+async function mountUserList(
+  handler: ClientActionHandler,
+  overrides: Partial<Extract<RowAction, { kind: "clientAction" }>> = {},
+) {
+  const view = mountScreen(
+    {
+      id: "user-list",
+      type: "projectionList",
+      query: "admin:query:users",
+      columns: [{ field: "email", label: "admin:col:email" }],
+      rowActions: [
+        {
+          kind: "clientAction",
+          id: "send-reset",
+          label: "admin:action:send-reset",
+          action: "admin:send-reset",
+          ...overrides,
+        },
+      ],
     },
-  });
-}
-
-async function renderList(
-  schema: FeatureSchema,
-  handlers: Readonly<Record<string, ClientActionHandler>>,
-): Promise<void> {
-  render(
-    <ToastProvider>
-      <ToastActionNotifier>
-        <ClientActionsProvider value={handlers}>
-          <DispatcherProvider dispatcher={makeDispatcher()}>
-            <KumikoScreen schema={schema} qn="admin:screen:user-list" />
-          </DispatcherProvider>
-        </ClientActionsProvider>
-      </ToastActionNotifier>
-    </ToastProvider>,
+    {
+      data: { rows: [{ id: "u1", email: "ada@example.com" }], nextCursor: null },
+      frame: (list) => (
+        <ToastProvider>
+          <ToastActionNotifier>
+            <ClientActionsProvider value={{ "admin:send-reset": handler }}>
+              {list}
+            </ClientActionsProvider>
+          </ToastActionNotifier>
+        </ToastProvider>
+      ),
+    },
   );
-  await waitFor(() => screen.getByText("ada@example.com"));
+  await screen.findByText("ada@example.com");
+  const queriesBefore = view.queries.length;
+  await click(screen.getByTestId("row-u1-action-send-reset"));
+  return { newQueries: () => view.queries.length - queriesBefore };
 }
 
-beforeEach(() => {
-  queryCalls = 0;
+afterEach(() => {
+  mock.restore();
 });
 
 describe("clientAction row actions", () => {
   test("passes the row id by default, shows the success toast and refetches the list", async () => {
-    const handler = mock(async (_payload: Readonly<Record<string, unknown>>) => ({
-      ok: true as const,
-    }));
-    await renderList(schemaWith({ successMessage: "admin:toast:reset-sent" }), {
-      "admin:send-reset": handler,
+    const handler = succeeds();
+    const { newQueries } = await mountUserList(handler, {
+      successMessage: "admin:toast:reset-sent",
     });
-    const queriesBefore = queryCalls;
-
-    fireEvent.click(screen.getByTestId("row-u1-action-send-reset"));
-
     await screen.findByText("admin:toast:reset-sent");
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler.mock.calls[0]?.[0]).toEqual({ id: "u1" });
-    await waitFor(() => expect(queryCalls).toBeGreaterThan(queriesBefore));
+    expect(handler.mock.calls.map(([payload]) => payload)).toEqual([{ id: "u1" }]);
+    await waitFor(() => expect(newQueries()).toBeGreaterThan(0));
   });
 
   test("passes the declared payload picked from the row", async () => {
-    const handler = mock(async (_payload: Readonly<Record<string, unknown>>) => ({
-      ok: true as const,
-    }));
-    await renderList(schemaWith({ payload: { pick: ["email"] } }), { "admin:send-reset": handler });
-
-    fireEvent.click(screen.getByTestId("row-u1-action-send-reset"));
-
+    const handler = succeeds();
+    await mountUserList(handler, { payload: { pick: ["email"] } });
     await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
     expect(handler.mock.calls[0]?.[0]).toEqual({ email: "ada@example.com" });
   });
 
   test("shows the handler's failure message as an error toast and does not refetch", async () => {
-    await renderList(schemaWith({}), {
-      "admin:send-reset": async () => ({ ok: false, message: "admin:error:no-mailbox" }),
-    });
-    const queriesBefore = queryCalls;
-
-    fireEvent.click(screen.getByTestId("row-u1-action-send-reset"));
-
+    const { newQueries } = await mountUserList(async () => ({
+      ok: false,
+      message: "admin:error:no-mailbox",
+    }));
     await screen.findByText("admin:error:no-mailbox");
     screen.getByText("Action failed");
-    expect(queryCalls).toBe(queriesBefore);
+    expect(newQueries()).toBe(0);
   });
 
-  describe("with console.error observed", () => {
-    let consoleError: ReturnType<typeof spyOn>;
-    beforeEach(() => {
-      consoleError = spyOn(console, "error").mockImplementation(() => undefined);
+  test("an unregistered action name shows an error toast and logs the name", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => undefined);
+    await mountUserList(succeeds(), { action: "admin:not-registered" });
+    await screen.findByText("This action is not available in this app.");
+    expect(consoleError.mock.calls.flat().join(" ")).toContain("admin:not-registered");
+  });
+
+  test("a throwing handler shows the generic error toast", async () => {
+    spyOn(console, "error").mockImplementation(() => undefined);
+    await mountUserList(async () => {
+      throw new Error("socket closed");
     });
-    afterEach(() => {
-      consoleError.mockRestore();
-    });
-
-    test("an unregistered action name shows an error toast and logs the name", async () => {
-      await renderList(schemaWith({ action: "admin:not-registered" }), {});
-
-      fireEvent.click(screen.getByTestId("row-u1-action-send-reset"));
-
-      await screen.findByText("This action is not available in this app.");
-      expect(consoleError.mock.calls.flat().join(" ")).toContain("admin:not-registered");
-    });
-
-    test("a throwing handler shows the generic error toast", async () => {
-      await renderList(schemaWith({}), {
-        "admin:send-reset": async () => {
-          throw new Error("socket closed");
-        },
-      });
-
-      fireEvent.click(screen.getByTestId("row-u1-action-send-reset"));
-
-      await screen.findByText("The action could not be completed.");
-      expect(screen.queryByText("socket closed")).toBeNull();
-    });
+    await screen.findByText("The action could not be completed.");
+    expect(screen.queryByText("socket closed")).toBeNull();
   });
 
   test("a confirm dialog gates the handler until confirmed", async () => {
-    const handler = mock(async (_payload: Readonly<Record<string, unknown>>) => ({
-      ok: true as const,
-    }));
-    await renderList(schemaWith({ confirm: "admin:confirm:send-reset" }), {
-      "admin:send-reset": handler,
-    });
-
-    fireEvent.click(screen.getByTestId("row-u1-action-send-reset"));
+    const handler = succeeds();
+    await mountUserList(handler, { confirm: "admin:confirm:send-reset" });
     await screen.findByText("admin:confirm:send-reset");
     expect(handler).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId("row-u1-action-send-reset-dialog-confirm"));
+    await click(screen.getByTestId("row-u1-action-send-reset-dialog-confirm"));
     await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
   });
 });

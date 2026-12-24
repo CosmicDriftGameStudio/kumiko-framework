@@ -252,7 +252,7 @@ describe("navigate", () => {
       const metrics = [{ ...totalMetric, navigate: { tab: "history" } }];
       const page = await mountDetail({ metrics }, { appFeatures: app, roles: ["property"] });
       await click(part("metric-total"));
-      expect(page.navigated).toEqual([]);
+      expect(page.navigated).toStrictEqual([]);
       expect(page.searched).toContainEqual({ tab: "history" });
     });
   });

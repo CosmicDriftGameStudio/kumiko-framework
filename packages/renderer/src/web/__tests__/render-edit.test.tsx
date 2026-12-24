@@ -273,7 +273,7 @@ describe("RenderEdit footer actions with a patch", () => {
   test("the patch is applied to the values, then they are submitted", async () => {
     const payloads = mountFooter({ initial: { title: "" } });
     typeInto("title", "Hello");
-    expect(payloads()).toEqual([]);
+    expect(payloads()).toStrictEqual([]);
     await markUrgent();
     expect(payloads()).toEqual([{ title: "Hello", isUrgent: true }]);
   });

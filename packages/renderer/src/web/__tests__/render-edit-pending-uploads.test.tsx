@@ -68,7 +68,7 @@ describe("RenderEdit holds back submit while an upload runs", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(submitButton().disabled).toBe(true);
     await submitForm();
-    expect(submitted).toEqual([]);
+    expect(submitted).toStrictEqual([]);
 
     await settle(() => answerUpload(body, status));
     expect(submitButton().disabled).toBe(false);

@@ -1,135 +1,94 @@
-import { describe, expect, mock, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { defaultPrimitives } from "../primitives/index.tsx";
-import { render, screen } from "./test-utils.tsx";
+import { click, render, screen } from "./test-utils.tsx";
 
 const { Lightbox } = defaultPrimitives;
+type LightboxProps = ComponentProps<typeof Lightbox>;
 
 const GALLERY = [
   { src: "/a.png", alt: "First" },
   { src: "/b.png", alt: "Second" },
   { src: "/c.png", alt: "Third" },
 ];
-const PAIR = GALLERY.slice(0, 2);
 
-function renderSingle(props: {
-  readonly open?: boolean;
-  readonly alt?: string;
-  readonly testId?: string;
-  readonly onOpenChange?: (open: boolean) => void;
-  readonly actions?: ReactNode;
-}): void {
-  render(<Lightbox open onOpenChange={() => undefined} src="/demo.png" alt="Preview" {...props} />);
+function showSingle(props: Partial<LightboxProps> = {}) {
+  const single = { open: true, onOpenChange: () => {}, src: "/demo.png", alt: "Preview" };
+  render(<Lightbox testId="lb" {...single} {...props} />);
 }
-
-function renderGallery(
-  index: number,
-  props: {
-    readonly images?: typeof GALLERY;
-    readonly actions?: ReactNode;
-    readonly showPosition?: boolean;
-  } = {},
-) {
+function showGallery(index: number, props: Partial<LightboxProps> = {}) {
   const onIndexChange = mock();
-  render(
-    <Lightbox
-      open
-      onOpenChange={() => undefined}
-      images={GALLERY}
-      index={index}
-      onIndexChange={onIndexChange}
-      testId="lb-nav"
-      {...props}
-    />,
-  );
+  const gallery = { open: true, onOpenChange: () => {}, images: GALLERY, index, onIndexChange };
+  render(<Lightbox {...gallery} {...props} />);
   return onIndexChange;
 }
+const shownImage = () => {
+  const image = screen.getByRole<HTMLImageElement>("img");
+  return [image.alt, image.getAttribute("src")];
+};
 
-describe("Lightbox", () => {
-  test("open=true renders image with src and alt", () => {
-    renderSingle({ alt: "Product screenshot", testId: "lb" });
-    const img = screen.getByRole("img", { name: "Product screenshot" });
-    expect(img.getAttribute("src")).toBe("/demo.png");
-    screen.getByTestId("lb");
-  });
-
-  test("open=false renders nothing", () => {
-    renderSingle({ open: false, alt: "Hidden", testId: "lb-hidden" });
-    expect(screen.queryByTestId("lb-hidden")).toBeNull();
-  });
-
-  test("close button calls onOpenChange(false)", async () => {
-    const user = userEvent.setup();
-    const onOpenChange = mock();
-    renderSingle({ onOpenChange, testId: "lb-close" });
-    await user.click(screen.getByLabelText("Close"));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
+test("open shows the image, closed nothing", () => {
+  showSingle({ open: false });
+  expect(screen.queryByTestId("lb")).toBeNull();
+  showSingle();
+  expect(screen.getByTestId("lb").contains(screen.getByRole("img"))).toBe(true);
+  expect(shownImage()).toEqual(["Preview", "/demo.png"]);
 });
 
-describe("Lightbox navigation", () => {
-  test("shows the current image and a position counter", () => {
-    renderGallery(1);
-    expect(screen.getByRole("img", { name: "Second" }).getAttribute("src")).toBe("/b.png");
-    screen.getByText("2 / 3");
-  });
-
-  test.each<[string, number, string, number]>([
-    ["next click advances the index", 0, "Next image", 1],
-    ["previous at the first image wraps to the last", 0, "Previous image", 2],
-    ["next at the last image wraps to the first", 2, "Next image", 0],
-  ])("%s", async (_name, start, button, expected) => {
-    const onIndexChange = renderGallery(start);
-    await userEvent.setup().click(screen.getByLabelText(button));
-    expect(onIndexChange).toHaveBeenCalledWith(expected);
-  });
-
-  test("ArrowRight and ArrowLeft navigate like the buttons", async () => {
-    const user = userEvent.setup();
-    const onIndexChange = renderGallery(0);
-    await user.keyboard("{ArrowRight}");
-    expect(onIndexChange).toHaveBeenLastCalledWith(1);
-    await user.keyboard("{ArrowLeft}");
-    expect(onIndexChange).toHaveBeenLastCalledWith(2);
-  });
-
-  test("an out-of-range index is clamped when rendering", () => {
-    renderGallery(9);
-    screen.getByRole("img", { name: "Third" });
-  });
-
-  test("a single image shows no navigation", () => {
-    renderGallery(0, { images: GALLERY.slice(0, 1) });
-    expect(screen.queryByLabelText("Next image")).toBeNull();
-    expect(screen.queryByLabelText("Previous image")).toBeNull();
-    expect(screen.queryByText("1 / 1")).toBeNull();
-  });
+test("the close button reports onOpenChange(false)", async () => {
+  const onOpenChange = mock();
+  showSingle({ onOpenChange });
+  await click(screen.getByLabelText("Close"));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
-describe("Lightbox actions and position", () => {
-  test("actions render next to the image and receive clicks", async () => {
-    const onDownload = mock();
-    renderGallery(1, {
-      images: PAIR,
-      actions: (
-        <button type="button" onClick={() => onDownload(PAIR[1]?.src)}>
-          Download
-        </button>
-      ),
-    });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Download" }));
-    expect(onDownload).toHaveBeenCalledWith("/b.png");
-  });
+// An index past the end is clamped.
+test.each([
+  [1, ["Second", "/b.png"], "2 / 3"],
+  [9, ["Third", "/c.png"], "3 / 3"],
+])("a gallery at index %i shows image and position", (index, image, position) => {
+  showGallery(index);
+  expect(shownImage()).toEqual(image);
+  expect(screen.queryByText(position)).not.toBeNull();
+});
 
-  test("the single-image form takes actions too", () => {
-    renderSingle({ actions: <a href="/demo.png">Download</a> });
-    screen.getByRole("link", { name: "Download" });
-  });
+test.each([
+  ["Next image", "{ArrowRight}", 0, 1],
+  ["Next image", "{ArrowRight}", 2, 0],
+  ["Previous image", "{ArrowLeft}", 0, 2],
+])("%s and %s go from %i to %i", async (button, key, start, expected) => {
+  const onIndexChange = showGallery(start);
+  await click(screen.getByLabelText(button));
+  await userEvent.keyboard(key);
+  expect(onIndexChange.mock.calls).toEqual([[expected], [expected]]);
+});
 
-  test("showPosition={false} hides the counter but keeps the navigation", () => {
-    renderGallery(0, { images: PAIR, showPosition: false });
-    expect(screen.queryByText("1 / 2")).toBeNull();
-    screen.getByLabelText("Next image");
+test("a gallery of one has neither navigation nor position", () => {
+  showGallery(0, { images: GALLERY.slice(0, 1) });
+  expect(screen.queryByLabelText("Next image")).toBeNull();
+  expect(screen.queryByLabelText("Previous image")).toBeNull();
+  expect(screen.queryByText("1 / 1")).toBeNull();
+});
+
+test("showPosition=false hides the position but keeps the navigation", () => {
+  showGallery(0, { showPosition: false });
+  expect(screen.queryByText("1 / 3")).toBeNull();
+  expect(screen.queryByLabelText("Next image")).not.toBeNull();
+});
+
+test.each([
+  ["single image", showSingle],
+  ["gallery", (props: Partial<LightboxProps>) => showGallery(1, props)],
+])("actions of a %s render beside it and receive clicks", async (_name, showWith) => {
+  const onDownload = mock();
+  showWith({
+    actions: (
+      <button type="button" onClick={onDownload}>
+        Download
+      </button>
+    ),
   });
+  await click(screen.getByRole("button", { name: "Download" }));
+  expect(onDownload).toHaveBeenCalledTimes(1);
 });

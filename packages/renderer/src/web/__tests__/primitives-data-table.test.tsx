@@ -1,7 +1,8 @@
+// The DataTable primitive itself: chrome, scrolling, sorting, paging and cells. Row actions have
+// their own file; offsets, the URL and server wiring are covered with KumikoScreen.
 import { describe, expect, mock, test } from "bun:test";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import userEvent from "@testing-library/user-event";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
   type ColumnRendererProps,
   ColumnRenderersProvider,
@@ -12,613 +13,421 @@ import {
 import { defaultPrimitives, END_LABEL_MIN_ROWS, FormScreenShell } from "../primitives/index.tsx";
 import { PageSection } from "../primitives/layout.tsx";
 import { Pager } from "../primitives/pager.tsx";
-import { DataTable, paddingClasses, paddingOf } from "./_primitives-helpers.tsx";
-import { fireEvent, render, screen } from "./test-utils.tsx";
+import { paddingClasses, paddingOf } from "./_primitives-helpers.tsx";
+import {
+  absent,
+  byId,
+  classesOf,
+  col,
+  mountTable,
+  rowsOf,
+  type TableProps,
+  WIDE,
+} from "./_table-stage.tsx";
+import { click, fireEvent, render, restoreViewportWidthAfterEach, screen } from "./test-utils.tsx";
 
-function EditableSwatch({ value, column, onChange }: ColumnRendererProps): ReactNode {
-  return (
-    <input
-      data-testid={`edit-${column.field}`}
-      value={String(value)}
-      onChange={(e) => onChange?.(e.target.value)}
-    />
-  );
-}
-
-type TableProps = ComponentProps<typeof DataTable>;
-
-const column = (field: string, label: string) =>
-  ({ field, label, type: "string", sortable: false }) as const;
-const nameCols = [column("name", "Name")];
-const oneRow = [{ id: "r1", values: { name: "Alice" } }];
-const rowsOfCount = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({ id: `r${i}`, values: { name: `A${i}` } }));
-
-const table = (props: Partial<TableProps> = {}) => (
-  <DataTable columns={nameCols} rows={oneRow} testId="dt" {...props} />
+const show = (props: Partial<TableProps> = {}) =>
+  mountTable({ columns: [col("name")], rows: rowsOf({ name: "Ada" }), ...props });
+const inGerman = (table: ReactElement) => (
+  <LocaleProvider
+    resolver={createStaticLocaleResolver({ locale: "de" })}
+    fallbackBundles={[{ de: localeDeBundle }, kumikoDefaultTranslations]}
+  >
+    {table}
+  </LocaleProvider>
 );
-const renderTable = (props: Partial<TableProps> = {}) => render(table(props));
+const manyRows = (count: number) =>
+  rowsOf(...Array.from({ length: count }, (_, index) => ({ name: `A${index}` })));
 
-const renderGerman = (ui: ReactNode) =>
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "de" })}
-      fallbackBundles={[{ de: localeDeBundle }, kumikoDefaultTranslations]}
-    >
-      {ui}
-    </LocaleProvider>,
+// table → [data-slot="table-container"] → card frame → padding wrapper
+const cardFrame = () => byId("t").parentElement?.parentElement;
+const attr = (testId: string, name: string) => byId(testId).getAttribute(name);
+const text = (testId: string) => byId(testId).textContent;
+
+restoreViewportWidthAfterEach();
+
+const FillContainer = defaultPrimitives.FillContainer ?? (() => null);
+
+const Swatch = ({ value, column, onChange }: ColumnRendererProps) => (
+  <input
+    data-testid={`edit-${column.field}`}
+    value={String(value)}
+    readOnly={onChange === undefined}
+    onChange={(event) => onChange?.(event.target.value)}
+  />
+);
+
+describe("DataTable cells", () => {
+  test("rows and cells have testIds for E2E tests, which the caller can replace", () => {
+    const { unmount } = show({
+      columns: [col("name"), col("active", { type: "boolean" })],
+      rows: rowsOf({ name: "Ada", active: true }),
+    });
+    expect([text("row-r1"), text("cell-r1-name"), text("cell-r1-active")]).toEqual([
+      "AdaYes",
+      "Ada",
+      "Yes",
+    ]);
+    unmount();
+    show({
+      getRowTestId: (row) => `own-row-${row.id}`,
+      getCellTestId: (row, field) => `own-cell-${row.id}-${field}`,
+    });
+    expect([text("own-row-r1"), text("own-cell-r1-name")]).toEqual(["Ada", "Ada"]);
+    expect(absent("row-r1")).toBe(true);
+  });
+
+  test.each([false, true])(
+    "header and cells of a highlighted column are marked (sortable %p)",
+    (sortable) => {
+      show({
+        columns: [col("name"), col("y2026", { highlighted: true, sortable })],
+        rows: rowsOf({ name: "Ada", y2026: 42 }),
+        onSortChange: () => {},
+      });
+      const marks = ["column-name", "cell-r1-name", "column-y2026", "cell-r1-y2026"].map((testId) =>
+        attr(testId, "data-highlighted"),
+      );
+      expect(marks).toEqual([null, null, "true", "true"]);
+    },
   );
 
-/** Table itself renders a `table-container` div; the card frame is one level further up. */
-const cardFrame = () => screen.getByTestId("dt").parentElement?.parentElement;
+  test("without rows there is a translated empty state", () => {
+    mountTable({ rows: [] }, WIDE, inGerman);
+    expect(text("t-empty")).toBe("Noch keine Einträge.");
+  });
 
-const attr = (testId: string, name: string) => screen.getByTestId(testId).getAttribute(name);
-const text = (testId: string) => screen.getByTestId(testId).textContent;
-const isDisabled = (testId: string) => (screen.getByTestId(testId) as HTMLButtonElement).disabled;
+  const swatch = { renderer: { react: { __component: "Swatch" } } };
+  const showSwatch = (props: Partial<TableProps> = {}) => {
+    const columns = [col("name"), col("color", swatch)];
+    const rows = rowsOf({ name: "Ada", color: "red" });
+    mountTable({ columns, rows, ...props }, WIDE, (table) => (
+      <ColumnRenderersProvider value={{ Swatch }}>{table}</ColumnRenderersProvider>
+    ));
+    return screen.getByTestId<HTMLInputElement>("edit-color");
+  };
 
-function clickSortButton(field: string): void {
-  fireEvent.click(screen.getByTestId(`column-${field}`).querySelector("button") as HTMLElement);
-}
+  test("an editable cell reports row, field and value; the plain cell still opens the row", () => {
+    const calls = { onCellChange: mock(), onRowClick: mock() };
+    fireEvent.change(showSwatch(calls), { target: { value: "blue" } });
+    expect(calls.onCellChange.mock.calls).toEqual([["r1", "color", "blue"]]);
+    fireEvent.click(byId("cell-r1-name"));
+    expect(calls.onRowClick.mock.calls).toEqual([
+      [{ id: "r1", values: { name: "Ada", color: "red" } }],
+    ]);
+  });
 
-describe("DataTable", () => {
-  test("facet chips: click selects the chip's values, pressed follows filterValues, hideEmpty drops zero-count chips", () => {
-    const onFilterChange = mock();
-    renderTable({
-      filterFacets: [
-        {
-          field: "status",
-          label: "Status",
-          options: [],
-          showCounts: true,
-          hideEmpty: true,
-          chips: [
-            { id: "all", label: "All", values: [], count: 5 },
-            { id: "open", label: "Open", values: ["open"], count: 3 },
-            { id: "done", label: "Done", values: ["done"], count: 0 },
-          ],
-        },
-      ],
-      filterValues: { status: ["open"] },
-      onFilterChange,
+  test("without onCellChange the renderer gets no onChange", () => {
+    const { value, readOnly } = showSwatch();
+    expect({ value, readOnly }).toEqual({ value: "red", readOnly: true });
+  });
+
+  test("a format renderer stays plain text beside onCellChange", () => {
+    const euros = { format: "currency", currency: "EUR", locale: "de-DE" } as const;
+    show({
+      columns: [col("amount", { type: "number", renderer: euros })],
+      rows: rowsOf({ amount: 4200 }),
+      onCellChange: () => {},
     });
+    expect(text("cell-r1-amount")).toBe("42,00\u00a0€");
+    expect(byId("cell-r1-amount").querySelector("input")).toBeNull();
+  });
+});
 
-    expect(screen.queryByTestId("facet-status-done")).toBeNull();
+describe("DataTable toolbar", () => {
+  const chips = [
+    { id: "all", label: "All", values: [], count: 5 },
+    { id: "open", label: "Open", values: ["open"], count: 3 },
+    { id: "done", label: "Done", values: ["done"], count: 0 },
+  ];
+  type Facet = NonNullable<TableProps["filterFacets"]>[number];
+  function showStatusFacet(extra: Partial<Facet>) {
+    const onFilterChange = mock();
+    const facet = { field: "status", label: "Status", options: [], chips, ...extra };
+    show({ filterFacets: [facet], filterValues: { status: ["open"] }, onFilterChange });
+    return onFilterChange;
+  }
+
+  test("facet chips show count and selection; hideEmpty drops those without entries", async () => {
+    const onFilterChange = showStatusFacet({ showCounts: true, hideEmpty: true });
+    expect(absent("facet-status-done")).toBe(true);
     expect(attr("facet-status-open", "aria-pressed")).toBe("true");
     expect(attr("facet-status-all", "aria-pressed")).toBe("false");
     expect(text("facet-status-open")).toContain("3");
-
-    fireEvent.click(screen.getByTestId("facet-status-all"));
+    await click(byId("facet-status-all"));
     expect(onFilterChange).toHaveBeenCalledWith("status", []);
   });
 
-  test("select facet: choosing the active entry again keeps the filter", async () => {
-    const onFilterChange = mock();
-    renderTable({
-      filterFacets: [
-        {
-          field: "status",
-          label: "Status",
-          options: [],
-          display: "select",
-          chips: [
-            { id: "all", label: "All", values: [] },
-            { id: "open", label: "Open", values: ["open"] },
-          ],
-        },
-      ],
-      filterValues: { status: ["open"] },
-      onFilterChange,
-    });
-    const user = userEvent.setup();
-    await user.click(screen.getByTestId("facet-status"));
-    await user.click(await screen.findByTestId("facet-status-open"));
+  test("in a select facet choosing the active entry again keeps the filter", async () => {
+    const onFilterChange = showStatusFacet({ display: "select" });
+    await click(byId("facet-status"));
+    await click(await screen.findByTestId("facet-status-open"));
     expect(onFilterChange).not.toHaveBeenCalled();
-    await user.click(screen.getByTestId("facet-status"));
-    await user.click(await screen.findByTestId("facet-status-all"));
+    await click(byId("facet-status"));
+    await click(await screen.findByTestId("facet-status-all"));
     expect(onFilterChange).toHaveBeenCalledWith("status", []);
   });
 
-  test("empty rows render empty-state slot with derived testId", () => {
-    renderTable({ rows: [] });
-    screen.getByTestId("dt-empty");
+  test("start and end slot share the toolbar; the title is left to the breadcrumb", () => {
+    show({ toolbarTitle: "Items", toolbarStart: <i>search</i>, toolbarEnd: <b>create</b> });
+    expect(text("t-toolbar")).toBe("searchcreate");
   });
 
-  test("empty rows without emptyState translate the default label", () => {
-    renderGerman(table({ rows: [] }));
-    expect(text("dt-empty")).toBe("Noch keine Einträge.");
+  test("without slots there is no toolbar", () => {
+    show();
+    expect(absent("t-toolbar")).toBe(true);
+  });
+});
+
+describe("DataTable sorting", () => {
+  const showSortable = (props: Partial<TableProps> = {}) =>
+    show({
+      columns: [col("name", { sortable: true }), col("created", { sortable: true }), col("id")],
+      onSortChange: () => {},
+      ...props,
+    });
+  const fields = ["name", "created", "id"];
+  const sortButton = (field: string) => byId(`column-${field}`).querySelector("button");
+
+  test("only sortable columns have a sort button, and only with onSortChange", () => {
+    const { unmount } = showSortable();
+    expect(fields.map((field) => sortButton(field) !== null)).toEqual([true, true, false]);
+    unmount();
+    showSortable({ onSortChange: undefined });
+    expect(fields.map(sortButton)).toEqual([null, null, null]);
   });
 
-  test("rows + cells get individual testIds for E2E hooks", () => {
-    renderTable({
-      columns: [...nameCols, { ...column("active", "Active"), type: "boolean" }],
-      rows: [{ id: "r1", values: { name: "Alice", active: true } }],
-    });
-    screen.getByTestId("row-r1");
-    expect(text("cell-r1-name")).toBe("Alice");
-    expect(text("cell-r1-active")).toBe("Yes");
-  });
-
-  test("onRowClick fires with the clicked row", () => {
-    const onRowClick = mock();
-    renderTable({ onRowClick });
-    fireEvent.click(screen.getByTestId("row-r1"));
-    expect(onRowClick).toHaveBeenCalledWith(oneRow[0]);
-  });
-
-  // A relatedList in a tabs-mode Akte already sits in a tab panel; a card frame would nest.
-  describe("chromeless", () => {
-    const frameClasses = ["border", "rounded-lg", "bg-card"];
-
-    test("default: table renders with its own card frame", () => {
-      renderTable();
-      for (const name of frameClasses) expect(cardFrame()?.className).toContain(name);
-    });
-
-    test("chromeless: table drops the card frame, table markup is unchanged", () => {
-      renderTable({ chromeless: true });
-      for (const name of frameClasses) expect(cardFrame()?.className).not.toContain(name);
-      screen.getByTestId("row-r1");
-    });
-  });
-
-  // scrollBody bounds the table to the available height and scrolls the rows inside it.
-  describe("scrollBody", () => {
-    const longRows = rowsOfCount(50);
-
-    function expectScrollSurface(): void {
-      for (const name of ["overflow-auto", "flex-1", "min-h-0"]) {
-        expect(cardFrame()?.className).toContain(name);
-      }
-    }
-
-    test("default: table has no fixed height and grows with its content", () => {
-      renderTable({ rows: longRows });
-      expect(cardFrame()?.className).not.toContain("overflow-y-auto");
-      expect(cardFrame()?.className).toContain("overflow-hidden");
-    });
-
-    test("scrollBody: a long list fills its flex container and scrolls internally", () => {
-      renderTable({ rows: longRows, scrollBody: true });
-      expectScrollSurface();
-      expect(screen.getAllByTestId(/^row-/)).toHaveLength(50);
-    });
-
-    test("scrollBody: inner scroll surface keeps flex-1 even for a short list (only the outer wrapper sizes to content)", () => {
-      renderTable({ scrollBody: true });
-      expectScrollSurface();
-    });
-
-    test("scrollBody: the outer wrapper shrinks (min-h-0) without flex-1, toolbar and pager footer do not shrink", () => {
-      renderTable({
-        scrollBody: true,
-        toolbarStart: <input data-testid="search" />,
-        pager: { page: 1, limit: 50, total: 1, onPageChange: mock() },
-      });
-      const toolbar = screen.getByTestId("dt-toolbar");
-      expect(toolbar.className).toContain("shrink-0");
-      const outer = toolbar.parentElement;
-      expect(outer?.className).toContain("min-h-0");
-      expect(outer?.className).not.toContain("flex-1");
-      expect(screen.getByTestId("dt-pager").className).toContain("shrink-0");
-    });
-
-    test("FillContainer: min-h-0 without flex-1 by default, flex-1 only with grow", () => {
-      const { FillContainer } = defaultPrimitives;
-      if (FillContainer === undefined) throw new Error("defaultPrimitives has no FillContainer");
-      render(
-        <>
-          <FillContainer testId="fill-default">x</FillContainer>
-          <FillContainer testId="fill-grow" grow>
-            x
-          </FillContainer>
-        </>,
-      );
-      const plain = screen.getByTestId("fill-default").className;
-      expect(plain).toContain("min-h-0");
-      expect(plain).not.toContain("flex-1");
-      const grown = screen.getByTestId("fill-grow").className;
-      expect(grown).toContain("min-h-0");
-      expect(grown).toContain("flex-1");
-    });
-  });
-
-  // Each click returns the next of three sort states; RenderList writes it to the URL.
-  describe("Sort-Header", () => {
-    const sortableCols = [
-      { field: "name", label: "Name", type: "string", sortable: true },
-      { field: "createdAt", label: "Created", type: "timestamp", sortable: true },
-      { field: "id", label: "ID", type: "string", sortable: false },
-    ] as const;
-    const rows = [{ id: "r1", values: { name: "A", createdAt: "2026-01-01", id: "r1" } }];
-    const renderSortable = (props: Partial<TableProps> = {}) =>
-      renderTable({ columns: sortableCols, rows, onSortChange: mock(), ...props });
-    const headerButton = (field: string) =>
-      screen.getByTestId(`column-${field}`).querySelector("button");
-
-    test("without onSortChange: header remains plain (no button, no cursor)", () => {
-      renderSortable({ onSortChange: undefined });
-      expect(headerButton("name")).toBeNull();
-    });
-
-    test("with onSortChange: sortable column renders Button + ArrowUpDown icon", () => {
-      renderSortable();
-      expect(headerButton("name")).not.toBeNull();
-      expect(attr("column-name", "aria-sort")).toBe("none");
-    });
-
-    test("non-sortable column renders no button (even with onSortChange)", () => {
-      renderSortable();
-      expect(headerButton("id")).toBeNull();
-    });
-
-    test("aria-sort=ascending when sort.field matches + dir=asc", () => {
-      renderSortable({ sort: { field: "name", dir: "asc" } });
-      expect(attr("column-name", "aria-sort")).toBe("ascending");
-      expect(attr("column-createdAt", "aria-sort")).toBe("none");
-    });
-
-    test("aria-sort=descending when dir=desc", () => {
-      renderSortable({ sort: { field: "name", dir: "desc" } });
-      expect(attr("column-name", "aria-sort")).toBe("descending");
-    });
-
-    test.each<[string, TableProps["sort"], string, TableProps["sort"]]>([
-      ["without active sort: asc", undefined, "name", { field: "name", dir: "asc" }],
-      [
-        "with active asc: desc",
-        { field: "name", dir: "asc" },
-        "name",
-        { field: "name", dir: "desc" },
-      ],
-      ["with active desc: null (back to unsorted)", { field: "name", dir: "desc" }, "name", null],
-      [
-        "on another column: starts at asc",
-        { field: "name", dir: "desc" },
-        "createdAt",
-        { field: "createdAt", dir: "asc" },
-      ],
-    ])("click %s", (_name, sort, field, next) => {
+  const nameAsc = { field: "name", dir: "asc" } as const;
+  const nameDesc = { field: "name", dir: "desc" } as const;
+  test.each<[string, TableProps["sort"], string, string, TableProps["sort"]]>([
+    ["unsorted", undefined, "none", "name", nameAsc],
+    ["ascending", nameAsc, "ascending", "name", nameDesc],
+    ["descending", nameDesc, "descending", "name", null],
+    ["another column", nameDesc, "descending", "created", { field: "created", dir: "asc" }],
+  ])(
+    "%s: the header says so and a click asks for the next state",
+    (_name, sort, aria, field, next) => {
       const onSortChange = mock();
-      renderSortable({ sort, onSortChange });
-      clickSortButton(field);
-      expect(onSortChange).toHaveBeenCalledWith(next);
-    });
+      showSortable({ sort, onSortChange });
+      expect(attr("column-name", "aria-sort")).toBe(aria);
+      expect(attr("column-created", "aria-sort")).toBe("none");
+      fireEvent.click(sortButton(field) as HTMLElement);
+      expect(onSortChange.mock.calls).toEqual([[next]]);
+    },
+  );
+});
+
+describe("DataTable pager", () => {
+  const pager = (page: number, total = 3000, onPageChange: (page: number) => void = () => {}) => ({
+    page,
+    limit: 50,
+    total,
+    onPageChange,
+  });
+  const isDisabled = (testId: string) => byId(testId).matches(":disabled");
+
+  test.each<[string, Partial<TableProps>]>([
+    ["without a pager", {}],
+    ["with nothing to page through", { rows: [], pager: pager(1, 0) }],
+  ])("%s there is no footer", (_name, props) => {
+    show(props);
+    expect(absent("t-pager")).toBe(true);
   });
 
-  // Only the UI here; offsets and server wiring live in KumikoScreen.
-  describe("Pager", () => {
-    const pager = (page: number, total = 3000, onPageChange: (page: number) => void = mock()) => ({
-      page,
-      limit: 50,
-      total,
-      onPageChange,
-    });
-
-    test("without pager prop: no pager in the DOM", () => {
-      renderTable();
-      expect(screen.queryByTestId("dt-pager")).toBeNull();
-    });
-
-    test("pager with total=0: no footer, as there is nothing to page through", () => {
-      renderTable({ rows: [], pager: pager(1, 0) });
-      expect(screen.queryByTestId("dt-pager")).toBeNull();
-    });
-
-    test("an empty page with total above 0 keeps the pager so the user can page back", () => {
-      renderTable({ rows: [], pager: pager(3, 120) });
-      screen.getByTestId("dt-pager");
-      expect(isDisabled("dt-pager-prev")).toBe(false);
-    });
-
-    test("page=1: Prev button disabled, Next enabled", () => {
-      renderTable({ pager: pager(1) });
-      expect(isDisabled("dt-pager-prev")).toBe(true);
-      expect(isDisabled("dt-pager-next")).toBe(false);
-    });
-
-    test("page=last: Next button disabled", () => {
-      renderTable({ pager: pager(60) });
-      expect(isDisabled("dt-pager-next")).toBe(true);
-    });
-
-    test.each<[string, number, number]>([
-      ["next", 1, 2],
-      ["prev", 3, 2],
-    ])("clicking %s on page=%i: onPageChange(%i)", (button, page, expected) => {
-      const onPageChange = mock();
-      renderTable({ pager: pager(page, 3000, onPageChange) });
-      fireEvent.click(screen.getByTestId(`dt-pager-${button}`));
-      expect(onPageChange).toHaveBeenCalledWith(expected);
-    });
-
-    test("Default locale (en): status, page X of Y, and aria labels from i18n fallback", () => {
-      renderTable({ pager: pager(2) });
-      expect(text("dt-pager-status")).toBe("51–100 of 3,000");
-      expect(text("dt-pager-page-label")).toBe("Page 2 of 60");
-      expect(attr("dt-pager-prev", "aria-label")).toBe("Previous page");
-      expect(attr("dt-pager-next", "aria-label")).toBe("Next page");
-    });
-
-    test("de locale: status, page X of Y, and aria labels come from i18n instead of hardcoded English", () => {
-      renderGerman(table({ pager: pager(1) }));
-      expect(text("dt-pager-status")).toBe("1–50 von 3.000");
-      expect(text("dt-pager-page-label")).toBe("Seite 1 von 60");
-      expect(attr("dt-pager-prev", "aria-label")).toBe("Vorherige Seite");
-      expect(attr("dt-pager-next", "aria-label")).toBe("Nächste Seite");
-    });
+  test.each([
+    ["first", 1, true, false],
+    ["last", 60, false, true],
+  ])("on the %s page the way out of range is disabled", (_name, page, previous, next) => {
+    show({ pager: pager(page) });
+    expect([isDisabled("t-pager-prev"), isDisabled("t-pager-next")]).toEqual([previous, next]);
   });
 
-  // Toolbar and footer are pinned outside the scroll surface, at any row count.
-  describe("scrollBody layout", () => {
-    const rows = rowsOfCount(3);
-    const pager = { page: 1, limit: 50, total: 3, onPageChange: mock() };
-    const stickyFooter = (testId: string) =>
-      screen.getByTestId(testId).hasAttribute("data-kumiko-sticky-footer");
-    const inScroll = (testId: string) =>
-      screen.getByTestId("dt-scroll").contains(screen.getByTestId(testId));
+  test("an empty page past the end keeps the pager, so the user can page back", () => {
+    show({ rows: [], pager: pager(3, 120) });
+    expect(isDisabled("t-pager-prev")).toBe(false);
+  });
 
-    test("a pinned pager carries the sticky-footer marker, an unpinned one does not", () => {
-      const { unmount } = renderTable({ rows, scrollBody: true, pager });
-      expect(stickyFooter("dt-pager")).toBe(true);
-      unmount();
-      renderTable({ rows, pager });
-      expect(stickyFooter("dt-pager")).toBe(false);
-    });
+  test("next and previous report the neighbouring page", () => {
+    const onPageChange = mock();
+    show({ pager: pager(3, 3000, onPageChange) });
+    fireEvent.click(byId("t-pager-next"));
+    fireEvent.click(byId("t-pager-prev"));
+    expect(onPageChange.mock.calls).toEqual([[4], [2]]);
+  });
 
-    test("a plain pager is no footer bar even when pinned, so it carries no marker", () => {
-      render(
-        <Pager testId="pg" page={1} limit={50} total={3} onPageChange={mock()} pinned plain />,
-      );
-      expect(stickyFooter("pg")).toBe(false);
-    });
+  test.each([
+    [
+      "en",
+      (table: ReactElement) => table,
+      "51–100 of 3,000",
+      "Page 2 of 60",
+      "Previous page",
+      "Next page",
+    ],
+    ["de", inGerman, "51–100 von 3.000", "Seite 2 von 60", "Vorherige Seite", "Nächste Seite"],
+  ])("its texts follow the locale %s", (_locale, frame, status, page, previous, next) => {
+    mountTable({ pager: pager(2) }, WIDE, frame);
+    expect(text("t-pager-status")).toBe(status);
+    expect(text("t-pager-page-label")).toBe(page);
+    expect(attr("t-pager-prev", "aria-label")).toBe(previous);
+    expect(attr("t-pager-next", "aria-label")).toBe(next);
+  });
 
-    test("Pager is a sibling of the scroll container, not its child", () => {
-      renderTable({ rows, scrollBody: true, pager });
-      const scroll = screen.getByTestId("dt-scroll");
-      expect(inScroll("dt-pager")).toBe(false);
-      expect(scroll.parentElement).toBe(screen.getByTestId("dt-pager").parentElement);
-      expect(inScroll("dt")).toBe(true);
-    });
+  test("only a pinned pager is a sticky footer, and a plain one never", () => {
+    const { unmount } = show({ scrollBody: true, pager: pager(1) });
+    expect(byId("t-pager").hasAttribute("data-kumiko-sticky-footer")).toBe(true);
+    unmount();
+    show({ pager: pager(1) });
+    expect(byId("t-pager").hasAttribute("data-kumiko-sticky-footer")).toBe(false);
+    render(<Pager testId="plain" {...pager(1)} pinned plain />);
+    expect(byId("plain").hasAttribute("data-kumiko-sticky-footer")).toBe(false);
+  });
+});
 
+// scrollBody bounds the table to the available height: rows scroll, toolbar and footer do not.
+describe("DataTable scrollBody", () => {
+  const rows = manyRows(3);
+  const pager = { page: 1, limit: 50, total: 3, onPageChange: () => {} };
+  const scrolls = (testId: string) => byId("t-scroll").contains(byId(testId));
+
+  test("by default the table grows with its rows and has neither scroller nor footer", () => {
+    show({ rows, pager });
+    expect(cardFrame()?.className).toContain("overflow-hidden");
+    expect(cardFrame()?.className).not.toContain("overflow-y-auto");
+    expect([absent("t-scroll"), absent("t-footer"), absent("t-pager")]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  test.each([1, 50])("with %i rows the inner surface fills its container and scrolls", (count) => {
+    show({ rows: manyRows(count), scrollBody: true });
+    expect([...(cardFrame()?.classList ?? [])]).toEqual(
+      expect.arrayContaining(["overflow-auto", "flex-1", "min-h-0"]),
+    );
+    expect(screen.getAllByTestId(/^row-/)).toHaveLength(count);
     // Else absolutely placed sr-only cell labels widen the page.
-    test("the scroll container is positioned", () => {
-      renderTable({ rows, scrollBody: true });
-      expect(screen.getByTestId("dt-scroll").classList.contains("relative")).toBe(true);
-    });
-
-    test("without scrollBody, the pager remains unchanged below the table, without a scroll container", () => {
-      renderTable({ rows, pager });
-      expect(screen.queryByTestId("dt-scroll")).toBeNull();
-      screen.getByTestId("dt-pager");
-    });
-
-    test("without a pager, the footer shows the count (singular and plural)", () => {
-      const { rerender } = renderTable({ rows, scrollBody: true });
-      expect(text("dt-footer-count")).toBe("3 entries");
-      rerender(table({ rows: rows.slice(0, 1), scrollBody: true }));
-      expect(text("dt-footer-count")).toBe("1 entry");
-    });
-
-    test("with 0 rows the empty block is in the scroll container and no count line repeats it", () => {
-      renderTable({ rows: [], scrollBody: true });
-      expect(inScroll("dt-empty")).toBe(true);
-      expect(screen.queryByTestId("dt-footer")).toBeNull();
-      expect(screen.queryByTestId("dt-footer-count")).toBeNull();
-    });
-
-    test("infinite: sentinel is in the scroll container, footer counts the loaded rows", () => {
-      renderTable({ rows, scrollBody: true, onReachEnd: mock(), hasMore: true });
-      expect(inScroll("dt-sentinel")).toBe(true);
-      expect(text("dt-footer-count")).toBe("3 entries");
-    });
-
-    test("without scrollBody, there is no count footer", () => {
-      renderTable({ rows });
-      expect(screen.queryByTestId("dt-footer")).toBeNull();
-    });
+    expect(classesOf("t-scroll")).toContain("relative");
   });
 
-  // Only the marker here; the observer-fire path lives in KumikoScreen.EntityListBody.
-  describe("InfiniteSentinel", () => {
-    const sentinelProps = (rows: number, hasMore: boolean, loadingMore = false) => ({
-      rows: rowsOfCount(rows),
-      onReachEnd: mock(),
-      hasMore,
-      loadingMore,
-    });
-
-    test("without onReachEnd: no sentinel in the DOM", () => {
-      renderTable();
-      expect(screen.queryByTestId("dt-sentinel")).toBeNull();
-    });
-
-    test("with onReachEnd + hasMore=true + loadingMore=false: empty sentinel", () => {
-      renderTable(sentinelProps(1, true));
-      expect(screen.getByTestId("dt-sentinel").querySelector("svg")).toBeNull();
-      expect(screen.queryByTestId("dt-sentinel-end")).toBeNull();
-    });
-
-    test("loadingMore=true: spinner visible", () => {
-      renderTable(sentinelProps(1, true, true));
-      expect(screen.getByTestId("dt-sentinel").querySelector("svg")).not.toBeNull();
-    });
-
-    // END_LABEL_MIN_ROWS is the default page size: shorter lists show their end on their own.
-    test.each<[number]>([[1], [END_LABEL_MIN_ROWS - 1]])(
-      "hasMore=false + %i rows: no end marker",
-      (rows) => {
-        renderTable(sentinelProps(rows, false));
-        expect(screen.queryByTestId("dt-sentinel-end")).toBeNull();
-        expect(text("dt-sentinel")).toBe("");
-      },
-    );
-
-    test.each<[number]>([[END_LABEL_MIN_ROWS], [60]])(
-      "hasMore=false + %i rows: 'End of list' marker",
-      (rows) => {
-        renderTable(sentinelProps(rows, false));
-        expect(text("dt-sentinel-end")).toContain("End of list");
-      },
-    );
-
-    test("hasMore=false + de locale: marker comes from i18n instead of being hardcoded", () => {
-      renderGerman(table(sentinelProps(60, false)));
-      expect(text("dt-sentinel-end")).toBe("— Ende der Liste —");
-    });
+  test("toolbar and pager stay outside the scroller and do not shrink, the wrapper may", () => {
+    show({ rows, scrollBody: true, toolbarStart: "search", pager });
+    expect([scrolls("t"), scrolls("t-toolbar"), scrolls("t-pager")]).toEqual([true, false, false]);
+    expect(byId("t-scroll").parentElement).toBe(byId("t-pager").parentElement);
+    expect(classesOf("t-toolbar")).toContain("shrink-0");
+    expect(classesOf("t-pager")).toContain("shrink-0");
+    const wrapper = byId("t-toolbar").parentElement;
+    expect(wrapper?.className).toContain("min-h-0");
+    expect(wrapper?.className).not.toContain("flex-1");
   });
 
-  describe("highlighted column", () => {
-    const rows = [{ id: "r1", values: { name: "Alice", y2026: 42 } }];
-    const highlighted = (sortable: boolean) => [
-      ...nameCols,
-      { field: "y2026", label: "2026", type: "number", sortable, highlighted: true } as const,
-    ];
-    const marked = (testId: string) => attr(testId, "data-highlighted");
-
-    test("marks header + cell of the highlighted column, leaves others alone", () => {
-      renderTable({ columns: highlighted(false), rows });
-      expect(marked("column-y2026")).toBe("true");
-      expect(marked("column-name")).toBeNull();
-      expect(marked("cell-r1-y2026")).toBe("true");
-      expect(marked("cell-r1-name")).toBeNull();
-    });
-
-    test("marks the header of a highlighted sortable column too", () => {
-      renderTable({ columns: highlighted(true), rows, onSortChange: mock() });
-      expect(marked("column-y2026")).toBe("true");
-      expect(marked("column-name")).toBeNull();
-    });
+  test.each([
+    [1, "1 entry"],
+    [3, "3 entries"],
+  ])("without a pager the footer counts %i rows", (count, label) => {
+    show({ rows: manyRows(count), scrollBody: true });
+    expect(text("t-footer-count")).toBe(label);
   });
 
-  describe("testId overrides", () => {
-    test("getRowTestId/getCellTestId override the row-<id>/cell-<id>-<field> defaults", () => {
-      renderTable({
-        getRowTestId: (row) => `own-row-${row.id}`,
-        getCellTestId: (row, field) => `own-cell-${row.id}-${field}`,
-      });
-      screen.getByTestId("own-row-r1");
-      screen.getByTestId("own-cell-r1-name");
-      expect(screen.queryByTestId("row-r1")).toBeNull();
-    });
-
-    test("without overrides, defaults stay row-<id>/cell-<id>-<field>", () => {
-      renderTable();
-      screen.getByTestId("row-r1");
-      screen.getByTestId("cell-r1-name");
-    });
+  test("an empty table shows its empty state in the scroller and no count", () => {
+    show({ rows: [], scrollBody: true });
+    expect(scrolls("t-empty")).toBe(true);
+    expect([absent("t-footer"), absent("t-footer-count")]).toEqual([true, true]);
   });
 
-  describe("onCellChange (editable cell)", () => {
-    const editable = (field: string, label: string) => ({
-      ...column(field, label),
-      renderer: { react: { __component: "EditableSwatch" } },
-    });
-    const renderSwatch = (props: Partial<TableProps>) =>
-      render(
-        <ColumnRenderersProvider value={{ EditableSwatch }}>
-          {table({ columns: [editable("name", "Name")], ...props })}
-        </ColumnRenderersProvider>,
-      );
-
-    test("column-renderer receives onChange bound to (rowId, field, value) when onCellChange is set", () => {
-      const onCellChange = mock();
-      renderSwatch({ onCellChange });
-      fireEvent.change(screen.getByTestId("edit-name"), { target: { value: "Bob" } });
-      expect(onCellChange).toHaveBeenCalledWith("r1", "name", "Bob");
-    });
-
-    test("without onCellChange, the component renderer gets no onChange (read-only)", () => {
-      renderSwatch({});
-      expect((screen.getByTestId("edit-name") as HTMLInputElement).value).toBe("Alice");
-    });
-
-    test("plain cell still fires onRowClick when onCellChange is set (stopPropagation only on editable)", () => {
-      const onRowClick = mock();
-      renderSwatch({
-        columns: [...nameCols, editable("edit", "Edit")],
-        rows: [{ id: "r1", values: { name: "Alice", edit: "x" } }],
-        onRowClick,
-        onCellChange: mock(),
-      });
-      fireEvent.click(screen.getByTestId("cell-r1-name"));
-      expect(onRowClick).toHaveBeenCalled();
-    });
-
-    test("format-spec renderer ignores onCellChange — no crash, plain formatted text", () => {
-      const onCellChange = mock();
-      renderTable({
-        columns: [
-          {
-            ...column("amount", "Amount"),
-            type: "number",
-            renderer: { format: "currency", currency: "EUR", locale: "de-DE" },
-          },
-        ],
-        rows: [{ id: "r1", values: { amount: 4200 } }],
-        onCellChange,
-      });
-      expect(text("cell-r1-amount")).toBe("42,00\u00a0€");
-      expect(onCellChange).not.toHaveBeenCalled();
-    });
-  });
-});
-
-describe("DataTable toolbar slots", () => {
-  test("toolbarStart + toolbarEnd render in one row; title is not rendered (it is in the breadcrumb)", () => {
-    renderTable({
-      columns: [],
-      rows: [],
-      toolbarTitle: "Items",
-      toolbarStart: <input data-testid="search" />,
-      toolbarEnd: (
-        <button type="button" data-testid="create">
-          + Neu
-        </button>
-      ),
-    });
-    const toolbar = screen.getByTestId("dt-toolbar");
-    expect(toolbar.textContent).not.toContain("Items");
-    expect(toolbar.querySelector('[data-testid="search"]')).not.toBeNull();
-    expect(toolbar.querySelector('[data-testid="create"]')).not.toBeNull();
+  test("an endless list has its sentinel in the scroller and counts the loaded rows", () => {
+    show({ rows, scrollBody: true, onReachEnd: () => {}, hasMore: true });
+    expect(scrolls("t-sentinel")).toBe(true);
+    expect(text("t-footer-count")).toBe("3 entries");
   });
 
-  test("without toolbar slots, no toolbar container is rendered", () => {
-    renderTable({ columns: [], rows: [] });
-    expect(screen.queryByTestId("dt-toolbar")).toBeNull();
-  });
-});
-
-// A list screen has no PageSection around it, so DataTable's wrapper is its screen chrome.
-describe("DataTable screenPadding", () => {
-  // table → [data-slot="table-container"] → card frame → padding wrapper.
-  const paddingWrapper = () => cardFrame()?.parentElement;
-
-  test("screenPadding: the table's screen chrome matches PageSection and FormScreenShell", () => {
+  test("a FillContainer may shrink, and grows only with grow", () => {
     render(
       <>
-        <PageSection testId="page-pad">x</PageSection>
-        <FormScreenShell testId="shell-pad">x</FormScreenShell>
-        {table({ screenPadding: true })}
+        <FillContainer testId="plain">x</FillContainer>
+        <FillContainer testId="grown" grow>
+          x
+        </FillContainer>
       </>,
     );
-    expect(paddingClasses(paddingWrapper())).toEqual(paddingOf("page-pad"));
-    expect(paddingClasses(paddingWrapper())).toEqual(paddingOf("shell-pad"));
+    const flexOf = (testId: string) =>
+      ["min-h-0", "flex-1"].map((name) => classesOf(testId).includes(name));
+    expect([flexOf("plain"), flexOf("grown")]).toEqual([
+      [true, false],
+      [true, true],
+    ]);
+  });
+});
+
+// Only the marker; the observer that calls onReachEnd is covered with KumikoScreen.
+describe("DataTable end of an endless list", () => {
+  const endless = (count: number, hasMore: boolean, loadingMore = false) => ({
+    rows: manyRows(count),
+    onReachEnd: () => {},
+    hasMore,
+    loadingMore,
   });
 
-  test("default: an embedded table keeps its symmetric inset (relatedList unchanged)", () => {
-    renderTable();
-    expect(paddingClasses(paddingWrapper())).toEqual(["p-6"]);
+  test("without onReachEnd there is no sentinel", () => {
+    show();
+    expect(absent("t-sentinel")).toBe(true);
   });
 
-  // In a tabs-mode Card the body already pads; a second inset misaligns sibling banners.
-  test("screenPadding=false: no wrapper inset at all (host Card already pads)", () => {
-    renderTable({ screenPadding: false });
-    expect(paddingClasses(paddingWrapper())).toEqual([]);
+  // END_LABEL_MIN_ROWS is the default page size: a shorter list shows its end on its own.
+  test.each([
+    ["more to load", endless(1, true), 0, "\u00a0"],
+    ["loading more", endless(1, true, true), 1, ""],
+    ["the end of one row", endless(1, false), 0, ""],
+    ["the end just below a page", endless(END_LABEL_MIN_ROWS - 1, false), 0, ""],
+    ["the end of a full page", endless(END_LABEL_MIN_ROWS, false), 0, "— End of list —"],
+  ])("%s", (_name, props, spinners, label) => {
+    show(props);
+    expect(byId("t-sentinel").querySelectorAll("svg")).toHaveLength(spinners);
+    expect(text("t-sentinel")).toBe(label);
+    expect(absent("t-sentinel-end")).toBe(label.trim() === "");
   });
 
-  test("scrollBody wins over screenPadding: the wrapper fills its container without the screen inset", () => {
-    const { container } = renderTable({ scrollBody: true, screenPadding: true });
-    const wrapper = container.firstElementChild;
+  test("the end marker is translated", () => {
+    mountTable(endless(60, false), WIDE, inGerman);
+    expect(text("t-sentinel-end")).toBe("— Ende der Liste —");
+  });
+});
+
+describe("DataTable chrome", () => {
+  const paddingWrapper = () => cardFrame()?.parentElement;
+
+  // A relatedList in a tab already sits in a panel, a second frame would nest.
+  test.each([
+    [false, [true, true, true]],
+    [true, [false, false, false]],
+  ])("chromeless=%p: its card frame", (chromeless, framed) => {
+    show({ chromeless });
+    const frame = cardFrame()?.className ?? "";
+    expect(["border", "rounded-lg", "bg-card"].map((name) => frame.includes(name))).toEqual(framed);
+    expect(text("row-r1")).toBe("Ada");
+  });
+
+  // A list screen has no PageSection around it, so the table's wrapper is its screen chrome.
+  test("screenPadding is the inset of PageSection and FormScreenShell", () => {
+    render(<PageSection testId="page">x</PageSection>);
+    render(<FormScreenShell testId="shell">x</FormScreenShell>);
+    show({ screenPadding: true });
+    expect(paddingClasses(paddingWrapper())).toEqual(paddingOf("page"));
+    expect(paddingClasses(paddingWrapper())).toEqual(paddingOf("shell"));
+  });
+
+  // false: the body of a host card already pads, a second inset misaligns sibling banners.
+  test.each([
+    [undefined, ["p-6"]],
+    [false, []],
+  ])("screenPadding=%p leaves the inset %p", (screenPadding, padding) => {
+    show({ screenPadding });
+    expect(paddingClasses(paddingWrapper())).toEqual(padding);
+  });
+
+  test("with scrollBody the wrapper fills its container instead of adding the inset", () => {
+    const wrapper = show({ scrollBody: true, screenPadding: true }).container.firstElementChild;
     expect(wrapper?.className).toContain("h-full");
     expect(paddingClasses(wrapper)).toEqual([]);
   });

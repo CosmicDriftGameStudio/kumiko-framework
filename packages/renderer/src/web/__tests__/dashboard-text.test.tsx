@@ -113,7 +113,7 @@ describe("static blocks", () => {
   test.each([false, true])("a visibleWhen answer of %p decides", async (ok) => {
     const visibleWhen = { query: "demo:query:gate", field: "ok", eq: true };
     const { asked } = showDashboard(text("help", "Help", { visibleWhen }), { gate: { ok } });
-    await waitFor(() => expect(asked("gate")).not.toEqual([]));
+    await waitFor(() => expect(asked("gate")).not.toStrictEqual([]));
     await act(async () => {});
     expect(noPanel("help")).toBe(!ok);
   });

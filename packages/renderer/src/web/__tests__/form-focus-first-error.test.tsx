@@ -1,26 +1,28 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityEditScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { buildFormSchema } from "../../app/form-schema.ts";
-import type { Dispatcher, DispatcherError } from "../../headless/index.ts";
-import { DispatcherProvider, RenderEdit } from "../../index.ts";
-import { act, createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
+import type { DispatcherError } from "../../headless/index.ts";
+import {
+  type EditOptions,
+  type EditProps,
+  editScreen,
+  entityWith,
+  fieldInput,
+  mount,
+  press,
+  rejectingWith,
+  section,
+  submitForm,
+} from "./_render-edit-stage.tsx";
+import { screen, waitFor } from "./test-utils.tsx";
 
-const entity = {
-  fields: { title: { type: "text", required: true }, notes: { type: "text", required: true } },
-} as unknown as EntityDefinition;
-
-const editScreen: EntityEditScreenDefinition = {
-  id: "tasks:screen:task-edit",
-  type: "entityEdit",
-  entity: "task",
-  layout: { sections: [{ title: "Basics", columns: 1, fields: ["title", "notes"] }] },
-};
-
-type Values = { title: string; notes: string };
+const entity = entityWith({
+  title: { type: "text", required: true },
+  notes: { type: "text", required: true },
+});
+const twoFields = editScreen({ sections: [section("Basics", "title", "notes")] });
+const schema = buildFormSchema(entity, twoFields, "create");
+const showForm = (title: string, notes: string, props: EditProps = {}, options?: EditOptions) =>
+  mount({ screen: twoFields, entity, schema, initial: { title, notes }, ...props }, options);
 
 const locked: DispatcherError = {
   code: "unprocessable",
@@ -29,93 +31,57 @@ const locked: DispatcherError = {
   message: "locked",
 };
 
-const refusingWith = (error: DispatcherError): Dispatcher =>
-  createMockDispatcher({ write: async () => ({ isSuccess: false, error }) });
-
-function renderForm(
-  dispatcher: Dispatcher,
-  initial: Values,
-  onDelete?: ComponentProps<typeof RenderEdit<Values>>["onDelete"],
-): void {
-  render(
-    <DispatcherProvider dispatcher={dispatcher}>
-      <RenderEdit<Values>
-        screen={editScreen}
-        entity={entity}
-        featureName="tasks"
-        initial={initial}
-        schema={buildFormSchema(entity, editScreen, "create")}
-        writeCommand="task:create"
-        {...(onDelete !== undefined && { onDelete })}
-      />
-    </DispatcherProvider>,
-  );
-}
-
-function inputOf(field: string): HTMLInputElement {
-  return screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
-}
-
-async function submit(): Promise<void> {
-  await act(async () => {
-    fireEvent.submit(screen.getByTestId("render-edit-form"));
-    await Promise.resolve();
-  });
-}
-
-const originalScrollIntoView = Element.prototype.scrollIntoView;
 let scrolled: Element[] = [];
-
 beforeEach(() => {
   scrolled = [];
-  Element.prototype.scrollIntoView = function (this: Element) {
+  spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
     scrolled.push(this);
-  };
+  });
 });
-
-afterEach(() => {
-  Element.prototype.scrollIntoView = originalScrollIntoView;
-});
+afterEach(() => mock.restore());
 
 async function expectOnlyBannerScrolledIntoView(): Promise<void> {
   const banner = await screen.findByTestId("render-edit-form-error");
   await waitFor(() => expect(scrolled.length).toBeGreaterThan(0));
   expect(scrolled.every((element) => element.contains(banner))).toBe(true);
 }
+const focused = (field: string) =>
+  waitFor(() => expect(document.activeElement).toBe(fieldInput(field)));
 
 describe("focus the first invalid field after a failed submit", () => {
-  test("client-side validation moves focus to the first invalid field and scrolls it into view", async () => {
-    renderForm(createMockDispatcher(), { title: "", notes: "" });
-    await submit();
-    await waitFor(() => expect(document.activeElement).toBe(inputOf("title")));
-    expect(scrolled).toContain(inputOf("title"));
+  test("client-side validation focuses the first invalid field and scrolls it into view", async () => {
+    showForm("", "");
+    await submitForm();
+    await focused("title");
+    expect(scrolled).toContain(fieldInput("title"));
   });
 
-  test("server-side field errors focus the first invalid field again on the next failed submit", async () => {
-    const fields = [{ path: "notes", code: "custom", i18nKey: "errors.validation.custom" }];
-    const invalid = { ...locked, code: "validation_failed", details: { fields } } as const;
-    renderForm(refusingWith(invalid), { title: "Ok", notes: "x" });
-    await submit();
-    await waitFor(() => expect(document.activeElement).toBe(inputOf("notes")));
-
-    inputOf("title").focus();
-    await submit();
-    await waitFor(() => expect(document.activeElement).toBe(inputOf("notes")));
+  test("server-side field errors focus the first invalid field on every failed submit", async () => {
+    const issue = { path: "notes", code: "custom", i18nKey: "errors.validation.custom" };
+    showForm("Ok", "x", {}, { write: rejectingWith(issue) });
+    await submitForm();
+    await focused("notes");
+    fieldInput("title").focus();
+    await submitForm();
+    await focused("notes");
+    expect(document.activeElement).toBe(fieldInput("notes"));
   });
 
   test("a refusal no field can show scrolls the error banner into view", async () => {
-    renderForm(refusingWith(locked), { title: "Ok", notes: "x" });
-    await submit();
+    showForm("Ok", "x", {}, { write: async () => ({ isSuccess: false, error: locked }) });
+    await submitForm();
     await expectOnlyBannerScrolledIntoView();
+    expect(document.activeElement).toBe(document.body);
   });
 
   test("a rejected delete brings the banner into view, not a field that is still invalid", async () => {
-    renderForm(createMockDispatcher(), { title: "", notes: "x" }, () => locked);
-    await submit();
-    await waitFor(() => expect(scrolled).toEqual([inputOf("title")]));
+    showForm("", "x", { onDelete: () => locked });
+    await submitForm();
+    await waitFor(() => expect(scrolled).toEqual([fieldInput("title")]));
     scrolled.length = 0;
-    fireEvent.click(screen.getByTestId("render-edit-delete"));
-    fireEvent.click(await screen.findByTestId("render-edit-delete-dialog-confirm"));
+    await press("render-edit-delete");
+    await press("render-edit-delete-dialog-confirm");
     await expectOnlyBannerScrolledIntoView();
+    expect(scrolled).not.toContain(fieldInput("title"));
   });
 });

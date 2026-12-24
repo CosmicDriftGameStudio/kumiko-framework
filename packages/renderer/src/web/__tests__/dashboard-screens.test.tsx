@@ -158,7 +158,7 @@ describe("screens of other features", () => {
       const { asked } = show(withFallback, never);
       await act(async () => {});
       expect(asked("mfa")).toHaveLength(1);
-      expect(asked("mine")).toEqual([]);
+      expect(asked("mine")).toStrictEqual([]);
       expect(noPanel("mfa")).toBe(true);
     });
 

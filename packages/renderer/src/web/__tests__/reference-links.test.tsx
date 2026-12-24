@@ -1,19 +1,10 @@
-import { describe, expect, mock, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityEditScreenDefinition,
-  EntityListScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  type RenderResult,
-  render,
-  waitFor,
-} from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
-import type { Dispatcher } from "../../headless/index.ts";
+// A reference shown as text links to the detail page of the referenced record, or to its file when
+// that record holds exactly one.
+
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { render as renderBare } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { NavOverrideProvider } from "../../app/nav.tsx";
 import {
   AppFeaturesProvider,
   createStaticLocaleResolver,
@@ -21,386 +12,253 @@ import {
   type FeatureSchema,
   formatPath,
   kumikoDefaultTranslations,
-  LiveEventsProvider,
   LocaleProvider,
-  type NavApi,
-  NavProvider,
   PrimitivesProvider,
   RenderEdit,
-  RenderList,
   resolveTarget,
-  TokensProvider,
   UserRolesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
+import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import { defaultPrimitives } from "../primitives/index.tsx";
-import { defaultTokens } from "../tokens.ts";
-import { createMockDispatcher } from "./test-utils.tsx";
+import { editScreen, entityWith } from "./_render-edit-stage.tsx";
+import { cellOf, type ListOptions, mountList } from "./_render-list-stage.tsx";
+import { act, createMockDispatcher, fireEvent, screen, waitFor } from "./test-utils.tsx";
 
-const OWNER_ID = "o-1";
-const OTHER_OWNER_ID = "o-2";
-
-const stubTokens = {
-  tokens: defaultTokens,
-  mode: "dark" as const,
-  setMode: () => {},
-  toggleMode: () => {},
-};
-
-function featureWith(access?: { roles: string[] }): FeatureSchema {
-  return {
-    featureName: "people",
-    entities: {},
-    screens: [
-      {
-        id: "owner-detail",
-        type: "projectionDetail",
-        detailFor: "owner",
-        ...(access !== undefined && { access }),
-      },
-    ],
-  } as unknown as FeatureSchema;
-}
-
-const noDetailFeature = {
-  featureName: "people",
-  entities: {},
-  screens: [],
-} as unknown as FeatureSchema;
-
-function navFor(
-  features: readonly FeatureSchema[],
-): NavApi & { navigate: ReturnType<typeof mock> } {
-  return {
-    route: undefined,
-    navigate: mock(),
-    replace: () => {},
-    hrefFor: (target) => formatPath(resolveTarget(features, target)),
-    searchParams: {},
-    setSearchParams: () => {},
-  };
-}
-
+type Row = Readonly<Record<string, unknown>>;
 type Setup = {
   readonly features?: readonly FeatureSchema[];
   readonly roles?: readonly string[];
   readonly withNav?: boolean;
-  readonly dispatcher?: Dispatcher;
+  /** What the lookup query of the referenced entity returns. */
+  readonly records?: readonly Row[];
 };
 
-function renderWith(
-  ui: ReactElement,
-  setup: Setup = {},
-): { nav: ReturnType<typeof navFor> } & RenderResult {
-  cleanup();
-  const features = setup.features ?? [featureWith()];
-  const nav = navFor(features);
-  // biome-ignore lint/correctness/noComponentHookFactories: closes over the renderWith-local setup, features and nav; defined once per renderWith() call, never during a render
-  function Wrapper({ children }: { readonly children: ReactNode }): ReactElement {
-    const inner = (
-      <DispatcherProvider dispatcher={setup.dispatcher ?? createMockDispatcher()}>
-        <LiveEventsProvider value={() => () => {}}>{children}</LiveEventsProvider>
+const ownerDetail = (access?: { roles: string[] }) =>
+  ({
+    featureName: "people",
+    entities: {},
+    screens: [{ id: "owner-detail", type: "projectionDetail", detailFor: "owner", access }],
+  }) as unknown as FeatureSchema;
+const NO_DETAIL: FeatureSchema = { featureName: "people", entities: {}, screens: [] };
+const ADMIN_ONLY = ownerDetail({ roles: ["Admin"] });
+
+function linkFrame({ features = [ownerDetail()], roles = [], withNav = true, records }: Setup) {
+  const navigate = mock();
+  const nav = createStubNav({
+    navigate,
+    hrefFor: (target) => formatPath(resolveTarget(features, target)),
+  });
+  const dispatcher = createMockDispatcher({
+    query: async () => ({ isSuccess: true, data: { rows: records ?? [] } }),
+  });
+  const frame = (ui: ReactNode) => (
+    <PrimitivesProvider value={defaultPrimitives}>
+      <DispatcherProvider dispatcher={dispatcher}>
+        <AppFeaturesProvider features={features}>
+          <UserRolesProvider roles={roles}>
+            {withNav ? <NavOverrideProvider value={nav}>{ui}</NavOverrideProvider> : ui}
+          </UserRolesProvider>
+        </AppFeaturesProvider>
       </DispatcherProvider>
-    );
-    return (
-      <TokensProvider value={stubTokens}>
-        <LocaleProvider
-          resolver={createStaticLocaleResolver({ locale: "en" })}
-          fallbackBundles={[kumikoDefaultTranslations]}
-        >
-          <PrimitivesProvider value={defaultPrimitives}>
-            <AppFeaturesProvider features={features}>
-              <UserRolesProvider roles={setup.roles ?? []}>
-                {setup.withNav === false ? inner : <NavProvider value={nav}>{inner}</NavProvider>}
-              </UserRolesProvider>
-            </AppFeaturesProvider>
-          </PrimitivesProvider>
-        </LocaleProvider>
-      </TokensProvider>
-    );
-  }
-  return Object.assign(render(ui, { wrapper: Wrapper }), { nav });
-}
-
-const entity = {
-  fields: {
-    name: { type: "text" },
-    owner: { type: "reference", entity: "owner", labelField: "displayName" },
-  },
-} as unknown as EntityDefinition;
-
-const screen: EntityListScreenDefinition = {
-  id: "",
-  type: "entityList",
-  entity: "dog",
-  columns: [{ field: "name" }, { field: "owner" }],
-};
-
-const ownerFirstScreen: EntityListScreenDefinition = {
-  ...screen,
-  columns: [{ field: "owner" }, { field: "name" }],
-};
-
-const resolvedRow = {
-  id: "r1",
-  name: "Rex",
-  owner: OWNER_ID,
-  _refs: { owner: { id: OWNER_ID, displayName: "Ada" } },
-};
-
-function list(
-  rows: readonly Record<string, unknown>[],
-  options: {
-    readonly screen?: EntityListScreenDefinition;
-    readonly onRowClick?: () => void;
-  } = {},
-): ReactElement {
-  return (
-    <RenderList
-      screen={options.screen ?? screen}
-      entity={entity}
-      rows={rows}
-      featureName="people"
-      {...(options.onRowClick !== undefined && { onRowClick: options.onRowClick })}
-    />
+    </PrimitivesProvider>
   );
+  return { navigate, frame };
 }
 
-async function renderSettled(
-  ui: ReactElement,
-  setup: Setup = {},
-): Promise<ReturnType<typeof renderWith>> {
-  const view = renderWith(ui, setup);
-  await act(async () => {});
-  return view;
-}
+const linksIn = (element: Element) =>
+  [...element.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
 
-describe("reference column links", async () => {
-  test("a resolved reference links to the detail page of the referenced record", async () => {
-    const view = await renderSettled(list([resolvedRow]));
-    const anchor = view.getByTestId("cell-r1-owner").querySelector("a");
-    expect(anchor?.getAttribute("href")).toBe(`/owner-detail/${OWNER_ID}`);
+const reference = (labelField: string, extra: object = {}) => ({
+  type: "reference",
+  entity: "owner",
+  labelField,
+  ...extra,
+});
+const owner = reference("displayName");
+const guests = reference("displayName", { multiple: true });
+const ADA = { id: "o-1", displayName: "Ada" };
+const ADA_LINK = ["Ada", "/owner-detail/o-1"];
+
+const cases: readonly [string, Setup, string[][]][] = [
+  ["a detail screen gives a link", {}, [ADA_LINK]],
+  ["no link without a detail screen of the entity", { features: [NO_DETAIL] }, []],
+  ["no link without the role", { features: [ADMIN_ONLY], roles: ["User"] }, []],
+  ["the role grants the link", { features: [ADMIN_ONLY], roles: ["Admin"] }, [ADA_LINK]],
+  ["no link without a nav provider", { withNav: false }, []],
+  ["no link without a feature list, where hrefFor throws", { features: [] }, []],
+];
+
+describe("reference column", () => {
+  const rex = { id: "r1", name: "Rex", owner: "o-1", _refs: { owner: ADA } };
+
+  async function showCell(row: Row, options: ListOptions = {}, setup: Setup = {}) {
+    const { navigate, frame } = linkFrame(setup);
+    mountList({
+      featureName: "people",
+      fields: { name: { type: "text" }, owner },
+      rows: [{ ...rex, ...row }],
+      into: renderBare,
+      around: frame,
+      ...options,
+    });
+    await act(async () => {});
+    return { navigate, cell: cellOf("r1", "owner") };
+  }
+
+  test.each(cases)("%s", async (_name, setup, links) => {
+    const { cell } = await showCell({}, {}, setup);
+    expect(cell.textContent).toBe("Ada");
+    expect(linksIn(cell)).toEqual(links);
   });
 
-  test("a plain click navigates in-app and does not trigger the row click", async () => {
+  test.each([
+    ["a plain click navigates in-app", {}, 1],
+    ["a modified click keeps the browser default", { ctrlKey: true }, 0],
+  ])("%s, the row click stays silent", async (_name, keys, navigations) => {
     const onRowClick = mock();
-    const view = await renderSettled(list([resolvedRow], { onRowClick }));
-    const anchor = view.getByTestId("cell-r1-owner").querySelector("a");
-    if (anchor === null) throw new Error("expected a link in the reference cell");
-    fireEvent.click(anchor);
-    expect(view.nav.navigate).toHaveBeenCalledTimes(1);
-    expect(onRowClick).not.toHaveBeenCalled();
-  });
-
-  test("a modified click keeps the browser default and does not navigate", async () => {
-    const onRowClick = mock();
-    const view = await renderSettled(list([resolvedRow], { onRowClick }));
-    const anchor = view.getByTestId("cell-r1-owner").querySelector("a");
-    if (anchor === null) throw new Error("expected a link in the reference cell");
-    fireEvent.click(anchor, { ctrlKey: true });
-    expect(view.nav.navigate).not.toHaveBeenCalled();
+    const { navigate } = await showCell({}, { onRowClick });
+    fireEvent.click(screen.getByRole("link", { name: "Ada" }), keys);
+    expect(navigate).toHaveBeenCalledTimes(navigations);
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
   test("the first cell of a clickable row stays text, a link would nest in its button", async () => {
-    const view = await renderSettled(
-      list([resolvedRow], { screen: ownerFirstScreen, onRowClick: mock() }),
-    );
-    expect(view.getByTestId("cell-r1-owner").querySelector("a")).toBeNull();
+    const { cell } = await showCell({}, { columns: ["owner", "name"], onRowClick: mock() });
+    expect(linksIn(cell)).toEqual([]);
   });
 
   test.each([
-    ["the entity has no detail screen", { features: [noDetailFeature] }],
-    ["no feature list exists, so hrefFor throws", { features: [] }],
-    [
-      "the user lacks a role of the detail screen",
-      {
-        features: [featureWith({ roles: ["Admin"] })],
-        roles: ["User"],
-      },
-    ],
-    ["no nav provider is mounted", { withNav: false }],
-  ] as const)("no link when %s", async (_, setup) => {
-    const view = await renderSettled(list([resolvedRow]), setup);
-    const cell = view.getByTestId("cell-r1-owner");
-    expect(cell.textContent).toBe("Ada");
-    expect(cell.querySelector("a")).toBeNull();
+    ["an id the user cannot resolve", { owner: "o-2", _refs: undefined }],
+    ["a null _refs entry", { owner: "o-2", _refs: { owner: null } }],
+  ])("%s stays text", async (_name, row) => {
+    const { cell } = await showCell(row);
+    await waitFor(() => expect(cell.textContent).toBe("o-2"));
+    expect(linksIn(cell)).toEqual([]);
   });
 
-  test("a role of the detail screen grants the link", async () => {
-    const view = await renderSettled(list([resolvedRow]), {
-      features: [featureWith({ roles: ["Admin"] })],
-      roles: ["Admin"],
-    });
-    expect(view.getByTestId("cell-r1-owner").querySelector("a")).not.toBeNull();
-  });
-
-  test("an id the user cannot resolve stays text", async () => {
-    const view = await renderSettled(list([{ id: "r1", name: "Rex", owner: OTHER_OWNER_ID }]));
-    await waitFor(() => expect(view.getByTestId("cell-r1-owner").textContent).toBe(OTHER_OWNER_ID));
-    expect(view.getByTestId("cell-r1-owner").querySelector("a")).toBeNull();
-  });
-
-  test("a money label field resolved by the lookup query shows the formatted amount", async () => {
-    const priceLabelEntity = {
-      fields: {
-        name: { type: "text" },
-        owner: { type: "reference", entity: "owner", labelField: "price" },
-      },
-    } as unknown as EntityDefinition;
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { rows: [{ id: OWNER_ID, price: { amount: 1890000, currency: "EUR" } }] },
-      }),
-    });
-    const view = await renderSettled(
-      <RenderList
-        screen={screen}
-        entity={priceLabelEntity}
-        rows={[{ id: "r1", name: "Rex", owner: OWNER_ID }]}
-        featureName="people"
-      />,
-      { dispatcher },
+  test("a money label resolved by the lookup query shows the formatted amount", async () => {
+    const { cell } = await showCell(
+      { _refs: undefined },
+      { fields: { name: { type: "text" }, owner: reference("price") } },
+      { records: [{ id: "o-1", price: { amount: 1890000, currency: "EUR" } }] },
     );
-    await waitFor(() => expect(view.getByTestId("cell-r1-owner").textContent).toBe("€18,900.00"));
+    await waitFor(() => expect(cell.textContent).toBe("€18,900.00"));
   });
 
-  test("a null _refs entry for the field stays text", async () => {
-    const view = await renderSettled(
-      list([{ id: "r1", name: "Rex", owner: OTHER_OWNER_ID, _refs: { owner: null } }]),
+  test("multiple: each resolved entry links, an unresolved one stays text", async () => {
+    const { cell } = await showCell(
+      { owner: ["o-1", "o-2"], _refs: { owner: [ADA] } },
+      { fields: { name: { type: "text" }, owner: guests } },
     );
-    await waitFor(() => expect(view.getByTestId("cell-r1-owner").textContent).toBe(OTHER_OWNER_ID));
-    expect(view.getByTestId("cell-r1-owner").querySelector("a")).toBeNull();
+    expect(cell.textContent).toBe("Ada, o-2");
+    expect(linksIn(cell)).toEqual([ADA_LINK]);
   });
 });
 
-const multiEntity = {
-  fields: {
-    name: { type: "text" },
-    guests: { type: "reference", entity: "owner", labelField: "displayName", multiple: true },
-  },
-} as unknown as EntityDefinition;
-
-const multiScreen: EntityListScreenDefinition = {
-  id: "",
-  type: "entityList",
-  entity: "dog",
-  columns: [{ field: "name" }, { field: "guests" }],
-};
-
-describe("multi-reference column links", () => {
-  test("each resolved entry links, an unresolved one stays text", async () => {
-    const view = await renderSettled(
-      <RenderList
-        screen={multiScreen}
-        entity={multiEntity}
-        featureName="people"
-        rows={[
-          {
-            id: "r1",
-            name: "Rex",
-            guests: [OWNER_ID, OTHER_OWNER_ID],
-            _refs: { guests: [{ id: OWNER_ID, displayName: "Ada" }] },
-          },
-        ]}
-      />,
+describe("read-only reference field", () => {
+  async function showField(initial: Row, shown: string, setup: Setup = {}) {
+    const [field = ""] = Object.keys(initial);
+    renderBare(
+      linkFrame({ records: [ADA, { id: "o-2", displayName: "Grace" }], ...setup }).frame(
+        <LocaleProvider
+          resolver={createStaticLocaleResolver()}
+          fallbackBundles={[kumikoDefaultTranslations]}
+        >
+          <RenderEdit
+            screen={editScreen({ sections: [{ fields: [{ field, readOnly: true }] }] })}
+            entity={entityWith({ owner, guests })}
+            featureName="people"
+            initial={initial}
+            customSubmit={async () => ({
+              isSuccess: true,
+              validationBlocked: false,
+              data: undefined,
+            })}
+            valueDisplay="text"
+          />
+        </LocaleProvider>,
+      ),
     );
-    const cell = view.getByTestId("cell-r1-guests");
-    const anchors = cell.querySelectorAll("a");
-    expect(anchors).toHaveLength(1);
-    expect(anchors[0]?.textContent).toBe("Ada");
-    expect(anchors[0]?.getAttribute("href")).toBe(`/owner-detail/${OWNER_ID}`);
-    expect(cell.textContent).toBe(`Ada, ${OTHER_OWNER_ID}`);
-  });
-});
+    const value = screen.getByTestId(`field-value-${field}`);
+    await waitFor(() => expect(value.textContent).toBe(shown));
+    return linksIn(value);
+  }
 
-const detailEntity = {
-  fields: {
-    owner: { type: "reference", entity: "owner", labelField: "displayName" },
-    guests: { type: "reference", entity: "owner", labelField: "displayName", multiple: true },
-  },
-} as unknown as EntityDefinition;
-
-const detailScreen: EntityEditScreenDefinition = {
-  id: "dog-edit",
-  type: "entityEdit",
-  entity: "dog",
-  layout: {
-    sections: [
-      {
-        fields: [
-          { field: "owner", readOnly: true },
-          { field: "guests", readOnly: true },
-        ],
-      },
-    ],
-  },
-};
-
-const ownerRows = [
-  { id: OWNER_ID, displayName: "Ada" },
-  { id: OTHER_OWNER_ID, displayName: "Grace" },
-];
-
-function detail(initial: Record<string, unknown>, setup: Setup = {}) {
-  const dispatcher = createMockDispatcher({
-    query: async () => ({
-      isSuccess: true,
-      data: { rows: ownerRows },
-    }),
-  });
-  return renderWith(
-    <RenderEdit
-      screen={detailScreen}
-      entity={detailEntity}
-      featureName="people"
-      initial={initial}
-      customSubmit={async () => ({ isSuccess: true, validationBlocked: false, data: undefined })}
-      valueDisplay="text"
-    />,
-    { dispatcher, ...setup },
-  );
-}
-
-describe("reference field links", () => {
-  test("a resolved reference links to the referenced record, keeping the field testId", async () => {
-    const view = detail({ owner: OWNER_ID });
-    await waitFor(() => expect(view.getByTestId("field-value-owner").textContent).toBe("Ada"));
-    const anchor = view.getByTestId("field-value-owner").querySelector("a");
-    expect(anchor?.getAttribute("href")).toBe(`/owner-detail/${OWNER_ID}`);
+  test.each(cases)("%s", async (_name, setup, links) => {
+    expect(await showField({ owner: "o-1" }, "Ada", setup)).toEqual(links);
   });
 
   test("a multi-reference renders one link per resolved label", async () => {
-    const view = detail({ guests: [OWNER_ID, OTHER_OWNER_ID, "gone"] });
-    await waitFor(() =>
-      expect(view.getByTestId("field-value-guests").textContent).toBe("Ada, Grace, gone"),
-    );
-    const anchors = view.getByTestId("field-value-guests").querySelectorAll("a");
-    expect([...anchors].map((a) => a.getAttribute("href"))).toEqual([
-      `/owner-detail/${OWNER_ID}`,
-      `/owner-detail/${OTHER_OWNER_ID}`,
-    ]);
+    const links = await showField({ guests: ["o-1", "o-2", "gone"] }, "Ada, Grace, gone");
+    expect(links).toEqual([ADA_LINK, ["Grace", "/owner-detail/o-2"]]);
   });
 
   test("an unresolved id stays text", async () => {
-    const view = detail({ owner: "gone" });
-    await waitFor(() => expect(view.getByTestId("field-value-owner").textContent).toBe("gone"));
-    expect(view.getByTestId("field-value-owner").querySelector("a")).toBeNull();
+    expect(await showField({ owner: "gone" }, "gone")).toEqual([]);
+  });
+});
+
+describe("reference column to an entity with one file field", () => {
+  const FILE_ID = "bbbbbbbb-3333-4444-8555-666666666666";
+  const DOCUMENT_ID = "cccccccc-4444-4555-8666-777777777777";
+  const LABEL = "Offer Miller";
+  const filed = { id: DOCUMENT_ID, title: LABEL, file: FILE_ID };
+  const realFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    clearFileMetaCache();
+    const files = [{ id: FILE_ID, fileName: "offer.pdf", mimeType: "application/pdf", size: 1 }];
+    globalThis.fetch = mock(async () => Response.json({ files })) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
   });
 
-  test.each([
-    ["the entity has no detail screen", { features: [noDetailFeature] }],
-    [
-      "the user lacks a role of the detail screen",
-      {
-        features: [featureWith({ roles: ["Admin"] })],
-        roles: ["User"],
+  async function showReceipt(record: Row, fileFields: Record<string, string> = { file: "file" }) {
+    const types = Object.entries({ title: "text", ...fileFields });
+    const documents = {
+      featureName: "documents",
+      entities: {
+        "filed-document": entityWith(
+          Object.fromEntries(types.map(([name, type]) => [name, { type }])),
+        ),
       },
-    ],
-    ["no nav provider is mounted", { withNav: false }],
-  ] as const)("no link when %s", async (_, setup) => {
-    const view = detail({ owner: OWNER_ID }, setup);
-    await waitFor(() => expect(view.getByTestId("field-value-owner").textContent).toBe("Ada"));
-    expect(view.getByTestId("field-value-owner").querySelector("a")).toBeNull();
+      screens: [],
+    };
+    const { frame } = linkFrame({ features: [documents], records: [record] });
+    mountList({
+      featureName: "offers",
+      fields: {
+        name: { type: "text" },
+        receipt: { type: "reference", entity: "documents:filed-document", labelField: "title" },
+      },
+      rows: [{ id: "o1", name: "Roof", receipt: DOCUMENT_ID }],
+      around: frame,
+    });
+    const cell = cellOf("o1", "receipt");
+    await waitFor(() => expect(cell.textContent).toContain(LABEL));
+    return cell;
+  }
+
+  test("links the file under the reference label and offers the drawer view for a PDF", async () => {
+    const cell = await showReceipt(filed);
+    expect(linksIn(cell)).toEqual([[LABEL, `/api/files/${FILE_ID}`]]);
+    expect(cell.querySelector("a")?.getAttribute("aria-label")).toBe(`Download: ${LABEL}`);
+    await screen.findByTestId(`file-view-${FILE_ID}`);
+  });
+
+  test.each<[string, Row, Record<string, string>?]>([
+    ["the referenced record has no file", { ...filed, file: null }, undefined],
+    // The list query leaves out a field the caller may not read.
+    ["the caller may not read the file field", { id: DOCUMENT_ID, title: LABEL }, undefined],
+    ["the file value is not a FileRef id", { ...filed, file: true }, undefined],
+    ["the target has two file fields", filed, { file: "file", copy: "file" }],
+    ["the target has a multi-file field", filed, { file: "files" }],
+    ["a multi-file field sits beside the file", filed, { file: "file", extras: "files" }],
+  ])("stays text when %s", async (_name, record, fileFields) => {
+    const cell = await showReceipt(record, fileFields);
+    expect(cell.textContent).toBe(LABEL);
+    expect(linksIn(cell)).toEqual([]);
   });
 });

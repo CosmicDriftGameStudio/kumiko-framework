@@ -1,8 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { render as _render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import type { LocaleResolver } from "../../headless/index.ts";
 import {
   createStaticLocaleResolver,
@@ -10,42 +9,28 @@ import {
   LocaleProvider,
 } from "../../index.ts";
 import { LanguageSwitcher } from "../layout/language-switcher.tsx";
+import { classesOf } from "./_primitives-helpers.tsx";
+import { click, render, screen, waitFor } from "./test-utils.tsx";
 
-// Tests exercise the LanguageSwitcher with both a stateful stub resolver
-// (setLocale + subscribe) and a stateless resolver, covering the two
-// branches: the switcher only renders when setLocale is present.
-// Radix DropdownMenu opens on pointerdown, so userEvent is used instead of
-// fireEvent.click.
-
+// The switcher shows only when the resolver can change its locale.
 function makeStatefulResolver(initial: string): LocaleResolver {
   let current = initial;
   const listeners = new Set<() => void>();
   return {
-    translate: (key: string) => key,
+    translate: (key) => key,
     locale: () => current,
     timeZone: () => "UTC",
-    subscribe: (l: () => void) => {
-      listeners.add(l);
+    subscribe: (listener) => {
+      listeners.add(listener);
       return () => {
-        listeners.delete(l);
+        listeners.delete(listener);
       };
     },
     setLocale: mock((next: string) => {
       current = next;
-      for (const l of listeners) l();
+      for (const listener of listeners) listener();
     }),
   };
-}
-
-function renderWithResolver(resolver: LocaleResolver, ui: ReactNode) {
-  return _render(
-    <LocaleProvider
-      resolver={resolver}
-      fallbackBundles={[{ de: localeDeBundle }, kumikoDefaultTranslations]}
-    >
-      {ui}
-    </LocaleProvider>,
-  );
 }
 
 const locales = [
@@ -53,187 +38,90 @@ const locales = [
   { code: "en", label: "English" },
 ];
 
+function mountSwitcher(
+  resolver: LocaleResolver,
+  props: Partial<ComponentProps<typeof LanguageSwitcher>> = {},
+  frame = (switcher: ReactElement): ReactElement => switcher,
+) {
+  return render(
+    <LocaleProvider
+      resolver={resolver}
+      fallbackBundles={[{ de: localeDeBundle }, kumikoDefaultTranslations]}
+    >
+      {frame(<LanguageSwitcher locales={locales} testId="lang" {...props} />)}
+    </LocaleProvider>,
+  );
+}
+
+const trigger = () => screen.getByRole("button", { name: "Sprache" });
+const isMarked = (label: string) =>
+  screen.getByText(label).closest('[role="menuitemcheckbox"]')?.getAttribute("aria-checked");
+
 describe("LanguageSwitcher", () => {
-  test("renders nothing when resolver has no setLocale", () => {
-    const resolver = createStaticLocaleResolver();
-    const { container } = renderWithResolver(
-      resolver,
-      <LanguageSwitcher locales={locales} testId="lang" />,
-    );
+  test("renders nothing when the resolver has no setLocale", () => {
+    const { container } = mountSwitcher(createStaticLocaleResolver());
     expect(container.firstChild).toBeNull();
   });
 
-  test("active locale shown via shorthand", () => {
-    const resolver = makeStatefulResolver("de");
-    renderWithResolver(resolver, <LanguageSwitcher locales={locales} testId="lang" />);
-    // The trigger shows the locale code in the DOM. Tailwind only
-    // uppercases it visually via CSS, the text node stays lowercase.
-    // That is fine, getByText sees the DOM text.
-    screen.getByText("de");
+  test.each([
+    ["by default icon and code", "de", {}, "🌐de"],
+    ["as chip the bare uppercase code", "de", { variant: "chip", icon: "X" }, "DE"],
+    ["as label the language", "de", { triggerContent: "label", icon: "*" }, "*Deutsch"],
+    ["as label the code of an unknown one", "fr", { triggerContent: "label", icon: "*" }, "*fr"],
+    ["as code the code", "de", { triggerContent: "code", icon: "*" }, "*de"],
+    ["as icon-only the icon", "de", { triggerContent: "icon-only", icon: "*" }, "*"],
+  ] as const)("the trigger shows %s", (_what, locale, props, text) => {
+    mountSwitcher(makeStatefulResolver(locale), props);
+    expect(screen.getByTestId("lang").textContent).toBe(text);
   });
 
-  test("chip variant renders a bordered mono chip with the uppercase code and no icon", () => {
-    renderWithResolver(
-      makeStatefulResolver("de"),
-      <LanguageSwitcher locales={locales} variant="chip" icon="X" testId="lang" />,
-    );
-    const trigger = screen.getByTestId("lang");
-    expect(trigger.textContent).toBe("DE");
-    expect(trigger.className).toContain("font-mono");
-    expect(trigger.className).toContain("border");
+  test.each([
+    ["de", "Sprache"],
+    ["en", "Language"],
+  ])("in %s the trigger is named %s even without text", (locale, name) => {
+    mountSwitcher(makeStatefulResolver(locale), { triggerContent: "icon-only" });
+    expect(screen.getByTestId("lang").getAttribute("aria-label")).toBe(name);
+    expect(screen.getByTestId("lang").getAttribute("title")).toBe(name);
   });
 
-  test("default variant keeps the icon", () => {
-    renderWithResolver(
-      makeStatefulResolver("de"),
-      <LanguageSwitcher locales={locales} testId="lang" />,
-    );
-    expect(screen.getByTestId("lang").textContent).toContain("🌐");
+  test("the chip is bordered and monospaced", () => {
+    mountSwitcher(makeStatefulResolver("de"), { variant: "chip" });
+    expect(classesOf("lang")).toEqual(expect.arrayContaining(["font-mono", "border"]));
   });
 
-  test("triggerContent label shows the active locale label, keeping aria-label", () => {
-    renderWithResolver(
-      makeStatefulResolver("de"),
-      <LanguageSwitcher locales={locales} triggerContent="label" testId="lang" />,
-    );
-    const trigger = screen.getByTestId("lang");
-    expect(trigger.textContent).toContain("Deutsch");
-    expect(trigger.textContent).not.toContain("de");
-    expect(trigger.getAttribute("aria-label")).toBe("Sprache");
-    expect(trigger.getAttribute("title")).toBe("Sprache");
-  });
-
-  test("triggerContent label falls back to the code root for an unknown locale", () => {
-    renderWithResolver(
-      makeStatefulResolver("fr"),
-      <LanguageSwitcher locales={locales} triggerContent="label" testId="lang" />,
-    );
-    expect(screen.getByTestId("lang").textContent).toContain("fr");
-  });
-
-  test("triggerContent icon-only shows neither code nor label", () => {
-    renderWithResolver(
-      makeStatefulResolver("de"),
-      <LanguageSwitcher locales={locales} triggerContent="icon-only" icon="*" testId="lang" />,
-    );
-    const trigger = screen.getByTestId("lang");
-    expect(trigger.textContent).toBe("*");
-    expect(trigger.getAttribute("aria-label")).toBe("Sprache");
-  });
-
-  test("triggerContent code (default) shows the code, not the label", () => {
-    renderWithResolver(
-      makeStatefulResolver("de"),
-      <LanguageSwitcher locales={locales} triggerContent="code" testId="lang" />,
-    );
-    expect(screen.getByTestId("lang").textContent).not.toContain("Deutsch");
-  });
-
-  test("opens dropdown and lists all locales with active marker", async () => {
-    const user = userEvent.setup();
-    const resolver = makeStatefulResolver("de");
-    renderWithResolver(resolver, <LanguageSwitcher locales={locales} testId="lang" />);
-    await user.click(screen.getByRole("button", { name: "Sprache" }));
-    screen.getByText("Deutsch");
-    screen.getByText("English");
-  });
-
-  test("onSelect reports the picked code after the resolver switched", async () => {
-    const user = userEvent.setup();
+  test("picking a language switches the resolver and reports the code", async () => {
     const resolver = makeStatefulResolver("de");
     const onSelect = mock((_code: string) => {});
-    renderWithResolver(
-      resolver,
-      <LanguageSwitcher locales={locales} testId="lang" onSelect={onSelect} />,
-    );
-    await user.click(screen.getByRole("button", { name: "Sprache" }));
-    await user.click(screen.getByText("English"));
+    mountSwitcher(resolver, { onSelect });
+    await click(trigger());
+    await click(screen.getByText("English"));
+    expect(resolver.setLocale).toHaveBeenCalledWith("en");
     expect(onSelect).toHaveBeenCalledWith("en");
   });
 
-  test("clicking a locale calls resolver.setLocale", async () => {
-    const user = userEvent.setup();
-    const resolver = makeStatefulResolver("de");
-    renderWithResolver(resolver, <LanguageSwitcher locales={locales} testId="lang" />);
-    await user.click(screen.getByRole("button", { name: "Sprache" }));
-    await user.click(screen.getByText("English"));
-    expect(resolver.setLocale).toHaveBeenCalledWith("en");
+  test.each(["de", "de-AT"])("under %s the menu marks Deutsch", async (locale) => {
+    mountSwitcher(makeStatefulResolver(locale));
+    await click(trigger());
+    expect(isMarked("Deutsch")).toBe("true");
+    expect(isMarked("English")).toBe("false");
   });
 
-  test("trigger accessible name follows the active locale (en → Language)", () => {
-    const resolver = makeStatefulResolver("en");
-    renderWithResolver(resolver, <LanguageSwitcher locales={locales} testId="lang" />);
-    screen.getByRole("button", { name: "Language" });
-  });
-
-  test("matches active locale via language-root (de-AT → de)", async () => {
-    const user = userEvent.setup();
-    const resolver = makeStatefulResolver("de-AT");
-    renderWithResolver(resolver, <LanguageSwitcher locales={locales} testId="lang" />);
-    // The trigger shows "DE", derived from de-AT. The active marker in the
-    // dropdown must sit on "Deutsch", not "English".
-    await user.click(screen.getByRole("button", { name: "Sprache" }));
-    await waitFor(() => {
-      // Radix CheckboxItem marks active via aria-checked="true". The check
-      // icon (lucide) lives in the ItemIndicator and is only visible when
-      // checked, so the ARIA variant is robust against rendering quirks.
-      const deItem = screen.getByText("Deutsch").closest('[role="menuitemcheckbox"]');
-      expect(deItem?.getAttribute("aria-checked")).toBe("true");
-      const enItem = screen.getByText("English").closest('[role="menuitemcheckbox"]');
-      expect(enItem?.getAttribute("aria-checked")).toBe("false");
-    });
-  });
-
-  // axe-core is not a dependency here; these assert the two DOM facts behind its
-  // "aria-hidden-focus" and "region" violations for an open menu.
-  describe("open menu accessibility", () => {
-    async function openInsideLandmarks() {
-      const user = userEvent.setup();
-      renderWithResolver(
-        makeStatefulResolver("de"),
+  // The DOM facts behind axe's "aria-hidden-focus" and "region" for an open menu.
+  test.each(["header", "footer"] as const)(
+    "the open menu stays in its %s and hides nothing; Escape returns the focus",
+    async (Landmark) => {
+      mountSwitcher(makeStatefulResolver("de"), {}, (switcher) => (
         <div data-testid="app-root">
-          <header>
-            <LanguageSwitcher locales={locales} testId="lang" />
-          </header>
+          <Landmark>{switcher}</Landmark>
           <main>content</main>
-        </div>,
-      );
-      await user.click(screen.getByRole("button", { name: "Sprache" }));
-      return { user, menu: await screen.findByRole("menu") };
-    }
-
-    test("the app root is not aria-hidden while the menu is open", async () => {
-      await openInsideLandmarks();
+        </div>
+      ));
+      await click(trigger());
+      expect((await screen.findByRole("menu")).closest(Landmark)).not.toBeNull();
       expect(screen.getByTestId("app-root").getAttribute("aria-hidden")).toBeNull();
-      screen.getByRole("button", { name: "Sprache" });
-    });
-
-    test("the menu is rendered inside the header landmark", async () => {
-      const { menu } = await openInsideLandmarks();
-      expect(menu.closest("header")).not.toBeNull();
-    });
-
-    test("the menu is rendered inside a footer landmark", async () => {
-      const user = userEvent.setup();
-      renderWithResolver(
-        makeStatefulResolver("de"),
-        <div>
-          <main>content</main>
-          <footer>
-            <LanguageSwitcher locales={locales} testId="lang" />
-          </footer>
-        </div>,
-      );
-      await user.click(screen.getByRole("button", { name: "Sprache" }));
-      const menu = await screen.findByRole("menu");
-      expect(menu.closest("footer")).not.toBeNull();
-    });
-
-    test("Escape closes the menu and returns focus to the trigger", async () => {
-      const { user } = await openInsideLandmarks();
-      await user.keyboard("{Escape}");
+      await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sprache" }));
-    });
-  });
+      expect(document.activeElement).toBe(trigger());
+    },
+  );
 });

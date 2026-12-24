@@ -136,7 +136,7 @@ describe("a row click opens the projectionDetail in a drawer", () => {
     expect(queries.find((query) => query.type === ORDER_QUERY)?.payload).toEqual({
       orderId: ORDER_ID,
     });
-    expect(navigated).toEqual([]);
+    expect(navigated).toStrictEqual([]);
 
     const listQueries = count(LIST_QUERY);
     expect(listQueries).toBeGreaterThan(0);
@@ -164,7 +164,7 @@ describe("a row click opens the projectionDetail in a drawer", () => {
   test("a related row opens a second drawer; its submit reloads the related tab", async () => {
     const { dispatcher, count, searched } = await openNoteFromRow();
     // Switching tabs does not touch the search params of the list behind.
-    expect(searched).toEqual([]);
+    expect(searched).toStrictEqual([]);
     screen.getByTestId(DRAWER);
     expect(inputOf("amount").value).toBe("42");
     const paymentQueries = count(PAYMENTS_QUERY);

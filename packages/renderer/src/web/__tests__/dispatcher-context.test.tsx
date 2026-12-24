@@ -1,99 +1,63 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
-import type { Dispatcher, DispatcherStatus } from "../../headless/index.ts";
+import type { Dispatcher } from "../../headless/index.ts";
 import {
   DispatcherProvider,
   useDispatcher,
   useDispatcherStatus,
   useOptionalDispatcher,
 } from "../../index.ts";
-import { act, createMockDispatcher, render, renderHook } from "./test-utils.tsx";
+import { createLiveDispatcher } from "../../live/index.ts";
+import { act, createMockDispatcher, renderHook } from "./test-utils.tsx";
 
-// Minimal fake dispatcher: write/query/batch throw so accidental access by a
-// tested hook is immediately detected.
-// Status mutations go through the exposed setStatus helper, which writes
-// directly to statusStore.
-function makeFakeDispatcher(): {
-  readonly dispatcher: Dispatcher;
-  setStatus(next: DispatcherStatus): void;
-} {
-  const dispatcher = createMockDispatcher({
-    write: async () => {
-      throw new Error("write not used in this test");
-    },
-    query: async () => {
-      throw new Error("query not used in this test");
-    },
-    batch: async () => {
-      throw new Error("batch not used in this test");
-    },
-  });
-  return {
-    dispatcher,
-    setStatus(next) {
-      dispatcher.statusStore.setState(next);
-    },
-  };
-}
-
-function wrapper(dispatcher: Dispatcher) {
-  return ({ children }: { children: ReactNode }) => (
+const under = (dispatcher: Dispatcher) => ({
+  wrapper: ({ children }: { children: ReactNode }) => (
     <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
-  );
-}
-
-const DispatcherRequiredProbe = (): ReactNode => {
-  useDispatcher();
-  return null;
-};
-
-const OptionalDispatcherProbe = (): ReactNode => {
-  const d = useOptionalDispatcher();
-  return <span data-testid="d">{d === undefined ? "no-provider" : "found"}</span>;
-};
+  ),
+});
 
 describe("DispatcherContext", () => {
-  test("useDispatcher returns the provided instance", () => {
-    const { dispatcher } = makeFakeDispatcher();
-    const { result } = renderHook(() => useDispatcher(), { wrapper: wrapper(dispatcher) });
-    expect(result.current).toBe(dispatcher);
+  test("both hooks return the provided instance", () => {
+    const dispatcher = createMockDispatcher();
+    const { result } = renderHook(
+      () => [useDispatcher(), useOptionalDispatcher()],
+      under(dispatcher),
+    );
+    expect(result.current[0]).toBe(dispatcher);
+    expect(result.current[1]).toBe(dispatcher);
   });
 
-  test("useDispatcher throws outside a provider — the app forgot to wrap root", () => {
-    expect(() => render(<DispatcherRequiredProbe />)).toThrow(/no <DispatcherProvider> mounted/);
+  test("without a provider useDispatcher throws: the app forgot to wrap its root", () => {
+    expect(() => renderHook(() => useDispatcher())).toThrow(/no <DispatcherProvider> mounted/);
   });
 
-  test("useDispatcherStatus reflects current status on mount", () => {
-    const { dispatcher, setStatus } = makeFakeDispatcher();
-    setStatus("offline");
-    const { result } = renderHook(() => useDispatcherStatus(), { wrapper: wrapper(dispatcher) });
+  // EntityListBody mounts without a dispatcher and then skips its row actions.
+  test("without a provider useOptionalDispatcher returns undefined", () => {
+    expect(renderHook(() => useOptionalDispatcher()).result.current).toBeUndefined();
+  });
+
+  test("the status is the store's on mount and follows it", () => {
+    const dispatcher = createMockDispatcher();
+    dispatcher.statusStore.setState("offline");
+    const { result } = renderHook(() => useDispatcherStatus(), under(dispatcher));
     expect(result.current).toBe("offline");
-  });
-
-  test("useDispatcherStatus updates when statusStore changes", () => {
-    const { dispatcher, setStatus } = makeFakeDispatcher();
-    const { result } = renderHook(() => useDispatcherStatus(), { wrapper: wrapper(dispatcher) });
-    expect(result.current).toBe("online");
-    act(() => setStatus("offline"));
-    expect(result.current).toBe("offline");
-    act(() => setStatus("online"));
+    act(() => dispatcher.statusStore.setState("online"));
     expect(result.current).toBe("online");
   });
 
-  // Unlike useDispatcher, this returns undefined rather than throwing when the
-  // provider is missing. KumikoScreen.EntityListBody needs the dispatcher to be
-  // optional so rowActions can silently skip when none is mounted, including in
-  // tests without mutation wiring.
-  test("useOptionalDispatcher: returns the instance when provider is mounted", () => {
-    const { dispatcher } = makeFakeDispatcher();
-    const { result } = renderHook(() => useOptionalDispatcher(), {
-      wrapper: wrapper(dispatcher),
+  // Only the network is faked: the chain from the live dispatcher to the hook is real.
+  test("a failed request shows offline, the next successful one online again", async () => {
+    const fetch = mock(async () => Response.json({ isSuccess: true, data: {} }));
+    fetch.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    const dispatcher = createLiveDispatcher({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      readCsrf: () => "t",
     });
-    expect(result.current).toBe(dispatcher);
-  });
-
-  test("useOptionalDispatcher: returns undefined when no provider mounted (no throw)", () => {
-    const { getByTestId } = render(<OptionalDispatcherProbe />);
-    expect(getByTestId("d").textContent).toBe("no-provider");
+    const { result } = renderHook(() => useDispatcherStatus(), under(dispatcher));
+    expect(result.current).toBe("online");
+    await act(() => dispatcher.write("x", {}));
+    expect(result.current).toBe("offline");
+    await act(() => dispatcher.write("x", {}));
+    expect(result.current).toBe("online");
   });
 });
