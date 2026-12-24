@@ -61,25 +61,29 @@ function ListWithRowPage(): ReactNode {
 }
 
 describe("the sheets over a row's page", () => {
-  test("a cancelled action keeps the page open after adding a sub-row, a saved one leaves it", async () => {
+  async function openMove() {
     goBack.mockClear();
     await showInStack(<ListWithRowPage />);
     await userEvent.click(screen.getByTestId("row-detail-action-move"));
     await settle();
+  }
+
+  test("a saved action leaves the page", async () => {
+    await openMove();
+    await tap("button", "Save");
+    await settle();
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  test("a cancelled action keeps it, also after a sub-row was added next", async () => {
+    await openMove();
     const cross = crossItem();
     if (cross?.type !== "button") throw new Error("the sheet has no cross");
     act(() => cross.onPress());
-    await settle();
     await tap("button", "Add sub-row");
     await settle();
     await tap("button", "Save");
     await settle();
     expect(goBack).not.toHaveBeenCalled();
-
-    await userEvent.click(screen.getByTestId("row-detail-action-move"));
-    await settle();
-    await tap("button", "Save");
-    await settle();
-    expect(goBack).toHaveBeenCalledTimes(1);
   });
 });
