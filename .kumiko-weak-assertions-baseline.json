@@ -18,7 +18,6 @@
     "packages/dev-server/src/__tests__/compose-stacks.test.ts": 1,
     "packages/dev-server/src/__tests__/merge-extra-context.test.ts": 2,
     "packages/dev-server/src/__tests__/scaffold-demo-tasks.test.ts": 1,
-    "packages/framework/src/api/__tests__/websocket-route.test.ts": 1,
     "packages/framework/src/crypto/__tests__/kms-outage.test.ts": 1,
     "packages/framework/src/db/__tests__/query/tenant-db-column-row.test.ts": 1,
     "packages/framework/src/db/__tests__/query/write-brand.test.ts": 1,
