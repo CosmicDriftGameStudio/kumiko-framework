@@ -149,8 +149,6 @@ export type InboundMailConnectRoutesOptions = {
    *  the callback answers with JSON instead (API-/test-mode). */
   readonly successRedirectUrl?: string;
   readonly stateTtlMinutes?: number;
-  /** Default "/api/inbound-mail/connect". */
-  readonly connectPath?: string;
   /** Default "/inbound-mail/oauth/callback". */
   readonly callbackPath?: string;
   /** Apps wire the supervisor and these routes separately, so build ONE
@@ -173,7 +171,7 @@ export function createInboundMailConnectRoutes(
 
   const connectRoute: ExtraRouteDefinition = {
     method: "GET",
-    path: options.connectPath ?? INBOUND_MAIL_CONNECT_PATH,
+    path: INBOUND_MAIL_CONNECT_PATH,
     entry: "user",
     handler: async (c: Context, deps: UserExtraRouteDeps): Promise<Response> => {
       const providerKey = c.req.query("provider") ?? "";

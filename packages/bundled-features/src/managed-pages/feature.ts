@@ -129,8 +129,6 @@ export type ManagedPagesOptions = {
   readonly wrapLayout?: ManagedPagesWrapLayout;
   /** Base path for page routes. Default "/p" → GET /p/:slug. */
   readonly basePath?: string;
-  /** Default language when `?lang=` is missing. Default "en". */
-  readonly defaultLang?: string;
 };
 
 // managed-pages — tenant-editable, server-rendered public pages.
@@ -157,7 +155,6 @@ export type ManagedPagesOptions = {
 //     flat-nav apps that use managed-pages only for public rendering.
 export function createManagedPagesFeature(opts: ManagedPagesOptions): FeatureDefinition {
   const basePath = opts.basePath ?? "/p";
-  const defaultLang = opts.defaultLang ?? "en";
 
   return defineFeature(MANAGED_PAGES_FEATURE, (r) => {
     r.describe(
@@ -195,7 +192,7 @@ export function createManagedPagesFeature(opts: ManagedPagesOptions): FeatureDef
         // template (Hono infers `:slug` only from string literals).
         const slug = c.req.param("slug");
         if (!slug) return c.text("not found", 404);
-        const lang = c.req.query("lang") || defaultLang;
+        const lang = c.req.query("lang") || "en";
         const url = new URL(c.req.url);
         // Host-Header zuerst (prod hinter Proxy), URL-Host als Fallback.
         const host = c.req.header("host") ?? url.host;

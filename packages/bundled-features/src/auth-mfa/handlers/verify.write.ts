@@ -25,8 +25,6 @@ export type MfaVerifyOptions = {
   // Must match the secret the login handler signs mfa-challenge tokens
   // with — distinct from setupTokenSecret (different token purpose).
   readonly challengeTokenSecret: string;
-  readonly maxAttempts?: number;
-  readonly lockoutMinutes?: number;
 };
 
 const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
@@ -42,9 +40,6 @@ const emailExecutor = createEventStoreExecutor(userMfaEmailTable, userMfaEmailEn
 // login.write.ts) — everything it needs (which user, which tenant) comes
 // from the challenge token, not from an authenticated caller.
 export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
-  const maxAttempts = opts.maxAttempts ?? MFA_VERIFY_MAX_ATTEMPTS;
-  const lockoutMinutes = opts.lockoutMinutes ?? MFA_VERIFY_LOCKOUT_MINUTES;
-
   return defineWriteHandler({
     name: "verify",
     schema: z.object({ challengeToken: z.string().min(1), code: z.string().min(6).max(9) }),
@@ -119,7 +114,12 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         if (mailed.ok && mailed.subject === userId) verify = { ok: true, method: "email" };
       }
       if (!verify.ok) {
-        await recordFailedMfaVerifyAttempt(redis, userId, maxAttempts, lockoutMinutes);
+        await recordFailedMfaVerifyAttempt(
+          redis,
+          userId,
+          MFA_VERIFY_MAX_ATTEMPTS,
+          MFA_VERIFY_LOCKOUT_MINUTES,
+        );
         return isEmailChallenge ? invalidEmailCode() : invalidTotpCode();
       }
 
