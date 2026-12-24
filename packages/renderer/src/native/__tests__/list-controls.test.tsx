@@ -420,7 +420,8 @@ describe("filters on Android", () => {
       </SafeAreaInsetsContext>,
     );
     await openFilters();
-    const sheetRoot = screen.getByTestId("sheet-handle").parentElement;
+    // The keyboard room lies between the handle and the padded root.
+    const sheetRoot = screen.getByTestId("sheet-handle").parentElement?.parentElement;
     expect(getComputedStyle(sheetRoot as HTMLElement).paddingTop).toBe("24px");
   });
 
