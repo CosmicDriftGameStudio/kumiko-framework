@@ -1,7 +1,8 @@
 # List table options
 
-Opt-in table behaviour for entity, projection and related lists. A list without
-the `table` block renders and behaves as before.
+Table behaviour for entity, projection and related lists. Keyboard navigation and
+the Reset button come with every list; everything else is opt-in through the
+`table` block.
 
 ## What it shows
 
