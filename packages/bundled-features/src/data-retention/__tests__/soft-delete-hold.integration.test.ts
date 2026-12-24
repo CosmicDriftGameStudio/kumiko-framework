@@ -112,10 +112,10 @@ function tenantWithTrash(...user: Parameters<typeof as>) {
       ];
       return { id, fileLeft };
     },
-    override: (entity: EntityDefinition, policy: Partial<RetentionDef>) =>
+    override: (entity: EntityDefinition, policy: Partial<RetentionDef> | string) =>
       tenant.seed(tenantRetentionOverrideEntity, {
         entityName: entity.name,
-        config: JSON.stringify(policy),
+        config: typeof policy === "string" ? policy : JSON.stringify(policy),
         reason: "statutory duty",
       }),
     emptyTrash: () => tenant.runCleanupJob("soft-delete:job:cleanup"),
@@ -149,9 +149,10 @@ describe("a deleted invoice with a receipt", () => {
     expect(await fileLeft()).toEqual([false, 0]);
   });
 
-  test("stays when nobody filled in the date its retention counts from", async () => {
+  test("without the date its retention counts from stays ten years from its deletion", async () => {
     const { trash, trashInvoice, emptyTrash, labels } = tenantWithTrash();
     const { fileLeft } = await trashInvoice("undated", null);
+    await trash(invoiceEntity, "undated-long-ago", 11 * YEAR);
     await trash(letterEntity, "letter");
 
     await emptyTrash();
@@ -199,10 +200,12 @@ describe("the override of a tenant", () => {
     expect(await labels(letterEntity)).toEqual(["still-in-trash"]);
   });
 
-  test.each<[string, Partial<RetentionDef>]>([
+  test.each<[string, Partial<RetentionDef> | string]>([
     ["naming a date the entity does not have", keptFor10Years("lastSeenAt")],
     ["without a duration", { strategy: "blockDelete" }],
     ["without a strategy", { keepFor: "10y" }],
+    ["with a misspelled duration", { strategy: "blockDelete", keepFor: "10 years" }],
+    ["that is not JSON", "ten years"],
   ])("%s keeps every row", async (_case, policy) => {
     const { trash, override, emptyTrash, labels } = tenantWithTrash();
     await override(letterEntity, policy);

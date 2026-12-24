@@ -45,7 +45,7 @@ type BlockDeleteEntity = {
 
 type BlockDeleteCandidate = Omit<BlockDeleteEntity, "referenceField"> & {
   /** Null when no row can be dated: the policy names a column the table does not have, or the
-   *  tenant's override lacks its duration or strategy. */
+   *  tenant's override is unreadable or lacks its duration or strategy. */
   readonly referenceField: string | null;
 };
 

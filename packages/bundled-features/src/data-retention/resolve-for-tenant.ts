@@ -75,10 +75,15 @@ export async function resolveRetentionPolicyForTenant(
           tenantId: args.tenantId,
         });
 
-  return resolveRetentionPolicy({
+  const resolved = resolveRetentionPolicy({
     entityName: args.entityName,
     entityDef,
     tenantPreset,
     tenantOverride,
   });
+  // The tenant did state a rule. With no other policy to fall back on, "none" would hide that.
+  const isUnreadable = tenantOverride === null && Boolean(overrideRow?.config?.trim());
+  return isUnreadable && resolved.policy === null
+    ? { ...resolved, source: "override-incomplete" }
+    : resolved;
 }

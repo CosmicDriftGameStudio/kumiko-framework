@@ -196,37 +196,45 @@ async function loadRetentionHolds(args: {
   return await usage.options.blockDeleteWindowsOfTenant({ ...args, db: tenantDbRunner(args.db) });
 }
 
-/** Undefined when the retention of the entity cannot be dated, so none of its rows may go. */
+/** Empty when the retention of the entity cannot be dated, so none of its rows may go. */
 function outsideRetentionHold(
   { source, entity, holds }: PurgeTarget,
   expired: ExpiredRows,
-): ExpiredRows | undefined {
+): readonly ExpiredRows[] {
   if (holds === undefined) {
-    return entity.retention?.strategy === "blockDelete" ? undefined : expired;
+    return entity.retention?.strategy === "blockDelete" ? [] : [expired];
   }
   const hold = holds.get(source);
-  if (hold === undefined) return expired;
+  if (hold === undefined) return [expired];
   const { referenceField } = hold;
-  if (referenceField === null) return undefined;
-  if (referenceField !== "deletedAt") {
-    return { ...expired, where: { ...expired.where, [referenceField]: { lt: hold.cutoff } } };
-  }
+  if (referenceField === null) return [];
   const holdIsLonger = hold.cutoff.epochMilliseconds < expired.cutoff.epochMilliseconds;
   const cutoff = holdIsLonger ? hold.cutoff : expired.cutoff;
-  return { ...expired, cutoff, where: { ...expired.where, deletedAt: { lt: cutoff } } };
+  const heldFromDeletion = { ...expired.where, deletedAt: { lt: cutoff } };
+  if (referenceField === "deletedAt") return [{ ...expired, cutoff, where: heldFromDeletion }];
+  return [
+    { ...expired, where: { ...expired.where, [referenceField]: { lt: hold.cutoff } } },
+    // Nobody can fill in the reference of a deleted row, so an empty one would hold it forever.
+    { ...expired, cutoff, where: { ...heldFromDeletion, [referenceField]: null } },
+  ];
 }
 
 async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): Promise<void> {
-  const { writer, source, table, ctx } = target;
-  const expired = outsideRetentionHold(target, candidates);
-  if (expired === undefined) {
+  const { source, ctx } = target;
+  const expiredSets = outsideRetentionHold(target, candidates);
+  if (expiredSets.length === 0) {
     ctx.obs.log.warn(
       `[soft-delete-cleanup] ${source} kept: the end of its retention is unknown (data-retention ` +
-        "not mounted, the reference column is missing, or the tenant's override is incomplete)",
+        "not mounted, the reference column is missing, or the tenant's override is incomplete or unreadable)",
     );
     // skip: without a known end of the retention every row stays
     return;
   }
+  for (const expired of expiredSets) await purgeExpiredSet(target, expired);
+}
+
+async function purgeExpiredSet(target: PurgeTarget, expired: ExpiredRows): Promise<void> {
+  const { writer, source, table, ctx } = target;
   if (source === FILE_REF_ENTITY_NAME) {
     // The row is the only record of the storageKey, so its bytes go first.
     return await purgeExpiredFileRefsWithBytes({

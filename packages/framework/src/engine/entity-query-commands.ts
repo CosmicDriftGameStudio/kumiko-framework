@@ -120,11 +120,15 @@ export function entityQueryHandlerFn(
   };
 
   // The trash hint shows the period the cleanup job enforces; global entities have no tenant config, so the job uses the default.
-  const trashRetention = async (ctx: HandlerContext) => ({
-    retentionDays: isSystemScopedSoftDeleteTable(table, entity)
-      ? DEFAULT_GRACE_DAYS
-      : await readSoftDeleteGraceDays(ctx.config),
-  });
+  // Rows under blockDelete stay longer, each until its own date, so there is no one period to show.
+  const trashRetention = async (ctx: HandlerContext) =>
+    entity.retention?.strategy === "blockDelete"
+      ? {}
+      : {
+          retentionDays: isSystemScopedSoftDeleteTable(table, entity)
+            ? DEFAULT_GRACE_DAYS
+            : await readSoftDeleteGraceDays(ctx.config),
+        };
 
   const listHandler: QueryHandlerDef["handler"] = async (query, ctx) => {
     // Pass the SearchAdapter from ctx through so payload.search is executed
