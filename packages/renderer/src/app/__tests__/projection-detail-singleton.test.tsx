@@ -8,7 +8,7 @@
 // existed. This proves the fix, the no-flag regression case stays covered,
 // and that a stray/spoofed path id never reaches the query under singleton
 // (renderer-side half of the security requirement — the boot-validator half
-// lives in framework's projection-detail-singleton.test.ts).
+// lives in framework's projection-detail.test.ts).
 
 import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";

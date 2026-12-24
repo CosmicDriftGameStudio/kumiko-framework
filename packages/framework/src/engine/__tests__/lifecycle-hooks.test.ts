@@ -1,50 +1,85 @@
 import { describe, expect, test } from "bun:test";
 import { createTestStoredEvent } from "@cosmicdrift/kumiko-testing/helpers";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import type {
+  PostQueryHookFn,
   PostSaveHookFn,
-  PreDeleteHookFn,
   PreSaveHookFn,
   SaveContext,
 } from "@cosmicdrift/kumiko-types/hooks";
-import { createEntity, createRegistry, defineFeature } from "../index.ts";
-
-import { stubWrite } from "./boot-fixtures.ts";
+import { createEntity, createRegistry, defineFeature, HookPhases } from "../index.ts";
+import { runValidation, type ValidationError } from "../validation.ts";
+import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 import { stubHandlerContext } from "./handler-context-stub.ts";
 
-const userEntity = createEntity({ name: "user", table: "Users", fields: {} });
-const keep: PreSaveHookFn = async (changes) => changes;
-const noop = async () => {};
-const preSaveContext = (isNew: boolean, previous: Record<string, unknown> = {}) => ({
-  ...stubHandlerContext(),
-  previous,
-  isNew,
-});
-const saveContext = (rest: Partial<SaveContext>): SaveContext => ({
+const { inTransaction, afterCommit } = HookPhases;
+const thingEntity = createEntity({ name: "thing", table: "things", fields: {} });
+const context = stubHandlerContext();
+const saved: SaveContext = {
   kind: "save",
   event: createTestStoredEvent(),
-  id: 1,
+  id: "thing-1",
   data: {},
   changes: {},
   previous: {},
-  isNew: false,
-  ...rest,
-});
+  isNew: true,
+};
+const keep: PreSaveHookFn = async (changes) => changes;
+const noop = async () => undefined;
+const pass: PostQueryHookFn = async ({ rows }) => ({ rows });
 
-describe("lifecycle hook registration", () => {
-  test("preSave hooks are registered", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(userEntity);
-      r.hook({
-        type: "preSave",
-        target: "user",
-        handler: async (changes) => {
-          changes["email"] = (changes["email"] as string).toLowerCase();
-          return changes;
-        },
-      });
+const thingFeature = (setup: (r: FeatureRegistrar<"test">) => void = () => {}) =>
+  defineFeature("test", (r) => {
+    r.entity(thingEntity);
+    r.writeHandler(stubWrite("thing", { data: null }));
+    r.queryHandler(stubQuery("thing:list", { result: [] }));
+    setup(r);
+  });
+const thingRegistry = (setup?: (r: FeatureRegistrar<"test">) => void) =>
+  createRegistry([thingFeature(setup)]);
+
+describe("registration", () => {
+  test("hooks land under their type and target, in order, tagged with feature and phase", () => {
+    const { hooks } = thingFeature((r) => {
+      r.hook({ type: "validation", target: "userForm", handler: () => null });
+      r.hook({ type: "preSave", target: "thing", handler: keep });
+      r.hook({ type: "preSave", target: "thing", handler: keep });
+      r.hook({ type: "postSave", target: "thing", handler: noop });
+      r.hook({ type: "postSave", target: "thing", handler: noop, phase: inTransaction });
+      r.hook({ type: "preDelete", target: "thing", handler: noop });
+      r.hook({ type: "postDelete", target: "thing", handler: noop });
+      r.hook({ type: "postQuery", target: "thing:list", handler: pass });
+    });
+    const owned = { fn: expect.any(Function), featureName: "test" };
+
+    expect(hooks).toEqual({
+      validation: { userForm: expect.any(Function) },
+      preSave: { thing: [owned, owned] },
+      postSave: {
+        thing: [
+          { ...owned, phase: afterCommit },
+          { ...owned, phase: inTransaction },
+        ],
+      },
+      preDelete: { thing: [{ ...owned, phase: inTransaction }] },
+      postDelete: { thing: [{ ...owned, phase: afterCommit }] },
+      postQuery: { "thing:list": [owned] },
+    });
+  });
+
+  test("an { allOf } target lands under the entity, preDelete is forced inTransaction", () => {
+    const { entityHooks } = defineFeature("test", (r) => {
+      const thing = r.entity(thingEntity);
+      r.hook({ type: "postSave", target: { allOf: thing }, handler: noop });
+      r.hook({ type: "preDelete", target: { allOf: thing }, handler: noop });
+      r.hook({ type: "postQuery", target: { allOf: thing }, handler: pass });
+      r.hook({ type: "postQuery", target: { allOf: thing }, handler: pass });
     });
 
-    expect(Object.keys(feature.hooks?.preSave ?? {})).toContain("user");
+    expect(entityHooks?.postSave?.["thing"]?.[0]?.phase).toBe(afterCommit);
+    expect(entityHooks?.preDelete?.["thing"]?.[0]?.phase).toBe(inTransaction);
+    const owned = { fn: expect.any(Function), featureName: "test" };
+    expect(entityHooks?.postQuery?.["thing"]).toEqual([owned, owned]);
   });
 
   test("a removed hook type (preQuery) is a type error and throws at registration", () => {
@@ -55,188 +90,127 @@ describe("lifecycle hook registration", () => {
       }),
     ).toThrow('r.hook({ type: "preQuery", … }) is not a known hook type');
   });
-
-  test.each<["postSave" | "preDelete" | "postDelete"]>([
-    ["postSave"],
-    ["preDelete"],
-    ["postDelete"],
-  ])("%s hooks are registered", (type) => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type, target: "user", handler: noop });
-    });
-
-    expect(Object.keys(feature.hooks?.[type] ?? {})).toContain("user");
-  });
-
-  test("multiple hooks on same entity are collected in order", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type: "preSave", target: "user", handler: keep });
-      r.hook({ type: "preSave", target: "user", handler: keep });
-    });
-
-    expect(feature.hooks?.preSave?.["user"]).toHaveLength(2);
-  });
-
-  test("validation hooks still work alongside lifecycle hooks", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type: "validation", target: "userForm", handler: () => null });
-      r.hook({ type: "preSave", target: "user", handler: keep });
-      r.hook({ type: "postSave", target: "user", handler: noop });
-    });
-
-    expect(feature.hooks?.validation?.["userForm"]).toBeDefined();
-    expect(feature.hooks?.preSave?.["user"]).toHaveLength(1);
-    expect(feature.hooks?.postSave?.["user"]).toHaveLength(1);
-  });
 });
 
-describe("lifecycle hooks in registry", () => {
-  test("merges preSave hooks within same feature", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.entity(userEntity);
-      r.writeHandler(stubWrite("user", { data: null }));
-      r.hook({ type: "preSave", target: "user", handler: keep });
-      r.hook({ type: "preSave", target: "user", handler: keep });
+describe("registry getters", () => {
+  test("preSave hooks of one feature are merged under the qualified handler name", () => {
+    const registry = thingRegistry((r) => {
+      r.hook({ type: "preSave", target: "thing", handler: keep });
+      r.hook({ type: "preSave", target: "thing", handler: keep });
+    });
+    expect(registry.getPreSaveHooks("test:write:thing")).toHaveLength(2);
+  });
+
+  test("a hook on another feature's name stays under the registering feature", () => {
+    const other = defineFeature("b", (r) => {
+      r.writeHandler(stubWrite("test.thing", { data: null }));
+      r.hook({ type: "postSave", target: "test.thing", handler: noop });
+      r.hook({ type: "postSave", target: "test.thing", handler: noop });
+    });
+    const own = thingFeature((r) => {
+      r.hook({ type: "postSave", target: "thing", handler: noop });
     });
 
-    expect(createRegistry([f1]).getPreSaveHooks("a:write:user")).toHaveLength(2);
+    const registry = createRegistry([own, other]);
+    expect(registry.getPostSaveHooks("test:write:thing")).toHaveLength(1);
+    expect(registry.getPostSaveHooks("b:write:test-thing")).toHaveLength(2);
   });
 
-  test("cross-feature hooks use full prefixed name", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.entity(userEntity);
-      r.writeHandler(stubWrite("user", { data: null }));
-      r.hook({ type: "postSave", target: "user", handler: noop });
+  test("targets without hooks yield empty lists", () => {
+    const registry = thingRegistry();
+    const handler = "test:write:thing";
+    expect(registry.getPreSaveHooks(handler)).toEqual([]);
+    expect(registry.getPostSaveHooks(handler)).toEqual([]);
+    expect(registry.getPostSaveHooks(handler, inTransaction)).toEqual([]);
+    expect(registry.getPreDeleteHooks(handler)).toEqual([]);
+    expect(registry.getPostDeleteHooks(handler)).toEqual([]);
+    expect(registry.getPostQueryHooks("unknown:query:list")).toEqual([]);
+    expect(registry.getEntityPostQueryHooks("unknown-entity")).toEqual([]);
+  });
+
+  // Registered functions are wrapped for the SYSTEM identity-switch gate, so reference equality
+  // does not hold: calling them proves which one was returned.
+  test.each([
+    ["getPostSaveHooks", "thing", "test:write:thing"],
+    ["getEntityPostSaveHooks", { allOf: "thing" }, "thing"],
+  ] as const)("%s filters by phase", async (getter, target, key) => {
+    const calls: [string, SaveContext][] = [];
+    const recording =
+      (phase: string): PostSaveHookFn =>
+      async (result) => {
+        calls.push([phase, result]);
+      };
+    const registry = thingRegistry((r) => {
+      const inTx = recording(inTransaction);
+      r.hook({ type: "postSave", target, handler: inTx, phase: inTransaction });
+      r.hook({ type: "postSave", target, handler: recording(afterCommit) });
     });
-    // Feature b hooks into a.user by using the full prefixed name
-    const f2 = defineFeature("b", (r) => {
-      r.writeHandler(stubWrite("a.user", { data: null }));
-      r.hook({ type: "postSave", target: "a.user", handler: noop });
-      r.hook({ type: "postSave", target: "a.user", handler: noop });
-    });
 
-    const registry = createRegistry([f1, f2]);
-    // f1 registers as "a:write:user", f2 registers as "b:write:a-user" — different keys
-    expect(registry.getPostSaveHooks("a:write:user")).toHaveLength(1);
-    expect(registry.getPostSaveHooks("b:write:a-user")).toHaveLength(2);
+    expect(registry[getter](key)).toHaveLength(2);
+    for (const phase of [inTransaction, afterCommit]) {
+      calls.length = 0;
+      for (const hook of registry[getter](key, phase)) await hook(saved, context);
+      expect(calls).toEqual([[phase, saved]]);
+    }
   });
 
-  test("returns empty array for entity without hooks", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(userEntity);
-    });
+  test.each([
+    ["getPostQueryHooks", "thing:list", "test:query:thing:list"],
+    ["getEntityPostQueryHooks", { allOf: "thing" }, "thing"],
+  ] as const)(
+    "%s returns a hook that receives and rewrites the rows",
+    async (getter, target, key) => {
+      const enrich: PostQueryHookFn = async ({ rows }) => ({
+        rows: rows.map((row) => ({ ...row, enriched: true })),
+      });
+      const registry = thingRegistry((r) => {
+        r.hook({ type: "postQuery", target, handler: enrich });
+      });
 
-    const registry = createRegistry([feature]);
-    expect(registry.getPreSaveHooks("test:write:user")).toEqual([]);
-    expect(registry.getPostSaveHooks("test:write:user")).toEqual([]);
-    expect(registry.getPreDeleteHooks("test:write:user")).toEqual([]);
-    expect(registry.getPostDeleteHooks("test:write:user")).toEqual([]);
-  });
-});
-
-describe("preSave hook behavior", () => {
-  test("preSave receives changes and can modify them", async () => {
-    const hook: PreSaveHookFn = async (changes, ctx) => {
-      expect(ctx.isNew).toBe(false);
-      expect(ctx.previous["email"]).toBe("old@test.de");
-      return { ...changes, email: (changes["email"] as string).toLowerCase() };
-    };
-
-    const context = preSaveContext(false, { email: "old@test.de" });
-    const result = await hook({ email: "MARC@TEST.DE" }, context);
-    expect(result["email"]).toBe("marc@test.de");
-  });
-
-  test("preSave knows if it is a create (isNew=true)", async () => {
-    let wasNew: boolean | undefined;
-    const hook: PreSaveHookFn = async (changes, ctx) => {
-      wasNew = ctx.isNew;
-      return changes;
-    };
-
-    await hook({}, preSaveContext(true));
-    expect(wasNew).toBe(true);
-  });
-
-  test("preSave can abort by throwing", async () => {
-    const hook: PreSaveHookFn = async () => {
-      throw new Error("blocked_by_policy");
-    };
-
-    await expect(hook({}, preSaveContext(false))).rejects.toThrow("blocked_by_policy");
-  });
-});
-
-describe("postSave hook behavior", () => {
-  test("postSave receives full SaveContext with changes and previous", async () => {
-    let received: SaveContext | undefined;
-    const hook: PostSaveHookFn = async (result) => {
-      received = result;
-    };
-
-    await hook(
-      saveContext({
-        id: 42,
-        data: { email: "new@test.de", status: "Started" },
-        changes: { status: "Started" },
-        previous: { email: "new@test.de", status: "Draft" },
-      }),
-      stubHandlerContext(),
-    );
-
-    expect(received?.id).toBe(42);
-    expect(received?.changes["status"]).toBe("Started");
-    expect(received?.previous["status"]).toBe("Draft");
-    expect(received?.isNew).toBe(false);
-  });
-
-  test("postSave: detect status transition for email trigger", async () => {
-    let shouldSendEmail = false;
-    const hook: PostSaveHookFn = async (result) => {
-      if (result.changes["status"] === "Started" && result.previous["status"] !== "Started") {
-        shouldSendEmail = true;
-      }
-    };
-    const save = (previousStatus: string) =>
-      hook(
-        saveContext({ changes: { status: "Started" }, previous: { status: previousStatus } }),
-        stubHandlerContext(),
+      const hooks = registry[getter](key);
+      expect(hooks).toHaveLength(1);
+      const result = await hooks[0]?.(
+        { entityName: "thing", rows: [{ id: "1" }, { id: "2" }] },
+        context,
       );
-
-    await save("Draft");
-    expect(shouldSendEmail).toBe(true);
-
-    shouldSendEmail = false;
-    await save("Started");
-    expect(shouldSendEmail).toBe(false);
-  });
+      expect(result?.rows).toEqual([
+        { id: "1", enriched: true },
+        { id: "2", enriched: true },
+      ]);
+    },
+  );
 });
 
-describe("preDelete hook behavior", () => {
-  const deletion = (data: Record<string, unknown>) => ({
-    kind: "delete" as const,
-    event: createTestStoredEvent(),
-    id: 1,
-    data,
-  });
+describe("runValidation", () => {
+  type Handler = (data: Record<string, unknown>) => ValidationError[] | null;
+  const required =
+    (field: string): Handler =>
+    (data) =>
+      data[field] ? null : [{ field, error: "required" }];
+  const rejecting =
+    (field: string): Handler =>
+    (data) =>
+      data[field] ? [{ field, error: `bad_${field}` }] : null;
+  const validating = (name: string, ...handlers: Handler[]) =>
+    defineFeature(name, (r) => {
+      for (const handler of handlers)
+        r.hook({ type: "validation", target: "task:create", handler });
+    });
+  const registry = createRegistry([
+    validating("a", required("name")),
+    validating("b", required("age")),
+    validating("both", rejecting("x"), rejecting("y")),
+  ]);
 
-  test("preDelete receives full entity data before deletion", async () => {
-    let receivedData: Record<string, unknown> | undefined;
-    const hook: PreDeleteHookFn = async (payload) => {
-      receivedData = payload.data;
-    };
-
-    await hook(deletion({ email: "delete-me@test.de", hasOrders: true }), stubHandlerContext());
-    expect(receivedData?.["email"]).toBe("delete-me@test.de");
-  });
-
-  test("preDelete can abort by throwing", async () => {
-    const hook: PreDeleteHookFn = async (payload) => {
-      if (payload.data["hasOrders"]) throw new Error("has_dependencies");
-    };
-
-    await expect(hook(deletion({ hasOrders: true }), stubHandlerContext())).rejects.toThrow(
-      "has_dependencies",
-    );
+  test.each<[string, string, Record<string, unknown>, ValidationError[] | null]>([
+    ["valid data", "a:write:task:create", { name: "n" }, null],
+    ["invalid data", "a:write:task:create", {}, [{ field: "name", error: "required" }]],
+    ["the other feature's hook", "b:write:task:create", {}, [{ field: "age", error: "required" }]],
+    ["first of two hooks", "both:write:task:create", { x: 1 }, [{ field: "x", error: "bad_x" }]],
+    ["second of two hooks", "both:write:task:create", { y: 1 }, [{ field: "y", error: "bad_y" }]],
+    ["two hooks, valid data", "both:write:task:create", {}, null],
+    ["a handler without hook", "a:write:nonexistent", {}, null],
+  ])("%s", (_case, handler, data, expected) => {
+    expect(runValidation(registry, handler, data)).toEqual(expected);
   });
 });

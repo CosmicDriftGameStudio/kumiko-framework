@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import * as z from "zod";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import { ANY_USER } from "./_schema-fixtures.ts";
 import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 
 const taskEntity = createEntity({
@@ -10,104 +11,72 @@ const taskEntity = createEntity({
   fields: { title: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
   softDelete: true,
 });
+const write = { access: { roles: ["Manager"] } } as const;
+const read = { access: ANY_USER } as const;
 
 describe("r.crud", () => {
-  test("registers the entity + full CRUD handler set", () => {
-    const write = { access: { roles: ["Admin"] } } as const;
-    const read = {
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    } as const;
+  const operator = { roles: ["Operator"] } as const;
+  const auditor = { roles: ["Auditor"] } as const;
 
-    const feature = defineFeature("via-crud", (r) => {
-      r.crud(taskEntity, { write, read });
+  // Write verbs never fall back to the broader read.access.
+  test.each([
+    [
+      "without verbAccess the verbs keep write/read access",
+      {},
+      { delete: write.access, restore: write.access, list: ANY_USER },
+    ],
+    [
+      "verbAccess overrides the named verbs only",
+      { verbAccess: { delete: operator, restore: operator, list: auditor } },
+      { delete: operator, restore: operator, list: auditor },
+    ],
+  ])("registers entity and CRUD handlers: %s", (_case, options, expected) => {
+    const feature = defineFeature("tasks", (r) => {
+      r.crud(taskEntity, { write, read, ...options });
     });
+    const accessOf = (handlers: Readonly<Record<string, { readonly access?: unknown }>> = {}) =>
+      Object.fromEntries(Object.entries(handlers).map(([name, { access }]) => [name, access]));
 
     expect(Object.keys(feature.entities ?? {})).toEqual(["task"]);
-    expect(Object.keys(feature.writeHandlers ?? {}).sort()).toEqual(
-      ["task:create", "task:delete", "task:restore", "task:update"].sort(),
-    );
-    expect(Object.keys(feature.queryHandlers ?? {}).sort()).toEqual(
-      ["task:detail", "task:list"].sort(),
-    );
-  });
-
-  test("without verbAccess, write handlers keep write.access (never fall back to the broader read.access)", () => {
-    const write = { access: { roles: ["Manager"] } } as const;
-    const read = {
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    } as const;
-
-    const feature = defineFeature("via-crud-no-verb-access", (r) => {
-      r.crud(taskEntity, { write, read });
+    expect(accessOf(feature.writeHandlers)).toEqual({
+      "task:create": write.access,
+      "task:update": write.access,
+      "task:delete": expected.delete,
+      "task:restore": expected.restore,
     });
-
-    for (const verb of ["create", "update", "delete", "restore"] as const) {
-      expect(feature.writeHandlers?.[`task:${verb}`]?.access).toEqual(write.access);
-    }
-    for (const verb of ["list", "detail"] as const) {
-      expect(feature.queryHandlers?.[`task:${verb}`]?.access).toEqual(read.access);
-    }
-  });
-
-  test("verbAccess overrides access per verb, other verbs keep write/read.access", () => {
-    const write = { access: { roles: ["Manager"] } } as const;
-    const read = {
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    } as const;
-    const deleteAccess = { roles: ["Operator"] } as const;
-    const restoreAccess = { roles: ["Operator"] } as const;
-    const listAccess = { roles: ["Auditor"] } as const;
-
-    const feature = defineFeature("via-crud-verb-access", (r) => {
-      r.crud(taskEntity, {
-        write,
-        read,
-        verbAccess: { delete: deleteAccess, restore: restoreAccess, list: listAccess },
-      });
+    expect(accessOf(feature.queryHandlers)).toEqual({
+      "task:list": expected.list,
+      "task:detail": ANY_USER,
     });
-
-    expect(feature.writeHandlers?.["task:create"]?.access).toEqual(write.access);
-    expect(feature.writeHandlers?.["task:update"]?.access).toEqual(write.access);
-    expect(feature.writeHandlers?.["task:delete"]?.access).toEqual(deleteAccess);
-    expect(feature.writeHandlers?.["task:restore"]?.access).toEqual(restoreAccess);
-    expect(feature.queryHandlers?.["task:list"]?.access).toEqual(listAccess);
-    expect(feature.queryHandlers?.["task:detail"]?.access).toEqual(read.access);
   });
 });
 
-describe("duplicate handler names inside one feature", () => {
-  const access = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-  const crudAccess = { write: { access: { roles: ["Admin"] } }, read: { access } } as const;
-
-  test("a custom query named like an r.crud handler throws and names the cause", () => {
-    expect(() =>
-      defineFeature("dup-crud", (r) => {
-        r.crud(taskEntity, crudAccess);
-        r.queryHandler(stubQuery("task:detail", { access, result: null }));
-      }),
-    ).toThrow(
-      /Feature "dup-crud" registers the query handler "task:detail" twice\. r\.crud\(\) for "task" already registers that name; use a distinct name or drop the "detail" verb from r\.crud\./,
-    );
-  });
-
-  test("the order does not matter: r.crud after the custom handler throws too", () => {
-    expect(() =>
-      defineFeature("dup-crud-after", (r) => {
-        r.entity(taskEntity);
-        r.writeHandler(stubWrite("task:create", { access: { roles: ["Admin"] } }));
-        r.crud(taskEntity, crudAccess);
-      }),
-    ).toThrow(/registers the write handler "task:create" twice/);
-  });
-
-  test("a plain duplicate custom name throws", () => {
-    expect(() =>
-      defineFeature("dup-plain", (r) => {
-        r.queryHandler({ name: "lookup", schema: z.object({}), handler: async () => null, access });
-        r.queryHandler({ name: "lookup", schema: z.object({}), handler: async () => null, access });
-      }),
-    ).toThrow(
-      /Feature "dup-plain" registers the query handler "lookup" twice\. Use a distinct name\./,
-    );
-  });
+test.each<[string, (r: FeatureRegistrar<"dup">) => void, RegExp]>([
+  [
+    "a custom query named like an r.crud handler",
+    (r) => {
+      r.crud(taskEntity, { write, read });
+      r.queryHandler(stubQuery("task:detail", { result: null }));
+    },
+    /Feature "dup" registers the query handler "task:detail" twice\. r\.crud\(\) for "task" already registers that name; use a distinct name or drop the "detail" verb from r\.crud\./,
+  ],
+  [
+    "r.crud after a custom write handler of the same name",
+    (r) => {
+      r.entity(taskEntity);
+      r.writeHandler(stubWrite("task:create", { access: { roles: ["Admin"] } }));
+      r.crud(taskEntity, { write, read });
+    },
+    /registers the write handler "task:create" twice/,
+  ],
+  [
+    "a plain duplicate custom name",
+    (r) => {
+      r.queryHandler(stubQuery("lookup", { result: null }));
+      r.queryHandler(stubQuery("lookup", { result: null }));
+    },
+    /Feature "dup" registers the query handler "lookup" twice\. Use a distinct name\./,
+  ],
+])("duplicate handler names: %s throws", (_case, setup, message) => {
+  expect(() => defineFeature("dup", setup)).toThrow(message);
 });
