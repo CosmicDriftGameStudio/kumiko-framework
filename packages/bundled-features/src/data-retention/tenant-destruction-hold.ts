@@ -46,8 +46,10 @@ type BlockDeleteEntity = {
 
 type BlockDeleteCandidate = Omit<BlockDeleteEntity, "referenceField"> & {
   /** Null when no row can be dated: the policy names a column the table does not have, or the
-   *  tenant's override is unreadable or lacks its duration or strategy. */
+   *  tenant's override is unreadable or lacks its duration or strategy with no blockDelete below it. */
   readonly referenceField: string | null;
+  /** The dates come from the policy below an override nobody can read. */
+  readonly isStandIn: boolean;
 };
 
 type TenantHoldArgs = {
@@ -80,7 +82,14 @@ async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<Block
     if (propertyOf(proj.table, "tenantId") === undefined) continue;
     const { policy } = effective;
     if (policy?.strategy !== "blockDelete") {
-      found.push({ entityName, entity, table: proj.table, referenceField: null, cutoff: now });
+      found.push({
+        entityName,
+        entity,
+        table: proj.table,
+        referenceField: null,
+        cutoff: now,
+        isStandIn: true,
+      });
       continue;
     }
     const declaredReference = policy.reference ?? DEFAULT_REFERENCE_FIELD;
@@ -91,12 +100,14 @@ async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<Block
       table: proj.table,
       referenceField: propertyOf(proj.table, referenceField) === undefined ? null : referenceField,
       cutoff: computeCutoff(policy.keepFor, now),
+      isStandIn: effective.source === "override-incomplete",
     });
   }
   return found;
 }
 
-// A policy naming a column the table lacks is skipped here, as before: it cannot hold rows back.
+// Only rows with a known end can hold a destruction back, anything else would park the tenant forever.
+// So a policy naming a missing column and an unusable override without a blockDelete below it are skipped.
 async function collectBlockDeleteEntities(args: TenantHoldArgs): Promise<BlockDeleteEntity[]> {
   const datable: BlockDeleteEntity[] = [];
   for (const candidate of await collectBlockDeleteCandidates(args)) {
@@ -132,7 +143,10 @@ export async function blockDeleteWindowsOfTenant(
   return new Map(
     (await collectBlockDeleteCandidates(args)).map(
       (held) =>
-        [held.entityName, { referenceField: held.referenceField, cutoff: held.cutoff }] as const,
+        [
+          held.entityName,
+          { referenceField: held.isStandIn ? null : held.referenceField, cutoff: held.cutoff },
+        ] as const,
     ),
   );
 }

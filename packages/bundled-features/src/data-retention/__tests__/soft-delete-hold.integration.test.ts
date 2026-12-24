@@ -241,6 +241,17 @@ test("an unreadable override also stops a deletion the entity declares itself", 
   expect((await labels(noteEntity)).sort()).toEqual(["alive", "deleted"]);
 });
 
+test("an unreadable override also outlasts the shorter retention below it", async () => {
+  const { trashInvoice, override, emptyTrash, labels } = tenantWithTrash();
+  await override(invoiceEntity, { strategy: "blockDelete", keepFor: "15 years" });
+  const { fileLeft } = await trashInvoice("eleven-years", dayBefore(11 * YEAR));
+
+  await emptyTrash();
+
+  expect(await labels(invoiceEntity)).toEqual(["eleven-years"]);
+  expect(await fileLeft()).toEqual([true, 1]);
+});
+
 test("the trash names its period only for rows that really go after it", async () => {
   const [plain, holding] = [tenantWithTrash(), tenantWithTrash()];
   await holding.override(letterEntity, keptFor10Years());
