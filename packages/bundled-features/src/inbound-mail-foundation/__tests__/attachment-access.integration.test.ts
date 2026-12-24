@@ -3,26 +3,13 @@
 // alone, without an exception for admins. Also the attachment limits of outgoing mails.
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createEntity,
-  createFileField,
-  createTextField,
-  defineEntityCreateHandler,
-  defineEntityDetailHandler,
-  defineFeature,
-  type SessionUser,
-} from "@cosmicdrift/kumiko-framework/engine";
-import {
-  createFileRefFromBytes,
-  fileRefsTable,
-  fileUploadLedgerTable,
-} from "@cosmicdrift/kumiko-framework/files";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { fileRefsTable, fileUploadLedgerTable } from "@cosmicdrift/kumiko-framework/files";
 import {
   buildMultipartBody,
   colleagueOf,
   patchFileInstanceofForBunTest,
-  probeWriteHandler,
   seedRow,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
@@ -35,77 +22,9 @@ import {
   MAIL_SEND_ERRORS,
   OUTBOUND_ATTACHMENTS_MAX_BYTES,
   OUTBOUND_ATTACHMENTS_MAX_COUNT,
-  outboundMailMessageSchema,
-  sendMailFromAccount,
 } from "../index.ts";
-import { resolveOutboundAttachments } from "../outbound-attachments.ts";
+import { appFeature, documentTable } from "./mail-app-feature.ts";
 import { mailAdmin, mailStackForSuite, pdf } from "./mail-stage.ts";
-
-const title = createTextField({ personal: false, reason: "test_fixture", required: true });
-const documentEntity = createEntity({
-  name: "document",
-  table: "mail_access_documents",
-  fields: { title, file: createFileField() },
-  readGate: { fileOwner: { field: "file" } },
-});
-const documentTable = buildEntityTable(documentEntity);
-const dossierEntity = createEntity({
-  name: "dossier",
-  table: "mail_access_dossiers",
-  fields: { title, scan: createFileField() },
-});
-
-const appFeature = defineFeature("mail-app", (r) => {
-  r.crud(documentEntity, {
-    write: { access: { roles: ["SystemAdmin"] } },
-    read: { access: { roles: ["User", "TenantAdmin", "SystemAdmin"] } },
-  });
-  r.entity(dossierEntity);
-  const admins = { access: { roles: ["TenantAdmin"] } };
-  r.writeHandler(defineEntityCreateHandler("dossier", dossierEntity, admins));
-  r.queryHandler(defineEntityDetailHandler("dossier", dossierEntity, admins));
-  r.writeHandler(
-    probeWriteHandler(
-      "resolve",
-      z.object({ fileIds: z.array(z.string()) }),
-      async (ctx, { fileIds }) => {
-        const resolved = await resolveOutboundAttachments(ctx, fileIds);
-        return resolved.isSuccess ? resolved.attachments.length : resolved.failure;
-      },
-      ["TenantAdmin", "SystemAdmin", "Admin", "User"],
-    ),
-  );
-  r.writeHandler(
-    probeWriteHandler(
-      "store-file",
-      z.object({}),
-      (ctx) => {
-        const data = Buffer.from("stored file");
-        return createFileRefFromBytes(ctx, { fileName: "a.txt", mimeType: "text/plain", data });
-      },
-      ["TenantAdmin"],
-    ),
-  );
-  r.writeHandler({
-    name: "send",
-    description: "Sends a mail with bytes produced in the same hook, as an app's handler would.",
-    agent: { expose: false },
-    schema: z.object({
-      accountId: z.string(),
-      message: outboundMailMessageSchema,
-      renderedSizes: z.array(z.number().int()),
-    }),
-    access: { roles: ["TenantAdmin"] },
-    beforeTransaction: async ({ payload: { accountId, message, renderedSizes } }, ctx) => {
-      const attachedBytes = renderedSizes.map((size) => ({
-        ...pdf("rendered.pdf"),
-        data: new Uint8Array(size).fill(7),
-      }));
-      return sendMailFromAccount(ctx, { accountId, message, attachedBytes });
-    },
-    handler: async (event) => ({ isSuccess: true, data: event.prepared }),
-  });
-});
 
 const mail = mailStackForSuite({ features: [appFeature] });
 beforeAll(patchFileInstanceofForBunTest);

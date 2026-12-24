@@ -4,11 +4,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { makeDispatchSystemQuery } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  defineFeature,
-  type SessionUser,
-  SYSTEM_TENANT_ID,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { type SessionUser, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createFilesFeature,
   createInMemoryFileProvider,
@@ -23,7 +19,6 @@ import {
   setupTestStackForSuite,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
 import { BRANDING_QN, BRANDING_SETTINGS_SCREEN_QN } from "../../branding/constants.ts";
 import { createBrandingFeature } from "../../branding/feature.ts";
 import { createChannelEmailFeature } from "../../channel-email/index.ts";
@@ -56,70 +51,21 @@ import {
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { createRendererMailHtmlFeature } from "../feature.ts";
+import {
+  customerOf,
+  INHERIT,
+  INVOICE,
+  invoiceFeature,
+  LOGO_BODY,
+  LOGO_IMAGE,
+  PLAIN,
+  SEND,
+  SYSTEM_FILE,
+} from "./invoice-mail-feature.ts";
+import { PRINTED, printed, recordingPrinter } from "./recording-printer-feature.ts";
 
-const SEND = "invoice-mail:write:send";
-const INVOICE = "invoice-mail:notify:invoice";
-const INHERIT = "invoice-mail:notify:inherit";
-const SYSTEM_FILE = "invoice-mail:notify:system-file";
-const PLAIN = "invoice-mail:notify:plain";
 const STATEMENT = "invoice-mail:doc:statement";
 const LETTERHEAD = "letterhead";
-
-const LOGO_IMAGE = '<img data-resource="logo" alt="Logo">';
-const LOGO_BODY = `<p>Your invoice</p><p>${LOGO_IMAGE}</p>`;
-const PRINTED = Buffer.from("%PDF-1.4 rendered statement");
-
-const customerOf = ({ tenantId }: SessionUser) => `customer@${tenantId}.test`;
-
-const invoiceFeature = defineFeature("invoice-mail", (r) => {
-  r.requires({ features: ["delivery"] });
-  for (const name of ["invoice", "inherit", "system-file", "plain"]) {
-    const body = name === "plain" ? "<p>Plain</p>" : LOGO_BODY;
-    const meta = { subject: name, category: "transactional" as const };
-    r.notification({ name, variables: {}, localizedTemplate: () => ({ en: { body, meta } }) });
-  }
-  r.writeHandler({
-    name: "send",
-    schema: z.object({
-      type: z.string(),
-      fileRefId: z.string().optional(),
-      immediate: z.boolean().optional(),
-    }),
-    access: { roles: ["TenantAdmin"] },
-    handler: async ({ user, payload: { type, fileRefId, immediate } }, ctx) => {
-      const attachments = [{ kind: "file", fileRefId, fileName: "rechnung.pdf" }];
-      await ctx.notify?.(type, {
-        route: { email: customerOf(user) },
-        ...(immediate && { immediate }),
-        data: fileRefId === undefined ? {} : { attachments },
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-  });
-});
-
-// Stands in for renderer-puppeteer-client and records what the mail asked to print.
-const printed: { slug: string; locale: string; variables: unknown }[] = [];
-const recordingPrinter = defineFeature("recording-printer", (r) => {
-  r.requires({ features: ["renderer-foundation"] });
-  r.applyExtension({
-    name: "renderer",
-    entity: "recording-printer",
-    kinds: ["document-pdf"] as const,
-    render: async (request) => {
-      if (request.kind !== "document-pdf") throw new Error(`unexpected kind ${request.kind}`);
-      const { slug, locale, variables } = request.payload;
-      printed.push({ slug, locale, variables });
-      return {
-        kind: "document-pdf",
-        pdfBytes: PRINTED,
-        pageCount: 1,
-        sizeBytes: PRINTED.length,
-        fileName: `${slug}.pdf`,
-      };
-    },
-  });
-});
 
 const jobErrors: string[] = [];
 const transport = createInMemoryTransport();

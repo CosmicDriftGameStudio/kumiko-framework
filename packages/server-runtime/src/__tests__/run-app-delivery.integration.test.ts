@@ -16,9 +16,7 @@ import {
   createConfigFeature,
 } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
-  type ChannelMessage,
   createDeliveryFeature,
-  DELIVERY_CHANNEL_EXTENSION,
   deliveryAttemptsTable,
   deliveryHoldsTable,
   notificationAddressBlocksTable,
@@ -35,16 +33,20 @@ import {
   tenantMembershipsTable,
 } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, emitEvent, type NotifyFn } from "@cosmicdrift/kumiko-framework/engine";
 import { getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
-import * as z from "zod";
 import { makeDispatchSystemWrite } from "../extra-routes-deps.ts";
 import type { ProdAppHandle } from "../run-prod-app.ts";
 import type { RunWorkerAppOptions } from "../run-worker-app.ts";
 import { bootSuite, call, TENANT_ID } from "./boot-stage.ts";
+import {
+  captureEmailChannelFeature,
+  digestFeature,
+  opsFeature,
+  sentMessages,
+} from "./notifying-features.ts";
 
 const suite = bootSuite({
   entities: [tenantEntity],
@@ -60,11 +62,6 @@ const suite = bootSuite({
     notificationAddressOptOutsTable,
   },
 });
-
-function wiredNotify(ctx: { readonly notify?: NotifyFn }): NotifyFn {
-  if (!ctx.notify) throw new Error("the boot wired no ctx.notify");
-  return ctx.notify;
-}
 
 describe("runProdApp: channels deliver without app wiring", () => {
   // Chat provider stand-in.
@@ -86,39 +83,6 @@ describe("runProdApp: channels deliver without app wiring", () => {
     origin = `http://127.0.0.1:${chatStub.port}`;
   });
   afterEach(() => chatStub.stop(true));
-
-  const OPS_NOTIFICATION = "ops:notify:announcement";
-  const opsFeature = defineFeature("ops", (r) => {
-    r.requires({ features: ["delivery"] });
-    r.writeHandler({
-      name: "announce",
-      schema: z.object({
-        route: z.record(z.string(), z.string()),
-        immediate: z.boolean().optional(),
-      }),
-      access: { roles: ["TenantAdmin"] },
-      handler: async (event, ctx) => ({
-        isSuccess: true as const,
-        data: await wiredNotify(ctx)(OPS_NOTIFICATION, {
-          route: event.payload.route,
-          data: { title: "Deploy done" },
-          ...(event.payload.immediate && { immediate: true }),
-        }),
-      }),
-    });
-    r.writeHandler({
-      name: "announce-tenant",
-      schema: z.object({}),
-      access: { roles: ["TenantAdmin"] },
-      handler: async (_event, ctx) => ({
-        isSuccess: true as const,
-        data: await wiredNotify(ctx)(OPS_NOTIFICATION, {
-          to: { tenant: TENANT_ID },
-          data: { title: "Maintenance tonight" },
-        }),
-      }),
-    });
-  });
 
   const bootWithChannels = () => {
     const local = { allowedHosts: ["127.0.0.1"], requireHttps: false };
@@ -245,57 +209,6 @@ describe("runProdApp: channels deliver without app wiring", () => {
 
 describe("runWorkerApp: a mail sent by a worker job", () => {
   const APP_ORIGIN = "https://app.example";
-  const sentMessages: ChannelMessage[] = [];
-
-  const captureEmailChannelFeature = defineFeature("channel-email", (r) => {
-    r.requires({ features: ["delivery"] });
-    r.applyExtension({
-      name: DELIVERY_CHANNEL_EXTENSION,
-      entity: "email",
-      mode: "inline",
-      send: async (address, message) => {
-        sentMessages.push(message);
-        return { status: "sent", address };
-      },
-    });
-  });
-
-  const digestFeature = defineFeature("digest-probe", (r) => {
-    r.requires({ features: ["delivery"] });
-    r.notification({
-      name: "digest",
-      unsubscribe: true,
-      templates: { email: (data, { locale }) => ({ ...data, writtenIn: locale }) },
-    });
-    const triggered = r.defineEvent("triggered", z.object({}), { piiFields: "none" });
-    r.writeHandler({
-      name: "trigger",
-      schema: z.object({}),
-      access: { roles: ["SystemAdmin"] },
-      handler: async (_event, ctx) => {
-        await emitEvent(ctx, triggered, {
-          aggregateId: crypto.randomUUID(),
-          expectedVersion: 0,
-          aggregateType: "digest-request",
-          payload: {},
-        });
-        return { isSuccess: true as const, data: {} };
-      },
-    });
-    r.job({
-      name: "send-digest",
-      trigger: { on: "triggered" },
-      runIn: "worker",
-      handler: async (_payload, ctx) => {
-        await wiredNotify(ctx)("digest-probe:notify:digest", {
-          route: { email: "reader@external.test" },
-          data: { title: "Digest" },
-          immediate: true,
-        });
-      },
-    });
-  });
-
   test.each<[string, Partial<RunWorkerAppOptions>, { link: boolean; writtenIn: string }]>([
     [
       "carries a signed link when the worker got the unsubscribe option",

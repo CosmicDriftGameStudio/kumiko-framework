@@ -30,6 +30,7 @@ import { createSystemUser } from "../../engine/system-user.ts";
 import { loadAggregate } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { pipelineStage, plainText } from "./pipeline-stage.ts";
+import { systemFeature, systemItemLogTable } from "./system-item-feature.ts";
 
 const { admin, otherTenant, systemAdmin } = TestUsers;
 const systemUser = createSystemUser(admin.tenantId);
@@ -37,26 +38,12 @@ const access = { roles: ["Admin"] };
 const EXPLODING_LABEL = "projection-explodes";
 const BILLED = "inline:event:billed";
 
-const shipmentEntity = createEntity({
-  name: "shipment",
-  table: "read_inline_shipments",
-  fields: { cargo: plainText, status: plainText },
-});
-const orderEntity = createEntity({
-  name: "order",
-  table: "read_inline_orders",
-  fields: { title: plainText },
-});
-const memoEntity = createEntity({
-  name: "memo",
-  table: "read_inline_memos",
-  fields: { title: plainText },
-});
-const auditEntity = createEntity({
-  name: "audit",
-  table: "read_inline_audits",
-  fields: { label: plainText },
-});
+const inlineEntity = (name: string, fields: Parameters<typeof createEntity>[0]["fields"]) =>
+  createEntity({ name, table: `read_inline_${name}s`, fields });
+const shipmentEntity = inlineEntity("shipment", { cargo: plainText, status: plainText });
+const orderEntity = inlineEntity("order", { title: plainText });
+const memoEntity = inlineEntity("memo", { title: plainText });
+const auditEntity = inlineEntity("audit", { label: plainText });
 const vaultEntity = createEntity({
   name: "vault",
   table: "read_inline_vaults",
@@ -70,11 +57,6 @@ const vaultEntity = createEntity({
     }),
     owner: createTextField({ required: true, maxLength: 100, personal: "self", find: "none" }),
   },
-});
-const systemItemEntity = createEntity({
-  name: "system-item",
-  table: "read_inline_system_items",
-  fields: { label: plainText },
 });
 const shipmentTable = buildEntityTable(shipmentEntity);
 const vaultTable = buildEntityTable(vaultEntity);
@@ -96,11 +78,6 @@ const vaultLogTable = pgTable("read_inline_vault_log", {
   tenantId: uuid("tenant_id").notNull(),
   secret: text("secret"),
   owner: text("owner").notNull(),
-});
-const systemItemLogTable = pgTable("read_inline_system_item_log", {
-  itemId: uuid("item_id").primaryKey(),
-  tenantId: uuid("tenant_id").notNull(),
-  label: text("label").notNull(),
 });
 const marksTable = pgTable("read_inline_marks", {
   id: uuid("id").primaryKey(),
@@ -249,23 +226,6 @@ const feature = defineFeature("inline", (r) => {
       const { tenantId } = ctx.systemUser;
       const db = createTenantDb({ db: ctx.db.unsafeRawAllTenants(), tenantId });
       await writeAudit(db, label, ctx.systemUser);
-    },
-  });
-});
-
-const systemFeature = defineFeature("inline-system", (r) => {
-  r.systemScope();
-  const systemAccess = { access: { roles: ["SystemAdmin"] } };
-  r.crud(systemItemEntity, { write: systemAccess, read: systemAccess });
-  r.projection({
-    name: "item-log",
-    source: "system-item",
-    table: systemItemLogTable,
-    apply: {
-      "system-item.created": defineApply<{ label: string }>(async (event, tx) => {
-        const { aggregateId: itemId, tenantId, payload } = event;
-        await insertOne(tx, systemItemLogTable, { itemId, tenantId, label: payload.label });
-      }),
     },
   });
 });

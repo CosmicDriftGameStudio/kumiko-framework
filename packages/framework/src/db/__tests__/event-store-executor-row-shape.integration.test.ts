@@ -92,7 +92,7 @@ const shapes = entityStore(stage, shapeEntity, crypto);
 const ownedShapes = entityStore(stage, ownedShapeEntity, crypto);
 const { admin } = TestUsers;
 
-const input = {
+const readBackAsWritten = {
   ownerId: admin.id,
   billingIban: "DE44500105175407324931",
   email: "a@b.c",
@@ -102,9 +102,6 @@ const input = {
   big: 9,
   grossTotal: { amount: 13685, currency: "EUR" },
   tipTotal: { amount: 4250, currency: "USD" },
-  day: Temporal.PlainDate.from("2026-01-02"),
-  at: Temporal.Instant.from("2026-01-02T03:04:05Z"),
-  lastSeen: { at: "2026-01-02T03:04:05", tz: "Europe/Berlin" },
   zone: "Europe/Berlin",
   status: "open",
   tags: ["a"],
@@ -114,6 +111,12 @@ const input = {
   meta: { k: 1 },
   address: { street: "Main" },
   lines: [{ label: "l" }],
+};
+const input = {
+  ...readBackAsWritten,
+  day: Temporal.PlainDate.from("2026-01-02"),
+  at: Temporal.Instant.from("2026-01-02T03:04:05Z"),
+  lastSeen: { at: "2026-01-02T03:04:05", tz: "Europe/Berlin" },
 };
 
 describe("row shape", () => {
@@ -130,6 +133,7 @@ describe("row shape", () => {
     if (!row) throw new Error("detail returned null");
     const { insertedAt, day, at, ...values } = row;
     expect(values).toStrictEqual({
+      ...readBackAsWritten,
       id,
       tenantId: admin.tenantId,
       version: 1,
@@ -139,31 +143,13 @@ describe("row shape", () => {
       isDeleted: false,
       deletedAt: null,
       deletedById: null,
-      ownerId: admin.id,
       note: null,
-      billingIban: "DE44500105175407324931",
-      email: "a@b.c",
-      story: "long",
       done: false,
       flag: false,
-      qty: 3,
-      rate: 1.25,
-      big: 9,
-      grossTotal: { amount: 13685, currency: "EUR" },
-      tipTotal: { amount: 4250, currency: "USD" },
       optDay: null,
       lastSeen: { at: "2026-01-02T03:04:05", tz: "Europe/Berlin", utc: "2026-01-02T02:04:05Z" },
-      zone: "Europe/Berlin",
-      status: "open",
-      tags: ["a"],
       owner: null,
-      owners: [],
       cover: null,
-      gallery: [],
-      docs: [],
-      meta: { k: 1 },
-      address: { street: "Main" },
-      lines: [{ label: "l" }],
     });
     expect(insertedAt).toBeInstanceOf(Temporal.Instant);
     expect(day).toBeInstanceOf(Temporal.PlainDate);

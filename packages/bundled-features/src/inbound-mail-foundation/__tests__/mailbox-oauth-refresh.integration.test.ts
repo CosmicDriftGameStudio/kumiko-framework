@@ -35,6 +35,7 @@ import {
   rawMsg,
   syncedMailbox,
 } from "./mail-stage.ts";
+import { callersOf } from "./token-callers.ts";
 
 type TokenUse = { readonly accountId: string; readonly token: string | undefined };
 type RefreshCall = {
@@ -43,6 +44,7 @@ type RefreshCall = {
   readonly signal: AbortSignal | undefined;
 };
 
+const OAUTH_ACCOUNT = { provider: OAUTH_PROVIDER_KEY, authMethod: "oauth" } as const;
 const T0 = Temporal.Instant.from("2030-01-01T00:00:00Z");
 
 let clock: Temporal.Instant;
@@ -128,10 +130,7 @@ describe("on the shared stack", () => {
 
   async function oauthMailbox(refreshToken: string) {
     const admin = mailAdmin();
-    const accountId = await mail.connect(admin, {
-      provider: OAUTH_PROVIDER_KEY,
-      authMethod: "oauth",
-    });
+    const accountId = await mail.connect(admin, OAUTH_ACCOUNT);
     await mail.storeCredential(admin, accountId, refreshToken);
     return { admin, accountId };
   }
@@ -199,28 +198,6 @@ describe("on the shared stack", () => {
   });
 
   describe("at the same time", () => {
-    /** Resolves once `count` callers have asked for the tokens of `accountId`. */
-    function callersOf(accountId: string, count: number) {
-      const { promise: allArrived, resolve } = Promise.withResolvers<void>();
-      let arrived = 0;
-      const arrive = (id: string) => {
-        if (id === accountId) arrived += 1;
-        if (arrived === count) resolve();
-      };
-      const announced = (manager: OAuthAccessTokenManager): OAuthAccessTokenManager => ({
-        ...manager,
-        getAccessToken: (account, plugin) => {
-          arrive(account.id);
-          return manager.getAccessToken(account, plugin);
-        },
-        storeRefreshToken: (account, refreshToken) => {
-          arrive(account.id);
-          return manager.storeRefreshToken(account, refreshToken);
-        },
-      });
-      return { allArrived, announced };
-    }
-
     test("two supervisors on one token manager share a single refresh", async () => {
       const { accountId } = await oauthMailbox("rt-single-flight");
       const { allArrived, announced } = callersOf(accountId, 2);
@@ -471,10 +448,7 @@ describe("under row-level security", () => {
 
   test("a rotated refresh token is written back into the tenant scope", async () => {
     const admin = mailAdmin();
-    const accountId = await mail.connect(admin, {
-      provider: OAUTH_PROVIDER_KEY,
-      authMethod: "oauth",
-    });
+    const accountId = await mail.connect(admin, OAUTH_ACCOUNT);
     const key = inboundCredentialSecretKey(accountId);
     await inTenantScope(admin, () => secrets.set(admin.tenantId, key, "initial-refresh-token"));
 

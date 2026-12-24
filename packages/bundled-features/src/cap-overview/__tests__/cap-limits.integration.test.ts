@@ -16,7 +16,6 @@ import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { colleagueOf, outcomeOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createCapCounterFeature } from "../../cap-counter/feature.ts";
-import { withCapEnforcement } from "../../cap-counter/with-cap-enforcement.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
@@ -24,15 +23,11 @@ import { createTierEngineFeature, TierEngineHandlers } from "../../tier-engine/i
 import type { CapSpec } from "../types.ts";
 import { capFieldName } from "../web/constants.ts";
 import { capOverviewStage, type ListRow, operatorIn } from "./cap-overview-stage.ts";
+import { HIDDEN_LIMIT, hiddenCapFeature, hiddenUses, USE_HIDDEN } from "./hidden-cap-feature.ts";
 
 const BUDGET_KEY = "limits-probe:config:budget";
 const SEATS_KEY = "limits-probe:config:seats";
 const READ_SEATS_OF = "limits-probe:query:read-seats-of";
-const USE_HIDDEN = "limits-probe:write:use-hidden";
-// Distinctive on purpose: the test asserts this number never appears as a limit in the response.
-const HIDDEN_LIMIT = 7;
-
-let hiddenRuns = 0;
 
 const limitsProbe = defineFeature("limits-probe", (r) => {
   r.requires({ features: ["config"] });
@@ -53,26 +48,6 @@ const limitsProbe = defineFeature("limits-probe", (r) => {
     },
     access: { openToAll: { reason: "probe exercises the configFor gate itself" } },
   });
-  r.writeHandler(
-    withCapEnforcement(
-      {
-        name: "use-hidden",
-        schema: z.object({}),
-        access: { roles: ["TenantAdmin"] },
-        handler: async () => {
-          hiddenRuns += 1;
-          return { isSuccess: true as const, data: {} };
-        },
-      },
-      () => ({
-        capName: "hidden",
-        periodStartIso: "2026-09-01T00:00:00Z",
-        limit: HIDDEN_LIMIT,
-        profile: "hardSlot",
-        notify: () => {},
-      }),
-    ),
-  );
 });
 
 const limitFromConfig =
@@ -111,7 +86,7 @@ const caps: CapSpec[] = [
     label: "test.cap.hidden",
     showLimit: false,
     limit: () => HIDDEN_LIMIT,
-    usage: async () => hiddenRuns,
+    usage: async () => hiddenUses.count,
   },
 ];
 
@@ -123,7 +98,7 @@ describe("limits from config and from the target tenant's rows", () => {
   const { stack, tenantOn, usageOf, listRowOf } = capOverviewStage(
     { caps },
     {
-      features: [createCapCounterFeature(), limitsProbe],
+      features: [createCapCounterFeature(), limitsProbe, hiddenCapFeature],
       authConfig: {
         membershipQuery: "limits-probe:query:nonexistent",
         tokenVerifier: async (raw) => (raw === TOKEN ? tokenSession : null),
@@ -176,10 +151,10 @@ describe("limits from config and from the target tenant's rows", () => {
   test("showLimit:false keeps the limit out of the response, cap-counter still enforces it", async () => {
     const admin = await tenantOn("public");
     for (let use = 0; use < HIDDEN_LIMIT; use++) await stack.http.writeOk(USE_HIDDEN, {}, admin);
-    expect(hiddenRuns).toBe(HIDDEN_LIMIT);
+    expect(hiddenUses.count).toBe(HIDDEN_LIMIT);
 
     expect((await stack.http.writeErr(USE_HIDDEN, {}, admin)).code).toBe("cap_exceeded");
-    expect(hiddenRuns).toBe(HIDDEN_LIMIT);
+    expect(hiddenUses.count).toBe(HIDDEN_LIMIT);
 
     const { hidden, apps } = await usageOf(admin);
     const countOnly = { used: HIDDEN_LIMIT, limit: null, percent: null, tone: "default" };
