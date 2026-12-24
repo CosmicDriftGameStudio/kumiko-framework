@@ -5,6 +5,8 @@
 "@cosmicdrift/kumiko-bundled-features": patch
 ---
 
+Six screen settings and one deprecated flag are gone: where a new design was meant to replace the old one, only the new one is left.
+
 <!-- kumiko-changes
 feature: renderer
 type: breaking

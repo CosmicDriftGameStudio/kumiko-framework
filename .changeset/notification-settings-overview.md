@@ -8,6 +8,8 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
+Delivery answers what a settings screen draws: own and team overview per category, `setPreference` for all memberships, and an unsubscribe page that names where it applies.
+
 <!-- kumiko-changes
 feature: delivery
 type: improvement

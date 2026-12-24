@@ -8,6 +8,8 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
+Fixes for data retention, explicit opt-ins, seeding, purge logging, mail button and sign-in texts, and for lists, option fields and action forms.
+
 <!-- kumiko-changes
 feature: data-retention
 type: fix

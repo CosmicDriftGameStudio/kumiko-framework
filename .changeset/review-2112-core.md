@@ -4,6 +4,8 @@
 "@cosmicdrift/kumiko-types": patch
 ---
 
+Review fixes in the framework core, personal access tokens and data retention.
+
 <!-- kumiko-changes
 feature: personal-access-tokens
 type: breaking

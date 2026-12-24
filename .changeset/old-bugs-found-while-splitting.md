@@ -9,6 +9,8 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
+Bugs that were already in the code and came up while the long files were split.
+
 <!-- kumiko-changes
 feature: auth-email-password
 type: fix
