@@ -10,6 +10,7 @@ import { useArrange } from "../arrange-context.tsx";
 import {
   failedWrite,
   listScreen,
+  plainPrimitives,
   press,
   type ScreenSetup,
   settle,
@@ -44,54 +45,33 @@ function HoldingTable(props: DataTableProps): ReactNode {
   );
 }
 
-function ArrangeableTable({ rows }: DataTableProps): ReactNode {
+function ArrangeableTable({ rows, onFilterChange }: DataTableProps): ReactNode {
   const arrangeable = useArrange() !== undefined;
-  return <p data-testid="arrangeable">{rows.length > 0 && (arrangeable ? "yes" : "no")}</p>;
-}
-
-function OpenedTable(props: DataTableProps): ReactNode {
-  if (props.renderExpandedRow === undefined) return <ArrangeableTable {...props} />;
-  return props.rows.map((row) => (
-    <Fragment key={row.id}>{props.renderExpandedRow?.(row)}</Fragment>
-  ));
-}
-
-function FilterableTable(props: DataTableProps): ReactNode {
   return (
     <>
-      <ArrangeableTable {...props} />
+      <p data-testid="arrangeable">{rows.length > 0 && (arrangeable ? "yes" : "no")}</p>
       <button
         type="button"
         data-testid="clear-status"
-        onClick={() => props.onFilterChange?.("status", [])}
+        onClick={() => onFilterChange?.("status", [])}
       />
     </>
   );
 }
 
-// What the arrange step of the mounted list resolved with.
-let storedSteps: boolean[] = [];
-
-/** The outer list with every sub-list open and one arrange step of its own. */
-function ArrangingTable(props: DataTableProps): ReactNode {
+/** The outer list with every sub-list open; its button moves a sub-row and shows the result. */
+function OpenedTable(props: DataTableProps): ReactNode {
   const arrange = useArrange();
-  if (props.renderExpandedRow === undefined) return null;
+  const [stored, setStored] = useState<boolean>();
+  if (props.renderExpandedRow === undefined) return <ArrangeableTable {...props} />;
+  const from = { parentId: "rent-1", beforeId: null };
+  const to = { parentId: "rent-1", beforeId: "post-0" };
+  const move = () => arrange?.move({ id: "post-1", label: "Post", from, to }).then(setStored);
   return (
     <>
-      <button
-        type="button"
-        data-testid="arrange-step"
-        onClick={() =>
-          void arrange
-            ?.move({
-              id: "post-1",
-              label: "Post",
-              from: { parentId: "rent-1", beforeId: null },
-              to: { parentId: "rent-1", beforeId: "post-0" },
-            })
-            .then((stored) => storedSteps.push(stored))
-        }
-      />
+      <button type="button" data-testid="arrange-step" onClick={() => void move()}>
+        {String(stored)}
+      </button>
       {props.rows.map((row) => (
         <Fragment key={row.id}>{props.renderExpandedRow?.(row)}</Fragment>
       ))}
@@ -99,32 +79,10 @@ function ArrangingTable(props: DataTableProps): ReactNode {
   );
 }
 
-function HeldSearch(): ReactNode {
-  const [typed, setTyped] = useState("");
-  return (
-    <button type="button" data-testid="sub-search" onClick={() => setTyped("rent")}>
-      {typed}
-    </button>
-  );
-}
-
+// A search typed into the uncontrolled input is lost when the sub-list table remounts.
 function SearchableTable(props: DataTableProps): ReactNode {
-  if (props.renderExpandedRow !== undefined) {
-    return props.rows.map((row) => (
-      <div key={row.id} data-testid={`row-${row.id}`}>
-        {props.rowActions?.map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            data-testid={`action-${row.id}-${action.id}`}
-            onClick={() => void action.onTrigger(row)}
-          />
-        ))}
-        {props.renderExpandedRow?.(row)}
-      </div>
-    ));
-  }
-  return <HeldSearch />;
+  if (props.renderExpandedRow === undefined) return <input data-testid="sub-search" />;
+  return <plainPrimitives.DataTable {...props} />;
 }
 
 describe("entityList expandableRow", () => {
@@ -135,6 +93,14 @@ describe("entityList expandableRow", () => {
 
   const writeAction = (id: string) =>
     ({ kind: "writeHandler", id, label: id, handler: `app:write:post:${id}` }) as const;
+
+  const arrangeableSubList = {
+    kind: "relatedList",
+    title: "",
+    query: POSTS,
+    columns: [],
+    arrange: { handler: "app:write:post:arrange" },
+  } as const;
 
   async function open(setup: ScreenSetup = {}, expandable = true) {
     const view = showScreen(
@@ -172,15 +138,7 @@ describe("entityList expandableRow", () => {
     ["every row is loaded", 3, "yes"],
     ["the list has more rows than one page", 2, "no"],
   ])("rows can be arranged while %s", async (_name, pageSize, expected) => {
-    const arrange = { handler: "app:write:post:arrange" };
-    const expandableRow = {
-      kind: "relatedList",
-      title: "",
-      query: POSTS,
-      columns: [],
-      arrange,
-    } as const;
-    showScreen(listScreen({ pageSize, expandableRow }), {
+    showScreen(listScreen({ pageSize, expandableRow: arrangeableSubList }), {
       primitives: { DataTable: ArrangeableTable },
       answers: { [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }] },
     });
@@ -188,22 +146,11 @@ describe("entityList expandableRow", () => {
   });
 
   test("a default filter keeps the rows fixed until it is cleared", async () => {
-    const arrange = { handler: "app:write:post:arrange" };
-    const expandableRow = {
-      kind: "relatedList",
-      title: "",
-      query: POSTS,
-      columns: [],
-      arrange,
-    } as const;
-    showScreen(listScreen({ expandableRow, defaultFilters: { status: ["open"] } }), {
-      primitives: { DataTable: FilterableTable },
-      entity: {
-        fields: {
-          name: textField,
-          status: { type: "select", options: ["open"], filterable: true, required: false },
-        },
-      },
+    const status = { type: "select", options: ["open"], filterable: true } as const;
+    const list = { expandableRow: arrangeableSubList, defaultFilters: { status: ["open"] } };
+    showScreen(listScreen(list), {
+      primitives: { DataTable: ArrangeableTable },
+      entity: { fields: { name: textField, status } },
       answers: { [RENTS]: [{ id: "rent-1" }] },
     });
     await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe("no"));
@@ -213,28 +160,20 @@ describe("entityList expandableRow", () => {
 
   test("a sub-list keeps its search when an action of the outer row reloads it", async () => {
     const { counts } = await open({ primitives: { DataTable: SearchableTable } });
-    const [subSearch] = await screen.findAllByTestId("sub-search");
-    if (subSearch !== undefined) fireEvent.click(subSearch);
-    await waitFor(() => expect(counts().posts).toBeGreaterThan(0));
-    await settle();
+    await press("toggle-rent-1");
+    const search = await screen.findByTestId("sub-search");
+    fireEvent.change(search, { target: { value: "rent" } });
     const before = counts().posts;
     await press("action-rent-1-add-post");
-    await waitFor(() => expect(counts().posts).toBeGreaterThan(before));
-    expect(screen.getAllByTestId("sub-search")[0]?.textContent).toBe("rent");
+    await waitFor(() => expect(counts().posts).toBe(before + 1));
+    expect(screen.getByTestId("sub-search")).toHaveProperty("value", "rent");
   });
 
   test.each([
     ["all of them are loaded", null, "yes"],
     ["more wait on the server", "next", "no"],
   ])("sub-rows can be arranged while %s", async (_name, nextCursor, expected) => {
-    const expandableRow = {
-      kind: "relatedList",
-      title: "",
-      query: POSTS,
-      columns: [{ field: "date", label: "Date" }],
-      arrange: { handler: "app:write:post:arrange" },
-    } as const;
-    showScreen(listScreen({ expandableRow }), {
+    showScreen(listScreen({ expandableRow: arrangeableSubList }), {
       primitives: { DataTable: OpenedTable },
       answers: {
         [RENTS]: [{ id: "rent-1" }],
@@ -251,49 +190,33 @@ describe("entityList expandableRow", () => {
   ])(
     "an arrange step resolves once the sub-lists on %s answered, one request each",
     async (_name, query, reloadFails) => {
-      storedSteps = [];
-      const held: (() => void)[] = [];
-      let holding = false;
+      const reload = Promise.withResolvers<void>();
+      let isReloading = false;
       const rows = (payload: unknown) => {
         const parent = parentOf(payload);
         if (parent === undefined) return [{ id: "rent-1" }, { id: "rent-2" }];
-        const answer = [{ id: `post-of-${parent}`, date: "2026-10-01" }];
-        if (!holding) return answer;
-        return new Promise((resolve) => {
-          held.push(() => resolve(reloadFails ? failedWrite : answer));
-        });
+        const answer = [{ id: `post-of-${parent}` }];
+        if (!isReloading) return answer;
+        return reload.promise.then(() => (reloadFails ? failedWrite : answer));
       };
-      const view = showScreen(
-        listScreen({
-          expandableRow: {
-            kind: "relatedList",
-            title: "Posts",
-            query,
-            parentFilter: { field: "rent" },
-            columns: [{ field: "date", label: "Date" }],
-            arrange: { handler: "app:write:post:arrange" },
-          },
-        }),
-        {
-          primitives: { DataTable: ArrangingTable },
-          answers: { [RENTS]: rows, [POSTS]: rows },
-        },
-      );
+      const expandableRow = { ...arrangeableSubList, query, parentFilter: { field: "rent" } };
+      const view = showScreen(listScreen({ expandableRow }), {
+        primitives: { DataTable: OpenedTable },
+        answers: { [RENTS]: rows, [POSTS]: rows },
+      });
       const subLoads = () =>
         view.queries
-          .filter(({ payload }) => parentOf(payload) !== undefined)
-          .map(({ payload }) => parentOf(payload));
+          .map(({ payload }) => parentOf(payload))
+          .filter((parent) => parent !== undefined);
       await waitFor(() => expect(subLoads()).toHaveLength(2));
       await settle();
-      holding = true;
+      isReloading = true;
       await press("arrange-step");
       await settle();
       expect(subLoads().slice(2).sort()).toEqual(["rent-1", "rent-2"]);
-      expect(storedSteps).toEqual([]);
-      await act(async () => {
-        for (const release of held) release();
-      });
-      await waitFor(() => expect(storedSteps).toEqual([true]));
+      expect(screen.getByTestId("arrange-step").textContent).toBe("undefined");
+      await act(async () => reload.resolve());
+      await waitFor(() => expect(screen.getByTestId("arrange-step").textContent).toBe("true"));
       expect(subLoads()).toHaveLength(4);
     },
   );
