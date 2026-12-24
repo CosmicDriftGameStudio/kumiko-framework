@@ -343,8 +343,10 @@ export function RowArrangeGrip({
       .toSorted((a, b) => a.top - b.top)
       .map((row, index) => ({ ...row, top: index, height: 1 }));
     const to = arrangeStep(ordered, rowId, event.key === "ArrowUp" ? "up" : "down");
-    if (from === undefined || to === undefined) return;
+    if (from === undefined || to === undefined || board.moving.current) return;
     board.focusId.current = rowId;
+    // A folded group shows no sub-rows: the moved one would vanish together with its focus.
+    if (to.parentId !== null) board.entries.get(to.parentId)?.expand?.();
     move(from, to);
   };
 

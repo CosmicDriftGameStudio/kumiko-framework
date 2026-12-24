@@ -132,5 +132,11 @@ export function useRememberedLocalListState({
     sameFilters(state.filters, defaultFilters) &&
     sameSort(state.sort, defaultSort);
 
-  return { ...state, setSearch, setFilters, setSort, reset, atDefault };
+  // Unlike atDefault, a default filter counts as hiding rows and an emptied one does not.
+  const showsAllInStoredOrder =
+    state.search === "" &&
+    Object.values(state.filters).every((values) => values.length === 0) &&
+    sameSort(state.sort, defaultSort);
+
+  return { ...state, setSearch, setFilters, setSort, reset, atDefault, showsAllInStoredOrder };
 }

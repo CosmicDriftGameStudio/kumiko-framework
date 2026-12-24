@@ -1,6 +1,7 @@
 // relatedList section with the real DataTable: entity-backed cells, cell editor, facets, tones, header.
 import { describe, expect, mock, test } from "bun:test";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { type ArrangeApi, ArrangeProvider } from "../../app/arrange-context.tsx";
 import type { EditRelatedListSectionViewModel } from "../../headless/index.ts";
 import {
   AppFeaturesProvider,
@@ -53,12 +54,13 @@ type Setup = {
   readonly record?: Readonly<Record<string, unknown>>;
   readonly framedCard?: boolean;
   readonly write?: MockWriteHandler;
+  readonly arrange?: ArrangeApi;
 };
 
 /** Mounts the list of campaign c1; `rows` is read again on every query. */
 function mountSection(
   section: Partial<Section>,
-  { rows = posts, record = { id: "c1" }, framedCard = false, write }: Setup = {},
+  { rows = posts, record = { id: "c1" }, framedCard = false, write, arrange }: Setup = {},
 ) {
   const payloads: unknown[] = [];
   const dispatcher = createMockDispatcher({
@@ -77,19 +79,21 @@ function mountSection(
         <AppFeaturesProvider
           features={[{ featureName: "campaigns", entities: { post }, screens: [] }]}
         >
-          <RelatedListSection
-            section={{
-              kind: "relatedList",
-              title: "Posts",
-              query: "campaigns:query:post:list",
-              columns: ["datum", "status", "kanal"],
-              ...section,
-            }}
-            parentId="c1"
-            record={record}
-            featureName="campaigns"
-            framedCard={framedCard}
-          />
+          <ArrangeProvider api={arrange}>
+            <RelatedListSection
+              section={{
+                kind: "relatedList",
+                title: "Posts",
+                query: "campaigns:query:post:list",
+                columns: ["datum", "status", "kanal"],
+                ...section,
+              }}
+              parentId="c1"
+              record={record}
+              featureName="campaigns"
+              framedCard={framedCard}
+            />
+          </ArrangeProvider>
         </AppFeaturesProvider>
       </DispatcherProvider>
     </LocaleProvider>,
@@ -216,6 +220,19 @@ describe("relatedList facets", () => {
 
     await click(await chip("DE"));
     expect((await chip("DE")).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("a default filter withholds the drag handles until it is cleared", async () => {
+    const grips = () => screen.queryAllByRole("button", { name: /arrange.handle|^Move / });
+    mountSection(
+      { facets: [lang], defaultFilters: { lang: ["de"] } },
+      { arrange: { hint: undefined, move: async () => true } },
+    );
+    await screen.findByTestId("row-p1");
+    expect(grips()).toHaveLength(0);
+
+    await click(await chip("Alle"));
+    await waitFor(() => expect(grips()).toHaveLength(posts.length));
   });
 });
 
