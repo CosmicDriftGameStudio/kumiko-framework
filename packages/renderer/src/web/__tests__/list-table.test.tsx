@@ -12,10 +12,10 @@ import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
 import { HintCell } from "../primitives/data-table/hint-cell.tsx";
 import { sortSummaryText } from "../primitives/data-table/sort-options-select.tsx";
 import type { DataTableModel } from "../primitives/data-table/use-data-table-state.ts";
+import { classesOf } from "./_primitives-helpers.tsx";
 import {
   absent,
   byId,
-  classesOf,
   col,
   mountTable,
   PHONE,

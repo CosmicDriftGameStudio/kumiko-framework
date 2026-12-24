@@ -8,10 +8,10 @@ import {
   PrimitivesProvider,
   type StatusBadgeProps,
 } from "../../../index.ts";
+import { classesOf } from "../../__tests__/_primitives-helpers.tsx";
 import {
   byId,
   type Column,
-  classesOf,
   col,
   mountTable,
   PHONE,

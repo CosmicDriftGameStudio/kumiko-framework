@@ -3,15 +3,8 @@ import { buildBulkDownloadAction } from "../../../app/download-actions.ts";
 import { buildFilterFacets, type ResolvedFacetSpec } from "../../../app/list-facets.ts";
 import type { ListRowViewModel } from "../../../headless/index.ts";
 import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../../../index.ts";
-import { Button, DataTable } from "../../__tests__/_primitives-helpers.tsx";
-import {
-  absent,
-  byId,
-  classesOf,
-  mountTable,
-  PHONE,
-  type TableProps,
-} from "../../__tests__/_table-stage.tsx";
+import { Button, classesOf, DataTable } from "../../__tests__/_primitives-helpers.tsx";
+import { absent, byId, mountTable, PHONE, type TableProps } from "../../__tests__/_table-stage.tsx";
 import {
   act,
   click,

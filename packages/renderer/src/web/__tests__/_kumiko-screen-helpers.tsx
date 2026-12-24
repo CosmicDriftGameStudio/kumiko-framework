@@ -146,18 +146,14 @@ export function mountTasks(
   definition: ScreenDefinition,
   { screens = [], entity = taskEntity, write, ...options }: TaskOptions = {},
 ) {
-  const writes: { type: string; payload: unknown }[] = [];
   const view = mountScreen(definition, {
     feature: { featureName: "tasks", entities: { task: entity }, screens: [...screens] },
     server: {
-      write: async (type, payload) => {
-        writes.push({ type, payload });
-        return write?.(type) ?? { isSuccess: true, data: {} };
-      },
+      write: async (type) => write?.(type) ?? { isSuccess: true, data: {} },
     },
     ...options,
   });
-  return { ...view, writes };
+  return { ...view, writes: view.dispatcher.sent };
 }
 
 /** mountTasks, and waits until the screen has its data. */

@@ -46,7 +46,6 @@ export const viewOptions = (overrides: Partial<DataTableViewOptions> = {}) => ({
 
 export const byId = (testId: string) => screen.getByTestId(testId);
 export const absent = (testId: string) => screen.queryByTestId(testId) === null;
-export const classesOf = (testId: string) => [...byId(testId).classList];
 
 /** The nearest ancestor whose class attribute contains this text. */
 export const styledBy = (text: string, classPart: string) =>

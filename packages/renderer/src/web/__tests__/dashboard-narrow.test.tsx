@@ -243,6 +243,8 @@ describe("narrow line", () => {
     const narrow = { layout: "line", field: "extra" } as const;
     const rows = [{ title: "Task 0", extra: value }];
     showAt(PHONE, tasks({ columns, narrow }), { open: { rows } });
+    // The loading placeholder already carries the panel label; the link only exists with data.
+    await screen.findByRole("link");
     await expectPanelText(shown);
     expect(panelText()).not.toContain(hidden);
   });
