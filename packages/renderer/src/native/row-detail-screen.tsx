@@ -17,6 +17,15 @@ type RowDetailNavigation = {
   readonly goBack: () => void;
 };
 
+export function rowDetailTitleOptions(
+  title: string | undefined,
+  headingFont: string | undefined,
+): NativeStackNavigationOptions {
+  return title === undefined
+    ? { title: "" }
+    : { title, ...withHeadingFont(largeTitleOptions(title), headingFont) };
+}
+
 /** The stack route of the page behind a tapped row; it owns its navigation bar, so the edit action can sit there. */
 export function RowDetailScreen({
   route,
@@ -31,13 +40,9 @@ export function RowDetailScreen({
   const title = detail?.title;
   const headingFont = headingFontOf(useNativeTheme());
   const header = useHeaderBridge(navigation, largeTitleOptions, title);
-  // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
+  // The title of a record can arrive or change after the page is open.
   useEffect(() => {
-    if (title !== undefined)
-      navigation.setOptions({
-        title,
-        ...withHeadingFont(largeTitleOptions(title), headingFont),
-      });
+    if (title !== undefined) navigation.setOptions(rowDetailTitleOptions(title, headingFont));
   }, [navigation, title, headingFont]);
   if (detail === undefined) return null;
   // An action that navigated has left this page on its own; only one that stayed puts it back.

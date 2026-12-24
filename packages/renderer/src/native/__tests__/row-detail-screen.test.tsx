@@ -6,7 +6,7 @@ import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeFileServerContext } = await import("../file-server.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
-const { RowDetailScreen } = await import("../row-detail-screen.tsx");
+const { RowDetailScreen, rowDetailTitleOptions } = await import("../row-detail-screen.tsx");
 const { createRowDetailStore } = await import("../row-detail-store.ts");
 const { COLORS } = await import("../palette.ts");
 
@@ -210,5 +210,15 @@ describe("an audio file on the detail page", () => {
     expect(screen.queryByText("›")).toBeNull();
     expect(screen.getByTestId("row-detail-file-file-audio-1-duration").textContent).toBe("–");
     expect(getComputedStyle(name).whiteSpace).toBe("nowrap");
+  });
+});
+
+describe("the title of a row's detail page", () => {
+  test("is large from the first frame and stays plain while the row is unknown", () => {
+    expect(rowDetailTitleOptions("API", undefined)).toMatchObject({
+      title: "API",
+      headerLargeTitleEnabled: true,
+    });
+    expect(rowDetailTitleOptions(undefined, undefined)).toEqual({ title: "" });
   });
 });
