@@ -8,7 +8,7 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { ListGroupPageBridges } from "../components/list-group-page-bridges.tsx";
 import { RenderList } from "../components/render-list.tsx";
-import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
+import { useOptionalDispatcher, useQueryHub } from "../context/dispatcher-context.tsx";
 import { useIsEmbeddedScreen } from "../context/embedded-screen-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
@@ -67,6 +67,7 @@ import {
   findRowClickAction,
   isRowActionDisabled,
   navigateActionSearchParams,
+  refetchAfterWrite,
   runDrawerRowAction,
 } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
@@ -540,13 +541,21 @@ function EntityListBody({
       screen.createCap === undefined ? undefined : refetchCreateCap(),
     ]);
   }, [refreshFacetCounts, refreshListAfterWrite, refetchCreateCap, screen.createCap]);
-  // Bumped after a write that ran outside the sub-list (drawer submit, title-row
-  // action, an action of the outer row) so open sub-lists reload.
+  // Bumped after a drawer submit or a title-row action so open sub-lists reload.
   const [expansionEpoch] = useState(createExpansionEpoch);
+  const queryHub = useQueryHub();
+  const subListQuery = screen.expandableRow?.query;
+  // Resolves only once the open sub-lists answered too, an arrange step builds on their order.
   const refreshAfterRowAction = useCallback(async () => {
-    expansionEpoch.bump();
-    await refreshRowsAfterWrite();
-  }, [expansionEpoch, refreshRowsAfterWrite]);
+    // Both reloads start in the same pass: a sub-list on the outer list's query then joins the
+    // running request instead of replacing it.
+    await Promise.all([
+      refreshRowsAfterWrite(),
+      subListQuery === undefined
+        ? undefined
+        : refetchAfterWrite(() => queryHub.reloadType(subListQuery)),
+    ]);
+  }, [refreshRowsAfterWrite, subListQuery, queryHub]);
   const [entityReferenceFacetOptions, setEntityReferenceFacetOptions] = useState<
     Record<string, ReferenceFacetState>
   >({});
