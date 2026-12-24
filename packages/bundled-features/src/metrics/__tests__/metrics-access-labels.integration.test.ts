@@ -42,7 +42,7 @@ const ticketEntity = createEntity({
   fields: { teamId: teamReference("team"), vaultTeamId: teamReference("vaultTeam") },
 });
 const backedTicketEntity = createEntity({
-  name: "backed",
+  name: "backedTicket",
   table: "metrics_labels_backed_tickets",
   fields: { teamId: teamReference("team") },
 });
