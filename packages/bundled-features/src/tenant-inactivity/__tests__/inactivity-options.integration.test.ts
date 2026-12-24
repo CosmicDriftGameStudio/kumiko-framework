@@ -25,7 +25,6 @@ const app = inactivitySuite({
   resolveTier: async () => tier,
   rulesByTier: { free: RULE, paid: null },
   keepAccountUrl: KEEP_URL,
-  appName: "Acme",
   activitySources: [
     async ({ db, tenantId }) => {
       if (tenantId === failingTenant) throw new Error("remote app unreachable");
@@ -72,9 +71,10 @@ describe("tiers", () => {
   });
 });
 
-test("without a token secret the mail links to the plain keep-account page", async () => {
+test("without app name and token secret the mail says Account and links to the plain page", async () => {
   await app.addTenant();
   await checkUntilFirstWarning();
+  expect(app.sent[0]?.subject).toStartWith("Account: ");
   expect(app.sent[0]?.html).toContain(KEEP_URL);
   expect(app.sent[0]?.html).not.toContain("#token");
 });

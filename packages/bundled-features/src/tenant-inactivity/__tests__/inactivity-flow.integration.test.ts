@@ -65,8 +65,8 @@ test("warns once at due-30 and due-7, files the deletion request at the due date
   await app.checkTenantsAt(FIRST_WARNING_AT);
   await app.checkTenants();
   expect(app.sent).toHaveLength(1);
-  expect(app.sent[0]?.subject).toContain(
-    "Deletion request for your account Acme Corp on 2031-01-15",
+  expect(app.sent[0]?.subject).toBe(
+    "Acme: Deletion request for your account Acme Corp on 2031-01-15",
   );
 
   await app.checkTenantsAt(daysBefore(SECOND_WARNING_AT, 1));
