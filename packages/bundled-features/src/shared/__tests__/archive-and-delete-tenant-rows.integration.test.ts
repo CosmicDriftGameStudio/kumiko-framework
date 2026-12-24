@@ -1,13 +1,11 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import {
   buildEntityTable,
   createTenantDataDestroyDb,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import type { SessionUser, TenantDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
+import { setupTestStackForSuite, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
@@ -18,99 +16,71 @@ import {
 
 // One row more than the internal batch of 500, so a full first batch leaves a remainder.
 const ROW_COUNT = 501;
-const tenantOne = testTenantId(71);
-const tenantTwo = testTenantId(72);
-const adminOne = createTestUser({ roles: ["TenantAdmin"], tenantId: tenantOne });
-const adminTwo = createTestUser({ roles: ["TenantAdmin"], tenantId: tenantTwo });
-const folderTable = buildEntityTable(folderEntity);
 const REASON = "test: batched archive-and-delete of folder rows";
+const folderTable = buildEntityTable(folderEntity);
 
 const stack = setupTestStackForSuite(() => ({
   features: [...identityFeatures(), createFoldersFeature({ parents: ["account"] })],
 }));
 
+let destroyed: SessionUser;
+let bystander: SessionUser;
 beforeEach(async () => {
-  await resetTestTables(stack.db, [eventsTable, "read_folders"]);
-  await createFolders(adminOne, ROW_COUNT);
-  await createFolders(adminTwo, 3);
+  destroyed = userOfNewTenant();
+  bystander = userOfNewTenant();
+  await createFolders(destroyed, ROW_COUNT);
+  await createFolders(bystander, 3);
 });
 
-async function createFolders(admin: typeof adminOne, count: number): Promise<void> {
+async function createFolders(admin: SessionUser, count: number): Promise<void> {
   const chunkSize = 25;
+  const names = Array.from({ length: count }, (_, index) => ({ name: `folder-${index}` }));
   for (let start = 0; start < count; start += chunkSize) {
-    const chunk = Array.from({ length: Math.min(chunkSize, count - start) }, (_, offset) =>
-      stack.http.writeOk(FoldersHandlers.createFolder, { name: `folder-${start + offset}` }, admin),
+    const chunk = names.slice(start, start + chunkSize);
+    await Promise.all(
+      chunk.map((folder) => stack.http.writeOk(FoldersHandlers.createFolder, folder, admin)),
     );
-    await Promise.all(chunk);
   }
 }
 
-function hookCtx(deadlineAt?: number): TenantDataHookCtx {
-  return {
-    db: createTenantDataDestroyDb({
-      db: stack.db,
-      tenantId: tenantOne,
-      grants: { unsafeRaw: { reason: REASON, grants: ["unsafeRaw"] } },
-    }),
-    registry: stack.registry,
-    tenantId: tenantOne,
-    ...(deadlineAt !== undefined && { deadlineAt }),
-  };
+const EXPIRED = { deadlineAt: Date.now() - 1 };
+function hookCtx(deadline: { deadlineAt?: number } = {}): TenantDataHookCtx {
+  const { tenantId } = destroyed;
+  const grants = { unsafeRaw: { reason: REASON, grants: ["unsafeRaw"] } } as const;
+  const db = createTenantDataDestroyDb({ db: stack.db, tenantId, grants });
+  return { db, registry: stack.registry, tenantId, ...deadline };
+}
+const runBatches = (ctx: TenantDataHookCtx) =>
+  archiveAndDeleteTenantRowsInBatches(ctx, folderTable, "folder", REASON);
+
+async function rowsLeft() {
+  const count = async ({ tenantId }: SessionUser) =>
+    (await selectMany(stack.db, folderTable, { tenantId })).length;
+  return { destroyed: await count(destroyed), bystander: await count(bystander) };
 }
 
-async function rowCount(tenantId: typeof tenantOne): Promise<number> {
-  return (await selectMany(stack.db, folderTable, { tenantId })).length;
-}
+test("a deadline in the past stops after the first batch and leaves the rest for the next tick", async () => {
+  const first = await runBatches(hookCtx(EXPIRED));
+  expect(first.done).toBe(false);
+  expect(first.ids).toHaveLength(500);
+  expect(await rowsLeft()).toEqual({ destroyed: 1, bystander: 3 });
 
-describe("archiveAndDeleteTenantRowsInBatches", () => {
-  test("a deadline in the past stops after the first batch and leaves the rest for the next tick", async () => {
-    const first = await archiveAndDeleteTenantRowsInBatches(
-      hookCtx(Date.now() - 1),
-      folderTable,
-      "folder",
-      REASON,
-    );
-    expect(first.done).toBe(false);
-    expect(first.ids).toHaveLength(500);
-    expect(await rowCount(tenantOne)).toBe(ROW_COUNT - 500);
-
-    const second = await archiveAndDeleteTenantRowsInBatches(
-      hookCtx(Date.now() - 1),
-      folderTable,
-      "folder",
-      REASON,
-    );
-    expect(second.done).toBe(true);
-    expect(second.ids).toHaveLength(1);
-    expect(await rowCount(tenantOne)).toBe(0);
-    expect(await rowCount(tenantTwo)).toBe(3);
-  });
-
-  test("without a deadline every row of the tenant is gone in one call", async () => {
-    const outcome = await archiveAndDeleteTenantRowsInBatches(
-      hookCtx(),
-      folderTable,
-      "folder",
-      REASON,
-    );
-    expect(outcome.done).toBe(true);
-    expect(outcome.ids).toHaveLength(ROW_COUNT);
-    expect(await rowCount(tenantOne)).toBe(0);
-    expect(await rowCount(tenantTwo)).toBe(3);
-  });
+  const second = await runBatches(hookCtx(EXPIRED));
+  expect(second.done).toBe(true);
+  expect(second.ids).toHaveLength(1);
+  expect(await rowsLeft()).toEqual({ destroyed: 0, bystander: 3 });
 });
 
-describe("archiveAndDeleteTenantRows", () => {
-  test("returns every removed id as a plain list even when the context carries an expired deadline", async () => {
-    const ids = await archiveAndDeleteTenantRows(
-      hookCtx(Date.now() - 1),
-      folderTable,
-      "folder",
-      REASON,
-    );
-    expect(ids).toHaveLength(ROW_COUNT);
-    expect(new Set(ids).size).toBe(ROW_COUNT);
-    expect(await rowCount(tenantOne)).toBe(0);
-    expect(await rowCount(tenantTwo)).toBe(3);
-  });
+test("without a deadline every row of the tenant is gone in one call", async () => {
+  const outcome = await runBatches(hookCtx());
+  expect(outcome.done).toBe(true);
+  expect(outcome.ids).toHaveLength(ROW_COUNT);
+  expect(await rowsLeft()).toEqual({ destroyed: 0, bystander: 3 });
+});
+
+test("archiveAndDeleteTenantRows returns every removed id as a plain list, even with an expired deadline", async () => {
+  const ids = await archiveAndDeleteTenantRows(hookCtx(EXPIRED), folderTable, "folder", REASON);
+  expect(ids).toHaveLength(ROW_COUNT);
+  expect(new Set(ids).size).toBe(ROW_COUNT);
+  expect(await rowsLeft()).toEqual({ destroyed: 0, bystander: 3 });
 });

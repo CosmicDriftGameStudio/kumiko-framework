@@ -1,19 +1,14 @@
 // User-data-rights recipe — integration test.
 //
-// Pins that the two hooks from feature.ts do exactly what the recipe
-// README promises:
+// Pins that the two hooks from feature.ts do exactly what the recipe README promises:
 //   1. The user's notes land in the bundle snippet via the export hook.
-//   2. The forget-cleanup cron removes the notes via the delete hook (strategy
-//      "delete", default).
-//   3. Strategy "anonymize" (HR override) sets authorId=null instead of
-//      deleting — the row stays intact for multi-user refs.
+//   2. The forget-cleanup cron removes the notes via the delete hook (strategy "delete", default).
+//   3. Strategy "anonymize" (HR override) sets authorId=null instead of deleting — the row stays
+//      intact for multi-user refs.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
@@ -30,223 +25,153 @@ import {
   runForgetCleanup,
   runUserExport,
 } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
-import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { EXT_USER_DATA } from "@cosmicdrift/kumiko-framework/engine";
+import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { EXT_USER_DATA, type UserDataDeleteHook } from "@cosmicdrift/kumiko-framework/engine";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  colleagueOf,
+  deleteRowViaEventStore,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { muteEntity, mutesTable, type NoteRow, notesFeature, notesTable } from "../feature";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createUserDataRightsFeature(),
+    notesFeature,
+  ],
+}));
+beforeAll(() => unsafeCreateEntityTable(stack.db, tenantMembershipEntity));
 
-// Each test gets its own tenant and user, so rows from other tests never show up.
-let testNumber = 0;
-let TENANT_A = "";
-let TENANT_B = "";
-let ALICE_ID = "";
-let BOB_ID = "";
-let CAROL_ID = "";
-let ADMIN_ID = "";
-let ALICE_EMAIL = "";
+const inMinutes = (minutes: number) => getTemporal().Now.instant().add({ minutes });
+const GRACE_PERIOD_OVER = { status: USER_STATUS.DeletionRequested, gracePeriodEnd: inMinutes(-1) };
 
-type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
-const NOW = (): Instant => getTemporal().Now.instant();
-const PAST = (): Instant => getTemporal().Instant.fromEpochMilliseconds(Date.now() - 60_000);
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createUserDataRightsFeature(),
-      notesFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-beforeEach(() => {
-  testNumber += 1;
-  const suffix = String(testNumber).padStart(12, "0");
-  TENANT_A = `00000000-0000-4000-8000-${suffix}`;
-  TENANT_B = `00000000-0000-4000-9000-${suffix}`;
-  ALICE_ID = `11111111-1111-4111-8111-${suffix}`;
-  BOB_ID = `22222222-2222-4222-8222-${suffix}`;
-  CAROL_ID = `33333333-3333-4333-8333-${suffix}`;
-  ADMIN_ID = `44444444-4444-4444-8444-${suffix}`;
-  ALICE_EMAIL = `alice-${testNumber}@recipe.test`;
-});
-
-function noteId(index: number): string {
-  return `aaaaaaaa-aaaa-4aaa-8aaa-${String(testNumber * 10 + index).padStart(12, "0")}`;
-}
-
-async function seedMute(
-  id: string,
-  tenantId: string,
-  userId: string,
-  mutedUserId: string,
-): Promise<void> {
-  await seedRowViaEventStore(stack.db, mutesTable, { id, tenantId, userId, mutedUserId });
-}
-
-async function seedAlice(opts: { gracePeriodEnd?: Instant; status?: string } = {}): Promise<void> {
+/** Alice in a tenant of her own per test, so rows from other tests never show up. */
+async function seedAlice(account: Record<string, unknown> = {}) {
+  const alice = userOfNewTenant(["Member"]);
+  const roles = '["Member"]';
   await seedRowViaEventStore(stack.db, userTable, {
-    id: ALICE_ID,
-    email: ALICE_EMAIL,
+    id: alice.id,
+    email: `${alice.id}@recipe.test`,
     passwordHash: "h",
     displayName: "Alice",
     locale: "de",
     emailVerified: true,
-    roles: '["Member"]',
-    status: opts.status ?? USER_STATUS.Active,
-    gracePeriodEnd: opts.gracePeriodEnd ?? null,
+    roles,
+    status: USER_STATUS.Active,
+    gracePeriodEnd: null,
+    ...account,
   });
-  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
-    tenantId: TENANT_A,
-    userId: ALICE_ID,
-    roles: '["Member"]',
-  });
+  const membership = { tenantId: alice.tenantId, userId: alice.id, roles };
+  await seedRowViaEventStore(stack.db, tenantMembershipsTable, membership);
+  return {
+    ...alice,
+    writeNote: (title: string) =>
+      insertOne(stack.db, notesTable, {
+        id: crypto.randomUUID(),
+        tenantId: alice.tenantId,
+        authorId: alice.id,
+        title,
+        body: `body for ${title}`,
+      }),
+    notes: () => selectMany<NoteRow>(stack.db, notesTable, { tenantId: alice.tenantId }),
+  };
 }
 
-async function seedNote(id: string, title: string): Promise<void> {
-  await insertOne(stack.db, notesTable, {
-    id,
-    tenantId: TENANT_A,
-    authorId: ALICE_ID,
-    title,
-    body: `body for ${title}`,
-  });
-}
+const runForgetCron = (now = inMinutes(0)) =>
+  runForgetCleanup({ db: stack.db, registry: stack.registry, now });
 
-describe("user-data-rights recipe :: EXT_USER_DATA-Hooks integrieren Notes-Domain", () => {
-  test("Export-Bundle enthaelt Note-Snippet via Hook", async () => {
-    await seedAlice();
-    await seedNote(noteId(1), "first");
-    await seedNote(noteId(2), "second");
+describe("user-data-rights recipe :: EXT_USER_DATA hooks cover the notes domain", () => {
+  test("the export bundle contains the notes via the hook", async () => {
+    const alice = await seedAlice();
+    await alice.writeNote("first");
+    await alice.writeNote("second");
 
     const bundle = await runUserExport({
       db: stack.db,
       registry: stack.registry,
-      userId: ALICE_ID,
-      now: NOW(),
+      userId: alice.id,
+      now: inMinutes(0),
     });
 
-    const tenantA = bundle.tenants.find((t) => t.tenantId === TENANT_A);
-    const noteSnippet = tenantA?.entities.find((e) => e.entity === "note");
-    expect(noteSnippet?.rows).toHaveLength(2);
-    expect((noteSnippet?.rows ?? []).map((r) => String(r["title"])).sort()).toEqual([
-      "first",
-      "second",
-    ]);
+    const ownTenant = bundle.tenants.find(({ tenantId }) => tenantId === alice.tenantId);
+    const notes = ownTenant?.entities.find(({ entity }) => entity === "note");
+    expect(notes?.rows.map((row) => row["title"]).sort()).toEqual(["first", "second"]);
   });
 
-  test("Forget-Cron strategy=delete entfernt Notes (Default-Pfad)", async () => {
-    await seedAlice({ status: USER_STATUS.DeletionRequested, gracePeriodEnd: PAST() });
-    await seedNote(noteId(1), "to-delete");
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
-    expect(result.processedUserIds).toContain(ALICE_ID);
-
-    const remaining = await selectMany<NoteRow>(stack.db, notesTable, { tenantId: TENANT_A });
-    expect(remaining.length).toBe(0);
+  test("the forget cron with strategy=delete removes the notes (default path)", async () => {
+    const alice = await seedAlice(GRACE_PERIOD_OVER);
+    await alice.writeNote("to-delete");
+    expect((await runForgetCron()).processedUserIds).toContain(alice.id);
+    expect(await alice.notes()).toEqual([]);
   });
 
-  test("Strategy=anonymize: authorId=null, row remains (HR-Compliance path)", async () => {
-    await seedAlice();
-    await seedNote(noteId(1), "stays-anonymous");
+  test("strategy=anonymize: authorId=null, row remains (HR-Compliance path)", async () => {
+    const alice = await seedAlice();
+    await alice.writeNote("stays-anonymous");
 
     const usage = stack.registry
       .getExtensionUsages(EXT_USER_DATA)
-      .find((u) => u.entityName === "note");
-    const hooks = usage?.options as
-      | {
-          delete?: (
-            ctx: { db: typeof stack.db; tenantId: string; userId: string },
-            strategy: "delete" | "anonymize",
-          ) => Promise<void>;
-        }
-      | undefined;
-    await hooks?.delete?.({ db: stack.db, tenantId: TENANT_A, userId: ALICE_ID }, "anonymize");
+      .find(({ entityName }) => entityName === "note");
+    const hooks = usage?.options as { delete?: UserDataDeleteHook } | undefined;
+    const { tenantId, id: userId } = alice;
+    const db = createTenantDb({ db: stack.db, tenantId });
+    await hooks?.delete?.({ db, registry: stack.registry, tenantId, userId }, "anonymize");
 
-    const after = await selectMany<NoteRow>(stack.db, notesTable, { tenantId: TENANT_A });
-    expect(after).toHaveLength(1);
-    expect(after[0]?.authorId).toBeNull();
-    expect(after[0]?.title).toBe("stays-anonymous");
+    const notes = await alice.notes();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ authorId: null, title: "stays-anonymous" });
   });
 });
 
-describe("forgetOwnRowsDeleteHook :: event-sourced mutes", () => {
-  test("the forget cron erases every mute naming the user once, trashed ones included, and keeps the rest", async () => {
-    await seedAlice({ status: USER_STATUS.DeletionRequested, gracePeriodEnd: PAST() });
-    const [setByAlice, aliceMuted, selfMute, trashed, unrelated, otherTenant] = [
-      noteId(5),
-      noteId(6),
-      noteId(7),
-      noteId(8),
-      noteId(9),
-      noteId(4),
-    ];
-    await seedMute(setByAlice, TENANT_A, ALICE_ID, BOB_ID);
-    await seedMute(aliceMuted, TENANT_A, BOB_ID, ALICE_ID);
-    await seedMute(selfMute, TENANT_A, ALICE_ID, ALICE_ID);
-    await seedMute(trashed, TENANT_A, ALICE_ID, CAROL_ID);
-    await seedMute(unrelated, TENANT_A, BOB_ID, CAROL_ID);
-    await seedMute(otherTenant, TENANT_B, ALICE_ID, BOB_ID);
-    await deleteRowViaEventStore(
-      stack.db,
-      { table: mutesTable, entity: muteEntity, entityName: "mute" },
-      { id: trashed },
-      { tenantId: TENANT_A },
-    );
+test("the forget cron erases every mute naming the user once, trashed ones included, and keeps the rest", async () => {
+  const alice = await seedAlice(GRACE_PERIOD_OVER);
+  const [bob, carol, elsewhere] = [colleagueOf(alice), colleagueOf(alice), userOfNewTenant()];
+  const { tenantId } = alice;
+  async function mute(userId: string, mutedUserId: string, inTenant = tenantId): Promise<string> {
+    const id = crypto.randomUUID();
+    const row = { id, tenantId: inTenant, userId, mutedUserId };
+    await seedRowViaEventStore(stack.db, mutesTable, row);
+    return id;
+  }
+  await mute(alice.id, bob.id);
+  await mute(bob.id, alice.id);
+  await mute(alice.id, alice.id);
+  const trashed = await mute(alice.id, carol.id);
+  const unrelated = await mute(bob.id, carol.id);
+  const otherTenant = await mute(alice.id, bob.id, elsewhere.tenantId);
+  const mutes = { table: mutesTable, entity: muteEntity, entityName: "mute" };
+  await deleteRowViaEventStore(stack.db, mutes, { id: trashed }, { tenantId });
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
-    expect(result.processedUserIds).toContain(ALICE_ID);
+  expect((await runForgetCron()).processedUserIds).toContain(alice.id);
 
-    const remainingA = await selectMany(stack.db, mutesTable, { tenantId: TENANT_A });
-    expect(remainingA.map((r) => r.id)).toEqual([unrelated]);
-    const remainingB = await selectMany(stack.db, mutesTable, { tenantId: TENANT_B });
-    expect(remainingB.map((r) => r.id)).toEqual([otherTenant]);
-  });
+  const mutesLeftIn = async (tenant: { tenantId: string }) =>
+    (await selectMany(stack.db, mutesTable, { tenantId: tenant.tenantId })).map(({ id }) => id);
+  expect(await mutesLeftIn(alice)).toEqual([unrelated]);
+  expect(await mutesLeftIn(elsewhere)).toEqual([otherTenant]);
 });
 
-describe("admin-triggered deletion :: request-deletion-for-user feeds the same forget pipeline", () => {
-  test("a tenant admin arms Alice's deletion; after the grace period the forget cron removes her notes", async () => {
-    await seedAlice();
-    await seedNote(noteId(1), "first");
+test("a tenant admin arms Alice's deletion; after the grace period the forget cron removes her notes", async () => {
+  const alice = await seedAlice();
+  await alice.writeNote("first");
 
-    const result = await stack.http.writeOk<{ status: string }>(
-      "user-data-rights:write:request-deletion-for-user",
-      { userId: ALICE_ID },
-      { id: ADMIN_ID, tenantId: TENANT_A, roles: ["Admin"] },
-    );
-    expect(result.status).toBe(USER_STATUS.DeletionRequested);
+  const result = await stack.http.writeOk<{ status: string }>(
+    "user-data-rights:write:request-deletion-for-user",
+    { userId: alice.id },
+    colleagueOf(alice, ["Admin"]),
+  );
+  expect(result.status).toBe(USER_STATUS.DeletionRequested);
+  const [armed] = await selectMany(stack.db, userTable, { id: alice.id });
+  expect(armed).toMatchObject({ status: USER_STATUS.DeletionRequested });
 
-    const [armed] = await selectMany<{ status: string }>(stack.db, userTable, { id: ALICE_ID });
-    expect(armed?.status).toBe(USER_STATUS.DeletionRequested);
-
-    const afterGrace = getTemporal().Instant.fromEpochMilliseconds(Date.now() + 91 * 86_400_000);
-    await runForgetCleanup({ db: stack.db, registry: stack.registry, now: afterGrace });
-    expect(await selectMany(stack.db, notesTable, { authorId: ALICE_ID })).toHaveLength(0);
-  });
+  await runForgetCron(inMinutes(91 * 24 * 60));
+  expect(await selectMany(stack.db, notesTable, { authorId: alice.id })).toEqual([]);
 });

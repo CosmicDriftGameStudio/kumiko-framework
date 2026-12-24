@@ -1,53 +1,36 @@
 // The invoice-order job is triggered by the order-placed event with catchUp: it runs once per
 // stored event, including orders that were placed before the dispatcher ever looked at the store.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { expect, test } from "bun:test";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  setupTestStackForSuite,
+  userOfNewTenant,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { invoicedOrderIds, pubsubOrderFeature } from "../feature";
 
-let stack: TestStack;
+const customer = userOfNewTenant(["Customer"]);
+const stack = setupTestStackForSuite(() => ({
+  features: [pubsubOrderFeature],
+  jobs: { consumerLane: "worker", queueNamePrefix: `cross-feature-events-${generateId()}` },
+}));
 
-const customer = createTestUser({ roles: ["Customer"] });
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [pubsubOrderFeature],
-    jobs: { consumerLane: "worker", queueNamePrefix: `cross-feature-events-${generateId()}` },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-async function placeOrder(customerName: string): Promise<string> {
-  const data = await stack.http.writeOk(
-    "pubsub-orders:write:order:place",
-    { customer: customerName, product: "Widget" },
-    customer,
-  );
-  return String(data["id"]);
+async function placeOrder(name: string): Promise<string> {
+  const order = { customer: name, product: "Widget" };
+  const type = "pubsub-orders:write:order:place";
+  return (await stack.http.writeOk<{ id: string }>(type, order, customer)).id;
 }
 
-describe("r.job with trigger catchUp", () => {
-  test("invoices every placed order exactly once, older ones included", async () => {
-    const earlier = [await placeOrder("Erin"), await placeOrder("Frank")];
-
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      await stack.drainJobs();
-      expect(invoicedOrderIds.slice().sort()).toEqual(earlier.slice().sort());
-    });
-
-    const later = await placeOrder("Grace");
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      await stack.drainJobs();
-      expect(invoicedOrderIds).toContain(later);
-    });
-    expect(invoicedOrderIds).toHaveLength(3);
+const untilInvoiced = (orderIds: readonly string[]) =>
+  waitFor(async () => {
+    await stack.eventDispatcher?.runOnce();
+    await stack.drainJobs();
+    expect(invoicedOrderIds.toSorted()).toEqual(orderIds.toSorted());
   });
+
+test("a catchUp job invoices every placed order exactly once, older ones included", async () => {
+  const earlier = [await placeOrder("Erin"), await placeOrder("Frank")];
+  await untilInvoiced(earlier);
+  await untilInvoiced([...earlier, await placeOrder("Grace")]);
 });

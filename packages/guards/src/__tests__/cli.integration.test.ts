@@ -1,6 +1,7 @@
-// Spawns the CLI over whole suites in a fixture repo, which exceeds the 5 s unit budget under load.
-import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+// Spawns the CLI over whole suites, which exceeds the 5 s unit budget under load. Every run gets a
+// one-file fixture repo: scanning the whole checkout exceeded the test budget on CI.
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isSecurityGuard } from "../_lib/guard-kit";
@@ -8,93 +9,70 @@ import { GUARDS } from "../run-guards";
 import { writeRepo } from "./parent-workspace-fixture";
 import { runCli } from "./run-cli";
 
-async function runCliInFixtureRepo(args: string[]): Promise<{
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-}> {
-  // Real-process runs against a one-file fixture repo: scanning the whole
-  // checkout from a spawned CLI exceeded the test budget under CI load.
-  const fixture = mkdtempSync(join(tmpdir(), "cli-fixture-repo-"));
-  writeRepo(fixture, { name: "cli-fixture-repo", layout: "flat" });
+const REPO_NAME = "cli-fixture-repo";
+
+/** Runs the CLI in a new fixture repo; `readRepoFile` reads what it left there. */
+async function runInFixtureRepo(
+  args: string[],
+  inspect: (readRepoFile: (name: string) => string) => void = () => {},
+) {
+  const repo = mkdtempSync(join(tmpdir(), "cli-fixture-repo-"));
   try {
-    return await runCli(args, { cwd: fixture });
+    writeRepo(repo, { name: REPO_NAME, layout: "flat" });
+    const result = await runCli(args, { cwd: repo });
+    inspect((name) => readFileSync(join(repo, name), "utf-8"));
+    return result;
   } finally {
-    rmSync(fixture, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
   }
 }
 
-describe("cli.ts — suite runs in a fixture repo", () => {
-  test("licenses with nothing installed fails loudly instead of passing", async () => {
-    const fixture = mkdtempSync(join(tmpdir(), "cli-licenses-empty-"));
-    writeRepo(fixture, { name: "cli-licenses-empty", layout: "flat" });
-    try {
-      const { exitCode, stderr } = await runCli(["licenses"], { cwd: fixture });
-      expect(exitCode).toBe(1);
-      expect(stderr).toContain("nothing scanned");
-    } finally {
-      rmSync(fixture, { recursive: true, force: true });
-    }
-  });
+test("licenses with nothing installed fails loudly instead of passing", async () => {
+  const { exitCode, stderr } = await runInFixtureRepo(["licenses"]);
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain("nothing scanned");
+});
 
-  test("checks runs the repo-checks suite and prints the guard-kit banner", async () => {
-    const { exitCode, stdout } = await runCliInFixtureRepo(["checks"]);
+test("checks runs the repo-checks suite and prints the guard-kit banner once", async () => {
+  const { exitCode, stdout } = await runInFixtureRepo(["checks"]);
+  // The fixture has no file for the real-provider-isolation check, which reports that as a failure.
+  expect(exitCode).toBe(1);
+  expect(stdout).toContain("✗ Real-Provider-Isolation Guard");
+  expect(stdout).toContain("kumiko-guards");
+  expect(stdout.split("guards registered")).toHaveLength(2);
+});
 
-    // The one-file fixture scans 0 files for the real-provider-isolation
-    // check, which that check reports as a failure.
-    expect(exitCode).toBe(1);
-    expect(stdout).toContain("✗ Real-Provider-Isolation Guard");
-    expect(stdout).toContain("kumiko-guards");
-    expect(stdout).toContain("guards registered");
-    const bannerCount = stdout.split("guards registered").length - 1;
-    expect(bannerCount).toBe(1);
-  });
+test.each(["ui", "guards"])("%s with no args runs its whole suite and exits 0", async (suite) => {
+  const { exitCode, stdout } = await runInFixtureRepo([suite]);
+  expect(exitCode).toBe(0);
+  expect(stdout).toContain("guards registered");
+  expect(stdout).not.toContain("✗");
+});
 
-  test("ui and guards with no args run their whole suite and exit 0 on the fixture repo", async () => {
-    for (const suite of ["ui", "guards"]) {
-      const { exitCode, stdout } = await runCliInFixtureRepo([suite]);
+test("guards --explain explains through the bin instead of running the checks", async () => {
+  const { exitCode, stdout } = await runInFixtureRepo(["guards", "--explain"]);
+  expect(exitCode).toBe(0);
+  expect(stdout).toContain("Repo:");
+  expect(stdout).not.toContain("guards registered");
+});
 
-      expect(exitCode).toBe(0);
-      expect(stdout).toContain("guards registered");
-      expect(stdout).not.toContain("✗");
-    }
-  });
+test("guards --strict-security-baseline runs only the security guards through the bin", async () => {
+  const securityGuardCount = GUARDS.filter(isSecurityGuard).length;
+  expect(securityGuardCount).toBeGreaterThan(0);
+  expect(securityGuardCount).toBeLessThan(GUARDS.length);
+  const { stdout } = await runInFixtureRepo(["guards", "--strict-security-baseline"]);
+  expect(stdout).toContain(`${securityGuardCount} guards registered`);
+});
 
-  test("guards --explain reaches run-guards' --explain branch through the bin instead of running the checks", async () => {
-    const { exitCode, stdout } = await runCliInFixtureRepo(["guards", "--explain"]);
-
-    expect(exitCode).toBe(0);
-    expect(stdout).toContain("Repo:");
-    expect(stdout).not.toContain("guards registered");
-  });
-
-  test("guards --strict-security-baseline reaches run-guards' security-only filter through the bin", async () => {
-    const expectedCount = GUARDS.filter(isSecurityGuard).length;
-    expect(expectedCount).toBeGreaterThan(0);
-    expect(expectedCount).toBeLessThan(GUARDS.length);
-
-    const { stdout } = await runCliInFixtureRepo(["guards", "--strict-security-baseline"]);
-
-    expect(stdout).toContain(`${expectedCount} guards registered`);
-  });
-
-  test("guards --write-security-baseline reaches run-guards' baseline writer through the bin — the bug this fixes", async () => {
-    const fixture = mkdtempSync(join(tmpdir(), "cli-write-baseline-"));
-    writeRepo(fixture, { name: "cli-write-baseline-fixture", layout: "flat" });
-    try {
-      const { exitCode, stdout } = await runCli(["guards", "--write-security-baseline"], {
-        cwd: fixture,
-      });
-      const baselinePath = join(fixture, ".kumiko-security-baseline.json");
-
-      expect(exitCode).toBe(0);
-      expect(stdout).toContain("Security baseline written");
-      expect(existsSync(baselinePath)).toBe(true);
-      const baseline = JSON.parse(readFileSync(baselinePath, "utf-8"));
-      expect(baseline.repo).toBe("cli-write-baseline-fixture");
-      expect(baseline.format).toBe(1);
-    } finally {
-      rmSync(fixture, { recursive: true, force: true });
-    }
-  });
+test("guards --write-security-baseline writes the baseline of the repo through the bin", async () => {
+  let baseline: unknown;
+  const { exitCode, stdout } = await runInFixtureRepo(
+    ["guards", "--write-security-baseline"],
+    (readRepoFile) => {
+      baseline = JSON.parse(readRepoFile(".kumiko-security-baseline.json"));
+    },
+  );
+  expect(exitCode).toBe(0);
+  expect(stdout).toContain("Security baseline written");
+  expect(baseline).toMatchObject({ repo: REPO_NAME, format: 1 });
 });

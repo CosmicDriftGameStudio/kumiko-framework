@@ -1,111 +1,201 @@
 // Cross-Feature Reactions Sample — Integration Test
 //
 // Proves:
-//   1. ctx.events.append persists the domain event into the events-table
-//      inside the same TX as the business write, on the aggregate's own
-//      stream (aggregateType = "pubsub-order", not the legacy "pubsub").
-//   2. The event-dispatcher picks it up and invokes the
-//      r.multiStreamProjection handler at-least-once, with event.tenantId
-//      + payload intact.
-//   3. The handler is a regular async function — no timers, no magic
-//      callbacks. runOnce() drains deterministically.
+//   1. ctx.events.append persists the domain event into the events-table inside the same TX as
+//      the business write, on the aggregate's own stream (aggregateType = "pubsub-order").
+//   2. The event-dispatcher picks it up and invokes the r.multiStreamProjection handler
+//      at-least-once, with event.tenantId + payload intact.
+//   3. The handler is a regular async function — no timers, no magic callbacks. runOnce() drains
+//      deterministically.
+//   4. A projection with a crossTenant grant records the orders of two tenants as rows of the
+//      operator tenant. A session of a source tenant sees none of them, and every foreign event
+//      is measured and audited like a crossTenantReads use.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import type { EscapeHatchUseEvent, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  eventConsumerStateTable,
+  SHARED_INSTANCE_SENTINEL,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { capturedEvents, pubsubOrderFeature } from "../feature";
+import {
+  emptyStackBeforeEachTest,
+  setupTestStackForSuite,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { capturedEvents, OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
 
-let stack: TestStack;
+const PLACE_ORDER = "pubsub-orders:write:order:place";
+const ORDER_PLACED = "pubsub-orders:event:order-placed";
+const PROGRESS = "pubsub-orders:query:operator:progress";
+const OPERATOR_PROJECTION = "pubsub-orders:projection:operator-order-counts";
 
-const customer = createTestUser({ roles: ["Customer"] });
+const customerA = userOfNewTenant(["Customer", "Admin"]);
+const customerB = userOfNewTenant(["Customer", "Admin"]);
+const operator = createTestUser({ roles: ["Admin"], tenantId: OPERATOR_TENANT_ID });
+const auditEvents: EscapeHatchUseEvent[] = [];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [pubsubOrderFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-beforeEach(async () => {
+const stack = setupTestStackForSuite(() => ({
+  features: [pubsubOrderFeature],
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      auditEvents.push(event);
+    },
+  },
+}));
+emptyStackBeforeEachTest(stack);
+beforeEach(() => {
   capturedEvents.length = 0;
-  stack.events.reset();
-  // Reset events + consumer cursors so each test starts from a clean log.
-  await resetEventStore(stack, ["read_sample_pubsub_orders", "read_sample_pubsub_operator_counts"]);
 });
+
+async function placeOrders(user: SessionUser, ...customers: string[]): Promise<string[]> {
+  const ids: string[] = [];
+  for (const customer of customers) {
+    const order = { customer, product: "Widget" };
+    ids.push((await stack.http.writeOk<{ id: string }>(PLACE_ORDER, order, user)).id);
+  }
+  return ids;
+}
+
+// The dispatcher is built but not started in tests: runOnce drains without a timer.
+const deliverEvents = () => stack.eventDispatcher?.runOnce();
+const orderPlacedEvents = () => selectMany(stack.db, eventsTable, { type: ORDER_PLACED });
 
 describe("cross-feature reactions via ctx.events.append + r.multiStreamProjection", () => {
   test("write commits → event on aggregate stream → MSP handler receives it", async () => {
-    const data = await stack.http.writeOk(
-      "pubsub-orders:write:order:place",
-      { customer: "Alice", product: "Widget" },
-      customer,
-    );
-    const orderId = String(data["id"]);
+    const [orderId] = await placeOrders(customerA, "Alice");
+    const { tenantId } = customerA;
+    const payload = { id: orderId, customer: "Alice", product: "Widget" };
 
-    // The event row is committed alongside the order row. It lives on the
-    // order's OWN stream now — aggregateType "pubsub-order", version 2
-    // (auto "created" is v1, domain "order-placed" is v2).
-    const domainEvents = await selectMany<{
-      readonly aggregateId: string;
-      readonly version: number;
-      readonly payload: Record<string, unknown>;
-      readonly tenantId: string;
-    }>(stack.db, eventsTable, {
+    // The event sits on the order's OWN stream: the automatic "created" event is version 1, the
+    // domain event version 2.
+    const events = await orderPlacedEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
       aggregateType: "pubsub-order",
-      type: "pubsub-orders:event:order-placed",
+      aggregateId: orderId,
+      version: 2,
+      payload,
+      tenantId,
     });
-    expect(domainEvents).toHaveLength(1);
-    expect(domainEvents[0]?.aggregateId).toBe(orderId);
-    expect(domainEvents[0]?.version).toBeGreaterThan(1);
-    expect(domainEvents[0]?.payload).toMatchObject({
-      id: orderId,
-      customer: "Alice",
-      product: "Widget",
-    });
-    expect(domainEvents[0]?.tenantId).toBe(customer.tenantId);
 
-    // The dispatcher is built but not started in tests. runOnce drains
-    // deterministically — no timer-induced flakiness.
-    await stack.eventDispatcher?.runOnce();
-
-    expect(capturedEvents).toHaveLength(1);
-    expect(capturedEvents[0]).toMatchObject({
-      type: "pubsub-orders:event:order-placed",
-      payload: { id: orderId, customer: "Alice", product: "Widget" },
-      tenantId: customer.tenantId,
-    });
+    await deliverEvents();
+    expect(capturedEvents).toEqual([{ type: ORDER_PLACED, payload, tenantId }]);
   });
 
-  test("MSP is not invoked when the write rolls back (no half-emitted events)", async () => {
-    // An invalid write (missing required fields) fails Zod validation
-    // before any DB mutation. No event row, no MSP invocation — the
-    // appendEvent would have run in the same TX, so the rollback takes
-    // it with.
-    await stack.http.writeErr("pubsub-orders:write:order:place", { customer: "" }, customer);
-
-    const domainEvents = await selectMany(stack.db, eventsTable, {
-      type: "pubsub-orders:event:order-placed",
-    });
-    expect(domainEvents).toHaveLength(0);
-
-    await stack.eventDispatcher?.runOnce();
-    expect(capturedEvents).toHaveLength(0);
+  test("a refused write leaves no event and the MSP is not invoked", async () => {
+    await stack.http.writeErr(PLACE_ORDER, { customer: "" }, customerA);
+    expect(await orderPlacedEvents()).toEqual([]);
+    await deliverEvents();
+    expect(capturedEvents).toEqual([]);
   });
 
   test("multiple appendEvents → events delivered in id-order, at-least-once", async () => {
-    for (const name of ["Bob", "Carol", "Dave"]) {
-      await stack.http.writeOk(
-        "pubsub-orders:write:order:place",
-        { customer: name, product: "X" },
-        customer,
-      );
+    await placeOrders(customerA, "Bob", "Carol", "Dave");
+    await deliverEvents();
+    expect(capturedEvents.map(({ payload }) => payload.customer)).toEqual(["Bob", "Carol", "Dave"]);
+  });
+});
+
+describe("r.multiStreamProjection with crossTenant", () => {
+  async function progress() {
+    type Progress = { readonly processedUpTo: string; readonly caughtUp: boolean };
+    const answer = await stack.http.queryOk<{ progress: Progress | null }>(PROGRESS, {}, operator);
+    return answer.progress;
+  }
+
+  async function tenantsOfOrdersSeenBy(user: SessionUser): Promise<string[]> {
+    const { rows } = await stack.http.queryOk<{ rows: { sourceTenantId: string }[] }>(
+      "pubsub-orders:query:operator:counts",
+      {},
+      user,
+    );
+    return rows.map(({ sourceTenantId }) => sourceTenantId).sort();
+  }
+
+  test("orders of two tenants land in the operator tenant, a source tenant sees 0 rows, the read is audited once", async () => {
+    await placeOrders(customerA, "Alice", "Anna");
+    await placeOrders(customerB, "Bob", "Cleo");
+    await deliverEvents();
+
+    const sources = [customerA, customerA, customerB, customerB].map(({ tenantId }) => tenantId);
+    expect(await tenantsOfOrdersSeenBy(operator)).toEqual(sources.sort());
+    expect(await tenantsOfOrdersSeenBy(customerA)).toEqual([]);
+    expect(await tenantsOfOrdersSeenBy(customerB)).toEqual([]);
+
+    // One audit event for every foreign event of this file: the reporting window dedups the rest.
+    const reads = auditEvents.filter(
+      ({ kind, handler }) => kind === "cross-tenant-read" && handler === OPERATOR_PROJECTION,
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({
+      reason: "operator dashboard shows how many orders each tenant placed",
+      tenantId: OPERATOR_TENANT_ID,
+    });
+  });
+
+  test("the progress names the last processed event and whether newer ones wait", async () => {
+    expect(await progress()).toBeNull();
+    await placeOrders(customerA, "Alice");
+    await deliverEvents();
+    const reached = await progress();
+    expect(reached?.caughtUp).toBe(true);
+    const processedUpTo = Temporal.Instant.from(reached?.processedUpTo ?? "");
+    expect(Temporal.Instant.compare(processedUpTo, Temporal.Now.instant())).toBeLessThanOrEqual(0);
+
+    // An event type the projection does not subscribe to still moves its cursor, so other features
+    // and tenants writing all day do not keep caughtUp false.
+    const unrelatedEvent = () =>
+      append(stack.db, {
+        aggregateId: crypto.randomUUID(),
+        aggregateType: "unrelated-thing",
+        tenantId: customerA.tenantId,
+        expectedVersion: 0,
+        type: "unrelated:thing-happened",
+        payload: {},
+        metadata: { userId: "operator-counts-test" },
+      });
+    for (const write of [() => placeOrders(customerB, "Cleo"), unrelatedEvent]) {
+      await write();
+      expect((await progress())?.caughtUp).toBe(false);
+      await deliverEvents();
+      expect((await progress())?.caughtUp).toBe(true);
     }
+  });
 
-    await stack.eventDispatcher?.runOnce();
+  test("a tenant that is not the target cannot read the projection's progress", async () => {
+    await placeOrders(customerA, "Alice");
+    await deliverEvents();
+    expect((await stack.http.queryErr(PROGRESS, {}, customerA)).code).toBe("access_denied");
+  });
 
-    expect(capturedEvents.map((e) => e.payload.customer)).toEqual(["Bob", "Carol", "Dave"]);
+  test("ids inside an open gap are not reported as processed, and the projection is not caught up", async () => {
+    await placeOrders(customerA, "Alice", "Anna", "Bob");
+    await deliverEvents();
+
+    // Each order writes two events in one transaction, so the third event is the first of the
+    // second order.
+    const [, lastBeforeGap, gapStart] = await selectMany<{
+      id: bigint;
+      createdAt: Temporal.Instant;
+    }>(stack.db, eventsTable, {}, { orderBy: { col: "id", direction: "asc" } });
+    if (!lastBeforeGap || !gapStart) throw new Error("expected at least three events");
+    expect(Temporal.Instant.compare(lastBeforeGap.createdAt, gapStart.createdAt)).toBeLessThan(0);
+
+    // An id below the cursor that never became visible: the processed prefix ends right before it.
+    const gapId = gapStart.id.toString();
+    await updateMany(
+      stack.db,
+      eventConsumerStateTable,
+      { pendingGaps: [{ from: gapId, to: gapId, xmax: "0" }] },
+      { name: OPERATOR_PROJECTION, instanceId: SHARED_INSTANCE_SENTINEL },
+    );
+
+    expect(await progress()).toEqual({
+      caughtUp: false,
+      processedUpTo: lastBeforeGap.createdAt.toString(),
+    });
   });
 });
