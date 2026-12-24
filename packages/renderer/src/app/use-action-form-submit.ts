@@ -70,15 +70,28 @@ export function useActionFormSubmit({
   const [previewReloadCount, setPreviewReloadCount] = useState(0);
   // A slow label lookup of an earlier submit must not overwrite the banner of a later one.
   const successSequence = useRef(0);
-  useEffect(
-    () => () => {
+  const isMounted = useRef(true);
+  const hasUnsavedInput = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
       successSequence.current += 1;
-    },
-    [],
-  );
+    };
+  }, []);
+  // A loaded record is stale after a write: reseed the form from the fresh one.
+  const reseedForm = useCallback(() => {
+    const remountForm = (): void => setFormEpoch((epoch) => epoch + 1);
+    if (refetchLoadedValues === undefined) remountForm();
+    else void refetchLoadedValues().finally(remountForm);
+  }, [refetchLoadedValues]);
   const { notify } = useClientActionRuntime();
   const undoActionOf = useCallback(
-    (undo: ActionFormScreenDefinition["undo"], data: unknown): ActionNotice["action"] => {
+    (
+      undo: ActionFormScreenDefinition["undo"],
+      data: unknown,
+      sequence: number,
+    ): ActionNotice["action"] => {
       const payload =
         undo === undefined || !isPlainObject(data) ? undefined : data[undo.payloadField];
       if (undo === undefined || payload === undefined || payload === null) return undefined;
@@ -86,13 +99,21 @@ export function useActionFormSubmit({
         label: translate("kumiko.rowAction.undo"),
         onPress: () => {
           void dispatcher.write(undo.handler, payload).then((undone) => {
-            if (undone.isSuccess) return;
-            notify?.({ tone: "error", text: dispatcherErrorText(undone.error, translate) });
+            if (!undone.isSuccess) {
+              notify?.({ tone: "error", text: dispatcherErrorText(undone.error, translate) });
+              return;
+            }
+            // The toast outlives a form that redirected or closed with its drawer.
+            if (!isMounted.current) return;
+            // After an edit or another submit the box is gone or belongs to that submit.
+            if (successSequence.current === sequence) setSuccess(undefined);
+            // Loading the record again replaces the form, so input typed since keeps the old one.
+            if (refetchLoadedValues !== undefined && !hasUnsavedInput.current) reseedForm();
           });
         },
       };
     },
-    [dispatcher, notify, translate],
+    [dispatcher, notify, translate, refetchLoadedValues, reseedForm],
   );
   const handleSubmitted = useCallback(
     (result: SubmitResult<unknown>, values: FormValues) => {
@@ -143,7 +164,7 @@ export function useActionFormSubmit({
         const hasContent = Object.values(content).some((entries) => entries.length > 0);
         if (text !== undefined || hasContent) setSuccess({ text, ...content });
       };
-      const undo = undoActionOf(screen.undo, result.data);
+      const undo = undoActionOf(screen.undo, result.data, sequence);
       // A redirect or a closing drawer leaves the form, so the success box would never be seen, and
       // the box has no undo button: both cases toast the message.
       const toastsMessage =
@@ -178,10 +199,7 @@ export function useActionFormSubmit({
           showSuccessBox(translate("kumiko.actionForm.success"));
         }
         if (screen.resetOnSuccess === true) {
-          // A loaded record is stale after the write: reseed the form from the fresh one.
-          const remountForm = (): void => setFormEpoch((epoch) => epoch + 1);
-          if (refetchLoadedValues === undefined) remountForm();
-          else void refetchLoadedValues().finally(remountForm);
+          reseedForm();
         } else {
           setPreviewReloadCount((count) => count + 1);
         }
@@ -205,7 +223,7 @@ export function useActionFormSubmit({
       locale,
       translate,
       notify,
-      refetchLoadedValues,
+      reseedForm,
       handoff,
       setConsumedHandoff,
       resetConfirmation,
@@ -215,6 +233,7 @@ export function useActionFormSubmit({
   // The success box disappears with the next edit; a submit clears it itself.
   const handleDirtyChange = useCallback(
     (dirty: boolean) => {
+      hasUnsavedInput.current = dirty;
       if (dirty) {
         successSequence.current += 1;
         setSuccess(undefined);

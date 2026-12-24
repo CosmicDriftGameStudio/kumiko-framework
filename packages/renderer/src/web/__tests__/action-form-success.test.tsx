@@ -15,7 +15,7 @@ import {
   showForm,
   submitWith,
 } from "./_action-form-stage.tsx";
-import { click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
+import { act, click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
 
 const part = (name: string) => screen.queryByTestId(`action-form-success${name}`);
 const findPart = (name: string) => screen.findByTestId(`action-form-success${name}`);
@@ -117,6 +117,39 @@ describe("undo on a form that stays", () => {
       expect(dispatcher.sent.at(-1)).toEqual({ type: "demo:write:undo", payload: { id: "p1" } }),
     );
     expect(part("")).toBeNull();
+  });
+
+  async function submittedOverRecord() {
+    const record = { name: "old" };
+    showForm(
+      {
+        ...undoable,
+        fields: { name },
+        load: { ...load, singleton: true },
+        successLinks: [{ screen: "pair-list", label: "demo.list" }],
+      },
+      { ...toasts, screens, texts, result: { token: { id: "p1" } }, record: () => ({ ...record }) },
+    );
+    await waitFor(() => expect(inputOf("name").value).toBe("old"));
+    await submitWith("name", "oldx");
+    await findPart("");
+    record.name = "restored";
+  }
+
+  test("undo drops the box and shows the record as stored again", async () => {
+    await submittedOverRecord();
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    await waitFor(() => expect(inputOf("name").value).toBe("restored"));
+    expect(part("")).toBeNull();
+  });
+
+  test("undo keeps what was typed since the submit", async () => {
+    await submittedOverRecord();
+    typeInto("name", "further");
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    await act(async () => {});
+    await act(async () => {});
+    expect(inputOf("name").value).toBe("further");
   });
 
   test("links stay in the box, the message is only in the toast", async () => {

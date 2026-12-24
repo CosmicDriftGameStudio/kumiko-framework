@@ -331,7 +331,8 @@ export function useScreenListRows({
       refreshAggregates();
       return;
     }
-    if (await reloadLoadedPages()) return;
+    // No await without later pages: the hub reload has to start in the caller's pass.
+    if (infiniteStateRef.current.laterPagesLoaded && (await reloadLoadedPages())) return;
     // A write can outlive the click render, so reload what is mounted when it completes: the key
     // shown now, the totals query and every other query of this type (a panel beside the list).
     await refetchAfterWrite(() => queryHub.reloadType(queryType));

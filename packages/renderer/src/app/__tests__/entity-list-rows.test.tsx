@@ -69,6 +69,36 @@ function FilterableTable(props: DataTableProps): ReactNode {
   );
 }
 
+// What the arrange step of the mounted list resolved with.
+let storedSteps: boolean[] = [];
+
+/** The outer list with every sub-list open and one arrange step of its own. */
+function ArrangingTable(props: DataTableProps): ReactNode {
+  const arrange = useArrange();
+  if (props.renderExpandedRow === undefined) return null;
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="arrange-step"
+        onClick={() =>
+          void arrange
+            ?.move({
+              id: "post-1",
+              label: "Post",
+              from: { parentId: "rent-1", beforeId: null },
+              to: { parentId: "rent-1", beforeId: "post-0" },
+            })
+            .then((stored) => storedSteps.push(stored))
+        }
+      />
+      {props.rows.map((row) => (
+        <Fragment key={row.id}>{props.renderExpandedRow?.(row)}</Fragment>
+      ))}
+    </>
+  );
+}
+
 function HeldSearch(): ReactNode {
   const [typed, setTyped] = useState("");
   return (
@@ -213,6 +243,60 @@ describe("entityList expandableRow", () => {
     });
     await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
   });
+
+  test.each([
+    ["their own query", POSTS, false],
+    ["the query of the outer list", RENTS, false],
+    ["a query whose reload fails", POSTS, true],
+  ])(
+    "an arrange step resolves once the sub-lists on %s answered, one request each",
+    async (_name, query, reloadFails) => {
+      storedSteps = [];
+      const held: (() => void)[] = [];
+      let holding = false;
+      const rows = (payload: unknown) => {
+        const parent = parentOf(payload);
+        if (parent === undefined) return [{ id: "rent-1" }, { id: "rent-2" }];
+        const answer = [{ id: `post-of-${parent}`, date: "2026-10-01" }];
+        if (!holding) return answer;
+        return new Promise((resolve) => {
+          held.push(() => resolve(reloadFails ? failedWrite : answer));
+        });
+      };
+      const view = showScreen(
+        listScreen({
+          expandableRow: {
+            kind: "relatedList",
+            title: "Posts",
+            query,
+            parentFilter: { field: "rent" },
+            columns: [{ field: "date", label: "Date" }],
+            arrange: { handler: "app:write:post:arrange" },
+          },
+        }),
+        {
+          primitives: { DataTable: ArrangingTable },
+          answers: { [RENTS]: rows, [POSTS]: rows },
+        },
+      );
+      const subLoads = () =>
+        view.queries
+          .filter(({ payload }) => parentOf(payload) !== undefined)
+          .map(({ payload }) => parentOf(payload));
+      await waitFor(() => expect(subLoads()).toHaveLength(2));
+      await settle();
+      holding = true;
+      await press("arrange-step");
+      await settle();
+      expect(subLoads().slice(2).sort()).toEqual(["rent-1", "rent-2"]);
+      expect(storedSteps).toEqual([]);
+      await act(async () => {
+        for (const release of held) release();
+      });
+      await waitFor(() => expect(storedSteps).toEqual([true]));
+      expect(subLoads()).toHaveLength(4);
+    },
+  );
 
   test("a screen without expandableRow offers no toggle", async () => {
     await open({}, false);
