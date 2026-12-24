@@ -85,8 +85,6 @@ export type BuildServerBundleOptions = {
   /** Additional packages that must be installed at runtime
    *  (beyond RUNTIME_EXTERNALS). App-specific; defaults to empty. */
   readonly extraRuntimeExternals?: readonly string[];
-  /** Additional build-only externals. App-specific; defaults to empty. */
-  readonly extraBuildOnlyExternals?: readonly string[];
   /** Additional entry points (paths relative to cwd, e.g. "bin/remote-probe.ts"),
    *  each emitted as `<basename>.js` next to server.js and sharing its chunks.
    *  A missing file or a basename that collides with a built-in entry or another
@@ -232,7 +230,6 @@ export async function buildServerBundle(
     ...OPTIONAL_RUNTIME_EXTERNALS,
     ...BUILD_ONLY_EXTERNALS,
     ...(options.extraRuntimeExternals ?? []),
-    ...(options.extraBuildOnlyExternals ?? []),
   ];
 
   await rm(outDir, { recursive: true, force: true });

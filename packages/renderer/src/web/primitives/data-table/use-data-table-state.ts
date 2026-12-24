@@ -72,7 +72,7 @@ export type DataTableModel = Omit<DataTableProps, "columns"> & {
 };
 
 export function useDataTableState(props: DataTableProps): DataTableModel {
-  const { columns: allColumns, rows, view, scrollBody, serverGroups, bulk, getRowTestId } = props;
+  const { columns: allColumns, rows, view, scrollBody, serverGroups, bulk } = props;
   // One locale/translate subscription per table — not per cell.
   // Optional hooks: a bare DataTable outside LocaleProvider must not crash.
   const tableTranslate = useOptionalTranslation();
@@ -102,7 +102,7 @@ export function useDataTableState(props: DataTableProps): DataTableModel {
   const hasTableActions = tableActions !== undefined && tableActions.length > 0;
   const isEmpty = isEmptyTable(props);
   const expansionIdPrefix = useId();
-  const rowTestId = (row: ListRowViewModel): string => getRowTestId?.(row) ?? `row-${row.id}`;
+  const rowTestId = (row: ListRowViewModel): string => `row-${row.id}`;
   const expansion = resolveRowExpansion(props);
   const isRowExpandable = expansion !== undefined;
   const arrange = useRowArrange();

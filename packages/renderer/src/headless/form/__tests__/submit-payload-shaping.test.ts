@@ -57,32 +57,17 @@ describe("createFormController: omitFields with buildPayload", () => {
     expect(writeSpy.mock.calls[0]?.[1]).toEqual({ values: { title: "hello" } });
   });
 
-  test("shaped values drop untouched empty seeds, unless stripEmptySeeds is false", async () => {
-    const stripped = makeDispatcher();
-    const strippingForm = createFormController({
+  test("shaped values drop untouched empty seeds", async () => {
+    const { dispatcher, writeSpy } = makeDispatcher();
+    const form = createFormController({
       initial: { title: "hello", dueDate: "" },
       submit: {
-        dispatcher: stripped.dispatcher,
+        dispatcher,
         type: "app:write:task:update",
         buildPayload: wrapAsChanges,
       },
     });
-    await strippingForm.submit();
-    expect(stripped.writeSpy.mock.calls[0]?.[1]).toEqual({ wrapped: { title: "hello" } });
-
-    const kept = makeDispatcher();
-    const keepingForm = createFormController({
-      initial: { title: "hello", dueDate: "" },
-      submit: {
-        dispatcher: kept.dispatcher,
-        type: "app:write:task:update",
-        stripEmptySeeds: false,
-        buildPayload: wrapAsChanges,
-      },
-    });
-    await keepingForm.submit();
-    expect(kept.writeSpy.mock.calls[0]?.[1]).toEqual({
-      wrapped: { title: "hello", dueDate: "" },
-    });
+    await form.submit();
+    expect(writeSpy.mock.calls[0]?.[1]).toEqual({ wrapped: { title: "hello" } });
   });
 });

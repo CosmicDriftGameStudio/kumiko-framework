@@ -351,6 +351,19 @@ describe("a tenant with rows inside keepFor", () => {
     await expectNoFailureEvent();
   });
 
+  test("is released by its own retention even under an override nobody can read", async () => {
+    await seedRow(tenantRetentionOverrideTable, acmeId, {
+      entityName: "ledger",
+      config: "fifteen years",
+      reason: "test unreadable override",
+    });
+    await seedLedger();
+    expect((await destroyAfterGrace()).at(-1)).toBe("destroyHeld");
+    await runCleanupPastKeepFor();
+    expect(await ofAcme(ledgerTable)).toEqual([]);
+    expect((await sweepUntilRest()).at(-1)).toBe("destroyed");
+  });
+
   test("keeps its row and stays parked when the cleanup runs before keepFor ends", async () => {
     await seedLedger();
     expect((await destroyAfterGrace()).at(-1)).toBe("destroyHeld");

@@ -1,6 +1,6 @@
 import { cardColumnRoles } from "../../ui-types/card-column-roles.ts";
 import { compareByCodepoint } from "../../utils/compare.ts";
-import { isFieldsEditSection, normalizeEditField, sectionFieldSpecs } from "../screen-helpers.ts";
+import { isFieldsEditSection } from "../screen-helpers.ts";
 import type { ActionFormPreview, ActionFormScreenDefinition } from "../types/screen.ts";
 import { ACTION_FORM_PREVIEW_RULES } from "./action-form-preview-rules.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -165,37 +165,6 @@ function validateTypeToConfirm(
       message: `${where} names field "${typeToConfirm.field}" of type "${fieldType}"; only a text field has a value the user can type. Use a text field or a fixed string.`,
     });
   }
-  const { inputField } = typeToConfirm;
-  if (inputField === undefined) return;
-  const inputType = screen.fields[inputField]?.type;
-  if (inputType !== "text") {
-    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldType, {
-      message: `${where} inputField "${inputField}" ${inputType === undefined ? "is not a field of the form" : `has type "${inputType}"`}; it must be a text field the user types into. Form fields: ${[...fieldNames].sort(compareByCodepoint).join(", ") || "(none)"}.`,
-    });
-  }
-  // Expected and typed value would come from one form value, so the gate opens without any typing.
-  if (inputField === typeToConfirm.field) {
-    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldSame, {
-      message: `${where} uses "${inputField}" as field and as inputField, so the confirmation is satisfied by the field's own value. Name a second text field as inputField, or drop inputField for the built-in input.`,
-    });
-  }
-  if (!isTypeableInLayout(screen, inputField)) {
-    throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldNotTypeable, {
-      message: `${where} inputField "${inputField}" is not shown as an editable field in the layout (missing, readOnly: true or visible: false), so the user could not type the confirmation and the submit would stay locked. Add it to a layout section, or drop inputField for the built-in input.`,
-    });
-  }
-}
-
-function isTypeableInLayout(screen: ActionFormScreenDefinition, fieldName: string): boolean {
-  for (const section of screen.layout.sections) {
-    if (!isFieldsEditSection(section)) continue;
-    for (const spec of sectionFieldSpecs(section)) {
-      const normalized = normalizeEditField(spec);
-      if (normalized.field !== fieldName) continue;
-      return normalized.readOnly !== true && normalized.visible !== false;
-    }
-  }
-  return false;
 }
 
 export function validateActionFormPreview(

@@ -147,8 +147,7 @@ routes: `/legal/nutzungsbedingungen` (`terms` / `de`) and `/legal/terms`
 
 ### Layout helper
 
-`createLegalPagesLayout({ siteName, css?, stylesheetHrefs?, headerHtml?, footerHtml?,
-contentClass? })` returns a `wrapLayout` with the app's chrome around the body:
+`createLegalPagesLayout({ siteName, css?, headerHtml?, footerHtml?, contentClass? })` returns a `wrapLayout` with the app's chrome around the body:
 title as `<title> · <siteName>`, body inside `<main data-tenant-content>`.
 `headerHtml`/`footerHtml` get the route's `lang` and must return trusted HTML; the CSP
 rules above still apply.

@@ -51,13 +51,10 @@ type AuthRoutesConfig = {
   sessionExchangeRateLimit?: LoginRateLimiter | null;
   mfaVerifyHandler?: string;
   switchTenantMfaGateHandler?: string;
-  mfaVerifyErrorStatusMap?: Readonly<Record<string, number>>;
   mfaVerifyRateLimit?: LoginRateLimiter | null;
   mfaPreauthEnableStartHandler?: string;
-  mfaPreauthEnableStartErrorStatusMap?: Readonly<Record<string, number>>;
   mfaPreauthEnableStartRateLimit?: LoginRateLimiter | null;
   mfaPreauthConfirmHandler?: string;
-  mfaPreauthConfirmErrorStatusMap?: Readonly<Record<string, number>>;
   mfaPreauthConfirmRateLimit?: LoginRateLimiter | null;
   sessionCreator?: SessionCreator;
   sessionRevoker?: SessionRevoker;
@@ -828,7 +825,6 @@ type AnyDb = DbRunner | TenantDb;
 type AnyRow = Record<string, unknown>;
 type DeleteManyBatchedOptions = {
   limit: number;
-  maxBatches?: number;
   idColumn?: string; // Row id field for the LIMIT subquery.
 };
 type DeleteManyBatchedResult = {
@@ -1086,6 +1082,7 @@ interface KumikoExtensionOptionsMap {
   [EXT_DERIVATIVE_OVERLAY_RESOLVER]: OverlayResolverPlugin;
   [EXT_PRINCIPAL_STATUS]: PrincipalStatusPlugin;
   [EXT_TENANT_LIFECYCLE_STATUS]: TenantLifecycleStatusPlugin;
+  [EXT_RETENTION_HOLD]: RetentionHoldPlugin;
   [EXT_ASSIGNABLE_ROLE]: {
     assignableFrom?: AssignableFromRole;
   };
@@ -2499,7 +2496,6 @@ type SubmitConfig<TValues extends FormValues = FormValues> = {
   dispatcher?: Dispatcher;
   type: string;
   payloadMode?: SubmitPayloadMode;
-  stripEmptySeeds?: boolean; // Only applies to payloadMode "values".
   omitFields?: string[]; // Top-level payload keys removed right before dispatch, for fields that are shown or validated but must not reach the write handler.
   buildPayload?: (snapshot: FormSnapshot<TValues>, shapedValues: unknown) => unknown;
   serverFieldPathPrefix?: string;
@@ -3093,7 +3089,6 @@ type LightboxBaseProps = {
   onOpenChange: (open: boolean) => void;
   testId?: string;
   actions?: ReactNode; // Controls for the shown image, e.g. a download button.
-  showPosition?: boolean; // `false` hides the `{current} / {total}` counter of a set, for images that carry their own.
 };
 type LightboxImage = {
   src: string;
@@ -3340,7 +3335,6 @@ interface AiTextFieldBaseProps {
   completion?: boolean; // Ghost-text completion on/off.
   completionDebounceMs?: number; // Debounce for ghost-text requests, ms.
   actions?: AiTextAction[]; // Toolbar actions to expose.
-  translateLanguages?: string[]; // Target languages the translate action offers.
   endAction?: AiTextEndAction; // Icon button inside the right edge of the control (e.g. a microphone).
 }
 ```
@@ -3797,8 +3791,6 @@ type RegistrarExtensionDef = {
   onRegister?: (entityName: string, options?: Record<string, unknown>) => void;
   extendSchema?: (entityName: string) => Record<string, EntityFieldDefinition>;
   hooks?: RegistrarExtensionHooks;
-  extendSearch?: (entityName: string) => Record<string, unknown>;
-  uiExtension?: UiExtensionDef;
 };
 type RegistrarExtensionHooks = {
   preSave?: PreSaveHookFn;
@@ -3822,11 +3814,6 @@ type TemplateVariableCommon = {
 };
 type TranslationsDef = {
   keys: TranslationKeys;
-};
-type UiExtensionDef = {
-  editSection?: string;
-  listColumns?: string;
-  filters?: string;
 };
 ```
 
@@ -4728,7 +4715,6 @@ type SignedUrlOptions = {
 };
 type WriteStreamOptions = {
   mimeType?: string;
-  contentLength?: number;
 };
 ```
 
@@ -5387,7 +5373,6 @@ interface MetricsHandle {
 
 ```ts
 type ObservabilityOptions = {
-  sampling?: SamplingConfig;
   sensitiveFilter?: Partial<SensitiveFilterConfig>;
 };
 interface ObservabilityProvider {
@@ -5396,13 +5381,6 @@ interface ObservabilityProvider {
   meter: Meter;
   shutdown(): Promise<void>;
 }
-type SamplingConfig = {
-  tracing?: number;
-  alwaysOnError?: boolean;
-  alwaysOnSlow?: {
-    thresholdMs: number;
-  };
-};
 type SensitiveFilterConfig = {
   redactedAttributeKeyPatterns: RegExp[];
 };
@@ -5414,7 +5392,6 @@ type SensitiveFilterConfig = {
 type SerializedTraceContext = {
   traceId: string;
   spanId: string;
-  baggage?: Readonly<Record<string, string>>;
 };
 interface Span {
   traceId: string;

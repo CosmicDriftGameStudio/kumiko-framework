@@ -30,7 +30,7 @@ export const triggerWrite = defineWriteHandler({
   access: { roles: ["SystemAdmin"] },
   handler: async (event, ctx) => {
     const registry = ctx.registry;
-    // `services.jobRunner` is typed as the handleEvent-only JobRunnerRef; dispatch lives on the concrete runner.
+    // JobRunnerRef declares dispatch as optional; the concrete runner always has it.
     const jobRunner = ctx.services.jobRunner as JobRunner; // @cast-boundary engine-bridge
 
     const jobDef = registry.getJob(event.payload.jobName);

@@ -123,7 +123,8 @@ async function sendInline(run: NotifyRun, args: DeliverArgs): Promise<void> {
   }
   const sentEntry: DeliveryLogEntry = {
     ...entryFor(run, channel.name, recipientId),
-    recipientAddress: result.address ?? address,
+    // The address is encrypted under the recipient's key, which an erased person no longer has.
+    recipientAddress: result.error === "no_address" ? null : (result.address ?? address),
     status: result.status,
     error: result.error ?? null,
     ...(result.confirmed === false && { confirmed: result.confirmed }),

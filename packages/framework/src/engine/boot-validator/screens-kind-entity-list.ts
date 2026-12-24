@@ -370,11 +370,6 @@ function validateEntityListExpandableRow(
 }
 
 function validateToolbarOptions(where: string, screen: EntityListScreenDefinition): void {
-  if (screen.createPlacement === "toolbar" && screen.allowCreate === false) {
-    throw bootRuleError(SCREEN_KIND_RULES.createPlacementWithoutCreate, {
-      message: `${where} sets createPlacement "toolbar" with allowCreate: false — there is no create button to place. Remove createPlacement or allowCreate: false.`,
-    });
-  }
   if (screen.createCap !== undefined && screen.allowCreate === false) {
     throw bootRuleError(SCREEN_KIND_RULES.createCapWithoutCreate, {
       message: `${where} sets createCap "${screen.createCap}" with allowCreate: false — there is no create button to lock. Remove createCap or allowCreate: false.`,

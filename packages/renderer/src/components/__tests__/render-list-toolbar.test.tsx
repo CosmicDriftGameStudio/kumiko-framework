@@ -118,20 +118,16 @@ const idsIn = (role: "banner" | "toolbar") =>
   );
 
 describe("where the create button and the actions stand", () => {
-  const inToolbar = { createPlacement: "toolbar" } as const;
-  const allInToolbar = { ...inToolbar, toolbarActionsPlacement: "toolbar" } as const;
   const actionInToolbar = { toolbarActionsPlacement: "toolbar" } as const;
 
   test.each<[string, ListOptions, header: string[], toolbar: string[]]>([
     ["create by default", {}, [CREATE], []],
-    ["create in the toolbar", { placement: inToolbar }, [], [CREATE]],
-    ["create below md", { placement: inToolbar, compact: true }, [CREATE], []],
     ["primary actions", { toolbarActions: [capture, upload] }, [CAPTURE, UPLOAD, CREATE], []],
     [
-      "an action in the toolbar, after create",
-      { placement: allInToolbar, toolbarActions: [capture] },
-      [],
-      [CREATE, CAPTURE],
+      "an action in the toolbar",
+      { placement: actionInToolbar, toolbarActions: [capture] },
+      [CREATE],
+      [CAPTURE],
     ],
     [
       "an action in the toolbar below md",
@@ -143,7 +139,7 @@ describe("where the create button and the actions stand", () => {
     mountList({ onCreate, ...options });
     expect(idsIn("banner")).toEqual(header);
     expect(idsIn("toolbar")).toEqual(toolbar);
-    expect(screen.queryAllByRole("banner")).toHaveLength(header.length === 0 ? 0 : 1);
+    expect(screen.queryAllByRole("banner")).toHaveLength(1);
   });
 
   const load = action("load", "Load", { style: "secondary" });

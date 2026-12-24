@@ -14,6 +14,7 @@ export {
   resolveRetentionPolicy,
   resolveRetentionPolicyForTenant,
   resolveTenantRetentionPreset,
+  retentionKeepsRows,
   retentionOverrideSchema,
   SELECTABLE_RETENTION_PRESETS,
   tenantRetentionOverrideEntity,

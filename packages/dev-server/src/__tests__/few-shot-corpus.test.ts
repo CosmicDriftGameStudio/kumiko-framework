@@ -144,28 +144,23 @@ describe("buildFewShotCorpus — smoke", () => {
 // =============================================================================
 
 describe("buildFewShotCorpus — warnings", () => {
-  test("duplicate id between two scan roots produces a warning, not an overwrite", () => {
+  test("duplicate id of two feature files produces a warning, not an overwrite", () => {
     // Both paths collapse to the same id under pathToId:
-    //   samples/foo/src/feature.ts   → strip "samples/" + "/src/feature.ts" → "foo"
-    //   packages/foo/src/feature.ts  → strip "packages/" + "/src/feature.ts" → "foo"
+    //   samples/recipes/foo/src/feature.ts → "recipes/foo"
+    //   samples/recipes/foo/feature.ts     → "recipes/foo"
     // Without the duplicate-id check the second entry would silently
     // overwrite the first in any consumer that built `Map<id, entry>`.
-    plantPackage(workdir, "samples/foo", {
-      pkgName: "@cosmicdrift/kumiko-sample-foo-a",
-      pkgDescription: "First foo.",
+    plantPackage(workdir, "samples/recipes/foo", {
+      pkgName: "@cosmicdrift/kumiko-sample-foo",
+      pkgDescription: "Foo.",
       featureSource: buildCanonicalMultiKindFeature("fooA"),
     });
-    plantPackage(workdir, "packages/foo", {
-      pkgName: "@cosmicdrift/kumiko-sample-foo-b",
-      pkgDescription: "Second foo.",
-      featureSource: buildCanonicalMultiKindFeature("fooB"),
-    });
+    writeFileSync(
+      join(workdir, "samples/recipes/foo/feature.ts"),
+      buildCanonicalMultiKindFeature("fooB"),
+    );
 
-    // Scan both roots so both feature-files get picked up.
-    const corpus = buildFewShotCorpus({
-      repoRoot: workdir,
-      scanRoots: ["samples", "packages"],
-    });
+    const corpus = buildFewShotCorpus({ repoRoot: workdir });
 
     expect(corpus.entries).toHaveLength(1);
     expect(corpus.warnings).toHaveLength(1);

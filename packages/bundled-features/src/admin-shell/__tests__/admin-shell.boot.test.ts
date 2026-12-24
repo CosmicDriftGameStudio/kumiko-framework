@@ -103,14 +103,9 @@ describe("admin-shell boot + workspace composition", () => {
     expect(tenantWs?.default).toBe(true);
   });
 
-  test("custom workspace ids via options", () => {
-    const registry = createRegistry([
-      ...withoutTierFeatures,
-      shell({ workspaceIds: { tenant: "admin", platform: "sysadmin" }, includeTierAdmin: false }),
-    ]);
-    expect(registry.getWorkspace("admin-shell:workspace:admin")?.id).toBeDefined();
-    expect(registry.getWorkspace("admin-shell:workspace:sysadmin")?.id).toBeDefined();
-    expect(registry.getWorkspaceNavs("admin-shell:workspace:sysadmin")).toEqual([
+  test("includeTierAdmin:false leaves tier-admin out of the platform workspace", () => {
+    const registry = createRegistry([...withoutTierFeatures, shell({ includeTierAdmin: false })]);
+    expect(registry.getWorkspaceNavs(PLATFORM_WORKSPACE)).toEqual([
       "admin-shell:nav:platform-overview",
       "jobs:nav:job-runs",
       "admin-shell:nav:tenants",

@@ -37,7 +37,7 @@ describe("PhotoSlots", () => {
     expect(side.textContent).toContain("Kamera oder Galerie");
   });
 
-  test("the first slot spans the full row by default", () => {
+  test("the first slot spans the full row", () => {
     render(<PhotoSlots slots={SLOTS} onUpload={async () => {}} testId="photos" />);
     expect(screen.getByTestId("photos-slot-front").parentElement?.className).toContain(
       "col-span-2",

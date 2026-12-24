@@ -57,7 +57,6 @@ function renderFooterSlot<TValues extends FormValues, TCtx>({
         wizardStep={
           state.isWizard ? { index: steps.currentStep, isLast: steps.isLastWizardStep } : undefined
         }
-        {...(props.screen.slots?.footerPrimary === true && { [STICKY_PRIMARY_ACTION_PROP]: true })}
       />
     )
   );

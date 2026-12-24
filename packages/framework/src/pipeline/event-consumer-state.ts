@@ -92,7 +92,7 @@ export const eventConsumerStateTable = pgTable(
     // Counts automatic dead→idle revivals since the last delivery that
     // advanced the cursor (event-dispatcher.ts's cooldown re-arm, see
     // acquireConsumerState). A poison event never advances the cursor, so
-    // this climbs to maxRearmCount and then stays dead permanently. A
+    // this climbs to MAX_REARM_COUNT and then stays dead permanently. A
     // successful delivery resets it to 0 (proof the consumer isn't
     // poisoned), as does a manual restartConsumer()/enableConsumer()/
     // skipPoisonEvent() — an operator vouching the consumer is healthy.

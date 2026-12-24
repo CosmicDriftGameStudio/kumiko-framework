@@ -69,7 +69,7 @@ function LoadingState(props: { rows?: number; className?: string; testId?: strin
 function LocaleProvider(props: LocaleProviderProps): ReactNode;
 function MessageReader(props: MessageReaderProps): ReactNode; // Mail thread with an optional tab per attachment; the tab bar only exists when there are attachment tabs.
 function MessageThread(props: MessageThreadProps): ReactNode; // Mail conversation, oldest first: older messages fold to one line, the last one is open on a sheet.
-function MiniStat(props: { label: string; value: string; tone?: StatTone; emphasize?: boolean; testId?: string; labelTestId?: string; valueTestId?: string; }): ReactNode; // Compact metric tile (without an icon) — for dense KPI grids.
+function MiniStat(props: { label: string; value: string; tone?: StatTone; emphasize?: boolean; testId?: string; }): ReactNode; // Compact metric tile (without an icon) — for dense KPI grids.
 function MobileTopBar(props: MobileTopBarProps): ReactNode; // Phone-only bar for focused screens: the shell header is hidden there, so the screen brings its own.
 function ModeSwitch<T extends string>(props: { value: T | null; options: { value: T; label: string; count?: number; disabled?: boolean; tone?: "warning"; }[]; onChange: (value: T) => void; ariaLabel?: string; variant?: ModeSwitchVariant; segmentWidth?: "auto" | "wide"; className?: string; testId?: string; }): ReactNode; // Segmented control for mutually exclusive modes—the prominent alternative to the buried <select>.
 function NavProvider(props: NavProviderProps): ReactNode;
@@ -146,7 +146,7 @@ function buildNavRegistrySliceForApp(app: AppSchema, allowedNavQns?: ReadonlySet
 function clearNavCollapseState(): void; // Forgets the collapsed containers and the revealed screen; logout calls it so the next user starts expanded.
 function clearRememberedListState(): void; // Forgets all remembered list state and the identity marker.
 function cn(...inputs: ClassValue[]): string; // Standard shadcn helper: `clsx` combines conditional classes, while `tailwind-merge` resolves conflicts (for example, `px-2 px-4` → `px-4`).
-function createBrowserDraftStorage(options?: CreateBrowserDraftStorageOptions): DraftStorage; // Default DraftStorage when createKumikoApp boots without one.
+function createBrowserDraftStorage(): DraftStorage; // Default DraftStorage when createKumikoApp boots without one.
 function createBrowserLocaleResolver(options?: CreateBrowserLocaleResolverOptions): LocaleResolver; // Default resolver when createKumikoApp is booted without a `locale` option.
 function createEventSourceLiveEvents(options?: CreateEventSourceLiveEventsOptions): LiveEventSubscriber; // Returns an EventSource-backed `LiveEventSubscriber`.
 function createKumikoApp(options?: CreateKumikoAppOptions): { root: Root; };
@@ -168,7 +168,7 @@ function postWithDownload(dispatcher: Dispatcher, type: string, payload: unknown
 function qualifyScreenId(featureName: string, screenId: string): string;
 function readLoadedBuild(): KumikoBuild | undefined;
 function reparentAppSchemaNavs(schema: AppSchema, overrides: ReadonlyMap<string, NavReparentOverride>): AppSchema;
-function resolveDefaultId(visible: WorkspaceSchema[], preferredShortId: string | undefined): string | undefined;
+function resolveDefaultId(visible: WorkspaceSchema[]): string | undefined;
 function saveBlobAsFile(fileName: string, blob: Blob, options?: { bom?: boolean; }): void;
 function smoothPath(pts: ReadonlyArray<{ x: number; y: number; }>): string; // Quadratic midpoint technique: smooths the zigzag line without overshoot (~5 lines instead of a Catmull-Rom/Bezier fit).
 function synthesizeActionFormEntity(fields: Readonly<Record<string, FieldDefinition>>): EntityDefinition; // Builds a minimal EntityDefinition from the inline fields of an ActionForm or SecretMint screen.
@@ -275,7 +275,6 @@ type AppLayoutProps = {
   testId?: string;
   fill?: boolean; // Viewport-fit shell.
   className?: string; // Optional classes appended to the root (for a custom background, etc.).
-  mainClassName?: string; // Optionaler Klassen-Append an `<main>`.
 };
 interface AppPrimitives {} // Extension point for app-owned primitives.
 interface AppTokens {} // Extension point for app-specific token categories.
@@ -441,9 +440,6 @@ type CoreTokens = {
   shadow: ShadowTokens;
   spacing: SpacingTokens;
 };
-type CreateBrowserDraftStorageOptions = {
-  storagePrefix?: string; // sessionStorage-key prefix, one entry per screenId gets appended.
-};
 type CreateBrowserLocaleResolverOptions = {
   storageKey?: string; // localStorage key used to persist the active locale.
   defaultLocale?: string; // Fallback when neither localStorage nor navigator.language provides a locale.
@@ -537,8 +533,6 @@ type DataTableProps = DataTableTableBlock & {
   testId?: string;
   onCellChange?: (rowId: string, field: string, value: unknown) => void; // Wires an edit path into a component column-renderer: `DataTableCell` passes this down as `ColumnRendererProps.onChange` for that cell, bound to `(rowId, column.field)`.
   cellEditor?: (row: ListRowViewModel, field: string) => DataTableCellEditor | undefined;
-  getRowTestId?: (row: ListRowViewModel) => string; // Overrides the row `data-testid` (default `row-${row.id}`) — for a screen that already has its own DOM-test/e2e naming scheme.
-  getCellTestId?: (row: ListRowViewModel, field: string) => string; // Overrides the cell `data-testid` (default `cell-${row.id}-${field}`).
   chromeless?: boolean; // Drops the table's own rounded/border/card background — for a host that already provides the surrounding boundary (a tab panel) and would otherwise show a card nested inside that boundary.
   headerTone?: "muted"; // "muted": the header row gets the muted background (tabs-mode related list).
   showHeader?: false; // `false` draws the table without its header row (a short read-only list whose columns explain themselves).
@@ -580,8 +574,6 @@ type DispatcherProviderProps = {
 type DivergingBarChartProps = {
   rows: DivergingBarRow[];
   formatValue?: (value: number) => string;
-  positiveTone?: ChartTone; // Default: "positive".
-  negativeTone?: ChartTone; // Default: "negative".
   ariaLabel: string;
   testId?: string;
 };
@@ -609,7 +601,6 @@ type DrawerPanelProps = {
     maxWidthPx?: number;
   }; // Opt-in drag-to-resize + maximize toggle (left/right sides only).
   backdrop?: {
-    blurPx?: number;
     dimPercent?: number;
   }; // Backdrop behind the panel.
   modal?: boolean; // `false` runs the drawer as a panel beside the page instead of over it: no overlay, no focus trap, and the page behind stays interactive, so text there can be selected and copied.
@@ -1137,10 +1128,9 @@ type LanguageMenuItemsProps = {
 };
 type LanguageSwitcherProps = {
   locales: LocaleOption[]; // Selectable locales.
-  icon?: ReactNode; // Icon slot left of the button label.
+  icon?: ReactNode; // Icon slot left of the language code.
   label?: string; // aria-label + title of the trigger.
-  triggerContent?: "code" | "label" | "icon-only"; // What the trigger shows next to the icon: the uppercase code (default), the active locale's label, or the icon only.
-  variant?: "default" | "chip"; // `default`: icon plus code/label button.
+  variant?: "default" | "chip"; // `default`: button with icon and uppercase code.
   testId?: string;
   onSelect?: (code: string) => void; // Called after the resolver switched, e.g. to save the choice on the signed-in user.
 };
@@ -1347,7 +1337,6 @@ type PdfPreviewProps = {
   onPageChange?: (page: number) => void;
   matchIndex?: number; // Viewer only: 0-based active match, controlled by the host (e.g. its own "Treffer 1 von 3" stepper).
   onMatchesChange?: (info: PdfMatchInfo) => void; // Viewer only: reports the match count and active index whenever either changes.
-  hideSearchBar?: boolean; // Viewer only: hides the toolbar's own search controls.
   markTerm?: string; // Viewer only: marks a passage without opening the search, e.g. the clause a step was read from.
   fill?: boolean; // Viewer only: take the container's height without the 480px floor, for hosts whose layout sizes the pane.
   pagesOnly?: boolean; // Viewer only: just the pages on the frame, without thumbnail rail and toolbar.
@@ -1372,7 +1361,6 @@ type PhotoSlotsProps = {
   pickHint?: ReactNode; // Second line on an empty slot, e.g. "Camera or gallery".
   accept?: string[];
   capture?: "environment" | "user"; // Opens that camera directly on phones; unset keeps camera and gallery.
-  featureFirst?: boolean; // The first slot spans the full row (cover photo).
   disabled?: boolean;
   testId?: string;
 };
@@ -1927,7 +1915,6 @@ interface TextareaFieldProps extends FieldBase {
 type ThemeMenuItemProps = {
   lightIcon?: ReactNode;
   darkIcon?: ReactNode;
-  autoIcon?: ReactNode;
   titleInDark?: string;
   titleInLight?: string;
   titleForAuto?: string;
@@ -1938,7 +1925,6 @@ type ThemePreference = ThemeMode | "auto"; // "auto" follows the OS color scheme
 type ThemeToggleProps = {
   lightIcon?: ReactNode; // Icon for the step to light mode.
   darkIcon?: ReactNode; // Icon for the step to dark mode.
-  autoIcon?: ReactNode; // Icon for the step to auto mode.
   titleInDark?: string; // Title/aria-label for the step to light mode.
   titleInLight?: string; // Title/aria-label for the step to dark mode.
   titleForAuto?: string; // Title/aria-label for the step to auto mode.
@@ -1954,12 +1940,11 @@ type ThreadMessage = {
   attachments?: MessageAttachment[];
   teaser?: string; // Plain-text preview the host derived, e.g. without the greeting; shown instead of the clamped body while a folded thread has the mail closed.
 };
-type TimeseriesHeight = // Pixel height, or one height per viewport class.
+type TimeseriesHeight = // Pixel height, or one height per viewport class (narrow below 768px).
   | number
   | {
     narrow: number;
     wide: number;
-    narrowBelowPx?: number;
   }
 ;
 type TimeseriesPoint = {
@@ -2093,7 +2078,6 @@ type WorkspaceShellProps = {
   schema: AppSchema | FeatureSchema; // Schema with `workspaces` populated — the engine builds this from registry.getAllWorkspaces() + getWorkspaceNavs().
   topbarActions?: ReactNode; // Optional topbar end-slot — TenantSwitcher / ThemeToggle / UserMenu.
   user?: WorkspaceShellUser; // Current user.
-  initialWorkspaceId?: string; // Initial active workspace short id ("admin").
   sidebarFooter?: ReactNode; // Footer slot at the bottom of the sidebar — profile row, help link, build information.
   focusRailNavQns?: string[]; // Nav QNs (any depth) the focus rail shows as tiles, in this order; unlisted top-level entries sit behind a "More" tile that opens the full sidebar.
   navBadges?: ReadonlyMap<string, ReactNode>; // Runtime badge slot per nav leaf (bare nav id), same as DefaultAppShell.

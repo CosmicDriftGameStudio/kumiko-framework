@@ -94,12 +94,4 @@ describe("collectSourceFiles", () => {
       }
     });
   });
-
-  it("honours extra skipped directory names", () => {
-    withTree((root) => {
-      write(root, { "__tests__/t.ts": TS, "keep.ts": TS });
-      const options = { isMigratableFile: isTsFile, extraSkippedDirNames: ["__tests__"] };
-      expect(collectSourceFiles([root], options)).toEqual([join(root, "keep.ts")]);
-    });
-  });
 });

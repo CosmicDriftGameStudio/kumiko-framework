@@ -37,8 +37,7 @@ Both single-stream and multi-stream projections rebuild online: a shadow table i
 private schema, the log is replayed into it, and the result is swapped into `public` in one
 transaction. If any apply throws, everything rolls back and the live table is untouched; the
 state row records `failed` and `lastError`. The fence at the end holds `ACCESS EXCLUSIVE` on the
-live table for a moment (`fenceLockTimeoutMs`, default 5 s, then the rebuild fails instead of
-hanging).
+live table for a moment; if the lock is not free within 5 s, the rebuild fails instead of hanging.
 
 Pick the tool that fits:
 

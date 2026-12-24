@@ -9,8 +9,8 @@ import { attachOutsideTransaction } from "./attach-outside-transaction.ts";
 // Phase denials of the write pipeline: member-resolution, without-transaction and the two
 // pre-transaction phases each strip a different set of ctx surfaces.
 
-// JobRunnerRef's declared type only carries handleEvent, but callers
-// routinely bracket-access a fuller runner — a Proxy denies ANY property read.
+// JobRunnerRef also has optional members such as dispatch and isJobPending. Left out here they
+// would read as "not there" instead of denied, so a Proxy denies ANY property read.
 export function denyingJobRunnerProxy(
   denied: () => Error = memberResolutionReadOnlyDenied,
 ): JobRunnerRef {

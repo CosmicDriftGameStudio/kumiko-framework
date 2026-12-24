@@ -161,6 +161,21 @@ const seed = (entity: Parameters<typeof buildEntityTable>[0], rows: readonly Val
     rows.map((row) => ({ tenantId, ...row })),
   );
 
+// Rows seeded one after the other can share an inserted_at; then the id decides their order.
+async function seedMinutesApart(entity: Parameters<typeof seed>[0], rows: readonly Values[]) {
+  await seed(entity, rows);
+  const firstInsert = Temporal.Instant.from("2026-01-01T00:00:00Z");
+  for (const [minutes, { id }] of rows.entries()) {
+    await updateRows(
+      stack.db,
+      buildEntityTable(entity),
+      { insertedAt: firstInsert.add({ minutes }) },
+      { id },
+      { projectionOnly: "the executor stamps inserted_at, no event carries it" },
+    );
+  }
+}
+
 const machineMeta = deriveEntityTableMeta(machineEntity);
 const NOTE_BODY = "long text ".repeat(50);
 
@@ -201,7 +216,7 @@ beforeAll(async () => {
   }));
   await seed(noteEntity, notes);
   await seed(briefEntity, notes);
-  await seed(leadEntity, [
+  await seedMinutesApart(leadEntity, [
     lead("manual-1", 9),
     lead("old", 5, "2026-01-01T00:00:00Z"),
     lead("manual-2", 1),
@@ -240,7 +255,7 @@ beforeAll(async () => {
     { id: OTHER_LISTING, title: "Reihenhaus Am Mühlbach 3" },
   ]);
   // In descending id order: random ids say nothing about the order the offers came in.
-  await seed(offerEntity, [
+  await seedMinutesApart(offerEntity, [
     offer("f3a91c2e-8b47-4d15-9c6a-1e2f3a4b5c61", "Hofmann", 412000),
     offer("d81b5e7a-2c94-4f36-8a1d-6b7c8d9e0f12", "Yilmaz", 389500),
     offer("b4c27f19-6e3a-4d58-9b0c-3d4e5f6a7b83", "Schneider", 455000),

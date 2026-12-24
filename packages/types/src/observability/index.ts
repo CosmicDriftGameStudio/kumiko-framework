@@ -13,7 +13,6 @@ export type {
 export type {
   ObservabilityOptions,
   ObservabilityProvider,
-  SamplingConfig,
   SensitiveFilterConfig,
 } from "./provider.ts";
 export type {

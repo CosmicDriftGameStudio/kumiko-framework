@@ -2,12 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { INBOUND_MAIL_RECONNECT_OAUTH_ACTION } from "../../constants.ts";
 import { inboundMailFoundationClient } from "../client-plugin.ts";
 
-function reconnectWith(connectPath?: string) {
+function reconnectWith() {
   const visited: string[] = [];
-  const client = inboundMailFoundationClient({
-    navigate: (url) => visited.push(url),
-    ...(connectPath && { connectPath }),
-  });
+  const client = inboundMailFoundationClient({ navigate: (url) => visited.push(url) });
   const handler = client.clientActions?.[INBOUND_MAIL_RECONNECT_OAUTH_ACTION];
   if (handler === undefined) throw new Error("reconnect action is not registered");
   return { handler, visited };
@@ -29,13 +26,13 @@ describe("OAuth reconnect client action", () => {
     ]);
   });
 
-  test("a shared mailbox signs in again as shared, on the app's own connect path", async () => {
-    const { handler, visited } = reconnectWith("/api/mail/connect");
+  test("a shared mailbox signs in again as shared", async () => {
+    const { handler, visited } = reconnectWith();
 
     await handler({ provider: "gmail-rest", address: "info@example.com", ownerUserId: null });
 
     expect(visited).toEqual([
-      "/api/mail/connect?provider=gmail-rest&scope=shared&mailbox=info%40example.com",
+      "/api/inbound-mail/connect?provider=gmail-rest&scope=shared&mailbox=info%40example.com",
     ]);
   });
 

@@ -132,8 +132,6 @@ export type MspRebuildDeps = {
   // Where a crossTenant projection's foreign events are logged and audited, like in live delivery.
   readonly log?: AppContext["log"];
   readonly escapeHatchAuditSink?: AppContext["_escapeHatchAuditSink"];
-  // Test-hook — independent of `meter`, fires on success only.
-  readonly onMetrics?: (result: RebuildResult) => void;
   // Default true. The rebuild TX rolls back completely (cursor reset included),
   // so the live consumer is intact; an automatic background rebuild passes false
   // to not park it as dead and logs the failure itself.
@@ -412,6 +410,5 @@ async function replayMultiStreamProjectionIntoShadow(
       { projection: mspName, eventsSkipped: result.eventsSkipped },
     );
   }
-  deps.onMetrics?.(result);
   return result;
 }

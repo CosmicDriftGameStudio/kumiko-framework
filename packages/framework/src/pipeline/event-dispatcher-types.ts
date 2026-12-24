@@ -155,17 +155,6 @@ export type EventDispatcherOptions = {
   // Default 100 ms, or 1000 ms when pgClient is wired (poll is then only a safety net).
   readonly pollIntervalMs?: number;
   readonly maxAttempts?: number;
-  // Bounded auto-revival of a "dead" consumer. A dead consumer whose last
-  // write is older than rearmCooldownMs gets reset to idle and retried.
-  // rearmCount tracks re-arms since the last delivery that actually
-  // advanced the cursor — a poison event never advances it, so it climbs
-  // 1→maxRearmCount and then stays dead permanently; a transient failure
-  // that later delivers successfully resets it back to 0, so an unrelated
-  // future outage gets its own fresh budget. restartConsumer()/
-  // enableConsumer()/skipPoisonEvent() also reset it (an operator vouching
-  // the consumer is healthy again).
-  readonly rearmCooldownMs?: number;
-  readonly maxRearmCount?: number;
   // Upper bound on a batch consumer's pending gap ranges (held events of a failing tenant).
   // At the bound it takes no new events and escalates like a poison event; see
   // isIntakePausedByPendingGapLimit.

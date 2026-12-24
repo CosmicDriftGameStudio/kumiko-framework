@@ -110,8 +110,8 @@ describe("beside the fields", () => {
 describe("typeToConfirm", () => {
   const confirmInput = () => screen.getByTestId("action-form-type-to-confirm-input");
   const confirmAs = (value: string) => fireEvent.change(confirmInput(), { target: { value } });
-  const show = (typeToConfirm: FormSpec["typeToConfirm"], extra: FormSpec["fields"] = {}) => {
-    const view = showForm({ fields: { ...fields, ...extra }, typeToConfirm });
+  const show = (typeToConfirm: FormSpec["typeToConfirm"]) => {
+    const view = showForm({ fields, typeToConfirm });
     typeInto("status", "blocked");
     return view;
   };
@@ -126,15 +126,6 @@ describe("typeToConfirm", () => {
     confirmAs(almost);
     expect(submitButton().disabled).toBe(true);
     confirmAs(wanted);
-    await waitFor(() => expect(submitButton().disabled).toBe(false));
-  });
-
-  test("with inputField that field unlocks it, there is no second input", async () => {
-    show({ field: "status", inputField: "confirmName" }, { confirmName: { type: "text" } });
-    expect(screen.queryByTestId("action-form-type-to-confirm-input")).toBeNull();
-    typeInto("confirmName", "other");
-    expect(submitButton().disabled).toBe(true);
-    typeInto("confirmName", "blocked");
     await waitFor(() => expect(submitButton().disabled).toBe(false));
   });
 

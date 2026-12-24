@@ -1,10 +1,9 @@
-import type { EntityId, TenantId } from "./identifiers.ts";
+import type { TenantId } from "./identifiers.ts";
 
 export type CursorQueryOptions = {
   tenantId: TenantId;
   cursor?: string;
   limit?: number;
-  filterIds?: readonly EntityId[];
   sort?: string;
   sortDirection?: "asc" | "desc";
 };

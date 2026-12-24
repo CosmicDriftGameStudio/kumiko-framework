@@ -427,7 +427,6 @@ export type FileAnalysis = {
   readonly pattern: "free-form-write" | "pipeline-write" | "query-handler" | "other";
   readonly convertible: boolean;
   readonly reason: string;
-  readonly handlerLine?: number;
 };
 
 export function analyzeFile(filePath: string): FileAnalysis | null {

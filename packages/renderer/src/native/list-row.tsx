@@ -1007,7 +1007,7 @@ export function ListRow({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
+  const rowTestId = `row-${row.id}`;
   const parts = useListRowParts(props, row);
   const { locale, actions, title, detailOpener, open, preview, inCard, inline, arranged } = parts;
   const lineRef = useArrangeRowRef(row.id);

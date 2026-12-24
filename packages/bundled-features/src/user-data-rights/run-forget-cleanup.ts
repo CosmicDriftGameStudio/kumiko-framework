@@ -64,6 +64,7 @@ import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   resolveRetentionPolicyForTenant,
   resolveTenantRetentionPreset,
+  retentionKeepsRows,
 } from "../data-retention/index.ts";
 import {
   type DeleteFileBytes,
@@ -561,7 +562,9 @@ async function runDeleteHooksForTenant(
       entityName: entry.entityName,
       preloadedTenantPreset: tenantPreset,
     });
-    const strategy = policyToStrategy(policy.policy?.strategy ?? null);
+    const strategy = retentionKeepsRows(policy)
+      ? "anonymize"
+      : policyToStrategy(policy.policy?.strategy ?? null);
 
     progress.hookCallsAttempted++;
     const hookResult = await entry.deleteHook(

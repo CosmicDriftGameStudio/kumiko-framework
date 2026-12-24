@@ -8,13 +8,7 @@ import type {
   NamedListFilterRef,
 } from "./named-list-filters.ts";
 import type { IconKey } from "./nav-icon.ts";
-import type {
-  FieldRenderer,
-  PlatformComponent,
-  ScreenFillHeight,
-  ScreenFrame,
-  ScreenSlots,
-} from "./screen.ts";
+import type { FieldRenderer, ScreenFillHeight, ScreenFrame, ScreenSlots } from "./screen.ts";
 import type { ActionFormRedirect } from "./screen-action-form.ts";
 import type { DashboardPanelVisibility } from "./screen-dashboard.ts";
 import type { ListEmptyStateSpec, PageHelpSpec } from "./screen-entity-edit.ts";
@@ -665,13 +659,10 @@ export type EntityListScreenDefinition = ScreenFrame &
     readonly rowToneField?: string;
     /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
     readonly mutedRowField?: string;
-    /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces. */
+    /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces; rows held longer by a `blockDelete` retention show no period. */
     readonly trash?: EntityListTrash;
     /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
     readonly rowDecoration?: ListRowDecoration;
-    // Row renderer (Desktop) — when omitted, renderer draws the default table
-    // from `columns`. Compact layouts draw cards from the column roles.
-    readonly rowRenderer?: PlatformComponent;
     /** Per-row actions, rendered as an actions column on the right.
      *  Adaptive (default, see `rowActionMode`): the primary action as a link,
      *  the rest in the kebab menu; actions with an explicit `display` stay
@@ -742,13 +733,11 @@ export type EntityListScreenDefinition = ScreenFrame &
     readonly createCap?: string;
     /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
     readonly createVariant?: "primary" | "secondary";
-    /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */
-    readonly createPlacement?: "header" | "toolbar";
     /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. */
     readonly toolbarSort?: true;
     /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
     readonly narrowFacets?: ListNarrowFacets;
-    /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
+    /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
     readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
     /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
     readonly pageHelp?: PageHelpSpec;

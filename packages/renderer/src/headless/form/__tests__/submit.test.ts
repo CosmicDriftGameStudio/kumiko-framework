@@ -248,12 +248,11 @@ describe("createFormController — submit()", () => {
   // The controlled inputs seed untouched fields with "" or a bare currency, which an `.optional()`
   // server schema rejects, so the key has to be gone and not sent as `undefined`. The comparison
   // is value-based: it has no concept of "touched".
-  test.each<[string, FormValues, [string, unknown][], Setup<FormValues>, FormValues]>([
+  test.each<[string, FormValues, [string, unknown][], FormValues]>([
     [
       'strips an untouched optional field seeded with ""',
       { title: "hello", dueDate: "" },
       [],
-      {},
       { title: "hello" },
     ],
     [
@@ -263,39 +262,28 @@ describe("createFormController — submit()", () => {
         ["dueDate", "x"],
         ["dueDate", ""],
       ],
-      {},
       { title: "hello" },
-    ],
-    [
-      'keeps an untouched "" with stripEmptySeeds: false',
-      { title: "hello", dueDate: "" },
-      [],
-      { stripEmptySeeds: false },
-      { title: "hello", dueDate: "" },
     ],
     [
       "keeps an explicitly cleared field that started non-empty",
       { note: "x" },
       [["note", ""]],
-      {},
       { note: "" },
     ],
     [
       "drops an untouched currency-only money seed",
       { title: "hello", price: { currency: "EUR" } },
       [],
-      {},
       { title: "hello" },
     ],
     [
       "keeps a money amount the user cleared from a stored value",
       { title: "hello", price: { amount: 500, currency: "EUR" } },
       [["price", { currency: "EUR" }]],
-      {},
       { title: "hello", price: { currency: "EUR" } },
     ],
-  ])("payloadMode: 'values' — %s", async (_name, initial, edits, setup, payload) => {
-    const { disp, form, sent } = taskForm(initial, setup);
+  ])("payloadMode: 'values' — %s", async (_name, initial, edits, payload) => {
+    const { disp, form, sent } = taskForm(initial);
     for (const [field, value] of edits) form.setField(field, value);
 
     await form.submit();

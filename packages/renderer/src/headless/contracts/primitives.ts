@@ -26,12 +26,11 @@ export type PrimitiveCommonProps = {
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
   readonly required?: boolean;
-  // Accessible label / placeholder / helper text. These are already
+  // Accessible label / placeholder. These are already
   // localized strings — the renderer resolves i18n keys via useTranslation
   // before handing them to the primitive.
   readonly label?: string;
   readonly placeholder?: string;
-  readonly helperText?: string;
   // One or more issue messages to display. Localised; the renderer
   // picked them up from FormSnapshot.errors and ran them through
   // i18n.
@@ -78,8 +77,6 @@ export type DatePickerProps = PrimitiveCommonProps & {
   // serialized string form.
   readonly value: string | null;
   readonly onChange: (next: string | null) => void;
-  readonly minDate?: string;
-  readonly maxDate?: string;
 };
 
 // Container primitives — layout / feedback that renderers compose but
@@ -93,9 +90,6 @@ export type ButtonProps = {
   readonly variant?: "primary" | "secondary" | "destructive" | "ghost";
   readonly disabled?: boolean;
   readonly loading?: boolean;
-  // Left/right icons addressed by name through the Icon primitive.
-  readonly leftIcon?: string;
-  readonly rightIcon?: string;
 };
 
 export type ModalProps = {

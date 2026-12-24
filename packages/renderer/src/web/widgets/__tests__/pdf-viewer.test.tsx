@@ -233,15 +233,12 @@ describe("PdfViewer", () => {
           searchTerm="heiz"
           matchIndex={index}
           onMatchesChange={onMatchesChange}
-          hideSearchBar
         />
       </Suspense>
     );
     const { rerender } = render(view(0));
     await waitFor(() => expect(onMatchesChange).toHaveBeenCalledWith({ count: 3, index: 0 }));
     expect(scrolledPages).toContain("1");
-    expect(screen.queryByTestId("pdf-match-count")).toBeNull();
-    expect(screen.queryByLabelText("Search in document")).toBeNull();
     scrolledPages.length = 0;
     rerender(view(2));
     await waitFor(() => expect(onMatchesChange).toHaveBeenCalledWith({ count: 3, index: 2 }));
@@ -278,9 +275,7 @@ describe("PdfViewer", () => {
   test("the active hit's page top comes into view first, then the hit itself", async () => {
     // Without IntersectionObserver every slot counts as seen, so the pages render.
     Object.assign(globalThis, { IntersectionObserver: undefined });
-    renderViewer(
-      <PdfViewer document={fakeDocument()} searchTerm="Whg. 4" matchIndex={0} hideSearchBar />,
-    );
+    renderViewer(<PdfViewer document={fakeDocument()} searchTerm="Whg. 4" matchIndex={0} />);
     await waitFor(() => expect(scrolledHits).toEqual(["Whg. 4"]));
     const hitAt = scrollOrder.indexOf("hit:nearest");
     expect(scrollOrder[hitAt - 1]).toBe("sheet:start");

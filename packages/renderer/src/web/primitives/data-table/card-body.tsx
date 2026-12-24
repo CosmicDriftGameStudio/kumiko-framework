@@ -86,8 +86,8 @@ function cardCell(
   );
 }
 
-function cellTestIdOf(m: DataTableModel, row: ListRowViewModel, field: string): string {
-  return m.getCellTestId?.(row, field) ?? `cell-${row.id}-${field}`;
+function cellTestIdOf(row: ListRowViewModel, field: string): string {
+  return `cell-${row.id}-${field}`;
 }
 
 function hasCardLink(row: ListRowViewModel, col: ListColumnViewModel): boolean {
@@ -135,7 +135,7 @@ export function renderCardLinks(
       className="flex flex-wrap items-center gap-x-3 text-[13px] font-medium leading-5 text-primary"
     >
       {linkColumns.map((col) => (
-        <span key={col.field} data-testid={cellTestIdOf(m, row, col.field)}>
+        <span key={col.field} data-testid={cellTestIdOf(row, col.field)}>
           {cardCell(m, row, col, { linksAllowed: true })}
         </span>
       ))}
@@ -156,7 +156,7 @@ function renderMetaCell(
   return (
     <div
       key={col.field}
-      data-testid={cellTestIdOf(m, row, col.field)}
+      data-testid={cellTestIdOf(row, col.field)}
       className={`${labeledAmount ? "flex w-full items-baseline justify-between gap-3 " : ""}${col.cardTotal === true ? "mt-1 border-t border-foreground/40 pt-1 font-semibold text-foreground " : ""}min-w-0 max-w-full ${inheritLineHeight ? "leading-[inherit]" : "leading-5"} ${col.ellipsis === true ? "truncate" : "break-words"}${col.multiline === true ? " whitespace-pre-line" : ""}${col.emphasis === true ? " font-semibold text-foreground" : ""}`}
       onPointerEnter={showFullTextOnHover}
     >
@@ -281,7 +281,7 @@ function renderCardLead(
   return (
     <div className="flex min-w-0 items-center justify-between gap-2">
       <div
-        data-testid={cellTestIdOf(m, row, lead.field)}
+        data-testid={cellTestIdOf(row, lead.field)}
         className={`flex min-w-0 items-start gap-1.5 text-xs leading-5 ${emphasized ? "font-medium text-primary [&_span]:text-primary" : "font-medium text-muted-foreground"}`}
       >
         {emphasized && <Sparkles className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />}
@@ -302,7 +302,7 @@ function renderCardStatus(
 ): ReactNode {
   const cell = cardCell(m, row, status);
   return (
-    <span data-testid={cellTestIdOf(m, row, status.field)} className="shrink-0">
+    <span data-testid={cellTestIdOf(row, status.field)} className="shrink-0">
       {status.cardBadge === true ? (
         isBadgeColumn(status) ? (
           <span className={`inline-flex ${OUTLINED_NEUTRAL_PILL_CLASS}`}>{cell}</span>
@@ -327,7 +327,7 @@ function renderCardHeading(m: DataTableModel, row: ListRowViewModel, roles: Card
     <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-x-2 gap-y-1">
       {cardTitleColumn !== undefined && (
         <span
-          data-testid={cellTestIdOf(m, row, cardTitleColumn.field)}
+          data-testid={cellTestIdOf(row, cardTitleColumn.field)}
           className="min-w-0 max-w-full truncate text-[14.5px] font-semibold text-foreground"
           onPointerEnter={showFullTextOnHover}
         >

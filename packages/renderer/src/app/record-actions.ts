@@ -61,7 +61,7 @@ type PressHandler = RenderEditAction["onPress"];
 
 function navigatePress(
   action: RowActionNavigate,
-  { record, nav, host, sameEntityScreenId, defaultScreenTargetEntityId }: RecordActionOptions,
+  { record, nav, host, sameEntityScreenId }: RecordActionOptions,
 ): PressHandler | undefined {
   const { entity, screen } = action;
   const ownEntityId =
@@ -75,7 +75,7 @@ function navigatePress(
     };
   }
   if (screen === undefined) return undefined;
-  const navEntityId = ownEntityId ?? sameEntityScreenId?.(screen) ?? defaultScreenTargetEntityId;
+  const navEntityId = ownEntityId ?? sameEntityScreenId?.(screen);
   return () => navigateTo(screenTargetWithId(screen, navEntityId));
 }
 
@@ -263,12 +263,6 @@ type RecordActionOptions = {
    *  Callers whose actions run on the shown record pass it; callers whose
    *  records are list rows omit it. */
   readonly onRecordLeft?: RecordLeftHandler;
-  /** Screen-target navigate default entityId when the action declares no
-   *  explicit `entityId` field-source. A caller editing a fixed entity can
-   *  pass its own `entityId` here directly (the record it already is). A
-   *  caller whose shown record may differ from the navigate target's entity
-   *  resolves this per-target via `sameEntityScreenId` instead. */
-  readonly defaultScreenTargetEntityId?: string;
   /** Given a navigate action's target screen id, returns the record id to
    *  default to IF that screen edits the same entity the current record
    *  belongs to (cross-feature lookup) — undefined otherwise. Omitted by

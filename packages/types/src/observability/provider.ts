@@ -5,19 +5,11 @@
 import type { Meter } from "./metric.ts";
 import type { Tracer } from "./span.ts";
 
-export type SamplingConfig = {
-  // Base sampling rate 0..1. Default 1 in v1 (sample everything).
-  readonly tracing?: number;
-  readonly alwaysOnError?: boolean;
-  readonly alwaysOnSlow?: { readonly thresholdMs: number };
-};
-
 export type SensitiveFilterConfig = {
   readonly redactedAttributeKeyPatterns: readonly RegExp[];
 };
 
 export type ObservabilityOptions = {
-  readonly sampling?: SamplingConfig;
   readonly sensitiveFilter?: Partial<SensitiveFilterConfig>;
 };
 

@@ -162,9 +162,8 @@ export type ActionFormScreenDefinition = ScreenFrame &
     readonly undo?: { readonly handler: string; readonly payloadField: string };
     /** Preview of what the submit will do, computed by a query from the current form values. */
     readonly preview?: ActionFormPreview;
-    /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`.
-     *  `inputField` names an existing `text` field of the form that the user types the text into (e.g. a `confirmName` field the handler also checks): no extra input is shown and the submit stays locked until that field equals the `field` value. The bound field keeps its value after a successful submit unless `resetOnSuccess` or a `redirect` clears the form. Boot rejects an unknown or non-`text` `inputField`. */
-    readonly typeToConfirm?: string | { readonly field: string; readonly inputField?: string };
+    /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`. */
+    readonly typeToConfirm?: string | { readonly field: string };
     /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "form". */
     readonly valueDisplay?: "form" | "text";
     /** Reset the form to its initial values after a successful submit (prefill

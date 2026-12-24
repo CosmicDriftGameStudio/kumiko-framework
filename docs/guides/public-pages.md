@@ -266,8 +266,7 @@ Source: props from `packages/renderer/src/web/widgets/photo-slots.tsx`, behavior
 in `packages/renderer/src/web/widgets/__tests__/photo-slots.test.tsx`
 
 Web only (`<input type="file">`, browser-side resize). `capture` opens the camera
-directly on phones. The first slot spans the full row unless
-`featureFirst={false}`.
+directly on phones. The first slot spans the full row.
 
 ## PromoPanel
 
@@ -362,7 +361,7 @@ or users can still edit it there.
 | `CopyButton` | Copy text with confirmation | `text`, `label`, `copiedLabel`, `variant` |
 | `ShareButton` | WhatsApp link or system share sheet | `target`, `text`, `label`; `phone` (whatsapp); `title`, `url` (system) |
 | `buildWhatsAppShareUrl` | `wa.me` URL builder | `(text, phone?)` |
-| `PhotoSlots` | Guided photo capture grid | `slots`, `onUpload`, `capture`, `accept`, `featureFirst`, `pickHint` |
+| `PhotoSlots` | Guided photo capture grid | `slots`, `onUpload`, `capture`, `accept`, `pickHint` |
 | `PromoPanel` | Tinted offer surface | `title`, `eyebrow`, `children`, `action` (`href` or `onClick`) |
 | `FormalityProvider` | Sie/Du wording for a subtree | `formality` (`"formal"` \| `"informal"`) |
 | `ProgressBar` | Progress 0..1 | `value`, `tone`, `size`, `ariaLabel` |

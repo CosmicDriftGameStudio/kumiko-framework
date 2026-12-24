@@ -32,7 +32,11 @@ describe("policy-for", () => {
       { strategy: "hardDelete" },
       { ...none, source: "override-incomplete" },
     ],
-    ["a stored override with an unknown strategy, which is ignored", { strategy: "delete" }, none],
+    [
+      "a stored override with an unknown strategy and nothing below it",
+      { strategy: "delete" },
+      { ...none, source: "override-incomplete" },
+    ],
   ])("%s", async (_case, override, expected) => {
     const tenant = as();
     if (override) {

@@ -9,10 +9,6 @@ type ConsoleWriter = {
 
 export type ConsoleProviderOptions = ObservabilityOptions & {
   readonly writer?: ConsoleWriter;
-  // If true, buffer spans until the root span ends and then print the full
-  // tree at once. If false, each span prints as it ends. Default true —
-  // tree output is dramatically more readable.
-  readonly bufferUntilRoot?: boolean;
 };
 
 // Pretty-print a span-tree rooted at `root` into a multi-line string.
@@ -70,7 +66,6 @@ function groupByParent(
 export function createConsoleProvider(options: ConsoleProviderOptions = {}): ObservabilityProvider {
   const writer = options.writer ?? { log: (_line) => {} };
   const sensitiveConfig = mergeSensitiveConfig(options.sensitiveFilter ?? DEFAULT_SENSITIVE_CONFIG);
-  const bufferUntilRoot = options.bufferUntilRoot !== false;
 
   // Per-trace buffer. Once the root (parentSpanId === undefined) ends, we
   // render and flush. Child spans that arrive after the root ends are
@@ -80,11 +75,6 @@ export function createConsoleProvider(options: ConsoleProviderOptions = {}): Obs
   const rootSeen = new Map<string, RecordedSpan>();
 
   const handleSpanEnd = (span: RecordedSpan) => {
-    if (!bufferUntilRoot) {
-      writer.log(renderTree(span, new Map([[span.parentSpanId, []]])));
-      // skip: flat-print mode already emitted the span, no tree buffering needed
-      return;
-    }
     const bucket = buffer.get(span.traceId) ?? [];
     bucket.push(span);
     buffer.set(span.traceId, bucket);

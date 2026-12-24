@@ -1,25 +1,80 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import {
-  createStaticLocaleResolver,
-  LocaleProvider,
-  PrimitivesProvider,
-} from "@cosmicdrift/kumiko-renderer";
-import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { createSessionEndedSignal, SessionEndedSignalProvider } from "@cosmicdrift/kumiko-renderer";
+import { readActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
+import { act, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { createLoginRoute, isDeepLinkPath, makeAuthGate } from "../auth-gate.tsx";
-import { defaultTranslations } from "../i18n.ts";
-import { type SessionApi, SessionProvider, type SessionState } from "../session.tsx";
 import {
-  clearCsrfCookie,
+  createLoginRoute,
+  isDeepLinkPath,
+  makeAuthGate,
+  makeSessionAuthGate,
+  resolveLoginRedirect,
+  type SessionAuthGateOptions,
+} from "../auth-gate.tsx";
+import { type SessionState, useSession } from "../session.tsx";
+import { emptyResponse, networkFailure } from "./fetch-mock.ts";
+import {
+  clickButton,
+  DraftField,
+  fieldValue,
+  fillIn,
+  gatedApp,
+  installAuthBackend,
+  installLocationMocks,
   makeSessionApi,
+  openAddress,
+  renderUi,
   renderWithProviders,
-  setCsrfCookie,
+  requestsTo,
+  settle,
+  signInWithPassword,
+  startSignedOut,
 } from "./test-utils.tsx";
+
+const backend = installAuthBackend();
+const pageLoads = installLocationMocks();
+
+const protectedChild = <div data-testid="protected">secret</div>;
 
 function CustomLogin(): ReactNode {
   return <div data-testid="custom-login">custom-login</div>;
 }
+
+function LogoutButton(): ReactNode {
+  const { logout } = useSession();
+  return (
+    <button type="button" onClick={() => void logout()}>
+      sign-out
+    </button>
+  );
+}
+
+function renderGate(options: SessionAuthGateOptions = {}): void {
+  renderUi(
+    gatedApp(
+      <>
+        {protectedChild}
+        <LogoutButton />
+      </>,
+      options,
+    ),
+  );
+}
+
+function visitSignedOut(address: string, options: SessionAuthGateOptions = {}): void {
+  openAddress(address);
+  startSignedOut(backend);
+  renderGate(options);
+}
+
+async function signInAt(address: string, options: SessionAuthGateOptions = {}): Promise<void> {
+  visitSignedOut(address, options);
+  await screen.findByLabelText(/^Email/);
+  signInWithPassword();
+}
+
+const expectReplacedWith = (url: string) =>
+  waitFor(() => expect(pageLoads.replace).toHaveBeenCalledWith(url));
 
 describe("isDeepLinkPath", () => {
   test.each([
@@ -39,114 +94,79 @@ describe("isDeepLinkPath", () => {
   });
 });
 
-const protectedChild = <div data-testid="protected">secret</div>;
-
-describe("makeAuthGate", () => {
-  function renderGate(session: SessionApi) {
+describe("what the gate renders per session status", () => {
+  function renderStatus(status: SessionState["status"]) {
     const Gate = makeAuthGate({ loginScreen: CustomLogin });
+    const session =
+      status === "authenticated" ? makeSessionApi() : makeSessionApi({ status, user: null });
     return renderWithProviders(<Gate>{protectedChild}</Gate>, { session });
   }
 
-  test("loading → renders placeholder, not children, not login", () => {
-    const { container } = renderGate(makeSessionApi({ status: "loading", user: null }));
+  test("loading → a non-empty placeholder, neither children nor login", () => {
+    const { container } = renderStatus("loading");
     expect(screen.queryByTestId("protected")).toBeNull();
     expect(screen.queryByTestId("custom-login")).toBeNull();
-    // The placeholder is rendered as a non-empty tree.
     expect(container.firstChild).not.toBeNull();
   });
 
-  test("unauthenticated → renders LoginComponent, not children", () => {
-    renderGate(makeSessionApi({ status: "unauthenticated", user: null }));
+  test("unauthenticated → the login screen, not the children", () => {
+    renderStatus("unauthenticated");
     screen.getByTestId("custom-login");
     expect(screen.queryByTestId("protected")).toBeNull();
   });
 
-  test("authenticated → renders children, not login", () => {
-    renderGate(makeSessionApi());
+  test("authenticated → the children, not the login", () => {
+    renderStatus("authenticated");
     screen.getByTestId("protected");
     expect(screen.queryByTestId("custom-login")).toBeNull();
   });
 });
 
-function LoginWithMfaTrigger({
-  onMfaChallenge,
-}: {
-  readonly onMfaChallenge?: (challengeToken: string) => void;
-}): ReactNode {
-  return (
-    <button type="button" data-testid="trigger-mfa" onClick={() => onMfaChallenge?.("token-123")}>
+type LoginRouteOptions = Parameters<typeof createLoginRoute>[0];
+
+const mfaVerify: LoginRouteOptions = {
+  loginScreen: ({ onMfaChallenge }) => (
+    <button type="button" onClick={() => onMfaChallenge?.("token-123")}>
       trigger
     </button>
-  );
-}
+  ),
+  mfaVerifyScreen: ({ challengeToken }) => <div data-testid="mfa-verify">{challengeToken}</div>,
+};
 
-function CustomMfaVerify({ challengeToken }: { readonly challengeToken: string }): ReactNode {
-  return <div data-testid="mfa-verify">{challengeToken}</div>;
-}
-
-function LoginWithMfaSetupTrigger({
-  onMfaSetupRequired,
-}: {
-  readonly onMfaSetupRequired?: (preauthSetupToken: string, accountLabel: string) => void;
-}): ReactNode {
-  return (
+const mfaSetup: LoginRouteOptions = {
+  loginScreen: ({ onMfaSetupRequired }) => (
     <button
       type="button"
-      data-testid="trigger-mfa-setup"
       onClick={() => onMfaSetupRequired?.("setup-token-123", "user@example.com")}
     >
       trigger
     </button>
-  );
-}
-
-function CustomMfaSetup({
-  preauthSetupToken,
-  accountLabel,
-  onSuccess,
-}: {
-  readonly preauthSetupToken: string;
-  readonly accountLabel: string;
-  readonly onSuccess?: () => void;
-}): ReactNode {
-  return (
+  ),
+  mfaSetupScreen: ({ preauthSetupToken, accountLabel, onSuccess }) => (
     <div data-testid="mfa-setup">
       <span data-testid="mfa-setup-info">
         {preauthSetupToken}:{accountLabel}
       </span>
-      <button type="button" data-testid="complete-mfa-setup" onClick={() => onSuccess?.()}>
+      <button type="button" onClick={() => onSuccess?.()}>
         complete
       </button>
     </div>
-  );
-}
-
-type LoginRouteOptions = Parameters<typeof createLoginRoute>[0];
+  ),
+};
 
 function renderLoginRoute(options: LoginRouteOptions, status: SessionState["status"]) {
   const LoginRoute = createLoginRoute(options);
-  const session = makeSessionApi({ status });
-  return { ...renderWithProviders(<LoginRoute />, { session }), session };
+  return renderWithProviders(<LoginRoute />, { session: makeSessionApi({ status }) });
 }
 
-// makeAuthGate delegates the MFA screen wiring to createLoginRoute, so both mounts must behave alike.
-const mounts: ReadonlyArray<readonly [string, (options: LoginRouteOptions) => void]> = [
-  ["createLoginRoute", (options) => void renderLoginRoute(options, "unauthenticated")],
-  [
-    "makeAuthGate",
-    (options) => {
-      const Gate = makeAuthGate(options);
-      const session = makeSessionApi({ status: "unauthenticated" });
-      renderWithProviders(<Gate>{protectedChild}</Gate>, { session });
-    },
-  ],
-];
-
-const mfaVerify = { loginScreen: LoginWithMfaTrigger, mfaVerifyScreen: CustomMfaVerify };
-const mfaSetup = { loginScreen: LoginWithMfaSetupTrigger, mfaSetupScreen: CustomMfaSetup };
+function renderAuthGate(options: LoginRouteOptions) {
+  const Gate = makeAuthGate(options);
+  const session = makeSessionApi({ status: "unauthenticated" });
+  return renderWithProviders(<Gate>{protectedChild}</Gate>, { session });
+}
 
 describe("createLoginRoute", () => {
-  test("authenticated + onAuthenticated → renders nothing, fires onAuthenticated exactly once", () => {
+  test("authenticated + onAuthenticated → renders nothing, fires it exactly once", () => {
     const onAuthenticated = mock(() => {});
     const options = { loginScreen: CustomLogin, onAuthenticated };
     const { container } = renderLoginRoute(options, "authenticated");
@@ -154,15 +174,9 @@ describe("createLoginRoute", () => {
     expect(onAuthenticated).toHaveBeenCalledTimes(1);
   });
 
-  test("authenticated without onAuthenticated → LoginComponent (standalone mount)", () => {
+  test("authenticated without onAuthenticated → the login screen (standalone mount)", () => {
     renderLoginRoute({ loginScreen: CustomLogin }, "authenticated");
     screen.getByTestId("custom-login");
-  });
-
-  test.each(mounts)("%s: onMfaChallenge → MfaVerifyComponent with the token", (_name, mount) => {
-    mount(mfaVerify);
-    fireEvent.click(screen.getByTestId("trigger-mfa"));
-    expect(screen.getByTestId("mfa-verify").textContent).toBe("token-123");
   });
 
   // An app that wires its own onMfaChallenge but forgets mfaVerifyScreen still gets the callback;
@@ -170,138 +184,338 @@ describe("createLoginRoute", () => {
   test("without mfaVerifyScreen → loginScreenProps.onMfaChallenge gets the token", () => {
     const onMfaChallenge = mock<(challengeToken: string) => void>();
     renderLoginRoute(
-      { loginScreen: LoginWithMfaTrigger, loginScreenProps: { onMfaChallenge } },
+      { loginScreen: mfaVerify.loginScreen, loginScreenProps: { onMfaChallenge } },
       "unauthenticated",
     );
-    fireEvent.click(screen.getByTestId("trigger-mfa"));
+    clickButton("trigger");
     expect(onMfaChallenge).toHaveBeenCalledWith("token-123");
     expect(screen.queryByTestId("mfa-verify")).toBeNull();
   });
 
-  test.each(mounts)("%s: onMfaSetupRequired → setup screen with token + label", (_name, mount) => {
+  test("a finished MFA setup clears the request and refreshes the session", async () => {
+    const { session } = renderLoginRoute(mfaSetup, "unauthenticated");
+    clickButton("trigger");
+    screen.getByTestId("mfa-setup");
+    clickButton("complete");
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId("mfa-setup")).toBeNull());
+  });
+});
+
+const renderSignedOutLoginRoute = (options: LoginRouteOptions) =>
+  renderLoginRoute(options, "unauthenticated");
+
+// makeAuthGate delegates the MFA screen wiring to createLoginRoute: both must behave alike.
+describe.each([
+  ["createLoginRoute", renderSignedOutLoginRoute],
+  ["makeAuthGate", renderAuthGate],
+])("MFA screens below %s", (_name, mount) => {
+  test("a challenge opens the verify screen with the token", () => {
+    mount(mfaVerify);
+    clickButton("trigger");
+    expect(screen.getByTestId("mfa-verify").textContent).toBe("token-123");
+  });
+
+  test("a required setup opens the setup screen with token and account label", () => {
     mount(mfaSetup);
-    fireEvent.click(screen.getByTestId("trigger-mfa-setup"));
+    clickButton("trigger");
     expect(screen.getByTestId("mfa-setup-info").textContent).toBe(
       "setup-token-123:user@example.com",
     );
   });
-
-  test("MfaSetupComponent onSuccess → clears the request and refreshes the session", async () => {
-    const { session } = renderLoginRoute(mfaSetup, "unauthenticated");
-    fireEvent.click(screen.getByTestId("trigger-mfa-setup"));
-    screen.getByTestId("mfa-setup");
-    fireEvent.click(screen.getByTestId("complete-mfa-setup"));
-    expect(session.refresh).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      expect(screen.queryByTestId("mfa-setup")).toBeNull();
-    });
-  });
 });
 
-// Real SessionProvider (no mocked SessionContext) — proves the actual
-// bootstrap-failure wiring end to end: hasLikelyAuthSession → fetchTenants
-// throws → doRefresh catches → "error" status → SessionBootstrapErrorScreen.
-// Uses makeAuthGate + SessionProvider directly instead of makeSessionAuthGate:
-// client-plugin.test.tsx mocks makeSessionAuthGate process-wide via bun:test's
-// shared module registry, which would silently no-op it here too.
-describe("makeSessionAuthGate — session bootstrap failure", () => {
-  const resolver = createStaticLocaleResolver({ locale: "en" });
-  const originalFetch = globalThis.fetch;
-
-  function renderRealSession(ui: ReactNode) {
-    return render(
-      <PrimitivesProvider value={defaultPrimitives}>
-        <LocaleProvider resolver={resolver} fallbackBundles={[defaultTranslations]}>
-          <SessionProvider>{ui}</SessionProvider>
-        </LocaleProvider>
-      </PrimitivesProvider>,
-    );
-  }
-
-  beforeEach(() => {
-    setCsrfCookie("gate-test-token");
-  });
-
-  afterEach(() => {
-    clearCsrfCookie();
-    globalThis.fetch = originalFetch;
-  });
-
-  const tenantsOk = () =>
-    new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), { status: 200 });
-
-  function stubFetch(routes: Record<string, () => Response>) {
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      return routes[url]?.() ?? new Response(null, { status: 404 });
-    }) as unknown as typeof fetch;
-  }
-
-  function renderGatedApp() {
-    const Gate = makeAuthGate();
-    renderRealSession(<Gate>{protectedChild}</Gate>);
-  }
-
-  async function expectErrorScreen(httpStatus: string) {
-    const errorScreen = await waitFor(() => screen.getByTestId("session-bootstrap-error"));
+describe("the session cannot be read at start", () => {
+  async function expectErrorScreen(httpStatus: string): Promise<void> {
+    const errorScreen = await screen.findByTestId("session-bootstrap-error");
     expect(errorScreen.getAttribute("data-http-status")).toBe(httpStatus);
     expect(screen.queryByTestId("protected")).toBeNull();
   }
 
-  test("429 on GET /auth/tenants → error screen with status 429; retry recovers", async () => {
-    let tenantsCalls = 0;
-    const user = { id: "u1", email: "u@example.com", displayName: "U", roles: "[]" };
-    stubFetch({
-      "/api/auth/tenants": () => {
-        tenantsCalls++;
-        return tenantsCalls === 1 ? new Response(null, { status: 429 }) : tenantsOk();
-      },
-      "/api/query": () => new Response(JSON.stringify({ data: user }), { status: 200 }),
-    });
-    renderGatedApp();
+  test("429 on the tenants → error screen with the status; the retry recovers", async () => {
+    backend.nextAnswers["/api/auth/tenants"] = emptyResponse(429);
+    renderGate();
     await expectErrorScreen("429");
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    clickButton("Try again");
 
-    await waitFor(() => {
-      screen.getByTestId("protected");
-    });
-    expect(tenantsCalls).toBe(2);
+    await screen.findByTestId("protected");
+    expect(requestsTo(backend, "/api/auth/tenants")).toHaveLength(2);
   });
 
-  test("500 on POST /api/query (user:me) → error screen with status 500", async () => {
-    stubFetch({
-      "/api/auth/tenants": tenantsOk,
-      "/api/query": () => new Response(null, { status: 500 }),
-    });
-    renderGatedApp();
-    await expectErrorScreen("500");
-  });
-
-  test("network failure on GET /auth/tenants → error screen with status network", async () => {
-    globalThis.fetch = mock(async () => {
-      throw new TypeError("Failed to fetch");
-    }) as unknown as typeof fetch;
-    renderGatedApp();
+  test("a network failure → error screen with status network", async () => {
+    backend.answers["/api/auth/tenants"] = networkFailure;
+    renderGate();
     await expectErrorScreen("network");
   });
 
-  test("permanent 500 → Sign out button posts /api/auth/logout", async () => {
-    const logoutCalls: string[] = [];
-    stubFetch({
-      "/api/auth/logout": () => {
-        logoutCalls.push("/api/auth/logout");
-        return new Response(null, { status: 200 });
-      },
-      "/api/auth/tenants": tenantsOk,
-      "/api/query": () => new Response(null, { status: 500 }),
-    });
-    renderGatedApp();
+  test("a lasting 500 on user:me → error screen whose Sign out button logs out", async () => {
+    backend.answers["/api/query"] = emptyResponse(500);
+    renderGate();
+    await expectErrorScreen("500");
 
-    await waitFor(() => screen.getByTestId("session-bootstrap-error"));
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await waitFor(() => {
-      expect(logoutCalls).toEqual(["/api/auth/logout"]);
-    });
+    clickButton("Sign out");
+    await waitFor(() => expect(requestsTo(backend, "/api/auth/logout")).toHaveLength(1));
+  });
+});
+
+describe("auth gate with loginUrl", () => {
+  test("a signed-out visit redirects there with the current path as next", async () => {
+    visitSignedOut("/a/settings?tab=2", { loginUrl: "https://example.com/login" });
+
+    await waitFor(() => expect(pageLoads.replace).toHaveBeenCalledTimes(1));
+    expect(pageLoads.replace).toHaveBeenCalledWith(
+      "https://example.com/login?next=%2Fa%2Fsettings%3Ftab%3D2",
+    );
+    expect(screen.queryByTestId("protected")).toBeNull();
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+  });
+
+  test("a function loginUrl gets the active locale and the current path", async () => {
+    const buildUrl = mock(
+      (locale: string, returnPath: string) =>
+        `/${locale}/login?next=${encodeURIComponent(returnPath)}`,
+    );
+    visitSignedOut("/a/settings?tab=2", { loginUrl: buildUrl });
+
+    await waitFor(() => expect(pageLoads.replace).toHaveBeenCalledTimes(1));
+    expect(buildUrl).toHaveBeenCalledWith("en", "/a/settings?tab=2");
+    expect(pageLoads.replace).toHaveBeenCalledWith("/en/login?next=%2Fa%2Fsettings%3Ftab%3D2");
+  });
+
+  test.each<[string, string, SessionAuthGateOptions["loginUrl"]]>([
+    ["/login", "the same path", "/login"],
+    ["/login?next=%2Fa%2Fsettings", "the same path", "/login"],
+    ["/en/login?next=%2Fa%2Fsettings", "the same path", "/en/login"],
+    ["/en/login?next=%2Fa%2Fsettings", "a builder", (locale) => `/${locale}/login`],
+  ])(
+    "on the login page itself (%s, loginUrl is %s) the login screen shows",
+    async (address, _kind, loginUrl) => {
+      visitSignedOut(address, { loginUrl });
+
+      await settle();
+      expect(pageLoads.replace).not.toHaveBeenCalled();
+      screen.getByLabelText(/password/i);
+    },
+  );
+
+  test("without loginUrl the built-in login screen renders and nothing navigates", async () => {
+    visitSignedOut("/");
+
+    await screen.findByLabelText(/password/i);
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+
+  test("a signed-in visit does not redirect", async () => {
+    renderGate({ loginUrl: "/login" });
+
+    await screen.findByTestId("protected");
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+
+  test("a javascript: URL is refused when the gate is built and when a builder returns it", () => {
+    const address = { origin: "https://app.example", pathname: "/a", search: "", hash: "" };
+
+    expect(() => makeSessionAuthGate({ loginUrl: "javascript:alert(1)" })).toThrow(/loginUrl/);
+    expect(() => resolveLoginRedirect(() => "javascript:alert(1)", "en", address)).toThrow(
+      /loginUrl/,
+    );
+  });
+
+  test("a builder returning an invalid URL falls back to the login screen", async () => {
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    visitSignedOut("/a/settings", { loginUrl: () => "javascript:alert(1)" });
+
+    await screen.findByLabelText(/password/i);
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+});
+
+const stubScreen =
+  (label: string, landingPath?: string) =>
+  ({ onSuccess }: { readonly onSuccess?: (landingPath?: string) => void }): ReactNode => (
+    <button type="button" onClick={() => onSuccess?.(landingPath)}>
+      {label}
+    </button>
+  );
+
+describe("where a sign-in on the login route leads", () => {
+  const NEXT_ROUTE = "/login?next=%2Fa%2Fsettings%3Ftab%3D2";
+
+  test("a password login follows a valid next", async () => {
+    await signInAt(NEXT_ROUTE, { loginUrl: "/login" });
+
+    await expectReplacedWith("/a/settings?tab=2");
+  });
+
+  test("a successful MFA verify follows a valid next", async () => {
+    backend.loginFactor = { mfaRequired: true, challengeToken: "ch-1" };
+    await signInAt(NEXT_ROUTE, { loginUrl: "/login", mfaVerifyScreen: stubScreen("verify-mfa") });
+    await screen.findByRole("button", { name: "verify-mfa" });
+    clickButton("verify-mfa");
+
+    await expectReplacedWith("/a/settings?tab=2");
+  });
+
+  test("a successful MFA setup refreshes the session, then follows a valid next", async () => {
+    backend.loginFactor = { mfaSetupRequired: true, preauthSetupToken: "pre-1" };
+    await signInAt(NEXT_ROUTE, { loginUrl: "/login", mfaSetupScreen: stubScreen("setup-mfa") });
+    await screen.findByRole("button", { name: "setup-mfa" });
+    clickButton("setup-mfa");
+
+    await expectReplacedWith("/a/settings?tab=2");
+    screen.getByTestId("protected");
+  });
+
+  test("an open-redirect next is ignored", async () => {
+    await signInAt("/login?next=%2F%2Fevil.example", { loginUrl: "/login" });
+
+    await screen.findByTestId("protected");
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("where a sign-in without loginUrl leads", () => {
+  beforeEach(() => {
+    backend.landingPath = "/home";
+  });
+
+  test("on /members the page is kept after login", async () => {
+    await signInAt("/members");
+
+    await screen.findByTestId("protected");
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["on /members a next in the URL still wins", "/members?next=%2Fmembers%2F7", "/members/7"],
+    ["on / the postAuthLanding wins", "/", "/home"],
+    ["on the built-in login route the postAuthLanding wins", "/login", "/home"],
+  ])("%s", async (_label, address, target) => {
+    await signInAt(address);
+
+    await expectReplacedWith(target);
+  });
+
+  test("a successful MFA verify on /members keeps the page", async () => {
+    backend.loginFactor = { mfaRequired: true, challengeToken: "ch-1" };
+    await signInAt("/members", { mfaVerifyScreen: stubScreen("verify-mfa", "/home") });
+    await screen.findByRole("button", { name: "verify-mfa" });
+    clickButton("verify-mfa");
+
+    await settle();
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("where a logout leads", () => {
+  async function signInAndLogout(options: SessionAuthGateOptions): Promise<void> {
+    renderGate(options);
+    await screen.findByTestId("protected");
+    clickButton("sign-out");
+  }
+
+  test("to postLogoutUrl, without reload and without racing the login redirect", async () => {
+    await signInAndLogout({ postLogoutUrl: "https://example.com/bye", loginUrl: "/login" });
+
+    await waitFor(() => expect(pageLoads.assign).toHaveBeenCalledWith("https://example.com/bye"));
+    expect(pageLoads.reload).not.toHaveBeenCalled();
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+
+  test.each<[string, SessionAuthGateOptions]>([
+    ["without postLogoutUrl", {}],
+    ["with only a loginUrl, which must not redirect meanwhile", { loginUrl: "/login" }],
+  ])("%s the page reloads once and stays until then", async (_label, options) => {
+    await signInAndLogout(options);
+
+    await waitFor(() => expect(pageLoads.reload).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(pageLoads.reload).toHaveBeenCalledTimes(1);
+    expect(pageLoads.assign).not.toHaveBeenCalled();
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+    screen.getByTestId("protected");
+  });
+});
+
+// notify → state reset → the gate swaps the children for the real login screen, or covers them.
+describe("the server ended the session", () => {
+  const SESSION_ENDED_TEXT = "Your session has ended. Please sign in again.";
+
+  function renderWithSignal(app: ReactNode, options: SessionAuthGateOptions = {}) {
+    const signal = createSessionEndedSignal();
+    renderUi(
+      <SessionEndedSignalProvider signal={signal}>
+        {gatedApp(app, options)}
+      </SessionEndedSignalProvider>,
+    );
+    return () => act(() => signal.notify());
+  }
+
+  async function endSessionOverDraft(options: SessionAuthGateOptions = {}): Promise<void> {
+    const endSession = renderWithSignal(<DraftField />, options);
+    await screen.findByLabelText("draft");
+    fillIn("draft", "half typed");
+    endSession();
+    await screen.findByRole("dialog");
+  }
+
+  test("the login screen with the hint replaces the children", async () => {
+    const endSession = renderWithSignal(protectedChild);
+    await screen.findByTestId("protected");
+
+    endSession();
+
+    await screen.findByText(SESSION_ENDED_TEXT);
+    expect(screen.queryByTestId("protected")).toBeNull();
+  });
+
+  test("a visitor who was never signed in sees no hint", async () => {
+    backend.signedIn = false;
+    const endSession = renderWithSignal(protectedChild);
+    await screen.findByLabelText(/password/i);
+
+    endSession();
+
+    expect(screen.queryByText(SESSION_ENDED_TEXT)).toBeNull();
+  });
+
+  test("unsaved input survives under a login dialog", async () => {
+    await endSessionOverDraft();
+
+    await screen.findByText(SESSION_ENDED_TEXT);
+    expect(fieldValue("draft")).toBe("half typed");
+    // Another tab may sign in to a different administration; this page must keep naming its own.
+    expect(readActiveTenantId()).toBe("t1");
+  });
+
+  test("signing in as the same user closes the dialog and keeps the input usable", async () => {
+    await endSessionOverDraft();
+
+    signInWithPassword();
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fieldValue("draft")).toBe("half typed");
+    fillIn("draft", "half typed, done");
+    expect(fieldValue("draft")).toBe("half typed, done");
+    expect(pageLoads.reload).not.toHaveBeenCalled();
+    expect(pageLoads.replace).not.toHaveBeenCalled();
+  });
+
+  test("signing in as another user reloads the page", async () => {
+    await endSessionOverDraft();
+    backend.user.id = "u2";
+
+    signInWithPassword();
+
+    await waitFor(() => expect(pageLoads.reload).toHaveBeenCalledTimes(1));
+  });
+
+  test("with a loginUrl the dialog shows instead of a redirect when input is kept", async () => {
+    await endSessionOverDraft({ loginUrl: "https://example.com/login" });
+
+    expect(pageLoads.replace).not.toHaveBeenCalled();
   });
 });

@@ -167,6 +167,10 @@ function isWorking(entry: UnsubscribePlan["entries"][number]): boolean {
   return entry.state !== "locked";
 }
 
+function isLockedHere(plan: UnsubscribePlan): boolean {
+  return plan.entries.some((entry) => !isWorking(entry) && entry.tenantId === plan.linkTenantId);
+}
+
 // Only the ways the category really has are promised as unchanged.
 function otherWaysKey(plan: UnsubscribePlan): string | null {
   if (plan.hasInAppChannel && plan.hasPushChannel) return "mail.unsubscribe.scopeRestAppPhone";
@@ -196,7 +200,7 @@ function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   const lines: string[] = [];
   const works = plan.entries.some(isWorking);
   const locked = plan.entries.filter((entry) => !isWorking(entry));
-  const lockedHere = locked.some((entry) => entry.tenantId === plan.linkTenantId);
+  const lockedHere = isLockedHere(plan);
   const lockedElsewhere = locked.some((entry) => entry.tenantId !== plan.linkTenantId);
   // Separate "elsewhere it stops" and "elsewhere it keeps coming" sentences would contradict each other.
   const mixedElsewhere = lockedHere && works && lockedElsewhere;
@@ -263,8 +267,11 @@ function doneText(state: UnsubscribePageState & { kind: "unsubscribed" }, lang: 
 ${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, state.undoMode === undefined ? "mail.unsubscribe.undoButton" : UNDO_BUTTON_KEY[state.undoMode]), "button secondary")}`;
   // The topic page carries the name of the topic; the message is then the per-tenant sentence.
   if (state.plan !== undefined) {
+    const titleKey = isLockedHere(state.plan)
+      ? "mail.unsubscribe.topicDoneElsewhereTitle"
+      : "mail.unsubscribe.topicDoneTitle";
     return {
-      title: mailT(lang, "mail.unsubscribe.topicDoneTitle", { topic: state.plan.topic }),
+      title: mailT(lang, titleKey, { topic: state.plan.topic }),
       bodyHtml: `${scope.trimStart()}${undo}`,
     };
   }

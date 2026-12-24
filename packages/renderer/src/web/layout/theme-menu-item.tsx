@@ -5,7 +5,6 @@ import { useThemeToggleLabel } from "./theme-label.ts";
 export type ThemeMenuItemProps = {
   readonly lightIcon?: ReactNode;
   readonly darkIcon?: ReactNode;
-  readonly autoIcon?: ReactNode;
   readonly titleInDark?: string;
   readonly titleInLight?: string;
   readonly titleForAuto?: string;
@@ -16,7 +15,6 @@ export type ThemeMenuItemProps = {
 export function ThemeMenuItem({
   lightIcon = "☀",
   darkIcon = "☾",
-  autoIcon = "◐",
   titleInDark,
   titleInLight,
   titleForAuto,
@@ -27,7 +25,7 @@ export function ThemeMenuItem({
     titleInLight,
     titleForAuto,
   });
-  const icons = { light: lightIcon, dark: darkIcon, auto: autoIcon };
+  const icons = { light: lightIcon, dark: darkIcon, auto: "◐" };
   return (
     <DropdownMenuItem
       data-testid={testId}

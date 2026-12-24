@@ -87,9 +87,8 @@ export type DataAttributes = Readonly<Record<`data-${string}`, string>>;
 
 /** Structural marker a top-level `actions` node can carry so DefaultForm's
  *  sticky-footer split treats it as the pinned primary action even
- *  though it isn't a `Button` with `type="submit"` — e.g. RenderEdit's
- *  footer-slot mount, whose actual rendered button is opaque app code the
- *  split can't inspect (see `ScreenSlots.footerPrimary`). */
+ *  though it isn't a `Button` with `type="submit"`, e.g. the wizard's
+ *  save-and-close button. */
 export const STICKY_PRIMARY_ACTION_PROP = "kumikoStickyPrimaryAction" as const;
 
 export type StickyPrimaryActionMarker = Partial<Record<typeof STICKY_PRIMARY_ACTION_PROP, boolean>>;
@@ -989,9 +988,6 @@ type LightboxBaseProps = {
   /** Controls for the shown image, e.g. a download button. Rendered in the
    *  top-left corner; with a set the app picks the image from its `index`. */
   readonly actions?: ReactNode;
-  /** `false` hides the `{current} / {total}` counter of a set, for images
-   *  that carry their own. Default `true`. */
-  readonly showPosition?: boolean;
 };
 
 /** Image lightbox — full-size preview on click. Web renders Radix overlay;

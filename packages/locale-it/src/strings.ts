@@ -2071,6 +2071,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptTitle": "Non cambia nulla",
   "mail.unsubscribe.keptMessage": "Non hai cambiato nulla. Le e-mail arrivano come prima.",
   "mail.unsubscribe.topicDoneTitle": "Fatto. {topic} non arriva più via e-mail.",
+  "mail.unsubscribe.topicDoneElsewhereTitle":
+    "Salvato. {topic} continua ad arrivare da questa amministrazione.",
   "mail.unsubscribe.undoButtonImmediate": "Riattiva",
   "mail.unsubscribe.undoButtonWhenUnread": "Riattiva come prima: solo se non letto",
   "mail.unsubscribe.undoButtonPrevious": "Riattiva come prima",

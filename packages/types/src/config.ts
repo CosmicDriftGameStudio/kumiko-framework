@@ -751,18 +751,10 @@ export type RegistrarExtensionHooks = {
   readonly postDelete?: PostDeleteHookFn;
 };
 
-export type UiExtensionDef = {
-  readonly editSection?: string;
-  readonly listColumns?: string;
-  readonly filters?: string;
-};
-
 export type RegistrarExtensionDef = {
   readonly onRegister?: (entityName: string, options?: Record<string, unknown>) => void;
   readonly extendSchema?: (entityName: string) => Record<string, EntityFieldDefinition>;
   readonly hooks?: RegistrarExtensionHooks;
-  readonly extendSearch?: (entityName: string) => Record<string, unknown>;
-  readonly uiExtension?: UiExtensionDef;
 };
 
 export type RegistrarExtensionRegistration = {

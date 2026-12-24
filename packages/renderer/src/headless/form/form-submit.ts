@@ -159,9 +159,7 @@ function buildSubmitPayload<TValues extends FormValues>(
   forceIncludeEmpty: ReadonlySet<string>,
 ): unknown {
   const withoutSeeds = (): TValues =>
-    config.stripEmptySeeds === false
-      ? snapshot.values
-      : stripUntouchedEmptyStrings(snapshot.values, snapshot.initial, forceIncludeEmpty);
+    stripUntouchedEmptyStrings(snapshot.values, snapshot.initial, forceIncludeEmpty);
   let payload: unknown;
   if (config.buildPayload) {
     payload = config.buildPayload(snapshot, omitPayloadFields(withoutSeeds(), omitFields));

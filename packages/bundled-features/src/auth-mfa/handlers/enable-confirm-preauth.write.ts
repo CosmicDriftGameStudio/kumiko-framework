@@ -24,16 +24,11 @@ export type EnableConfirmPreauthOptions = {
   // Must match the secret enable-start-preauth.write.ts signs setupTokens
   // with — same secret + format as the session-authed enable-confirm.
   readonly setupTokenSecret: string;
-  readonly maxAttempts?: number;
-  readonly lockoutMinutes?: number;
 };
 
 // Pre-auth twin of enable-confirm.write.ts: identity comes from the setupToken, there is no session
 // yet. A successful call completes the blocked login, so it also derives the session.
 export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOptions) {
-  const maxAttempts = opts.maxAttempts ?? MFA_VERIFY_MAX_ATTEMPTS;
-  const lockoutMinutes = opts.lockoutMinutes ?? MFA_VERIFY_LOCKOUT_MINUTES;
-
   return defineWriteHandler({
     name: "enable-confirm-preauth",
     schema: z.object({
@@ -88,7 +83,12 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       if (locked) return locked;
 
       if (verifyTotp(base32Decode(totpSecretBase32), event.payload.code) === false) {
-        await recordFailedMfaVerifyAttempt(redis, userId, maxAttempts, lockoutMinutes);
+        await recordFailedMfaVerifyAttempt(
+          redis,
+          userId,
+          MFA_VERIFY_MAX_ATTEMPTS,
+          MFA_VERIFY_LOCKOUT_MINUTES,
+        );
         return invalidTotpCode();
       }
 

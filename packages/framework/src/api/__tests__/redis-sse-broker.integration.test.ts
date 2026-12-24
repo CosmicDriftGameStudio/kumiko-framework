@@ -152,6 +152,19 @@ describe("access invalidation between pods", () => {
   });
 });
 
+test("closing a pod again waits for the same end and does not fail", async () => {
+  const pod = startPod();
+  let ended = false;
+  const first = pod.close().then(() => {
+    ended = true;
+  });
+
+  await pod.close();
+  expect(ended).toBe(true);
+  await first;
+  await expect(pod.close()).resolves.toBeUndefined();
+});
+
 describe("createDefaultSseBroker", () => {
   test("with REDIS_URL its events reach other pods", async () => {
     const environment = { REDIS_URL: testRedis.redisUrl };

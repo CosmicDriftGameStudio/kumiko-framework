@@ -198,7 +198,7 @@ export function renderDataCell(
   colIndex: number,
   opensOnClick: boolean,
 ): ReactNode {
-  const { getCellTestId, onCellChange, onRowClick, tableTranslate, tableLocale } = m;
+  const { onCellChange, onRowClick, tableTranslate, tableLocale } = m;
   const bodyPin = m.pins.bodyCell(col.field);
   const linksFirstCell = colIndex === 0 && opensOnClick && onCellChange === undefined;
   const wrapsCellInOpener = linksFirstCell && col.hint === undefined;
@@ -207,7 +207,7 @@ export function renderDataCell(
   return (
     <TableCell
       key={col.field}
-      data-testid={getCellTestId?.(row, col.field) ?? `cell-${row.id}-${col.field}`}
+      data-testid={`cell-${row.id}-${col.field}`}
       data-highlighted={col.highlighted === true ? "true" : undefined}
       className={cn(
         dataCellClassName(m, row, col, colIndex, bodyPin.className),

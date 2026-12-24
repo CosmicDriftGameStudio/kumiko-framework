@@ -100,7 +100,7 @@ export async function startDueBroadcasts(ctx: JobContext): Promise<void> {
   // skip: nothing is being sent, no tenant has work
   if (due.length === 0) return;
   const { jobRunner } = ctx.services;
-  if (!jobRunner || !("dispatch" in jobRunner) || typeof jobRunner.dispatch !== "function") {
+  if (jobRunner?.dispatch === undefined) {
     throw new InternalError({
       message: "broadcasts: the send job has no job runner to dispatch by",
     });

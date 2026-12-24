@@ -5,6 +5,7 @@ import type { PrincipalStatusPlugin, TenantLifecycleStatusPlugin } from "./activ
 import type { TenantDataExtensionHooks } from "./extensions/tenant-data.ts";
 import type { TenantResourceExtensionHooks } from "./extensions/tenant-resource.ts";
 import type { UserDataExtensionOptions } from "./extensions/user-data.ts";
+import type { RetentionHoldPlugin } from "./retention-hold.ts";
 import type { AssignableFromRole } from "./role-assignment.ts";
 import { TENANT_TIER_RESOLVER_EXT, type TierResolverPlugin } from "./tier-resolver-extension.ts";
 
@@ -200,6 +201,12 @@ export const EXT_PRINCIPAL_STATUS = "principalStatus" as const;
 export const EXT_TENANT_LIFECYCLE_STATUS = "tenantLifecycleStatus" as const;
 
 /**
+ * `retentionHold` — which rows a tenant must still keep under a blockDelete retention, fulfilled
+ * by the bundled `data-retention` feature and asked by the soft-delete cleanup before it purges.
+ */
+export const EXT_RETENTION_HOLD = "retentionHold" as const;
+
+/**
  * `assignableRole` — an app declares a membership role as assignable:
  * `r.applyExtension({ name: EXT_ASSIGNABLE_ROLE, entity: "<RoleName>", assignableFrom? })`
  * (`assignableFrom` defaults to "Admin").
@@ -228,6 +235,7 @@ declare module "@cosmicdrift/kumiko-framework/engine" {
     [EXT_DERIVATIVE_OVERLAY_RESOLVER]: OverlayResolverPlugin;
     [EXT_PRINCIPAL_STATUS]: PrincipalStatusPlugin;
     [EXT_TENANT_LIFECYCLE_STATUS]: TenantLifecycleStatusPlugin;
+    [EXT_RETENTION_HOLD]: RetentionHoldPlugin;
     [EXT_ASSIGNABLE_ROLE]: { readonly assignableFrom?: AssignableFromRole };
     [EXT_STORAGE_PROVIDER]: TenantResourceExtensionHooks;
     [EXT_SEARCH_ADAPTER]: TenantResourceExtensionHooks;

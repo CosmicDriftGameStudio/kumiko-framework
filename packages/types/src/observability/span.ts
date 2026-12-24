@@ -15,7 +15,6 @@ export type SpanKind = "internal" | "server" | "client" | "producer" | "consumer
 export type SerializedTraceContext = {
   readonly traceId: string;
   readonly spanId: string;
-  readonly baggage?: Readonly<Record<string, string>>;
 };
 
 export type StartSpanOptions = {

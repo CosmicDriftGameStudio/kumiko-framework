@@ -32,15 +32,12 @@ export type LocaleOption = {
 export type LanguageSwitcherProps = {
   /** Selectable locales. Order = display order in the menu. */
   readonly locales: readonly LocaleOption[];
-  /** Icon slot left of the button label. Default: 🌐. */
+  /** Icon slot left of the language code. Default: 🌐. */
   readonly icon?: ReactNode;
   /** aria-label + title of the trigger. Default: translated "kumiko.nav.language". */
   readonly label?: string;
-  /** What the trigger shows next to the icon: the uppercase code (default), the active
-   *  locale's label, or the icon only. aria-label/title are unaffected. */
-  readonly triggerContent?: "code" | "label" | "icon-only";
-  /** `default`: icon plus code/label button. `chip`: compact monospace chip with
-   *  the uppercase code in a border; `icon` and `triggerContent` are ignored. */
+  /** `default`: button with icon and uppercase code. `chip`: compact monospace chip with
+   *  the uppercase code in a border; `icon` is ignored. */
   readonly variant?: "default" | "chip";
   readonly testId?: string;
   /** Called after the resolver switched, e.g. to save the choice on the signed-in user. */
@@ -54,7 +51,6 @@ export function LanguageSwitcher({
   locales,
   icon = "🌐",
   label,
-  triggerContent = "code",
   variant = "default",
   testId,
   onSelect,
@@ -107,12 +103,7 @@ export function LanguageSwitcher({
         >
           {variant === "chip" && (activeOption?.code ?? activeLocale.slice(0, 2)).toUpperCase()}
           {variant === "default" && <span aria-hidden="true">{icon}</span>}
-          {variant === "default" && triggerContent === "label" && (
-            <span className="text-xs text-muted-foreground">
-              {activeOption?.label ?? activeLocale.slice(0, 2)}
-            </span>
-          )}
-          {variant === "default" && triggerContent === "code" && (
+          {variant === "default" && (
             <span className="uppercase text-xs text-muted-foreground">
               {activeOption?.code ?? activeLocale.slice(0, 2)}
             </span>

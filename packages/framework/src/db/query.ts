@@ -789,7 +789,6 @@ export type UpsertOnConflictOptions = {
 
 export type DeleteManyBatchedOptions = {
   readonly limit: number;
-  readonly maxBatches?: number;
   /** Row id field for the LIMIT subquery. Default `id`. */
   readonly idColumn?: string;
 };
@@ -1072,12 +1071,11 @@ export async function deleteManyBatched(
   const idCol = info.columnOf(idField);
   const tableQ = quoteIdent(info.name);
   const idQ = quoteIdent(idCol);
-  const maxBatches = options.maxBatches ?? Number.POSITIVE_INFINITY;
 
   let deleted = 0;
   let batches = 0;
 
-  while (batches < maxBatches) {
+  while (true) {
     const limitIdx = w.values.length + 1;
     const params = [...w.values, limit];
     const sqlText = `DELETE FROM ${tableQ} WHERE ${idQ} IN (
@@ -1089,10 +1087,8 @@ export async function deleteManyBatched(
     });
     batches++;
     deleted += rows.length;
-    if (rows.length < limit) break;
+    if (rows.length < limit) return { deleted, batches };
   }
-
-  return { deleted, batches };
 }
 
 function beginnableClientOrThrow(db: unknown, caller: string): RawClientWithBegin {

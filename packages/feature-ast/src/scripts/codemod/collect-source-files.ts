@@ -12,21 +12,15 @@ export const BUILD_AND_VENDOR_DIR_NAMES: readonly string[] = [
 
 export interface CollectSourceFilesOptions {
   readonly isMigratableFile: (name: string) => boolean;
-  readonly extraSkippedDirNames?: readonly string[];
 }
 
 export function collectSourceFiles(
   paths: readonly string[],
   options: CollectSourceFilesOptions,
 ): string[] {
-  const skippedDirNames = new Set([
-    ...BUILD_AND_VENDOR_DIR_NAMES,
-    ...(options.extraSkippedDirNames ?? []),
-  ]);
-
   function walkDir(dir: string, out: string[]): void {
     for (const name of readdirSync(dir)) {
-      if (skippedDirNames.has(name)) continue;
+      if (BUILD_AND_VENDOR_DIR_NAMES.includes(name)) continue;
       const full = join(dir, name);
       const stat = lstatSync(full);
       // Symlinks can point back at a parent directory (workspace links) and loop forever.

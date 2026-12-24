@@ -21,7 +21,6 @@ import { type DocumentCaptureRule, registerCapture, validateCaptureRules } from 
 import {
   DEFAULT_ADMIN_ROLES,
   DEFAULT_DOCUMENT_ACCESS,
-  DEFAULT_EXPIRING_WITHIN_DAYS,
   DOCUMENT_ENTITY,
   DOCUMENT_LINK_ENTITY,
   DOCUMENTS_FEATURE_NAME,
@@ -71,8 +70,6 @@ export type DocumentsFeatureOptions = {
   readonly access?: AccessRule | DocumentsAccess;
   /** Roles that see every document of their tenant whose file owner they can read, without a link. */
   readonly adminRoles?: readonly string[];
-  /** Window of the "expiring" bucket in expiry-overview. Default 30 days. */
-  readonly expiringWithinDays?: number;
   /** Header buttons of the document list screen (same shape as projectionList `toolbarActions`), e.g. a primary navigate to an upload screen. Without it the list has none. */
   readonly listToolbarActions?: ProjectionListScreenDefinition["toolbarActions"];
 };
@@ -225,9 +222,8 @@ function registerDocuments(
   for (const entityType of linkTargets) {
     r.queryHandler(createForTypeQuery(access.read, linkTargets, entityType));
   }
-  const expiringWithinDays = opts.expiringWithinDays ?? DEFAULT_EXPIRING_WITHIN_DAYS;
-  r.queryHandler(createExpiryOverviewQuery(access.read, expiringWithinDays));
-  r.queryHandler(createOverviewQuery(access.read, expiringWithinDays));
+  r.queryHandler(createExpiryOverviewQuery(access.read));
+  r.queryHandler(createOverviewQuery(access.read));
 
   const capture = opts.capture ?? [];
   registerCapture(r, executors, capture, linkTargets);
@@ -243,11 +239,6 @@ function registerDocuments(
 }
 
 export function createDocumentsFeature(opts: DocumentsFeatureOptions) {
-  if (opts.expiringWithinDays !== undefined && opts.expiringWithinDays < 0) {
-    throw bootRuleError(DOCUMENTS_BOOT_RULES.negativeExpiringWithinDays, {
-      message: "createDocumentsFeature({ expiringWithinDays }) must not be negative.",
-    });
-  }
   for (const category of Object.keys(opts.categoryLabels ?? {})) {
     if (!opts.categories.includes(category)) {
       throw bootRuleError(DOCUMENTS_BOOT_RULES.categoryLabelUnknownCategory, {

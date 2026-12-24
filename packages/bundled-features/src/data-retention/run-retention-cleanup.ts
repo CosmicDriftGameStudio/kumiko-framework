@@ -317,7 +317,7 @@ async function sweepProjection(run: CleanupRun, proj: ProjectionDefinition): Pro
   const entityName = proj.source;
   const { db, registry, tenantId, preloadedTenantPreset, now } = run.args;
 
-  const { policy } = await resolveRetentionPolicyForTenant({
+  const { policy, source } = await resolveRetentionPolicyForTenant({
     db,
     registry,
     tenantId,
@@ -326,6 +326,11 @@ async function sweepProjection(run: CleanupRun, proj: ProjectionDefinition): Pro
     preloadedOverride: run.overrideByEntity.get(entityName) ?? null,
   });
   if (!policy) return;
+  // The policy below an unusable override deletes nothing, except for a parked tenant: only its
+  // blockDelete can end the hold, and the override itself goes with the tenant.
+  const endsDestructionHold =
+    run.args.purgeExpiredBlockDelete === true && policy.strategy === "blockDelete";
+  if (source === "override-incomplete" && !endsDestructionHold) return;
   const entity = registry.getEntity(entityName);
   if (!entity) return;
 

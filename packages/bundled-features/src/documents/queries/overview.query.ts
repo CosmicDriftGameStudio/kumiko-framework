@@ -18,7 +18,7 @@ function toDocumentFilters(filters: readonly ListFilter[], horizon: string): rea
   });
 }
 
-export function createOverviewQuery(access: AccessRule, expiringWithinDays: number) {
+export function createOverviewQuery(access: AccessRule) {
   return defineQueryHandler({
     name: "overview",
     schema: overviewPayloadSchema,
@@ -28,7 +28,7 @@ export function createOverviewQuery(access: AccessRule, expiringWithinDays: numb
       "Lists the documents the caller can read with an expiry state per row (expired, expiring, valid, none); the expiring filter returns expired and soon-expiring documents. Powers the documents list screen.",
     handler: async (query, ctx) => {
       const { filters, ...paging } = query.payload;
-      const window = expiryWindow(ctx, expiringWithinDays);
+      const window = expiryWindow(ctx);
       const page = await listDocuments(ctx, {
         ...paging,
         filters: toDocumentFilters(filters ?? [], window.horizon),

@@ -10,20 +10,20 @@ import { JOB_RUN_SOURCE, signalTenants, TENANT_JOB_RUN_SOURCE } from "../live-so
 // retry.write.ts's retry gate on it while the original run is still
 // executing (concurrent duplicate dispatch). reindexEntity/projectionRebuild
 // (registered in this same feature) can legitimately run for hours, so the
-// default has to clear any plausible real job, not just be "long".
-// Configurable per-app via JobsFeatureOptions.staleRunTimeoutHours.
+// limit has to clear any plausible real job, not just be "long".
 export const DEFAULT_JOB_RUN_STALE_TIMEOUT_HOURS = 24;
 
-export function createStaleRunSweepJob(
-  timeoutHours: number,
-  queuedRetentionDays: number,
-): JobHandlerFn {
+export function createStaleRunSweepJob(queuedRetentionDays: number): JobHandlerFn {
   return async (_payload, ctx) => {
     const systemDb = requireSystemDb(ctx, "jobs:stale-run-sweep");
     const db = systemDb.unsafeRaw(
       "stale-run sweep marks stuck runs of every tenant as failed",
     ) as DbConnection; // @cast-boundary db-operator — DbRunner narrows to DbConnection, jobs never run inside a DbTx
-    const result = await markStaleJobRunsFailed(db, timeoutHours, queuedRetentionDays);
+    const result = await markStaleJobRunsFailed(
+      db,
+      DEFAULT_JOB_RUN_STALE_TIMEOUT_HOURS,
+      queuedRetentionDays,
+    );
     const { changedTenantIds, ...counts } = result;
     if (counts.runsMarkedFailed > 0)
       await ctx.services.liveSources?.changed(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);

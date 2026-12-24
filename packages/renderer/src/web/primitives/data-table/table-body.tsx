@@ -35,7 +35,7 @@ function renderExpandCell(m: DataTableModel, row: ListRowViewModel): ReactNode {
   const expandBodyPin = m.pins.bodyCell(EXPAND_COLUMN_KEY);
   return (
     <TableCell
-      data-testid={m.getCellTestId?.(row, "expand") ?? `cell-${row.id}-expand`}
+      data-testid={`cell-${row.id}-expand`}
       className={cn(
         EXPAND_TOGGLE_CELL_CLASS,
         m.arrange !== undefined && m.expansion !== undefined && "w-16",
@@ -62,7 +62,7 @@ function renderActionsCell(
 ): ReactNode {
   return (
     <ActionsBodyCell
-      testId={m.getCellTestId?.(row, "actions") ?? `cell-${row.id}-actions`}
+      testId={`cell-${row.id}-actions`}
       fillsHeight={m.fillsHeight}
       measureContent={m.sizing !== undefined}
     >

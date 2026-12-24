@@ -152,6 +152,11 @@ export const ENTITY_DECLARATION_RULES = {
     summary: 'An entity with tenancy "global" also declares systemStream: true.',
     fix: "Declare systemStream: true on the entity.",
   },
+  systemStreamWithoutGlobal: {
+    id: "entity/system-stream-without-global",
+    summary: 'An entity with systemStream: true also declares tenancy "global".',
+    fix: 'Declare tenancy: "global" on the entity and r.systemScope() in its feature, or remove systemStream.',
+  },
   globalWithoutSystemScope: {
     id: "entity/global-without-system-scope",
     summary: 'A feature that owns an entity with tenancy "global" declares r.systemScope().',
