@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
   type ScreenFocus,
@@ -7,108 +6,62 @@ import {
   useScreenFocus,
   useSetScreenFocus,
 } from "../../index.ts";
+import { render, screen } from "./test-utils.tsx";
 
-function Reporter({ focus }: { readonly focus: ScreenFocus | null }): ReactNode {
-  useSetScreenFocus(focus);
-  return null;
-}
-
-function Reader(): ReactNode {
-  const focus = useScreenFocus();
-  return <output data-testid="focus">{focus === null ? "none" : JSON.stringify(focus)}</output>;
-}
-
-const renderCount = { value: 0 };
-
-function CountingReader(): ReactNode {
-  renderCount.value += 1;
-  return <Reader />;
-}
-
-const first: ScreenFocus = {
+const invoice: ScreenFocus = {
   entityName: "template-resource",
   recordId: "r1",
   label: "Invoice",
   facts: { slug: "invoice" },
 };
+const offer: ScreenFocus = { ...invoice, recordId: "r2", label: "Offer" };
+
+function Reporter({ focus }: { readonly focus: ScreenFocus }): ReactNode {
+  useSetScreenFocus(focus);
+  return null;
+}
+
+const readerRenders = { count: 0 };
+
+function Reader(): ReactNode {
+  readerRenders.count += 1;
+  return <output>{JSON.stringify(useScreenFocus())}</output>;
+}
+
+/** One reporter per entry; the key names the reporter, so dropping an entry unmounts it. */
+const tree = (reporters: Readonly<Record<string, ScreenFocus>>) => (
+  <ScreenFocusProvider>
+    {Object.entries(reporters).map(([key, focus]) => (
+      <Reporter key={key} focus={focus} />
+    ))}
+    <Reader />
+  </ScreenFocusProvider>
+);
+const currentFocus = () => JSON.parse(screen.getByRole("status").textContent);
 
 describe("screen focus", () => {
-  test("is none by default", () => {
-    render(
-      <ScreenFocusProvider>
-        <Reader />
-      </ScreenFocusProvider>,
-    );
-    expect(screen.getByTestId("focus").textContent).toBe("none");
-  });
-
-  test("a screen sets, updates and on unmount clears the focus", () => {
-    const view = render(
-      <ScreenFocusProvider>
-        <Reporter focus={first} />
-        <Reader />
-      </ScreenFocusProvider>,
-    );
-    expect(screen.getByTestId("focus").textContent).toBe(JSON.stringify(first));
-
-    const second: ScreenFocus = { ...first, recordId: "r2", label: "Offer" };
-    act(() => {
-      view.rerender(
-        <ScreenFocusProvider>
-          <Reporter focus={second} />
-          <Reader />
-        </ScreenFocusProvider>,
-      );
-    });
-    expect(screen.getByTestId("focus").textContent).toBe(JSON.stringify(second));
-
-    act(() => {
-      view.rerender(
-        <ScreenFocusProvider>
-          <Reader />
-        </ScreenFocusProvider>,
-      );
-    });
-    expect(screen.getByTestId("focus").textContent).toBe("none");
+  test("is none by default; a screen sets, updates and on unmount clears it", () => {
+    const { rerender } = render(tree({}));
+    expect(currentFocus()).toBeNull();
+    rerender(tree({ a: invoice }));
+    expect(currentFocus()).toEqual(invoice);
+    rerender(tree({ a: offer }));
+    expect(currentFocus()).toEqual(offer);
+    rerender(tree({}));
+    expect(currentFocus()).toBeNull();
   });
 
   test("unmounting one of two reporters keeps the focus the other one holds", () => {
-    const second: ScreenFocus = { ...first, recordId: "r2", label: "Offer" };
-    const view = render(
-      <ScreenFocusProvider>
-        <Reporter key="a" focus={first} />
-        <Reporter key="b" focus={second} />
-        <Reader />
-      </ScreenFocusProvider>,
-    );
-    expect(screen.getByTestId("focus").textContent).toBe(JSON.stringify(second));
-
-    act(() => {
-      view.rerender(
-        <ScreenFocusProvider>
-          <Reporter key="b" focus={second} />
-          <Reader />
-        </ScreenFocusProvider>,
-      );
-    });
-    expect(screen.getByTestId("focus").textContent).toBe(JSON.stringify(second));
+    const { rerender } = render(tree({ a: invoice, b: offer }));
+    expect(currentFocus()).toEqual(offer);
+    rerender(tree({ b: offer }));
+    expect(currentFocus()).toEqual(offer);
   });
 
   test("a fresh but equal focus object does not loop re-renders", () => {
-    renderCount.value = 0;
-    const view = render(
-      <ScreenFocusProvider>
-        <Reporter focus={{ ...first }} />
-        <CountingReader />
-      </ScreenFocusProvider>,
-    );
-    const before = renderCount.value;
-    view.rerender(
-      <ScreenFocusProvider>
-        <Reporter focus={{ ...first }} />
-        <CountingReader />
-      </ScreenFocusProvider>,
-    );
-    expect(renderCount.value - before).toBeLessThanOrEqual(1);
+    const { rerender } = render(tree({ a: { ...invoice } }));
+    const before = readerRenders.count;
+    rerender(tree({ a: { ...invoice } }));
+    expect(readerRenders.count - before).toBeLessThanOrEqual(1);
   });
 });

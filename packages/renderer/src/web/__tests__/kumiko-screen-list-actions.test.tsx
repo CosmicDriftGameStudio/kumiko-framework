@@ -1,392 +1,298 @@
 import { describe, expect, test } from "bun:test";
 import type {
-  ActionFormScreenDefinition,
-  EntityDefinition,
   EntityListScreenDefinition,
-  ProjectionListScreenDefinition,
+  RowAction,
+  ScreenDefinition,
+  ToolbarAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import userEvent from "@testing-library/user-event";
-import type { NavTarget } from "../../index.ts";
-import { DispatcherProvider, KumikoScreen, UserRolesProvider } from "../../index.ts";
-import { clickSubmitOnceEnabled, schema } from "./_kumiko-screen-helpers.tsx";
+import type { ReactNode } from "react";
+import type { DispatcherError } from "../../headless/index.ts";
+import { NavProvider, type NavTarget } from "../../index.ts";
+import { useBrowserNavApi } from "../app/nav.tsx";
+import { ToastProvider } from "../primitives/toast.tsx";
 import {
-  fireEvent,
-  type MockQueryHandler,
-  type MountScreenOptions,
-  makeDispatcher,
-  mountScreen,
-  render,
-  screen,
-  waitFor,
-} from "./test-utils.tsx";
+  actionForm,
+  alpha,
+  editScreen,
+  failure,
+  openTasks,
+  press,
+  taskEdit,
+  taskList,
+} from "./_kumiko-screen-helpers.tsx";
+import { screen, waitFor } from "./test-utils.tsx";
 
-type Rows = readonly Record<string, unknown>[];
+const rows = { data: { rows: [alpha], nextCursor: null } };
+const withRowActions = (...rowActions: RowAction[]) => taskList({ rowActions });
+const noDialog = (testId: string) => expect(screen.queryByTestId(`${testId}-dialog`)).toBeNull();
 
-function recordingList(rows: Rows = []) {
-  const queries: { type: string; payload: unknown }[] = [];
-  const query: MockQueryHandler = async (type: string, payload: unknown) => {
-    queries.push({ type, payload });
-    return { isSuccess: true, data: { rows, nextCursor: null } };
-  };
-  return { queries, query };
-}
+describe("KumikoScreen: writing list actions", () => {
+  test("a row action is dispatched with the payload picked from its row", async () => {
+    const archive: RowAction = {
+      id: "archive",
+      label: "actions.archive",
+      handler: "tasks:write:task:archive",
+      payload: { pick: ["id"] },
+    };
+    const { writes } = await openTasks(withRowActions(archive), rows);
+    await press("row-r1-action-archive");
+    await waitFor(() =>
+      expect(writes).toEqual([{ type: "tasks:write:task:archive", payload: { id: "r1" } }]),
+    );
+  });
 
-const loaded = () =>
-  waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+  test("a toolbar action is dispatched with its static payload", async () => {
+    const sync: ToolbarAction = {
+      kind: "writeHandler",
+      id: "sync",
+      label: "actions.sync",
+      handler: "tasks:write:task:sync",
+      payload: { all: true },
+    };
+    const { writes } = await openTasks(taskList({ toolbarActions: [sync] }), rows);
+    await press("render-list-toolbar-action-sync");
+    await waitFor(() =>
+      expect(writes).toEqual([{ type: "tasks:write:task:sync", payload: { all: true } }]),
+    );
+  });
 
-const inputOf = (field: string) =>
-  screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
+  // dispatcher.write does not throw: a discarded failure result once closed the dialog silently.
+  test.each<[string, Partial<DispatcherError>, string]>([
+    [
+      "unknown i18nKey → falls back to error.message",
+      {
+        code: "conflict",
+        httpStatus: 409,
+        i18nKey: "tasks.errors.delete-conflict",
+        message: "Version conflict for entity r1",
+      },
+      "Version conflict for entity r1",
+    ],
+    [
+      "known i18nKey → translated toast with interpolated params",
+      {
+        code: "validation_error",
+        httpStatus: 422,
+        i18nKey: "kumiko.validation.too-short",
+        i18nParams: { min: 5 },
+        message: "raw fallback, must NOT appear",
+      },
+      "Too short (at least 5 characters).",
+    ],
+  ])("failed row action write: %s", async (_name, error, toastText) => {
+    const danger: RowAction = {
+      id: "delete",
+      label: "actions.delete",
+      handler: "tasks:write:task:delete",
+      confirm: "actions.delete-confirm",
+      style: "danger",
+    };
+    await openTasks(withRowActions(danger), {
+      ...rows,
+      write: () => failure(error),
+      frame: (view) => <ToastProvider>{view}</ToastProvider>,
+    });
+    // The danger style requires a confirmation dialog.
+    await press("row-r1-action-delete");
+    await screen.findByTestId("row-r1-action-delete-dialog");
+    await press("row-r1-action-delete-dialog-confirm");
 
-const taskList = (extra: Partial<EntityListScreenDefinition> = {}): EntityListScreenDefinition => ({
-  id: "task-list",
-  type: "entityList",
-  entity: "task",
-  columns: ["title"],
-  ...extra,
+    // The dialog closes, but the error text must remain visible.
+    await waitFor(() => noDialog("row-r1-action-delete"));
+    expect((await screen.findByText(toastText)).textContent).toBe(toastText);
+    expect(screen.queryByText("raw fallback, must NOT appear")).toBeNull();
+  });
 });
 
-async function mountTasks(
-  definition: EntityListScreenDefinition,
-  others: ActionFormScreenDefinition[] = [],
-  options: MountScreenOptions = {},
-) {
-  const feature = { ...schema, screens: others };
-  mountScreen(definition, { feature, appFeatures: [], ...options });
-  await loaded();
-}
+describe("KumikoScreen: which row actions a list shows", () => {
+  const twoRows = [
+    { id: "r1", title: "Alpha", status: "lost" },
+    { id: "r2", title: "Beta", status: "open" },
+  ];
+  const statusData = { data: { rows: twoRows, nextCursor: null } };
+  const lost = { field: "status", eq: "lost" } as const;
+  const mark = {
+    kind: "writeHandler",
+    id: "mark",
+    label: "Mark",
+    handler: "tasks:write:task:mark",
+    display: "button",
+  } as const;
+  const markOf = (row: string) => screen.queryByTestId<HTMLButtonElement>(`row-${row}-action-mark`);
 
-// Opens the drawer, fills the note, submits, and waits until the drawer closed and the
-// list was queried again.
-async function submitNoteInDrawer(button: string, queries: unknown[]) {
-  await userEvent.setup().click(screen.getByTestId(button));
-  screen.getByTestId("render-edit-form");
-  const queriesBeforeSubmit = queries.length;
-  fireEvent.change(inputOf("note"), { target: { value: "hello" } });
-  await clickSubmitOnceEnabled();
-  return async () => {
-    await waitFor(() => expect(screen.queryByTestId("render-edit-form")).toBeNull());
-    await waitFor(() => expect(queries.length).toBeGreaterThan(queriesBeforeSubmit));
-  };
-}
+  test("display pins an action inline, rowActionMode inline shows all", async () => {
+    const rowActions: RowAction[] = [
+      { id: "open", label: "actions.open", handler: "tasks:write:task:open", display: "button" },
+      { id: "archive", label: "actions.archive", handler: "tasks:write:task:archive" },
+      { id: "purge", label: "actions.purge", handler: "tasks:write:task:purge" },
+    ];
+    const shown = () =>
+      rowActions
+        .map((action) => action.id)
+        .filter((id) => screen.queryByTestId(`row-r1-action-${id}`) !== null);
+    const adaptive = await openTasks(taskList({ rowActions }), rows);
+    expect(shown()).toEqual(["open"]);
+    adaptive.unmount();
 
-function recordingWrites() {
-  const writes: { type: string; payload: unknown }[] = [];
-  const write = async (type: string, payload: unknown) => {
-    writes.push({ type, payload });
-    return { isSuccess: true as const, data: {} };
-  };
-  return { writes, write };
-}
-
-describe("KumikoScreen", () => {
-  // A drawer toolbarAction mounts the referenced actionForm (ActionFormBody) in the Drawer
-  // instead of navigating, so it goes through the same RenderEdit path.
-  describe("entityList toolbarActions drawer-kind", () => {
-    const noteForm: ActionFormScreenDefinition = {
-      id: "task-note",
-      type: "actionForm",
-      handler: "tasks:write:task:note",
-      fields: { note: { type: "text", required: true } },
-      layout: { sections: [{ fields: ["note"] }] },
-    };
-    const withDrawer = taskList({
-      toolbarActions: [
-        { kind: "drawer", id: "add-note", label: "actions.addNote", screen: "task-note" },
-      ],
-    });
-    const rows = [{ id: "r1", title: "x", count: 0, done: false }];
-    const addNote = "render-list-toolbar-action-add-note";
-
-    test("Click opens the Drawer with the referenced actionForm's fields", async () => {
-      await mountTasks(withDrawer, [noteForm], { server: { query: recordingList(rows).query } });
-      expect(screen.queryByTestId("field-note")).toBeNull();
-
-      await userEvent.setup().click(screen.getByTestId(addNote));
-      screen.getByTestId("render-edit-form");
-      screen.getByTestId("field-note");
-    });
-
-    test("Successful submit calls the actionForm's handler, closes the Drawer, and reloads the list", async () => {
-      const { queries, query } = recordingList();
-      const { writes, write } = recordingWrites();
-      await mountTasks(withDrawer, [noteForm], { server: { query, write } });
-
-      const expectClosedAndReloaded = await submitNoteInDrawer(addNote, queries);
-
-      await waitFor(() => expect(writes.length).toBe(1));
-      expect(writes[0]?.type).toBe("tasks:write:task:note");
-      await expectClosedAndReloaded();
-    });
-
-    // Like kind:"navigate": access is enforced when the target renders, not by hiding the button.
-    test("User without access to the target screen: button still triggers, but sees Access denied instead of the form", async () => {
-      const restricted = { ...noteForm, access: { roles: ["Admin"] } };
-      render(
-        <DispatcherProvider dispatcher={makeDispatcher({ query: recordingList(rows).query })}>
-          <UserRolesProvider roles={["Viewer"]}>
-            <KumikoScreen
-              schema={{ ...schema, screens: [withDrawer, restricted] }}
-              qn="tasks:screen:task-list"
-            />
-          </UserRolesProvider>
-        </DispatcherProvider>,
-      );
-      await loaded();
-
-      await userEvent.setup().click(screen.getByTestId(addNote));
-
-      screen.getByTestId("kumiko-toolbar-drawer-access-denied");
-      expect(screen.queryByTestId("field-note")).toBeNull();
-    });
+    await openTasks(taskList({ rowActions, rowActionMode: "inline" }), rows);
+    expect(shown()).toEqual(["open", "archive", "purge"]);
   });
 
-  // Row-level pendant of the toolbar drawer: same DrawerHost, plus a row-derived prefill.
-  describe("entityList rowActions drawer-kind", () => {
-    const noteForm: ActionFormScreenDefinition = {
-      id: "task-note-drawer",
-      type: "actionForm",
-      handler: "tasks:write:task:note",
-      fields: {
-        title: { type: "text" },
-        note: { type: "text", required: true },
-        secret: { type: "text", sensitive: true },
-      },
-      layout: { sections: [{ fields: ["title", "note", "secret"] }] },
-    };
-    const rows = [{ id: "r1", title: "Alpha", count: 1, done: false, secret: "topsecret" }];
-    type Params = Extract<
-      NonNullable<EntityListScreenDefinition["rowActions"]>[number],
-      { kind: "drawer" }
-    >["params"];
-    // One rowAction per test keeps inline buttons (more than 2 collapse into a kebab).
-    const withRowDrawer = (id: string, label: string, params: Params) =>
-      taskList({
-        rowActions: [{ kind: "drawer", id, label, screen: "task-note-drawer", params }],
-      });
-
-    test.each<[string, string, string, Params, string, string]>([
-      [
-        "Click opens the Drawer with the row's value prefilled via `pick`",
-        "add-note",
-        "actions.addNote",
-        { pick: ["title"] },
-        "title",
-        "Alpha",
-      ],
-      [
-        "Click opens the Drawer with the row's value prefilled via `map`",
-        "add-note-mapped",
-        "actions.addNoteMapped",
-        { map: { note: "title" } },
-        "note",
-        "Alpha",
-      ],
-      // The `sensitive` gate of mergeSearchParamsIntoInitial on the drawer's override path.
-      [
-        "A sensitive field named by `params` is not prefilled",
-        "reveal",
-        "actions.reveal",
-        { pick: ["secret"] },
-        "secret",
-        "",
-      ],
-    ])("%s", async (_name, id, label, params, field, expected) => {
-      await mountTasks(withRowDrawer(id, label, params), [noteForm], {
-        server: { query: recordingList(rows).query },
-      });
-      expect(screen.queryByTestId(`field-${field}`)).toBeNull();
-
-      await userEvent.setup().click(screen.getByTestId(`row-r1-action-${id}`));
-      screen.getByTestId("render-edit-form");
-      expect(inputOf(field).value).toBe(expected);
-    });
-
-    test("Successful submit dispatches the handler, closes the Drawer without navigating, and reloads the list", async () => {
-      const { queries, query } = recordingList(rows);
-      const { writes, write } = recordingWrites();
-      const navigated: NavTarget[] = [];
-      await mountTasks(
-        withRowDrawer("add-note", "actions.addNote", { pick: ["title"] }),
-        [noteForm],
-        {
-          nav: {
-            route: { screenId: "task-list" },
-            navigate: (target) => navigated.push(target),
-          },
-          server: { query, write },
-        },
-      );
-
-      const expectClosedAndReloaded = await submitNoteInDrawer("row-r1-action-add-note", queries);
-
-      await waitFor(() => expect(writes.length).toBe(1));
-      expect(writes[0]?.type).toBe("tasks:write:task:note");
-      await expectClosedAndReloaded();
-      expect(navigated).toEqual([]);
-    });
+  test("visible hides an action on the rows that do not match", async () => {
+    await openTasks(withRowActions({ ...mark, visible: lost }), statusData);
+    expect(markOf("r1")).not.toBeNull();
+    expect(markOf("r2")).toBeNull();
   });
 
-  async function firstListQuery(
-    definition: EntityListScreenDefinition,
-    options: MountScreenOptions = {},
-  ) {
-    const { queries, query } = recordingList();
-    const feature = { ...schema, screens: [] };
-    mountScreen(definition, { feature, appFeatures: [], server: { query }, ...options });
-    await waitFor(() => expect(queries.length).toBeGreaterThan(0));
-    return queries[0];
-  }
-
-  // Several buckets ("scheduled" / "active" / "done") share one query handler.
-  test("entityList screen-filter: schema.filter is included in the query payload", async () => {
-    const filter = { field: "status", op: "eq" as const, value: "scheduled" };
-    const call = await firstListQuery(taskList({ filter }));
-
-    expect(call?.type).toBe("tasks:query:task:list");
-    expect(call?.payload).toHaveProperty("filter", filter);
+  test.each<[string, Partial<EntityListScreenDefinition>, boolean]>([
+    ["by default the list offers Edit by itself", { rowActions: [] }, true],
+    ["allowEdit: false drops it, declared actions stay", { allowEdit: false }, false],
+  ])("%s", async (_name, extra, hasEdit) => {
+    await openTasks(taskList({ rowActions: [mark], ...extra }), {
+      ...statusData,
+      screens: [taskEdit()],
+    });
+    expect(screen.queryByTestId("row-r1-action-edit") !== null).toBe(hasEdit);
+    expect(markOf("r1") !== null).toBe(!hasEdit);
   });
 
-  // `id` is a base column, not in entity.fields; it was silently dropped before, so a
-  // header-slot control (TagFilter) could not narrow a list to a set of row ids.
-  test("entityList faceted id-filter → payload.filters carries an op:'in' id-set", async () => {
-    // useListUrlState reads `<screenId>.f.<field>` (comma-joined) from nav.
-    const call = await firstListQuery(taskList(), {
-      nav: {
-        hrefFor: (target) => ("screenId" in target ? `/${target.screenId}` : ""),
-        searchParams: { "task-list.f.id": "r1,r2" },
-      },
-    });
-
-    expect(call?.payload).toHaveProperty("filters", [
-      { field: "id", op: "in", value: ["r1", "r2"] },
+  test("active presses the button only on the rows matching the condition", async () => {
+    await openTasks(withRowActions({ ...mark, active: { when: lost } }), statusData);
+    const buttons = [markOf("r1"), markOf("r2")];
+    expect(buttons.map((button) => button?.getAttribute("aria-pressed"))).toStrictEqual([
+      "true",
+      "false",
+    ]);
+    expect(buttons.map((button) => button?.classList.contains("bg-accent"))).toStrictEqual([
+      true,
+      false,
     ]);
   });
 
-  // A `filter: undefined` would be rejected by Zod strict as 400.
-  test("entityList without screen.filter: queryPayload has no filter field", async () => {
-    const call = await firstListQuery(taskList());
-    expect(call?.payload).toBeDefined();
-    expect(call?.payload).not.toHaveProperty("filter");
+  test("an action without active declares no aria-pressed", async () => {
+    await openTasks(withRowActions(mark), statusData);
+    expect(markOf("r1")?.hasAttribute("aria-pressed")).toBe(false);
   });
 
-  test("entityList rowActions visible-filter: hidden action does not appear in the DOM", async () => {
-    const rows = [
-      { id: "r1", title: "Open", status: "scheduled", count: 0, done: false },
-      { id: "r2", title: "Done", status: "completed", count: 0, done: true },
-    ];
-    await mountTasks(
-      taskList({
-        rowActions: [
-          {
-            id: "start",
-            label: "actions.start",
-            handler: "tasks:write:task:start",
-            visible: { field: "status", eq: "scheduled" },
-          },
-        ],
-      }),
-      [],
-      { data: { rows, nextCursor: null } },
+  test("active with style danger is destructive; disabled keeps the colour, no write", async () => {
+    const active = { when: lost, style: "danger" } as const;
+    const enabled = await openTasks(withRowActions({ ...mark, active }), statusData);
+    expect(markOf("r1")?.className).toMatch(/(^| )bg-destructive( |$)/);
+    expect(markOf("r1")?.className).toMatch(/(^| )text-destructive-foreground( |$)/);
+    enabled.unmount();
+
+    const { writes } = await openTasks(
+      withRowActions({ ...mark, active, disabled: lost }),
+      statusData,
     );
-
-    expect(screen.queryByTestId("row-r1-action-start")).not.toBeNull();
-    expect(screen.queryByTestId("row-r2-action-start")).toBeNull();
+    expect(markOf("r1")?.disabled).toBe(true);
+    expect(markOf("r1")?.className).toMatch(/(^| )bg-destructive( |$)/);
+    expect(markOf("r1")?.className).not.toContain("disabled:opacity-50");
+    await press("row-r1-action-mark");
+    expect(writes).toEqual([]);
   });
 });
 
-describe("KumikoScreen: entityList cell rendering", () => {
-  const orderEntity = {
-    fields: {
-      title: { type: "text", required: true },
-      status: { type: "select", options: ["active", "unmapped-value", "constructor"] },
-    },
-  } as unknown as EntityDefinition;
+describe("KumikoScreen: navigating list actions", () => {
+  const edit = {
+    kind: "navigate",
+    id: "edit",
+    label: "actions.edit",
+    screen: "task-edit",
+  } as const;
+  const withEntityId = withRowActions({ ...edit, entityId: "id" });
+  // A declarative entityId survives GET /api/schema because it is a string, not a function.
+  const roundtrip = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+  const toEdit = { screenId: "task-edit" };
+  const toEditRow = { screenId: "task-edit", entityId: "r1" };
+  const onlyReturnTo = { returnTo: "task-list" };
 
-  const orderList = (
-    id: string,
-    extra: Partial<EntityListScreenDefinition>,
-  ): EntityListScreenDefinition => ({
-    id,
-    type: "entityList",
-    entity: "order",
-    columns: ["title"],
-    ...extra,
-  });
-  const statusList = orderList("order-list", { columns: ["title", "status"] });
+  type NavigateCase = [
+    string,
+    EntityListScreenDefinition,
+    ScreenDefinition[],
+    NavTarget,
+    Record<string, string>,
+  ];
 
-  async function renderOrderList(
-    definition: EntityListScreenDefinition | ProjectionListScreenDefinition,
-    row: Record<string, unknown> = {},
-  ) {
-    mountScreen(definition, {
-      feature: { featureName: "orders", entities: { order: orderEntity } },
-      appFeatures: [],
-      data: { rows: [{ id: "r1", title: "First", ...row }], nextCursor: null },
+  // returnTo is "task-list": this KumikoScreen has no outer host, so it becomes its own.
+  test.each<NavigateCase>([
+    [
+      "params map into string search params",
+      withRowActions({ ...edit, params: { map: { taskId: "id" } } }),
+      [],
+      toEdit,
+      { taskId: "r1", returnTo: "task-list" },
+    ],
+    ["without own params only returnTo is set", withRowActions(edit), [], toEdit, onlyReturnTo],
+    ["entityId lands in the NavTarget, not the params", withEntityId, [], toEditRow, onlyReturnTo],
+    [
+      "entityId survives a JSON roundtrip",
+      roundtrip(withEntityId),
+      [roundtrip(editScreen)],
+      toEditRow,
+      onlyReturnTo,
+    ],
+    [
+      "non-entityEdit target gets no default entityId",
+      withRowActions({ ...edit, screen: "task-approve" }),
+      [actionForm("task-approve")],
+      { screenId: "task-approve" },
+      onlyReturnTo,
+    ],
+  ])("row action: %s", async (_name, definition, screens, navTarget, params) => {
+    const steps: unknown[] = [];
+    await openTasks(definition, {
+      ...rows,
+      screens,
+      nav: {
+        navigate: (to) => steps.push({ navigate: to }),
+        setSearchParams: (searchParams) => steps.push({ searchParams }),
+      },
     });
-    await loaded();
-  }
-
-  const statusBadge = () => screen.getByTestId("cell-r1-status").firstElementChild;
-
-  test("a known status value renders a toned badge, not the muted default", async () => {
-    await renderOrderList(statusList, { status: "active" });
-
-    expect(statusBadge()?.className).toContain("text-status-ok");
-    expect(statusBadge()?.className).not.toContain("text-muted-foreground");
-    expect(statusBadge()?.textContent).toBe("Active");
+    await press("row-r1-action-edit");
+    // pushState drops the query, so params set before navigate would stick to the old URL.
+    await waitFor(() => expect(steps).toEqual([{ navigate: navTarget }, { searchParams: params }]));
   });
 
-  test.each([
-    ["an unmapped select value keeps the neutral pill", "unmapped-value"],
-    ["an Object.prototype key is not mistaken for a tone", "constructor"],
-  ])("%s", async (_name, status) => {
-    await renderOrderList(statusList, { status });
-
-    expect(statusBadge()?.className).toContain("text-muted-foreground");
-    expect(statusBadge()?.className).not.toContain("text-status-ok");
+  test("row action with the real useBrowserNavApi → path + ?param on the new URL", async () => {
+    window.history.replaceState(null, "", "/task-list");
+    const params = { map: { from: "title" } };
+    await openTasks(withRowActions({ ...edit, entityId: "id", params }), {
+      ...rows,
+      frame: (view) => <BrowserNav>{view}</BrowserNav>,
+    });
+    await press("row-r1-action-edit");
+    await waitFor(() => expect(window.location.pathname).toBe("/task-edit/r1"));
+    expect(new URLSearchParams(window.location.search).get("from")).toBe("Alpha");
   });
 
-  const orderActions = (ids: readonly string[]) =>
-    ids.map((id) => ({
-      id,
-      label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
-      handler: `orders:write:order:${id}`,
-    }));
-  const three = ["publish", "archive", "duplicate"];
-  // projectionList reaches the same RenderList/DataTable path.
-  const projectionList: ProjectionListScreenDefinition = {
-    id: "order-projection-actions",
-    type: "projectionList",
-    query: "orders:query:order:list",
-    columns: [{ field: "title", label: "Title" }],
-    rowActions: orderActions(three).map((action) => ({ kind: "writeHandler", ...action })),
-  };
+  // The target screen is itself the confirmation, so danger must not force a dialog.
+  test("row action with style danger: red, navigates without a dialog", async () => {
+    const { navigated } = await openTasks(withRowActions({ ...edit, style: "danger" }), rows);
+    expect(screen.getByTestId("row-r1-action-edit").className).toContain("text-destructive");
+    await press("row-r1-action-edit");
+    await waitFor(() => expect(navigated).toEqual([toEdit]));
+    noDialog("row-r1-action-edit");
+  });
 
-  // No action is id:"edit", so the primary+kebab split (bedienkonzept L3/L4) falls back to the
-  // first declared one. "review" has no icon in ACTION_ICON_BY_ID: the split must not need one.
-  test.each<[string, EntityListScreenDefinition | ProjectionListScreenDefinition, string[]]>([
-    [
-      'three row actions, none id:"edit" → the first is the primary text button, the rest sit in the kebab (bedienkonzept L3/L4)',
-      orderList("order-list-actions", { rowActions: orderActions(three) }),
-      ["archive", "duplicate"],
-    ],
-    [
-      "projectionList row actions split the same way (bedienkonzept L3/L4)",
-      projectionList,
-      ["archive", "duplicate"],
-    ],
-    [
-      "a row-action group with an icon-less member still gets the primary+kebab split (bedienkonzept L3/L4)",
-      orderList("order-list-mixed", {
-        rowActions: orderActions(["publish", "archive", "review"]),
-      }),
-      ["archive", "review"],
-    ],
-  ])("%s", async (_name, definition, inKebab) => {
-    await renderOrderList(definition);
-
-    expect(screen.getByTestId("row-r1-action-publish").textContent).toBe("Publish");
-    for (const id of inKebab) expect(screen.queryByTestId(`row-r1-action-${id}`)).toBeNull();
-    expect(screen.queryByTestId("row-r1-actions-menu")).not.toBeNull();
+  test.each<[string, ToolbarAction, boolean]>([
+    ["plain", edit, false],
+    ["style danger", { ...edit, style: "danger" }, true],
+  ])("toolbar action %s: navigates without a dialog", async (_name, action, destructive) => {
+    const { navigated } = await openTasks(taskList({ toolbarActions: [action] }), {
+      ...rows,
+      screens: [editScreen],
+    });
+    const button = screen.getByTestId("render-list-toolbar-action-edit");
+    expect(button.getAttribute("data-variant") === "destructive").toBe(destructive);
+    await press("render-list-toolbar-action-edit");
+    await waitFor(() => expect(navigated).toEqual([toEdit]));
+    noDialog("render-list-toolbar-action-edit");
   });
 });
+
+/** Real browser navigation, as opposed to the recording one of mountScreen. */
+function BrowserNav({ children }: { readonly children: ReactNode }) {
+  return <NavProvider value={useBrowserNavApi({ hasWorkspaces: false })}>{children}</NavProvider>;
+}

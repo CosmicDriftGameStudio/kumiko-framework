@@ -1,225 +1,172 @@
 import { describe, expect, mock, test } from "bun:test";
-import type {
-  BulkRowOutcome,
-  DataTableBulk,
-  DataTableBulkAction,
-} from "../../data-table-bulk-types.ts";
-import type { DataTableViewOptions } from "../../data-table-view-types.ts";
+import type { BulkRowOutcome, DataTableBulkAction } from "../../data-table-bulk-types.ts";
 import { BULK_WRITE_CONCURRENCY } from "../../hooks/use-bulk-run.ts";
-import { DataTable } from "./_primitives-helpers.tsx";
-import { act, fireEvent, render, screen } from "./test-utils.tsx";
-
-const columns = [
-  { field: "name", label: "Name", type: "string" as const, sortable: false },
-  { field: "locked", label: "Locked", type: "boolean" as const, sortable: false },
-];
-const rows = [
-  { id: "r1", values: { id: "r1", name: "Ada", locked: false } },
-  { id: "r2", values: { id: "r2", name: "Bob", locked: true } },
-  { id: "r3", values: { id: "r3", name: "Cy", locked: false } },
-];
+import {
+  absent,
+  byId,
+  col,
+  mountTable,
+  rowsOf,
+  type TableProps,
+  viewOptions,
+} from "./_table-stage.tsx";
+import { act, fireEvent, screen } from "./test-utils.tsx";
 
 const NONE_APPLICABLE = "No action applies to the selected rows.";
+const people = rowsOf(
+  { name: "Ada", locked: false },
+  { name: "Bob", locked: true },
+  { name: "Cy", locked: false },
+);
 
-function archiveAction(overrides: Partial<DataTableBulkAction> = {}): DataTableBulkAction {
-  return {
-    id: "archive",
-    label: "Archive",
-    appliesTo: () => true,
-    writeRow: async () => ({ kind: "succeeded" }),
-    ...overrides,
-  };
+const archive = (overrides: Partial<DataTableBulkAction> = {}): DataTableBulkAction => ({
+  id: "archive",
+  label: "Archive",
+  appliesTo: () => true,
+  writeRow: async () => ({ kind: "succeeded" }),
+  ...overrides,
+});
+
+function mountBulk(actions = [archive()], { rows = people, ...props }: Partial<TableProps> = {}) {
+  const reload = mock(async () => {});
+  const columns = [col("name"), col("locked", { type: "boolean" })];
+  mountTable({ columns, rows, bulk: { actions, reload }, ...props });
+  const selected = () =>
+    rows.map(({ id }) => id).filter((id) => stateOf(`row-${id}-select`) === "checked");
+  return { reload, selected };
 }
 
-function bulkOf(action: DataTableBulkAction, reload = mock(async () => {})): DataTableBulk {
-  return { actions: [action], reload };
-}
+const stateOf = (testId: string) => byId(testId).getAttribute("data-state");
+const select = (id: string) => fireEvent.click(byId(`row-${id}-select`));
+const textOf = (testId: string) => byId(testId).textContent;
 
-function checkbox(testId: string): HTMLElement {
-  return screen.getByTestId(testId);
+async function selectAllAndArchive() {
+  fireEvent.click(byId("select-all"));
+  await act(async () => {
+    fireEvent.click(byId("bulk-action-archive"));
+  });
 }
-
-function isChecked(testId: string): boolean {
-  return checkbox(testId).getAttribute("data-state") === "checked";
-}
-
-const keyboardView: DataTableViewOptions = {
-  density: "comfortable",
-  viewIsDefault: true,
-  onViewReset: () => {},
-  keyboardNavigation: true,
-};
 
 describe("DataTable bulk selection", () => {
   test("without bulk there is no selection column and no bar", () => {
-    render(<DataTable columns={columns} rows={rows} testId="t" />);
-    expect(screen.queryByTestId("column-select")).toBeNull();
-    expect(screen.queryByTestId("row-r1-select")).toBeNull();
-    expect(screen.queryByTestId("bulk-bar")).toBeNull();
+    mountTable();
+    expect(["column-select", "row-r1-select", "bulk-bar"].map(absent)).toEqual([true, true, true]);
   });
 
   test("a row checkbox selects without opening the row and shows the count in the bar", () => {
     const onRowClick = mock();
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        onRowClick={onRowClick}
-        bulk={bulkOf(archiveAction())}
-      />,
-    );
-    screen.getByTestId("column-select");
-    fireEvent.click(checkbox("row-r1-select"));
-    fireEvent.click(checkbox("row-r3-select"));
+    mountBulk([archive()], { onRowClick });
+    byId("column-select");
+    select("r1");
+    select("r3");
     expect(onRowClick).not.toHaveBeenCalled();
-    expect(screen.getByTestId("bulk-selected-count").textContent).toBe("2 selected");
-    expect(checkbox("row-r1-select").getAttribute("aria-label")).toBe("Select Ada");
-    expect(checkbox("select-all").getAttribute("data-state")).toBe("indeterminate");
+    expect(textOf("bulk-selected-count")).toBe("2 selected");
+    expect(byId("row-r1-select").getAttribute("aria-label")).toBe("Select Ada");
+    expect(stateOf("select-all")).toBe("indeterminate");
   });
 
   test("the header checkbox selects all loaded rows and clears them again", () => {
-    render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(archiveAction())} />);
-    fireEvent.click(checkbox("select-all"));
-    expect(rows.every((row) => isChecked(`row-${row.id}-select`))).toBe(true);
-    fireEvent.click(checkbox("select-all"));
-    expect(rows.some((row) => isChecked(`row-${row.id}-select`))).toBe(false);
-    expect(screen.queryByTestId("bulk-bar")).toBeNull();
+    const { selected } = mountBulk();
+    fireEvent.click(byId("select-all"));
+    expect(selected()).toEqual(["r1", "r2", "r3"]);
+    fireEvent.click(byId("select-all"));
+    expect(selected()).toEqual([]);
+    expect(absent("bulk-bar")).toBe(true);
   });
 
-  test("a run writes each applicable row, keeps failed rows selected and reloads once", async () => {
+  test("Space on a focused row toggles its selection when keyboard navigation is on", () => {
+    const { selected } = mountBulk([archive()], {
+      view: viewOptions({ keyboardNavigation: true }),
+    });
+    byId("row-r2").focus();
+    const scrolls = fireEvent.keyDown(byId("row-r2"), { key: " " });
+    expect(scrolls).toBe(false);
+    expect(selected()).toEqual(["r2"]);
+    fireEvent.keyDown(byId("row-r2"), { key: " " });
+    expect(selected()).toEqual([]);
+  });
+});
+
+describe("DataTable bulk run", () => {
+  test("writes each applicable row, keeps failed rows selected and reloads once", async () => {
     const written: string[] = [];
-    const reload = mock(async () => {});
-    const action = archiveAction({
-      appliesTo: (row) => row.values["locked"] !== true,
-      writeRow: async (row) => {
-        written.push(row.id);
-        return row.id === "r3" ? { kind: "failed", message: "No access" } : { kind: "succeeded" };
-      },
-    });
-    render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(action, reload)} />);
-    fireEvent.click(checkbox("select-all"));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("bulk-action-archive"));
-    });
+    const { reload, selected } = mountBulk([
+      archive({
+        appliesTo: (row) => row.values["locked"] !== true,
+        writeRow: async (row) => {
+          written.push(row.id);
+          return row.id === "r3" ? { kind: "failed", message: "No access" } : { kind: "succeeded" };
+        },
+      }),
+    ]);
+    await selectAllAndArchive();
     expect(written.sort()).toEqual(["r1", "r3"]);
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("bulk-result-succeeded").textContent).toBe("Succeeded: 1");
-    expect(screen.getByTestId("bulk-result-failed").textContent).toBe("Failed: 1");
-    expect(screen.getByTestId("bulk-result-skipped").textContent).toBe("Skipped: 1");
-    expect(screen.getByTestId("bulk-result-error").textContent).toBe("No access");
-    expect(screen.getByTestId("bulk-result").getAttribute("data-variant")).toBe("warning");
-    expect(isChecked("row-r3-select")).toBe(true);
-    expect(isChecked("row-r1-select")).toBe(false);
-    expect(isChecked("row-r2-select")).toBe(false);
+    expect(textOf("bulk-result-succeeded")).toBe("Succeeded: 1");
+    expect(textOf("bulk-result-failed")).toBe("Failed: 1");
+    expect(textOf("bulk-result-skipped")).toBe("Skipped: 1");
+    expect(textOf("bulk-result-error")).toBe("No access");
+    expect(byId("bulk-result").getAttribute("data-variant")).toBe("warning");
+    expect(selected()).toEqual(["r3"]);
   });
 
   test("cancel lets running writes finish, starts no new ones and keeps unstarted rows selected", async () => {
-    const sixRows = Array.from({ length: 6 }, (_, index) => {
-      const id = `r${index + 1}`;
-      return { id, values: { id, name: `Row ${index + 1}`, locked: false } };
-    });
-    const pending: (() => void)[] = [];
-    const action = archiveAction({
-      writeRow: () =>
-        new Promise<BulkRowOutcome>((resolve) => {
-          pending.push(() => resolve({ kind: "succeeded" }));
-        }),
-    });
-    render(<DataTable columns={columns} rows={sixRows} testId="t" bulk={bulkOf(action)} />);
-    fireEvent.click(checkbox("select-all"));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("bulk-action-archive"));
-    });
-    expect(screen.getByTestId("bulk-progress").textContent).toBe("0 of 6 done");
+    const pending: ((outcome: BulkRowOutcome) => void)[] = [];
+    const writeRow = () => new Promise<BulkRowOutcome>((resolve) => pending.push(resolve));
+    const rows = rowsOf(...Array.from({ length: 6 }, (_, index) => ({ name: `Row ${index}` })));
+    const { selected } = mountBulk([archive({ writeRow })], { rows });
+    await selectAllAndArchive();
+    expect(textOf("bulk-progress")).toBe("0 of 6 done");
     expect(pending).toHaveLength(BULK_WRITE_CONCURRENCY);
 
-    fireEvent.click(screen.getByTestId("bulk-cancel"));
-    expect(screen.getByTestId("bulk-cancel").hasAttribute("disabled")).toBe(true);
-    expect(screen.getByTestId("bulk-cancel").textContent).toBe("Cancelling…");
+    fireEvent.click(byId("bulk-cancel"));
+    expect(byId("bulk-cancel").hasAttribute("disabled")).toBe(true);
+    expect(textOf("bulk-cancel")).toBe("Cancelling…");
 
     await act(async () => {
-      for (const settle of pending.splice(0)) settle();
+      for (const settle of pending.splice(0)) settle({ kind: "succeeded" });
     });
-    expect(screen.getByTestId("bulk-result-succeeded").textContent).toBe("Succeeded: 4");
-    expect(screen.getByTestId("bulk-result-not-started").textContent).toBe("Not run: 2");
-    expect(screen.getByTestId("bulk-result").getAttribute("data-variant")).toBe("info");
-    expect(isChecked("row-r5-select")).toBe(true);
-    expect(isChecked("row-r6-select")).toBe(true);
-    expect(isChecked("row-r1-select")).toBe(false);
+    expect(textOf("bulk-result-succeeded")).toBe("Succeeded: 4");
+    expect(textOf("bulk-result-not-started")).toBe("Not run: 2");
+    expect(byId("bulk-result").getAttribute("data-variant")).toBe("info");
+    expect(selected()).toEqual(["r5", "r6"]);
   });
+});
 
-  test("the bar offers only the actions that apply to at least one selected row", () => {
-    const unlockedOnly = archiveAction({
-      id: "lock",
-      label: "Lock",
-      appliesTo: (row) => row.values["locked"] === false,
-    });
-    const lockedOnly = archiveAction({
-      id: "unlock",
-      label: "Unlock",
-      appliesTo: (row) => row.values["locked"] === true,
-    });
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        bulk={{ actions: [unlockedOnly, lockedOnly], reload: mock(async () => {}) }}
-      />,
-    );
-    fireEvent.click(checkbox("row-r1-select"));
-    expect(screen.queryByTestId("bulk-action-lock")).not.toBeNull();
-    expect(screen.queryByTestId("bulk-action-unlock")).toBeNull();
+describe("DataTable bulk bar", () => {
+  test("offers only the actions that apply to at least one selected row", () => {
+    const appliesWhen = (locked: boolean) => (row: { values: Record<string, unknown> }) =>
+      row.values["locked"] === locked;
+    mountBulk([
+      archive({ id: "lock", label: "Lock", appliesTo: appliesWhen(false) }),
+      archive({ id: "unlock", label: "Unlock", appliesTo: appliesWhen(true) }),
+    ]);
+    select("r1");
+    expect(["bulk-action-lock", "bulk-action-unlock"].map(absent)).toEqual([false, true]);
     expect(screen.queryByText(NONE_APPLICABLE)).toBeNull();
-    fireEvent.click(checkbox("row-r2-select"));
-    expect(screen.queryByTestId("bulk-action-lock")).not.toBeNull();
-    expect(screen.queryByTestId("bulk-action-unlock")).not.toBeNull();
+    select("r2");
+    expect(["bulk-action-lock", "bulk-action-unlock"].map(absent)).toEqual([false, false]);
   });
 
-  test("without any applicable action the bar shows a hint next to the count and the clear button", () => {
-    const never = archiveAction({ appliesTo: () => false });
-    render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(never)} />);
-    fireEvent.click(checkbox("row-r1-select"));
-    expect(screen.queryByTestId("bulk-action-archive")).toBeNull();
+  test("without any applicable action a hint stands next to the count and the clear button", () => {
+    mountBulk([archive({ appliesTo: () => false })]);
+    select("r1");
+    expect(absent("bulk-action-archive")).toBe(true);
     screen.getByText(NONE_APPLICABLE);
-    screen.getByTestId("bulk-selected-count");
-    screen.getByTestId("bulk-clear");
+    byId("bulk-selected-count");
+    byId("bulk-clear");
   });
 
   test("a form action without appliesTo stays visible and receives every selected row", () => {
     const opened: string[][] = [];
-    const formAction: DataTableBulkAction = {
-      id: "reassign",
-      label: "Reassign",
-      openForm: (selected) => {
-        opened.push(selected.map((row) => row.id));
-      },
+    const openForm = (rows: readonly { id: string }[]) => {
+      opened.push(rows.map((row) => row.id));
     };
-    render(<DataTable columns={columns} rows={rows} testId="t" bulk={bulkOf(formAction)} />);
-    fireEvent.click(checkbox("row-r1-select"));
-    fireEvent.click(checkbox("row-r2-select"));
-    fireEvent.click(screen.getByTestId("bulk-action-reassign"));
+    mountBulk([{ id: "reassign", label: "Reassign", openForm }]);
+    select("r1");
+    select("r2");
+    fireEvent.click(byId("bulk-action-reassign"));
     expect(opened).toEqual([["r1", "r2"]]);
     expect(screen.queryByText(NONE_APPLICABLE)).toBeNull();
-  });
-
-  test("Space on a focused row toggles its selection when keyboard navigation is on", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        view={keyboardView}
-        bulk={bulkOf(archiveAction())}
-      />,
-    );
-    const row = screen.getByTestId("row-r2");
-    row.focus();
-    const notPrevented = fireEvent.keyDown(row, { key: " " });
-    expect(notPrevented).toBe(false);
-    expect(isChecked("row-r2-select")).toBe(true);
-    fireEvent.keyDown(row, { key: " " });
-    expect(isChecked("row-r2-select")).toBe(false);
   });
 });

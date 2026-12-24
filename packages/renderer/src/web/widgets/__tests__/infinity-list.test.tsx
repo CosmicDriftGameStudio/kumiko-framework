@@ -22,7 +22,7 @@ import { InfinityList, type InfinityListSelection } from "../infinity-list.tsx";
 
 // Fake LiveEventSubscriber for live-mode tests — collects subscribers,
 // `inject(type, data)` fires the ones matching `data.aggregateType`.
-// Same shape as production; mirrors use-query-live.test.tsx's helper.
+// Same shape as production.
 function makeFakeLiveEvents(): {
   subscriber: LiveEventSubscriber;
   inject: (type: string, data: LiveEvent["data"]) => void;

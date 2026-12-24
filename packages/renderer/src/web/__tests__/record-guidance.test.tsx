@@ -1,168 +1,107 @@
-// Row tone / hint cell on projectionList and the breadcrumb, summary, banner and steps blocks on projectionDetail.
+// What a record tells the user to do next: hint cells and row tone in lists,
+// breadcrumb, summary, banner, steps and progress on the detail page.
 import { describe, expect, mock, test } from "bun:test";
 import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
-import { DataTable } from "./_primitives-helpers.tsx";
+import { part, queryPart, type Row, showDetail } from "./_projection-detail-stage.tsx";
+import { col, mountTable, PHONE, rowsOf, WIDE } from "./_table-stage.tsx";
 import {
-  createMockDispatcher,
   fireEvent,
-  type MockQueryHandler,
   type MockWriteHandler,
-  render,
+  mountScreen,
+  precedes,
+  restoreViewportWidthAfterEach,
   screen,
+  setViewportWidth,
   waitFor,
 } from "./test-utils.tsx";
 
-const listScreen: ProjectionListScreenDefinition = {
-  id: "orders",
-  type: "projectionList",
-  query: "shop:query:order:list",
-  rowToneField: "tone",
-  columns: [{ field: "name" }, { field: "next", hint: { detailField: "due", reasonField: "why" } }],
-};
+restoreViewportWidthAfterEach();
 
-function renderList(rows: readonly Record<string, unknown>[]): void {
-  const query: MockQueryHandler = async () => ({
-    isSuccess: true,
-    data: { rows, nextCursor: null },
-  });
-  render(
-    <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-      <KumikoScreen
-        schema={{ featureName: "shop", entities: {}, screens: [listScreen] }}
-        qn="shop:screen:orders"
-      />
-    </DispatcherProvider>,
-  );
-}
+const shown = (text: string) => screen.queryByText(text) !== null;
+const why = () => screen.getByRole("button", { name: "Why?" });
 
-describe("projectionList row guidance", () => {
-  test("rowToneField draws the tone stripe, the hint cell shows sentence, detail and tone", async () => {
-    renderList([
-      { id: "o1", name: "Order 1", next: "Call customer", due: "today", why: "Late", tone: "bad" },
-    ]);
-    await waitFor(() => screen.getByText("Order 1"));
-    expect(screen.getByText("Order 1").closest("tr")?.className).toContain("--color-status-bad");
-    const sentence = screen.getByText("Call customer");
-    expect(sentence.closest("[data-hint-tone]")?.getAttribute("data-hint-tone")).toBe("bad");
-    screen.getByText("today");
+describe("hint cells and row tone in a projectionList", () => {
+  const orders: ProjectionListScreenDefinition = {
+    id: "orders",
+    type: "projectionList",
+    query: "app:query:order:list",
+    rowToneField: "tone",
+    columns: [
+      { field: "name" },
+      { field: "next", hint: { detailField: "due", reasonField: "why" } },
+    ],
+  };
+  const order = { id: "o1", name: "Order 1", next: "Call customer", due: "today", why: "Late" };
+
+  test("the row carries the tone stripe, the hint shows sentence, detail and tone", async () => {
+    mountScreen(orders, { data: { rows: [{ ...order, tone: "bad" }], nextCursor: null } });
+    const row = (await screen.findByText("Order 1")).closest("tr");
+    expect(row?.className).toContain("--color-status-bad");
+    const hint = screen.getByText("Call customer").closest("[data-hint-tone]");
+    expect(hint?.getAttribute("data-hint-tone")).toBe("bad");
+    expect(shown("today")).toBe(true);
   });
 
-  test("an empty hint shows the translated empty label and the Why toggle opens the reason", async () => {
-    renderList([
-      { id: "o1", name: "Order 1", next: "", why: "x", tone: "ok" },
-      { id: "o2", name: "Order 2", next: "Ship it", why: "Paid already", tone: "ok" },
-    ]);
-    await waitFor(() => screen.getByText("Nothing open"));
-    expect(screen.queryByText("Paid already")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Why?" }));
-    screen.getByText("Paid already");
+  test("an empty hint shows the default label, a filled one opens its reason on demand", async () => {
+    const rows = [
+      { ...order, next: "", tone: "ok" },
+      { ...order, id: "o2", next: "Ship it", why: "Paid already", tone: "ok" },
+    ];
+    mountScreen(orders, { data: { rows, nextCursor: null } });
+    expect((await screen.findAllByText("Nothing open")).length).toBe(1);
+    expect(shown("Paid already")).toBe(false);
+    fireEvent.click(why());
+    expect(shown("Paid already")).toBe(true);
   });
 
-  test("an empty hint in the row-open first cell stays a button that opens the row", () => {
+  const mountOpener = (next: string) => {
     const onRowClick = mock();
-    render(
-      <DataTable
-        columns={[
-          {
-            field: "next",
-            label: "Next",
-            type: "text",
-            sortable: false,
-            hint: { emptyLabel: "Nothing open", reasonLabel: "Why?" },
-          },
-        ]}
-        rows={[{ id: "r1", values: { next: "" } }]}
-        testId="dt"
-        onRowClick={onRowClick}
-        rowActions={[{ id: "open", label: "Open", rowClick: true, onTrigger: mock() }]}
-      />,
-    );
-    const opener = screen.getByText("Nothing open");
-    expect(opener.tagName).toBe("BUTTON");
-    fireEvent.click(opener);
+    const hint = { emptyLabel: "Nothing open", reasonLabel: "Why?", reasonField: "why" };
+    mountTable({
+      columns: [col("next", { hint })],
+      rows: rowsOf({ next, why: "Paid already" }),
+      onRowClick,
+      rowActions: [{ id: "open", label: "Open", rowClick: true, onTrigger: mock() }],
+    });
+    return onRowClick;
+  };
+
+  test("an empty hint in the first cell is still the button that opens the row", () => {
+    const onRowClick = mountOpener("");
+    expect(screen.getByText("Nothing open").tagName).toBe("BUTTON");
+    fireEvent.click(screen.getByText("Nothing open"));
     expect(onRowClick).toHaveBeenCalledTimes(1);
   });
 
-  test("a hint in the row-open first cell keeps the reason behind its own toggle", () => {
-    const onRowClick = mock();
-    render(
-      <DataTable
-        columns={[
-          {
-            field: "next",
-            label: "Next",
-            type: "text",
-            sortable: false,
-            hint: { emptyLabel: "Nothing open", reasonLabel: "Why?", reasonField: "why" },
-          },
-        ]}
-        rows={[{ id: "r1", values: { next: "Ship it", why: "Paid already" } }]}
-        testId="dt"
-        onRowClick={onRowClick}
-        rowActions={[{ id: "open", label: "Open", rowClick: true, onTrigger: mock() }]}
-      />,
-    );
-    const sentence = screen.getByText("Ship it");
-    expect(screen.queryByText("Paid already")).toBeNull();
-    fireEvent.click(sentence);
+  test("in the first cell the sentence opens the row, the reason keeps its own toggle", () => {
+    const onRowClick = mountOpener("Ship it");
+    expect(shown("Paid already")).toBe(false);
+    fireEvent.click(screen.getByText("Ship it"));
     expect(onRowClick).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Why?" }));
-    screen.getByText("Paid already");
+    fireEvent.click(why());
+    expect(shown("Paid already")).toBe(true);
     expect(onRowClick).toHaveBeenCalledTimes(1);
   });
 });
 
-const archive = {
-  kind: "writeHandler",
-  id: "archive",
-  label: "Archive it",
-  handler: "shop:write:order:archive",
-} as const;
-
-const detailScreen: ProjectionDetailScreenDefinition = {
-  id: "order-detail",
-  type: "projectionDetail",
-  query: "shop:query:order:detail",
-  breadcrumb: { field: "path" },
-  summary: { field: "line", toneField: "tone" },
-  banner: { field: "notice", actions: [{ ...archive, icon: "archive" }] },
-  progress: { field: "progress" },
-  steps: {
-    field: "steps",
-    actions: [{ ...archive, id: "close", label: "Close it", icon: "archive" }],
-  },
-  layout: { sections: [{ title: "Order", fields: ["name"] }] },
+const chain = {
+  title: "Order to cash",
+  currentIndex: 1,
+  steps: [
+    { id: "placed", label: "Placed", done: true },
+    { id: "paid", label: "Paid", done: false, detail: "312 EUR open" },
+    { id: "sent", label: "Sent", done: false },
+  ],
 };
-
-function renderDetail(
-  data: Record<string, unknown>,
-  write?: MockWriteHandler,
-  definition: ProjectionDetailScreenDefinition = detailScreen,
-): void {
-  const query: MockQueryHandler = async () => ({ isSuccess: true, data });
-  render(
-    <DispatcherProvider
-      dispatcher={createMockDispatcher({ query, ...(write !== undefined && { write }) })}
-    >
-      <KumikoScreen
-        schema={{ featureName: "shop", entities: {}, screens: [definition] }}
-        qn="shop:screen:order-detail"
-        entityId="o1"
-      />
-    </DispatcherProvider>,
-  );
-}
-
-const FULL = {
-  id: "o1",
+const guided = {
+  id: "o-1",
   name: "Order 1",
   path: [{ label: "Orders" }, { label: "Order 1" }],
   line: "Waiting for payment",
+  shortLine: "Unpaid",
   tone: "warn",
   notice: { title: "Overdue", text: "14 days late", tone: "bad" },
   steps: [
@@ -170,207 +109,215 @@ const FULL = {
     { id: "s2", title: "Escalate" },
   ],
 };
+const archive = {
+  kind: "writeHandler" as const,
+  id: "archive",
+  label: "Archive it",
+  handler: "shop:write:order:archive",
+  icon: "archive" as const,
+};
 
-describe("projectionDetail record guidance blocks", () => {
-  test("renders breadcrumb, summary, banner and steps from the record", async () => {
-    renderDetail(FULL);
-    await waitFor(() => screen.getByText("Waiting for payment"));
-    expect(screen.getByTestId("kumiko-screen-projection-detail-breadcrumb").textContent).toContain(
-      "Orders",
-    );
-    expect(screen.getByTestId("kumiko-screen-projection-detail-summary").textContent).toBe(
-      "Waiting for payment",
-    );
-    const banner = screen.getByTestId("kumiko-screen-projection-detail-banner");
-    expect(banner.textContent).toContain("Overdue");
-    expect(banner.textContent).toContain("14 days late");
-    screen.getByText("Send reminder");
-    screen.getByText("Escalate");
+type Overrides = Partial<ProjectionDetailScreenDefinition>;
+type Setup = { readonly write?: MockWriteHandler; readonly tab?: string };
+
+/** The guided order with these record values. */
+async function openGuided(record: Row = {}, overrides: Overrides = {}, setup: Setup = {}) {
+  const { write, ...rest } = setup;
+  showDetail(
+    {
+      breadcrumb: { field: "path" },
+      summary: { field: "line", toneField: "tone" },
+      banner: { field: "notice", actions: [archive] },
+      progress: { field: "progress" },
+      steps: { field: "steps", actions: [{ ...archive, id: "close", label: "Close it" }] },
+      ...overrides,
+    },
+    { record: { ...guided, ...record }, server: { ...(write && { write }) }, ...rest },
+  );
+  await screen.findByTestId("render-edit-form");
+}
+
+describe("guidance blocks of a projectionDetail", () => {
+  test("breadcrumb, summary, banner and steps come from the record", async () => {
+    await openGuided();
+    expect(part("breadcrumb").textContent).toContain("Orders");
+    expect(part("summary").textContent).toBe("Waiting for payment");
+    expect(part("banner").textContent).toContain("Overdue");
+    expect(part("banner").textContent).toContain("14 days late");
+    expect(part("steps").textContent).toContain("Send reminder");
+    expect(part("steps").textContent).toContain("Escalate");
   });
 
-  test("the steps reason sits behind a toggle", async () => {
-    renderDetail(FULL);
-    await waitFor(() => screen.getByText("Send reminder"));
-    expect(screen.queryByText("No payment yet")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Why?" }));
-    screen.getByText("No payment yet");
+  test("empty values drop their blocks, only empty steps stay with their label", async () => {
+    await openGuided({ notice: null, line: "", path: [], steps: [], progress: [] });
+    const blocks = ["banner", "summary", "breadcrumb", "steps"];
+    expect(blocks.filter((name) => queryPart(name) !== null)).toEqual(["steps"]);
+    expect(screen.queryByTestId("record-progress-0")).toBeNull();
   });
 
-  test("banner and steps actions dispatch their handler with the shown record id", async () => {
-    const write = mock<MockWriteHandler>(async (_type: string, _payload: unknown) => ({
-      isSuccess: true,
-      data: {},
-    }));
-    renderDetail(FULL, write);
-    await waitFor(() => screen.getByText("Send reminder"));
-    fireEvent.click(screen.getAllByRole("button", { name: "Close it" })[0] as HTMLElement);
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(write.mock.calls[0]?.[0]).toBe("shop:write:order:archive");
-    expect(write.mock.calls[0]?.[1]).toEqual({ id: "o1" });
+  test("only the declared blocks are drawn, whatever else the record holds", async () => {
+    showDetail({ summary: { field: "line" } }, { record: { ...guided, progress: [chain] } });
+    await screen.findByTestId("render-edit-form");
+    const blocks = ["banner", "summary", "breadcrumb", "steps"];
+    expect(blocks.filter((name) => queryPart(name) !== null)).toEqual(["summary"]);
+    expect(screen.queryByTestId("record-progress-0")).toBeNull();
   });
 
-  test("a singleton detail whose row has no id offers no payload-less step action, so no step key is sent as id", async () => {
-    const write = mock<MockWriteHandler>(async (_type: string, _payload: unknown) => ({
-      isSuccess: true,
-      data: {},
-    }));
-    const { id: _omitted, ...rowWithoutId } = FULL;
-    renderDetail(rowWithoutId, write, {
-      ...detailScreen,
-      singleton: true,
-    });
-    await waitFor(() => screen.getByText("Send reminder"));
-    expect(screen.queryByRole("button", { name: "Close it" })).toBeNull();
-    expect(write).not.toHaveBeenCalled();
-  });
-
-  test("a notice tone outside SelectOptionTone falls back to the info banner", async () => {
-    renderDetail({ ...FULL, notice: { title: "Overdue", tone: "loud" } });
-    await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-banner"));
-    const banner = screen.getByTestId("kumiko-screen-projection-detail-banner");
-    expect(banner.getAttribute("data-variant")).toBe("info");
+  test("the reason of a step sits behind a toggle", async () => {
+    await openGuided();
+    expect(shown("No payment yet")).toBe(false);
+    fireEvent.click(why());
+    expect(shown("No payment yet")).toBe(true);
   });
 
   test("a step without a title is dropped", async () => {
-    renderDetail({ ...FULL, steps: [{ id: "s0", title: "", tone: "bad" }, ...FULL.steps] });
-    await waitFor(() => screen.getByText("Send reminder"));
-    const steps = screen.getByTestId("kumiko-screen-projection-detail-steps");
-    expect(steps.querySelector("[data-tone='bad']")).toBeNull();
-    expect(steps.textContent).toContain("Escalate");
+    await openGuided({ steps: [{ id: "s0", title: "", tone: "bad" }, ...guided.steps] });
+    expect(part("steps").querySelector("[data-tone='bad']")).toBeNull();
+    expect(part("steps").textContent).toContain("Escalate");
   });
 
-  test("null banner, empty summary and empty path drop their blocks; empty steps show the empty label", async () => {
-    renderDetail({ ...FULL, notice: null, line: "", path: [], steps: [] });
-    await waitFor(() => screen.getByText("Order 1"));
-    expect(screen.queryByTestId("kumiko-screen-projection-detail-banner")).toBeNull();
-    expect(screen.queryByTestId("kumiko-screen-projection-detail-summary")).toBeNull();
-    expect(screen.queryByTestId("kumiko-screen-projection-detail-breadcrumb")).toBeNull();
-    screen.getByTestId("kumiko-screen-projection-detail-steps");
+  test("a step action writes with the id of the shown record", async () => {
+    const write = mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
+    await openGuided({ steps: [{ id: "s1", title: "Send reminder" }] }, {}, { write });
+    fireEvent.click(screen.getByRole("button", { name: "Close it" }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(write.mock.calls.map(([type, payload]) => [type, payload])).toEqual([
+      ["shop:write:order:archive", { id: "o-1" }],
+    ]);
   });
 
-  test("banner layout stacked draws the title as a bold block, not the muted inline title", async () => {
-    renderDetail(FULL, undefined, {
-      ...detailScreen,
-      banner: { field: "notice", layout: "stacked" },
-    });
-    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
-    expect(banner.querySelector("div.font-semibold")?.textContent).toBe("Overdue");
-    expect(banner.querySelector("div.text-xs")).toBeNull();
+  // Otherwise the key of the step would be sent as the record id.
+  test("a singleton record without an id offers no step action", async () => {
+    await openGuided({ id: undefined }, { singleton: true });
+    expect(shown("Send reminder")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Close it" })).toBeNull();
   });
 
-  test("the default banner keeps the muted inline title", async () => {
-    renderDetail(FULL);
-    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
-    expect(banner.querySelector("div.font-semibold")).toBeNull();
-    expect(banner.querySelector("div.text-xs")?.textContent).toBe("Overdue");
-  });
-
-  test("a busy notice spins its icon, a plain one keeps it still", async () => {
-    renderDetail({ ...FULL, notice: { title: "Syncing", tone: "neutral", busy: true } });
-    const busyBanner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
-    expect(busyBanner.querySelector("svg")?.getAttribute("class")).toContain("animate-spin");
-  });
-
-  test("a notice without busy has no spinning icon", async () => {
-    renderDetail(FULL);
-    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
-    expect(banner.querySelector("svg")?.getAttribute("class") ?? "").not.toContain("animate-spin");
-  });
-
-  const metricsScreen: ProjectionDetailScreenDefinition = {
-    ...detailScreen,
-    metrics: [{ field: "name", label: "Name" }],
-  };
-
-  test("metrics sit before the banner by default", async () => {
-    renderDetail(FULL, undefined, metricsScreen);
-    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
-    const metric = screen.getByTestId("kumiko-screen-projection-detail-metric-name");
-    expect(metric.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  test("metricsPlacement.wide after-guidance puts the banner before the metric band", async () => {
-    renderDetail(FULL, undefined, {
-      ...metricsScreen,
-      metricsPlacement: { wide: "after-guidance" },
-    });
-    const banner = await screen.findByTestId("kumiko-screen-projection-detail-banner");
-    const metric = screen.getByTestId("kumiko-screen-projection-detail-metric-name");
-    expect(banner.compareDocumentPosition(metric) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  const tabbedSummary: ProjectionDetailScreenDefinition = {
-    ...detailScreen,
-    summary: { field: "line", showOnTabs: ["details"] },
-    layout: {
-      mode: "tabs",
-      sections: [
-        { id: "overview", title: "Overview", fields: ["name"] },
-        { id: "details", title: "Details", fields: ["name"] },
-      ],
-    },
-  };
-
-  function renderTabbedSummary(tab: string): void {
-    const query: MockQueryHandler = async () => ({ isSuccess: true, data: FULL });
-    const navApi = createStubNav({ searchParams: { tab } });
-    render(
-      <NavProvider value={navApi}>
-        <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-          <KumikoScreen
-            schema={{ featureName: "shop", entities: {}, screens: [tabbedSummary] }}
-            qn="shop:screen:order-detail"
-            entityId="o1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
+  test.each([
+    ["on the listed tab", "details", true],
+    ["not on another tab", "overview", false],
+  ])("a summary with showOnTabs is shown %s", async (_name, tab, visible) => {
+    const sections = ["overview", "details"].map((id) => ({ id, title: id, fields: ["name"] }));
+    await openGuided(
+      {},
+      { summary: { field: "line", showOnTabs: ["details"] }, layout: { mode: "tabs", sections } },
+      { tab },
     );
-  }
+    expect(part("banner").textContent).toContain("Overdue");
+    expect(queryPart("summary") !== null).toBe(visible);
+  });
+});
 
-  test("summary showOnTabs shows the sentence on the listed tab", async () => {
-    renderTabbedSummary("details");
-    await screen.findByTestId("kumiko-screen-projection-detail-summary");
+describe("the banner of a projectionDetail", () => {
+  test.each([
+    ["stacked draws a bold title block", { layout: "stacked" as const }, "Overdue", undefined],
+    ["by default the title is muted and inline", {}, undefined, "Overdue"],
+  ])("%s", async (_name, extra, bold, muted) => {
+    await openGuided({}, { banner: { field: "notice", ...extra } });
+    expect(part("banner").querySelector("div.font-semibold")?.textContent).toBe(bold);
+    expect(part("banner").querySelector("div.text-xs")?.textContent).toBe(muted);
   });
 
-  test("summary showOnTabs hides the sentence on another tab", async () => {
-    renderTabbedSummary("overview");
-    await waitFor(() => screen.getByTestId("kumiko-screen-projection-detail-banner"));
-    expect(screen.queryByTestId("kumiko-screen-projection-detail-summary")).toBeNull();
+  test("an unknown tone falls back to info", async () => {
+    await openGuided({ notice: { title: "Overdue", tone: "loud" } });
+    expect(part("banner").getAttribute("data-variant")).toBe("info");
   });
 
-  const CHAIN = {
-    title: "Order to cash",
-    currentIndex: 1,
-    steps: [
-      { id: "placed", label: "Placed", done: true },
-      { id: "paid", label: "Paid", done: false, detail: "312 EUR open" },
+  test.each([
+    ["spins while busy", { title: "Syncing", tone: "neutral", busy: true }, true],
+    ["is still otherwise", guided.notice, false],
+  ])("the icon %s", async (_name, notice, spinning) => {
+    await openGuided({ notice });
+    const icon = part("banner").querySelector("svg")?.getAttribute("class") ?? "";
+    expect(icon.includes("animate-spin")).toBe(spinning);
+  });
+
+  test.each([
+    ["before the banner by default", {}, true],
+    ["after it with after-guidance", { metricsPlacement: { wide: "after-guidance" } }, false],
+  ] as const)("metrics sit %s", async (_name, extra, metricsFirst) => {
+    await openGuided({}, { metrics: [{ field: "name", label: "Name" }], ...extra });
+    expect(precedes(part("metric-name"), part("banner"))).toBe(metricsFirst);
+  });
+});
+
+describe("the progress of a projectionDetail", () => {
+  const progressText = (id: string) => screen.getByTestId(`record-progress-${id}`).textContent;
+
+  test("each chain is a step bar with heading, done steps and what is up next", async () => {
+    await openGuided({ progress: [chain, { ...chain, title: "Fulfilment" }] });
+    expect(progressText("0")).toContain("Order to cash");
+    expect(progressText("1")).toContain("Fulfilment");
+    expect(progressText("0-bar")).toContain("DonePlaced");
+    const current = screen.getByTestId("record-progress-0-bar").querySelector("[aria-current]");
+    expect(current?.getAttribute("aria-current")).toBe("step");
+    expect(current?.textContent).toContain("Paid");
+    expect(progressText("0-up-next")).toMatch(/Up next.*Paid.*312 EUR open/);
+  });
+
+  test("a value that is no list of chains draws nothing", async () => {
+    await openGuided({ progress: "not a list" });
+    expect(screen.queryByTestId("record-progress-0")).toBeNull();
+  });
+
+  test("beside the steps a chain says which step it is on", async () => {
+    const progress = { field: "progress", placement: "beside-steps" as const };
+    await openGuided({ progress: [chain] }, { progress });
+    expect(progressText("0")).toContain("Step 2 of 3");
+  });
+
+  test("hideOnNarrow hides the chain on phones", async () => {
+    await openGuided(
+      { progress: [chain] },
+      { progress: { field: "progress", hideOnNarrow: true } },
+    );
+    const hidden = screen.getByTestId("record-progress-0").closest(".max-sm\\:hidden");
+    expect(hidden).not.toBeNull();
+  });
+});
+
+describe("guidance blocks on a phone", () => {
+  const five = { steps: ["a", "b", "c", "d", "e"].map((id) => ({ id, title: `Step ${id}` })) };
+  const limited = (narrowLimit: number, extra = {}) => ({
+    steps: { field: "steps", narrowLimit, ...extra },
+  });
+
+  test.each([
+    ["narrowField replaces the summary", PHONE, "Unpaid"],
+    ["a wide screen keeps the full summary", WIDE, "Waiting for payment"],
+  ])("%s", async (_name, width, sentence) => {
+    setViewportWidth(width);
+    await openGuided({}, { summary: { field: "line", narrowField: "shortLine" } });
+    expect(part("summary").textContent).toBe(sentence);
+  });
+
+  test("narrowLimit folds the rest of the steps behind a toggle", async () => {
+    setViewportWidth(PHONE);
+    await openGuided(five, limited(3));
+    expect([shown("Step a"), shown("Step d")]).toEqual([true, false]);
+    fireEvent.click(screen.getByText("2 more steps"));
+    expect(shown("Step e")).toBe(true);
+    fireEvent.click(screen.getByText("Show fewer steps"));
+    expect(shown("Step d")).toBe(false);
+  });
+
+  // A key without a bundle entry is shown as it is, so the text proves which key was asked.
+  test.each([
+    ["one hidden step reads as one step", limited(4), "1 more step"],
+    [
+      "narrowMoreLabel is the plural base key",
+      limited(4, { narrowMoreLabel: "app.steps.more" }),
+      "app.steps.more.one",
     ],
-  };
-
-  test("progress chains render one step bar each with heading, done steps and the current step up next", async () => {
-    renderDetail({ ...FULL, progress: [CHAIN, { ...CHAIN, title: "Fulfilment" }] });
-    await waitFor(() => screen.getByTestId("record-progress-0"));
-    screen.getByTestId("record-progress-1");
-    expect(screen.getByTestId("record-progress-0").textContent).toContain("Order to cash");
-    const bar = screen.getByTestId("record-progress-0-bar");
-    expect(bar.textContent).toContain("DonePlaced");
-    expect(bar.querySelector("[aria-current='step']")?.textContent).toContain("Paid");
-    const upNext = screen.getByTestId("record-progress-0-up-next");
-    expect(upNext.textContent).toContain("Up next");
-    expect(upNext.textContent).toContain("Paid");
-    expect(upNext.textContent).toContain("312 EUR open");
-    screen.getByText("Fulfilment");
+  ])("%s", async (_name, overrides, toggle) => {
+    setViewportWidth(PHONE);
+    await openGuided(five, overrides);
+    expect(screen.getByText(toggle).textContent).toBe(toggle);
   });
 
-  test("an empty progress array drops the block", async () => {
-    renderDetail({ ...FULL, progress: [] });
-    await waitFor(() => screen.getByText("Waiting for payment"));
-    expect(screen.queryByTestId("record-progress-0")).toBeNull();
-  });
-
-  test("a progress value that is not a chain list drops the block", async () => {
-    renderDetail({ ...FULL, progress: "not a list" });
-    await waitFor(() => screen.getByText("Waiting for payment"));
-    expect(screen.queryByTestId("record-progress-0")).toBeNull();
+  test("a wide screen shows all steps", async () => {
+    setViewportWidth(WIDE);
+    await openGuided(five, limited(3));
+    expect([shown("Step e"), shown("2 more steps")]).toEqual([true, false]);
   });
 });

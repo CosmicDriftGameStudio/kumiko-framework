@@ -1,355 +1,231 @@
 import { describe, expect, test } from "bun:test";
-import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { QueryResult } from "../../headless/index.ts";
-import type { FeatureSchema } from "../../index.ts";
+import type {
+  ProjectionDetailScreenDefinition,
+  ProjectionListScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+import { failure, liveEvents } from "./_kumiko-screen-helpers.tsx";
 import {
-  AppFeaturesProvider,
-  createStaticLocaleResolver,
-  DispatcherProvider,
-  KumikoScreen,
-  type LiveEventSubscriber,
-  LiveEventsProvider,
-  LocaleProvider,
-  NavProvider,
-  UserRolesProvider,
-} from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
-import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
-import { ShellHeader } from "../layout/shell-header.tsx";
-import {
+  type Answer,
   act,
-  createMockDispatcher,
-  render,
-  renderWithSidebar,
+  click,
+  inShell,
+  type MountScreenOptions,
+  mountScreen,
   screen,
   waitFor,
 } from "./test-utils.tsx";
 
-const GATE_QUERY = "billing:query:tier:status";
-const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const gateQuery = "app:query:tier:status";
+const access = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const visibleWhen = { query: gateQuery, field: "available", eq: true };
+const met = { available: true };
+const unmet = { available: false };
 
-const SECOND_GATE_QUERY = "billing:query:plans:status";
+type ListExtra = Partial<ProjectionListScreenDefinition>;
 
-type GateOptions = {
-  readonly fallback?: string;
-  readonly fallbackAccess?: ScreenDefinition["access"];
-  // The fallback is itself locked (second gate never met) and falls back to a "plans" screen.
-  readonly lockedFallback?: boolean;
-};
+const list = (id: string, extra: ListExtra = {}): ProjectionListScreenDefinition => ({
+  id,
+  type: "projectionList",
+  query: `app:query:${id}:list`,
+  columns: [{ field: "name", label: "app.col.name" }],
+  access,
+  ...extra,
+});
+const rowOf = (id: string): Answer => [{ id: "r1", name: `${id} row` }];
 
-function buildSchema({ fallback, fallbackAccess, lockedFallback }: GateOptions): FeatureSchema {
-  const gated: ScreenDefinition = {
-    id: "channels",
-    type: "projectionList",
-    query: "billing:query:channel:list",
-    columns: [{ field: "name", label: "billing.col.name" }],
-    access: OPEN,
-    visibleWhen: { query: GATE_QUERY, field: "chatAlertsAvailable", eq: true },
-    ...(fallback !== undefined && { fallback }),
-  };
-  const upgrade: ScreenDefinition = {
-    id: "upgrade",
-    type: "projectionList",
-    query: "billing:query:upgrade:list",
-    columns: [{ field: "name", label: "billing.col.name" }],
-    access: fallbackAccess ?? OPEN,
-    ...(lockedFallback === true && {
-      visibleWhen: { query: SECOND_GATE_QUERY, field: "open", eq: true },
-      fallback: "plans",
-    }),
-  };
-  const plans: ScreenDefinition = {
-    id: "plans",
-    type: "projectionList",
-    query: "billing:query:plans:list",
-    columns: [{ field: "name", label: "billing.col.name" }],
-    access: OPEN,
-  };
-  return {
-    featureName: "billing",
-    entities: {},
-    screens: lockedFallback === true ? [gated, upgrade, plans] : [gated, upgrade],
-  };
-}
-
-type GateResult =
-  | { readonly kind: "data"; readonly available: boolean }
-  | { readonly kind: "error" }
-  | { readonly kind: "pending" };
-
-function renderDirect(gate: GateResult, options: GateOptions = {}): { queryTypes: string[] } {
-  const queryTypes: string[] = [];
-  const schema = buildSchema(options);
-  const dispatcher = createMockDispatcher({
-    query: async (type: string) => {
-      queryTypes.push(type);
-      if (type === GATE_QUERY) {
-        if (gate.kind === "pending") return new Promise<QueryResult>(() => undefined);
-        if (gate.kind === "error") {
-          return {
-            isSuccess: false,
-            error: {
-              code: "internal",
-              httpStatus: 500,
-              message: "kaputt",
-              i18nKey: "errors.internal",
-            },
-          };
-        }
-        return { isSuccess: true, data: { chatAlertsAvailable: gate.available } };
-      }
-      const name = type === "billing:query:upgrade:list" ? "UPGRADE ROW" : "CHANNEL ROW";
-      return { isSuccess: true, data: { rows: [{ id: "r1", name }], nextCursor: null } };
+/** The list `channels` behind the gate, next to every list it can fall back to. */
+function mountChannels(
+  gate: Answer,
+  { channels, upgrade }: { channels?: ListExtra; upgrade?: ListExtra } = {},
+  options: MountScreenOptions = {},
+) {
+  const fallbacks = [list("upgrade", upgrade), list("plans"), list("gone")];
+  return mountScreen(list("channels", { visibleWhen, ...channels }), {
+    roles: ["User"],
+    ...options,
+    feature: { screens: fallbacks, ...options.feature },
+    answers: {
+      [gateQuery]: gate,
+      "app:query:second:status": { open: false },
+      "app:query:channels:list": rowOf("channels"),
+      "app:query:upgrade:list": rowOf("upgrade"),
+      "app:query:plans:list": rowOf("plans"),
+      "app:query:gone:list": rowOf("gone"),
     },
   });
-  render(
-    <DispatcherProvider dispatcher={dispatcher}>
-      <AppFeaturesProvider features={[schema]}>
-        <UserRolesProvider roles={["User"]}>
-          <KumikoScreen schema={schema} qn="billing:screen:channels" />
-        </UserRolesProvider>
-      </AppFeaturesProvider>
-    </DispatcherProvider>,
-  );
-  return { queryTypes };
 }
 
-describe("KumikoScreen visibleWhen (direct access)", () => {
-  test("met condition renders the screen content", async () => {
-    renderDirect({ kind: "data", available: true });
-    await waitFor(() => screen.getByText("CHANNEL ROW"));
-    expect(screen.queryByTestId("kumiko-screen-unavailable")).toBeNull();
+const unavailable = "kumiko-screen-unavailable";
+const shownOnScreen = () => [
+  ...screen.queryAllByText(/ row$/).map((row) => row.textContent),
+  ...screen
+    .queryAllByTestId(/^kumiko-screen-(unavailable|not-found|error|loading)$/)
+    .map((notice) => notice.getAttribute("data-testid")),
+];
+
+/** The fallback is itself locked by a gate that never opens and falls back to `plans`. */
+const lockedUpgrade: ListExtra = {
+  visibleWhen: { query: "app:query:second:status", field: "open", eq: true },
+  fallback: "plans",
+};
+
+describe("screen visibleWhen", () => {
+  const toUpgrade = { channels: { fallback: "upgrade" } };
+  const byReason = { channels: { fallback: { forbidden: "upgrade", notFound: "gone" } } };
+  const adminOnly = { ...toUpgrade, upgrade: { access: { roles: ["TenantAdmin"] } } };
+
+  test.each<[string, Answer, Parameters<typeof mountChannels>[1], string]>([
+    ["met: the content", met, {}, "channels row"],
+    ["unmet: the standard notice", unmet, {}, unavailable],
+    ["unmet: the fallback screen", unmet, toUpgrade, "upgrade row"],
+    ["unmet, fallback not allowed for the user: the notice", unmet, adminOnly, unavailable],
+    [
+      "unmet, locked fallback: its own fallback",
+      unmet,
+      { ...toUpgrade, upgrade: lockedUpgrade },
+      "plans row",
+    ],
+    ["a failing gate counts as unmet (fail-closed)", failure(), {}, unavailable],
+    ["403: the fallback `forbidden`", failure({ httpStatus: 403 }), byReason, "upgrade row"],
+    ["404: the fallback `notFound`", failure({ httpStatus: 404 }), byReason, "gone row"],
+    ["unmet without an entry `hidden`: the notice", unmet, byReason, unavailable],
+  ])("%s", async (_name, gate, screens, expected) => {
+    const { queries } = mountChannels(gate, screens);
+    await waitFor(() => expect(shownOnScreen()).toEqual([expected]));
+
+    // What is not shown is not even queried.
+    const loaded = queries.map((query) => query.type).filter((type) => type.endsWith(":list"));
+    const shownList = expected.endsWith(" row") ? [expected.replace(" row", "")] : [];
+    expect(loaded).toEqual(shownList.map((id) => `app:query:${id}:list`));
   });
 
-  test("unmet condition without fallback shows the standard notice and never loads the content", async () => {
-    const { queryTypes } = renderDirect({ kind: "data", available: false });
-    await waitFor(() => screen.getByTestId("kumiko-screen-unavailable"));
-    expect(screen.queryByText("CHANNEL ROW")).toBeNull();
-    expect(queryTypes).not.toContain("billing:query:channel:list");
+  test("another failure without an entry `error`: the banner, retry asks the gate again", async () => {
+    const { queries } = mountChannels(failure(), byReason);
+    await waitFor(() => expect(shownOnScreen()).toEqual(["kumiko-screen-error"]));
+    const before = queries.length;
+    await click(screen.getByTestId("kumiko-screen-retry"));
+    await waitFor(() => expect(queries.length).toBeGreaterThan(before));
+    expect(new Set(queries.map((query) => query.type))).toEqual(new Set([gateQuery]));
   });
 
-  test("unmet condition with fallback renders the fallback screen instead", async () => {
-    const { queryTypes } = renderDirect(
-      { kind: "data", available: false },
-      { fallback: "upgrade" },
-    );
-    await waitFor(() => screen.getByText("UPGRADE ROW"));
-    expect(screen.queryByText("CHANNEL ROW")).toBeNull();
-    expect(queryTypes).not.toContain("billing:query:channel:list");
+  test("while the gate query loads, neither content nor notice", () => {
+    const { queries } = mountChannels(() => new Promise(() => undefined));
+    expect(shownOnScreen()).toEqual(["kumiko-screen-loading"]);
+    expect(queries.map((query) => query.type)).toEqual([gateQuery]);
   });
 
-  test("a fallback screen the user's roles cannot access shows the standard notice, not a not-found error", async () => {
-    const { queryTypes } = renderDirect(
-      { kind: "data", available: false },
-      { fallback: "upgrade", fallbackAccess: { roles: ["TenantAdmin"] } },
-    );
-    await waitFor(() => screen.getByTestId("kumiko-screen-unavailable"));
-    expect(screen.queryByTestId("kumiko-screen-not-found")).toBeNull();
-    expect(screen.queryByText("UPGRADE ROW")).toBeNull();
-    expect(queryTypes).not.toContain("billing:query:upgrade:list");
-  });
+  test("a failing live refetch keeps the shown content while the last data matches", async () => {
+    const live = liveEvents();
+    let gate: Answer = met;
+    const { queries } = mountChannels(() => gate, {}, { frame: live.frame });
+    await screen.findByText("channels row");
 
-  test("while the gate query loads, no content and no notice render", () => {
-    const { queryTypes } = renderDirect({ kind: "pending" });
-    screen.getByTestId("kumiko-screen-loading");
-    expect(screen.queryByTestId("kumiko-screen-unavailable")).toBeNull();
-    expect(queryTypes).not.toContain("billing:query:channel:list");
-  });
-
-  test("a failing gate query is treated as unmet (fail-closed)", async () => {
-    const { queryTypes } = renderDirect({ kind: "error" });
-    await waitFor(() => screen.getByTestId("kumiko-screen-unavailable"));
-    expect(queryTypes).not.toContain("billing:query:channel:list");
-  });
-});
-
-describe("KumikoScreen visibleWhen refetch", () => {
-  test("a failing live refetch keeps already shown content mounted while the last data matches", async () => {
-    const schema = buildSchema({});
-    let gateFails = false;
-    let gateCalls = 0;
-    let fireLiveEvent: (() => void) | undefined;
-    const subscribe: LiveEventSubscriber = (entity, listener) => {
-      if (entity !== "tier") return () => {};
-      fireLiveEvent = () =>
-        listener({
-          type: "event",
-          data: { aggregateType: "tier", eventType: "updated", createdAt: "2026-01-01T00:00:00Z" },
-        });
-      return () => {};
-    };
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) => {
-        if (type === GATE_QUERY) {
-          gateCalls++;
-          return gateFails
-            ? {
-                isSuccess: false,
-                error: {
-                  code: "internal",
-                  httpStatus: 500,
-                  message: "kaputt",
-                  i18nKey: "errors.internal",
-                },
-              }
-            : { isSuccess: true, data: { chatAlertsAvailable: true } };
-        }
-        return {
-          isSuccess: true,
-          data: { rows: [{ id: "r1", name: "CHANNEL ROW" }], nextCursor: null },
-        };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <LiveEventsProvider value={subscribe}>
-          <AppFeaturesProvider features={[schema]}>
-            <UserRolesProvider roles={["User"]}>
-              <KumikoScreen schema={schema} qn="billing:screen:channels" />
-            </UserRolesProvider>
-          </AppFeaturesProvider>
-        </LiveEventsProvider>
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("CHANNEL ROW"));
-
-    gateFails = true;
-    await act(async () => {
-      fireLiveEvent?.();
-    });
-    await waitFor(() => expect(gateCalls).toBe(2));
+    gate = failure();
+    await act(async () => live.emit("tier"));
+    const gateCalls = () => queries.filter((query) => query.type === gateQuery).length;
+    await waitFor(() => expect(gateCalls()).toBe(2));
     await act(async () => {});
-    screen.getByText("CHANNEL ROW");
-    expect(screen.queryByTestId("kumiko-screen-unavailable")).toBeNull();
+    expect(shownOnScreen()).toEqual(["channels row"]);
   });
 });
 
-describe("KumikoScreen visibleWhen inside an app shell", () => {
-  function renderInShell(
-    available: boolean,
-    options: GateOptions = {},
-    fallbackNavLabel?: string,
-    titleTranslations?: Readonly<Record<string, string>>,
-  ): { readonly flipAvailability: (next: boolean) => Promise<void> } {
-    let currentAvailable = available;
-    let fireLiveEvent: (() => void) | undefined;
-    const subscribe: LiveEventSubscriber = (entity, listener) => {
-      if (entity !== "tier") return () => {};
-      fireLiveEvent = () =>
-        listener({
-          type: "event",
-          data: { aggregateType: "tier", eventType: "updated", createdAt: "2026-01-01T00:00:00Z" },
-        });
-      return () => {};
-    };
-    const schema: FeatureSchema = {
-      ...buildSchema(options),
-      navs: [
-        { id: "channels", label: "Channels", screen: "channels", order: 10 },
-        ...(fallbackNavLabel !== undefined
-          ? [{ id: "upgrade", label: fallbackNavLabel, screen: "upgrade", order: 20 }]
-          : []),
-        ...(options.lockedFallback === true
-          ? [{ id: "plans", label: "Plans", screen: "plans", order: 30 }]
-          : []),
-      ],
-    };
-    const dispatcher = createMockDispatcher({
-      query: async (type: string) =>
-        type === GATE_QUERY
-          ? { isSuccess: true, data: { chatAlertsAvailable: currentAvailable } }
-          : type === SECOND_GATE_QUERY
-            ? { isSuccess: true, data: { open: false } }
-            : {
-                isSuccess: true,
-                data: { rows: [{ id: "r1", name: "UPGRADE ROW" }], nextCursor: null },
-              },
+describe("screen visibleWhen.idParam", () => {
+  const detail: ProjectionDetailScreenDefinition = {
+    id: "case-detail",
+    type: "projectionDetail",
+    query: "app:query:case:detail",
+    access,
+    layout: { sections: [{ title: "s", fields: ["name"] }] },
+    visibleWhen: { ...visibleWhen, idParam: "caseId" },
+  };
+  const mountCase = (gate: Answer, options: MountScreenOptions) =>
+    mountScreen(detail, {
+      roles: ["User"],
+      answers: { [gateQuery]: gate },
+      data: { id: "c1", name: "case row" },
+      ...options,
     });
-    renderWithSidebar(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <LiveEventsProvider value={subscribe}>
-          <AppFeaturesProvider features={[schema]}>
-            <UserRolesProvider roles={["User"]}>
-              <NavProvider value={createStubNav({ route: { screenId: "channels" } })}>
-                <LocaleProvider
-                  resolver={createStaticLocaleResolver()}
-                  fallbackBundles={[{ en: titleTranslations ?? {} }]}
-                >
-                  <PageHeaderSlotProvider>
-                    <ShellHeader schema={schema} />
-                    <KumikoScreen schema={schema} qn="billing:screen:channels" />
-                  </PageHeaderSlotProvider>
-                </LocaleProvider>
-              </NavProvider>
-            </UserRolesProvider>
-          </AppFeaturesProvider>
-        </LiveEventsProvider>
-      </DispatcherProvider>,
-    );
-    return {
-      flipAvailability: async (next) => {
-        currentAvailable = next;
-        await act(async () => {
-          fireLiveEvent?.();
-        });
-      },
-    };
+
+  test("the gate query receives the route id under idParam", async () => {
+    const { queries } = mountCase(met, { entityId: "case-42" });
+    await waitFor(() => expect(shownOnScreen()).toEqual(["case row"]));
+    expect(queries[0]).toEqual({ type: gateQuery, payload: { caseId: "case-42" } });
+  });
+
+  test("a failing gate query shows the notice, not the record", async () => {
+    mountCase(failure({ httpStatus: 403 }), { entityId: "case-42" });
+    await waitFor(() => expect(shownOnScreen()).toEqual([unavailable]));
+  });
+
+  test("without a route id the gate is not queried and the screen counts as hidden", async () => {
+    const { queries } = mountCase(met, {});
+    await waitFor(() => expect(shownOnScreen()).toEqual([unavailable]));
+    expect(queries).toEqual([]);
+  });
+});
+
+describe("screen visibleWhen inside an app shell", () => {
+  const nav = (id: string, label: string) => ({ id, label, screen: id });
+  const channelsNav = nav("channels", "Channels");
+  const upgradeNav = nav("upgrade", "Upgrade plan");
+  const plansNav = nav("plans", "Plans");
+  const toUpgrade = { channels: { fallback: "upgrade" } };
+
+  function mountInShell(
+    gate: Answer,
+    screens: Parameters<typeof mountChannels>[1],
+    navs = [channelsNav],
+    options: MountScreenOptions = {},
+  ) {
+    mountChannels(gate, screens, {
+      ...inShell,
+      nav: { route: { screenId: "channels" } },
+      feature: { navs },
+      ...options,
+    });
   }
+  const heading = () => document.querySelector("h1")?.textContent;
+  const crumbs = () => document.querySelectorAll("[data-slot='breadcrumb-item']").length;
 
-  const crumbCount = (): number =>
-    document.querySelectorAll("[data-slot='breadcrumb-item']").length;
-
-  test("a met condition keeps the screen's breadcrumb", async () => {
-    renderInShell(true);
-    await waitFor(() => screen.getByText("UPGRADE ROW"));
-    expect(crumbCount()).toBe(1);
-  });
-
-  test("the fallback screen leaves no breadcrumb for the locked screen", async () => {
-    renderInShell(false, { fallback: "upgrade" });
-    await waitFor(() => screen.getByText("UPGRADE ROW"));
-    expect(crumbCount()).toBe(0);
-  });
-
-  test("the fallback screen's nav label heads the page instead of the locked screen's", async () => {
-    renderInShell(false, { fallback: "upgrade" }, "Upgrade plan");
-    await waitFor(() => screen.getByText("UPGRADE ROW"));
-    expect(crumbCount()).toBe(1);
-    expect(document.querySelector("h1")?.textContent).toBe("Upgrade plan");
-    expect(screen.queryByText("Channels")).toBeNull();
-  });
-
-  test("the real screen's title and breadcrumb return once the condition becomes met", async () => {
-    const { flipAvailability } = renderInShell(false, { fallback: "upgrade" }, "Upgrade plan");
-    await waitFor(() => expect(document.querySelector("h1")?.textContent).toBe("Upgrade plan"));
-
-    await flipAvailability(true);
-
-    await waitFor(() => expect(document.querySelector("h1")?.textContent).toBe("Channels"));
-    expect(crumbCount()).toBe(1);
-    expect(screen.queryByText("Upgrade plan")).toBeNull();
+  test.each<[string, Parameters<typeof mountInShell>, string, number]>([
+    ["met: the screen's own breadcrumb", [met, {}], "channels row", 1],
+    ["a fallback without nav entry: no breadcrumb", [unmet, toUpgrade], "upgrade row", 0],
+    ["the standard notice: no breadcrumb", [unmet, {}], unavailable, 0],
+  ])("%s", async (_name, setup, shown, count) => {
+    mountInShell(...setup);
+    await waitFor(() => expect(shownOnScreen()).toEqual([shown]));
+    // The shell drops the crumb of the locked screen in an effect after the content renders.
+    await waitFor(() => expect(crumbs()).toBe(count));
   });
 
   test("a fallback without nav entry is headed by its translated screen title", async () => {
-    renderInShell(false, { fallback: "upgrade" }, undefined, {
-      "screen:upgrade.title": "Upgrade your plan",
+    const translations = { en: { "screen:upgrade.title": "Upgrade your plan" } };
+    mountInShell(unmet, toUpgrade, [channelsNav], { translations });
+    await waitFor(() => expect(heading()).toBe("Upgrade your plan"));
+    expect(shownOnScreen()).toEqual(["upgrade row"]);
+  });
+
+  test("a locked fallback chain: the heading of the screen that finally renders", async () => {
+    const screens = { ...toUpgrade, upgrade: lockedUpgrade };
+    mountInShell(unmet, screens, [channelsNav, upgradeNav, plansNav]);
+    await waitFor(() => expect(heading()).toBe("Plans"));
+    expect(crumbs()).toBe(1);
+  });
+
+  test("the fallback's nav label heads the page until the condition becomes met", async () => {
+    const live = liveEvents();
+    let gate: Answer = unmet;
+    mountInShell(() => gate, toUpgrade, [channelsNav, upgradeNav], {
+      frame: (view, schema) => live.frame(inShell.frame?.(view, schema)),
     });
-    await waitFor(() => screen.getByText("UPGRADE ROW"));
-    expect(document.querySelector("h1")?.textContent).toBe("Upgrade your plan");
-  });
+    await waitFor(() => expect(heading()).toBe("Upgrade plan"));
+    expect(crumbs()).toBe(1);
+    expect(screen.queryByText("Channels")).toBeNull();
 
-  test("a locked fallback chain heads the page with the screen that finally renders", async () => {
-    renderInShell(false, { fallback: "upgrade", lockedFallback: true }, "Upgrade plan");
-    await waitFor(() => screen.getByText("UPGRADE ROW"));
-    // The row can paint before the shell title follows the resolved chain.
-    await waitFor(() => expect(document.querySelector("h1")?.textContent).toBe("Plans"));
-    expect(crumbCount()).toBe(1);
-  });
-
-  test("the standard notice leaves no breadcrumb for the locked screen", async () => {
-    renderInShell(false);
-    await waitFor(() => screen.getByTestId("kumiko-screen-unavailable"));
-    // The shell drops the locked screen's crumb in an effect after the notice renders.
-    await waitFor(() => expect(crumbCount()).toBe(0));
+    gate = met;
+    await act(async () => live.emit("tier"));
+    await waitFor(() => expect(heading()).toBe("Channels"));
+    expect(crumbs()).toBe(1);
+    expect(screen.queryByText("Upgrade plan")).toBeNull();
   });
 });

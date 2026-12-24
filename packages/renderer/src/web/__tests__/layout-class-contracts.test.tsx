@@ -1,182 +1,94 @@
-// Class contracts for layout fixes that only a DOM test can pin: the visual
-// bug (clipped card, padding inside a bordered child, cramped sheet) has no
-// other observable behaviour in happy-dom.
+// Class contracts for layout fixes that only a DOM test can pin: the visual bug (clipped card,
+// padding inside a bordered child) has no other observable behaviour in happy-dom.
 
 import { describe, expect, test } from "bun:test";
+import type { ReactElement } from "react";
 import { defaultPrimitives } from "../primitives/index.tsx";
-import { Sidebar, SidebarContent, SidebarProvider, SidebarTrigger } from "../ui/sidebar.tsx";
-import { atViewportWidth, fireEvent, render, screen, within } from "./test-utils.tsx";
+import { byId, col, mountTable, PHONE, rowsOf, type TableProps } from "./_table-stage.tsx";
+import { render, restoreViewportWidthAfterEach, screen } from "./test-utils.tsx";
 
-const { DataTable, Form, GridCell, Grid } = defaultPrimitives;
+const { Form, GridCell, Grid } = defaultPrimitives;
 
-describe("DataTable cards: right padding follows the row menu", () => {
-  const columns = [{ field: "name", label: "Name", type: "string", sortable: false }] as const;
-  const rows = [{ id: "r1", values: { name: "Anna" } }];
+restoreViewportWidthAfterEach();
 
-  test("no row actions: pr-4, so the content does not touch the edge", () => {
-    atViewportWidth(500, () => {
-      render(<DataTable columns={columns} rows={rows} testId="t" />);
-      const card = screen.getByTestId("row-r1");
-      expect(card.className).toContain("pr-4");
-      expect(card.className).not.toContain("pr-2");
-    });
-  });
+const menuAction = { id: "edit", label: "Edit", onTrigger: () => {} };
 
-  test("with a menu action: pr-2, the menu button supplies the remaining space", () => {
-    atViewportWidth(500, () => {
-      render(
-        <DataTable
-          columns={columns}
-          rows={rows}
-          rowActions={[{ id: "edit", label: "Edit", onTrigger: () => {} }]}
-          testId="t"
-        />,
-      );
-      const card = screen.getByTestId("row-r1");
-      expect(card.className).toContain("pr-2");
-      expect(card.className).not.toContain("pr-4");
-    });
-  });
+test.each<[string, TableProps["rowActions"], string, string]>([
+  ["no row actions: pr-4, the content does not touch the edge", undefined, "pr-4", "pr-2"],
+  ["a menu action: pr-2, its button supplies the rest", [menuAction], "pr-2", "pr-4"],
+])("DataTable cards with %s", (_name, rowActions, padding, otherPadding) => {
+  mountTable({ rowActions }, PHONE);
+  expect(byId("row-r1").className).toContain(padding);
+  expect(byId("row-r1").className).not.toContain(otherPadding);
 });
 
-describe("DataTable cells: numbers right-aligned, digit columns tabular", () => {
-  const columns = [
-    { field: "amount", label: "Amount", type: "number", sortable: false },
-    { field: "due", label: "Due", type: "date", sortable: false },
-    { field: "name", label: "Name", type: "string", sortable: false },
-  ] as const;
-  const rows = [{ id: "r1", values: { amount: 1200, due: "2026-01-15", name: "Anna" } }];
-
-  test("numeric cell is right-aligned and tabular", () => {
-    atViewportWidth(1024, () => {
-      render(<DataTable columns={columns} rows={rows} testId="t" />);
-      const cell = screen.getByTestId("cell-r1-amount").closest("td");
-      expect(cell?.className).toContain("text-right");
-      expect(cell?.className).toContain("tabular-nums");
-    });
+test("DataTable: numbers are right-aligned and tabular, dates only tabular, text neither", () => {
+  mountTable({
+    columns: [col("amount", { type: "number" }), col("due", { type: "date" }), col("name")],
+    rows: rowsOf({ amount: 1200, due: "2026-01-15", name: "Anna" }),
   });
-
-  test("date cell is tabular but keeps its left alignment; text cells are neither", () => {
-    atViewportWidth(1024, () => {
-      render(<DataTable columns={columns} rows={rows} testId="t" />);
-      const dateCell = screen.getByTestId("cell-r1-due").closest("td");
-      expect(dateCell?.className).toContain("tabular-nums");
-      expect(dateCell?.className).not.toContain("text-right");
-      const textCell = screen.getByTestId("cell-r1-name").closest("td");
-      expect(textCell?.className).not.toContain("tabular-nums");
-    });
-  });
+  const alignment = (field: string) =>
+    ["text-right", "tabular-nums"].filter((name) =>
+      byId(`cell-r1-${field}`).closest("td")?.className.includes(name),
+    );
+  expect(alignment("amount")).toEqual(["text-right", "tabular-nums"]);
+  expect(alignment("due")).toEqual(["tabular-nums"]);
+  expect(alignment("name")).toEqual([]);
 });
+
+/** The element that directly holds the `child` marker inside this layout. */
+function parentOfChild(view: ReactElement): HTMLElement {
+  render(view);
+  const parent = screen.getByTestId("child").parentElement;
+  if (parent === null) throw new Error("the marker has no parent");
+  return parent;
+}
+const child = <span data-testid="child" />;
 
 describe("Form body", () => {
   test("a non-section child gets margins instead of padding", () => {
-    render(
-      <Form onSubmit={() => {}} testId="f">
-        <div data-testid="child">custom</div>
-      </Form>,
-    );
-    const className = screen.getByTestId("child").parentElement?.className ?? "";
+    const { className } = parentOfChild(<Form onSubmit={() => {}}>{child}</Form>);
     expect(className).toContain("[&>:not(section)]:mx-6");
     expect(className).toContain("[&>:not(section)]:my-3");
     expect(className).not.toContain("[&>:not(section)]:px-6");
   });
 
-  test("the sidebar stretches to the form width while stacked and only pins to the top beside it", () => {
-    render(
-      <Form
-        onSubmit={() => {}}
-        screenForm
-        fillHeight
-        sidebar={<span data-testid="side" />}
-        testId="f"
-      >
+  test("the sidebar takes the form width while stacked and only pins to the top beside it", () => {
+    const beside = parentOfChild(
+      <Form onSubmit={() => {}} screenForm fillHeight sidebar={child}>
         <div />
       </Form>,
-    );
-    const classes = (screen.getByTestId("side").closest("aside")?.className ?? "").split(" ");
-    expect(classes).toContain("xl:self-start");
-    expect(classes).toContain("xl:sticky");
-    expect(classes).not.toContain("self-start");
+    ).closest("aside");
+    expect(beside?.classList.contains("xl:self-start")).toBe(true);
+    expect(beside?.classList.contains("xl:sticky")).toBe(true);
+    expect(beside?.classList.contains("self-start")).toBe(false);
   });
 });
 
-describe("GridCell width", () => {
-  test("timestamp cells are full width on mobile and a fixed width from sm", () => {
-    render(
+describe("GridCell", () => {
+  // Timestamps are full width on phones; toggles align to the top line, the switch to the input line.
+  test.each([
+    ["timestamp", ["w-full", "sm:w-[328px]"]],
+    ["toggle", ["self-start", "min-w-40", "[&_[data-slot=switch]]:my-[0.55rem]"]],
+  ] as const)("width %s", (width, classes) => {
+    const cell = parentOfChild(
       <Grid columns={2} flow>
-        <GridCell width="timestamp">
-          <span data-testid="ts" />
-        </GridCell>
+        <GridCell width={width}>{child}</GridCell>
       </Grid>,
     );
-    const className = screen.getByTestId("ts").parentElement?.className ?? "";
-    expect(className).toContain("w-full");
-    expect(className).toContain("sm:w-[328px]");
+    expect([...cell.classList]).toEqual(expect.arrayContaining([...classes]));
   });
-});
 
-describe("GridCell span", () => {
-  test("a span counts columns only from sm; below it the cell takes the explicit row, so no implicit column appears", () => {
-    render(
+  test("a span counts columns only from sm; below it no implicit column appears", () => {
+    const cell = parentOfChild(
       <Grid columns={2}>
-        <GridCell span={2}>
-          <span data-testid="wide" />
-        </GridCell>
+        <GridCell span={2}>{child}</GridCell>
       </Grid>,
     );
-    const cell = screen.getByTestId("wide").parentElement;
-    expect(cell?.className).toContain("sm:[grid-column:span_var(--grid-span)]");
-    expect(cell?.className).toContain("max-sm:[grid-column:1/-1]");
-    expect(cell?.className).toContain("min-w-0");
-    expect(cell?.style.getPropertyValue("--grid-span")).toBe("2");
-    expect(cell?.style.gridColumn).toBe("");
-  });
-});
-
-describe("GridCell toggle width", () => {
-  test("toggle cells align to the top line and centre the switch on the input line", () => {
-    render(
-      <Grid columns={2} flow>
-        <GridCell width="toggle">
-          <span data-testid="tg" />
-        </GridCell>
-      </Grid>,
-    );
-    const className = screen.getByTestId("tg").parentElement?.className ?? "";
-    expect(className).toContain("self-start");
-    expect(className).toContain("min-w-40");
-    expect(className).toContain("[&_[data-slot=switch]]:my-[0.55rem]");
-  });
-});
-
-describe("SidebarContent", () => {
-  test("keeps bottom padding and carries no static mask class", () => {
-    render(<SidebarContent data-testid="nav">x</SidebarContent>);
-    const className = screen.getByTestId("nav").className;
-    expect(className).toContain("pb-4");
-    expect(className).not.toContain("mask-image");
-  });
-});
-
-describe("mobile sidebar sheet", () => {
-  test("the sheet content has inner padding", () => {
-    atViewportWidth(500, () => {
-      render(
-        <SidebarProvider>
-          <SidebarTrigger data-testid="open" />
-          <Sidebar>
-            <span data-testid="nav-content">nav</span>
-          </Sidebar>
-        </SidebarProvider>,
-      );
-      fireEvent.click(screen.getByTestId("open"));
-      const sheet = document.querySelector("[data-mobile='true']") as HTMLElement | null;
-      expect(sheet).not.toBeNull();
-      const inner = within(sheet as HTMLElement)
-        .getByTestId("nav-content")
-        .closest("div");
-      expect(inner?.className).toContain("px-2");
-      expect(inner?.className).toContain("py-3");
-    });
+    expect(cell.className).toContain("sm:[grid-column:span_var(--grid-span)]");
+    expect(cell.className).toContain("max-sm:[grid-column:1/-1]");
+    expect(cell.className).toContain("min-w-0");
+    expect(cell.style.getPropertyValue("--grid-span")).toBe("2");
+    expect(cell.style.gridColumn).toBe("");
   });
 });

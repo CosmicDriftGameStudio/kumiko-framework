@@ -1,302 +1,382 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type {
-  ActionFormScreenDefinition,
+  EntityDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { FeatureSchema } from "../../index.ts";
-import { DispatcherProvider, KumikoScreen } from "../../index.ts";
-import { clickSubmitOnceEnabled, listScreen } from "./_kumiko-screen-helpers.tsx";
+import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
 import {
-  fireEvent,
-  makeDispatcher,
-  render,
-  screen,
-  taskEntity,
-  waitFor,
-  within,
-} from "./test-utils.tsx";
+  clickSubmitOnceEnabled,
+  defaultEnText,
+  editScreen,
+  failure,
+  mountTasks,
+  openTasks,
+  press,
+  storedTask,
+  taskEdit,
+  taskList,
+} from "./_kumiko-screen-helpers.tsx";
+import { act, fireEvent, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
 
-// --- update-only entityEdit (allowCreate / allowDelete, wave J) ---
-// Lifecycle entities (incident: create via incident:open, no CRUD delete)
-// need an edit screen WITHOUT the CRUD assumptions; otherwise the list
-// renders a "+ New" button into a create branch whose submit would hit an
-// unregistered <entity>:create handler, and the update form a delete button
-// against a missing delete handler.
-describe("KumikoScreen: update-only entityEdit (allowCreate/allowDelete)", () => {
-  const updateOnlyEdit: EntityEditScreenDefinition = {
-    id: "task-edit",
-    type: "entityEdit",
-    entity: "task",
-    allowCreate: false,
-    allowDelete: false,
-    layout: { sections: [{ title: "Basics", fields: ["title"] }] },
-  };
-  const updateOnlySchema: FeatureSchema = {
-    featureName: "tasks",
-    entities: { task: taskEntity },
-    screens: [updateOnlyEdit, listScreen],
-  };
+const stored = { entityId: "task-1", data: storedTask };
+const detailQuery = "tasks:query:task:detail";
+const listQuery = "tasks:query:task:list";
 
-  test("allowDelete:false → update mode does not render a Delete button", async () => {
-    const dispatcher = makeDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { id: "task-1", version: 3, title: "loaded", count: 0, done: false },
-      }),
+const TaskCustomFields = (props: {
+  entityName: string;
+  entityId: string | null;
+  initialValues?: Readonly<Record<string, unknown>>;
+}) => (
+  <div data-testid="task-custom-fields">
+    {`${props.entityName}:${props.entityId}:${props.initialValues?.["vendor"]}`}
+  </div>
+);
+
+describe("KumikoScreen entityEdit: update", () => {
+  test("prefills the form and submits {id, version, changes}", async () => {
+    const { writes } = await openTasks(editScreen, stored);
+    expect(inputOf("title").value).toBe("loaded");
+
+    typeInto("title", "edited-title");
+    await clickSubmitOnceEnabled();
+
+    await waitFor(() => expect(writes.length).toBe(1));
+    expect(writes[0]).toEqual({
+      type: "tasks:write:task:update",
+      payload: { id: "task-1", version: 7, changes: { title: "edited-title" } },
     });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={updateOnlySchema} qn="tasks:screen:task-edit" entityId="task-1" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-    screen.getByTestId("render-edit-form");
-    expect(screen.queryByTestId("render-edit-delete")).toBeNull();
   });
 
-  test("allowCreate:false → entityList does not render an automatic + New button", async () => {
-    const dispatcher = makeDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { rows: [], nextCursor: null },
-      }),
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={updateOnlySchema} qn="tasks:screen:task-list" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-    expect(screen.queryByTestId("render-list-create")).toBeNull();
-  });
-
-  test("entityList allowCreate:false hides + Neu while the edit screen keeps its create branch", async () => {
-    const dispatcher = makeDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { rows: [], nextCursor: null },
-      }),
-    });
-    const renderList = async (list: typeof listScreen) => {
-      const view = render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={{
-              featureName: "tasks",
-              entities: { task: taskEntity },
-              screens: [{ ...updateOnlyEdit, allowCreate: undefined }, list],
-            }}
-            qn="tasks:screen:task-list"
-          />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-      return view;
+  // `id` is not a declared field, so only the forwarded route entityId tells the section it is
+  // not in create mode; a hand-made `initial.id` would not cover the real detail path.
+  test("an extension section receives the real entity id and the customFields", async () => {
+    const customFields = {
+      kind: "extension" as const,
+      title: "Custom Fields",
+      component: { react: { __component: "TaskCustomFields" } },
     };
-    const hidden = await renderList({ ...listScreen, allowCreate: false });
-    expect(screen.queryByTestId("render-list-create")).toBeNull();
-    hidden.unmount();
-    await renderList(listScreen);
-    screen.getByTestId("render-list-create");
+    await openTasks(
+      taskEdit({ layout: { sections: [{ title: "Basics", fields: ["title"] }, customFields] } }),
+      {
+        entityId: "task-1",
+        data: { ...storedTask, customFields: { vendor: "Hetzner" } },
+        extensions: { TaskCustomFields },
+      },
+    );
+    expect(screen.getByTestId("task-custom-fields").textContent).toBe("task:task-1:Hetzner");
   });
 
-  test("allowCreate:false → Calling without entityId shows an error banner instead of the Create form", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <KumikoScreen schema={updateOnlySchema} qn="tasks:screen:task-edit" />
-      </DispatcherProvider>,
-    );
-    screen.getByTestId("kumiko-screen-create-disabled");
-    expect(screen.queryByTestId("render-edit-form")).toBeNull();
+  test("saving the second record of the same screen sends its own version", async () => {
+    // The first record has the higher version.
+    const records = [
+      { ...storedTask, id: "task-a", version: 7, title: "Alpha" },
+      { ...storedTask, id: "task-b", version: 2, title: "Beta" },
+    ];
+    const { writes, update } = await openTasks(editScreen, {
+      entityId: "task-a",
+      answers: { [detailQuery]: ({ id }) => records.find((record) => record.id === id) },
+    });
+    await waitFor(() => expect(inputOf("title").value).toBe("Alpha"));
+
+    update({ entityId: "task-b" });
+    await waitFor(() => expect(inputOf("title").value).toBe("Beta"));
+    typeInto("title", "Beta 2");
+    await clickSubmitOnceEnabled();
+
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toMatchObject({ id: "task-b", version: 2 });
+  });
+
+  test("version_conflict → refetch and merge, input stays, no reload offer", async () => {
+    let version = 0;
+    await openTasks(editScreen, {
+      entityId: "task-1",
+      answers: {
+        [detailQuery]: () => {
+          version += 1;
+          return { ...storedTask, version, title: `v${version}` };
+        },
+      },
+      write: () => failure({ code: "version_conflict", httpStatus: 409, message: "stale" }),
+    });
+    typeInto("title", "edited");
+    expect(version).toBe(1);
+    await clickSubmitOnceEnabled();
+
+    // The refetch runs by itself; the user keeps the input and is told which field changed.
+    await waitFor(() => expect(version).toBe(2));
+    await waitFor(() => expect(screen.queryByTestId("render-edit-live-notice")).toBeTruthy());
+    expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
+    expect(screen.queryByTestId("render-edit-form-error-reload")).toBeNull();
+    expect(inputOf("title").value).toBe("edited");
+  });
+
+  test("a server error on a field of an unopened tab opens that tab, no generic banner", async () => {
+    const tabs = taskEdit({
+      layout: {
+        mode: "tabs",
+        sections: [
+          { id: "basics", title: "Basics", columns: 1, fields: [{ field: "title" }] },
+          { id: "details", title: "Details", columns: 1, fields: [{ field: "count" }] },
+        ],
+      },
+    });
+    const tooSmall = {
+      path: "changes.count",
+      code: "too_small",
+      i18nKey: "errors.validation.too_small",
+    };
+    await openTasks(tabs, {
+      ...stored,
+      write: () => failure({ code: "validation_error", details: { fields: [tooSmall] } }),
+    });
+    const closedTab = () => screen.getByTestId("field-count").closest("[hidden]");
+    expect(closedTab()).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId("render-edit-form"));
+      await Promise.resolve();
+    });
+    expect(closedTab()).toBeNull();
+    screen.getByTestId("field-count-errors");
+    expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
   });
 });
 
-// --- entityEdit header actions (fw entityEdit-actions) ---
-// EntityEditScreenDefinition.actions mirrors ProjectionDetailScreenDefinition.
-// actions — same RenderEdit `actions` prop, same icon-only collapse rule
-// (shouldRenderActionsIconOnly: >2 actions, every one resolves an icon).
-describe("KumikoScreen: entityEdit header actions", () => {
-  const threeActionsScreen: EntityEditScreenDefinition = {
-    id: "task-edit-actions-3",
-    type: "entityEdit",
-    entity: "task",
-    layout: { sections: [{ title: "Basics", fields: ["title"] }] },
-    // ids match ACTION_ICON_BY_ID entries (publish/archive/duplicate) so
-    // every action resolves an icon without an explicit `icon` field.
-    actions: [
-      { id: "publish", label: "Publish", handler: "tasks:write:task:publish" },
-      { id: "archive", label: "Archive", handler: "tasks:write:task:archive" },
-      { id: "duplicate", label: "Duplicate", handler: "tasks:write:task:duplicate" },
-    ],
-  };
-  const twoActionsScreen: EntityEditScreenDefinition = {
-    ...threeActionsScreen,
-    id: "task-edit-actions-2",
-    actions: threeActionsScreen.actions?.slice(0, 2),
-  };
-  const actionsSchema: FeatureSchema = {
-    featureName: "tasks",
-    entities: { task: taskEntity },
-    screens: [threeActionsScreen, twoActionsScreen],
-  };
-  const detailDispatcher = () =>
-    makeDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { id: "task-1", version: 1, title: "loaded", count: 0, done: false },
-      }),
+describe("KumikoScreen entityEdit: delete and copy link", () => {
+  test("Delete opens the confirm dialog, only confirming writes", async () => {
+    const { writes } = await openTasks(editScreen, stored);
+
+    await press("render-edit-delete");
+    screen.getByTestId("render-edit-delete-dialog");
+    expect(writes).toEqual([]);
+
+    await press("render-edit-delete-dialog-confirm");
+    await waitFor(() => expect(writes.length).toBe(1));
+    expect(writes[0]).toEqual({ type: "tasks:write:task:delete", payload: { id: "task-1" } });
+  });
+
+  type Translate = (key: string, params?: Record<string, unknown>) => string;
+
+  async function rejectDelete(
+    fields?: { i18nKey: string; params?: Record<string, unknown> }[],
+    translate?: Translate,
+  ) {
+    const view = await openTasks(editScreen, {
+      ...stored,
+      ...(translate !== undefined && { translate }),
+      write: () =>
+        failure({
+          code: "validation_error",
+          i18nKey: "errors.validation.failed",
+          i18nParams: { limit: 3 },
+          message: "Validation failed",
+          ...(fields !== undefined && {
+            details: { fields: fields.map((field) => ({ path: "id", code: "custom", ...field })) },
+          }),
+        }),
     });
+    await press("render-edit-delete");
+    await press("render-edit-delete-dialog-confirm");
+    const key = await screen.findByTestId("render-edit-form-error-key");
+    return { ...view, key };
+  }
 
-  test("update mode with three header actions collapses to icon-only with ariaLabel", async () => {
-    render(
-      <DispatcherProvider dispatcher={detailDispatcher()}>
-        <KumikoScreen
-          schema={actionsSchema}
-          qn="tasks:screen:task-edit-actions-3"
-          entityId="task-1"
-        />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+  test("a rejected Delete shows the field error, closes the dialog and does not navigate", async () => {
+    const { key, navigated } = await rejectDelete([{ i18nKey: "tasks.errors.delete-blocked" }]);
 
-    const cases = [
-      ["publish", "Publish"],
-      ["archive", "Archive"],
-      ["duplicate", "Duplicate"],
-    ] as const;
-    for (const [id, label] of cases) {
-      const button = screen.getByTestId(`render-edit-action-${id}`);
-      expect(button.textContent).toBe("");
-      expect(button.getAttribute("aria-label")).toBe(label);
-    }
+    expect(key.textContent).toContain("tasks.errors.delete-blocked");
+    await waitFor(() => expect(screen.queryByTestId("render-edit-delete-dialog")).toBeNull());
+    expect(navigated).toStrictEqual([]);
+    expect(screen.queryByTestId("render-edit-delete")).not.toBeNull();
   });
 
-  test("update mode with two header actions still displays visible text", async () => {
-    render(
-      <DispatcherProvider dispatcher={detailDispatcher()}>
-        <KumikoScreen
-          schema={actionsSchema}
-          qn="tasks:screen:task-edit-actions-2"
-          entityId="task-1"
-        />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+  test("a rejected Delete with several field errors lists all of them", async () => {
+    const { key } = await rejectDelete([
+      { i18nKey: "tasks.errors.blocked-by-a" },
+      { i18nKey: "tasks.errors.blocked-by-b" },
+    ]);
 
-    expect(screen.getByTestId("render-edit-action-publish").textContent).toBe("Publish");
-    expect(screen.getByTestId("render-edit-action-archive").textContent).toBe("Archive");
+    expect(key.textContent).toBe("tasks.errors.blocked-by-a");
+    const extras = screen.getAllByTestId("render-edit-form-error-extra");
+    expect(extras.map((extra) => extra.textContent)).toEqual(["tasks.errors.blocked-by-b"]);
+    const banner = screen.getByTestId("render-edit-form-error");
+    expect([key, ...extras].every((line) => banner.contains(line))).toBe(true);
   });
 
-  test("update mode with three header actions also collapses the Copy-Link button to icon-only with ariaLabel", async () => {
-    render(
-      <DispatcherProvider dispatcher={detailDispatcher()}>
-        <KumikoScreen
-          schema={actionsSchema}
-          qn="tasks:screen:task-edit-actions-3"
-          entityId="task-1"
-          onCopyLink={() => Promise.resolve()}
-        />
-      </DispatcherProvider>,
+  test("a rejected Delete without field errors shows the top-level message", async () => {
+    const { key } = await rejectDelete();
+    expect(key.textContent).toContain("Validation failed");
+  });
+
+  test("a rejected Delete interpolates its params in the banner", async () => {
+    const { key } = await rejectDelete(
+      [{ i18nKey: "tasks.errors.too-many", params: { max: 5 } }],
+      (text, params) => `${text}|${JSON.stringify(params ?? {})}`,
     );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+    expect(key.textContent).toContain('tasks.errors.too-many|{"max":5}');
+  });
+
+  // Only the wiring: URL build and clipboard live in renderer/web's RoutedScreen.
+  test("Copy-Link fires onCopyLink and shows 'Copied!'", async () => {
+    const onCopyLink = mock(() => Promise.resolve());
+    await openTasks(editScreen, { ...stored, onCopyLink });
 
     const button = screen.getByTestId("render-edit-copy-link");
-    expect(button.textContent).toBe("");
-    expect(button.getAttribute("aria-label")).toBe("Copy link");
+    // Icon + visible label; the accessible name comes from the label text itself.
+    expect(button.textContent).toBe("Copy link");
+    expect(button.querySelector("svg")).toBeTruthy();
+    await press("render-edit-copy-link");
+    expect(onCopyLink).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(button.textContent).toBe("Copied!"));
   });
 
-  // Design decision (fw entityEdit-actions): actions target an EXISTING
-  // record (publish/archive/duplicate and friends) — create mode has none
-  // yet, so EntityEditCreateBody never builds a headerActions prop at all.
-  test("create mode (no entityId) renders no header actions", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <KumikoScreen schema={actionsSchema} qn="tasks:screen:task-edit-actions-3" />
-      </DispatcherProvider>,
-    );
+  const onCopyLink = () => Promise.resolve();
+
+  test.each([
+    ["create mode has nothing to delete", "delete", editScreen, {}],
+    ["allowDelete: false removes Delete", "delete", taskEdit({ allowDelete: false }), stored],
+    ["create mode has no permalink", "copy-link", editScreen, { onCopyLink }],
+    ["without onCopyLink there is no Copy-Link", "copy-link", editScreen, stored],
+  ])("%s", async (_name, button, definition, options) => {
+    await openTasks(definition, options);
     screen.getByTestId("render-edit-form");
-    expect(screen.queryByTestId("render-edit-action-publish")).toBeNull();
-    expect(screen.queryByTestId("render-edit-action-archive")).toBeNull();
-    expect(screen.queryByTestId("render-edit-action-duplicate")).toBeNull();
+    expect(screen.queryByTestId(`render-edit-${button}`)).toBeNull();
   });
 });
 
-// entityEdit.actions kind:"drawer" — EntityEditUpdateForm owns its
-// own DrawerHost directly (5th RowAction/action call site, not covered by
-// the shared ToolbarAction plumbing's original scope). The outer update
-// form and the drawer's own ActionFormBody are both `RenderEdit` instances
-// mounted at once, so drawer-scoped queries use `within(...)` to avoid
-// colliding with the outer form's own render-edit-form/field-* testids.
-describe("KumikoScreen: entityEdit actions drawer-kind", () => {
-  const noteForm: ActionFormScreenDefinition = {
-    id: "task-note-drawer",
-    type: "actionForm",
-    handler: "tasks:write:task:note",
-    fields: { title: { type: "text" }, note: { type: "text", required: true } },
-    layout: { sections: [{ fields: ["title", "note"] }] },
-  };
-  const editScreenWithDrawer: EntityEditScreenDefinition = {
-    id: "task-edit-drawer",
-    type: "entityEdit",
-    entity: "task",
-    layout: { sections: [{ title: "Basics", fields: ["title"] }] },
-    actions: [
-      {
-        kind: "drawer",
-        id: "add-note",
-        label: "Add note",
-        screen: "task-note-drawer",
-        params: { pick: ["title"] },
-      },
-    ],
-  };
-  const drawerSchema: FeatureSchema = {
-    featureName: "tasks",
-    entities: { task: taskEntity },
-    screens: [editScreenWithDrawer, noteForm],
-  };
+describe("KumikoScreen entityEdit: number fields start empty", () => {
+  const item = {
+    fields: {
+      title: { type: "text", required: true },
+      quantity: { type: "number" },
+      pieces: { type: "number", required: true },
+    },
+  } as unknown as EntityDefinition;
+  const itemEdit = taskEdit({
+    layout: { sections: [{ title: "Basics", fields: ["title", "quantity", "pieces"] }] },
+  });
+  // What the HTTP dispatcher sends: JSON drops undefined values.
+  const wireShape = (payload: unknown) => JSON.parse(JSON.stringify(payload));
 
-  test("Click opens the Drawer prefilled from the record; submit dispatches, closes without navigating, and reloads the record", async () => {
-    let queryCallCount = 0;
-    const writeCalls: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher({
-      query: async () => {
-        queryCallCount += 1;
-        return {
-          isSuccess: true,
-          data: { id: "task-1", version: 1, title: "loaded", count: 0, done: false },
-        };
-      },
-      write: async (type: string, payload: unknown) => {
-        writeCalls.push({ type, payload });
-        return { isSuccess: true, data: {} };
+  test("create: an untouched optional number is not sent, a required one as typed", async () => {
+    const { writes } = await openTasks(itemEdit, { entity: item });
+    expect(inputOf("quantity").value).toBe("");
+    expect(inputOf("pieces").value).toBe("");
+
+    typeInto("title", "Bolt");
+    typeInto("pieces", "0");
+    await clickSubmitOnceEnabled();
+
+    await waitFor(() => expect(writes.length).toBe(1));
+    expect(writes[0]?.type).toBe("tasks:write:task:create");
+    expect(wireShape(writes[0]?.payload)).toStrictEqual({ title: "Bolt", pieces: 0 });
+  });
+
+  test("update: a stored null stays empty and is not sent with another field", async () => {
+    const { writes } = await openTasks(itemEdit, {
+      entity: item,
+      entityId: "item-1",
+      data: { id: "item-1", version: 3, title: "Bolt", quantity: null, pieces: 5 },
+    });
+    expect(inputOf("quantity").value).toBe("");
+
+    typeInto("title", "Screw");
+    await clickSubmitOnceEnabled();
+
+    await waitFor(() => expect(writes.length).toBe(1));
+    expect(wireShape(writes[0]?.payload)).toStrictEqual({
+      id: "item-1",
+      version: 3,
+      changes: { title: "Screw" },
+    });
+  });
+});
+
+describe("KumikoScreen entityEdit: unknown record id", () => {
+  const gone = { entityId: "gone-id", data: null };
+  const translate = (key: string): string => localeDeBundle[key] ?? key;
+
+  test("shows the localized empty state (de) and a way back to the list", async () => {
+    const { navigated } = mountTasks(taskEdit(), { ...gone, translate, screens: [taskList()] });
+
+    const state = await screen.findByTestId("kumiko-screen-record-missing");
+    expect(state.textContent).toContain("Datensatz nicht gefunden.");
+    expect(state.textContent).not.toContain("not found");
+    expect(state.textContent).not.toContain("gone-id");
+
+    await press("kumiko-screen-record-missing-back");
+    expect(navigated).toEqual([{ screenId: "task-list" }]);
+  });
+
+  test("falls back to the English text; no way back without a list screen", async () => {
+    mountTasks(taskEdit(), gone);
+    const state = await screen.findByTestId("kumiko-screen-record-missing");
+    expect(state.textContent).toContain("This record was not found.");
+    expect(screen.queryByTestId("kumiko-screen-record-missing-back")).toBeNull();
+  });
+});
+
+describe("KumikoScreen entityEdit: singleton", () => {
+  const singleton: EntityEditScreenDefinition = taskEdit({ singleton: true });
+
+  test("no record yet → empty Create form", async () => {
+    const { queries } = await openTasks(singleton);
+    expect(inputOf("title").value).toBe("");
+    expect(queries).toEqual([{ type: listQuery, payload: { limit: 1 } }]);
+  });
+
+  test("an existing record is loaded by the id of the list query", async () => {
+    const { queries } = mountTasks(singleton, {
+      answers: { [listQuery]: [{ id: "task-1", title: "from-list" }], [detailQuery]: storedTask },
+    });
+    // Two loading cycles, list then detail; the form must not appear empty in between.
+    await screen.findByTestId("render-edit-form");
+    expect(inputOf("title").value).toBe("loaded");
+    expect(queries).toContainEqual({ type: detailQuery, payload: { id: "task-1" } });
+  });
+
+  test.each([
+    ["allowCreate: false, singleton", taskEdit({ singleton: true, allowCreate: false })],
+    ["allowCreate: false, opened without an id", taskEdit({ allowCreate: false })],
+  ])("%s → error banner instead of the Create form", async (_name, definition) => {
+    await openTasks(definition);
+    expect(screen.queryByTestId("kumiko-screen-create-disabled")).not.toBeNull();
+    expect(screen.queryByTestId("render-edit-form")).toBeNull();
+  });
+
+  // A `list` handler with stricter roles than `edit` used to go unnoticed here.
+  test("a failing list query shows the error banner instead of the Create form", async () => {
+    const denied = failure({ code: "access_denied", i18nKey: "errors.access.denied", message: "" });
+    await openTasks(singleton, { answers: { [listQuery]: denied } });
+
+    const banner = screen.getByTestId("kumiko-screen-error");
+    expect(banner.textContent).toContain(defaultEnText("errors.access.denied"));
+    expect(screen.queryByTestId("render-edit-form")).toBeNull();
+  });
+
+  // Without a surrounding list the default "back to the list" is a no-op: the form used to stay
+  // on the submitted values, and a second submit created a duplicate.
+  test("a successful Create switches to the Update form of the new record", async () => {
+    let created = false;
+    const { writes, queries } = await openTasks(singleton, {
+      answers: { [listQuery]: () => (created ? [storedTask] : []), [detailQuery]: storedTask },
+      write: () => {
+        created = true;
+        return { isSuccess: true, data: { id: "task-1" } };
       },
     });
+    typeInto("title", "Created title");
+    await clickSubmitOnceEnabled();
+    await waitFor(() => expect(inputOf("title").value).toBe("loaded"));
+    expect(queries).toContainEqual({ type: detailQuery, payload: { id: "task-1" } });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={drawerSchema} qn="tasks:screen:task-edit-drawer" entityId="task-1" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-    expect(screen.queryByTestId("field-note")).toBeNull();
-
-    fireEvent.click(screen.getByTestId("render-edit-action-add-note"));
-    const drawer = () => within(screen.getByTestId("toolbar-drawer-add-note"));
-    await waitFor(() => drawer().getByTestId("field-note"));
-    const titleInput = drawer().getByTestId("field-title").querySelector("input");
-    if (titleInput === null) throw new Error("expected an <input> inside field-title");
-    expect(titleInput.value).toBe("loaded");
-    const queryCallsBeforeSubmit = queryCallCount;
-
-    const noteInput = drawer().getByTestId("field-note").querySelector("input");
-    if (noteInput === null) throw new Error("expected an <input> inside field-note");
-    fireEvent.change(noteInput, { target: { value: "hello" } });
-    await clickSubmitOnceEnabled(drawer);
-
-    await waitFor(() => expect(writeCalls.length).toBe(1));
-    expect(writeCalls[0]?.type).toBe("tasks:write:task:note");
-    await waitFor(() => expect(screen.queryByTestId("field-note")).toBeNull());
-    await waitFor(() => expect(queryCallCount).toBeGreaterThan(queryCallsBeforeSubmit));
+    typeInto("title", "Edited again");
+    await clickSubmitOnceEnabled();
+    await waitFor(() => expect(writes.length).toBe(2));
+    expect(writes.map((write) => write.type)).toEqual([
+      "tasks:write:task:create",
+      "tasks:write:task:update",
+    ]);
   });
 });

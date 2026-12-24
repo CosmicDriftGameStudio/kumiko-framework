@@ -1,153 +1,78 @@
 // rowDecoration: computed row fields from an app query, merged into projectionList and entityList rows.
 import { describe, expect, test } from "bun:test";
-import type {
-  EntityListScreenDefinition,
-  ProjectionListScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { mergeRowDecoration, useRowDecoration } from "../../app/use-row-decoration.ts";
-import { DispatcherProvider, KumikoScreen, useQuery } from "../../index.ts";
-import {
-  createMockDispatcher,
-  type MockQueryHandler,
-  render,
-  screen,
-  taskEntity,
-  waitFor,
-} from "./test-utils.tsx";
+import type { QueryResult } from "../../headless/index.ts";
+import { DispatcherProvider, useQuery } from "../../index.ts";
+import { alpha, failure, mountTasks, taskList } from "./_kumiko-screen-helpers.tsx";
+import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const DECORATION_QUERY = "shop:query:order:decorate";
 const LIST_QUERY = "shop:query:order:list";
 
-const projectionList: ProjectionListScreenDefinition = {
-  id: "orders",
-  type: "projectionList",
-  query: LIST_QUERY,
-  rowToneField: "tone",
-  rowDecoration: { query: DECORATION_QUERY, params: { scope: "mine" } },
-  columns: [{ field: "name" }, { field: "next", hint: { detailField: "due" } }, { field: "stage" }],
-};
-
-const entityList: EntityListScreenDefinition = {
-  id: "task-list",
-  type: "entityList",
-  entity: "task",
-  rowToneField: "tone",
-  rowDecoration: { query: "shop:query:task:decorate" },
-  columns: ["title", { field: "stage", label: "Stage" }],
-};
-
-type Call = { readonly type: string; readonly payload: unknown };
-
-function mockQueries(
-  rows: readonly Record<string, unknown>[],
-  decoration: (call: Call) => unknown,
-  listQuery: string,
-): { readonly query: MockQueryHandler; readonly calls: Call[] } {
-  const calls: Call[] = [];
-  const query: MockQueryHandler = async (type: string, payload: unknown) => {
-    calls.push({ type, payload });
-    if (type === listQuery) return { isSuccess: true, data: { rows, nextCursor: null } };
-    const answer = decoration({ type, payload });
-    return answer instanceof Error
-      ? {
-          isSuccess: false,
-          error: {
-            code: "boom",
-            httpStatus: 500,
-            i18nKey: "errors.internal",
-            message: answer.message,
-          },
-        }
-      : { isSuccess: true, data: answer };
-  };
-  return { query, calls };
-}
-
-function renderProjection(query: MockQueryHandler): void {
-  render(
-    <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-      <KumikoScreen
-        schema={{ featureName: "shop", entities: {}, screens: [projectionList] }}
-        qn="shop:screen:orders"
-      />
-    </DispatcherProvider>,
-  );
-}
-
-function renderEntity(query: MockQueryHandler): void {
-  render(
-    <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-      <KumikoScreen
-        schema={{ featureName: "shop", entities: { task: taskEntity }, screens: [entityList] }}
-        qn="shop:screen:task-list"
-      />
-    </DispatcherProvider>,
-  );
-}
-
-const ORDER_ROWS = [
-  { id: "o1", name: "Order 1", stage: "raw" },
-  { id: "o2", name: "Order 2", stage: "raw" },
-];
-
-function decorateOrders(): unknown {
-  return {
-    rows: [
-      { id: "o1", next: "Call customer", due: "today", tone: "bad", stage: "overdue" },
-      { id: "o2", next: "Ship it", due: "Friday", tone: "ok" },
+describe("projectionList rowDecoration", () => {
+  const orders: ProjectionListScreenDefinition = {
+    id: "orders",
+    type: "projectionList",
+    query: LIST_QUERY,
+    rowToneField: "tone",
+    rowDecoration: { query: DECORATION_QUERY, params: { scope: "mine" } },
+    columns: [
+      { field: "name" },
+      { field: "next", hint: { detailField: "due" } },
+      { field: "stage" },
     ],
   };
-}
+  const orderRows = [
+    { id: "o1", name: "Order 1", stage: "raw" },
+    { id: "o2", name: "Order 2", stage: "raw" },
+  ];
+  const mountOrders = (decoration: unknown[] | QueryResult) =>
+    mountTasks(orders, { answers: { [LIST_QUERY]: orderRows, [DECORATION_QUERY]: decoration } });
+  const rowClass = (text: string) => screen.getByText(text).closest("tr")?.className;
+  const stages = () => ["o1", "o2"].map((id) => screen.getByTestId(`cell-${id}-stage`).textContent);
 
-describe("projectionList rowDecoration", () => {
-  test("one call with the page ids and params merges fields, tone stripe and collisions into the rows", async () => {
-    const { query, calls } = mockQueries(ORDER_ROWS, decorateOrders, LIST_QUERY);
-    renderProjection(query);
-    await waitFor(() => screen.getByText("Call customer"));
-
-    const decorationCalls = calls.filter((call) => call.type === DECORATION_QUERY);
-    expect(decorationCalls).toHaveLength(1);
-    expect(decorationCalls[0]?.payload).toEqual({ scope: "mine", ids: ["o1", "o2"] });
+  test("one call with the page ids and params merges fields, tone stripe and collisions", async () => {
+    const { queries } = mountOrders([
+      { id: "o1", next: "Call customer", due: "today", tone: "bad", stage: "overdue" },
+      { id: "o2", next: "Ship it", due: "Friday", tone: "ok" },
+    ]);
+    await screen.findByText("Call customer");
+    const payload = { scope: "mine", ids: ["o1", "o2"] };
+    expect(queries.filter(({ type }) => type === DECORATION_QUERY)).toEqual([
+      { type: DECORATION_QUERY, payload },
+    ]);
     screen.getByText("today");
-    expect(screen.getByText("Order 1").closest("tr")?.className).toContain("--color-status-bad");
-    expect(screen.getByText("Order 2").closest("tr")?.className).toContain("--color-status-ok");
-    expect(screen.getByTestId("cell-o1-stage").textContent).toBe("overdue");
-    expect(screen.getByTestId("cell-o2-stage").textContent).toBe("raw");
+    expect(rowClass("Order 1")).toContain("--color-status-bad");
+    expect(rowClass("Order 2")).toContain("--color-status-ok");
+    expect(stages()).toEqual(["overdue", "raw"]);
   });
 
   test("a failing decoration query leaves the plain rows without an error state", async () => {
-    const { query, calls } = mockQueries(
-      ORDER_ROWS,
-      () => new Error("decoration down"),
-      LIST_QUERY,
-    );
-    renderProjection(query);
-    await waitFor(() => expect(calls.some((call) => call.type === DECORATION_QUERY)).toBe(true));
-    await waitFor(() => screen.getByText("Order 1"));
-    expect(screen.getAllByText("raw")).toHaveLength(2);
+    const { queries } = mountOrders(failure({ message: "decoration down" }));
+    await waitFor(() => expect(queries.map(({ type }) => type)).toContain(DECORATION_QUERY));
+    await screen.findByText("Order 1");
+    expect(stages()).toEqual(["raw", "raw"]);
     expect(screen.queryByText("decoration down")).toBeNull();
     expect(screen.queryByText("Call customer")).toBeNull();
   });
-});
 
-describe("entityList rowDecoration", () => {
-  test("a column on a decoration field renders as plain text with its label", async () => {
-    const rows = [{ id: "t1", title: "Write report", count: 1, done: false }];
-    const { query, calls } = mockQueries(
-      rows,
-      () => ({ rows: [{ id: "t1", stage: "In review", tone: "warn" }] }),
-      "shop:query:task:list",
-    );
-    renderEntity(query);
-    await waitFor(() => screen.getByText("In review"));
-
+  test("an entityList column on a decoration field renders as plain text with its label", async () => {
+    const list = taskList({
+      rowToneField: "tone",
+      rowDecoration: { query: DECORATION_QUERY },
+      columns: ["title", { field: "stage", label: "Stage" }],
+    });
+    const { queries } = mountTasks(list, {
+      data: { rows: [alpha], nextCursor: null },
+      answers: { [DECORATION_QUERY]: [{ id: "r1", stage: "In review", tone: "warn" }] },
+    });
+    await screen.findByText("In review");
     screen.getByText("Stage");
-    expect(screen.getByText("Write report").closest("tr")?.className).toContain(
-      "--color-status-warn",
-    );
-    const decorationCalls = calls.filter((call) => call.type === "shop:query:task:decorate");
-    expect(decorationCalls).toHaveLength(1);
-    expect(decorationCalls[0]?.payload).toEqual({ ids: ["t1"] });
+    expect(rowClass("Alpha")).toContain("--color-status-warn");
+    expect(queries.filter(({ type }) => type === DECORATION_QUERY)).toEqual([
+      { type: DECORATION_QUERY, payload: { ids: ["r1"] } },
+    ]);
   });
 });
 
@@ -176,270 +101,172 @@ describe("mergeRowDecoration", () => {
   );
 });
 
-type HarnessRow = Readonly<Record<string, unknown>>;
+type Row = Readonly<Record<string, unknown>>;
+type HostProps = {
+  readonly rows: readonly Row[];
+  readonly resetKey?: string;
+  /** Changes with every list answer; a live swap of single rows keeps it. */
+  readonly token?: unknown;
+};
 
-function Harness({
-  rows,
-  resetKey,
-  token,
-}: {
-  readonly rows: readonly HarnessRow[];
-  readonly resetKey: string;
-  readonly token: unknown;
-}) {
+function Stages({ rows, resetKey = "k1", token = rows }: HostProps) {
   const decorated = useRowDecoration({ query: DECORATION_QUERY }, rows, token, resetKey);
-  return <p data-testid="out">{decorated.map((row) => String(row["stage"])).join(",")}</p>;
-}
-
-function renderHarness(
-  initial: readonly HarnessRow[],
-  isUndecorated: (id: string, callNumber: number) => boolean = () => false,
-) {
-  const calls: Call[] = [];
-  const query: MockQueryHandler = async (type: string, payload: unknown) => {
-    calls.push({ type, payload });
-    const ids = (payload as { ids: string[] }).ids;
-    return {
-      isSuccess: true,
-      data: {
-        rows: ids
-          .filter((id) => !isUndecorated(id, calls.length))
-          .map((id) => ({ id, stage: `${id}${calls.length}` })),
-      },
-    };
-  };
-  const dispatcher = createMockDispatcher({ query });
-  const tree = (rows: readonly HarnessRow[], resetKey: string, token: unknown = rows) => (
-    <DispatcherProvider dispatcher={dispatcher}>
-      <Harness rows={rows} resetKey={resetKey} token={token} />
-    </DispatcherProvider>
-  );
-  const view = render(tree(initial, "k1"));
-  return {
-    calls,
-    rerender: (rows: readonly HarnessRow[], resetKey = "k1", token?: unknown) =>
-      view.rerender(tree(rows, resetKey, token)),
-  };
+  return <p data-testid="stages">{decorated.map((row) => String(row["stage"])).join(",")}</p>;
 }
 
 // Shares the decoration's request, so the test sees when its refresh has failed.
-function Failure({ ids = ["a"] }: { readonly ids?: readonly string[] }) {
-  const { error } = useQuery(DECORATION_QUERY, { ids });
+function RequestError({ rows }: HostProps) {
+  const { error } = useQuery(DECORATION_QUERY, { ids: rows.map((row) => row["id"]) });
   return <p data-testid="error">{error?.code ?? ""}</p>;
 }
 
+const idRows = (...ids: string[]): Row[] => ids.map((id) => ({ id }));
+const rawRows = (...ids: string[]): Row[] => ids.map((id) => ({ id, stage: "raw" }));
+const textOf = (testId: string) => screen.getByTestId(testId).textContent;
+
 describe("useRowDecoration after a failed refresh", () => {
-  test.each([
-    ["network_error", "kept"],
-    ["access_denied", "raw"],
-  ])("%s shows the rows %s", async (code, shown) => {
-    let failing = false;
-    const query: MockQueryHandler = async () =>
-      failing
-        ? {
-            isSuccess: false,
-            error: {
-              code,
-              httpStatus: code === "access_denied" ? 403 : 0,
-              i18nKey: "",
-              message: code,
-            },
-          }
-        : { isSuccess: true, data: { rows: [{ id: "a", stage: "kept" }] } };
-    const dispatcher = createMockDispatcher({ query });
-    const tree = (rows: readonly HarnessRow[]) => (
-      <DispatcherProvider dispatcher={dispatcher}>
-        <Harness rows={rows} resetKey="k1" token={rows} />
-        <Failure />
+  const decoratedAs = (stage: string): QueryResult => ({
+    isSuccess: true,
+    data: { rows: ["a", "b"].map((id) => ({ id, stage })) },
+  });
+  const networkError = failure({ code: "network_error", httpStatus: 0 });
+  const accessDenied = failure({ code: "access_denied", httpStatus: 403 });
+
+  /** Rows decorated as "kept"; `refresh` is the next list answer and what the server says to it. */
+  async function mountKept(ids: string[], retainedAnswers?: number) {
+    let answer = decoratedAs("kept");
+    const dispatcher = createMockDispatcher({ query: async () => answer });
+    const tree = (rows: readonly Row[]) => (
+      <DispatcherProvider dispatcher={dispatcher} retainedAnswers={retainedAnswers}>
+        <Stages rows={rows} />
+        <RequestError rows={rows} />
       </DispatcherProvider>
     );
-    const view = render(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("kept"));
+    const view = render(tree(rawRows(...ids)));
+    await waitFor(() => expect(textOf("stages")).toBe(ids.map(() => "kept").join(",")));
+    return (nextAnswer: QueryResult, nextIds = ids) => {
+      answer = nextAnswer;
+      view.rerender(tree(rawRows(...nextIds)));
+    };
+  }
 
-    failing = true;
-    view.rerender(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe(code));
-    expect(screen.getByTestId("out").textContent).toBe(shown);
-  });
-});
-
-describe("useRowDecoration recovery", () => {
-  const failure = (code: string, httpStatus = code === "access_denied" ? 403 : 0) => ({
-    isSuccess: false as const,
-    error: { code, httpStatus, i18nKey: "", message: code },
+  test.each([
+    ["network_error", networkError, "kept"],
+    ["access_denied", accessDenied, "raw"],
+  ])("%s", async (code, error, shown) => {
+    const refresh = await mountKept(["a"]);
+    refresh(error);
+    await waitFor(() => expect(textOf("error")).toBe(code));
+    expect(textOf("stages")).toBe(shown);
   });
 
   test("a server error followed by the identical answer shows the decoration again", async () => {
-    let failing = false;
-    const query: MockQueryHandler = async () =>
-      failing
-        ? failure("internal_error", 500)
-        : { isSuccess: true, data: { rows: [{ id: "a", stage: "kept" }] } };
-    const dispatcher = createMockDispatcher({ query });
-    const tree = (rows: readonly HarnessRow[]) => (
-      <DispatcherProvider dispatcher={dispatcher} retainedAnswers={5}>
-        <Harness rows={rows} resetKey="k1" token={rows} />
-        <Failure />
-      </DispatcherProvider>
-    );
-    const view = render(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("kept"));
-
-    failing = true;
-    view.rerender(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("internal_error"));
-
-    failing = false;
-    view.rerender(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe(""));
-    expect(screen.getByTestId("out").textContent).toBe("kept");
+    const refresh = await mountKept(["a"], 5);
+    refresh(failure({ code: "internal_error" }));
+    await waitFor(() => expect(textOf("error")).toBe("internal_error"));
+    refresh(decoratedAs("kept"));
+    await waitFor(() => expect(textOf("error")).toBe(""));
+    expect(textOf("stages")).toBe("kept");
   });
 
   test("after a network error the next list answer with the same ids asks again", async () => {
-    let failing = false;
-    let stage = "v1";
-    const query: MockQueryHandler = async () =>
-      failing
-        ? failure("network_error")
-        : { isSuccess: true, data: { rows: [{ id: "a", stage }] } };
-    const dispatcher = createMockDispatcher({ query });
-    const tree = (rows: readonly HarnessRow[]) => (
-      <DispatcherProvider dispatcher={dispatcher}>
-        <Harness rows={rows} resetKey="k1" token={rows} />
-        <Failure />
-      </DispatcherProvider>
-    );
-    const view = render(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("v1"));
-
-    failing = true;
-    view.rerender(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("network_error"));
-
-    failing = false;
-    stage = "v2";
-    view.rerender(tree([{ id: "a", stage: "raw" }]));
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("v2"));
+    const refresh = await mountKept(["a"]);
+    refresh(networkError);
+    await waitFor(() => expect(textOf("error")).toBe("network_error"));
+    refresh(decoratedAs("v2"));
+    await waitFor(() => expect(textOf("stages")).toBe("v2"));
   });
 
   test("a refused decoration is not shown again after a later network error", async () => {
-    let answer: "ok" | "access_denied" | "network_error" = "ok";
-    const query: MockQueryHandler = async () =>
-      answer === "ok"
-        ? {
-            isSuccess: true,
-            data: {
-              rows: [
-                { id: "a", stage: "kept" },
-                { id: "b", stage: "kept" },
-              ],
-            },
-          }
-        : failure(answer);
-    const dispatcher = createMockDispatcher({ query });
-    const both = [
-      { id: "a", stage: "raw" },
-      { id: "b", stage: "raw" },
-    ];
-    const tree = (rows: readonly HarnessRow[], probeIds: readonly string[]) => (
-      <DispatcherProvider dispatcher={dispatcher}>
-        <Harness rows={rows} resetKey="k1" token={rows} />
-        <Failure ids={probeIds} />
-      </DispatcherProvider>
-    );
-    const view = render(tree(both, ["a", "b"]));
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("kept,kept"));
-
-    answer = "access_denied";
-    view.rerender(tree([...both], ["a", "b"]));
-    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("access_denied"));
-
-    answer = "network_error";
-    view.rerender(tree([{ id: "b", stage: "raw" }], ["b"]));
-    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("network_error"));
-    expect(screen.getByTestId("out").textContent).toBe("raw");
+    const refresh = await mountKept(["a", "b"]);
+    refresh(accessDenied);
+    await waitFor(() => expect(textOf("error")).toBe("access_denied"));
+    refresh(networkError, ["b"]);
+    await waitFor(() => expect(textOf("error")).toBe("network_error"));
+    expect(textOf("stages")).toBe("raw");
   });
 });
 
 describe("useRowDecoration call count", () => {
-  test("a new list answer with the same ids refetches once", async () => {
-    const { calls, rerender } = renderHarness([{ id: "a" }]);
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a1"));
+  /** The server decorates row `a` in call 1 as "a1"; `asked` holds the ids of every call. */
+  function mountCounted(rows: readonly Row[], leavesOut?: (id: string, call: number) => boolean) {
+    const asked: string[][] = [];
+    const dispatcher = createMockDispatcher({
+      query: async (_type, payload) => {
+        const { ids } = payload as { ids: string[] };
+        const call = asked.push(ids);
+        const decorated = ids.filter((id) => leavesOut?.(id, call) !== true);
+        const answer = decorated.map((id) => ({ id, stage: `${id}${call}` }));
+        return { isSuccess: true, data: { rows: answer } };
+      },
+    });
+    const tree = (props: HostProps) => (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <Stages {...props} />
+      </DispatcherProvider>
+    );
+    const view = render(tree({ rows }));
+    return { asked, show: (props: HostProps) => view.rerender(tree(props)) };
+  }
 
-    rerender([{ id: "a" }]);
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a2"));
-    expect(calls).toHaveLength(2);
+  const fiftyIds = Array.from({ length: 50 }, (_, index) => `r${index}`);
+
+  test("a new list answer with the same ids refetches once, all ids", async () => {
+    const { asked, show } = mountCounted(idRows("a", "b"));
+    await waitFor(() => expect(textOf("stages")).toBe("a1,b1"));
+    show({ rows: idRows("a", "b") });
+    await waitFor(() => expect(textOf("stages")).toBe("a2,b2"));
+    expect(asked).toEqual([
+      ["a", "b"],
+      ["a", "b"],
+    ]);
   });
 
   test("after a swap of one row of fifty only that id is asked for again", async () => {
-    const fifty: HarnessRow[] = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}` }));
-    const { calls, rerender } = renderHarness(fifty);
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.payload).toEqual({ ids: fifty.map((row) => row["id"]) });
-
+    const fifty = idRows(...fiftyIds);
+    const { asked, show } = mountCounted(fifty);
+    await waitFor(() => expect(asked).toEqual([fiftyIds]));
     // Same answer (same token), same row objects except r7, which a live swap replaced.
-    rerender(
-      fifty.map((row) => (row["id"] === "r7" ? { id: "r7" } : row)),
-      "k1",
-      fifty,
-    );
-    await waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1]?.payload).toEqual({ ids: ["r7"] });
+    show({ rows: fifty.map((row) => (row["id"] === "r7" ? { id: "r7" } : row)), token: fifty });
+    await waitFor(() => expect(asked).toEqual([fiftyIds, ["r7"]]));
   });
 
   test("an identical complete answer of 50 rows asks for all 50 ids again", async () => {
-    const fifty: HarnessRow[] = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}` }));
-    const { calls, rerender } = renderHarness(fifty);
-    await waitFor(() => expect(calls).toHaveLength(1));
-
+    const fifty = idRows(...fiftyIds);
+    const { asked, show } = mountCounted(fifty);
+    await waitFor(() => expect(asked).toHaveLength(1));
     // A new answer array holding the very same row objects, as structural sharing delivers it.
-    rerender([...fifty]);
-    await waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1]?.payload).toEqual({ ids: fifty.map((row) => row["id"]) });
-  });
-
-  test("a reload that rebuilt every row asks for all ids again", async () => {
-    const { calls, rerender } = renderHarness([{ id: "a" }, { id: "b" }]);
-    await waitFor(() => expect(calls).toHaveLength(1));
-
-    rerender([{ id: "a" }, { id: "b" }]);
-    await waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1]?.payload).toEqual({ ids: ["a", "b"] });
+    show({ rows: [...fifty] });
+    await waitFor(() => expect(asked).toEqual([fiftyIds, fiftyIds]));
   });
 
   test("an appended page sends only the new ids and keeps the earlier decoration", async () => {
-    const { calls, rerender } = renderHarness([{ id: "a" }]);
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a1"));
-
-    rerender([{ id: "a" }, { id: "b" }]);
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a1,b2"));
-    expect(calls).toHaveLength(2);
-    expect(calls[1]?.payload).toEqual({ ids: ["b"] });
+    const { asked, show } = mountCounted(idRows("a"));
+    await waitFor(() => expect(textOf("stages")).toBe("a1"));
+    show({ rows: idRows("a", "b") });
+    await waitFor(() => expect(textOf("stages")).toBe("a1,b2"));
+    expect(asked).toEqual([["a"], ["b"]]);
   });
 
   test("a resetKey change sends every id again and drops the earlier decoration", async () => {
-    const { calls, rerender } = renderHarness([{ id: "a" }, { id: "b" }]);
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a1,b1"));
-
-    rerender([{ id: "a" }, { id: "b" }], "k2");
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a2,b2"));
-    expect(calls).toHaveLength(2);
-    expect(calls[1]?.payload).toEqual({ ids: ["a", "b"] });
+    const { asked, show } = mountCounted(idRows("a", "b"));
+    await waitFor(() => expect(textOf("stages")).toBe("a1,b1"));
+    show({ rows: idRows("a", "b"), resetKey: "k2" });
+    await waitFor(() => expect(textOf("stages")).toBe("a2,b2"));
+    expect(asked).toEqual([
+      ["a", "b"],
+      ["a", "b"],
+    ]);
   });
 
   test("a refetch of loaded pages asks in batches of the first page and drops removed decoration", async () => {
-    const { calls, rerender } = renderHarness(
-      [{ id: "a" }, { id: "b" }],
-      (id, callNumber) => id === "d" && callNumber > 2,
-    );
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a1,b1"));
-    rerender([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]);
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a1,b1,c2,d2"));
-
-    rerender([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }].map((row) => ({ ...row })));
-    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a3,b3,c4,undefined"));
-
-    expect(calls.map((call) => (call.payload as { ids: string[] }).ids)).toEqual([
+    const { asked, show } = mountCounted(idRows("a", "b"), (id, call) => id === "d" && call > 2);
+    await waitFor(() => expect(textOf("stages")).toBe("a1,b1"));
+    show({ rows: idRows("a", "b", "c", "d") });
+    await waitFor(() => expect(textOf("stages")).toBe("a1,b1,c2,d2"));
+    show({ rows: idRows("a", "b", "c", "d") });
+    await waitFor(() => expect(textOf("stages")).toBe("a3,b3,c4,undefined"));
+    expect(asked).toEqual([
       ["a", "b"],
       ["c", "d"],
       ["a", "b"],
@@ -448,8 +275,8 @@ describe("useRowDecoration call count", () => {
   });
 
   test("an empty page sends no decoration call", async () => {
-    const { calls } = renderHarness([]);
+    const { asked } = mountCounted([]);
     await Promise.resolve();
-    expect(calls).toHaveLength(0);
+    expect(asked).toHaveLength(0);
   });
 });
