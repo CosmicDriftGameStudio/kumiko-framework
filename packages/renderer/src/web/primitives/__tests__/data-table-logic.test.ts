@@ -57,26 +57,15 @@ describe("applyFormatSpec", () => {
     expect(applyFormatSpec({ format: "currency" }, 42)).toBe("42");
   });
 
-  test("number/decimal: locale-formatted via Intl.NumberFormat", () => {
-    for (const format of ["number", "decimal"] as const) {
-      expect(applyFormatSpec({ format }, 245.5)).toBe(
-        new Intl.NumberFormat(undefined).format(245.5),
-      );
-      expect(applyFormatSpec({ format, locale: "de-DE" }, 245.5)).toBe(
-        new Intl.NumberFormat("de-DE").format(245.5),
-      );
-    }
-  });
-
-  test("bigInt: locale-formatted (always an integer on the wire — z.number().int().safe())", () => {
-    // schema-builder.ts case "bigInt": mode:"number" round-trip, safe up to
-    // 2^53 — bigInt fields are a plain JS number on the wire, never a bigint
-    // primitive or string, so the same formatNumberCell path applies.
-    expect(applyFormatSpec({ format: "bigInt" }, 1234567)).toBe(
-      new Intl.NumberFormat(undefined).format(1234567),
-    );
-    expect(applyFormatSpec({ format: "bigInt", locale: "de-DE" }, 1234567)).toBe(
-      new Intl.NumberFormat("de-DE").format(1234567),
+  // bigInt fields are plain JS numbers on the wire, never a bigint primitive or a string.
+  test.each<["number" | "decimal" | "bigInt", number]>([
+    ["number", 245.5],
+    ["decimal", 245.5],
+    ["bigInt", 1234567],
+  ])("%s: locale-formatted via Intl.NumberFormat", (format, value) => {
+    expect(applyFormatSpec({ format }, value)).toBe(new Intl.NumberFormat(undefined).format(value));
+    expect(applyFormatSpec({ format, locale: "de-DE" }, value)).toBe(
+      new Intl.NumberFormat("de-DE").format(value),
     );
   });
 
@@ -173,17 +162,15 @@ describe("defaultCellRender", () => {
     expect(defaultCellRender("hallo", "text")).toBe("hallo");
   });
 
-  test("date/timestamp → locale is passed through (de-DE vs en-US produce different strings)", () => {
-    for (const [type, value] of [
-      ["date", "2026-07-18"],
-      ["timestamp", "2026-07-18T12:30:00.000Z"],
-    ] as const) {
-      const german = defaultCellRender(value, type, undefined, "de-DE");
-      const american = defaultCellRender(value, type, undefined, "en-US");
-      expect(german).not.toBe("");
-      expect(american).not.toBe("");
-      expect(german).not.toBe(american);
-    }
+  test.each<["date" | "timestamp", string]>([
+    ["date", "2026-07-18"],
+    ["timestamp", "2026-07-18T12:30:00.000Z"],
+  ])("%s → locale is passed through (de-DE differs from en-US)", (type, value) => {
+    const german = defaultCellRender(value, type, undefined, "de-DE");
+    const american = defaultCellRender(value, type, undefined, "en-US");
+    expect(german).not.toBe("");
+    expect(american).not.toBe("");
+    expect(german).not.toBe(american);
   });
 
   test("ISO timestamp warning does not fire in production, but does in development for the same column", () => {
@@ -291,19 +278,13 @@ describe("defaultCellRender", () => {
     expect(result).not.toMatch(/[.,]\d\d$/);
   });
 
-  test("money → { amount minor, currency } is scaled by the currency decimals", () => {
-    const result = defaultCellRender({ amount: 11900, currency: "EUR" }, "money");
-    expect(result.replace(/[^0-9]/g, "")).toBe("11900");
-  });
-
-  test("money → zero-decimal currency (JPY) shows the amount as is", () => {
-    const result = defaultCellRender({ amount: 500, currency: "JPY" }, "money");
-    expect(result.replace(/[^0-9]/g, "")).toBe("500");
-  });
-
-  test("money → three-decimal currency (BHD) divides by 1000", () => {
-    const result = defaultCellRender({ amount: 1500, currency: "BHD" }, "money");
-    expect(result.replace(/[^0-9]/g, "")).toBe("1500");
+  test.each<[string, string, number]>([
+    ["two-decimal", "EUR", 11900],
+    ["zero-decimal", "JPY", 500],
+    ["three-decimal", "BHD", 1500],
+  ])("money → a %s currency (%s) scales %d minor units", (_name, currency, amount) => {
+    const result = defaultCellRender({ amount, currency }, "money");
+    expect(result.replace(/[^0-9]/g, "")).toBe(String(amount));
   });
 
   test("money → unexpected Value shape falls back to string", () => {

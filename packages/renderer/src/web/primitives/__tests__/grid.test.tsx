@@ -1,144 +1,100 @@
-// DefaultGrid's `maxRows` clips the grid to roughly N rows once the option
-// count (given `columns`) actually exceeds that many rows — style-only until
-// then, no extra wrapper element. Height derives from the
-// `--kumiko-grid-row-h` CSS var (same var `grid-auto-rows`'s minmax floor
-// uses), never a hardcoded pixel/rem constant, so a theme redefining the var
-// scales both together. `grid-auto-rows` is a minmax MIN, not a fixed
-// height, so a wrapped label grows its row instead of being clipped.
-
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
+import type { ComponentProps, ReactNode } from "react";
 import { defaultPrimitives } from "../index.tsx";
 
-const { Grid } = defaultPrimitives;
+const { Grid, GridCell } = defaultPrimitives;
 
-describe("DefaultGrid — maxRows", () => {
-  test("fewer options than maxRows rows can hold → no scroll container", () => {
-    render(
-      <Grid columns={2} maxRows={3} testId="grid">
-        <div>a</div>
-        <div>b</div>
-      </Grid>,
-    );
-    const el = screen.getByTestId("grid");
-    expect(el.style.overflowY).toBe("");
-    expect(el.style.maxHeight).toBe("");
+function mountGrid(props: Omit<ComponentProps<typeof Grid>, "children">, children: ReactNode) {
+  render(
+    <Grid {...props} testId="grid">
+      {children}
+    </Grid>,
+  );
+  return screen.getByTestId("grid");
+}
+
+const cells = (...labels: string[]) => labels.map((label) => <div key={label}>{label}</div>);
+const FIVE = cells("a", "b", "c", "d", "e");
+const WITH_OMITTED = [cells("a"), false, null, cells("c"), false, cells("e")];
+
+describe("maxRows", () => {
+  test.each<[string, number | undefined, ReactNode]>([
+    ["fewer options than maxRows can hold", 3, cells("a", "b")],
+    ["omitted children, which do not count as rows", 2, WITH_OMITTED],
+    ["no maxRows, however many options", undefined, FIVE],
+  ])("%s: no scroll container", (_name, maxRows, children) => {
+    const grid = mountGrid({ columns: 2, maxRows }, children);
+    expect(grid.style.overflowY).toBe("");
+    expect(grid.style.maxHeight).toBe("");
   });
 
-  test("more options than maxRows rows can hold → scroll container with height derived from maxRows", () => {
-    render(
-      <Grid columns={2} maxRows={2} testId="grid">
-        <div>a</div>
-        <div>b</div>
-        <div>c</div>
-        <div>d</div>
-        <div>e</div>
-      </Grid>,
-    );
-    const el = screen.getByTestId("grid");
-    expect(el.style.overflowY).toBe("auto");
-    expect(el.style.maxHeight).toContain("var(--kumiko-grid-row-h");
-    expect(el.style.maxHeight).toContain("2 *");
-    // minmax(..., auto), not a fixed height — a row taller than the CSS var
-    // (a wrapped label) grows instead of getting clipped mid-row.
-    const gridAutoRows = el.style.getPropertyValue("grid-auto-rows");
+  // The height derives from theme vars, never from a pixel constant, so a theme that redefines
+  // them scales rows and clipping together.
+  test("more options than maxRows can hold: scrolls, height from theme vars", () => {
+    const grid = mountGrid({ columns: 2, maxRows: 2 }, FIVE);
+    expect(grid.style.overflowY).toBe("auto");
+    expect(grid.style.maxHeight).toContain("var(--kumiko-grid-row-h");
+    expect(grid.style.maxHeight).toContain("2 *");
+    expect(grid.style.maxHeight).toContain("var(--kumiko-grid-gap");
+    expect(grid.className).toContain("var(--kumiko-grid-gap");
+    // A minimum, not a fixed height: a wrapped label grows its row instead of being clipped.
+    const gridAutoRows = grid.style.getPropertyValue("grid-auto-rows");
     expect(gridAutoRows).toContain("var(--kumiko-grid-row-h");
     expect(gridAutoRows).toContain("minmax(");
     expect(gridAutoRows).toContain("auto");
   });
-
-  test("conditionally omitted children do not count as rows", () => {
-    const hidden = false as boolean;
-    render(
-      <Grid columns={2} maxRows={2} testId="grid">
-        <div>a</div>
-        {hidden && <div>b</div>}
-        {null}
-        <div>c</div>
-        {hidden && <div>d</div>}
-        <div>e</div>
-      </Grid>,
-    );
-    const el = screen.getByTestId("grid");
-    expect(el.style.overflowY).toBe("");
-    expect(el.style.maxHeight).toBe("");
-  });
-
-  test("maxHeight gap shares the --kumiko-grid-gap var with the grid gap class", () => {
-    render(
-      <Grid columns={2} maxRows={2} testId="grid">
-        <div>a</div>
-        <div>b</div>
-        <div>c</div>
-        <div>d</div>
-        <div>e</div>
-      </Grid>,
-    );
-    const el = screen.getByTestId("grid");
-    expect(el.style.maxHeight).toContain("var(--kumiko-grid-gap");
-    expect(el.className).toContain("var(--kumiko-grid-gap");
-  });
-
-  test("no maxRows at all → never a scroll container regardless of option count", () => {
-    render(
-      <Grid columns={2} testId="grid">
-        <div>a</div>
-        <div>b</div>
-        <div>c</div>
-        <div>d</div>
-        <div>e</div>
-      </Grid>,
-    );
-    const el = screen.getByTestId("grid");
-    expect(el.style.overflowY).toBe("");
-    expect(el.style.maxHeight).toBe("");
-  });
 });
 
-describe("DefaultGrid — ariaLabelledBy", () => {
+describe("ariaLabelledBy", () => {
   test("turns the grid into a labelled group", () => {
-    render(
-      <Grid columns={2} ariaLabelledBy="field-label" testId="grid">
-        <div>a</div>
-      </Grid>,
-    );
-    const el = screen.getByTestId("grid");
-    expect(el.getAttribute("role")).toBe("group");
-    expect(el.getAttribute("aria-labelledby")).toBe("field-label");
+    const grid = mountGrid({ columns: 2, ariaLabelledBy: "field-label" }, cells("a"));
+    expect(grid.getAttribute("role")).toBe("group");
+    expect(grid.getAttribute("aria-labelledby")).toBe("field-label");
   });
 
   test("without it the grid carries no group semantics", () => {
-    render(
-      <Grid columns={2} testId="grid">
-        <div>a</div>
-      </Grid>,
-    );
-    expect(screen.getByTestId("grid").getAttribute("role")).toBeNull();
+    expect(mountGrid({ columns: 2 }, cells("a")).getAttribute("role")).toBeNull();
   });
 });
 
-describe("DefaultGrid — ruled legend", () => {
-  test("term cells may wrap inside the fixed column instead of overflowing into the sentence", () => {
-    render(
-      <Grid columns={2} legend ruled testId="grid">
-        <span>Kündigung eingereicht, Rückgabe offen</span>
-        <span>Sentence</span>
-      </Grid>,
-    );
-    const grid = screen.getByTestId("grid");
+describe("legend", () => {
+  const legend = [<span key="term">Kündigung eingereicht</span>, <span key="text">Sentence</span>];
+
+  test("ruled: terms wrap inside the fixed column instead of overflowing into the sentence", () => {
+    const grid = mountGrid({ columns: 2, legend: true, ruled: true }, legend);
     expect(grid.className).not.toContain("whitespace-nowrap");
-    const term = grid.children[0];
-    expect(term?.className).toContain("min-w-0");
-    expect(term?.className).toContain("break-words");
+    expect(grid.children[0]?.className).toContain("min-w-0");
+    expect(grid.children[0]?.className).toContain("break-words");
   });
 
-  test("the unruled legend keeps its terms on one line", () => {
-    render(
-      <Grid columns={2} legend testId="grid">
-        <span>Term</span>
-        <span>Sentence</span>
-      </Grid>,
-    );
-    expect(screen.getByTestId("grid").className).toContain("[&>:nth-child(odd)]:whitespace-nowrap");
+  test("unruled: terms stay on one line", () => {
+    const grid = mountGrid({ columns: 2, legend: true }, legend);
+    expect(grid.className).toContain("[&>:nth-child(odd)]:whitespace-nowrap");
+  });
+});
+
+describe("flow", () => {
+  const selectAndText = [
+    <GridCell key="select" width="select">
+      a
+    </GridCell>,
+    <GridCell key="text" width="text">
+      b
+    </GridCell>,
+  ];
+
+  test.each([1, 2])("wraps its fields in a flex row with %d declared columns", (columns) => {
+    const grid = mountGrid({ columns, flow: true }, selectAndText);
+    expect(grid.className).toContain("flex-wrap");
+    expect(grid.className).not.toContain("grid-cols");
+    expect(grid.style.getPropertyValue("--grid-cols")).toBe("");
+  });
+
+  test("a select cell has the width of a text cell, independent of its content", () => {
+    const [select, text] = mountGrid({ columns: 1, flow: true }, selectAndText).children;
+    expect(select?.className).toContain("sm:w-60");
+    expect(select?.className).not.toContain("sm:w-auto");
+    expect(text?.className).toContain("sm:w-60");
   });
 });

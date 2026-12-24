@@ -1,48 +1,51 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { fireEvent, waitFor } from "@testing-library/react";
-import type { ComponentProps } from "react";
-import type { PickedFile } from "../../../index.ts";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { type ComponentProps, type ReactElement, useState } from "react";
 import { createSessionEndedSignal, SessionEndedSignalProvider } from "../../../index.ts";
-import { render } from "../../__tests__/test-utils.tsx";
+import { withFiles } from "../../__tests__/_file-meta-stage.tsx";
+import { Input } from "../../__tests__/_primitives-helpers.tsx";
+import { fireEvent, render, screen, waitFor } from "../../__tests__/test-utils.tsx";
 import { FileUploadInput } from "../file-upload.tsx";
-import { defaultPrimitives } from "../index.tsx";
+import { FilesDropzoneInput } from "../files-dropzone.tsx";
 
-const { Input } = defaultPrimitives;
 const noop = () => {};
+const SCREEN = "rental:screen:upload";
 const FILE_ID = "11111111-2222-4333-8444-555555555555";
 
-let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">> | undefined;
+type Reply = { readonly status: number; readonly body: Record<string, unknown> };
+const stored = (id: string): Reply => ({ status: 201, body: { id } });
+const refused = (status: number, error: string): Reply => ({ status, body: { error } });
 
-afterEach(() => {
-  fetchSpy?.mockRestore();
+let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
+/** Answers to the next uploads, in order; afterwards every upload succeeds. */
+let replies: Reply[];
+
+beforeEach(() => {
+  replies = [];
+  fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => {
+    const { status, body } = replies.shift() ?? stored("uploaded");
+    return Response.json(body, { status });
+  }) as unknown as typeof fetch);
 });
 
-function mockFetch(status: number, body: Record<string, unknown> | null = null) {
-  fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-    new Response(body === null ? null : JSON.stringify(body), { status }),
-  );
-  return fetchSpy;
+afterEach(() => {
+  fetchSpy.mockRestore();
+});
+
+/** The form of the nth upload request. */
+function postedForm(index: number): FormData {
+  const body = fetchSpy.mock.calls[index]?.[1]?.body;
+  if (!(body instanceof FormData)) throw new Error(`expected a FormData body in request ${index}`);
+  return body;
 }
 
-type UploadProps = Partial<ComponentProps<typeof FileUploadInput>>;
-
-function upload(props: UploadProps = {}) {
-  return <FileUploadInput kind="file" id="doc" value={null} onChange={noop} {...props} />;
-}
-
-function fileInput(container: HTMLElement): HTMLInputElement {
-  const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+function fileInput(): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
   if (input === null) throw new Error("file input missing");
   return input;
 }
 
-function inputElement(element: HTMLElement): HTMLInputElement {
-  if (!(element instanceof HTMLInputElement)) throw new Error("expected an input element");
-  return element;
-}
-
-const pick = (input: HTMLElement, ...files: File[]) =>
-  fireEvent.change(input, { target: { files } });
+const pick = (...files: File[]) => fireEvent.change(fileInput(), { target: { files } });
+const pdf = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
 
 function folderFile(): File {
   const file = new File(["x"], "a.txt");
@@ -50,225 +53,314 @@ function folderFile(): File {
   return file;
 }
 
-// alt="" makes the <img> presentational (no role), so query the DOM directly.
-describe("FileUploadInput — image variant preview src", () => {
+type UploadProps = Partial<ComponentProps<typeof FileUploadInput>>;
+
+const upload = (props: UploadProps = {}) => (
+  <FileUploadInput kind="file" id="doc" value={null} onChange={noop} {...props} />
+);
+const actionFormUpload = upload({ uploadActionForm: SCREEN, fieldName: "doc" });
+
+describe("FileUploadInput", () => {
+  // alt="" makes the <img> presentational (no role), so query the DOM directly.
   test.each<[string, string | undefined, string]>([
-    [
-      "with imageVariant set, the <img> src requests the named variant",
-      "thumb",
-      `/api/files/${FILE_ID}/variant/thumb`,
-    ],
-    ["without imageVariant, the <img> src loads the original", undefined, `/api/files/${FILE_ID}`],
-  ])("%s", (_name, imageVariant, src) => {
+    ["the named variant", "thumb", `/api/files/${FILE_ID}/variant/thumb`],
+    ["the original without a variant", undefined, `/api/files/${FILE_ID}`],
+  ])("the image preview loads %s", (_name, imageVariant, src) => {
     const { container } = render(upload({ kind: "image", value: FILE_ID, imageVariant }));
     expect(container.querySelector("img")?.getAttribute("src")).toBe(src);
   });
-});
 
-describe("FileUploadInput — camera capture", () => {
-  test.each<[string, "environment" | undefined, string | null]>([
-    [
-      "with capture set, the <input type=file> carries the capture attribute",
-      "environment",
-      "environment",
-    ],
-    ["without capture, the <input type=file> has no capture attribute", undefined, null],
-  ])("%s", (_name, capture, attribute) => {
-    const { container } = render(upload({ kind: "image", capture }));
-    expect(fileInput(container).getAttribute("capture")).toBe(attribute);
+  test.each<["environment" | undefined, string | null]>([
+    ["environment", "environment"],
+    [undefined, null],
+  ])("capture %s puts the attribute %s on the file input", (capture, attribute) => {
+    render(upload({ kind: "image", capture }));
+    expect(fileInput().getAttribute("capture")).toBe(attribute);
+  });
+
+  test("buttons and the attached hint use the locale strings", () => {
+    render(upload({ value: FILE_ID }));
+    expect(screen.queryAllByRole("button", { name: "Change" })).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: "Remove" })).toHaveLength(1);
+    expect(screen.queryAllByText("File attached")).toHaveLength(1);
+  });
+
+  test("a server error code shows translated text, never the raw server string", async () => {
+    const rawServerMessage = "file_too_large: 12 bytes exceeds the limit of 10";
+    replies = [refused(413, rawServerMessage)];
+    render(actionFormUpload);
+    pick(new File(["x"], "a.txt"));
+    await screen.findByText("File is too large");
+    expect(screen.queryByText(rawServerMessage, { exact: false })).toBeNull();
+  });
+
+  describe("posted upload", () => {
+    const text = new File(["x"], "a.txt", { type: "text/plain" });
+
+    function pickFor(props: UploadProps, file = text) {
+      const onChange = mock();
+      render(upload({ onChange, entityType: "order", fieldName: "doc", ...props }));
+      pick(file);
+      return onChange;
+    }
+
+    test("carries entityId next to entityType and fieldName when the prop is set", async () => {
+      const onChange = pickFor({ entityId: "rec-1" });
+      await waitFor(() => expect(onChange.mock.calls).toEqual([["uploaded"]]));
+      expect(postedForm(0).get("entityId")).toBe("rec-1");
+      expect(postedForm(0).get("entityType")).toBe("order");
+      expect(postedForm(0).get("fieldName")).toBe("doc");
+    });
+
+    test("carries no entityId part without the prop", async () => {
+      const onChange = pickFor({});
+      await waitFor(() => expect(onChange.mock.calls).toEqual([["uploaded"]]));
+      expect(postedForm(0).has("entityId")).toBe(false);
+      expect(postedForm(0).get("entityType")).toBe("order");
+    });
+
+    test("lifts the claim handle instead of the id when the server issued one", async () => {
+      const handle = `${FILE_ID}.${"A".repeat(43)}`;
+      replies = [{ status: 201, body: { id: FILE_ID, handle } }];
+      const png = new File(["x"], "a.png", { type: "image/png" });
+      const onChange = pickFor({ kind: "image" }, png);
+      await waitFor(() => expect(onChange.mock.calls).toEqual([[handle]]));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
-describe("FileUploadInput — directory mode", () => {
-  test("directory sets webkitdirectory + multiple and hands the files to onFilesPicked", () => {
-    const picked: File[][] = [];
-    const { container } = render(
-      upload({ directory: true, onFilesPicked: (files) => picked.push([...files]) }),
-    );
-    const input = fileInput(container);
-    expect(input.hasAttribute("webkitdirectory")).toBe(true);
-    expect(input.multiple).toBe(true);
-    pick(input, folderFile());
-    expect(picked).toHaveLength(1);
-    expect(picked[0]?.[0]?.webkitRelativePath).toBe("dir/a.txt");
+describe("picking files without uploading them", () => {
+  const picker = { id: "pick", name: "pick", value: null, onChange: noop, testId: "pick" };
+
+  test("directory makes a folder picker that hands the files to onFilesPicked", () => {
+    const onFilesPicked = mock();
+    render(upload({ directory: true, onFilesPicked }));
+    expect(fileInput().hasAttribute("webkitdirectory")).toBe(true);
+    expect(fileInput().multiple).toBe(true);
+    pick(folderFile());
+    expect(onFilesPicked).toHaveBeenCalledTimes(1);
+    expect(onFilesPicked.mock.calls[0]?.[0][0].webkitRelativePath).toBe("dir/a.txt");
   });
 
   test("without directory the input has no webkitdirectory", () => {
-    const { container } = render(upload());
-    expect(fileInput(container).hasAttribute("webkitdirectory")).toBe(false);
+    render(upload());
+    expect(fileInput().hasAttribute("webkitdirectory")).toBe(false);
   });
-});
 
-describe("Input kind=file — folder picker through the primitive", () => {
-  test("directory + pickLabel + testId: labelled button, derived testIds, files delivered, no upload", () => {
-    const picked: (readonly PickedFile[])[] = [];
-    const spy = mockFetch(500);
-    const { getByTestId, getByText } = render(
+  test("Input kind=file with directory: labelled button, derived testIds, no upload", () => {
+    const onFilesPicked = mock();
+    render(
       <Input
         kind="file"
-        id="folder"
-        name="folder"
-        value={null}
-        onChange={noop}
+        {...picker}
         directory
         pickLabel="Choose folder"
-        testId="studio-folder"
-        onFilesPicked={(files) => picked.push(files)}
+        onFilesPicked={onFilesPicked}
       />,
     );
-    getByText("Choose folder");
-    getByTestId("studio-folder-pick");
-    const input = getByTestId("studio-folder-input");
-    expect(input.hasAttribute("webkitdirectory")).toBe(true);
-    pick(input, folderFile());
-    expect(picked[0]?.[0]?.webkitRelativePath).toBe("dir/a.txt");
-    expect(spy).not.toHaveBeenCalled();
+    screen.getByText("Choose folder");
+    screen.getByTestId("pick-pick");
+    expect(screen.getByTestId("pick-input")).toBe(fileInput());
+    expect(fileInput().hasAttribute("webkitdirectory")).toBe(true);
+    pick(folderFile());
+    expect(onFilesPicked.mock.calls[0]?.[0][0].webkitRelativePath).toBe("dir/a.txt");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
-});
 
-describe("Input kind=file — pick-only without directory", () => {
-  test("onFilesPicked with multiple hands every picked file over and uploads nothing", () => {
-    const picked: (readonly PickedFile[])[] = [];
-    const spy = mockFetch(500);
-    const { getByTestId } = render(
+  test("Input kind=file with multiple hands every picked file over", () => {
+    const names: string[][] = [];
+    render(
       <Input
         kind="file"
-        id="gallery"
-        name="gallery"
-        value={null}
-        onChange={noop}
+        {...picker}
         multiple
-        testId="gallery"
-        onFilesPicked={(files) => picked.push(files)}
+        onFilesPicked={(files) => names.push(files.map((file) => file.name))}
       />,
     );
-    const input = inputElement(getByTestId("gallery-input"));
-    expect(input.multiple).toBe(true);
-    expect(input.hasAttribute("webkitdirectory")).toBe(false);
-    pick(input, new File(["a"], "a.jpg"), new File(["b"], "b.jpg"));
-    expect(picked[0]?.map((f) => f.name)).toEqual(["a.jpg", "b.jpg"]);
-    expect(spy).not.toHaveBeenCalled();
+    expect(fileInput().multiple).toBe(true);
+    expect(fileInput().hasAttribute("webkitdirectory")).toBe(false);
+    pick(new File(["a"], "a.jpg"), new File(["b"], "b.jpg"));
+    expect(names).toEqual([["a.jpg", "b.jpg"]]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  test("onFilesPicked without multiple picks a single file and uploads nothing", () => {
-    const picked: (readonly PickedFile[])[] = [];
-    const spy = mockFetch(500);
-    const { getByTestId } = render(
-      <Input
-        kind="image"
-        id="single"
-        name="single"
-        value={null}
-        onChange={noop}
-        testId="single"
-        onFilesPicked={(files) => picked.push(files)}
-      />,
-    );
-    const input = inputElement(getByTestId("single-input"));
-    expect(input.multiple).toBe(false);
-    pick(input, new File(["a"], "a.jpg"));
-    expect(picked[0]?.length).toBe(1);
-    expect(spy).not.toHaveBeenCalled();
+  test("Input kind=image without multiple picks a single file", () => {
+    const onFilesPicked = mock();
+    render(<Input kind="image" {...picker} onFilesPicked={onFilesPicked} />);
+    expect(fileInput().multiple).toBe(false);
+    pick(new File(["a"], "a.jpg"));
+    expect(onFilesPicked.mock.calls[0]?.[0]).toHaveLength(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   test("multiple without onFilesPicked has no effect", () => {
-    const { getByTestId } = render(
-      <Input kind="file" id="m" name="m" value={null} onChange={noop} multiple testId="m" />,
-    );
-    expect(inputElement(getByTestId("m-input")).multiple).toBe(false);
+    render(<Input kind="file" {...picker} multiple />);
+    expect(fileInput().multiple).toBe(false);
   });
 });
 
-describe("FileUploadInput — translated labels", () => {
-  test("buttons and the attached hint use the locale strings", () => {
-    const { getByRole, getByText } = render(upload({ value: FILE_ID }));
-    getByRole("button", { name: "Change" });
-    getByRole("button", { name: "Remove" });
-    getByText("File attached");
-  });
-});
+type ZoneProps = Partial<Omit<ComponentProps<typeof FilesDropzoneInput>, "value">> & {
+  readonly initial?: readonly string[];
+};
 
-describe("FileUploadInput — upload POST body", () => {
-  function uploadFile(props: UploadProps, file: File) {
-    const uploaded: (string | null)[] = [];
-    const { container } = render(
-      upload({
-        onChange: (id) => uploaded.push(id),
-        entityType: "order",
-        fieldName: "doc",
-        ...props,
-      }),
-    );
-    pick(fileInput(container), file);
-    return uploaded;
+/** Holds the value like a form does; "Reset" clears it from outside the dropzone. */
+function Zone({ initial = [], onChange, ...props }: ZoneProps): ReactElement {
+  const [value, setValue] = useState(initial);
+  return (
+    <>
+      <FilesDropzoneInput
+        id="belege"
+        testId="zone"
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          onChange?.(next);
+        }}
+        accept={["pdf", "png"]}
+        uploadActionForm={SCREEN}
+        fieldName="belege"
+        {...props}
+      />
+      <button type="button" onClick={() => setValue([])}>
+        Reset
+      </button>
+    </>
+  );
+}
+
+describe("FilesDropzoneInput", () => {
+  /** Mounts the dropzone; the mock records every reported value. */
+  function mountZone(props: ZoneProps = {}) {
+    const onChange = mock();
+    render(<Zone {...props} onChange={onChange} />);
+    return onChange;
   }
 
-  async function pickFileAndReadPostedBody(props: UploadProps): Promise<FormData> {
-    const spy = mockFetch(200, { id: "new-file" });
-    const uploaded = uploadFile(props, new File(["x"], "a.txt", { type: "text/plain" }));
-    await waitFor(() => expect(uploaded).toEqual(["new-file"]));
-    const body = spy.mock.calls[0]?.[1]?.body;
-    if (!(body instanceof FormData)) throw new Error("expected a FormData body");
-    return body;
+  function removeFirstRow(): void {
+    const [first] = screen.getAllByTestId("zone-remove");
+    if (first === undefined) throw new Error("no row to remove");
+    fireEvent.click(first);
   }
 
-  test("posts entityId next to entityType/fieldName when the prop is set", async () => {
-    const body = await pickFileAndReadPostedBody({ entityId: "rec-1" });
-    expect(body.get("entityId")).toBe("rec-1");
-    expect(body.get("entityType")).toBe("order");
-    expect(body.get("fieldName")).toBe("doc");
+  test("the size limit hint spaces number and unit; the file input carries the testId", () => {
+    mountZone({ maxSize: "10MB" });
+    expect(screen.queryAllByText(/up to 10 MB per file/)).toHaveLength(1);
+    expect(screen.getByTestId("zone-input")).toBe(fileInput());
   });
 
-  test("posts no entityId part without the prop", async () => {
-    const body = await pickFileAndReadPostedBody({});
-    expect(body.has("entityId")).toBe(false);
-    expect(body.get("entityType")).toBe("order");
+  test("uploads to the actionForm screen, not an entityType, and collects every id", async () => {
+    const onChange = mountZone();
+    replies = [stored("id-a"), stored("id-b")];
+    pick(pdf("a.pdf"), pdf("b.pdf"));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["id-a", "id-b"]));
+    const targets = [postedForm(0), postedForm(1)].map((form) => ({
+      actionForm: form.get("actionForm"),
+      fieldName: form.get("fieldName"),
+      hasEntityType: form.has("entityType"),
+    }));
+    const expected = { actionForm: SCREEN, fieldName: "belege", hasEntityType: false };
+    expect(targets).toEqual([expected, expected]);
   });
 
-  test("lifts the claim handle instead of the id when the server issued one", async () => {
-    const handle = `${FILE_ID}.${"A".repeat(43)}`;
-    const spy = mockFetch(201, { id: FILE_ID, handle });
-    const uploaded = uploadFile({ kind: "image" }, new File(["x"], "a.png", { type: "image/png" }));
-    await waitFor(() => expect(uploaded).toEqual([handle]));
-    expect(spy).toHaveBeenCalledTimes(1);
+  test("removing a row drops its id from the value", async () => {
+    const onChange = mountZone();
+    replies = [stored("id-a"), stored("id-b")];
+    pick(pdf("a.pdf"), pdf("b.pdf"));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["id-a", "id-b"]));
+    removeFirstRow();
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["id-b"]));
+    expect(screen.queryByText("a.pdf")).toBeNull();
   });
-});
 
-const actionFormUpload = () =>
-  upload({ uploadActionForm: "rental:screen:upload", fieldName: "doc" });
-
-describe("FileUploadInput — upload failure", () => {
-  test("shows the translated text for a server error code, never the raw server string", async () => {
-    const rawServerMessage = "file_too_large: 12 bytes exceeds the limit of 10";
-    mockFetch(413, { error: rawServerMessage });
-    const { container, findByText, queryByText } = render(actionFormUpload());
-    pick(fileInput(container), new File(["x"], "a.txt"));
-    await findByText("File is too large");
-    expect(queryByText(rawServerMessage, { exact: false })).toBeNull();
+  test("files already in the value show a row that can be removed", async () => {
+    const onChange = mountZone({ initial: ["id-old-1", "id-old-2"] });
+    screen.getByText("id-old-1");
+    expect(screen.getAllByTestId("zone-row")).toHaveLength(2);
+    removeFirstRow();
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["id-old-2"]));
+    expect(screen.queryByText("id-old-1")).toBeNull();
   });
-});
 
-describe("FileUploadInput — ended session", () => {
-  test.each<[string, number, Record<string, unknown>, number]>([
-    [
-      "401 unauthenticated notifies the session-ended signal",
-      401,
-      { error: "unauthenticated: sign in to upload files", code: "unauthenticated" },
-      1,
-    ],
-    ["403 forbidden does not", 403, { error: "forbidden: no access to this form" }, 0],
-  ])("%s", async (_name, status, body, expected) => {
-    mockFetch(status, body);
-    const signal = createSessionEndedSignal();
-    let notified = 0;
-    signal.subscribe(() => {
-      notified += 1;
+  test("an upload next to existing files adds one row, not a duplicate id row", async () => {
+    const onChange = mountZone({ initial: ["id-old"] });
+    replies = [stored("id-new")];
+    pick(pdf("a.pdf"));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["id-old", "id-new"]));
+    await waitFor(() => expect(screen.getAllByTestId("zone-row")).toHaveLength(2));
+  });
+
+  test("an external reset clears the value and every row", async () => {
+    const onChange = mountZone();
+    pick(pdf("a.pdf"));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["uploaded"]));
+    screen.getByText("a.pdf");
+    fireEvent.click(screen.getByText("Reset"));
+    await waitFor(() => expect(screen.queryByText("a.pdf")).toBeNull());
+  });
+
+  test("a server error code shows translated text, not the server string, adds no id", async () => {
+    const onChange = mountZone();
+    replies = [refused(400, "file_too_large: 12 MB exceeds the 10 MB limit")];
+    pick(pdf("huge.pdf"));
+    await screen.findByText("File is too large");
+    expect(screen.queryByText(/12 MB/)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("a file of the wrong type is refused on the client with the type message", async () => {
+    mountZone();
+    pick(new File(["x"], "Mietvertrag.docx"));
+    await screen.findByText("File type not allowed");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("maxCount refuses further files", async () => {
+    const onChange = mountZone({ maxCount: 1 });
+    pick(pdf("a.pdf"), pdf("b.pdf"));
+    await screen.findByText("At most 1 files");
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["uploaded"]));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe("existing FileRef ids", () => {
+    const GONE_ID = "99999999-2222-4333-8444-555555555555";
+    withFiles({ [FILE_ID]: { fileName: "Mietvertrag.pdf" } });
+
+    test("a known file shows its name, not the id", async () => {
+      mountZone({ initial: [FILE_ID] });
+      await screen.findByText("Mietvertrag.pdf");
+      expect(screen.queryByText(FILE_ID)).toBeNull();
     });
-    const { container } = render(
-      <SessionEndedSignalProvider signal={signal}>{actionFormUpload()}</SessionEndedSignalProvider>,
-    );
-    pick(fileInput(container), new File(["x"], "a.txt"));
-    await waitFor(() => expect(container.querySelector("span.text-destructive")).not.toBeNull());
-    expect(notified).toBe(expected);
+
+    test("a file the server has no meta for shows a text, not an endless placeholder", async () => {
+      mountZone({ initial: [GONE_ID] });
+      await screen.findByText("File no longer available");
+      expect(screen.queryByText("…")).toBeNull();
+    });
+  });
+});
+
+describe.each([
+  ["FileUploadInput", actionFormUpload],
+  ["FilesDropzoneInput", <Zone key="zone" />],
+])("%s and an ended session", (_name, input) => {
+  const unauthenticated: Reply = {
+    status: 401,
+    body: { error: "unauthenticated: sign in to upload files", code: "unauthenticated" },
+  };
+
+  test.each<[string, Reply, number]>([
+    ["401 unauthenticated notifies the signal", unauthenticated, 1],
+    ["403 forbidden does not", refused(403, "forbidden: no access to this form"), 0],
+  ])("%s", async (_reply, reply, notifications) => {
+    const signal = createSessionEndedSignal();
+    const onSessionEnded = mock();
+    signal.subscribe(onSessionEnded);
+    replies = [reply];
+    render(<SessionEndedSignalProvider signal={signal}>{input}</SessionEndedSignalProvider>);
+    pick(pdf("a.pdf"));
+    await screen.findAllByText("Failed");
+    expect(onSessionEnded).toHaveBeenCalledTimes(notifications);
   });
 });

@@ -1,59 +1,47 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import {
-  createStaticLocaleResolver,
-  kumikoDefaultTranslations,
-  LocaleProvider,
-} from "../../../index.ts";
+import { describe, expect, mock, test } from "bun:test";
 import type { DataTableRowAction } from "../../../primitives.tsx";
-import { defaultPrimitives } from "../index.tsx";
+import { mountTable, rowsOf } from "../../__tests__/_table-stage.tsx";
+import {
+  click,
+  fireEvent,
+  render,
+  restoreViewportWidthAfterEach,
+  screen,
+  waitFor,
+} from "../../__tests__/test-utils.tsx";
+import { RowActionsCell } from "../row-actions.tsx";
 
-const { DataTable } = defaultPrimitives;
-
-const columns = [{ field: "title", label: "Title", type: "string", sortable: false }] as const;
-const rows = [{ id: "r1", values: { title: "Alpha" } }];
+restoreViewportWidthAfterEach();
 
 const REASON = "Still has open invoices";
 const EDIT = { id: "edit", label: "Edit", onTrigger: () => {} };
 const ARCHIVE = { id: "archive", label: "Archive", onTrigger: () => {} };
+const DELETE = { id: "delete", label: "Delete", onTrigger: () => {} };
 const BLOCKED_ARCHIVE = { ...ARCHIVE, isDisabled: () => true, disabledReason: REASON };
 
-afterEach(cleanup);
-
-function renderTable(...rowActions: DataTableRowAction[]): void {
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DataTable columns={columns} rows={rows} testId="t" rowActions={rowActions} />
-    </LocaleProvider>,
-  );
+function mountActions(...rowActions: DataTableRowAction[]): void {
+  mountTable({ rows: rowsOf({ name: "Ada", city: "Wien" }), rowActions });
 }
 
 async function openMenu(...actions: DataTableRowAction[]): Promise<void> {
-  renderTable(...actions);
-  await userEvent.setup().click(screen.getByTestId("row-r1-actions-menu"));
+  mountActions(...actions);
+  await click(screen.getByTestId("row-r1-actions-menu"));
 }
 
-async function openDeleteConfirm(requiredText: string, onTrigger: () => void) {
-  renderTable({
-    id: "delete",
-    label: "Delete",
-    style: "danger",
-    confirm: "Really delete?",
-    typeToConfirm: () => requiredText,
-    onTrigger,
-  });
-  fireEvent.click(screen.getByTestId("row-r1-action-delete"));
-  return screen.findByTestId("row-r1-action-delete-dialog-confirm");
-}
+test.each(["adaptive", "inline"] as const)("%s mode keeps the actions on one line", (mode) => {
+  const row = { id: "r1", values: {} };
+  const { container } = render(
+    <RowActionsCell row={row} actions={[EDIT, ARCHIVE, DELETE]} mode={mode} />,
+  );
+  const wrapper = container.firstElementChild;
+  expect(wrapper?.className).toContain("flex-nowrap");
+  expect(wrapper?.className).toContain("whitespace-nowrap");
+  expect(wrapper?.className).not.toMatch(/(^|\s)flex-wrap(\s|$)/);
+});
 
-describe("row action disabledReason", () => {
+describe("disabledReason on a button", () => {
   test("a disabled action explains itself as tooltip and accessible description", () => {
-    renderTable(BLOCKED_ARCHIVE);
-
+    mountActions(BLOCKED_ARCHIVE);
     const button = screen.getByTestId("row-r1-action-archive");
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(button.closest("[title]")?.getAttribute("title")).toBe(REASON);
@@ -63,18 +51,16 @@ describe("row action disabledReason", () => {
   });
 
   test("an enabled action shows no reason", () => {
-    renderTable({ ...BLOCKED_ARCHIVE, isDisabled: () => false });
-
+    mountActions({ ...BLOCKED_ARCHIVE, isDisabled: () => false });
     const button = screen.getByTestId("row-r1-action-archive");
     expect(button.hasAttribute("aria-describedby")).toBe(false);
     expect(button.closest("[title]")).toBeNull();
   });
 });
 
-describe("row action menu disabledReason", () => {
-  test("a disabled menu entry keeps its reason out of the dimmed label", async () => {
+describe("disabledReason in the menu", () => {
+  test("a disabled entry keeps its reason out of the dimmed label", async () => {
     await openMenu(EDIT, BLOCKED_ARCHIVE);
-
     const item = await screen.findByTestId("row-r1-action-archive");
     expect(item.className).toContain("flex-col");
     expect(item.className).toContain("data-[disabled]:opacity-100");
@@ -89,7 +75,6 @@ describe("row action menu disabledReason", () => {
       { id: "duplicate", label: "Duplicate", icon: "copy", onTrigger: () => {} },
       { ...BLOCKED_ARCHIVE, icon: "archive" },
     );
-
     const plain = await screen.findByTestId("row-r1-action-duplicate");
     expect(plain.getAttribute("role")).toBe("menuitem");
     expect(plain.querySelector("svg")).not.toBeNull();
@@ -98,9 +83,8 @@ describe("row action menu disabledReason", () => {
     expect(dimmedLabel.querySelector("svg")).not.toBeNull();
   });
 
-  test("a menu entry without a reason keeps the plain markup", async () => {
+  test("a disabled entry without a reason keeps the plain markup", async () => {
     await openMenu(EDIT, { ...ARCHIVE, isDisabled: () => true });
-
     const item = await screen.findByTestId("row-r1-action-archive");
     expect(item.className).not.toContain("flex-col");
     expect(item.hasAttribute("title")).toBe(false);
@@ -109,7 +93,19 @@ describe("row action menu disabledReason", () => {
   });
 });
 
-describe("row action typeToConfirm", () => {
+describe("typeToConfirm", () => {
+  async function openDeleteConfirm(requiredText: string, onTrigger: () => void) {
+    mountActions({
+      ...DELETE,
+      style: "danger",
+      confirm: "Really delete?",
+      typeToConfirm: () => requiredText,
+      onTrigger,
+    });
+    fireEvent.click(screen.getByTestId("row-r1-action-delete"));
+    return screen.findByTestId("row-r1-action-delete-dialog-confirm");
+  }
+
   test("confirming stays locked until the exact text is typed", async () => {
     const onTrigger = mock(() => {});
     const confirm = await openDeleteConfirm("Alpha", onTrigger);
