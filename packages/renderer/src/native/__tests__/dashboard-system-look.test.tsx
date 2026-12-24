@@ -77,7 +77,7 @@ describe("a to-do row", () => {
     expect(row.getAttribute("role")).not.toBe("button");
     expect(row.getAttribute("aria-label")).toMatch(/^Leaking roof, \d+\/\d+\/\d+, Unit 4, Urgent$/);
     fireEvent.click(row);
-    expect(openedScreens()).toEqual([]);
+    expect(openedScreens()).toStrictEqual([]);
     // react-native-web cuts one line with white-space: nowrap; a title of two lines is clamped.
     expect(screen.getByText("Leaking roof").className).not.toMatch(/whiteSpace/);
   });

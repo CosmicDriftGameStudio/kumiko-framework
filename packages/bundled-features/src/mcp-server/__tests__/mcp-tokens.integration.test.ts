@@ -211,13 +211,13 @@ describe("the budget of 10,000 rows a day", () => {
     expect(refused).toMatchObject({ isError: true, data: { code: "budget_exceeded" } });
     expect(refused.text).not.toContain("[0,1,2");
     expect((await call(token, "notes_note_many", { first: 150 })).isError).toBe(false);
-    expect(await rowCounts(id)).toEqual([0, 150]);
+    expect(await rowCounts(id)).toStrictEqual([0, 150]);
   });
 
   test("lets a result over the reservation through while there is room, counted in full", async () => {
     const { token, id } = await noteReader();
     expect((await call(token, "notes_note_many", { first: 250 })).isError).toBe(false);
-    expect(await rowCounts(id)).toEqual([250]);
+    expect(await rowCounts(id)).toStrictEqual([250]);
   });
 
   test("never turns a committed write into an error; it answers only id and version", async () => {

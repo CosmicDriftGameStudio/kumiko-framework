@@ -288,7 +288,7 @@ describe("NotificationBell", () => {
     await openBell();
     await clickRow("Ticket assigned");
     await waitFor(() => expect(calls.writes).toEqual(markedRead));
-    expect(navigated).toEqual([]);
+    expect(navigated).toStrictEqual([]);
   });
 
   test("a delivered signal during loadMore drops the late older page instead of appending it", async () => {
@@ -425,7 +425,7 @@ describe("NotificationBell across tenants", () => {
     await openBell(2);
     await clickRow("Deadline expires");
     await waitFor(() => expect(switched).toEqual([{ tenantId: "tenant-b", href: "/detail/t-9" }]));
-    expect(navigated).toEqual([]);
+    expect(navigated).toStrictEqual([]);
   });
 
   test.each<[string, NotificationTenantSwitch["switchTo"], string | RegExp]>([
@@ -446,7 +446,7 @@ describe("NotificationBell across tenants", () => {
     await openBell(2);
     await clickRow("Deadline expires");
     await screen.findAllByText(message);
-    expect(navigated).toEqual([]);
+    expect(navigated).toStrictEqual([]);
   });
 
   test.each<[string, boolean]>([

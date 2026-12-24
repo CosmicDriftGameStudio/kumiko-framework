@@ -431,7 +431,7 @@ describe("team overview", () => {
     ]);
     const plain = (name: string) =>
       categories.find(({ category }) => category === name)?.plainSwitch;
-    expect([plain("digests"), plain("updates")]).toEqual([true, false]);
+    expect([plain("digests"), plain("updates")]).toStrictEqual([true, false]);
     const letters = { category: "letters", mode: "never" };
     expect(await outcomeOf(await setTeamDefault(stack, olga, letters, olga))).toBe(
       `422 ${DeliveryErrors.unknownCategory}`,

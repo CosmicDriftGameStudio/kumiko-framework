@@ -216,7 +216,7 @@ describe("a custom handler", () => {
 
     expect(await bind(colleagueOf(user, ["User"]), scan, crypto.randomUUID())).toBe("not-pending");
     expect(await bind(user, cover, crypto.randomUUID())).toBe("not-pending");
-    expect([await boundTo(scan), await boundTo(cover)]).toEqual([null, null]);
+    expect([await boundTo(scan), await boundTo(cover)]).toStrictEqual([null, null]);
   });
 
   test("an anonymous session owns no upload, even with the uploader's id", async () => {

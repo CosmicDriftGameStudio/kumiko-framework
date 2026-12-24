@@ -38,7 +38,7 @@ describe("createLiveRefetchScheduler", () => {
       releaseFirst();
       await Bun.sleep(10);
       expect(runs).toBe(2);
-      expect(unhandled).toEqual([]);
+      expect(unhandled).toStrictEqual([]);
       scheduler.dispose();
     } finally {
       process.off("unhandledRejection", onUnhandled);

@@ -69,7 +69,7 @@ describe("findDescriptionTranslationGaps with locale packages", () => {
       handlerQns: ["shop:write:order:create"],
       locales: ["en", "de", "fr"],
     });
-    expect(gaps.map((gap) => gap.locale)).toEqual(["fr"]);
+    expect(gaps.map((gap) => gap.locale)).toStrictEqual(["fr"]);
   });
 });
 
@@ -84,6 +84,6 @@ describe("findDescriptionTranslationGaps with an empty translation", () => {
       handlerQns: ["shop:write:order:create"],
       locales: ["en", "de"],
     });
-    expect(gaps.map((gap) => gap.locale)).toEqual(["de"]);
+    expect(gaps.map((gap) => gap.locale)).toStrictEqual(["de"]);
   });
 });

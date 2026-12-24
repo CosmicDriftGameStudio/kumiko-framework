@@ -299,7 +299,7 @@ describe("snapshots", () => {
       const state = { count: 100, label: "checkpoint" };
       await save(id, 42, state);
       const loaded = await latest(id);
-      expect([loaded?.version, loaded?.state, loaded?.aggregateType]).toEqual([
+      expect([loaded?.version, loaded?.state, loaded?.aggregateType]).toStrictEqual([
         42,
         state,
         "counter",

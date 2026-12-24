@@ -83,12 +83,12 @@ test("the search follows a row through delete, restore and purge", async () => {
   const id = await createMemo("lifecycleword");
   expect(await search("lifecycleword")).toEqual([id]);
   await memos.delete(id);
-  expect(await search("lifecycleword")).toEqual([]);
+  expect(await search("lifecycleword")).toStrictEqual([]);
   await memos.restore(id);
   expect(await search("lifecycleword")).toEqual([id]);
   await memos.delete(id);
   await purge(id);
-  expect(await search("lifecycleword")).toEqual([]);
+  expect(await search("lifecycleword")).toStrictEqual([]);
   expect(await stack.search.search(tenantId, "lifecycleword", { filterType: "memo" })).toEqual([]);
 });
 

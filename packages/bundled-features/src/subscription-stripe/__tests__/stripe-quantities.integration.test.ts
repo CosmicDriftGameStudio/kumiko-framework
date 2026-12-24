@@ -88,7 +88,7 @@ describe("setSubscriptionQuantities", () => {
     expect(api.writes.map(({ form }) => form["items[0][id]"])).toEqual(
       Array(3).fill(`si_${SEAT_PRICE}`),
     );
-    expect(api.writes.map(({ form }) => form["items[0][quantity]"])).toEqual(["6", "2", "4"]);
+    expect(api.writes.map(({ form }) => form["items[0][quantity]"])).toStrictEqual(["6", "2", "4"]);
   });
 
   test("without system scope another tenant's subscription is out of reach", async () => {

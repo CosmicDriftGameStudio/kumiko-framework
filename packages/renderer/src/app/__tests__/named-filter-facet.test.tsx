@@ -164,7 +164,10 @@ describe("narrowPlacement reaches the facet, undeclared ones stay inline", () =>
       { ...status, field: "city" },
     ] as const;
     const facets = buildFilterFacets(resolveProjectionFacetSpecs(declared, translate, "lease"));
-    expect(facets.map((facet) => facet.narrowPlacement)).toEqual([narrowPlacement, undefined]);
+    expect(facets.map((facet) => facet.narrowPlacement)).toStrictEqual([
+      narrowPlacement,
+      undefined,
+    ]);
   });
 });
 

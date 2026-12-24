@@ -313,15 +313,15 @@ describe("files no record took", () => {
 
     justBefore(ANONYMOUS_GRACE_HOURS);
     await sweep();
-    expect(await deletedFlags(files, ids)).toEqual([false, false, false]);
+    expect(await deletedFlags(files, ids)).toStrictEqual([false, false, false]);
 
     justAfter(ANONYMOUS_GRACE_HOURS);
     await sweep();
-    expect(await deletedFlags(files, ids)).toEqual([true, false, false]);
+    expect(await deletedFlags(files, ids)).toStrictEqual([true, false, false]);
 
     clock.set(testStart.add({ hours: 30 * 24 }));
     await sweep();
-    expect(await deletedFlags(files, ids)).toEqual([true, false, false]);
+    expect(await deletedFlags(files, ids)).toStrictEqual([true, false, false]);
     // A deleted row keeps its bytes until the soft-delete cleanup.
     expect((await files.stored(user)).keys).toHaveLength(3);
   });
@@ -336,11 +336,11 @@ describe("files no record took", () => {
 
     justBefore(PENDING_GRACE_HOURS);
     await sweep(withPendingSweep);
-    expect(await deletedFlags(withPendingSweep, ids)).toEqual([false, false, false]);
+    expect(await deletedFlags(withPendingSweep, ids)).toStrictEqual([false, false, false]);
 
     justAfter(PENDING_GRACE_HOURS);
     await sweep(withPendingSweep);
-    expect(await deletedFlags(withPendingSweep, ids)).toEqual([true, false, false]);
+    expect(await deletedFlags(withPendingSweep, ids)).toStrictEqual([true, false, false]);
     expect((await withPendingSweep.stored(user)).keys).toHaveLength(3);
   });
 
@@ -357,7 +357,7 @@ describe("files no record took", () => {
     );
 
     expect(result.isSuccess).toBe(false);
-    expect(await deletedFlags(files, [id])).toEqual([false]);
+    expect(await deletedFlags(files, [id])).toStrictEqual([false]);
   });
 });
 

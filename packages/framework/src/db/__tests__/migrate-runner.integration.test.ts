@@ -175,7 +175,7 @@ describe("waiting for a table lock", () => {
       expect(error).toBeInstanceOf(RangeError);
       expect(error).toMatchObject({ message: expect.stringContaining(`got ${lockTimeoutMs}`) });
       expect(await isApplied(migration.id)).toBe(false);
-      expect(await columnsOf("never_created")).toEqual([]);
+      expect(await columnsOf("never_created")).toStrictEqual([]);
     },
   );
 });

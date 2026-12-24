@@ -60,7 +60,7 @@ describe("tenant members screen with data-rights row actions", () => {
       "delete-member-account",
     ]);
     const added = actions.slice(3);
-    expect(added.map(writeHandlerOf)).toEqual([
+    expect(added.map(writeHandlerOf)).toStrictEqual([
       UserDataRightsHandlers.requestExportForUser,
       UserDataRightsHandlers.restrictAccount,
       UserDataRightsHandlers.liftRestriction,

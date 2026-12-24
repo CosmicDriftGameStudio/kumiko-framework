@@ -49,7 +49,7 @@ describe("on Android", () => {
   test("a dangerous action that is no delete has no swipe and no delete button", async () => {
     const onTrigger = mock(() => {});
     renderList([action("revoke", { confirm: "Alle Sitzungen enden sofort", onTrigger })]);
-    expect(swipes()).toEqual([]);
+    expect(swipes()).toStrictEqual([]);
     await longPress("row-l1-open");
     expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
     expect(screen.queryByTestId("selection-delete")).toBeNull();
@@ -60,7 +60,7 @@ describe("on Android", () => {
     const deleted: string[] = [];
     const confirm = "Löscht auch alle Rechnungen dieses Kunden";
     renderList([action("delete", { confirm, onTrigger: (row) => void deleted.push(row.id) })]);
-    expect(swipes()).toEqual([]);
+    expect(swipes()).toStrictEqual([]);
     const question = await askToDelete();
     expect(question.message).toBe(confirm);
     await question.confirm();
@@ -69,7 +69,7 @@ describe("on Android", () => {
 
   test("the real delete action is still swiped", () => {
     renderList([action("revoke"), action("delete")]);
-    expect(swipes()).toEqual(["swipe-delete", "swipe-delete"]);
+    expect(swipes()).toStrictEqual(["swipe-delete", "swipe-delete"]);
   });
 
   const nameless = LEASE_ROWS.map((row) => ({ ...row, values: { ...row.values, tenant: "" } }));

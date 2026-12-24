@@ -177,7 +177,7 @@ describe("writeform-section sample — submitWith and narrow options", () => {
     expect(() => validateBoot([noteDeskFeature, noteShareFeature])).not.toThrow();
     const screen = detailScreen("note-approval");
     expect(writeFormOf("note-approval").submitWith).toBe("approve");
-    expect(screen.layout.sections.map((s) => s.tabLabel)).toEqual(["Review", "History"]);
+    expect(screen.layout.sections.map((s) => s.tabLabel)).toStrictEqual(["Review", "History"]);
     expect(screen.layout.narrowTabs).toBe(false);
   });
 

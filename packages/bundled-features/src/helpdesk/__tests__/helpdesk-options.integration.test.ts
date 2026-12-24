@@ -69,7 +69,7 @@ describe("optional phone and a link to the request", () => {
       await app.report(reporter, { phone: PHONE }),
     ];
     const phones = new Map((await app.requests()).map((row) => [row["id"], row["phone"] ?? null]));
-    expect(ids.map((id) => phones.get(id))).toEqual([null, PHONE, null, PHONE]);
+    expect(ids.map((id) => phones.get(id))).toStrictEqual([null, PHONE, null, PHONE]);
   });
 
   test("admin mail and Telegram name only the kind, the app and the link", async () => {
@@ -136,7 +136,7 @@ describe("with the tier-engine mounted", () => {
 
     const rows = await app.requests();
     const plans = new Map(rows.map((row) => [row["id"], row["reporterTenantPlan"] ?? null]));
-    expect(ids.map((id) => plans.get(id))).toEqual(["Team", null]);
+    expect(ids.map((id) => plans.get(id))).toStrictEqual(["Team", null]);
   });
 });
 

@@ -119,7 +119,7 @@ async function personIn(groupId?: string) {
     },
     async viaMcp() {
       const { status, isError, data } = await call(mcp.token, "list_parcel");
-      expect([status, isError]).toEqual([200, false]);
+      expect([status, isError]).toStrictEqual([200, false]);
       return titlesOf(data);
     },
   };

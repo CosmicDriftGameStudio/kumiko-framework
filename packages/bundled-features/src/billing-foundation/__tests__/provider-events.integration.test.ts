@@ -85,7 +85,10 @@ describe("subscription events", () => {
     await buyer.send(paypal);
     expect(await buyer.subscriptions()).toEqual([expect.objectContaining(paypal)]);
     const events = await buyer.subscriptionEvents();
-    expect(events.map(({ headers }) => headers?.["providerName"])).toEqual(["stripe", "paypal"]);
+    expect(events.map(({ headers }) => headers?.["providerName"])).toStrictEqual([
+      "stripe",
+      "paypal",
+    ]);
   });
 
   test("a cancellation keeps the row as canceled", async () => {

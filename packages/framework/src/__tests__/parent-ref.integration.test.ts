@@ -141,8 +141,8 @@ describe.each([
     const { id } = link;
     const missing = "404 link_not_found";
     expect(await links.detail(id, teamB)).toBeNull();
-    expect(await labels({ filters: [onHost(LIVE)] }, teamB)).toEqual([]);
-    expect(await labels({}, teamB)).toEqual([]);
+    expect(await labels({ filters: [onHost(LIVE)] }, teamB)).toStrictEqual([]);
+    expect(await labels({}, teamB)).toStrictEqual([]);
     const edit = { ...link, changes: { label: "hijacked" } };
     expect(await links.outcome("update", edit, teamB)).toBe(missing);
     expect(await links.outcome("delete", { id }, teamB)).toBe(missing);
@@ -156,22 +156,22 @@ describe.each([
     await linkTo(LIVE, "live");
     const orphan = await linkTo(DELETED, "orphaned");
     expect(await links.detail(orphan.id, teamA)).toBeNull();
-    expect(await labels({ filters: [onHost(DELETED)] })).toEqual([]);
+    expect(await labels({ filters: [onHost(DELETED)] })).toStrictEqual([]);
     expect(await labels()).toEqual(["live"]);
   });
 
   test("two different hosts asked for at once match nothing", async () => {
     await linkTo(LIVE, "one");
     await linkTo(SECOND, "two");
-    expect(await labels({ filters: [onHost(LIVE), onHost(SECOND)] })).toEqual([]);
+    expect(await labels({ filters: [onHost(LIVE), onHost(SECOND)] })).toStrictEqual([]);
     expect(await labels()).toEqual(["one", "two"]);
   });
 
   test("the trash shows it even when the host is deleted too", async () => {
     await plantTrashedLink(DELETED, "trashed");
     expect(await labels({ onlyDeleted: true })).toEqual(["trashed"]);
-    expect(await labels({ onlyDeleted: true }, teamB)).toEqual([]);
-    expect(await labels()).toEqual([]);
+    expect(await labels({ onlyDeleted: true }, teamB)).toStrictEqual([]);
+    expect(await labels()).toStrictEqual([]);
   });
 });
 
@@ -193,7 +193,7 @@ test("a membership in another tenant does not open a global host with a where-ru
   const values = { entityType: "gatedHost", entityId: LIVE, label: "gated" };
   const link = await links.create(values, teamA);
   expect(await links.detail(link.id, teamA)).toBeNull();
-  expect(await labels()).toEqual([]);
+  expect(await labels()).toStrictEqual([]);
 });
 
 describe("resolving the global hosts of a list that names none", () => {

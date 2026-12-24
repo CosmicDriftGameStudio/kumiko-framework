@@ -85,7 +85,7 @@ describe("mail only if unread, with the real in-app channel", () => {
       { isRead: false },
     ]);
     await markRead(stack, person);
-    expect(await footersAfterTheWait(person, jobs)).toEqual([]);
+    expect(await footersAfterTheWait(person, jobs)).toStrictEqual([]);
     expect(await logOf(person)).toEqual(["skipped:already_read"]);
   });
 

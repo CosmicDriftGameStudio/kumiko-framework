@@ -100,6 +100,6 @@ describe("relatedList serverSortFields, in a detail section and in an expandable
       ["amount"],
     ],
   ])("%s", (_name, setup, list, expected) => {
-    expect(serverSortFieldsOf(setup, list)).toEqual([expected, expected]);
+    expect(serverSortFieldsOf(setup, list)).toStrictEqual([expected, expected]);
   });
 });

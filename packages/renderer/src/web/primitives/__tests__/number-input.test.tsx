@@ -126,7 +126,7 @@ describe("NumberInput", () => {
     for (const draft of ["12", "12,", "12,5"]) {
       fireEvent.change(input, { target: { value: draft } });
     }
-    expect(onChange.mock.calls.map(([v]) => v)).toEqual([12, 12, undefined]);
+    expect(onChange.mock.calls.map(([v]) => v)).toStrictEqual([12, 12, undefined]);
   });
 
   test("integer mode rejects a fractional entry", () => {

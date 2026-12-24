@@ -66,12 +66,12 @@ describe("the dispatcher names the administration of its page", () => {
     };
 
     setActiveTenant("t-home", "Home Ltd");
-    expect(await textOfRefusal()).toEqual([
+    expect(await textOfRefusal()).toStrictEqual([
       "auth.errors.tenantMismatchNamed",
       { current: "Home Ltd" },
     ]);
     setActiveTenant("t-home");
-    expect(await textOfRefusal()).toEqual(["auth.errors.tenantMismatch", undefined]);
+    expect(await textOfRefusal()).toStrictEqual(["auth.errors.tenantMismatch", undefined]);
   });
 
   test("without a session or its cookie the request stays anonymous and names none", async () => {

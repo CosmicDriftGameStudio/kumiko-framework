@@ -118,7 +118,7 @@ describe("generateApiDocs", () => {
           .split("\n")
           .filter(Boolean)
           .map((l) => l.split(":")[0]),
-      ).toEqual(["title", "description"]);
+      ).toStrictEqual(["title", "description"]);
       const prose = stripCode(content);
       expect(prose, path).not.toMatch(NO_HTML_TAG);
       expect(content, path).not.toMatch(/^> \[!/m);

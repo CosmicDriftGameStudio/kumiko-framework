@@ -119,7 +119,7 @@ describe("panelActionProps", () => {
     panelActionProps(model).onInsert?.();
     expect(errors).toEqual(["template-resolver.documentEditor.invalidLink"]);
     expect(closed).toHaveLength(0);
-    expect(insertedContent(calls)).toEqual([]);
+    expect(insertedContent(calls)).toStrictEqual([]);
   });
 
   test("links the selection when text is selected", () => {
@@ -180,8 +180,8 @@ describe("panelActionProps", () => {
     const altCase = panelModel("image", { editor: badAlt.editor, resource: "logo", alt: "<b>" });
     panelActionProps(altCase.model).onInsert?.();
     expect(altCase.errors).toEqual(["template-resolver.documentEditor.invalidImageAlt"]);
-    expect(insertedContent(badKey.calls)).toEqual([]);
-    expect(insertedContent(badAlt.calls)).toEqual([]);
+    expect(insertedContent(badKey.calls)).toStrictEqual([]);
+    expect(insertedContent(badAlt.calls)).toStrictEqual([]);
   });
 
   test("inserts an image resource, storing an empty alt as null", () => {
@@ -212,7 +212,7 @@ describe("panelActionProps", () => {
     const { model, errors } = panelModel("steps", { editor, stepsText: " , " });
     panelActionProps(model).onInsert?.();
     expect(errors).toEqual(["template-resolver.documentEditor.invalidSteps"]);
-    expect(insertedContent(calls)).toEqual([]);
+    expect(insertedContent(calls)).toStrictEqual([]);
   });
 
   test("inserts steps and an images block for the selected variable", () => {

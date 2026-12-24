@@ -23,7 +23,7 @@ describe("splitCreateAction", () => {
   test("an action with a create intent or a plus icon is lifted out of the toolbar", () => {
     const byIntent = splitCreateAction(toolbarActionNode({ id: "new-order" }));
     expect(byIntent.create?.label).toBe("new-order");
-    expect(byIntent.rest).toEqual([]);
+    expect(byIntent.rest).toStrictEqual([]);
 
     const byIcon = splitCreateAction(toolbarActionNode({ id: "enroll", icon: "plus" }));
     expect(byIcon.create?.label).toBe("enroll");

@@ -79,7 +79,7 @@ describe("collectEsTables", () => {
       `,
     });
     const names = [...collectEsTables(project.getSourceFiles())].map((id) => id.split("::")[1]);
-    expect(names.sort()).toEqual(["barTable", "fooTable"]);
+    expect(names.sort()).toStrictEqual(["barTable", "fooTable"]);
   });
 
   test("a catalog lists a table that is exported through destructuring", () => {

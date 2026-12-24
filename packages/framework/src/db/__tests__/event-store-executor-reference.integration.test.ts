@@ -334,7 +334,7 @@ describe("sort by the label", () => {
     ]);
     // The count binds only the WHERE params while ORDER BY adds its own, and Postgres rejects a
     // statement handed more parameters than it uses. A page behind a cursor counts what is left.
-    expect([page1.total, page2.total]).toEqual([4, 2]);
+    expect([page1.total, page2.total]).toStrictEqual([4, 2]);
   });
 
   test.each([

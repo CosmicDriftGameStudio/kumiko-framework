@@ -82,7 +82,7 @@ describe("a notification to a person", () => {
       pushData: { ...named, target: "overwritten" },
     });
     const data = { ...named, target };
-    expect(provider.sent.map((message) => message.data)).toEqual([data, data]);
+    expect(provider.sent.map((message) => message.data)).toStrictEqual([data, data]);
   });
 
   test("skips an expired session, and without a live device ends in no_address", async () => {

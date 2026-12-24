@@ -214,8 +214,8 @@ describe("who reactivates a mailbox", () => {
       const listed = await mail.listedAccounts(user);
       return [shared, personal, live].map((id) => listed.get(id)?.reactivateVia);
     };
-    expect(await waysBack(owner)).toEqual([passwordForm, passwordForm, null]);
-    expect(await waysBack(otherAdmin)).toEqual([passwordForm, null, null]);
+    expect(await waysBack(owner)).toStrictEqual([passwordForm, passwordForm, null]);
+    expect(await waysBack(otherAdmin)).toStrictEqual([passwordForm, null, null]);
 
     expect(await tryReactivate(otherAdmin, personal)).toBe("403 not_mailbox_owner");
     expect(await statusOf(personal)).toBe("disconnected");
@@ -254,11 +254,9 @@ describe("who reactivates a mailbox", () => {
     await mail.updateAsSystem(admin, { accountId: signInFailed, status: "auth_error" });
 
     const listed = await mail.listedAccounts(admin);
-    expect([oauth, formless, signInFailed].map((id) => listed.get(id)?.reactivateVia)).toEqual([
-      oauthFlow,
-      null,
-      passwordForm,
-    ]);
+    expect(
+      [oauth, formless, signInFailed].map((id) => listed.get(id)?.reactivateVia),
+    ).toStrictEqual([oauthFlow, null, passwordForm]);
   });
 });
 
@@ -352,6 +350,6 @@ describe("mailbox screens", () => {
       events
         .filter((event) => event.type === MAIL_ACCOUNT_UPDATED_EVENT_QN)
         .map((event) => event.metadata.headers?.["reason"]),
-    ).toEqual(["tenant_admin", "system_admin"]);
+    ).toStrictEqual(["tenant_admin", "system_admin"]);
   });
 });

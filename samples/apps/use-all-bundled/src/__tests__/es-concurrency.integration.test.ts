@@ -84,7 +84,7 @@ describe("event sourcing under concurrency", () => {
     const stored = (await readModels()).read_demo_notes.filter((row) => row["title"] === title);
     expect(stored).toHaveLength(1);
     const answeredIds = outcomes.filter(({ status }) => status === 200).map(({ id }) => id);
-    expect([...new Set(answeredIds)]).toEqual([String(stored[0]?.["id"])]);
+    expect([...new Set(answeredIds)]).toStrictEqual([String(stored[0]?.["id"])]);
   });
 
   test("re-assigning a tag after it was deleted does not revive the cascaded assignment", async () => {

@@ -684,7 +684,7 @@ describe("upgrade command — --apply", () => {
       expect(hasMarker(cwd)).toBe(true);
       const marker = readMarkerFile(cwd);
       expect(marker.version).toBe("0.190.0");
-      expect(marker.codemods).toEqual([]);
+      expect(marker.codemods).toStrictEqual([]);
       expect(typeof marker.appliedAt).toBe("string");
     },
   );

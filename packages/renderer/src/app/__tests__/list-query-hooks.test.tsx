@@ -192,7 +192,7 @@ describe("empty state of a named filter", () => {
   test("a filter named by the URL can be reset", () => {
     const { empty, chosen } = emptyStateFor("open");
     empty?.onReset?.();
-    expect(chosen).toEqual([undefined]);
+    expect(chosen).toStrictEqual([undefined]);
   });
 });
 

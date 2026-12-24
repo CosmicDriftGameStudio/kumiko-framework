@@ -107,7 +107,7 @@ describe("writes", () => {
 
     expect(await storedRow(id)).toMatchObject({ email_bidx: indexOf("new@example.com") });
     expect(await found({ email: "new@example.com" })).toEqual(["Marc"]);
-    expect(await found({ email: "old@example.com" })).toEqual([]);
+    expect(await found({ email: "old@example.com" })).toStrictEqual([]);
   });
 });
 
@@ -144,7 +144,7 @@ describe("lookups", () => {
 
   test("the same value of another tenant is found only there", async () => {
     expect(await found({ email: ANNA }, otherTenant)).toEqual(["foreign"]);
-    expect(await found({ email: BEN }, otherTenant)).toEqual([]);
+    expect(await found({ email: BEN }, otherTenant)).toStrictEqual([]);
     expect(await people.rows({ email: ANNA })).toHaveLength(2);
   });
 
@@ -176,7 +176,7 @@ describe("rebuild and forget", () => {
   });
   const expectOnlyNeighborFound = async () => {
     expect(await storedRow(id)).toMatchObject({ email_bidx: null });
-    expect(await found(MARC)).toEqual([]);
+    expect(await found(MARC)).toStrictEqual([]);
     expect(await found(NEIGHBOR)).toEqual(["Neighbor"]);
   };
 

@@ -121,7 +121,7 @@ describe("seedTenant (light)", () => {
 
     expect(await fetchOne(stack.db, tenantTable, { id: tenant.id })).toBeUndefined();
     expect(await fetchOne(stack.db, userTable, { id: tenant.admin.id })).toBeUndefined();
-    expect(await membershipRoles(stack.db, { tenantId: tenant.id })).toEqual([]);
+    expect(await membershipRoles(stack.db, { tenantId: tenant.id })).toStrictEqual([]);
   });
 });
 

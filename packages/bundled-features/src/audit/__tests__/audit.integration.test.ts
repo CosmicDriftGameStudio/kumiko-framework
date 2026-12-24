@@ -260,7 +260,7 @@ describe("audit export", () => {
   test("an actor name starting with = is protected against formula evaluation", async () => {
     const formula = await asNamed("=1+1");
     await formula.createWidget();
-    expect((await exportOf(formula)).rows.map((cells) => cells[4])).toEqual(["'=1+1"]);
+    expect((await exportOf(formula)).rows.map((cells) => cells[4])).toStrictEqual(["'=1+1"]);
   });
 
   test("a selection above the limit fails with a hint instead of cutting the file", async () => {

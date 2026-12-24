@@ -122,7 +122,7 @@ describe("a mailbox whose server never answers", () => {
       await supervisor.pollOnce();
       signals.add(lastFetchSignalOf(hungId));
     }
-    expect([...signals].map((signal) => signal?.aborted)).toEqual([true, true, true]);
+    expect([...signals].map((signal) => signal?.aborted)).toStrictEqual([true, true, true]);
     expect(await mail.mailboxOf(healthyId)).toEqual(syncedMailbox("healthy-1"));
     const abandoned = mailbox({ status: "degraded", lastError: "connection_failed" });
     expect(await mail.mailboxOf(hungId)).toEqual(abandoned);

@@ -261,15 +261,15 @@ describe("watch", () => {
     const startup = supervisor.start();
     const calls = () => [fetches.get(accountId), watches.get(accountId)];
     try {
-      await waitFor(() => expect(calls()).toEqual([1, undefined]));
+      await waitFor(() => expect(calls()).toStrictEqual([1, undefined]));
       await supervisor.pollOnce();
       await supervisor.pollOnce();
-      expect(calls()).toEqual([1, 1]);
+      expect(calls()).toStrictEqual([1, 1]);
     } finally {
       gate.resolve();
       await startup;
     }
-    await waitFor(() => expect(calls()).toEqual([2, 1]));
+    await waitFor(() => expect(calls()).toStrictEqual([2, 1]));
   });
 });
 

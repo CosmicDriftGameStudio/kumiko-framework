@@ -198,7 +198,7 @@ describe("a write and what follows it", () => {
     ]);
     expect(postSaves).toMatchObject([{ kind: "save", id, isNew: true }]);
     // The hook ran with the write; everything else waits for the event dispatcher.
-    expect(projected).toEqual([]);
+    expect(projected).toStrictEqual([]);
 
     await deliverEvents(stack);
     expect(projected).toEqual([{ id, email }]);

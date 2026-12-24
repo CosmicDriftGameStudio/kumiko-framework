@@ -55,7 +55,7 @@ describe("withSessionEndedDetection over the live dispatcher", () => {
       { data: { total: 3 } },
     ]);
 
-    await waitFor(() => expect(hook.result.current).toEqual([1, 2, 3]));
+    await waitFor(() => expect(hook.result.current).toStrictEqual([1, 2, 3]));
     expect(urls).toEqual(["/api/query-batch"]);
   });
 
@@ -67,7 +67,7 @@ describe("withSessionEndedDetection over the live dispatcher", () => {
     ]);
 
     await waitFor(() => expect(notifications()).toBe(1));
-    expect(hook.result.current).toEqual([1, undefined, 3]);
+    expect(hook.result.current).toStrictEqual([1, undefined, 3]);
     expect(urls).toEqual(["/api/query-batch"]);
   });
 });

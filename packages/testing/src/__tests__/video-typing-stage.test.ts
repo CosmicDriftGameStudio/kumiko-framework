@@ -47,7 +47,7 @@ describe("terminalStage", () => {
       commands: [{ command: "cd app", promptAfter: "~/app" }, { command: "ls" }],
     });
     const pills = [...html.matchAll(/<span class="pill">([^<]*)<\/span>/g)].map((m) => m[1]);
-    expect(pills).toEqual(["~", "~/app", "~/app"]);
+    expect(pills).toStrictEqual(["~", "~/app", "~/app"]);
   });
 
   test("tab and pane header switch to the new path when the command finishes", () => {
@@ -61,7 +61,7 @@ describe("terminalStage", () => {
     expect(switchers).toHaveLength(2);
     for (const switcher of switchers) {
       const paths = [...(switcher[1] ?? "").matchAll(/>([^<]+)</g)].map((m) => m[1]);
-      expect(paths).toEqual(["~", "~/app"]);
+      expect(paths).toStrictEqual(["~", "~/app"]);
       expect(switcher[1]).toMatch(/^<span style="animation: on 1ms steps\(1\) 0ms both, off 1ms/);
     }
   });

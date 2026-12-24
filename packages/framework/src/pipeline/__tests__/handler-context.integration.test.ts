@@ -291,7 +291,7 @@ describe("ctx.dispatch", () => {
   test("writeAs rolls back with the outer write, no hook fires", async () => {
     const response = await writes("note:create-with-secret", { label: "lost", fail: true });
     expect(await response.json()).toMatchObject({ isSuccess: false });
-    expect(await labels()).toEqual([]);
+    expect(await labels()).toStrictEqual([]);
     expect(await stage.rows(secretTable)).toEqual([]);
     expect(hooked).toEqual([]);
   });

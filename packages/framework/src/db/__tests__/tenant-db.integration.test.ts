@@ -285,7 +285,7 @@ describe("an abort signal", () => {
 
       // unhandledRejection fires after the microtask queue drains.
       await new Promise((resolve) => setImmediate(resolve));
-      expect(unhandled).toEqual([]);
+      expect(unhandled).toStrictEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }

@@ -186,7 +186,7 @@ describe("swipe to delete on Android", () => {
   test("only the delete action is offered; the row leaves and the delete waits for the snackbar", () => {
     const deleted: string[] = [];
     const scheduler = renderList(tableWith((id) => deleted.push(id)));
-    expect(screen.getAllByTestId(/^swipe-/).map((node) => node.dataset["testid"])).toEqual([
+    expect(screen.getAllByTestId(/^swipe-/).map((node) => node.dataset["testid"])).toStrictEqual([
       "swipe-delete",
       "swipe-delete",
       "swipe-delete",

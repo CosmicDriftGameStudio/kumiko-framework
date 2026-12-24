@@ -158,7 +158,7 @@ describe("startDevJobRunners", () => {
     const { runner } = await startRunner("test-attach-dispatcher", stack);
     await runner.dispatch("jobattach:job:record", { note: "from-dev-runner" });
 
-    await waitFor(() => expect(recorded).not.toEqual([]));
+    await waitFor(() => expect(recorded).not.toStrictEqual([]));
     expect(recorded).toEqual([
       {
         isSuccess: true,

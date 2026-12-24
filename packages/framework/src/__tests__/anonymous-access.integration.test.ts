@@ -159,7 +159,7 @@ describe("a default tenant", () => {
     ]);
     const visitor = await liveUpdates(stack);
     expect(visitor.cookie).toBeNull();
-    expect(visitor.frames.map(({ event }) => event)).toEqual(["ping"]);
+    expect(visitor.frames.map(({ event }) => event)).toStrictEqual(["ping"]);
   });
 
   test("a stale cookie on /api/auth/* stays an invalid session", async () => {

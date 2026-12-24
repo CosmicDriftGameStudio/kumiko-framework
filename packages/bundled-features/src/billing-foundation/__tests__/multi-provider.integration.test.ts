@@ -136,25 +136,25 @@ describe("billing-plans", () => {
       { name: IN_APP, displayName: "In-App Pay", note: IN_APP_CHECKOUT_NOTE },
     ]);
     const [hostedAmounts, inAppAmounts] = providers.map(amounts);
-    expect(hostedAmounts).toEqual([900, 1900]);
-    expect(inAppAmounts).toEqual([990, 2990]);
+    expect(hostedAmounts).toStrictEqual([900, 1900]);
+    expect(inAppAmounts).toStrictEqual([990, 2990]);
     expect(plans).toEqual(providers[0]?.plans ?? []);
   });
 
   test("a single provider is listed only when it has a note to show", async () => {
     const hostedOnly = await buyerWithout(inApp).plans();
     expect(hostedOnly.providers).toBeUndefined();
-    expect(amounts(hostedOnly)).toEqual([900, 1900]);
+    expect(amounts(hostedOnly)).toStrictEqual([900, 1900]);
 
     const inAppOnly = await buyerWithout(hosted).plans();
     expect(inAppOnly.providers?.map(({ name }) => name)).toEqual([IN_APP]);
-    expect(amounts(inAppOnly)).toEqual([990, 2990]);
+    expect(amounts(inAppOnly)).toStrictEqual([990, 2990]);
   });
 
   test("a subscriber sees only the plans of the provider that holds the subscription", async () => {
     const result = await (await subscriberOf(IN_APP)).plans();
     expect(result.providers).toBeUndefined();
-    expect(amounts(result)).toEqual([990, 2990]);
+    expect(amounts(result)).toStrictEqual([990, 2990]);
     expect(result.inAppPlanSwitch).toBe(true);
     expect(result.plans.find(({ tier }) => tier === "pro")?.action).toBe("switch");
   });

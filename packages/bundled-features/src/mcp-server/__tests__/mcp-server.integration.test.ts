@@ -206,7 +206,7 @@ describe("the tools a token sees", () => {
       expect(await call(token, tool)).toMatchObject(UNKNOWN_TOOL);
       return (await refusals(id)).map((refusal) => refusal.tool);
     };
-    expect(await toolsInLogAfter("list_suggestion")).toEqual(["list_suggestion"]);
+    expect(await toolsInLogAfter("list_suggestion")).toStrictEqual(["list_suggestion"]);
     for (const tool of ["crm_ticket_unlisted", "no_such_tool", "x".repeat(500)]) {
       expect([tool, await toolsInLogAfter(tool)]).toEqual([tool, []]);
     }

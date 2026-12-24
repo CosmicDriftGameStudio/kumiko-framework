@@ -210,7 +210,7 @@ describe("the reveal", () => {
 describe("closing the reveal", () => {
   test("drops the secret and shows the done banner as the screen body", async () => {
     await mint();
-    expect(cards).toEqual([]);
+    expect(cards).toStrictEqual([]);
     await close();
     expect(pageText()).not.toContain(SECRET);
     expect(screen.queryByTestId(DONE)).not.toBeNull();
@@ -302,7 +302,7 @@ describe("the confirm step", () => {
       expect(precedes(part, code)).toBe(true);
     }
     expect(lead.contains(code)).toBe(false);
-    expect(cards).toEqual([]);
+    expect(cards).toStrictEqual([]);
   });
 
   test.each<[string, TranslationsByLocale, string]>([

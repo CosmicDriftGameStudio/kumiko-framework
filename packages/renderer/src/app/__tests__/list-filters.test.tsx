@@ -92,17 +92,17 @@ describe("chips of a select facet", () => {
       all,
       { id: "active", label: "Active", values: ["open", "done"], position: "end" },
     ]);
-    await waitFor(() => expect(chipCounts()).toEqual([10, 7, 3, 10]));
+    await waitFor(() => expect(chipCounts()).toStrictEqual([10, 7, 3, 10]));
     expect(payloads.filter(({ aggregate }) => aggregate !== undefined)).toEqual([
       { aggregate: { groupBy: "status", measures: [] } },
     ]);
-    expect(payloads.filter(({ limit }) => limit === 1)).toEqual([]);
+    expect(payloads.filter(({ limit }) => limit === 1)).toStrictEqual([]);
   });
 
   test("a truncated grouped answer leaves the chips without a count", async () => {
     const payloads = await openCounted({ groups: [group("open", 7)], truncated: true });
     expect(payloads.filter(({ aggregate }) => aggregate !== undefined)).toHaveLength(1);
-    expect(chipCounts()).toEqual([undefined, undefined]);
+    expect(chipCounts()).toStrictEqual([undefined, undefined]);
   });
 
   test("the count leaves the facet's own selection out and keeps the other facets", async () => {

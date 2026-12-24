@@ -198,7 +198,7 @@ describe("the job of the test alarm", () => {
       const anna = await loud.newPerson();
       await loud.signInWithToken(anna, "token-phone");
       await loud.ringTestAlarm(anna);
-      expect(loud.provider.sent.map(({ sound }) => sound)).toEqual([true]);
+      expect(loud.provider.sent.map(({ sound }) => sound)).toStrictEqual([true]);
     });
   });
 });
@@ -228,7 +228,7 @@ describe("answering a test alarm", () => {
       expect(provider.sent).toHaveLength(1);
       expect(await answer(answering)).toBe("200");
       const phones = (await listFor(computer)).filter(({ current }) => !current);
-      expect(phones.map(({ lastTest }) => lastTest?.answer)).toEqual(["rang"]);
+      expect(phones.map(({ lastTest }) => lastTest?.answer)).toStrictEqual(["rang"]);
     }
   });
 

@@ -89,7 +89,7 @@ describe("computeListViewModel — fileDisplay", () => {
       translate: (k) => k,
       featureName: "rental",
     });
-    expect(vm.columns.map((c) => c.fileDisplay)).toEqual([
+    expect(vm.columns.map((c) => c.fileDisplay)).toStrictEqual([
       undefined,
       { kind: "image", variant: "thumb" },
     ]);

@@ -516,7 +516,7 @@ describe("findByReference", () => {
     const empty = listPage([], 1, 1);
     const { provider, requests } = await providerWith([empty, empty, empty], { live: true });
     expect(await provider.findByReference?.("wanted")).toBeNull();
-    expect(requests.map((request) => request.url.split("?")[1])).toEqual([
+    expect(requests.map((request) => request.url.split("?")[1])).toStrictEqual([
       "filter=queue&page=1",
       "filter=hold&page=1",
       "filter=done&page=1",

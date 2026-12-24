@@ -137,7 +137,7 @@ test("is empty for an account that does not exist", async () => {
   const id: string = crypto.randomUUID();
   const { userId, fileRefs, ...sections } = await exportOf({ id });
   expect({ userId, fileRefs }).toEqual({ userId: id, fileRefs: [] });
-  expect(Object.values(sections)).toEqual([]);
+  expect(Object.values(sections)).toStrictEqual([]);
 });
 
 test("everything it contains is erased later, in every tenant and for nobody else", async () => {

@@ -360,7 +360,7 @@ describe("toolbar actions", () => {
     ["none for an unknown id, write", { ...closeCase, id: "notify" }, undefined],
   ])("icon: %s", (_what, action, icon) => {
     const buttons = toolbarActions([action], { record: {}, openDrawer: () => {} });
-    expect(buttons?.map((button) => button.icon)).toEqual([icon]);
+    expect(buttons?.map((button) => button.icon)).toStrictEqual([icon]);
   });
 
   test.each([

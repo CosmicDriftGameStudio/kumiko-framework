@@ -133,7 +133,7 @@ describe("scanTemplateDrift", () => {
       config,
       `${e2eImport}const workers = 1;\nexport default { ...defineAppE2eConfig({ port: 4321 }), workers, retries: 2, timeout: 60_000 };\n`,
     ).filter((f) => /Config key/.test(f.message));
-    expect(findings.map((f) => f.message.match(/"(\w+)"/)?.[1])).toEqual([
+    expect(findings.map((f) => f.message.match(/"(\w+)"/)?.[1])).toStrictEqual([
       "workers",
       "retries",
       "timeout",

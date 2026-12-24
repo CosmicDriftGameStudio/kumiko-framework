@@ -150,7 +150,7 @@ describe("entityEdit prefill", () => {
     ["without one the zone of the locale resolver", undefined, "2026-03-10"],
   ])("create fills in the user's name and today in %s", (_whose, timeZone, today) => {
     open(timeZone);
-    expect([shownValue("inspector"), shownValue("day")]).toEqual(["Ines Prüfer", today]);
+    expect([shownValue("inspector"), shownValue("day")]).toStrictEqual(["Ines Prüfer", today]);
   });
 
   test("the update form shows the stored values and never prefills", async () => {
@@ -159,7 +159,7 @@ describe("entityEdit prefill", () => {
       data: { id: "p1", version: 1, inspector: "", day: "" },
     });
     await input("inspector");
-    expect([shownValue("inspector"), shownValue("day")]).toEqual(["", ""]);
+    expect([shownValue("inspector"), shownValue("day")]).toStrictEqual(["", ""]);
   });
 });
 

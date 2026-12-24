@@ -123,8 +123,11 @@ describe("stripUnreadableRelatedLists", () => {
     const stripped = stripUnreadableRelatedLists(schema, ["User"], queryAccess);
 
     const detail = detailOf(stripped);
-    expect(detail.layout.sections.map((section) => section.id)).toEqual(["main", "notes"]);
-    expect(detail.metrics?.map((metric) => metric.navigate)).toEqual([undefined, { tab: "notes" }]);
+    expect(detail.layout.sections.map((section) => section.id)).toStrictEqual(["main", "notes"]);
+    expect(detail.metrics?.map((metric) => metric.navigate)).toStrictEqual([
+      undefined,
+      { tab: "notes" },
+    ]);
     expect(screenOf(screensOf(stripped), "unit-list", "entityList").expandableRow).toBeUndefined();
     expect(JSON.stringify(schema)).toBe(before);
   });
@@ -135,6 +138,6 @@ describe("stripUnreadableRelatedLists", () => {
 
   test("an unknown query counts as not runnable", () => {
     const stripped = stripUnreadableRelatedLists(schema, ["Admin"], () => undefined);
-    expect(detailOf(stripped).layout.sections.map((section) => section.id)).toEqual(["main"]);
+    expect(detailOf(stripped).layout.sections.map((section) => section.id)).toStrictEqual(["main"]);
   });
 });

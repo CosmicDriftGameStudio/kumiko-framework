@@ -155,7 +155,7 @@ describe("mail", () => {
     const stale = { ...target, locale: "de", base, ops: [removeBlock("b2")] };
     expect(await admin.refusal("patchDraft", stale)).toBe("409 version_conflict");
     const texts = (await admin.blocks(target)).blocks.map((block) => block.text);
-    expect(texts).toEqual(["Hallo {{name}}", "Geänderter Absatz", "Dritter Absatz"]);
+    expect(texts).toStrictEqual(["Hallo {{name}}", "Geänderter Absatz", "Dritter Absatz"]);
   });
 
   test.each([

@@ -289,7 +289,11 @@ describe("computeEditViewModel — date/timestamp min/max/locale", () => {
 
   test("date field without bounds: min/max/dateLocale remain absent", () => {
     const field = born({ type: "date" });
-    expect([field?.min, field?.max, field?.dateLocale]).toEqual([undefined, undefined, undefined]);
+    expect([field?.min, field?.max, field?.dateLocale]).toStrictEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });
 
@@ -518,7 +522,7 @@ describe("computeEditViewModel — multiSelect display/columns/maxRows passthrou
 
   test("display/columns/maxRows are absent when not set on the field def (back-compat)", () => {
     const field = languages();
-    expect([field?.display, field?.columns, field?.maxRows]).toEqual([
+    expect([field?.display, field?.columns, field?.maxRows]).toStrictEqual([
       undefined,
       undefined,
       undefined,
@@ -694,7 +698,7 @@ describe("computeEditViewModel — declared reference metadata", () => {
   test("a projectionDetail field without refEntity metadata stays 'text', unchanged", () => {
     const field = firstField(["ip"], sessions(projectionPseudoEntity, { ip: "10.0.0.1" }));
     expect(field?.type).toBe("text");
-    expect([field?.refEntity, field?.refFeature, field?.refLabelField]).toEqual([
+    expect([field?.refEntity, field?.refFeature, field?.refLabelField]).toStrictEqual([
       undefined,
       undefined,
       undefined,
@@ -895,7 +899,7 @@ describe("computeEditViewModel — entityId on file fields", () => {
   test("update mode puts the record id on image/images/file/files fields only", () => {
     const fields = fieldsOf(names, { entity, mode: "update", entityId: "rec-1" });
     const byName = byFieldName(fields);
-    expect(names.map((name) => byName[name]?.entityId)).toEqual([
+    expect(names.map((name) => byName[name]?.entityId)).toStrictEqual([
       "rec-1",
       "rec-1",
       "rec-1",

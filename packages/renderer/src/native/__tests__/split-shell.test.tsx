@@ -85,7 +85,7 @@ describe("wide window", () => {
   test("the sidebar lists the home dashboard first, selected; the detail shows it", async () => {
     open();
     screen.getByTestId("split-drawn");
-    expect(listedNavs()).toEqual(["overview", "tickets", "notes"]);
+    expect(listedNavs()).toStrictEqual(["overview", "tickets", "notes"]);
     expect(isSelected("overview")).toBe(true);
     expect(isSelected("tickets")).toBe(false);
     await screen.findByTestId("dashboard-home-status");

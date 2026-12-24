@@ -231,7 +231,7 @@ describe("buildInsertSchema", () => {
     const accepted = (values: readonly unknown[]) =>
       acceptedBy(buildInsertSchema, lineList({ cell }), rowsOf(values));
     expect(accepted(valid)).toEqual(rowsOf(valid));
-    expect(accepted(invalid)).toEqual([]);
+    expect(accepted(invalid)).toStrictEqual([]);
   });
 
   test("custom currencies replace the built-in list", () => {

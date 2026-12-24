@@ -288,9 +288,9 @@ describe("filter", () => {
 
     expect(await matches("title", "invoice")).toEqual(["Alpha Invoice", "beta INVOICE"]);
     expect(await matches("title", "100%")).toEqual(["100% done"]);
-    expect(await matches("title", "_amma")).toEqual([]);
-    expect(await matches("rank", "1")).toEqual([]);
-    expect(await matches("title", 5)).toEqual([]);
+    expect(await matches("title", "_amma")).toStrictEqual([]);
+    expect(await matches("rank", "1")).toStrictEqual([]);
+    expect(await matches("title", 5)).toStrictEqual([]);
   });
 });
 

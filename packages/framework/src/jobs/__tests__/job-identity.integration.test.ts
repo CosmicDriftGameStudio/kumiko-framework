@@ -138,7 +138,7 @@ describe("as its own system user", () => {
   test("a role-gated query fails the job", async () => {
     const run = runJob(stack, "identity:job:read-as-self");
     await expect(run).rejects.toThrow("access denied for identity:query:admin-only");
-    expect(seen).toEqual([]);
+    expect(seen).toStrictEqual([]);
   });
 
   test("runAs adds its roles for a query", async () => {
@@ -160,7 +160,7 @@ describe("ctx.dispatch.writeAs", () => {
     const noteId = crypto.randomUUID();
     const run = runJob(stack, "identity:job:note-as-actor", { noteId });
     await expect(run).rejects.toThrow("may only switch identity to its own caller");
-    expect(seen).toEqual([]);
+    expect(seen).toStrictEqual([]);
     expect(await eventsOf(noteId)).toEqual([]);
   });
 
@@ -196,7 +196,7 @@ describe("ctx.dispatch.queryAs(createSystemUser(...))", () => {
   test("without a grant is refused", async () => {
     const run = runJob(stack, "identity:job:read-as-system");
     await expect(run).rejects.toThrow("may not switch identity to SYSTEM");
-    expect(seen).toEqual([]);
+    expect(seen).toStrictEqual([]);
   });
 
   test.each([

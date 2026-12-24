@@ -216,7 +216,7 @@ describe("a gated field in the form", () => {
   test("without the feature nothing is asked and nothing locked", async () => {
     const setup = { installed: false, gated: ["iban"], requests: [request("iban")] };
     const { pendingQueries } = await showContact(setup);
-    expect(pendingQueries).toEqual([]);
+    expect(pendingQueries).toStrictEqual([]);
     expect(input("iban").disabled).toBe(false);
     expect(requestButton("iban")).toBeNull();
     expect(screen.queryByText(AWAITING)).toBeNull();
@@ -305,7 +305,7 @@ test.each<[string, string | undefined, EditSetup, number]>([
   await click(saveButton());
   expect(extensionSubmits).toEqual([{ entityId: "c1", saveNow: false }]);
   expect(written(UPDATE)).toHaveLength(updates);
-  expect(written(REQUEST_CHANGE)).toEqual([]);
+  expect(written(REQUEST_CHANGE)).toStrictEqual([]);
 });
 
 describe("the request drawer", () => {
@@ -316,7 +316,7 @@ describe("the request drawer", () => {
     await requestIban(NEW_IBAN);
     const payload = { entityType: "contact", entityId: "c1", fieldName: "iban", value: NEW_IBAN };
     expect(batches).toEqual([[{ type: REQUEST_CHANGE, payload }]]);
-    expect(written(UPDATE)).toEqual([]);
+    expect(written(UPDATE)).toStrictEqual([]);
   });
 
   test("closes once filed; the field answers instead of a notice", async () => {

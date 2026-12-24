@@ -309,7 +309,7 @@ describe("a handler calls ctx.notify()", () => {
     expect(stored.rows).toMatchObject([preference]);
     await notifyFromHandler(person, ORDER, person.id);
     expect(await inboxOf(person)).toEqual([]);
-    expect(liveRecipients()).toEqual([]);
+    expect(liveRecipients()).toStrictEqual([]);
     expect(await logOf(person.tenantId)).toEqual([
       "email sent",
       "inApp skipped:preference_disabled",

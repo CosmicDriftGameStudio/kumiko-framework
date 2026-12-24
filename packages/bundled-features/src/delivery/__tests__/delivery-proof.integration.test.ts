@@ -423,20 +423,20 @@ describe("finding a delivery in the log", () => {
     const { anna, found } = await namedDeliveries();
     const notArrived = ["blocked", "bounced", "failed", "failedChat"];
     expect(await found(only("status", "notArrived"))).toEqual(notArrived);
-    expect(await found(only("status", "sent"))).toEqual(["arrived", "onBehalf"]);
-    expect(await found(only("recipientId", anna.id))).toEqual(["arrived", "bounced"]);
+    expect(await found(only("status", "sent"))).toStrictEqual(["arrived", "onBehalf"]);
+    expect(await found(only("recipientId", anna.id))).toStrictEqual(["arrived", "bounced"]);
   });
 
   test("the search finds a person by name in the own tenant, within the filter", async () => {
     const { thomas, found } = await namedDeliveries();
-    expect(await found({ search: "anna" })).toEqual(["arrived", "bounced"]);
-    expect(await found({ search: "nobody-with-this-name" })).toEqual([]);
-    expect(await found({ ...only("recipientId", thomas.id), search: "anna" })).toEqual([]);
+    expect(await found({ search: "anna" })).toStrictEqual(["arrived", "bounced"]);
+    expect(await found({ search: "nobody-with-this-name" })).toStrictEqual([]);
+    expect(await found({ ...only("recipientId", thomas.id), search: "anna" })).toStrictEqual([]);
   });
 
   test("a start date leaves out what is older", async () => {
     const { found } = await namedDeliveries();
-    expect(await found({ from: NOW.add({ hours: 24 }).toString() })).toEqual([]);
+    expect(await found({ from: NOW.add({ hours: 24 }).toString() })).toStrictEqual([]);
     expect(await found({ from: NOW.subtract({ hours: 24 }).toString() })).toHaveLength(10);
   });
 

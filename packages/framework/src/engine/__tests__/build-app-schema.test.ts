@@ -108,7 +108,7 @@ describe("buildAppSchema", () => {
     [true, true],
   ])("searchAdapterMissing: %p is %p on every feature", (searchAdapterMissing, projected) => {
     const app = appSchemaOf([orders, fleet], { searchAdapterMissing });
-    expect(app.features.map((feature) => feature.searchAdapterMissing)).toEqual([
+    expect(app.features.map((feature) => feature.searchAdapterMissing)).toStrictEqual([
       projected,
       projected,
     ]);

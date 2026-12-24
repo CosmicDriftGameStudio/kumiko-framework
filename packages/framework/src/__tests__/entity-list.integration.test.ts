@@ -95,7 +95,7 @@ describe("the trash", () => {
 
   test("a row moves there when deleted and back when restored", async () => {
     expect(await titles(admin)).toEqual(["gone", "kept"]);
-    expect(await trashOf(admin)).toEqual([]);
+    expect(await trashOf(admin)).toStrictEqual([]);
 
     await notes.delete(gone);
     expect(await titles(admin)).toEqual(["kept"]);
@@ -103,7 +103,7 @@ describe("the trash", () => {
 
     await notes.restore(gone);
     expect(await titles(admin)).toEqual(["gone", "kept"]);
-    expect(await trashOf(admin)).toEqual([]);
+    expect(await trashOf(admin)).toStrictEqual([]);
   });
 
   test("it marks its rows as deleted and says how long they stay", async () => {
@@ -118,7 +118,7 @@ describe("the trash", () => {
   test("it shows a deleted row to its owner, not to others", async () => {
     await notes.delete(gone);
     expect(await trashOf(alice)).toEqual(["gone"]);
-    expect(await trashOf(bob)).toEqual([]);
+    expect(await trashOf(bob)).toStrictEqual([]);
   });
 
   test("it is refused where it cannot be answered", async () => {

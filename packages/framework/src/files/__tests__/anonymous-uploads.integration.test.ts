@@ -301,7 +301,7 @@ describe("a file a visitor uploaded", () => {
     await expectRefused(CREATE_PHOTO, { gallery: [listed.id] });
 
     expect(await photos()).toEqual([]);
-    expect([await boundTo(id), await boundTo(listed.id)]).toEqual([null, null]);
+    expect([await boundTo(id), await boundTo(listed.id)]).toStrictEqual([null, null]);
   });
 
   test("is refused by its id as well when a handler stored it for the visitor", async () => {
@@ -377,7 +377,7 @@ describe("a file a visitor uploaded", () => {
       version: Number(second.version),
       changes,
     });
-    expect([await boundTo(id), await boundTo(other.id)]).toEqual([first.id, second.id]);
+    expect([await boundTo(id), await boundTo(other.id)]).toStrictEqual([first.id, second.id]);
   });
 
   test("is refused in any other field and stays usable for its own", async () => {

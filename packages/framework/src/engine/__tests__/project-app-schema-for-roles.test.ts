@@ -299,7 +299,7 @@ describe("projectAppSchemaForRoles — what a role gets", () => {
     ["User", [], undefined],
   ])("%s sees the Settings-Hub screens %j", (role, screenIds, navIds) => {
     const { screens, navs } = projectedFor(role, appSchemaOf([maskedBilling]), "config");
-    expect([idsOf(screens), idsOf(navs)]).toEqual([screenIds, navIds]);
+    expect([idsOf(screens), idsOf(navs)]).toStrictEqual([screenIds, navIds]);
   });
 
   test("navs above a denied leaf are dropped as empty sections, however deep", () => {

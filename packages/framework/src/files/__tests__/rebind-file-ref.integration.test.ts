@@ -169,7 +169,7 @@ describe("a file moves to the new record", () => {
 
     for (const _attempt of ["first", "again"]) {
       expect(await rebound(clerk, rebind)).toBe("rebound");
-      expect(await ownerOf(rebind)).toEqual(["contact", rebind.targetId, "doc"]);
+      expect(await ownerOf(rebind)).toStrictEqual(["contact", rebind.targetId, "doc"]);
     }
   });
 
@@ -186,7 +186,7 @@ describe("a file moves to the new record", () => {
 
     await uploads.update(clerk, sourceId, { file: null });
     await files.stack.http.writeOk("rebinding:write:upload:delete", { id: sourceId }, clerk);
-    expect(await ownerOf(rebind)).toEqual(["contact", targetId, "doc"]);
+    expect(await ownerOf(rebind)).toStrictEqual(["contact", targetId, "doc"]);
     expect(await files.statuses(fileRefId, contactEditor)).toEqual([200]);
   });
 
@@ -202,7 +202,7 @@ describe("a file moves to the new record", () => {
     expect(losers).toHaveLength(1);
     expect(losers[0]).toMatch(/^(moved|version-conflict)$/);
     const winner = targetIds[outcomes.indexOf("rebound")];
-    expect(await ownerOf(rebind)).toEqual(["contact", winner, "doc"]);
+    expect(await ownerOf(rebind)).toStrictEqual(["contact", winner, "doc"]);
   });
 });
 
@@ -216,14 +216,14 @@ describe("a system job", () => {
   test("moves a file without the checks of a caller", async () => {
     const { clerk, rebind } = await boundFile();
     await reboundBySystem(clerk, rebind);
-    expect(await ownerOf(rebind)).toEqual(["contact", rebind.targetId, "doc"]);
+    expect(await ownerOf(rebind)).toStrictEqual(["contact", rebind.targetId, "doc"]);
   });
 
   test("may move it to a soft-deleted record of its tenant", async () => {
     const { clerk, rebind } = await boundFile();
     const targetId = await deletedKeepsake(clerk);
     await reboundBySystem(clerk, { ...rebind, target: "keepsake", targetId });
-    expect(await ownerOf(rebind)).toEqual(["keepsake", targetId, "doc"]);
+    expect(await ownerOf(rebind)).toStrictEqual(["keepsake", targetId, "doc"]);
   });
 
   test("cannot move it to a missing record or to another tenant's", async () => {
@@ -262,7 +262,7 @@ describe("a file stays where it is", () => {
     expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
 
     await reboundBySystem(clerk, rebind);
-    expect(await ownerOf(rebind)).toEqual(["contact", rebind.targetId, "doc"]);
+    expect(await ownerOf(rebind)).toStrictEqual(["contact", rebind.targetId, "doc"]);
   });
 
   test("when the caller cannot read it: the answer is that of an unknown id", async () => {

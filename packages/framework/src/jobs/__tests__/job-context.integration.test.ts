@@ -137,7 +137,7 @@ describe("services on ctx", () => {
     const meter = createPrometheusMeter();
     await seenByJob(() => "ran", { context: { meter } });
     const metric = meter.snapshot().get("kumiko_job_last_success_timestamp_seconds");
-    expect(metric?.slots.map(({ labels }) => labels?.["job"])).toEqual([PROBE]);
+    expect(metric?.slots.map(({ labels }) => labels?.["job"])).toStrictEqual([PROBE]);
   });
 });
 
@@ -191,6 +191,6 @@ describe("request context of a run", () => {
     await run.dispatch("pub-sub-orders:job:stamp");
     await run.drained();
     const registered = createRegistry([feature]).getJobFeature("pub-sub-orders:job:stamp");
-    expect([seen, registered]).toEqual([["pubSubOrders"], "pubSubOrders"]);
+    expect([seen, registered]).toStrictEqual([["pubSubOrders"], "pubSubOrders"]);
   });
 });

@@ -231,7 +231,7 @@ describe.each([
     const person = await member();
     await stack.http.writeOk("app:write:notify", { route, immediate: true }, person);
     expect(await logOf(person.tenantId)).toEqual(["probe sent"]);
-    expect(sentWith()).toEqual([secrets]);
+    expect(sentWith()).toStrictEqual([secrets]);
   });
 });
 

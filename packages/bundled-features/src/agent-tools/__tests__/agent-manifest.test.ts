@@ -293,7 +293,7 @@ describe("buildAgentManifest", () => {
       roles: ["admin"],
     });
 
-    expect(manifest.navs.map((n) => n.screen)).toEqual(["nav-leak-test:screen:public-board"]);
+    expect(manifest.navs.map((n) => n.screen)).toStrictEqual(["nav-leak-test:screen:public-board"]);
     expect(manifest.screens.map((s) => s.id)).toEqual(["nav-leak-test:screen:public-board"]);
   });
 

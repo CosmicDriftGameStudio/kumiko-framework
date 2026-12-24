@@ -39,7 +39,7 @@ describe("account-security next to auth-mfa", () => {
         accountSecurity,
       ]),
     ).not.toThrow();
-    expect(Object.values(accountSecurity.navs).map((nav) => nav.screen)).toEqual([
+    expect(Object.values(accountSecurity.navs).map((nav) => nav.screen)).toStrictEqual([
       ACCOUNT_SECURITY_SCREEN_QN,
     ]);
   });

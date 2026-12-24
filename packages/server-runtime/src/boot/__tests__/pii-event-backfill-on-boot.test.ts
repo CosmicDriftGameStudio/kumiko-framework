@@ -116,7 +116,7 @@ describe("startPiiEventBackfillOnBoot", () => {
       const [message, data] = errorSpy.mock.calls[0] ?? [];
       expect(message).toContain("PII event backfill crashed");
       expect(JSON.stringify(data)).toContain("db unavailable (test)");
-      expect(unhandled).toEqual([]);
+      expect(unhandled).toStrictEqual([]);
     } finally {
       errorSpy.mockRestore();
     }

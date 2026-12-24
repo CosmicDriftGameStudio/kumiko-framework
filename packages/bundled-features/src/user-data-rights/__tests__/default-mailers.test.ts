@@ -103,7 +103,7 @@ describe("default-mailers dispatch", () => {
       userLocale: "de",
     });
 
-    expect(cap.calls.map((call) => call.options.locale)).toEqual(["de", "de", "en", "de"]);
+    expect(cap.calls.map((call) => call.options.locale)).toStrictEqual(["de", "de", "en", "de"]);
   });
 
   test("a failed delivery throws so the best-effort caller sees it", async () => {

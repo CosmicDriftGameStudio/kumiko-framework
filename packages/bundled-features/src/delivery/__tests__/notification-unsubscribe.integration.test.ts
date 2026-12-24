@@ -328,7 +328,7 @@ describe("the link switches off the whole topic", () => {
     expect(done).toContain("Switch back on as before");
     expect(await storedChoices(anna, here)).toEqual({ [NOTICE]: "off", [TOPIC]: "off" });
     expect(await storedChoices(anna, there)).toEqual({ [NOTICE]: "off", [TOPIC]: "off" });
-    expect((await shownInSettings(anna)).map(({ effective }) => effective)).toEqual([
+    expect((await shownInSettings(anna)).map(({ effective }) => effective)).toStrictEqual([
       "never",
       "never",
     ]);
@@ -450,7 +450,7 @@ describe("the link switches off the whole topic", () => {
     }
     expect(undoToken).toBeDefined();
     await undo(undoToken ?? "");
-    expect((await shownInSettings(anna)).map(({ effective }) => effective)).toEqual([
+    expect((await shownInSettings(anna)).map(({ effective }) => effective)).toStrictEqual([
       "immediate",
       "immediate",
     ]);

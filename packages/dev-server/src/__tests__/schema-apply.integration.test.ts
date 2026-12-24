@@ -160,7 +160,7 @@ describe("runSchemaApply", () => {
     // failed rebuild from getting lost.
     addMigration("0003_touch_fail_counts", "SELECT 1;\n", ["read_apply_fail_counts"]);
     expect(await apply([feature])).toMatchObject({ exitCode: 1 });
-    expect(await counted()).toEqual([]);
+    expect(await counted()).toStrictEqual([]);
 
     rebuildFails = false;
     expect(await apply([feature])).toMatchObject({ exitCode: 0 });

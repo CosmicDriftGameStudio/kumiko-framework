@@ -74,7 +74,7 @@ describe("navigation buffer", () => {
     }>((navigation) => executed.push(navigation));
     buffer.queue("push", { screenId: "form", searchParams: { keep: "1", drop: "x" } });
     expect(buffer.mergeSearchParams({ incidentId: "7", drop: null })).toBe(true);
-    expect(executed).toEqual([]);
+    expect(executed).toStrictEqual([]);
     await flushed();
     expect(executed).toEqual([
       { kind: "push", target: { screenId: "form", searchParams: { keep: "1", incidentId: "7" } } },

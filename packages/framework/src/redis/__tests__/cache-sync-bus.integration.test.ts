@@ -44,7 +44,7 @@ describe("redis cache sync bus", () => {
       return onB.length > 0;
     });
     expect(onB[0]).toEqual({ n: 1 });
-    expect(onForeign).toEqual([]);
+    expect(onForeign).toStrictEqual([]);
 
     await Promise.all([busA.close(), busB.close(), foreign.close()]);
   });

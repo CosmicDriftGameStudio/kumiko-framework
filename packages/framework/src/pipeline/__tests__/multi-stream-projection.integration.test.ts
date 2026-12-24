@@ -146,7 +146,7 @@ describe("apply", () => {
     await stage.append(NOTED, { eventVersion: 3, payload: { label: "newer", source: "x" } });
     await passes(stage.dispatcher, 15);
 
-    expect(notedPayloads).toEqual([]);
+    expect(notedPayloads).toStrictEqual([]);
     expect(await labels()).toEqual([]);
     expect(await stage.stateOf(LABELS)).toMatchObject({
       status: "idle",

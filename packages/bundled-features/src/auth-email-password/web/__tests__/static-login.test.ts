@@ -356,6 +356,6 @@ describe("static-login import surface", () => {
       "@cosmicdrift/kumiko-types/session-cookies",
       "@cosmicdrift/kumiko-types/type-guards",
     ]);
-    expect(specifiers.filter((s) => !allowed.has(s ?? ""))).toEqual([]);
+    expect(specifiers.filter((s) => !allowed.has(s ?? ""))).toStrictEqual([]);
   });
 });

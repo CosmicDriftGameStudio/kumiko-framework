@@ -158,8 +158,8 @@ describe("the totals per subject", () => {
     await books.book(1000, lease("l1", { date: "2026-03-10" }));
     const onBank = async (options: Record<string, unknown>) =>
       (await totals(books, { accountIds: [books.bank], ...options })).map((row) => row.at(-1));
-    expect(await onBank({})).toEqual([1111]);
-    expect(await onBank({ asOf: "2026-02-01" })).toEqual([1]);
-    expect(await onBank({ periodFrom: "2026-02", periodTo: "2026-03" })).toEqual([110]);
+    expect(await onBank({})).toStrictEqual([1111]);
+    expect(await onBank({ asOf: "2026-02-01" })).toStrictEqual([1]);
+    expect(await onBank({ periodFrom: "2026-02", periodTo: "2026-03" })).toStrictEqual([110]);
   });
 });

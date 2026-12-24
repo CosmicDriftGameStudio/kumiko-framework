@@ -59,7 +59,7 @@ describe("a job with retries recovers on its own job id", () => {
     await waitFor(() => {
       const failedId = run.failures[0]?.jobId ?? "";
       expect(failedId).toMatch(jobId);
-      expect(run.attemptsOf(failedId)).toEqual([1, 2]);
+      expect(run.attemptsOf(failedId)).toStrictEqual([1, 2]);
       expect(run.completions.map((completion) => completion.jobId)).toContain(failedId);
     }, cronTicks);
     expect(run.errors()).toEqual(["fails on call 1"]);
@@ -108,7 +108,7 @@ describe("a job with retries recovers on its own job id", () => {
     gate.release();
     await run.drained();
     expect(run.starts.map(({ jobId }) => jobId)).toEqual([first, second, second]);
-    expect(run.attemptsOf(second)).toEqual([1, 2]);
+    expect(run.attemptsOf(second)).toStrictEqual([1, 2]);
     expect(run.completions.map(({ jobId }) => jobId)).toEqual([first, second]);
   });
 });
@@ -126,8 +126,8 @@ describe("a job that keeps failing", () => {
     const failing = await run.dispatch(JOB);
     await run.drained();
     expect(run.errors()).toEqual(["intentional failure", "intentional failure"]);
-    expect(run.attemptsOf(failing)).toEqual([1, 2]);
-    expect(finalFlags(run)).toEqual([false, true]);
+    expect(run.attemptsOf(failing)).toStrictEqual([1, 2]);
+    expect(finalFlags(run)).toStrictEqual([false, true]);
     expect(await run.queue.getJobState(failing)).toBe("failed");
     // A crashed worker would never run this one.
     await run.dispatch("retry:job:healthy");
@@ -144,16 +144,16 @@ describe("a job that keeps failing", () => {
     };
     const run = await startJob({ concurrency: "sequential", retries: 1, backoff, handler });
     const jobId = await run.dispatch(JOB);
-    await waitFor(() => expect(finalFlags(run)).toEqual([false]));
+    await waitFor(() => expect(finalFlags(run)).toStrictEqual([false]));
     // Taken before the backoff elapses, so the retry attempt collides with it.
     const release = await stage.holdSequentialLock(run.queueNamePrefix, JOB);
     await waitForLockLosers(run, [jobId]);
     // The retry is delayed in place: the attempt already spent stays spent.
     const waiting = await run.queue.getJob(jobId);
-    expect([waiting?.attemptsMade, waiting?.opts.attempts]).toEqual([1, 2]);
+    expect([waiting?.attemptsMade, waiting?.opts.attempts]).toStrictEqual([1, 2]);
     await release();
     await run.drained();
-    expect(finalFlags(run)).toEqual([false, true]);
+    expect(finalFlags(run)).toStrictEqual([false, true]);
     expect(seen).toEqual([
       [1, false],
       [2, true],
@@ -194,9 +194,9 @@ describe("ctx.defer", () => {
     const jobId = await run.dispatch(JOB);
     await run.drained();
     expect(run.events).toEqual(["start", "deferred", "start", "deferred", "start", "complete"]);
-    expect(run.attemptsOf(jobId)).toEqual([1, 1, 1]);
+    expect(run.attemptsOf(jobId)).toStrictEqual([1, 1, 1]);
     const job = await run.queue.getJob(jobId);
-    expect([await job?.getState(), job?.attemptsMade]).toEqual(["completed", 1]);
+    expect([await job?.getState(), job?.attemptsMade]).toStrictEqual(["completed", 1]);
     expect(job?.data["_handlerDeferCount"]).toBe(2);
   });
 

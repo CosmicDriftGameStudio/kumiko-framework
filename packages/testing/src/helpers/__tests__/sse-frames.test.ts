@@ -44,7 +44,7 @@ describe("readSseFrames", () => {
       "event: real\ndata: x\n\n",
     ]);
     const frames = await readSseFrames(response, { until: (frame) => frame.event === "real" });
-    expect(frames.map((f) => f.event)).toEqual(["real"]);
+    expect(frames.map((f) => f.event)).toStrictEqual(["real"]);
   });
 
   test("keeps pings when skipPings is false", async () => {
@@ -53,7 +53,7 @@ describe("readSseFrames", () => {
       skipPings: false,
       until: (frame) => frame.event === "real",
     });
-    expect(frames.map((f) => f.event)).toEqual(["ping", "real"]);
+    expect(frames.map((f) => f.event)).toStrictEqual(["ping", "real"]);
   });
 
   test("joins multiple data lines with a newline", async () => {

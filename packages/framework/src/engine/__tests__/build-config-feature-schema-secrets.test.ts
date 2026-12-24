@@ -118,7 +118,7 @@ describe("buildConfigFeatureSchema — secrets derivation", () => {
 
   test("declared secrets without a mounted secrets feature yield no screen and no nav", () => {
     const hub = buildHub(withSecrets("stripe", apiKey));
-    expect([idsOf(hub.screens), idsOf(hub.navs)]).toEqual([[], []]);
+    expect([idsOf(hub.screens), idsOf(hub.navs)]).toStrictEqual([[], []]);
   });
 
   test("generated screen is JSON-safe (no leaked SecretKeyDefinition.redact function)", () => {

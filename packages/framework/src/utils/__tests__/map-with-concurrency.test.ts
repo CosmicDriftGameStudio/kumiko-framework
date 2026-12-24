@@ -70,7 +70,7 @@ describe("mapWithConcurrency", () => {
     } finally {
       process.off("unhandledRejection", onUnhandledRejection);
     }
-    expect(unhandled).toEqual([]);
+    expect(unhandled).toStrictEqual([]);
   });
 
   test("does not claim new items after the first rejection", async () => {

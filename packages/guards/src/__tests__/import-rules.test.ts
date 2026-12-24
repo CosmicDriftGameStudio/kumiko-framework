@@ -64,7 +64,7 @@ describe("Internal-Subpath-Imports Guard", () => {
     "systemScopedRunner({});",
     'systemScopedRunner({}, "");',
   ])("a system scope needs a literal reason: %s", (call) => {
-    expect(tagsIn(FW, `${SCOPE_IMPORT}${call}`)).toEqual(["[system-scope-reason]"]);
+    expect(tagsIn(FW, `${SCOPE_IMPORT}${call}`)).toStrictEqual(["[system-scope-reason]"]);
   });
 
   test.each([
@@ -74,7 +74,7 @@ describe("Internal-Subpath-Imports Guard", () => {
     'createTenantDb({ db, tenantId, mode: "system", reason });',
     'createTenantDb({ db, tenantId, mode: "system", reason: `why \x24{x}` });',
   ])("a system tenant db needs a literal reason: %s", (call) => {
-    expect(tagsIn(FW, `${DB_IMPORT}${call}`)).toEqual(["[tenant-db-system-reason]"]);
+    expect(tagsIn(FW, `${DB_IMPORT}${call}`)).toStrictEqual(["[tenant-db-system-reason]"]);
   });
 
   test("an alias, a namespace or a unicode escape does not evade the reason check", () => {
@@ -82,9 +82,9 @@ describe("Internal-Subpath-Imports Guard", () => {
     const property = `${NAMESPACE}k.runInSystemRowLevelSecurityScope(() => 1);\nconst why = "r";\nk.systemScopedRunner({}, why);`;
     const escaped =
       'import * as k from "x";\nk.\\u0063reateTenantDb({ db, mode: "system" });\nk.\\u0073ystemScopedRunner({}, why);';
-    expect(tagsIn(FW, alias)).toEqual(["[system-scope-reason]"]);
-    expect(tagsIn(FW, property)).toEqual(["[system-scope-reason]", "[system-scope-reason]"]);
-    expect(tagsIn(FW, escaped).sort()).toEqual([
+    expect(tagsIn(FW, alias)).toStrictEqual(["[system-scope-reason]"]);
+    expect(tagsIn(FW, property)).toStrictEqual(["[system-scope-reason]", "[system-scope-reason]"]);
+    expect(tagsIn(FW, escaped).sort()).toStrictEqual([
       "[system-scope-reason]",
       "[tenant-db-system-reason]",
     ]);
@@ -136,7 +136,7 @@ createTenantDb({ db, tenantId });`,
       `${DB_IMPORT}createTenantDb({ db, tenantId, mode: "system", reason });`,
     ],
   ])("allows %s", (_name, file, source) => {
-    expect(tagsIn(file, source)).toEqual([]);
+    expect(tagsIn(file, source)).toStrictEqual([]);
   });
 });
 

@@ -217,5 +217,5 @@ test("stop() right after construction leaves no unhandled rejection", async () =
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
-  expect(unhandled).toEqual([]);
+  expect(unhandled).toStrictEqual([]);
 });

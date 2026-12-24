@@ -332,7 +332,7 @@ describe("a tap on a row of a declared list", () => {
   ])("a rowClick action %s stays an action of the page drawn from the row", async (_name, list) => {
     const { navigations, drawnPages } = renderEntry(list, answered);
     await userEvent.click(await screen.findByText("Pay rent"));
-    expect(navigations).toEqual([]);
+    expect(navigations).toStrictEqual([]);
     expect(drawnPages).toEqual(["Pay rent"]);
   });
 });

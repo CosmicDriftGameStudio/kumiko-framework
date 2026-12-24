@@ -31,7 +31,7 @@ describe("withCellStyleColumns: card roles", () => {
       "createdAt",
       { field: "updatedAt", cardTime: true },
     ]);
-    expect(columns.map((column) => column.cardTitle)).toEqual([
+    expect(columns.map((column) => column.cardTitle)).toStrictEqual([
       undefined,
       true,
       undefined,

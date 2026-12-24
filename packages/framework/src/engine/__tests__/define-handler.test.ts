@@ -100,7 +100,7 @@ describe.each<[string, Marker, Parameters<typeof ctxWith>[0]]>([
 
 test("the systemScope marker stays on the definition", () => {
   const { write, query } = handlersWith(systemScope);
-  expect([write.systemScope, query.systemScope]).toEqual([true, true]);
+  expect([write.systemScope, query.systemScope]).toStrictEqual([true, true]);
 });
 
 test("with systemScope and a crossTenantReads grant both fields are checked, systemDb first", async () => {

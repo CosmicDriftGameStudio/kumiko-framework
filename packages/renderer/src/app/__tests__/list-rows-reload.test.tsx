@@ -129,7 +129,7 @@ describe("a finished write", () => {
     list.server.rows = [];
     await list.refreshAfterWrite();
     expect(list.panelRows()).toEqual([]);
-    expect(list.shown()).toEqual([]);
+    expect(list.shown()).toStrictEqual([]);
   });
 });
 

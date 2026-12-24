@@ -112,7 +112,7 @@ describe("setupTestStackFromFeatures", () => {
     await stack.http.writeOk("app:write:sync", { campaignId: "c1" }, user);
     await stack.drainJobs();
 
-    expect(heard.foreign).toEqual([]);
+    expect(heard.foreign).toStrictEqual([]);
     const announcement = expect.objectContaining({
       type: "source.changed",
       data: expect.objectContaining({ aggregateType: "store_tenant_job_runs" }),

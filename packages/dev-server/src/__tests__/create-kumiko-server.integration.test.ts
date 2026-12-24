@@ -413,6 +413,6 @@ describe("createKumikoServer on the shared Redis and the network", () => {
     await workerWith("")("probe:foreign");
     await signalFromWorker("probe:last");
     await allFrames;
-    expect([...arrived]).toEqual(["probe:worker", "probe:last"]);
+    expect([...arrived]).toStrictEqual(["probe:worker", "probe:last"]);
   });
 });

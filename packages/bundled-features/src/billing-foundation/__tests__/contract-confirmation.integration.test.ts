@@ -303,7 +303,7 @@ describe("issuing a confirmation", () => {
       r.isSuccess ? propertyOf(r.data, "issued") || propertyOf(r.data, "reason") : "failed",
     );
     const [other, ...more] = outcomes.filter((outcome) => outcome !== true);
-    expect(more).toEqual([]);
+    expect(more).toStrictEqual([]);
     expect(["failed", "already_issued"]).toContain(String(other));
     expect(shop.mails).toHaveLength(1);
     expect(await buyer.confirmations()).toHaveLength(1);

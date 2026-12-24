@@ -242,7 +242,7 @@ describe("an app without a mail sender of its own", () => {
 
       const rows = await mailboxRows(starter);
 
-      expect(rows.map((row) => row.label.i18nParams?.name).sort()).toEqual(["Mine", "Team"]);
+      expect(rows.map((row) => row.label.i18nParams?.name).sort()).toStrictEqual(["Mine", "Team"]);
       const reachable = rowWith("ok", "inbound-mail-foundation.probe.mailbox.reachable");
       expect(rows).toMatchObject([reachable, reachable]);
       expect(JSON.stringify(rows)).not.toContain("secret-mailbox.example");

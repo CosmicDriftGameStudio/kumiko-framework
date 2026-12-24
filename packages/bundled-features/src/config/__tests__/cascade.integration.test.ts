@@ -228,7 +228,7 @@ describe("the ladder of a key", () => {
     await set(admin, PERSONAL, "mine");
     const all = await resolver.getAll(admin.tenantId, admin.id, stack.db);
     const stored = [SEEDED, PERSONAL, MAINTENANCE].map((key) => all.get(key)?.value);
-    expect(stored).toEqual(['"ours"', '"mine"', "true"]);
+    expect(stored).toStrictEqual(['"ours"', '"mine"', "true"]);
   });
 });
 

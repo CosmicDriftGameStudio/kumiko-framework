@@ -177,7 +177,7 @@ describe("discardQueuedJobs", () => {
     expect(await queue.getWaitingCount()).toBe(0);
     expect((await queue.getJobSchedulers()).map(({ key }) => key)).toEqual(["scheduler-keep"]);
     const nextRuns = await queue.getDelayed();
-    expect(nextRuns.map(({ repeatJobKey }) => repeatJobKey)).toEqual(["scheduler-keep"]);
+    expect(nextRuns.map(({ repeatJobKey }) => repeatJobKey)).toStrictEqual(["scheduler-keep"]);
   });
 
   test("drops a job that a running job of the other lane parks after the first pass", async () => {

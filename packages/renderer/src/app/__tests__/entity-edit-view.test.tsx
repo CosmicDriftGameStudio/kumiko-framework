@@ -96,7 +96,7 @@ describe("entityEdit as a view", () => {
     expect(shown.inputs["day"]?.disabled).toBe(true);
     expect(shown.embeddedList?.disabled).toBe(true);
     // The single file and the one stored image: a view offers no empty slot to add another.
-    expect(fileInputs().map(({ disabled }) => disabled)).toEqual([true, true]);
+    expect(fileInputs().map(({ disabled }) => disabled)).toStrictEqual([true, true]);
     expect(formButtons()).toEqual(["cancel", "action-approve"]);
     expect(shown.form?.title).toBe("Protocol");
   });

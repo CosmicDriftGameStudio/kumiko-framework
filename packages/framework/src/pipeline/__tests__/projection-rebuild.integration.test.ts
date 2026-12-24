@@ -339,11 +339,11 @@ describe("what operators see", () => {
       const own = all.find(({ name }) => name === COUNTS);
       return [own?.highWaterMark, own?.lastProcessedEventId, own?.lag];
     };
-    expect(await progress()).toEqual([0n, 0n, 0n]);
+    expect(await progress()).toStrictEqual([0n, 0n, 0n]);
     await appendItems(groupA, 3);
-    expect(await progress()).toEqual([3n, 0n, 3n]);
+    expect(await progress()).toStrictEqual([3n, 0n, 3n]);
     await stage.rebuild(COUNTS);
-    expect(await progress()).toEqual([3n, 3n, 0n]);
+    expect(await progress()).toStrictEqual([3n, 3n, 0n]);
   });
 });
 

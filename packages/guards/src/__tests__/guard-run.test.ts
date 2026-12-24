@@ -38,8 +38,11 @@ describe("security guards", () => {
   test("exactly these guards are security:true, and they scan every repo kind", () => {
     const flagged = GUARDS.filter(isSecurityGuard);
     expect(flagged.map((guard) => guard.name).sort()).toEqual(names);
-    expect(flagged.map((guard) => guard.security)).toEqual([true, true]);
-    expect(flagged.map((guard) => guard.scan.kinds)).toEqual([ALL_REPO_KINDS, ALL_REPO_KINDS]);
+    expect(flagged.map((guard) => guard.security)).toStrictEqual([true, true]);
+    expect(flagged.map((guard) => guard.scan.kinds)).toStrictEqual([
+      ALL_REPO_KINDS,
+      ALL_REPO_KINDS,
+    ]);
   });
 
   test.each(names)("%s reaches the src/ of a flat app repo without git", (name) => {

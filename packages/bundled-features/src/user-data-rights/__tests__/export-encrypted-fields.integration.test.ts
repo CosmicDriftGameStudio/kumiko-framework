@@ -133,7 +133,7 @@ test("the person gets plaintext, and of a write-only field only that it is set",
   expect(invited).toHaveLength(3);
   const file = await fetchOne<{ fileName: string }>(stack.db, fileRefsTable, {});
   const stored = [email, displayName, file?.fileName, ...invited.map((row) => row.email)];
-  expect(stored.filter((value) => !isPiiCiphertext(value))).toEqual([]);
+  expect(stored.filter((value) => !isPiiCiphertext(value))).toStrictEqual([]);
   for (const row of invited) expect(row.email_bidx).toStartWith("kumiko-bidx:v1:");
   const secrets = JSON.stringify(await selectMany(stack.db, vaultTable));
   expect(secrets).not.toContain(NOTE);

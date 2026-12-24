@@ -229,7 +229,7 @@ describe("listAsOf", () => {
       (await ticketsWhen(last, "created", ids)).map(({ title }) => title).sort();
 
     expect(await titlesOf([second, last])).toEqual(["B", "C"]);
-    expect(await titlesOf([])).toEqual([]);
+    expect(await titlesOf([])).toStrictEqual([]);
     expect(await titlesOf()).toEqual(["A", "B", "C"]);
   });
 

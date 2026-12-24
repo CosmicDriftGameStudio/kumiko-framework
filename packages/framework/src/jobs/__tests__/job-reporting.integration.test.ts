@@ -191,7 +191,7 @@ describe(METRIC, () => {
     await run.drained();
     expect(run.errors()).toEqual(["intentional failure"]);
     const [first, ...others] = stamps();
-    expect([first?.job, others]).toEqual([JOB, []]);
+    expect([first?.job, others]).toStrictEqual([JOB, []]);
     expect(first?.at).toBeGreaterThanOrEqual(before);
     expect(first?.at).toBeLessThanOrEqual(Date.now() / 1000 + 1);
 
@@ -217,7 +217,7 @@ describe(METRIC, () => {
     await run.dispatch(JOB);
     await run.drained();
     expect(run.completions).toHaveLength(tenants.length);
-    expect(stamps().map(({ job }) => job)).toEqual([JOB]);
+    expect(stamps().map(({ job }) => job)).toStrictEqual([JOB]);
   });
 
   test("reaches the /metrics output of a server that shares the meter", async () => {

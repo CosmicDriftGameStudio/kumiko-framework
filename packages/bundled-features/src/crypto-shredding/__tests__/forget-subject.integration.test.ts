@@ -176,7 +176,7 @@ describe("forget-subject cleans up copies of the subject's data", () => {
 
     await eraseKeys();
 
-    expect(await idsWith("slip", "code", "late-code")).toEqual([]);
+    expect(await idsWith("slip", "code", "late-code")).toStrictEqual([]);
   });
 
   // Snapshots are rebuildable copies of the folded state and may hold decrypted values.

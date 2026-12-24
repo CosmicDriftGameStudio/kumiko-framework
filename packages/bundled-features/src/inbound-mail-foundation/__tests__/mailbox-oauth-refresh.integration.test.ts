@@ -153,14 +153,14 @@ describe("on the shared stack", () => {
     clock = T0.add({ minutes: 10 });
     await pollOnce();
 
-    expect(usedBy(accountId, refreshes)).toEqual(["rt-initial"]);
+    expect(usedBy(accountId, refreshes)).toStrictEqual(["rt-initial"]);
     const [first, reused] = usedBy(accountId, fetches);
     expect(first).toMatch(/^access-/);
     expect(reused).toBe(first);
 
     clock = T0.add({ minutes: 59 });
     await pollOnce();
-    expect(usedBy(accountId, refreshes)).toEqual(["rt-initial", "rt-initial"]);
+    expect(usedBy(accountId, refreshes)).toStrictEqual(["rt-initial", "rt-initial"]);
     const [, , renewed] = usedBy(accountId, fetches);
     expect(renewed).toMatch(/^access-/);
     expect(renewed).not.toBe(first);
@@ -172,7 +172,7 @@ describe("on the shared stack", () => {
     await supervisor().start();
 
     await waitFor(() => {
-      expect(usedBy(accountId, watches)).toEqual([expect.stringMatching(/^access-/)]);
+      expect(usedBy(accountId, watches)).toStrictEqual([expect.stringMatching(/^access-/)]);
     });
   });
 
@@ -192,7 +192,7 @@ describe("on the shared stack", () => {
 
     clock = T0.add({ hours: 2 });
     await pollOnce();
-    expect(usedBy(accountId, refreshes)).toEqual([
+    expect(usedBy(accountId, refreshes)).toStrictEqual([
       "rt-before-rotation",
       "rt-after-rotation-SECRET",
     ]);
@@ -233,11 +233,11 @@ describe("on the shared stack", () => {
 
       await Promise.all([supervisor(manager).pollOnce(), supervisor(manager).pollOnce()]);
 
-      expect(usedBy(accountId, refreshes)).toEqual(["rt-single-flight"]);
+      expect(usedBy(accountId, refreshes)).toStrictEqual(["rt-single-flight"]);
       const [first, second, ...more] = usedBy(accountId, fetches);
       expect(first).toMatch(/^access-/);
       expect(second).toBe(first);
-      expect(more).toEqual([]);
+      expect(more).toStrictEqual([]);
     });
 
     test("two workers and a new sign-in take turns, and no stored token is lost", async () => {
@@ -303,8 +303,8 @@ describe("on the shared stack", () => {
       expect((await mail.accountRow(accountId))["status"]).toBe("auth_error");
       await pollOnce();
 
-      expect(usedBy(accountId, refreshes)).toEqual(["rt-revoked"]);
-      expect(usedBy(accountId, fetches)).toEqual([]);
+      expect(usedBy(accountId, refreshes)).toStrictEqual(["rt-revoked"]);
+      expect(usedBy(accountId, fetches)).toStrictEqual([]);
     });
 
     test.each([
@@ -322,14 +322,14 @@ describe("on the shared stack", () => {
       const { pollOnce } = supervisor(newManager(50));
 
       await pollOnce();
-      expect(usedBy(accountId, refreshes)).toEqual(["rt-flaky"]);
-      expect(usedBy(accountId, fetches)).toEqual([]);
+      expect(usedBy(accountId, refreshes)).toStrictEqual(["rt-flaky"]);
+      expect(usedBy(accountId, fetches)).toStrictEqual([]);
       expect((await mail.accountRow(accountId))["status"]).toBe("active");
       expect(await storedToken(admin, accountId)).toBe("rt-flaky");
 
       refresh = async () => mintTokens();
       await pollOnce();
-      expect(usedBy(accountId, fetches)).toEqual([expect.stringMatching(/^access-/)]);
+      expect(usedBy(accountId, fetches)).toStrictEqual([expect.stringMatching(/^access-/)]);
     });
 
     test("no token or provider message reaches the supervisor log", async () => {
@@ -364,8 +364,8 @@ describe("on the shared stack", () => {
 
       await supervisor().pollOnce();
 
-      expect(usedBy(accountId, refreshes)).toEqual([]);
-      expect(usedBy(accountId, fetches)).toEqual(["access-1"]);
+      expect(usedBy(accountId, refreshes)).toStrictEqual([]);
+      expect(usedBy(accountId, fetches)).toStrictEqual(["access-1"]);
       expect(await storedToken(admin, accountId)).toBe("rt-from-exchange");
     });
 
@@ -485,7 +485,7 @@ describe("under row-level security", () => {
     });
     await mail.supervisor({ providerCtx: providerCtx(), oauthTokens }).pollOnce();
 
-    expect(accessTokens).toEqual(["access-rls"]);
+    expect(accessTokens).toStrictEqual(["access-rls"]);
     const stored = await inTenantScope(admin, () => secrets.get(admin.tenantId, key));
     expect(stored?.reveal()).toBe("rotated-refresh-token");
     expect(await mail.mailboxOf(accountId)).toEqual(mailbox({ cursors: 1 }));

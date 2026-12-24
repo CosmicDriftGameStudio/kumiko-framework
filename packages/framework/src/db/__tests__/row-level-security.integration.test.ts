@@ -143,7 +143,7 @@ describe("DDL", () => {
       await holder.release();
       await run(`DROP EVENT TRIGGER log_ddl_end`);
     }
-    expect(await run(`SELECT tag FROM ddl_log`)).toEqual([]);
+    expect(await run(`SELECT tag FROM ddl_log`)).toStrictEqual([]);
   });
 
   test("a table that lost FORCE gets it back", async () => {
@@ -217,7 +217,7 @@ describe("enforcement", () => {
       const refused = await asOwn((raw) => pgCodeOf(conflictWith(label, hijack)(raw)));
       expect(refused).toBe(INSUFFICIENT_PRIVILEGE);
     }
-    expect(await asOwn(conflictWith("foreign", "DO NOTHING"))).toEqual([]);
+    expect(await asOwn(conflictWith("foreign", "DO NOTHING"))).toStrictEqual([]);
     expect(await labelsOf(stage.db, items)).toEqual(["foreign", "own", "system"]);
   });
 

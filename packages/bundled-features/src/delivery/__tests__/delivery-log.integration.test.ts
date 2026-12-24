@@ -191,7 +191,7 @@ describe("the log", () => {
     test("is looked up once, and a failing lookup costs only its row", async () => {
       const { admin } = await twoTenants();
       expect(await notesOf(admin)).toEqual({ alpha: loan7, beta: loan7, gamma: null });
-      expect(lookups.map(({ entityId }) => entityId).sort()).toEqual(["7", "8"]);
+      expect(lookups.map(({ entityId }) => entityId).sort()).toStrictEqual(["7", "8"]);
     });
 
     test("is never looked up for another tenant, not even by an operator", async () => {

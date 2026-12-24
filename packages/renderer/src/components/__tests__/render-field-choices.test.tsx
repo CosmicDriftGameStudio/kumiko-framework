@@ -75,7 +75,7 @@ describe('multiSelect with display "checkboxes"', () => {
 
   test("readOnly disables every checkbox and the toggle", () => {
     const { inputs, buttons } = showLanguages({ readOnly: true });
-    expect(inputs.map((input) => input.disabled)).toEqual([true, true, true]);
+    expect(inputs.map((input) => input.disabled)).toStrictEqual([true, true, true]);
     expect(buttons.at(-1)?.disabled).toBe(true);
   });
 

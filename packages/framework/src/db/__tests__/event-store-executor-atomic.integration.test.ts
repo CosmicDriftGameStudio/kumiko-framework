@@ -221,7 +221,7 @@ describe("a write on a pool-bound db with a custom projection", () => {
 
     expect(await selectEventsHeadId(stack.db)).toBe(headBefore);
     expect(await ledgers.rows()).toEqual([]);
-    expect(await loggedTitles()).toEqual([]);
+    expect(await loggedTitles()).toStrictEqual([]);
   });
 
   test("a throwing projection on update leaves stream and row unchanged", async () => {

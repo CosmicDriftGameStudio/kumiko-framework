@@ -210,7 +210,7 @@ describe("schedulers that do not wake a sleeping app", () => {
     await stage.startRunner(feature, { queueNamePrefix });
     expect(await schedulerKeys(queue)).toEqual([sweepId, tidyId]);
     const delayedIds = (await queue.getDelayed()).map(({ id }) => id?.replace(/:\d+$/, "")).sort();
-    expect(delayedIds).toEqual([`repeat:${sweepId}`, `repeat:${tidyId}`]);
+    expect(delayedIds).toStrictEqual([`repeat:${sweepId}`, `repeat:${tidyId}`]);
   });
 
   test("scheduleCronJobs false schedules nothing and sweeps an earlier scheduler", async () => {

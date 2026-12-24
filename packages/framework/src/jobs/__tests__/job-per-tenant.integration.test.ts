@@ -52,7 +52,7 @@ describe("which tenants a fan-out covers", () => {
     await run.dispatch(JOB);
     await run.drained();
     const children = (await run.queue.getJobs(["completed"])).filter(({ name }) => name === JOB);
-    expect(children.map(({ opts }) => opts.priority)).toEqual([7, 7]);
+    expect(children.map(({ opts }) => opts.priority)).toStrictEqual([7, 7]);
   });
 });
 

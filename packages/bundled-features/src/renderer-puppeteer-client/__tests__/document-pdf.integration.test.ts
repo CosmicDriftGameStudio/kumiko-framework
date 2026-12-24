@@ -341,7 +341,7 @@ describe("the PDF of an unsaved draft", () => {
   test("a steps block is a table with the stages up to the sample value filled", async () => {
     const { html } = await printedDraft(stages("shipped"));
     expect(html).toContain('<table role="presentation"');
-    expect(barsIn(html)).toEqual(["#1f5468", "#1f5468", "#ECEDEA"]);
+    expect(barsIn(html)).toStrictEqual(["#1f5468", "#1f5468", "#ECEDEA"]);
     expect(html).toMatch(/font-weight:600">Versandt/);
     expect(html).not.toContain("stepIs");
   });
@@ -351,7 +351,7 @@ describe("the PDF of an unsaved draft", () => {
     await suite.configure(BRANDING_QN.accentColor, "#ab12cd", tenantAdmin);
 
     const { html } = await printedDraft(stages("ordered"), tenantAdmin);
-    expect(barsIn(html)).toEqual(["#ab12cd", "#ECEDEA", "#ECEDEA"]);
+    expect(barsIn(html)).toStrictEqual(["#ab12cd", "#ECEDEA", "#ECEDEA"]);
     expect(html).not.toContain("background-color:#1f5468");
   });
 

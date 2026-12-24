@@ -136,7 +136,7 @@ describe("push channel with resolveToken", () => {
           queuedAtEpochMs: now - waitedMinutes * 60_000,
         });
       }
-      expect(transport.sent.map((sent) => sent.timeToLiveSeconds)).toEqual([600, 60, 1]);
+      expect(transport.sent.map((sent) => sent.timeToLiveSeconds)).toStrictEqual([600, 60, 1]);
     } finally {
       clock.mockRestore();
     }

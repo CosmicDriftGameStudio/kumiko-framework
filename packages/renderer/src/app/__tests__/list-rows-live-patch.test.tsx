@@ -425,7 +425,7 @@ describe("the click on the notice", () => {
 
 test("an empty list shows the first entry by itself", async () => {
   const list = await openList([]);
-  expect(list.shown()).toEqual([]);
+  expect(list.shown()).toStrictEqual([]);
   await list.change(rowsOf("first"), { id: "first" });
   expect(list.shown()).toEqual(["first"]);
   expect(list.view().waiting.count).toBe(0);

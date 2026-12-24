@@ -173,7 +173,7 @@ describe("buildConfigFeatureSchema — access", () => {
     ["every masked key is machine-only", { token: machineOnly }],
   ])("returns empty, without workspace, when %s", (_case, keys) => {
     const hub = buildHub(feature("plain", keys));
-    expect([hub.screens, hub.navs, hub.workspace]).toEqual([[], [], undefined]);
+    expect([hub.screens, hub.navs, hub.workspace]).toStrictEqual([[], [], undefined]);
   });
 
   // "system" is a machine role and never part of a human's gate.

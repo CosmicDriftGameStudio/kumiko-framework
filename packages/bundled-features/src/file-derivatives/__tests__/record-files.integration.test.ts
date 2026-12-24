@@ -259,7 +259,7 @@ describe("a pending upload", () => {
     expect(JSON.stringify(refusal.details)).toContain("invalid_element");
     expect(await statuses(photo, technician, otherAdmin)).toEqual([404, 200]);
     expect(await renderCard(photo)).toBe("internal error");
-    expect(seen.overlaysResolved).toEqual([]);
+    expect(seen.overlaysResolved).toStrictEqual([]);
   });
 });
 

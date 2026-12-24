@@ -210,7 +210,7 @@ test("every query names a known device and leaves an unknown one without a label
   for (const type of [SessionQueries.list, SessionQueries.mine]) {
     const { rows } = await queryData<Page<ListedSession>>(admin.token, type);
     const labelOf = (sid: string) => rows.find((row) => row.id === sid)?.deviceLabel;
-    expect([labelOf(known), labelOf(unknown)]).toEqual(["Chrome 141 · macOS", null]);
+    expect([labelOf(known), labelOf(unknown)]).toStrictEqual(["Chrome 141 · macOS", null]);
   }
   const knownDetail = await detail(admin, known);
   expect(knownDetail?.["deviceLabel"]).toBe("Chrome 141 · macOS");

@@ -106,7 +106,7 @@ describe("resolveAndInjectPageHead", () => {
       jest.advanceTimersByTime(300);
       expect(await pending).toBe(HTML);
       expect(resolverSignal?.aborted).toBe(true);
-      expect(seenQuerySignals).toEqual([resolverSignal]);
+      expect(seenQuerySignals).toStrictEqual([resolverSignal]);
     } finally {
       jest.useRealTimers();
     }
