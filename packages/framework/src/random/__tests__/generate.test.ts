@@ -98,7 +98,6 @@ describe("generateUniqueName", () => {
   test("after 3 collisions switches to suffix mode", async () => {
     const tried: string[] = [];
     const name = await generateUniqueName({
-      maxCleanAttempts: 3,
       isAvailable: async (n) => {
         tried.push(n);
         // The first 3 are taken; the 4th attempt (suffix-mode) wins.
@@ -115,13 +114,12 @@ describe("generateUniqueName", () => {
     expect(name).toBe(tried[3]!);
   });
 
-  test("throws when maxTotalAttempts is exhausted", async () => {
+  test("throws after 20 attempts", async () => {
     await expect(
       generateUniqueName({
         isAvailable: async () => false,
-        maxTotalAttempts: 5,
       }),
-    ).rejects.toThrow(/failed to find available name after 5 attempts/);
+    ).rejects.toThrow(/failed to find available name after 20 attempts/);
   });
 
   test("respektiert custom Wortlisten", async () => {
@@ -131,15 +129,5 @@ describe("generateUniqueName", () => {
       nouns: ["receiver"],
     });
     expect(name).toBe("bold-receiver");
-  });
-
-  test("config validation: throws when maxClean > maxTotal", async () => {
-    await expect(
-      generateUniqueName({
-        isAvailable: async () => true,
-        maxCleanAttempts: 10,
-        maxTotalAttempts: 5,
-      }),
-    ).rejects.toThrow(/maxCleanAttempts.*must not exceed maxTotalAttempts/);
   });
 });

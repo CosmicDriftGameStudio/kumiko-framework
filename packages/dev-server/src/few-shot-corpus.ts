@@ -105,13 +105,11 @@ export type FewShotCorpus = {
 export type BuildFewShotCorpusOptions = {
   /** Repo root — used for relative-path output and security guards. */
   readonly repoRoot: string;
-  /** Folders to scan recursively. Defaults to samples/* + bundled-features. */
-  readonly scanRoots?: readonly string[];
 };
 
 const FEATURE_FILE_PATTERN = /(?:^|\/)(feature|.*\.feature)\.ts$/;
 
-const DEFAULT_SCAN_ROOTS: readonly string[] = [
+const SCAN_ROOTS: readonly string[] = [
   "samples/recipes",
   "samples/apps",
   "samples/showcases",
@@ -126,10 +124,9 @@ const STATIC_GENERATED_AT = "1970-01-01T00:00:00Z";
 
 export function buildFewShotCorpus(options: BuildFewShotCorpusOptions): FewShotCorpus {
   const repoRoot = resolve(options.repoRoot);
-  const scanRoots = (options.scanRoots ?? DEFAULT_SCAN_ROOTS).map((r) => resolve(repoRoot, r));
 
   const featureFiles: string[] = [];
-  for (const root of scanRoots) walkDir(root, featureFiles);
+  for (const root of SCAN_ROOTS) walkDir(resolve(repoRoot, root), featureFiles);
   featureFiles.sort(compareByCodepoint);
 
   const entries: FewShotEntry[] = [];

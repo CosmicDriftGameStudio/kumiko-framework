@@ -16,7 +16,6 @@ import {
   getProjectionState,
   listProjectionsWithState,
 } from "../index.ts";
-import type { RebuildResult } from "../projection-rebuild.ts";
 import { heldOpen, pipelineStage, plainText } from "./pipeline-stage.ts";
 
 const { tenantId } = TestUsers.admin;
@@ -132,10 +131,8 @@ describe("replay", () => {
     expect(await counts()).toEqual({});
     expect(await stateOf()).toBeNull();
 
-    const reported: RebuildResult[] = [];
     let shadowBuilds = 0;
     const result = await stage.rebuild(COUNTS, {
-      onMetrics: (metrics) => reported.push(metrics),
       __test_onBuildShadowTable: () => {
         shadowBuilds++;
       },
@@ -144,7 +141,6 @@ describe("replay", () => {
     expect(result).toMatchObject({ projection: COUNTS, eventsProcessed: 5 });
     expect(result.lastProcessedEventId).toBeGreaterThan(0n);
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
-    expect(reported).toEqual([result]);
     // A second build without concurrent writes would be a silent performance regression.
     expect(shadowBuilds).toBe(1);
     expect(await counts()).toEqual({ [groupA]: 3, [groupB]: 2 });

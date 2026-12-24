@@ -78,30 +78,24 @@ export function generateNoConfusableId(length: number): string {
   return id;
 }
 
+// With 33,043 default combinations and ~150 existing tenants, p(collision) < 1%.
+const MAX_CLEAN_ATTEMPTS = 3;
+// 32,768 combinations per word pair.
+const COLLISION_SUFFIX_LENGTH = 3;
+const MAX_TOTAL_ATTEMPTS = 20;
+
 export type GenerateUniqueNameOptions = {
   /** Caller predicate. Returns true if the name is not yet assigned
    *  (typically: DB query "select where slug=$1" → row count === 0). */
   readonly isAvailable: (name: string) => Promise<boolean>;
-  /** Maximum attempts WITHOUT a suffix before switching to suffix mode.
-   *  Default 3. With 33,043 default combinations and ~150 existing
-   *  tenants, p(collision) < 1% — 3 attempts are more than sufficient. */
-  readonly maxCleanAttempts?: number;
-  /** Suffix length in collision mode. Default 3 (= 32,768 combinations
-   *  per word pair). */
-  readonly suffixLength?: number;
-  /** Hard cap on total attempts before giving up. Default 20.
-   *  Rarely reached in practice — if it is, the word list may be empty or
-   *  isAvailable() may return false consistently (DB bug). */
-  readonly maxTotalAttempts?: number;
   readonly separator?: string;
   readonly adjectives?: readonly string[];
   readonly nouns?: readonly string[];
 };
 
-/** Generates a unique Adj-Noun slug by trying up to maxCleanAttempts
- *  clean word pairs, then using a random suffix up to maxTotal-
- *  Attempts. Throws if that also fails (= the caller has a bug
- *  in isAvailable, or the word list is defective).
+/** Generates a unique Adj-Noun slug by trying 3 clean word pairs, then
+ *  pairs with a random suffix, 20 attempts in total. Throws if that also
+ *  fails (= the caller has a bug in isAvailable, or the word list is defective).
  *
  *  Example:
  *    const slug = await generateUniqueName({
@@ -111,31 +105,22 @@ export type GenerateUniqueNameOptions = {
  *    // → "happy-cloud" or "happy-cloud-k8x" on collision
  */
 export async function generateUniqueName(options: GenerateUniqueNameOptions): Promise<string> {
-  const maxClean = options.maxCleanAttempts ?? 3;
-  const suffixLength = options.suffixLength ?? 3;
-  const maxTotal = options.maxTotalAttempts ?? 20;
-  if (maxClean > maxTotal) {
-    throw new Error(
-      `generateUniqueName: maxCleanAttempts (${maxClean}) must not exceed maxTotalAttempts (${maxTotal})`,
-    );
-  }
-
   const baseOptions: AdjNounNameOptions = {
     ...(options.separator !== undefined && { separator: options.separator }),
     ...(options.adjectives !== undefined && { adjectives: options.adjectives }),
     ...(options.nouns !== undefined && { nouns: options.nouns }),
   };
 
-  for (let i = 0; i < maxTotal; i++) {
-    const useSuffix = i >= maxClean;
+  for (let i = 0; i < MAX_TOTAL_ATTEMPTS; i++) {
+    const useSuffix = i >= MAX_CLEAN_ATTEMPTS;
     const name = generateAdjNounName(
-      useSuffix ? { ...baseOptions, suffix: { length: suffixLength } } : baseOptions,
+      useSuffix ? { ...baseOptions, suffix: { length: COLLISION_SUFFIX_LENGTH } } : baseOptions,
     );
     if (await options.isAvailable(name)) return name;
   }
 
   throw new Error(
-    `generateUniqueName: failed to find available name after ${maxTotal} attempts. ` +
+    `generateUniqueName: failed to find available name after ${MAX_TOTAL_ATTEMPTS} attempts. ` +
       `Wordlists may be exhausted, or isAvailable() returns false unconditionally.`,
   );
 }

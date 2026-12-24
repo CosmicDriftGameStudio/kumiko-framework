@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-12
-evidence: "packages/server-runtime/src/list-defaults.ts (listDefaults); packages/framework/src/engine/boot-validator/list-defaults.ts; packages/renderer/src/web/primitives/lightbox.tsx (actions, showPosition); packages/renderer/src/web/app/nav.tsx (searchParams); kumiko-framework#3570 (chart axes and height, ModeSwitch pill, LanguageSwitcher chip, useQuery concurrency); d5b87a19e (Lightbox paging); packages/renderer/src/hooks/use-query.ts; packages/renderer/src/web/widgets/charts.tsx; packages/renderer/src/web/widgets/mode-switch.tsx; packages/renderer/src/web/layout/language-switcher.tsx; packages/renderer/src/primitives.tsx; packages/types/src/screen-list-table.ts; packages/renderer/src/web/primitives/data-table/; packages/renderer/src/web/app/session-list-state-store.ts; packages/types/src/screen-list-bulk.ts; packages/renderer/src/app/list-bulk-actions.ts; packages/renderer/src/hooks/use-bulk-run.ts; samples/recipes/list-table-options; packages/framework/src/api/routes.ts (query-batch)"
+evidence: "packages/server-runtime/src/list-defaults.ts (listDefaults); packages/framework/src/engine/boot-validator/list-defaults.ts; packages/renderer/src/web/primitives/lightbox.tsx (actions); packages/renderer/src/web/app/nav.tsx (searchParams); kumiko-framework#3570 (chart axes and height, ModeSwitch pill, LanguageSwitcher chip, useQuery concurrency); d5b87a19e (Lightbox paging); packages/renderer/src/hooks/use-query.ts; packages/renderer/src/web/widgets/charts.tsx; packages/renderer/src/web/widgets/mode-switch.tsx; packages/renderer/src/web/layout/language-switcher.tsx; packages/renderer/src/primitives.tsx; packages/types/src/screen-list-table.ts; packages/renderer/src/web/primitives/data-table/; packages/renderer/src/web/app/session-list-state-store.ts; packages/types/src/screen-list-bulk.ts; packages/renderer/src/app/list-bulk-actions.ts; packages/renderer/src/hooks/use-bulk-run.ts; samples/recipes/list-table-options; packages/framework/src/api/routes.ts (query-batch)"
 ---
 
 # Renderer widget options
@@ -135,7 +135,6 @@ These four charts from `@cosmicdrift/kumiko-renderer/web` cover numeric x axes (
 |---|---|---|
 | `rows` | `{ key; label; value }[]` | Sorted by absolute value, largest first. The widest bar fills half of the track. |
 | `formatValue` | `(value: number) => string` | Value text next to the bar. |
-| `positiveTone`, `negativeTone` | `"positive" \| "negative" \| "active" \| "neutral"` | Defaults `"positive"` and `"negative"`. |
 | `ariaLabel`, `testId` | | |
 
 ```tsx
@@ -226,7 +225,7 @@ The intro text beside the rail follows the current step's `description` and fall
 
 ## `LanguageSwitcher`: `variant="chip"`
 
-`LanguageSwitcher` takes `variant: "default" | "chip"`. `chip` renders a compact monospace chip with the uppercase locale code in a border and ignores `icon` and `triggerContent`. The `aria-label` and `title` stay the translated label.
+`LanguageSwitcher` takes `variant: "default" | "chip"`. `chip` renders a compact monospace chip with the uppercase locale code in a border and ignores `icon`. The `aria-label` and `title` stay the translated label.
 
 ```tsx
 <LanguageSwitcher variant="chip" locales={[{ code: "de", label: "Deutsch" }, { code: "en", label: "English" }]} />
@@ -248,7 +247,7 @@ The `Lightbox` primitive takes either one image or a browsable set. With a set t
 
 Previous and next buttons, a `{current} / {total}` counter and the left and right arrow keys appear when there is more than one image. Navigation wraps at both ends. An `index` outside the set is clamped. The single-image form (`src`, `alt`) is unchanged and shows no controls. The labels come from `kumiko.lightbox.previous`, `kumiko.lightbox.next` and `kumiko.lightbox.position`.
 
-`actions` takes nodes for the top-left corner, for example a download button. With a set, the app knows the shown image from its own `index`. `showPosition={false}` hides the counter, for images that already carry their own numbering. Paging buttons and arrow keys stay.
+`actions` takes nodes for the top-left corner, for example a download button. With a set, the app knows the shown image from its own `index`.
 
 ```tsx illustration
 <Lightbox
@@ -257,7 +256,6 @@ Previous and next buttons, a `{current} / {total}` counter and the left and righ
   images={images}
   index={index}
   onIndexChange={setIndex}
-  showPosition={false}
   actions={<a href={images[index].src} download>{t("photo.download")}</a>}
 />
 ```

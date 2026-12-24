@@ -26,9 +26,6 @@
 | <a id="action-form-preview-type-to-confirm-blank"></a>`action-form-preview/type-to-confirm-blank` | actionForm typeToConfirm is a non-empty string or names a form field. | Give typeToConfirm the text to type, or { field } of a form field. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-field-type"></a>`action-form-preview/type-to-confirm-field-type` | actionForm typeToConfirm.field names a text field. | Name a text field, whose value the user can type, or give typeToConfirm a fixed string. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 | <a id="action-form-preview-type-to-confirm-field-unknown"></a>`action-form-preview/type-to-confirm-field-unknown` | actionForm typeToConfirm.field names a field of the form. | Name an existing field of the form. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
-| <a id="action-form-preview-type-to-confirm-input-field-not-typeable"></a>`action-form-preview/type-to-confirm-input-field-not-typeable` | actionForm typeToConfirm.inputField is shown as an editable field in the layout (not readOnly, not visible: false). | Add the field to a layout section without readOnly: true or visible: false, or drop inputField. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
-| <a id="action-form-preview-type-to-confirm-input-field-same"></a>`action-form-preview/type-to-confirm-input-field-same` | actionForm typeToConfirm.inputField differs from typeToConfirm.field. | Name a second text field as inputField, or drop inputField to get the built-in input. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
-| <a id="action-form-preview-type-to-confirm-input-field-type"></a>`action-form-preview/type-to-confirm-input-field-type` | actionForm typeToConfirm.inputField names a text field of the form. | Name an existing text field of the form, or drop inputField to get the built-in input. | `packages/framework/src/engine/boot-validator/action-form-preview-rules.ts` |
 
 ## agent-effect
 
@@ -315,7 +312,6 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="documents-category-label-unknown-category"></a>`documents/category-label-unknown-category` | categoryLabels only names categories listed in categories. | Add the category to categories or drop its label. | `packages/bundled-features/src/documents/boot-rules.ts` |
-| <a id="documents-negative-expiring-within-days"></a>`documents/negative-expiring-within-days` | expiringWithinDays is not negative. | Pass zero or a positive number. | `packages/bundled-features/src/documents/boot-rules.ts` |
 
 ## embedded-field
 
@@ -386,7 +382,6 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="entity-list-create-cap-without-create"></a>`entity-list/create-cap-without-create` | createCap locks the create button, so the list has one (no allowCreate: false). | Remove createCap or drop allowCreate: false. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
-| <a id="entity-list-create-placement-without-create"></a>`entity-list/create-placement-without-create` | createPlacement "toolbar" moves the create button, so the list has one (no allowCreate: false). | Remove createPlacement or drop allowCreate: false. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-create-screen-unresolved"></a>`entity-list/create-screen-unresolved` | createScreen resolves to a registered screen in the same feature. | Point createScreen at a screen of this feature. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-cross-feature-edit-needs-entity-id"></a>`entity-list/cross-feature-edit-needs-entity-id` | A rowAction navigating to a cross-feature entityEdit screen sets entityId. | Set entityId to the row field naming the target entity's id. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-default-sort-not-listed"></a>`entity-list/default-sort-not-listed` | defaultSort.field is one of the listed columns. | Pick a field from columns or add it there. | `packages/framework/src/engine/boot-validator/entity-list-screens-rules.ts` |

@@ -37,8 +37,6 @@ import {
 } from "./pending-gap-ranges.ts";
 
 const DEFAULT_MAX_ATTEMPTS = 10;
-const DEFAULT_REARM_COOLDOWN_MS = 5 * 60_000;
-const DEFAULT_MAX_REARM_COUNT = 3;
 const DEFAULT_MAX_PENDING_GAP_RANGES = 2_000;
 const PENDING_GAPS_WARN_THRESHOLD = 1000;
 // Backoff for a consumer whose pass THREW (infra failure, not a poisoned event): doubles per
@@ -206,14 +204,8 @@ async function deliverAndPersist(tx: DbTx, turn: TurnSubject, state: ConsumerSta
 }
 
 async function runTurnTransaction(tx: DbTx, turn: TurnSubject) {
-  const { consumer, instanceId, key, options, reportedDeadConsumers } = turn;
-  const acquired = await acquireConsumerState(
-    tx,
-    consumer.name,
-    instanceId,
-    options.rearmCooldownMs ?? DEFAULT_REARM_COOLDOWN_MS,
-    options.maxRearmCount ?? DEFAULT_MAX_REARM_COUNT,
-  );
+  const { consumer, instanceId, key, reportedDeadConsumers } = turn;
+  const acquired = await acquireConsumerState(tx, consumer.name, instanceId);
   if (acquired.skip === null) {
     // Also after a successful auto-rearm: a future exhaustion must be reported again.
     reportedDeadConsumers.delete(key);

@@ -1,5 +1,5 @@
-// The mechanics of the three /auth/mfa routes: body validation, dispatch, session minting, their own
-// rate limiters and the error-status mapping. Challenge tokens and TOTP checks live in auth-mfa.
+// The mechanics of the three /auth/mfa routes: body validation, dispatch, session minting and their
+// own rate limiters. Challenge tokens and TOTP checks live in auth-mfa.
 
 import { describe, expect, test } from "bun:test";
 import { getSetCookies } from "@cosmicdrift/kumiko-testing/helpers";
@@ -24,7 +24,6 @@ import {
 type RouteSettings = {
   readonly handler: string | undefined;
   readonly rateLimit: AuthRoutesConfig["mfaVerifyRateLimit"];
-  readonly errorStatusMap?: AuthRoutesConfig["mfaVerifyErrorStatusMap"];
 };
 
 type MfaRoute = {
@@ -57,10 +56,9 @@ const VERIFY: MfaRoute = {
   body: { challengeToken: "opaque-challenge-token", code: "123456" },
   malformed: { challengeToken: "t" },
   success: sessionOf("mfa-verify-success"),
-  configOf: ({ handler, rateLimit, errorStatusMap }) => ({
+  configOf: ({ handler, rateLimit }) => ({
     mfaVerifyHandler: handler,
     mfaVerifyRateLimit: rateLimit,
-    mfaVerifyErrorStatusMap: errorStatusMap,
     switchTenantMfaGateHandler: SWITCH_TENANT_GATE,
   }),
 };
@@ -71,10 +69,9 @@ const PREAUTH_CONFIRM: MfaRoute = {
   body: { setupToken: "secret-carrying-setup-token", code: "123456" },
   malformed: { setupToken: "t" },
   success: sessionOf("mfa-preauth-confirm-success"),
-  configOf: ({ handler, rateLimit, errorStatusMap }) => ({
+  configOf: ({ handler, rateLimit }) => ({
     mfaPreauthConfirmHandler: handler,
     mfaPreauthConfirmRateLimit: rateLimit,
-    mfaPreauthConfirmErrorStatusMap: errorStatusMap,
   }),
 };
 
@@ -84,10 +81,9 @@ const PREAUTH_ENABLE_START: MfaRoute = {
   body: { preauthSetupToken: "opaque-preauth-token", accountLabel: "a@b.c" },
   malformed: { preauthSetupToken: "t" },
   success: { isSuccess: true, data: SETUP },
-  configOf: ({ handler, rateLimit, errorStatusMap }) => ({
+  configOf: ({ handler, rateLimit }) => ({
     mfaPreauthEnableStartHandler: handler,
     mfaPreauthEnableStartRateLimit: rateLimit,
-    mfaPreauthEnableStartErrorStatusMap: errorStatusMap,
   }),
 };
 
@@ -127,16 +123,7 @@ describe.each([VERIFY, PREAUTH_CONFIRM, PREAUTH_ENABLE_START])("POST $path", (ro
     expect(writes).toEqual([]);
   });
 
-  test("a handler failure maps through the route's own error-status map", async () => {
-    const res = await mount(route, {
-      result: REJECTED,
-      errorStatusMap: { invalid_totp_code: 401 },
-    }).attempt();
-    expect(res.status).toBe(401);
-    expect(await res.json()).toMatchObject({ isSuccess: false });
-  });
-
-  test("an unmapped handler failure falls back to the error's own httpStatus", async () => {
+  test("a handler failure answers with the error's own httpStatus", async () => {
     const boom = new InternalError({ message: "boom" });
     const { attempt } = mount(route, { result: { isSuccess: false, error: boom } });
     expect((await attempt()).status).toBe(500);
