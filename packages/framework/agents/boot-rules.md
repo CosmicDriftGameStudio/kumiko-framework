@@ -384,7 +384,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
-| <a id="entity-list-arrange-with-pages"></a>`entity-list/arrange-with-pages` | A list with expandableRow.arrange does not use pagination: "pages". | Remove pagination: "pages" or expandableRow.arrange. | `packages/framework/src/engine/boot-validator/entity-list-screens-rules.ts` |
+| <a id="entity-list-arrange-with-pages"></a>`entity-list/arrange-with-pages` | A list with expandableRow.arrange sets pagination: false. | Set pagination: false or remove expandableRow.arrange. | `packages/framework/src/engine/boot-validator/entity-list-screens-rules.ts` |
 | <a id="entity-list-create-cap-without-create"></a>`entity-list/create-cap-without-create` | createCap locks the create button, so the list has one (no allowCreate: false). | Remove createCap or drop allowCreate: false. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-create-placement-without-create"></a>`entity-list/create-placement-without-create` | createPlacement "toolbar" moves the create button, so the list has one (no allowCreate: false). | Remove createPlacement or drop allowCreate: false. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-create-screen-unresolved"></a>`entity-list/create-screen-unresolved` | createScreen resolves to a registered screen in the same feature. | Point createScreen at a screen of this feature. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |

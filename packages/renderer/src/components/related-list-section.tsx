@@ -68,7 +68,7 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
   const locale = useOptionalLocale();
   const rowLook = useRelatedListRowLook(section);
   const nav = useNav();
-  // A sorted, searched or filtered list does not show the stored order, so its rows stay put.
+  // A sorted, searched, filtered or grouped list does not show the stored order, so its rows stay put.
   const arrangeApi = useArrange();
   const arrangeParentId = useArrangeParentId();
   const table = useRelatedListTable(section, featureName);
@@ -131,7 +131,10 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
         />
       }
       content={
-        <ArrangeProvider api={list.atDefault ? arrangeApi : undefined} parentId={arrangeParentId}>
+        <ArrangeProvider
+          api={list.atDefault && list.groupField === undefined ? arrangeApi : undefined}
+          parentId={arrangeParentId}
+        >
           <RelatedListContent
             {...props}
             translate={effectiveTranslate}

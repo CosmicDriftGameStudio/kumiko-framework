@@ -9,11 +9,17 @@ export type GroupState = "checked" | "partial" | "unchecked";
 
 export type VisibleGroup = OptionGroup & { readonly expanded: boolean };
 
-/** An option whose `parent` is not among the options stands on its own, so nothing silently disappears. */
+/** Groups are one level deep; an option without a group to sit in stands on its own, so nothing silently disappears. */
 export function groupsOf(options: readonly SelectOptionEntry[]): readonly OptionGroup[] {
-  const known = new Set(options.map((option) => option.value));
-  const isMember = (option: SelectOptionEntry): boolean =>
-    option.parent !== undefined && option.parent !== option.value && known.has(option.parent);
+  const byValue = new Map(options.map((option) => [option.value, option]));
+  const knownParentOf = (option: SelectOptionEntry): SelectOptionEntry | undefined =>
+    option.parent === undefined || option.parent === option.value
+      ? undefined
+      : byValue.get(option.parent);
+  const isMember = (option: SelectOptionEntry): boolean => {
+    const parent = knownParentOf(option);
+    return parent !== undefined && knownParentOf(parent) === undefined;
+  };
   return options
     .filter((option) => !isMember(option))
     .map((option) => ({

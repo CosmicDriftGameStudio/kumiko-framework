@@ -788,6 +788,7 @@ function EntityListBody({
   // Dragging sets the stored order, so it needs the whole list in exactly that order.
   const showsStoredOrder =
     !trashActive &&
+    listTable.groupField === undefined &&
     activeNamedFilter === undefined &&
     !isListNarrowed(urlState.q, urlState.filters, defaultFilters) &&
     (urlState.sort === undefined || urlState.sort === null);

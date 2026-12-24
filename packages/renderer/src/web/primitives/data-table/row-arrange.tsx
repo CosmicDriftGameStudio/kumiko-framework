@@ -49,6 +49,8 @@ type ArrangeBoard = {
   readonly entries: Map<string, GripEntry>;
   /** Grip that keeps the keyboard focus while its row moves. */
   readonly focusId: { current: string | null };
+  /** Set while a move is being stored: the rows do not show its order yet. */
+  readonly moving: { current: boolean };
   readonly rows: () => readonly ArrangeRow[];
   readonly start: (id: string) => void;
   readonly moveTo: (pointer: Pointer) => void;
@@ -102,6 +104,7 @@ function useArrangeBoard(): ArrangeBoard {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [entries] = useState(() => new Map<string, GripEntry>());
   const focusId = useRef<string | null>(null);
+  const moving = useRef(false);
   const active = useRef<{
     id: string;
     from: ArrangePosition;
@@ -155,6 +158,7 @@ function useArrangeBoard(): ArrangeBoard {
   };
 
   const start = (id: string): void => {
+    if (moving.current) return;
     const from = arrangePositionOf(rows(), id);
     if (from === undefined) return;
     active.current = { id, from, pointer: undefined };
@@ -211,7 +215,7 @@ function useArrangeBoard(): ArrangeBoard {
     return () => window.removeEventListener("pointerdown", releaseFocus, true);
   }, []);
 
-  return { drag, entries, focusId, rows, start, moveTo, abort: stop, finish };
+  return { drag, entries, focusId, moving, rows, start, moveTo, abort: stop, finish };
 }
 
 /** One board per tree of tables: the sub-tables of expanded rows join the outer one. */
@@ -313,15 +317,20 @@ export function RowArrangeGrip({
   });
 
   const move = (from: ArrangePosition, to: ArrangePosition): void => {
-    if (api === undefined || board === null) return;
+    if (api === undefined || board === null || board.moving.current) return;
     const parentLabel = to.parentId === null ? undefined : board.entries.get(to.parentId)?.label;
-    void api.move({
-      id: rowId,
-      label,
-      from,
-      to,
-      ...(parentLabel !== undefined && { parentLabel }),
-    });
+    board.moving.current = true;
+    void api
+      .move({
+        id: rowId,
+        label,
+        from,
+        to,
+        ...(parentLabel !== undefined && { parentLabel }),
+      })
+      .finally(() => {
+        board.moving.current = false;
+      });
   };
 
   const drag = usePointerDrag({

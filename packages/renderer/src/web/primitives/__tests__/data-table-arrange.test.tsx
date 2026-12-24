@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ArrangeApi, ArrangeProvider } from "../../../app/arrange-context.tsx";
 import type { DataTableProps } from "../../../index.ts";
 import { atViewportWidth } from "../../__tests__/test-utils.tsx";
@@ -96,15 +96,34 @@ describe("DataTable arranging rows", () => {
     expect(screen.getByTestId("row-r2").getAttribute("data-arrange-dragged")).toBeNull();
   });
 
-  test("arrow keys move a row by one place", () => {
+  test("arrow keys move a row by one place", async () => {
     const { move } = renderArranged();
     layOutRows(["r1", "r2"]);
 
     fireEvent.keyDown(gripOf("r2"), { key: "ArrowUp" });
     expect(move.mock.calls[0]?.[0].to).toEqual({ parentId: null, beforeId: "r1" });
 
+    await act(async () => {});
     fireEvent.keyDown(gripOf("r1"), { key: "ArrowDown" });
     expect(move.mock.calls[1]?.[0].to).toEqual({ parentId: null, beforeId: null });
+  });
+
+  test("while a move is stored neither a key nor a drag starts another one", async () => {
+    const { move } = renderArranged();
+    const stored = Promise.withResolvers<boolean>();
+    move.mockImplementationOnce(() => stored.promise);
+    layOutRows(["r1", "r2"]);
+    const grip = gripOf("r2");
+
+    fireEvent.keyDown(grip, { key: "ArrowUp" });
+    fireEvent.keyDown(grip, { key: "ArrowUp" });
+    dragTo(grip, 60, 5);
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 5 });
+    expect(move).toHaveBeenCalledTimes(1);
+
+    await act(async () => stored.resolve(true));
+    fireEvent.keyDown(grip, { key: "ArrowUp" });
+    expect(move).toHaveBeenCalledTimes(2);
   });
 
   test("a sub-row dropped on another row joins it and names it while dragging", () => {

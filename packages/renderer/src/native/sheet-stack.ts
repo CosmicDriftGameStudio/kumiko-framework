@@ -24,8 +24,8 @@ export type SheetStack = {
 
 export type CoveringPage = {
   readonly stack: SheetStack;
-  /** A sheet did its work there and closed by itself, not by the user. */
-  readonly onSheetDone?: () => void;
+  /** A sheet shown there closed; `byUser` is false when it closed itself after its work. */
+  readonly onSheetClosed?: (byUser: boolean) => void;
 };
 
 /** Open sheets of one screen in stacking order; every change in one tick reaches `apply` as one step. `apply` returns whether the navigation took the step. */

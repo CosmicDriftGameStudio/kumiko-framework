@@ -265,7 +265,7 @@ type SheetStackHostProps = {
   readonly children: ReactNode;
   /** The stack of the page below, whose sheets rise over this page. */
   readonly covers?: SheetStack | undefined;
-  readonly onSheetDone?: () => void;
+  readonly onSheetClosed?: (byUser: boolean) => void;
 };
 
 /** The stack that shows the sheets of this page; undefined where sheets are drawn. */
@@ -273,7 +273,7 @@ export function useSheetStack(): SheetStack | undefined {
   return useContext(SheetStackContext)?.stack;
 }
 
-function ActiveSheetStackHost({ children, covers, onSheetDone }: SheetStackHostProps): ReactNode {
+function ActiveSheetStackHost({ children, covers, onSheetClosed }: SheetStackHostProps): ReactNode {
   const styles = useThemedStyles(systemSheetStyles);
   const t = useTranslation();
   const theme = useNativeTheme();
@@ -290,10 +290,14 @@ function ActiveSheetStackHost({ children, covers, onSheetDone }: SheetStackHostP
       return true;
     }),
   );
-  const latestSheetDone = useRef(onSheetDone);
-  latestSheetDone.current = onSheetDone;
+  const latestSheetClosed = useRef(onSheetClosed);
+  latestSheetClosed.current = onSheetClosed;
   useEffect(
-    () => covers?.coverWith({ stack, onSheetDone: () => latestSheetDone.current?.() }),
+    () =>
+      covers?.coverWith({
+        stack,
+        onSheetClosed: (byUser) => latestSheetClosed.current?.(byUser),
+      }),
     [covers, stack],
   );
   // The page can close together with its sheet; its navigation takes nothing after that.
@@ -418,7 +422,7 @@ function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetS
     return () => {
       shownOn.current = undefined;
       page.stack.hide(id);
-      if (!closedByUser.current) page.onSheetDone?.();
+      page.onSheetClosed?.(closedByUser.current);
     };
   }, [visible, stack, id]);
   // Keeps remote search hits and the like current; the host root never reads the entries.

@@ -421,9 +421,9 @@ function validateEntityListPaging(
     });
   }
   // A drop can target any record of the stored order, so all of them have to be loaded.
-  if (screen.expandableRow?.arrange !== undefined && screen.pagination === "pages") {
+  if (screen.expandableRow?.arrange !== undefined && screen.pagination !== false) {
     throw bootRuleError(ENTITY_LIST_RULES.arrangeWithPages, {
-      message: `${site.where} sets expandableRow.arrange with pagination "pages" — a row could not be moved to another page. Remove pagination: "pages" or arrange.`,
+      message: `${site.where} sets expandableRow.arrange on a paged list (pagination "${screen.pagination ?? "pages"}") — a row could not be moved past the loaded ones. Set pagination: false or remove arrange.`,
     });
   }
   validateListTableOptions(

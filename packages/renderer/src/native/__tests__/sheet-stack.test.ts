@@ -19,10 +19,10 @@ function setup() {
 describe("a page over the page of a stack", () => {
   test("the uppermost page shows its sheets, until it leaves", () => {
     const [list, product, component] = [setup().stack, setup().stack, setup().stack];
-    const onSheetDone = (): void => {};
+    const onSheetClosed = (): void => {};
     expect(list.top().stack).toBe(list);
-    const leaveProduct = list.coverWith({ stack: product, onSheetDone });
-    expect(list.top()).toEqual({ stack: product, onSheetDone });
+    const leaveProduct = list.coverWith({ stack: product, onSheetClosed });
+    expect(list.top()).toEqual({ stack: product, onSheetClosed });
     const leaveComponent = product.coverWith({ stack: component });
     expect(list.top().stack).toBe(component);
     leaveComponent();

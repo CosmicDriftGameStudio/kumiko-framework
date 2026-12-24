@@ -23,6 +23,11 @@ describe("grouped multi-select", () => {
     expect(FRUIT.members.map((member) => member.value)).toEqual(["apple", "pear"]);
   });
 
+  test("an option on a third level stands on its own", () => {
+    const groups = groupsOf([...OPTIONS, { value: "seed", label: "Seed", parent: "apple" }]);
+    expect(groups.map((group) => group.option.value)).toEqual(["fruit", "bread", "lost", "seed"]);
+  });
+
   test("checking a group checks all members, in option order", () => {
     expect(toggleGroup(OPTIONS, ["bread"], FRUIT)).toEqual(["fruit", "apple", "pear", "bread"]);
     expect(toggleGroup(OPTIONS, ["fruit", "apple", "pear", "bread"], FRUIT)).toEqual(["bread"]);

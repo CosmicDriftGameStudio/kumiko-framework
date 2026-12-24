@@ -57,9 +57,10 @@ export function RowDetailScreen({
   const page = (
     <SheetStackHost
       covers={origin?.sheets}
-      onSheetDone={() => {
-        if (leavesAfterSheet.current) leave();
+      onSheetClosed={(byUser) => {
+        const actionDone = leavesAfterSheet.current && !byUser;
         leavesAfterSheet.current = false;
+        if (actionDone) leave();
       }}
     >
       <RowDetailView
