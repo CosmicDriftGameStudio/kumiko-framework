@@ -54,3 +54,38 @@ export function handlerInputJsonSchema(
   inputJsonSchemaByDef.set(def, schema);
   return schema;
 }
+
+// `date-time` keeps its pattern: only the pattern says whether an offset is accepted.
+const FORMATS_THAT_SAY_IT_ALL: ReadonlySet<unknown> = new Set(["uuid", "date"]);
+
+function withoutRepeatedPatterns(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutRepeatedPatterns);
+  if (!isPlainObject(node)) return node;
+  const formatSaysItAll = FORMATS_THAT_SAY_IT_ALL.has(node["format"]);
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([key]) => !(key === "pattern" && formatSaysItAll))
+      .map(([key, value]) => [key, withoutRepeatedPatterns(value)]),
+  );
+}
+
+const agentSchemaByInputSchema = new WeakMap<object, Readonly<Record<string, unknown>>>();
+
+/** The input schema as a model reads it: every character is paid for as context, and the
+ *  handler validates the input anyway. The API docs keep the full schema. */
+export function agentInputJsonSchema(
+  def: QueryHandlerDef | WriteHandlerDef,
+): Readonly<Record<string, unknown>> | undefined {
+  const inputSchema = handlerInputJsonSchema(def);
+  if (inputSchema === undefined) return undefined;
+  let agentSchema = agentSchemaByInputSchema.get(inputSchema);
+  if (agentSchema === undefined) {
+    agentSchema = Object.fromEntries(
+      Object.entries(inputSchema)
+        .filter(([key]) => key !== "$schema")
+        .map(([key, value]) => [key, withoutRepeatedPatterns(value)]),
+    );
+    agentSchemaByInputSchema.set(inputSchema, agentSchema);
+  }
+  return agentSchema;
+}

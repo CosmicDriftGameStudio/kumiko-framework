@@ -12,7 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { reachableQueryEntity } from "./entity-tools.ts";
-import { handlerInputJsonSchema } from "./handler-schema.ts";
+import { agentInputJsonSchema } from "./handler-schema.ts";
 import { entryAsLabels, labelsForSuffix, pickLabel, screenTitleLabels } from "./labels.ts";
 import { recordManifestDenyQns } from "./manifest-deny-qns.ts";
 import type {
@@ -176,7 +176,7 @@ function buildHandlerEntry(
     def.description !== undefined && def.description !== "" ? def.description : undefined;
 
   // Left out rather than shipped as a broken tool when the schema isn't expressible.
-  const inputSchema = handlerInputJsonSchema(def);
+  const inputSchema = agentInputJsonSchema(def);
   if (inputSchema === undefined) return undefined;
 
   const entity = registry.getHandlerEntity(qn);
