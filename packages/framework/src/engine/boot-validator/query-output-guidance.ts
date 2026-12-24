@@ -40,6 +40,8 @@ export function phoneRowFieldRefs(phoneRow: ListPhoneRow | undefined): GuidanceF
   return definedRefs([
     { option: "phoneRow.summaryField", field: phoneRow?.summaryField },
     { option: "phoneRow.pageStatusField", field: phoneRow?.pageStatusField },
+    { option: "phoneRow.countField", field: phoneRow?.countField },
+    { option: "phoneRow.countLabelField", field: phoneRow?.countLabelField },
     { option: "phoneRow.link.titleField", field: phoneRow?.link?.titleField },
     { option: "phoneRow.link.detailField", field: phoneRow?.link?.detailField },
     { option: "phoneRow.link.entityIdField", field: phoneRow?.link?.entityIdField },
