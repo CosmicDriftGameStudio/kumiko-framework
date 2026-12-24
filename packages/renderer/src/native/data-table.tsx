@@ -191,6 +191,7 @@ function useScreenListHeader(
   bar: SelectionBarModel | undefined,
   startSelect: (() => void) | undefined,
   expandAll: HeaderButtonSpec | undefined,
+  arranged: boolean,
 ) {
   const t = useTranslation();
   const { sfSymbolFor } = useSystemControls();
@@ -217,6 +218,8 @@ function useScreenListHeader(
   // Beside the text button at the other end a bare plus would be the odd one out.
   const namesCreate = wide && expandAll !== undefined;
   const ownsHeader = screenHeader !== undefined;
+  // Android's floating button would cover the openers at the end of the rows.
+  const createFloats = Platform.OS === "android" && !arranged;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
@@ -234,9 +237,9 @@ function useScreenListHeader(
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
   useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
   useEffect(() => {
-    // Android reaches the create action through its floating button, and the selection replaces the bar.
+    // The selection replaces the bar.
     const createButtons =
-      create === undefined || Platform.OS === "android"
+      create === undefined || createFloats
         ? []
         : [createButtonSpec(create, reportFailure, namesCreate)];
     screenHeader?.setSpec({
@@ -275,7 +278,7 @@ function useScreenListHeader(
     searchText: searchTextOf(toolbarStart),
     /** The header carries a search, which on the iPhone floats over the bottom of the list. */
     hasSearch: search !== undefined && selecting === undefined,
-    create,
+    floatingCreate: createFloats ? create : undefined,
     /** The toolbar's other actions, moved into the "more" menu while the list owns the header. */
     menuActions,
     /** The navigation header is this list's: it holds the selection bar and the create action. */
@@ -612,7 +615,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const hasBoard = useRef(arranged);
   if (arranged) hasBoard.current = true;
   const expandAll = useExpandAll(props, arranged);
-  const header = useScreenListHeader(props, bar, start, expandAll.button);
+  const header = useScreenListHeader(props, bar, start, expandAll.button, hasBoard.current);
   const { ownsHeader } = header;
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const searchInset = useSearchCapsuleInset(header.hasSearch);
@@ -727,7 +730,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         inListBar={ownsHeader || !onAndroid ? undefined : bar}
         toolbar={Platform.OS === "ios" ? bar : undefined}
         selecting={selecting}
-        create={ownsHeader ? header.create : undefined}
+        create={ownsHeader ? header.floatingCreate : undefined}
         notice={props.toolbarNotice}
       >
         {hasBoard.current ? (

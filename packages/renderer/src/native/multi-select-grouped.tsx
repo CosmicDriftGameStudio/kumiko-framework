@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { SelectOptionEntry } from "../components/availability-options-select.tsx";
 import type { GroupedSelectionViewProps } from "../components/multi-select-grouped.tsx";
 import type { GroupState } from "../components/multi-select-grouped-model.ts";
@@ -16,7 +16,7 @@ const ROW_INSET = 16;
 const groupedStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    root: { gap: 8 },
+    root: { gap: 8, marginTop: Platform.OS === "android" ? 8 : 0 },
     search: {
       flexDirection: "row",
       alignItems: "center",
@@ -35,7 +35,8 @@ const groupedStyles = createThemedStyles((colors) => {
     },
     card: { backgroundColor: colors.card, ...fieldCardShape(colors), overflow: "hidden" },
     row: { flexDirection: "row", alignItems: "center" },
-    member: { paddingLeft: MARKER_SIZE + 12 },
+    // Overlaps the row above: rounded to whole pixels, two filled rows can leave a light line between them.
+    member: { paddingLeft: MARKER_SIZE + 12, marginTop: -StyleSheet.hairlineWidth },
     selected: { backgroundColor: colors.statusActiveSurface },
     choose: {
       flex: 1,

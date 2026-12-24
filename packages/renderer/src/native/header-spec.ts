@@ -20,6 +20,8 @@ export type HeaderMenuEntrySpec = {
 };
 
 /** One system button in the right of the navigation header. */
+export const CREATE_BUTTON_KEY = "create";
+
 export type HeaderButtonSpec = {
   readonly key: string;
   readonly label: string;

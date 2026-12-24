@@ -47,6 +47,7 @@ const arrangeStyles = createThemedStyles((colors) => {
     },
     away: { height: 0, overflow: "hidden", opacity: 0 },
     gap: { backgroundColor: colors.card, paddingHorizontal: 8, paddingVertical: 4 },
+    gapInner: { paddingLeft: INNER_ROW_INDENT + 8 },
     gapLanded: { flexDirection: "row", alignItems: "center", padding: 0 },
     gapFill: { flex: 1, borderRadius: radii.lg, backgroundColor: colors.primaryContainer },
     gapOfCard: {
@@ -195,6 +196,7 @@ function ArrangeGap({
       style={[
         styles.gap,
         { height: drag.height },
+        drag.parentId !== null && !drag.landed && styles.gapInner,
         standsAlone && styles.gapOfCard,
         standsAlone && alone && styles.gapAlone,
         drag.landed && styles.gapLanded,

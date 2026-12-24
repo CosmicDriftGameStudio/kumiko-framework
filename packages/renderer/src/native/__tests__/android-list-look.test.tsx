@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { ContextType, ReactNode } from "react";
+import type { ComponentProps, ContextType, ReactNode } from "react";
 import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -9,6 +9,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Animated, Platform } = await import("react-native");
+const { ArrangeProvider } = await import("../../app/arrange-context.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { Row } = await import("../home-parts.tsx");
 const { CollapsingTitleContext } = await import("../collapsing-title.tsx");
@@ -90,6 +91,38 @@ function sitsOnCard(element: HTMLElement): boolean {
   return false;
 }
 
+const createAction = (
+  <ToolbarActionView
+    action={{ id: "create", label: "New lease", style: "primary", onTrigger: () => {} }}
+    Button={NativeButton}
+    Dialog={NativeDialog}
+    Banner={NativeBanner}
+  />
+);
+
+/** The list as a screen of its own; returns what it puts into the navigation bar. */
+function renderListWithCreate(arrange?: ComponentProps<typeof ArrangeProvider>["api"]) {
+  const specs: HeaderSpec[] = [];
+  render(
+    <InsetListContext value>
+      <ScreenTitleContext value={LIST_TITLE}>
+        <ScreenHeaderContext
+          value={{ setSpec: (spec) => specs.push(spec), enableLargeTitle: () => {} }}
+        >
+          <CollapsingTitleContext
+            value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
+          >
+            <ArrangeProvider api={arrange}>
+              <NativeDataTable {...openableList} toolbarEnd={createAction} />
+            </ArrangeProvider>
+          </CollapsingTitleContext>
+        </ScreenHeaderContext>
+      </ScreenTitleContext>
+    </InsetListContext>,
+  );
+  return specs;
+}
+
 describe("on Android", () => {
   useOs("android");
 
@@ -160,20 +193,20 @@ describe("on Android", () => {
         props={{
           ...openableList,
           rows: [],
-          toolbarEnd: (
-            <ToolbarActionView
-              action={{ id: "create", label: "New lease", style: "primary", onTrigger: () => {} }}
-              Button={NativeButton}
-              Dialog={NativeDialog}
-              Banner={NativeBanner}
-            />
-          ),
+          toolbarEnd: createAction,
         }}
       />,
     );
     expect(screen.queryByTestId("list-empty-create")).toBeNull();
     expect(screen.queryByText("New lease")).toBeNull();
     expect(screen.getByTestId("fab").getAttribute("aria-label")).toBe("New lease");
+  });
+
+  test("a list arranged by hand has its create action in the bar, off the ends of the rows", () => {
+    const specs = renderListWithCreate({ hint: undefined, move: async () => true });
+    const create = specs.at(-1)?.buttons?.find((button) => button.key === "create");
+    expect(create).toMatchObject({ label: "New lease", iconKey: "plus" });
+    expect(screen.queryByTestId("fab")).toBeNull();
   });
 
   test("an empty grouped list also leaves its text off the card", () => {
@@ -211,37 +244,7 @@ describe("on iOS", () => {
   });
 
   test("a list with a create action offers it once, in the navigation bar, with no floating button", () => {
-    const specs: HeaderSpec[] = [];
-    render(
-      <InsetListContext value>
-        <ScreenTitleContext value={LIST_TITLE}>
-          <ScreenHeaderContext
-            value={{ setSpec: (spec) => specs.push(spec), enableLargeTitle: () => {} }}
-          >
-            <CollapsingTitleContext
-              value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
-            >
-              <NativeDataTable
-                {...openableList}
-                toolbarEnd={
-                  <ToolbarActionView
-                    action={{
-                      id: "create",
-                      label: "New lease",
-                      style: "primary",
-                      onTrigger: () => {},
-                    }}
-                    Button={NativeButton}
-                    Dialog={NativeDialog}
-                    Banner={NativeBanner}
-                  />
-                }
-              />
-            </CollapsingTitleContext>
-          </ScreenHeaderContext>
-        </ScreenTitleContext>
-      </InsetListContext>,
-    );
+    const specs = renderListWithCreate();
     const createButtons = specs.at(-1)?.buttons?.filter((button) => button.key === "create");
     expect(createButtons?.map((button) => button.label)).toEqual(["New lease"]);
     expect(screen.queryByTestId("fab")).toBeNull();

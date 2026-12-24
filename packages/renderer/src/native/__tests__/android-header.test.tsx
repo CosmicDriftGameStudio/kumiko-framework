@@ -229,26 +229,19 @@ describe("a list's filter and more menus in the app bar", () => {
     expect(picked).toEqual(["sort:a"]);
   });
 
-  test("a filter button that opens the filter sheet is drawn and pressed like a menu button", () => {
+  test.each([
+    { key: "filter", label: "Filter", iconKey: "filter", opensPopover: true },
+    { key: "create", label: "New lease", iconKey: "plus" },
+  ])("the button $key is drawn and pressed like a menu button", (button) => {
     const pressed: string[] = [];
     const { headerRight } = androidBarOptionsOf(
-      {
-        buttons: [
-          {
-            key: "filter",
-            label: "Filter",
-            iconKey: "filter",
-            opensPopover: true,
-            onPress: () => {},
-          },
-        ],
-      },
+      { buttons: [{ ...button, onPress: () => {} }] },
       { pressLatest: (key) => pressed.push(key), closeLatest: () => {} },
     );
     if (typeof headerRight !== "function") throw new Error("no bar actions");
     render(<View>{headerRight({ canGoBack: true })}</View>);
-    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-    expect(pressed).toEqual(["filter"]);
+    fireEvent.click(screen.getByRole("button", { name: button.label }));
+    expect(pressed).toEqual([button.key]);
   });
 
   test("the fallback sheet heads each section and checks the chosen rows", () => {
