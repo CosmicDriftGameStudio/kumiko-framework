@@ -197,6 +197,12 @@ test("deleting a tag takes it off records of every kind, a second time does noth
   }
 });
 
+test("a tag that no record carries can be deleted", async () => {
+  const admin = userOfNewTenant();
+  await deleteTag(await createTag(admin), admin);
+  expect(await tags(admin)).toEqual([]);
+});
+
 test("another tenant sees neither tags nor assignments", async () => {
   const admin = userOfNewTenant();
   const stranger = userOfNewTenant();
