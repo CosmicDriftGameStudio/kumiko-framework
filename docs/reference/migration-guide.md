@@ -2,7 +2,7 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-18
+verified: 2026-12-24
 ---
 
 # Migration Guide
@@ -14,6 +14,7 @@ Use `kumiko upgrade` to check what's new since your current version.
 
 | Version | Breaking entries |
 | --- | --- |
+| 0.430.0 | 55 |
 | 0.429.0 | 11 |
 | 0.428.0 | 22 |
 | 0.427.0 | 4 |
@@ -23,7 +24,364 @@ Use `kumiko upgrade` to check what's new since your current version.
 | 0.425.0 | 153 |
 | 0.424.1 | 0 |
 | 0.424.0 | 2 |
-| 0.423.0 | 4 |
+
+## 0.430.0
+
+### @cosmicdrift/kumiko-dev-server
+
+**Server bundle and few-shot corpus use fixed externals and scan folders**
+
+**Migration:** `extraBuildOnlyExternals` on buildServerBundle: remove the option, or use `extraRuntimeExternals` for a package that must stay out of the bundle. `scanRoots` on buildFewShotCorpus: remove the option.
+
+### @cosmicdrift/kumiko-document-designer
+
+**German texts of the template overview come from the German language package**
+
+The bundle shared by server and client held the German text next to the English one, and locale-de held the same 419 texts again. Apps that mount `localeDe()` and `localeDeClient()` see the same texts as before; with `address: "formal"` the formal wording now has a single source. An app that shows the document designer in German without the language package sees these texts in English.
+
+**Migration:** Check that the app mounts `localeDe()` on the server and `localeDeClient()` on the client if it shows the document designer in German. Nothing to do when it does.
+
+### @cosmicdrift/kumiko-feature-ast
+
+**Unused fields of the codemod helpers and the entity-ref form field are gone**
+
+**Migration:** Remove `extraFileNames` from a CodemodCliConfig, `extraSkippedDirNames` from collectSourceFiles, `handlerLine` from FileAnalysis and `allowQualified` from an entity-ref field.
+
+### @cosmicdrift/kumiko-guards
+
+**Complexity guard reports from 25 branches on, the hard cap of 40 stays**
+
+The complexity guard reports a function from 25 branches on instead of 15. The hard cap of 40 is unchanged. The lower limit made code longer: functions were split into helpers with a single caller just to stay below it.
+
+**Migration:** Run `kumiko-guards guards --write-baseline --guard="Complexity Check"` once on the bump, and delete the `complexity-budget` markers that the unused-ignore-tags guard then reports.
+
+### @cosmicdrift/kumiko-renderer
+
+**Every list in the web has the reset button for search, sort, page size, facets and date range**
+
+The button appears while something differs from the screen defaults, the trash view included. A list whose toolbar has no other content shows no reset button. The facet-only reset button next to the filters is gone. The phone list is unchanged; its reset still resets the filters only.
+
+**Migration:** `table.resetAll`: remove the option (screens and `listDefaults`). A custom `DataTable` or `RenderList` that passed only `onFilterReset` gets no reset button on the web; pass `resetAll`. Browser tests that click `facet-reset` click `list-reset-all` instead.
+
+**Every actionForm in a web drawer has Cancel in its footer**
+
+A screen with `cancelTarget: false` has none. Cancel asks before discarding unsaved input, like the close button. The phone drawer has no Cancel; on Android, forms that had opted in lose it there, back and the close button stay.
+
+**Migration:** `cancelInDrawer`: remove the option.
+
+**Detail screens always refetch live, lists always have keyboard row navigation**
+
+**Migration:** `live` on a projectionDetail screen: remove the option. `table.keyboardNavigation`: remove the option. Screens that had set either to `false` now behave like all others.
+
+**Record headers always show metrics as tiles**
+
+Screens that used the plain band now show KPI tiles. The flat header of a detail opened in a drawer keeps the band, also for screens that used tiles; the value keeps its tone colour, the tile icon is not drawn.
+
+**Migration:** `metricsStyle`: remove the option. Tests that read `…-metric-<field>-label` or `-value` in a record header read the tile `…-metric-<field>` instead.
+
+**A form-wide error stays right above the buttons on every form**
+
+Applies to entityEdit, configEdit and actionForm. With a pinned action bar the message sits outside the scrolling part; it is scrolled into view only when off screen. Errors of the whole form, of extension sections and of screen actions share the place. Own `Form` primitives draw `errorBanner`.
+
+**Migration:** `formErrorOnTop`: remove the option (also as `RenderEdit` prop). `FormProps.topBanner` is now `errorBanner`; draw it next to your action bar.
+
+**The unused disabledReasonVisible flag is removed**
+
+**Migration:** `disabledReasonVisible`: remove the option. Nothing looks different.
+
+**Drawer opens with focus on the panel**
+
+The Drawer used to focus the first focusable element on open. When that was a consequential action, a reflexive Enter ran it. Focus now starts on the panel container, as the WAI-ARIA dialog pattern advises; the focus trap is unchanged. The new `initialFocus` option (`"container"` default, `"first"`) restores the old behaviour.
+
+**Migration:** Drawers that relied on the first control being focused on open add `initialFocus="first"`.
+
+**Extension submit handlers know about "Save and close"**
+
+`ExtensionSubmitContext` has a new field `saveNow`. A wizard extension can tell "Save and close" (`saveNow: true`) from the finish button (`saveNow: false`), for example to start follow-up work only on finish.
+
+**Migration:** Handlers need no change. Code that calls a submit handler directly (e.g. tests) must pass `saveNow`, for example `{ entityId, saveNow: false }`.
+
+**Shell, navigation and routing have fewer options**
+
+The start workspace is the one with `default: true`, else the first visible one. The language button shows icon and code. The locale prefix in a URL is the locale code. A toast with an action keeps its fixed lifetime.
+
+**Migration:** `initialWorkspaceId`: set `default: true` on the workspace. `resolveDefaultId(visible)` and `resolveActiveWorkspaceId(visible, chosenId)` lose their last argument. `onTopScreenChange`: read the top page from `onStackChange`. `translateFor`: pass a base resolver whose `translate` follows the locale. `mainClassName`, `triggerContent`, `autoIcon`, `actionDurationMs`, `prefixFor`, `storagePrefix` and `defaultScreenTargetEntityId`: remove the option.
+
+**Widgets and primitives have fewer options**
+
+Test ids of table rows and cells are always `row-<id>` and `cell-<id>-<field>`. A set in the lightbox always shows its counter. The drawer backdrop is dimmed and never blurred. The first photo slot spans the full row. Charts switch to the narrow height below 768px.
+
+**Migration:** Remove the options. A host with its own PDF search controls uses `pagesOnly` instead of `hideSearchBar`; it draws the pages without a toolbar, so page jump and zoom go as well.
+
+**Form controller, live refetch and apex pages have fewer options**
+
+Untouched empty fields are always left out of the payload in mode "values". useLiveRefetch always refetches when the search index was updated.
+
+**Migration:** Remove the options. `helperText`, `minDate`, `maxDate`, `leftIcon` and `rightIcon` of the headless primitive contracts were never rendered.
+
+### @cosmicdrift/kumiko-testing
+
+**Reading a test stack after cleanup() throws, and CI e2e runs record no trace**
+
+After `cleanup()` every field of a `TestStack` throws `TestStack: "<key>" was read after cleanup()`, so test processes free the stack's memory; a second `cleanup()` does nothing. Code that needs a value afterwards reads it into a variable first. With `CI` set, `defineAppE2eConfig` records no trace for a local target; failure screenshots stay. The dev server's `stop()` tears down once, later calls return the same promise.
+
+**Migration:** A test that reads a stack field after `cleanup()` reads it into a variable before the cleanup. Nothing else changes for apps.
+
+**A test stack opens 6 database connections instead of 13**
+
+Bun.SQL dials every connection of a pool on the first query, and each one costs Postgres start-up and catalog loading. In an app with 416 integration test files that was a fifth of the CPU time of Postgres. `setupTestStack` and `createTestDb` now default to 4 connections plus 2 for work outside the transaction. Dev and e2e servers keep 10 plus 3.
+
+**Migration:** An integration test that calls `burst` with more than 4 requests fails with "exceeds dbPoolMax 4"; pass `dbPoolMax` with the number of parallel requests to `setupTestStack` or `setupAppTestStack`. A race built with a bare `Promise.all` over more than 4 writes needs the same line to keep its full overlap. The same goes for parallel runs that each hold a lock connection while they use another one; on a pool of 4 they wait for each other until the test times out.
+
+### @cosmicdrift/kumiko-types
+
+**Type fields that nothing read are gone**
+
+**Migration:** Remove `extendSearch` and `uiExtension` from r.extendsRegistrar, `sampling` from the observability options, `baggage` from a SerializedTraceContext, `filterIds` from CursorQueryOptions and `contentLength` from WriteStreamOptions. None of them had an effect.
+
+**Screen definitions have fewer options**
+
+The create button of a list stands in the page header. The footer slot of a wizard stays in the secondary group. typeToConfirm always shows its own input. rowRenderer was never read. The boot rules `entity-list/create-placement-without-create` and `action-form-preview/type-to-confirm-input-field-type`, `-same` and `-not-typeable` are gone with them.
+
+**Migration:** `createPlacement`, `slots.footerPrimary` and `rowRenderer`: remove the option. `typeToConfirm.inputField`: remove it together with the form field it named and the handler's check of that field; the form shows a confirmation input of its own.
+
+### admin-shell
+
+**The admin shell workspaces always have the ids tenant-admin and platform**
+
+Seven settings of the bundled features that no known app sets are gone; what was their default now always applies.
+
+**Migration:** `workspaceIds`: remove the option. For other ids set `registerWorkspaces: false` and register your own workspaces with `collectAdminArea: "tenant"` and `"platform"`.
+
+### auth-email-password
+
+**loginLink next to auth-mfa needs an mfaStatusChecker, and mintSessionAndRespond no longer carries signedInAt**
+
+Booting `auth-email-password` with `loginLink` next to `auth-mfa` now fails unless an `mfaStatusChecker` is wired. `mintSessionAndRespond` drops `signedInAt` unless `signedInNow` or the new `carrySignInFrom` option is given.
+
+**Migration:** Apps that mount `loginLink` together with `auth-mfa` pass an `mfaStatusChecker` to `auth-email-password`. Callers of `mintSessionAndRespond` that relied on a carried `signedInAt` pass `carrySignInFrom` with the session whose sign-in time should carry over, or `signedInNow` for a fresh sign-in.
+
+### auth-mfa
+
+**An admin-reset cleanup provider's remove handler must return { removed: number }**
+
+The mail and the answer of the admin reset name passkeys as removed only when the provider's remove handler reports a removal with `{ removed: number }`.
+
+**Migration:** A cleanup provider registered for the admin reset makes its remove handler return `{ removed: number }` with the number of passkeys it removed.
+
+### cap-overview
+
+**Tier restrictions without a tier binding fail boot**
+
+When tier-engine has tenant restrictions, cap-overview now refuses to boot without `tierBinding`, because the shown limits would ignore the tier. tier-engine exports tierTenantRestrictionsFromFeature for this check.
+
+**Migration:** An app that mounts `cap-overview` next to a `tier-engine` with tenant restrictions passes `tierBinding` to `cap-overview`.
+
+### channel-whatsapp
+
+**WhatsApp sender and recipient may have no phone number**
+
+When a WhatsApp user hides the phone number, Meta sends only a business-scoped user id (`from_user_id`, `recipient_user_id`). Such messages and statuses are now stored instead of skipped. `from` of `message-received` and `throttled` and `recipient` of `status-updated` are nullable in the payload types, in `ReceiveMessageInput` and `RecordStatusInput`, and in the results of `readWhatsappMessagePii`, `readWhatsappThrottledPii` and `readWhatsappStatusPii`, which also return the new `fromUserId`, `sharedPhone` and `recipientUserId`. The new payload fields are encrypted like the phone number and default to null when parsing events stored earlier; stored events are not rewritten.
+
+**Migration:** Handle `from === null` (and `recipient === null`) in code that reads these events or payload types and use `fromUserId` (or `recipientUserId`) to identify the sender, for example as the key of a conversation. Answer such a sender with `toUserId` instead of `to`. Code that only compiles against `from: string` needs a null check. A closed list of message types needs the new `contact_shared`. An app that records event schemas in its migrations runs `kumiko schema generate <name> --accept-event-schemas`; events stored earlier stay readable.
+
+### data-retention
+
+**Deleted rows stay until their retention period is over**
+
+The soft-delete cleanup purged a row and its files once the trash period (30 days by default) was over, even when the entity had to be kept longer under a blockDelete retention. From this version on such a row goes only when both have run out, the trash period and keepFor counted from the reference field of the effective policy (entity, tenant preset, tenant override). For a row whose reference field is empty keepFor counts from its deletion. Months and years in keepFor are now calendar months and years, they were 30 and 365 days. The trash of an entity held by blockDelete no longer shows one period for all rows. When a tenant override is unreadable, or lacks keepFor or strategy and no other policy supplies them, all rows of that entity stay, policy-for answers `override-incomplete`, forgetting a person anonymizes instead of deleting and the shred of a single record is refused; destroying another tenant keeps such rows as well. The destruction of the tenant itself is held back only by a blockDelete below that override, for the period that one names. Rows already deleted and still in the trash are covered from the next cleanup run on; rows purged by earlier runs do not come back. Without data-retention mounted, an entity that declares blockDelete is not purged at all and the job logs a warning.
+
+**Migration:** Check your own user-data delete hooks. Deleted rows of an entity under blockDelete now stay for years, so a hook that anonymizes them through `executor.update` has to pass `includeDeleted: true`, or it fails with not_found and the erasure of the person rolls back.
+
+### delivery
+
+**Mail feedback, address block, address search and delivery hold**
+
+Mails carry an X-Kumiko-Attempt header; a provider report (delivered, undeliverable, mailbox full, spam) is recorded on the attempt via delivery:write:record-mail-feedback. Undeliverable addresses are blocked per tenant (security mails still go out, at most 3 per day). The log filters by address hash, channel, recipient and time; delivery:write:look-up-address turns an address into its hash. SystemAdmins can hold queued sending per tenant, channel or notification type and release it with send or discard. The notification settings on the web and in the native app tell a person when mails to their own address came back (emailBlocked per tenant in delivery:query:notification-settings).
+
+**Migration:** Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the nullable column `address_hash` to `store_delivery_attempts` and the new tables `read_notification_address_blocks` and `read_delivery_holds`. Nothing else to change; provider feedback stays off until a route such as mail-feedback-scaleway is mounted.
+
+**Withdraw notifications whose occasion fell away**
+
+notify() takes an optional subjectKey (1 to 200 characters, no personal data). delivery:write:withdraw (system role only, call it with dispatch.writeAs from a job) records the withdrawal per tenant; waiting sends, also the mail only if unread, end as skipped with the reason withdrawn (shown as Zurückgezogen in the log). The in-app message counts as read and carries resolvedAt, the bell shows a Resolved badge instead of an unread dot. Push sends a collapse key derived from the subjectKey (APNs apns-collapse-id, FCM tag), so the next push replaces the old one; Expo has no such field.
+
+**Migration:** Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the table `read_delivery_withdrawals` and the nullable columns `subject_key` and `resolved_at` (plus an index on tenant and subject key) to `in_app_messages`. InAppInboxRow gains `resolvedAt: string | null`; code that builds such rows by hand adds it.
+
+**buildChannelContext takes one options object**
+
+The optional arguments after `tenantConfig` (filesForTenant, idempotencyKey, log, notifyCallId, subjectKey, platformConfig) moved into one options object.
+
+**Migration:** Pass `{ filesForTenant, idempotencyKey, log, notifyCallId, subjectKey, platformConfig }` as the seventh argument of `buildChannelContext` instead of positional values.
+
+**Internal proof and sender helpers left the delivery index**
+
+`deleteExpiredProofs`, `proofContentSchema`, `sealProofContent`, `storeProof`, `senderIssue`, `SUBSTITUTE_NAMES_DATA_KEY`, `ProofContent`, `StoreProofInput` and `TenantSender` are no longer exported.
+
+**Migration:** Remove imports of these names; they have no replacement. Proofs are written by delivery itself, `openProofContent` stays for reading.
+
+### documents
+
+**A document counts as expiring in the 30 days before its expiry date**
+
+**Migration:** `expiringWithinDays`: remove the option. The boot rule `documents/negative-expiring-within-days` is gone with it.
+
+### folders
+
+**Filed entries in the folder manager always show the file icon**
+
+**Migration:** `leafIcon`: remove it from the `filing` prop.
+
+### framework-core
+
+**Event dispatcher, projection rebuild and batched delete have fixed limits**
+
+A dead consumer is retried 5 minutes after its last write, at most 3 times. A rebuild waits at most 5 seconds for the table lock. deleteManyBatched always runs until no matching row is left.
+
+**Migration:** `eventDispatcher.rearmCooldownMs` and `eventDispatcher.maxRearmCount`: remove the options. `fenceLockTimeoutMs` on rebuildProjection: remove the option. `onMetrics` on both rebuild functions: remove it and use the returned RebuildResult. `maxBatches` on deleteManyBatched: remove the option.
+
+**The MFA routes answer with the status of the handler's error**
+
+**Migration:** Remove the three options. A handler of your own that needs another status returns an error with that httpStatus. `loginErrorStatusMap` is unchanged.
+
+**Unique names, the console provider and the cache sync bus have fewer options**
+
+generateUniqueName tries 3 plain names, then names with a 3 character suffix, 20 attempts in total. The console provider always prints the whole span tree when the root span ends. Every cache sync bus creates its own origin id.
+
+**Migration:** Remove the options `maxCleanAttempts`, `suffixLength` and `maxTotalAttempts` of generateUniqueName, `bufferUntilRoot` of createConsoleProvider and `originId` of createCacheSyncBusOverSignal.
+
+**Live frames can stand for several events and several rows**
+
+One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.
+
+**Migration:** An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as "anything may have changed", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.
+
+**meilisearch peer raised to ^0.64.0**
+
+The Meilisearch search adapter (`@cosmicdrift/kumiko-framework/search/meilisearch`) is built and tested against meilisearch 0.64; the optional peer range moved from `^0.63.0` to ^0.64.0.
+
+**Migration:** Apps with Meilisearch search raise `meilisearch` to `^0.64.0` in their package.json and run `bun install`. Apps without Meilisearch search change nothing.
+
+**Field rules in map form require entity-mapped handlers, as role lists already do**
+
+A field with `access: { write: { Admin: "all" } }` and a write handler that maps to no entity started without a warning, and the handler skipped the field check. The start now fails with "is not mapped to any entity", and with "looks entity-bound" for a query whose name has a colon but no matching entity.
+
+**Migration:** Name the handler "entity:verb", or the query without a colon.
+
+**A delivery proof for security messages needs a stated reason**
+
+Security mails can carry codes or sign-in links that must not stay readable in a stored proof.
+
+**Migration:** Catalog entries of kind `security` with `proof` need `proof: { noCredentials: { reason: "why this mail carries no code and no sign-in link" } }`; boot fails otherwise.
+
+**New boot rules and a stricter unsafeProjectionDelete refuse configurations that used to boot**
+
+Boot errors now name nav/collapsible-not-top-level (remove collapsible or parent), timeline/filter-option-value-invalid (use a declared option value) and the above-tabs stepList rules (set layout.mode "tabs" and do not point a navigate or metric tab at it). unsafeProjectionDelete in tenant mode throws AccessDeniedError for a where clause with a foreign tenantId.
+
+**Migration:** Remove `collapsible` from nav entries that have a parent, give timeline filters only declared option values, set `layout.mode "tabs"` on a form with an above-tabs stepList and point no navigate or metric tab at it. Calls of `unsafeProjectionDelete` in tenant mode filter by the handle's own tenant id only.
+
+**systemStream without tenancy global is refused at start**
+
+Such an entity started fine, but with row-level security on (the default) every write by a tenant failed with a 500. The boot check `entity/system-stream-without-global` now names the feature and the entity.
+
+**Migration:** Declare `tenancy: "global"` on the entity and `r.systemScope()` in its feature, or remove `systemStream` when the rows belong to a tenant.
+
+**unsafeProjectionUpsert no longer writes rows of another tenant**
+
+A pipeline handler that builds the row from its payload could write a `tenantId` other than the caller's. Without row-level security the row was stored. The step now throws `AccessDeniedError` unless the connection runs in system mode.
+
+**Migration:** Set `tenantId` in the row to the tenant of the caller. A handler that writes across tenants on purpose needs a system-mode connection.
+
+### inbound-mail-foundation
+
+**The mailbox connect route is always /api/inbound-mail/connect**
+
+**Migration:** `connectPath`: remove the option from `createInboundMailConnectRoutes` and `inboundMailFoundationClient`, and point own links at `INBOUND_MAIL_CONNECT_PATH`. `oauthReconnectUrl` takes only the mailbox row, without the path in front. `callbackPath` stays.
+
+### jobs
+
+**A job run stuck at running is marked failed after 24 hours**
+
+**Migration:** `staleRunTimeoutHours`: remove the option. Split a job that runs longer than 24 hours into smaller ones. `retentionDays` stays.
+
+### legal-pages
+
+**The legal pages layout takes its styles only through css**
+
+**Migration:** `stylesheetHrefs`: remove the option and pass the stylesheet text as `css`. A `wrapLayout` of your own can still link files.
+
+### lifecycle-mails
+
+**An announcement type with unsubscribe fails boot**
+
+Announcements are notices that unsubscribes must not hold back. A notification type with unsubscribe: true is now refused at boot like one with requiresOptIn (lifecycle-mails/announcement-unsubscribable).
+
+**Migration:** Remove `unsubscribe: true` from the notification type of every announcement, or use another notification type for it.
+
+**tenantHasPushDevices takes only the tenant db handle, and step ids may not start with announcement:**
+
+`tenantHasPushDevices(db)` answers for the tenant of the given handle; the former `tenantId` argument was ignored by tenant-scoped reads and is gone. A lifecycle step id that starts with `announcement:` is refused, because that prefix is reserved for announcements.
+
+**Migration:** Calls of `tenantHasPushDevices(db, tenantId)` become `tenantHasPushDevices(db)` with a db handle bound to the tenant to ask about. Rename lifecycle steps whose id starts with `announcement:`.
+
+### managed-pages
+
+**A managed page opened without lang is served in English**
+
+**Migration:** `defaultLang`: remove the option. Link pages in other languages with `?lang=`, for example `/p/imprint?lang=de`.
+
+### personal-access-tokens
+
+**In-process API for MCP tokens and deps.dispatch for HTTP routes**
+
+`deps.dispatch.write` and `deps.dispatch.query` run a handler through the normal pipeline as the tenant's system user (`{ as: "system", tenantId }`, only on a route with `systemDispatch` and only for the handlers in its `allow` list) or as the signed-in user (`{ as: "session" }`, only on `anonymous: false` routes). `PatSystemApi` (issue, rekey, revoke, isActive, findByRawToken) is built on it; the handlers are dispatchOnly and reachable only by the system role. `issue` appends `pat-issued`, `rekey` appends `pat-rekeyed` (running SSE connections end like after `pat-revoked`), and `revoke` touches MCP tokens only. `rekey`, `revoke` and `isActive` take the owning `userId` and treat a token of another user like an unknown one; `findByRawToken` answers `{ tokenId, userId }` or null.
+
+**Migration:** Hand-built `HttpRouteHandlerDeps` in tests need a `dispatch` stub.
+
+**MCP tokens are offered only in apps that mount mcp-server**
+
+`kinds` defaulted to both token kinds, so an app without `mcp-server` offered an MCP token that worked nowhere. The default is now `["api"]`. Boot fails with `personal-access-tokens/mcp-kind-without-server` when `kinds` contains "mcp" but `mcp-server` is not mounted, and with `personal-access-tokens/mcp-server-without-kind` when it is mounted but `kinds` leaves "mcp" out.
+
+**Migration:** An app that mounts `createMcpServerFeature` passes `kinds: ["api", "mcp"]` (or `["mcp"]`) to `createPersonalAccessTokensFeature`. Without `mcp-server` remove "mcp" from `kinds`; MCP tokens created there never worked and no longer resolve.
+
+**System API can pre-check, list unrevoked tokens and delete ended ones**
+
+New `PatSystemApi.canIssue`, `unrevokedIds` and `deleteEnded`; `PatErrors` and `PAT_FIND_BY_RAW_TOKEN_MAX_LENGTH` are exported. `pat-issued` (version 2) carries kind, scopes and expiry, and issue and rekey events of one token share its stream.
+
+**Migration:** `PatSystemApi.isActive` is removed; call `unrevokedIds` with `{ userId, tokenIds }`. `unrevokedIds` keeps expired tokens, so it is no validity check. A `systemDispatch.allow` list names the new qualified names. Version 1 `pat-issued` events are upcast with `scopes` and `expiresAt` set to null.
+
+**PatHandlers no longer carries revokeForUser**
+
+The key `PatHandlers.revokeForUser` was dropped from the exported `PatHandlers` map in 0.429.0 without a note. The handler `personal-access-tokens:write:revoke-for-user` itself is unchanged.
+
+**Migration:** Build the name with `qn(PAT_FEATURE, QnTypes.write, "revoke-for-user")` where `PatHandlers.revokeForUser` was used.
+
+**Creating a token needs a sign-in from the last five minutes, no password or code**
+
+`personal-access-tokens:write:create` takes no `currentPassword`, `mfaCode`, `emailRequestId` or `emailCode` any more. A caller whose sign-in is older than five minutes, or has no sign-in time, is refused with `fresh_sign_in_required` and no token is created; a token cannot create a token. The `mfaVerifier` option of `createPersonalAccessTokensFeature` and the boot check `personal-access-tokens/mfa-verifier-missing` are gone.
+
+**Migration:** Delete `mfaVerifier` from `createPersonalAccessTokensFeature`; the type `PatMfaVerifyResult` is gone with it. Callers of `create` (clients, scripts, tests) drop `currentPassword` and `mfaCode`; they sign in again when the server answers `fresh_sign_in_required`, tests set `signedInAt` to the current time on the actor.
+
+### sessions
+
+**Native apps renew their token with a device secret**
+
+`POST /api/auth/session/device` (bearer token only, a sign-in from the last five minutes, a live session) answers `{ isSuccess: true, deviceSecret, expiresAt }` once per session; a second call gets 409 `device_secret_exists`, a cookie session 403 `bearer_transport_required`, an older sign-in 422 `fresh_sign_in_required`. `POST /api/auth/session/renew` takes `{ sessionId, deviceSecret }` without a token and answers `{ isSuccess: true, token, deviceSecret, user: { id, tenantId, roles } }` with a token for the same session, with fresh roles and the original sign-in time, so a renewal never counts as a fresh sign-in. Every renewal rotates the secret; the previous one stays valid until the new one has been used, so a lost response does not lock the app out. A secret that was already replaced and comes back ends the session. A renewal also runs the second-factor gate: if a required factor is not set up, it is refused and the next sign-in leads through the setup; an enrolled person is not asked again, and a passkey sign-in counts as both factors. Any rejection is 401 `device_session_invalid`. The session's 30-day end is never extended, no cookie is set, and only a SHA-256 of the secret is stored. The renew route shares the login rate limit per client IP unless `auth.sessionRenewRateLimit` is set. Apps with the sessions feature get both routes without configuration; `SessionStore`, `AuthRoutesConfig` and `SessionCallbacks` gained `deviceSecretIssuer` and `sessionRenewer`.
+
+**Migration:** Apps that mount sessions run `kumiko-schema generate` and ship the migration that adds the nullable columns `device_secret_family_hash`, `device_secret_hash`, `device_secret_previous_hash`, `signed_in_at` and `sign_in_method` to `store_user_sessions`. Code that builds a `SessionCallbacks` object by hand adds the two new callbacks. `mfaStatusChecker` and `MfaStatusChecker` take all six arguments now, `signInMethod` as `SignInMethod | undefined` and `purpose` as `"sign-in"` or `"session-renewal"`; an own wrapper passes both through, otherwise it no longer typechecks. If `purpose` got lost, an enrolled person cannot renew, and with the e-mail factor every renewal sends a code.
+
+### user-profile
+
+**A new email address applies only after the link mailed to it is opened**
+
+`user-profile:write:change-email` no longer writes the address. It mails a one-time link to the new address (`auth-email-password:write:request-email-change`, system-only) and answers `{ kind: "email-change-requested" }`. Opening the link on the existing `/verify-email` page while signed in to the same account sets the address (`auth-email-password:write:confirm-email-change`), marks it confirmed and tells the old address by mail; a signed-out visitor is sent to the login and back. Before, the address changed at once, so whoever owned a mistyped address could sign in to the account by email link or code, which also removed its password, authenticator and passkeys. The link is void when a newer change is requested, the password or another sign-in factor changes, the address changes another way, somebody else takes the new address, or it expires (`tokenTtlMinutes`, default 24 hours). An app with neither the `emailVerification` nor the new `emailChange` option of `auth-email-password` hides the section and refuses the write with `email_change_unavailable`.
+
+**Migration:** To keep offering the change, an app that already passes `emailVerification` (or `auth.mail`) does nothing; any other passes `emailChange: { appUrl }` with the URL of its `/verify-email` page, which `emailPasswordClient` serves. An own login page must follow `next` back to that page. Reword own translations of `profile.email.success`: the address has not changed yet at that point. Tests that read the new address right after `change-email` open the mailed link first.
+
+**Changing the email address needs a sign-in from the last five minutes, no password**
+
+`user-profile:write:change-email` takes only `newEmail`. A caller whose sign-in is older than five minutes, or has no sign-in time, is refused with `fresh_sign_in_required` and nothing is mailed. Before, an account with a second factor could change its address with the password alone, and a user without a password could not change it at all. The password field `#profile-email-password` and the text `profile.email.currentPassword` are gone. The handler takes at most ten calls per user and hour.
+
+**Migration:** Callers of `change-email` (clients, scripts, tests) drop `currentPassword`; they sign in again when the server answers `fresh_sign_in_required`, tests set `signedInAt` to the current time on the actor. Delete own translations of `profile.email.currentPassword`.
 
 ## 0.429.0
 

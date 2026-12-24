@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "A document counts as expiring in the 30 days before its expiry date",
+    "migration": "`expiringWithinDays`: remove the option. The boot rule `documents/negative-expiring-within-days` is gone with it.",
+    "affects": [
+      "expiringWithinDays",
+      "boot rule documents/negative-expiring-within-days"
+    ]
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Indexes on document links, folder and tag assignments and document extracts",

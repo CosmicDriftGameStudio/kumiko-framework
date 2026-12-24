@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Usage cards update live"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Tier restrictions without a tier binding fail boot",
+    "detail": "When tier-engine has tenant restrictions, cap-overview now refuses to boot without `tierBinding`, because the shown limits would ignore the tier. tier-engine exports tierTenantRestrictionsFromFeature for this check.",
+    "migration": "An app that mounts `cap-overview` next to a `tier-engine` with tenant restrictions passes `tierBinding` to `cap-overview`.",
+    "affects": ["tierBinding", "cap-overview/tier-binding-missing"]
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Cap overview shows cents caps as a euro amount"

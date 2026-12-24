@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Server bundle and few-shot corpus use fixed externals and scan folders",
+    "migration": "`extraBuildOnlyExternals` on buildServerBundle: remove the option, or use `extraRuntimeExternals` for a package that must stay out of the bundle. `scanRoots` on buildFewShotCorpus: remove the option.",
+    "affects": ["extraBuildOnlyExternals", "scanRoots"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Managed CI uses infra reusables 3.3.1, image layer cache is opt-in",
+    "migration": "After the bump run `kumiko sync-managed --write` and commit the result. If your image build benefits from the layer cache (e.g. the Dockerfile installs before copying the sources), set `\"buildLayerCache\": true` under `kumiko.deploy` in package.json before syncing. If you pin your own `kumiko.deploy.infraRef`, that setting needs `reusables-v3.3.0` or later, otherwise the workflow file is invalid."
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "composeSecurityStack has its own import path",

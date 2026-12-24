@@ -1,5 +1,34 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Type fields that nothing read are gone",
+    "migration": "Remove `extendSearch` and `uiExtension` from r.extendsRegistrar, `sampling` from the observability options, `baggage` from a SerializedTraceContext, `filterIds` from CursorQueryOptions and `contentLength` from WriteStreamOptions. None of them had an effect.",
+    "affects": [
+      "extendSearch",
+      "uiExtension",
+      "UiExtensionDef",
+      "sampling",
+      "SamplingConfig",
+      "baggage",
+      "filterIds",
+      "contentLength"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Screen definitions have fewer options",
+    "detail": "The create button of a list stands in the page header. The footer slot of a wizard stays in the secondary group. typeToConfirm always shows its own input. rowRenderer was never read. The boot rules `entity-list/create-placement-without-create` and `action-form-preview/type-to-confirm-input-field-type`, `-same` and `-not-typeable` are gone with them.",
+    "migration": "`createPlacement`, `slots.footerPrimary` and `rowRenderer`: remove the option. `typeToConfirm.inputField`: remove it together with the form field it named and the handler's check of that field; the form shows a confirmation input of its own.",
+    "affects": [
+      "createPlacement",
+      "footerPrimary",
+      "typeToConfirm.inputField",
+      "rowRenderer"
+    ]
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "Select columns in preview lists"

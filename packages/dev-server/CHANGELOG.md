@@ -1,5 +1,431 @@
 # @cosmicdrift/kumiko-dev-server
 
+## 0.430.0
+
+### Minor Changes
+
+- c7a62af: Unused core and server settings are gone; their defaults are now fixed, so behaviour stays the same.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Event dispatcher, projection rebuild and batched delete have fixed limits
+  detail: A dead consumer is retried 5 minutes after its last write, at most 3 times. A rebuild waits at most 5 seconds for the table lock. deleteManyBatched always runs until no matching row is left.
+  affects: rearmCooldownMs, maxRearmCount, fenceLockTimeoutMs, onMetrics, maxBatches
+  migration: `eventDispatcher.rearmCooldownMs` and `eventDispatcher.maxRearmCount`: remove the options. `fenceLockTimeoutMs` on rebuildProjection: remove the option. `onMetrics` on both rebuild functions: remove it and use the returned RebuildResult. `maxBatches` on deleteManyBatched: remove the option.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: The MFA routes answer with the status of the handler's error
+  affects: mfaVerifyErrorStatusMap, mfaPreauthEnableStartErrorStatusMap, mfaPreauthConfirmErrorStatusMap
+  migration: Remove the three options. A handler of your own that needs another status returns an error with that httpStatus. `loginErrorStatusMap` is unchanged.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Unique names, the console provider and the cache sync bus have fewer options
+  detail: generateUniqueName tries 3 plain names, then names with a 3 character suffix, 20 attempts in total. The console provider always prints the whole span tree when the root span ends. Every cache sync bus creates its own origin id.
+  affects: maxCleanAttempts, suffixLength, maxTotalAttempts, bufferUntilRoot, originId
+  migration: Remove the options `maxCleanAttempts`, `suffixLength` and `maxTotalAttempts` of generateUniqueName, `bufferUntilRoot` of createConsoleProvider and `originId` of createCacheSyncBusOverSignal.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: breaking
+  title: Type fields that nothing read are gone
+  affects: extendSearch, uiExtension, UiExtensionDef, sampling, SamplingConfig, baggage, filterIds, contentLength
+  migration: Remove `extendSearch` and `uiExtension` from r.extendsRegistrar, `sampling` from the observability options, `baggage` from a SerializedTraceContext, `filterIds` from CursorQueryOptions and `contentLength` from WriteStreamOptions. None of them had an effect.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: breaking
+  title: Server bundle and few-shot corpus use fixed externals and scan folders
+  affects: extraBuildOnlyExternals, scanRoots
+  migration: `extraBuildOnlyExternals` on buildServerBundle: remove the option, or use `extraRuntimeExternals` for a package that must stay out of the bundle. `scanRoots` on buildFewShotCorpus: remove the option.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: breaking
+  title: Unused fields of the codemod helpers and the entity-ref form field are gone
+  affects: extraFileNames, extraSkippedDirNames, handlerLine, allowQualified
+  migration: Remove `extraFileNames` from a CodemodCliConfig, `extraSkippedDirNames` from collectSourceFiles, `handlerLine` from FileAnalysis and `allowQualified` from an entity-ref field.
+  -->
+
+### Patch Changes
+
+- 6c5ad28: A native app can stay signed in for the whole session without the password, until the session ends after 30 days or is signed out, revoked or invalidated by a password change.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: breaking
+  title: Native apps renew their token with a device secret
+  detail: `POST /api/auth/session/device` (bearer token only, a sign-in from the last five minutes, a live session) answers `{ isSuccess: true, deviceSecret, expiresAt }` once per session; a second call gets 409 `device_secret_exists`, a cookie session 403 `bearer_transport_required`, an older sign-in 422 `fresh_sign_in_required`. `POST /api/auth/session/renew` takes `{ sessionId, deviceSecret }` without a token and answers `{ isSuccess: true, token, deviceSecret, user: { id, tenantId, roles } }` with a token for the same session, with fresh roles and the original sign-in time, so a renewal never counts as a fresh sign-in. Every renewal rotates the secret; the previous one stays valid until the new one has been used, so a lost response does not lock the app out. A secret that was already replaced and comes back ends the session. A renewal also runs the second-factor gate: if a required factor is not set up, it is refused and the next sign-in leads through the setup; an enrolled person is not asked again, and a passkey sign-in counts as both factors. Any rejection is 401 `device_session_invalid`. The session's 30-day end is never extended, no cookie is set, and only a SHA-256 of the secret is stored. The renew route shares the login rate limit per client IP unless `auth.sessionRenewRateLimit` is set. Apps with the sessions feature get both routes without configuration; `SessionStore`, `AuthRoutesConfig` and `SessionCallbacks` gained `deviceSecretIssuer` and `sessionRenewer`.
+  affects: SessionCallbacks, MfaStatusChecker, mfaStatusChecker, createSessionCallbacks
+  migration: Apps that mount sessions run `kumiko-schema generate` and ship the migration that adds the nullable columns `device_secret_family_hash`, `device_secret_hash`, `device_secret_previous_hash`, `signed_in_at` and `sign_in_method` to `store_user_sessions`. Code that builds a `SessionCallbacks` object by hand adds the two new callbacks. `mfaStatusChecker` and `MfaStatusChecker` take all six arguments now, `signInMethod` as `SignInMethod | undefined` and `purpose` as `"sign-in"` or `"session-renewal"`; an own wrapper passes both through, otherwise it no longer typechecks. If `purpose` got lost, an enrolled person cannot renew, and with the e-mail factor every renewal sends a code.
+  -->
+- be2a33a: The guards share one search per file and node kind, and the dev server's event dispatcher polls once a second.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Guard runs need less CPU time, and the dev server stops polling for events every 50 ms
+  detail: The guards asked ts-morph for the same node kinds over the same files again and again (call expressions in 37 places); the answer is now kept per file, and the access-log guard skips files that name neither the table nor its definition. Findings are unchanged. The dev server's event dispatcher is woken by NOTIFY and polls every second as a safety net, as in production, instead of every 50 ms.
+  -->
+- 247c8c7: Live updates need far fewer requests and also reach projections, store tables and public queries.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Projections, store tables and public pages update live
+  detail: `liveSources` on a query handler names the multi-stream projections (`feature:projection:name`) and store tables it reads; projections signal after their commit, code that writes a store table calls `ctx.services.liveSources.changed(name)`. The job run and failure lists of a tenant use it. `liveIfMounted` takes names of features the app may leave out. `sharedAnswer: true` publishes an anonymous query whose answer is the same for every visitor: the server computes it once per change and pushes it to `/api/sse?answers=<query>`, which a public page opens with its own `EventSource`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A change costs one or two requests instead of one per counter
+  detail: The live signal carries the changed row when the viewer's roles read every row of the entity, so a list swaps it without a request. Counters, totals and dashboard panels hit by one signal reload in one batch; an unchanged answer causes no re-render. Several events of one row in one dispatcher pass become one signal with the `eventType` of the newest, and up to 200 changed rows travel as one signal that names them in `ids`. The notification bell and the native app load nothing while hidden and catch up on return. `live: true` on a query that no signal can reach logs a warning in development.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: Usage cards update live
+  detail: A cap names the entities and live sources its `usage` and `limit` read in `liveIfMounted`; open usage cards refetch when one of them or the tenant's tier changes. Without it a card refreshes on a tier change only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Live frames can stand for several events and several rows
+  detail: One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.
+  affects: useLiveEvents, /api/sse, useQuery data reference
+  migration: An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as "anything may have changed", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.
+  -->
+- 4266566: The managed CI workflows use the infra reusables `reusables-v3.3.1`: the secret scan runs on the small runner lane, the test job checks out without old file contents, the browser and integration jobs check out without `docs/screenshots`, and the image build no longer writes a layer cache unless the app sets `kumiko.deploy.buildLayerCache: true`.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: Managed CI uses infra reusables 3.3.1, image layer cache is opt-in
+  detail: The secret scan runs on the small runner lane, the test job checks out without old file contents, the browser and integration jobs check out without docs/screenshots, and the image build no longer writes a layer cache by default.
+  migration: After the bump run `kumiko sync-managed --write` and commit the result. If your image build benefits from the layer cache (e.g. the Dockerfile installs before copying the sources), set `"buildLayerCache": true` under `kumiko.deploy` in package.json before syncing. If you pin your own `kumiko.deploy.infraRef`, that setting needs `reusables-v3.3.0` or later, otherwise the workflow file is invalid.
+  -->
+- bf1becc: The remaining long files of the framework, the bundled features, the renderer, the guards and the tooling are split into files with one job each, and long functions read as named steps. Public imports, messages and behaviour stay the same.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: API routes, SSE, boot validation, upgrade runner, jobs and search in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Edit screens, action forms, dashboards, charts, lists and navigation in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Guards share their search, baseline and reporting steps
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: improvement
+  title: Extractors read every pattern through the same few helpers
+  -->
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Test stack, screenshot matrix and e2e helpers in files with one job each
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- ad7ee5a: A cleaned-up test stack releases everything it held, and the e2e template records no Playwright trace in CI.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: breaking
+  title: Reading a test stack after cleanup() throws, and CI e2e runs record no trace
+  detail: After `cleanup()` every field of a `TestStack` throws `TestStack: "<key>" was read after cleanup()`, so test processes free the stack's memory; a second `cleanup()` does nothing. Code that needs a value afterwards reads it into a variable first. With `CI` set, `defineAppE2eConfig` records no trace for a local target; failure screenshots stay. The dev server's `stop()` tears down once, later calls return the same promise.
+  affects: setupTestStack, setupTestStackForSuite
+  migration: A test that reads a stack field after `cleanup()` reads it into a variable before the cleanup. Nothing else changes for apps.
+  -->
+- a590a62: A test stack opens 4 + 2 database connections instead of 10 + 3. Tests that fire more than 4 requests at once set `dbPoolMax`.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: breaking
+  title: A test stack opens 6 database connections instead of 13
+  detail: Bun.SQL dials every connection of a pool on the first query, and each one costs Postgres start-up and catalog loading. In an app with 416 integration test files that was a fifth of the CPU time of Postgres. `setupTestStack` and `createTestDb` now default to 4 connections plus 2 for work outside the transaction. Dev and e2e servers keep 10 plus 3.
+  affects: setupTestStack, setupTestStackForSuite, setupAppTestStack, createTestDb, burst, dbPoolMax
+  migration: An integration test that calls `burst` with more than 4 requests fails with "exceeds dbPoolMax 4"; pass `dbPoolMax` with the number of parallel requests to `setupTestStack` or `setupAppTestStack`. A race built with a bare `Promise.all` over more than 4 writes needs the same line to keep its full overlap. The same goes for parallel runs that each hold a lock connection while they use another one; on a pool of 4 they wait for each other until the test times out.
+  -->
+- b0849f0: The unit and DOM tests of five folders share one stage per folder. The packages themselves are unchanged.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Unit tests of five framework folders share one stage each
+  detail: Only the framework's own tests in the database layer, server runtime, dev server, web primitives and web widgets are shorter and sorted by topic. Published code and types are unchanged.
+  migration: None.
+  -->
+- Updated dependencies [6806e5e]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [facdca5]
+- Updated dependencies [04c42b0]
+- Updated dependencies [db591c5]
+- Updated dependencies [355c358]
+- Updated dependencies [6ba812b]
+- Updated dependencies [dd2d8cc]
+- Updated dependencies [27262a2]
+- Updated dependencies [2ead751]
+- Updated dependencies [d14316f]
+- Updated dependencies [162af6d]
+- Updated dependencies [c7a62af]
+- Updated dependencies [34a2e7d]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [c467101]
+- Updated dependencies [14e4a79]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [04b0add]
+- Updated dependencies [d14316f]
+- Updated dependencies [8d1f9c6]
+- Updated dependencies [511aaef]
+- Updated dependencies [a4cc21b]
+- Updated dependencies [14e4a79]
+- Updated dependencies [65d77b8]
+- Updated dependencies [2f4ccc0]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6630193]
+- Updated dependencies [511aaef]
+- Updated dependencies [511aaef]
+- Updated dependencies [f36f8b6]
+- Updated dependencies [2811b0a]
+- Updated dependencies [4847d8e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [593933f]
+- Updated dependencies [c79b951]
+- Updated dependencies [f49c299]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [26ae8a2]
+- Updated dependencies [ffa43f4]
+- Updated dependencies [161758b]
+- Updated dependencies [1d6ab19]
+- Updated dependencies [9f8f749]
+- Updated dependencies [e57a841]
+- Updated dependencies [b7405ec]
+- Updated dependencies [b51369c]
+- Updated dependencies [3682433]
+- Updated dependencies [3e4a529]
+- Updated dependencies [be2a33a]
+- Updated dependencies [47b30fb]
+- Updated dependencies [f068f72]
+- Updated dependencies [df52433]
+- Updated dependencies [162af6d]
+- Updated dependencies [48948de]
+- Updated dependencies [08d6eae]
+- Updated dependencies [f6ec743]
+- Updated dependencies [373c29e]
+- Updated dependencies [3611e98]
+- Updated dependencies [fd2be35]
+- Updated dependencies [4178b8e]
+- Updated dependencies [30db466]
+- Updated dependencies [12805fb]
+- Updated dependencies [162af6d]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [355c358]
+- Updated dependencies [247c8c7]
+- Updated dependencies [0aadb06]
+- Updated dependencies [047506b]
+- Updated dependencies [3a06e7c]
+- Updated dependencies [50aa2c2]
+- Updated dependencies [8b8346c]
+- Updated dependencies [57ec943]
+- Updated dependencies [8d1f9c6]
+- Updated dependencies [14e4a79]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [0799600]
+- Updated dependencies [7d0b76d]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [05177ad]
+- Updated dependencies [d14316f]
+- Updated dependencies [35d1f03]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [71916b0]
+- Updated dependencies [5c0ca7b]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [48948de]
+- Updated dependencies [94ecf12]
+- Updated dependencies [55a72f9]
+- Updated dependencies [48948de]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [5c0ca7b]
+- Updated dependencies [217a4ca]
+- Updated dependencies [24736a3]
+- Updated dependencies [48948de]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [3611e98]
+- Updated dependencies [11aae1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [d1ca1ea]
+- Updated dependencies [3611e98]
+- Updated dependencies [55a72f9]
+- Updated dependencies [2ead751]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [29fd9b0]
+- Updated dependencies [1b09d0a]
+- Updated dependencies [48948de]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [71916b0]
+- Updated dependencies [c5fda28]
+- Updated dependencies [f3f62b0]
+- Updated dependencies [3611e98]
+- Updated dependencies [2ead751]
+- Updated dependencies [57f6199]
+- Updated dependencies [1b09d0a]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [48948de]
+- Updated dependencies [4bb41b9]
+- Updated dependencies [bf1becc]
+- Updated dependencies [d14316f]
+- Updated dependencies [00a7475]
+- Updated dependencies [27262a2]
+- Updated dependencies [48948de]
+- Updated dependencies [bf2919e]
+- Updated dependencies [48948de]
+- Updated dependencies [7fdfc87]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [4ae6f97]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [3860f06]
+- Updated dependencies [4c02bd1]
+- Updated dependencies [355c358]
+- Updated dependencies [0e9b6a7]
+- Updated dependencies [6f5f597]
+- Updated dependencies [34231e8]
+- Updated dependencies [886f944]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [5626c68]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [dc09dee]
+- Updated dependencies [5333816]
+- Updated dependencies [10c298e]
+- Updated dependencies [c6416e0]
+- Updated dependencies [e43322a]
+- Updated dependencies [b19a833]
+- Updated dependencies [70abccb]
+- Updated dependencies [75675c5]
+- Updated dependencies [6adea3b]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [b394104]
+- Updated dependencies [08a1b86]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [b624a87]
+- Updated dependencies [3888005]
+- Updated dependencies [5bdefda]
+- Updated dependencies [6c40854]
+- Updated dependencies [b7b577c]
+- Updated dependencies [6aea26f]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [4feca80]
+- Updated dependencies [b3d9f1f]
+- Updated dependencies [119d022]
+- Updated dependencies [d14316f]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [c79b951]
+- Updated dependencies [f242aea]
+- Updated dependencies [1a4d85c]
+- Updated dependencies [f3b5a87]
+- Updated dependencies [76ccf1d]
+- Updated dependencies [2eb44a4]
+- Updated dependencies [3860f06]
+- Updated dependencies [88b4241]
+- Updated dependencies [e1735c8]
+- Updated dependencies [1572ac9]
+- Updated dependencies [d1800e3]
+- Updated dependencies [3ac7d07]
+- Updated dependencies [b23941a]
+- Updated dependencies [6569592]
+- Updated dependencies [cf52991]
+- Updated dependencies [34a2e7d]
+- Updated dependencies [ad7ee5a]
+- Updated dependencies [a590a62]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [e04deb8]
+- Updated dependencies [25ea673]
+- Updated dependencies [9b675d1]
+- Updated dependencies [b0849f0]
+- Updated dependencies [f4a8cba]
+- Updated dependencies [1420b01]
+- Updated dependencies [8e927c2]
+- Updated dependencies [1d6ab19]
+- Updated dependencies [4266566]
+- Updated dependencies [c29f159]
+- Updated dependencies [04c42b0]
+- Updated dependencies [0782ed1]
+- Updated dependencies [c9eacf1]
+- Updated dependencies [5404e3f]
+  - @cosmicdrift/kumiko-bundled-features@0.430.0
+  - @cosmicdrift/kumiko-renderer@0.430.0
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-server-runtime@0.430.0
+  - @cosmicdrift/kumiko-guards@0.430.0
+  - @cosmicdrift/kumiko-types@0.430.0
+  - @cosmicdrift/kumiko-feature-ast@0.430.0
+  - @cosmicdrift/kumiko-testing@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

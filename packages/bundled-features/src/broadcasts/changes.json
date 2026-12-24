@@ -1,0 +1,20 @@
+[
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Broadcast messages with second approval and stop",
+    "migration": "None. The table `store_broadcast_recipients` and the entity `broadcast` come with the next migration of the app."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A recipient of a deleted administration shows \"Deleted workspace\"",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Operator notifications, resume after provider outages, paging, who continued",
+    "migration": "New nullable column resumed_by_user_id on the broadcasts table and a new nullable column held_until on store_broadcast_recipients; both come with the app's next generated migration and are compatible with a rolling deploy."
+  }
+]

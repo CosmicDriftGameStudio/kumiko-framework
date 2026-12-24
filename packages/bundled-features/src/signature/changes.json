@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Anonymized signers can no longer be decrypted from the event log",
+    "migration": "The job starts by itself once, on the next start, for every active tenant and the system tenant. A run that fails, for example because the key service is down, does not come back by itself: dispatch the job once by hand. If a pod of the old version is still running during the rollout, it can anonymize one more row the old way after the job has run: dispatch the job once by hand when the rollout is done. After re-enabling a disabled tenant, dispatch it once for that tenant."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Deleting the account of a person who signed with a drawing works again",
+    "migration": "Nothing to change. Deletions that failed for this reason go through on the next cleanup run."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "An empty linkSecret stops the boot",
+    "migration": "None. If the boot now reports the secret, set `linkSecret` to a real value."
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "Signature and letters refuse PDFs whose object streams need more than 16 MiB of decoder buffer, whose xref stream declares more entries than it holds, or whose page tree is too large"

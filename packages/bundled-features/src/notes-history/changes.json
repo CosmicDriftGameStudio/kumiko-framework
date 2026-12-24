@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Read-only native notes section",
+    "migration": "None. Pass `NativeNotesSection` under `NOTES_SECTION_EXTENSION_NAME` in `extensionSections` and add the exported `defaultTranslations` as a fallback bundle."
+  },
+  {
     "version": "0.429.0",
     "type": "fix",
     "title": "add-note skips the author name lookup for a writer whose id is not a uuid"

@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "A job run stuck at running is marked failed after 24 hours",
+    "migration": "`staleRunTimeoutHours`: remove the option. Split a job that runs longer than 24 hours into smaller ones. `retentionDays` stays.",
+    "affects": ["staleRunTimeoutHours"]
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Jobs read another tenant's config and the seed route is idempotent",

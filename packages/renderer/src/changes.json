@@ -1,5 +1,625 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The app lock also covers open sheets and the photo viewer",
+    "migration": "None for apps that spread `iosSystemControls` or `androidSystemControls`. Apps with their own controls can set `LockOverlay`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A checkbox group takes its own form row",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "createStubNav builds the navigation object of a component test"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Every list in the web has the reset button for search, sort, page size, facets and date range",
+    "detail": "The button appears while something differs from the screen defaults, the trash view included. A list whose toolbar has no other content shows no reset button. The facet-only reset button next to the filters is gone. The phone list is unchanged; its reset still resets the filters only.",
+    "migration": "`table.resetAll`: remove the option (screens and `listDefaults`). A custom `DataTable` or `RenderList` that passed only `onFilterReset` gets no reset button on the web; pass `resetAll`. Browser tests that click `facet-reset` click `list-reset-all` instead.",
+    "affects": ["table.resetAll", "listDefaults", "DataTable", "onFilterReset"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Every actionForm in a web drawer has Cancel in its footer",
+    "detail": "A screen with `cancelTarget: false` has none. Cancel asks before discarding unsaved input, like the close button. The phone drawer has no Cancel; on Android, forms that had opted in lose it there, back and the close button stay.",
+    "migration": "`cancelInDrawer`: remove the option.",
+    "affects": ["cancelInDrawer"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Detail screens always refetch live, lists always have keyboard row navigation",
+    "migration": "`live` on a projectionDetail screen: remove the option. `table.keyboardNavigation`: remove the option. Screens that had set either to `false` now behave like all others.",
+    "affects": ["live", "table.keyboardNavigation"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Record headers always show metrics as tiles",
+    "detail": "Screens that used the plain band now show KPI tiles. The flat header of a detail opened in a drawer keeps the band, also for screens that used tiles; the value keeps its tone colour, the tile icon is not drawn.",
+    "migration": "`metricsStyle`: remove the option. Tests that read `…-metric-<field>-label` or `-value` in a record header read the tile `…-metric-<field>` instead.",
+    "affects": ["metricsStyle", "metric test ids"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "A form-wide error stays right above the buttons on every form",
+    "detail": "Applies to entityEdit, configEdit and actionForm. With a pinned action bar the message sits outside the scrolling part; it is scrolled into view only when off screen. Errors of the whole form, of extension sections and of screen actions share the place. Own `Form` primitives draw `errorBanner`.",
+    "migration": "`formErrorOnTop`: remove the option (also as `RenderEdit` prop). `FormProps.topBanner` is now `errorBanner`; draw it next to your action bar.",
+    "affects": ["formErrorOnTop", "FormProps.topBanner"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "The unused disabledReasonVisible flag is removed",
+    "migration": "`disabledReasonVisible`: remove the option. Nothing looks different.",
+    "affects": ["disabledReasonVisible"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Closing a panel during a drag no longer disables text selection",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Drawer opens with focus on the panel",
+    "detail": "The Drawer used to focus the first focusable element on open. When that was a consequential action, a reflexive Enter ran it. Focus now starts on the panel container, as the WAI-ARIA dialog pattern advises; the focus trap is unchanged. The new `initialFocus` option (`\"container\"` default, `\"first\"`) restores the old behaviour.",
+    "migration": "Drawers that relied on the first control being focused on open add `initialFocus=\"first\"`.",
+    "affects": ["Drawer"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Extension submit handlers know about \"Save and close\"",
+    "detail": "`ExtensionSubmitContext` has a new field `saveNow`. A wizard extension can tell \"Save and close\" (`saveNow: true`) from the finish button (`saveNow: false`), for example to start follow-up work only on finish.",
+    "migration": "Handlers need no change. Code that calls a submit handler directly (e.g. tests) must pass `saveNow`, for example `{ entityId, saveNow: false }`.",
+    "affects": ["useExtensionFormSubmit", "ExtensionSubmitContext"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Text fields show \"143 / 200\" while typing"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Form error banners render without a React key warning",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A long form no longer stretches the page beyond its scroll surface",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A dashboard panel can be left out of the native app",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "iOS \"system\" look uses SF Pro and system colors",
+    "migration": "An iOS app that wants its fonts and neutral colors back sets `nativeLook: \"brand\"` in its AppTheme."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A wrapped list toolbar keeps its padding"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A change costs one or two requests instead of one per counter"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "An open form shows what someone else saved"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Searched, grouped and restricted lists stay calm too"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Tags, notes, folders, timelines, sub-lists and linked names are live"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Detail pages are live by default"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "What you save yourself is in the list at once"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Live lists pause in a hidden browser tab",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Live lists slow down under a sustained stream of changes",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Live lists swap changed rows in place",
+    "migration": "None. Locale packages add `kumiko.list.newData.added.*`, `.removed.*`, `.addedAndRemoved`, `.addedShort`, `.removedShort`, `.one` and `.other`; custom locales fall back to the English text until they translate it."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Requests with the session cookie name the administration they were opened in",
+    "migration": "Apps with their own dispatcher or their own `fetch` calls that send the CSRF header should add `activeTenantHeader(readCsrfToken())` from `@cosmicdrift/kumiko-renderer/live` to those requests; without it a tab that is out of date keeps reading and writing in the administration another tab switched to. Requests that must work whatever tenant the tab holds (switch-tenant, /auth/tenants, login, logout, session refresh) send none. `useSession().refresh()` no longer moves an open page into another administration: an app that switches or creates one with its own endpoint calls `switchTenant` afterwards or reloads the page."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Key-figure tiles line up and never stay empty",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The mock dispatcher lists the commands a screen sent",
+    "migration": "None. Code that builds a `MockDispatcher` by hand adds `sent: []`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native pages on Android make room for the keyboard",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The Android search field takes the theme's colors",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native app screens reach device controls, visibleScreens and hideOnNarrow \"web\"",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native dashboard list rows draw title, badges and actions like the web card",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Yes/no values, start-page targets, filter chips and sidebar rows on the native app",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A phone number or email on a native detail page is tappable",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native detail pages show names, not ids, and no empty lines",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native apps stay signed in for 30 days and can lock with Face ID",
+    "migration": "None for the session; the server routes come with the sessions feature. To lock the app, pass `appLock={{ afterSeconds: 60 }}` and a binding with `biometrics`. Apps with own translations add the five `kumiko.native.appLock.*` keys."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A refused save no longer hides its message behind the keyboard",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native error notices are readable",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native sub-lists and phone row options",
+    "migration": "None. An app with its own locale adds `kumiko.list.row.parent`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Lists arranged by dragging, grouped checklist, docked preview, undo on the success toast",
+    "migration": "None. An app with its own locale adds `kumiko.list.arrange.*`, `kumiko.list.row.expand-all`, `kumiko.list.row.collapse-all` and `kumiko.list.sort.own`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The native start page's plus can list the app's own entries",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The native start page shows when it is offline",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Device list in the iPhone system look",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The iPhone date picker follows the brand look",
+    "migration": "None. Without nativeLook \"brand\" the picker keeps the color of the system."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "iPhone system look for buttons, fields, sign-in, lock page, list rows and chips",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "iPhone lists and records follow the system look, new blocks for custom screens",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "iPhone system look polish and outbox retry after cut-off requests",
+    "migration": "none"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "iPhone system look: list titles, offline line, date value, lock page, profile rows",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native lists and detail pages keep their last answer and say when it is from",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "List pages open with the large title on the first opening",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native outbox, live stream, app lock and query timeout fixes",
+    "migration": "none"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native outbox for capturing without network",
+    "migration": "None. Code that switches over fetchNativeAppSchema results handles the new \"unreachable\" kind like \"failed\"."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A native read-only field takes the native format of a platform renderer",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The native app asks only the roles that receive notifications",
+    "migration": "None. Without pushRoles everyone is asked as before."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A hanging server no longer keeps native pages loading forever",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native renderer small fixes",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A row action can be a button on native list rows",
+    "migration": "None. An action that should stay in the menu on phones must not set `display: \"button\"`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A native list row opens the detail page of its rowClick action directly",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native list rows show the \"to do\" sentence",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Start page and record pages in the iPhone system look",
+    "migration": "None. `hideOnNarrow: \"native\"` is a new value."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A silent server no longer keeps the app blank at start",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native header subtitle parts with `navigate` are links; `rowDecoration` fields survive a lost connection"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Long names beside a native switch no longer break inside a word",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Hand-built native screens get system building blocks",
+    "migration": "None. The blocks are new exports."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native rows can show a title on two lines",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native notification settings, test alarm and device list"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Offline line test pins its clock",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A native chart with a preselected range and no points shows the empty text instead of crashing"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Loading and error lines of dynamic navigation sections follow the user's language"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A download action in the record header honours display"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "One message for a cleared required field",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A projectionList row opens the screen its own fields name",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native apps with their own settings screen can mount QuietHoursGroup"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Edit screens, action forms, dashboards, charts, lists and navigation in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Detail and edit screens show the successMessage of an action"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Forms keep input, lists and caches show current values",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "secretMint reveal looks like the form before it"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The native outbox keeps sending after network failures"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Cut-off sends no longer block the outbox, and native rows keep what they can do",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Arranging only with the whole list"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Open sub-lists reload in place"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Arrow keys move sub-rows across groups on the web"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The native list keeps its place when arranging starts"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A failed options query is shown"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Undo on a form that stays open"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Native sign-in order, wizard memory, file input limits and smaller review fixes"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Several list and native page edge cases",
+    "migration": "Custom DataTable primitives render headerSlot."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Several renderer fixes from the review round"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Search and a stable large title for custom mobile screens",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Help text and loaded start values on token forms"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Screen and action types are composed from shared parts",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Seven screen tests that could not fail now can"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Page loads no longer copy the whole dictionary once per feature"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Unit tests of five framework folders share one stage each",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Shell, navigation and routing have fewer options",
+    "detail": "The start workspace is the one with `default: true`, else the first visible one. The language button shows icon and code. The locale prefix in a URL is the locale code. A toast with an action keeps its fixed lifetime.",
+    "migration": "`initialWorkspaceId`: set `default: true` on the workspace. `resolveDefaultId(visible)` and `resolveActiveWorkspaceId(visible, chosenId)` lose their last argument. `onTopScreenChange`: read the top page from `onStackChange`. `translateFor`: pass a base resolver whose `translate` follows the locale. `mainClassName`, `triggerContent`, `autoIcon`, `actionDurationMs`, `prefixFor`, `storagePrefix` and `defaultScreenTargetEntityId`: remove the option.",
+    "affects": [
+      "initialWorkspaceId",
+      "resolveDefaultId",
+      "resolveActiveWorkspaceId",
+      "mainClassName",
+      "triggerContent",
+      "autoIcon",
+      "onTopScreenChange",
+      "actionDurationMs",
+      "prefixFor",
+      "translateFor",
+      "storagePrefix",
+      "CreateBrowserDraftStorageOptions",
+      "defaultScreenTargetEntityId"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Widgets and primitives have fewer options",
+    "detail": "Test ids of table rows and cells are always `row-<id>` and `cell-<id>-<field>`. A set in the lightbox always shows its counter. The drawer backdrop is dimmed and never blurred. The first photo slot spans the full row. Charts switch to the narrow height below 768px.",
+    "migration": "Remove the options. A host with its own PDF search controls uses `pagesOnly` instead of `hideSearchBar`; it draws the pages without a toolbar, so page jump and zoom go as well.",
+    "affects": [
+      "getRowTestId",
+      "getCellTestId",
+      "showPosition",
+      "translateLanguages",
+      "narrowBelowPx",
+      "positiveTone",
+      "negativeTone",
+      "backdrop.blurPx",
+      "hideSearchBar",
+      "featureFirst",
+      "labelTestId",
+      "valueTestId"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Form controller, live refetch and apex pages have fewer options",
+    "detail": "Untouched empty fields are always left out of the payload in mode \"values\". useLiveRefetch always refetches when the search index was updated.",
+    "migration": "Remove the options. `helperText`, `minDate`, `maxDate`, `leftIcon` and `rightIcon` of the headless primitive contracts were never rendered.",
+    "affects": [
+      "stripEmptySeeds",
+      "refetchOnSearchIndexed",
+      "preconnects",
+      "helperText",
+      "minDate",
+      "maxDate",
+      "leftIcon",
+      "rightIcon"
+    ]
+  },
+  {
     "version": "0.429.0",
     "type": "fix",
     "title": "A refused save no longer goes unnoticed in a long form",

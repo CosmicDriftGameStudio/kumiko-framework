@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Seeding a text block again applies a changed content format"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Stored templates resolve a regional locale to its language",
+    "migration": "None."
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "App-seeded text blocks can be locked against editing"

@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Stripe checkout can require company name and full billing address",
+    "migration": "None."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Subscription checkouts no longer fail at Stripe"

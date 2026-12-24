@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A failed purge is logged with its cause"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Apps can refuse file uploads per tenant",
