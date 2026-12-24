@@ -452,6 +452,7 @@ describe("a form whose side actions are action buttons with a confirm dialog", (
         Button={NativeButton}
         Dialog={noDialog}
         onError={() => {}}
+        iconOnly
       />
     );
     renderOnPage(

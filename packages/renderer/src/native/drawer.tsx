@@ -21,6 +21,7 @@ const drawerStyles = createThemedStyles((colors) =>
 export function NativeDrawer({
   open,
   onOpenChange,
+  onDiscard,
   title,
   subtitle,
   back,
@@ -33,6 +34,7 @@ export function NativeDrawer({
       visible={open}
       title={title ?? ""}
       onClose={() => onOpenChange(false)}
+      onDiscard={onDiscard}
       testID={testId}
       dismiss={back === true ? "back" : "close"}
     >

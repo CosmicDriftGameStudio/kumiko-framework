@@ -74,6 +74,8 @@ export type SheetProps = {
   readonly visible: boolean;
   readonly title: string;
   readonly onClose: () => void;
+  /** Closes without asking; for an owner whose `onClose` asks about unsaved input, which the system sheet has already done. */
+  readonly onDiscard?: (() => void) | undefined;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   readonly testID?: string | undefined;

@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 export type DrawerProps = {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Closes without the question `onOpenChange` may ask: the native sheet asks about unsaved input itself. */
+  readonly onDiscard?: () => void;
   readonly title?: string;
   /** Muted line under the title. */
   readonly subtitle?: string;

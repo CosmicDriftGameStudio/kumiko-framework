@@ -214,14 +214,15 @@ function SheetRoute({
   const title = entry?.title;
   const dismiss = entry?.dismiss;
   const onClose = entry?.onClose;
+  const discard = entry?.onDiscard ?? onClose;
   const insideSheet = entry?.insideSheet;
   const compact = entry?.compact;
   const [dirty, setDirty] = useState(false);
   const askToDiscard = useDiscardQuestion();
   // Close by the cross asks while edits are open; the swipe is switched off meanwhile.
   const closeOrAsk = useMemo(
-    () => (onClose === undefined || !dirty ? onClose : () => askToDiscard(onClose)),
-    [onClose, dirty, askToDiscard],
+    () => (discard === undefined || !dirty ? onClose : () => askToDiscard(discard)),
+    [onClose, discard, dirty, askToDiscard],
   );
   // The first look comes from the screen options; this keeps the bar current afterwards.
   useEffect(() => {
@@ -234,10 +235,10 @@ function SheetRoute({
         insideSheet,
         compact,
         dirty,
-        ...(dirty && onClose !== undefined && { discard: onClose }),
+        ...(dirty && discard !== undefined && { discard }),
       }),
     );
-  }, [navigation, optionsOf, title, dismiss, closeOrAsk, onClose, insideSheet, compact, dirty]);
+  }, [navigation, optionsOf, title, dismiss, closeOrAsk, discard, insideSheet, compact, dirty]);
   useEffect(() => () => stack.release(id), [stack, id]);
   if (entry === undefined) return null;
   return (
@@ -398,14 +399,16 @@ function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetS
   const id = useId();
   const insideSheet = useContext(SheetHeaderContext) !== undefined;
   const formSubmit = useContext(FormSubmitContext);
-  const { visible, onClose } = props;
+  const { visible, onClose, onDiscard } = props;
   const closedByUser = useRef(false);
+  const byUser = (close: () => void) => (): void => {
+    closedByUser.current = true;
+    close();
+  };
   const entry: SheetEntry = {
     ...props,
-    onClose: () => {
-      closedByUser.current = true;
-      onClose();
-    },
+    onClose: byUser(onClose),
+    onDiscard: onDiscard && byUser(onDiscard),
     insideSheet,
     formSubmit,
   };

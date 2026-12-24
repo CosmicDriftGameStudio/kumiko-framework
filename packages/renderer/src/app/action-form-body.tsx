@@ -237,6 +237,7 @@ export function DrawerHost({
         onOpenChange={(open) => {
           if (!open) guard.requestClose();
         }}
+        onDiscard={guard.confirmDiscard}
         onEscapeKey={() => escapeHandlerRef.current?.() ?? false}
         title={heading.title}
         {...(heading.subtitle !== undefined && { subtitle: heading.subtitle })}
