@@ -52,7 +52,7 @@ import {
   resolveRowActionNavigateTarget,
   validateNavigateActionTab,
 } from "./screens-navigate-target.ts";
-import { validateRelatedListSection } from "./screens-related-list.ts";
+import { validateInlineSelectEdit, validateRelatedListSection } from "./screens-related-list.ts";
 import { isSelectOptionTone } from "./select-option-tone.ts";
 
 const invalidPresentation = (message: string): Error =>
@@ -349,9 +349,38 @@ function validateProjectionDetailHeader(
         `without header.secondaryStatus — there is no second badge to format. Set header.secondaryStatus or remove secondaryStatusFormat.`,
     });
   }
+  validateHeaderStatusEdit(ctx, site, header);
   if (Array.isArray(header.subtitle)) {
     validateProjectionDetailSubtitleParts(ctx, site, header.subtitleHref, header.subtitle);
   }
+}
+
+function validateHeaderStatusEdit(
+  ctx: ScreenValidationContext,
+  site: ScreenSite<"projectionDetail">,
+  header: NonNullable<ProjectionDetailScreenDefinition["header"]>,
+): void {
+  const { status, statusEdit } = header;
+  // skip: the badge is read-only
+  if (statusEdit === undefined) return;
+  if (status === undefined) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
+      message: `${site.where} sets header.statusEdit without header.status — there is no status badge to edit. Set header.status or remove statusEdit.`,
+    });
+  }
+  validateInlineSelectEdit(
+    ctx,
+    {
+      featureName: site.featureName,
+      listPlace: `${site.where} header`,
+      listWhere: `${site.where} header`,
+    },
+    {
+      column: { field: status, edit: statusEdit },
+      sectionEntity: ctx.featureMap.get(site.featureName)?.entities?.[statusEdit.entity],
+      targetEntity: statusEdit.entity,
+    },
+  );
 }
 
 function validateProjectionDetailExtensionSection(

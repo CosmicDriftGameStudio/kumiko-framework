@@ -6,6 +6,7 @@ import type {
 import type { DashboardStatTone } from "@cosmicdrift/kumiko-types/screen";
 import { Children, type Dispatch, Fragment, type ReactNode, type SetStateAction } from "react";
 import type { RenderEditAction } from "../components/render-edit.tsx";
+import type { DataTableCellEditor } from "../data-table-view-types.ts";
 import { EMPTY_VALUE_PLACEHOLDER, type Translate } from "../headless/index.ts";
 import type { usePrimitives } from "../primitives.tsx";
 import { isSelectOptionTone } from "../status-tone.ts";
@@ -46,6 +47,7 @@ export type DetailHeaderModel = {
   readonly aboveTabsStepLists: readonly EditStepListSection[];
   readonly setActionError: Dispatch<SetStateAction<ErrorNotice | null>>;
   readonly pageHelp?: ReactNode;
+  readonly statusEditor?: DataTableCellEditor;
 };
 
 export type PageHeaderActionsOptions = {
@@ -124,6 +126,7 @@ export function renderHeaderTitleSlot(model: DetailHeaderModel): ReactNode {
           {String(record[header.title] ?? "")}
         </Text>
         <StatusBadge
+          {...(model.statusEditor !== undefined && { editor: model.statusEditor })}
           value={statusText}
           tone={headerStatusTone(header, record)}
           testId="kumiko-screen-projection-detail-status"
@@ -452,6 +455,7 @@ export function renderStatusBadge(model: DetailHeaderModel): ReactNode {
   return (
     <>
       <StatusBadge
+        {...(model.statusEditor !== undefined && { editor: model.statusEditor })}
         value={resolveHeaderStatusText(screen, record, model.effectiveTranslate)}
         tone={headerStatusTone(header, record)}
         testId="kumiko-screen-projection-detail-status"

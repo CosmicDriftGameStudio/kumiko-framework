@@ -34,7 +34,7 @@ const withFactor = new Set<string>();
 // once, while its row writes are still uncommitted; the stub follows that mark.
 const factorGoneOnceChangedSince = new Map<string, number>();
 
-const { stack, post, sentMails, mailedToken, tokenMailedBy, accountInNewTenant } =
+const { stack, post, postFrom, sentMails, mailedToken, tokenMailedBy, accountInNewTenant } =
   authStackForSuite({
     now: "2027-01-10T08:00:00Z",
     mails: true,
@@ -385,6 +385,116 @@ describe("looking at a link before signing in", () => {
 });
 
 // The user row holds ciphertext here, so the link has to be bound to the decrypted address.
+describe("a link issued to be used on opening", () => {
+  async function redirectToken({ id, tenantId }: Account): Promise<string> {
+    const result = await stack.dispatcher.write(
+      AuthHandlers.issueLoginLink,
+      { userId: id, redeemOnOpen: true },
+      createSystemUser(tenantId),
+    );
+    if (!result.isSuccess) throw new Error("issue-login-link failed");
+    return tokenOf(new URL((result.data as { url: string }).url));
+  }
+  const infoOf = async (token: string) =>
+    (await (await post("login-link-info", { token })).json()).data;
+
+  test("says so in its info, not in the URL, and still works once", async () => {
+    const token = await redirectToken(await unconfirmedAccount());
+
+    expect(await infoOf(token)).toMatchObject({ state: "valid", redeemOnOpen: true });
+    expect((await redeem(token)).status).toBe(200);
+    await expectRefused(token);
+  });
+
+  test("lives 60 seconds, although the configured lifetime is an hour", async () => {
+    const token = await redirectToken(await unconfirmedAccount());
+    advanceClock({ seconds: 61 });
+
+    await expectRefused(token);
+  });
+
+  test("replaces only the redeem-on-open link before it", async () => {
+    const account = await accountInNewTenant();
+    const issued = await issuedToken(account);
+    const mailed = await requestedToken(account);
+    const first = await redirectToken(account);
+    const second = await redirectToken(account);
+
+    await expectRefused(first);
+    for (const token of [second, issued, mailed]) expect((await redeem(token)).status).toBe(200);
+  });
+
+  test("outlives a link issued or mailed after it", async () => {
+    const account = await accountInNewTenant();
+    const token = await redirectToken(account);
+    await issuedToken(account);
+    await requestedToken(account);
+
+    expect((await redeem(token)).status).toBe(200);
+  });
+
+  test("dies with every other link when the credentials are revoked", async () => {
+    const account = await accountInNewTenant();
+    const tokens = [
+      await issuedToken(account),
+      await requestedToken(account),
+      await redirectToken(account),
+    ];
+    await revokeCredentials(account);
+
+    for (const token of tokens) await expectRefused(token);
+  });
+
+  async function sessionCookieOf(account: Account): Promise<string> {
+    const response = await redeem(await issuedToken(account));
+    expect(response.status).toBe(200);
+    return response.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(";")[0])
+      .join("; ");
+  }
+  const infoAs = async (cookie: string, payload: object) =>
+    (await (await postFrom("10.20.0.1", "login-link-info", payload, { cookie })).json()).data;
+
+  test("signs in on opening for the person already signed in", async () => {
+    const account = await unconfirmedAccount();
+    const cookie = await sessionCookieOf(account);
+    const token = await redirectToken(account);
+
+    expect(await infoAs(cookie, { token })).toMatchObject({ state: "valid", redeemOnOpen: true });
+  });
+
+  test("keeps the click for someone else who is signed in, whatever the body claims", async () => {
+    const account = await unconfirmedAccount();
+    const cookie = await sessionCookieOf(await unconfirmedAccount());
+    const token = await redirectToken(account);
+
+    for (const payload of [{ token }, { token, signedInUserId: account.id }]) {
+      const info = await infoAs(cookie, payload);
+      expect(info.state).toBe("valid");
+      expect(info.redeemOnOpen).toBeUndefined();
+    }
+  });
+
+  test("ignores a signed-in user claimed in the body of an anonymous call", async () => {
+    const token = await redirectToken(await unconfirmedAccount());
+
+    const response = await post("login-link-info", { token, signedInUserId: crypto.randomUUID() });
+
+    expect((await response.json()).data.redeemOnOpen).toBe(true);
+  });
+
+  test("cannot be asked for by mail", async () => {
+    const { email } = await unconfirmedAccount();
+
+    const token = await tokenMailedBy(() => request({ email, redeemOnOpen: true }));
+
+    const info = await infoOf(token);
+    expect(info.state).toBe("valid");
+    expect(info.redeemOnOpen).toBeUndefined();
+  });
+});
+
 describe("a mailed link of an account with an encrypted address", () => {
   let kms: InMemoryKmsAdapter;
   beforeEach(() => {

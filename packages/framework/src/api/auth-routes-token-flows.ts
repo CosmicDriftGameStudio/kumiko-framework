@@ -6,6 +6,7 @@ import { toKumikoError } from "../errors/to-kumiko-error.ts";
 import { toClientWriteErrorInfo, toWriteErrorInfo } from "../errors/write-error-info.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { Routes } from "./api-constants.ts";
+import { identifyOptionalSession } from "./auth-middleware.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
 import { LoginLinkRequestBody, registerTokenRequestRoute } from "./auth-routes-shared.ts";
@@ -73,7 +74,7 @@ export function registerPasswordResetRoutes(ctx: AuthRouteContext): void {
 const LoginLinkInfoBody = z.object({ token: z.string().min(1).max(512) });
 
 export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getRateLimitClientKey } = ctx;
+  const { api, dispatcher, jwt, config, getRateLimitClientKey } = ctx;
   // POST /auth/request-login-link — public, silent-success like the other token requests.
   if (config.loginLink) {
     registerTokenRequestRoute({
@@ -104,10 +105,12 @@ export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
       ) {
         return c.json({ isSuccess: false, error: "rate_limited" }, 429);
       }
+      // From the verified token only: the body schema strips a client-sent value.
+      const signedInUserId = await identifyOptionalSession(c, jwt);
       try {
         const data = await dispatcher.query(
           infoHandler,
-          parsed.data,
+          { ...parsed.data, ...(signedInUserId !== undefined && { signedInUserId }) },
           createSystemUser(SYSTEM_TENANT_ID),
         );
         return c.json({ isSuccess: true, data });

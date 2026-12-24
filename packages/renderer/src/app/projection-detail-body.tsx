@@ -1,6 +1,7 @@
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useState } from "react";
 import { pageHelpButtonOf } from "../components/page-help-button.tsx";
+import { useRelatedListCellEditor } from "../components/related-list-cell-editor.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
 import {
   WriteFormDirtyReporterProvider,
@@ -72,6 +73,35 @@ export const renderDetailInDrawer: DrawerDetailRenderer = ({
     />
   </DrawerDetailScope>
 );
+
+// The badge edit is the related list's cell edit applied to the one record on screen.
+function useHeaderStatusEditor(args: {
+  readonly screen: ProjectionDetailScreenWithTarget;
+  readonly schema: FeatureSchema;
+  readonly record: Readonly<Record<string, unknown>> | null | undefined;
+  readonly translate: Translate;
+  readonly refetch: () => Promise<void>;
+}) {
+  const { screen, schema, record, translate, refetch } = args;
+  const statusField = screen.header?.status;
+  const edit = screen.header?.statusEdit;
+  const columns =
+    statusField === undefined || edit === undefined ? [] : [{ field: statusField, edit }];
+  const { cellEditor, cellEditError } = useRelatedListCellEditor({
+    columns,
+    sourceEntity: edit === undefined ? undefined : schema.entities[edit.entity],
+    feature: schema.featureName,
+    entityName: edit?.entity,
+    translate,
+    refetch,
+  });
+  const recordId = record?.["id"];
+  const statusEditor =
+    statusField !== undefined && typeof recordId === "string" && record
+      ? cellEditor?.({ id: recordId, values: record }, statusField)
+      : undefined;
+  return { statusEditor, statusEditError: cellEditError };
+}
 
 function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
   // Header actions render outside RenderEdit, so the detail itself owns the
@@ -213,6 +243,14 @@ export function ProjectionDetailBody({
     parentId: effectiveEntityId ?? (typeof recordId === "string" ? recordId : undefined),
   });
 
+  const { statusEditor, statusEditError } = useHeaderStatusEditor({
+    screen,
+    schema,
+    record: detailQuery.data,
+    translate: effectiveTranslate,
+    refetch: reloadDetail,
+  });
+
   const unavailableState = renderDetailUnavailableState({
     primitives,
     screen,
@@ -253,7 +291,8 @@ export function ProjectionDetailBody({
     aboveTabsStepLists,
     ...(pageHelp !== undefined && { pageHelp }),
     setActionError,
-    actionError,
+    actionError: statusEditError ?? actionError,
+    ...(statusEditor !== undefined && { statusEditor }),
     pageHeaderSlotAvailable,
     pageHeaderCompactContext,
     hasHeaderActions,

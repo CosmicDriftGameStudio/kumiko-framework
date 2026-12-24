@@ -8,9 +8,11 @@ import type {
   FieldAiAssist,
   FieldBadge,
   FieldCondition,
+  FieldDateQuickChoice,
   FieldFillAction,
   FieldIconKey,
   FieldRenderer,
+  FieldTextChip,
   FieldValueChips,
   IconKey,
   ListBulkAction,
@@ -459,6 +461,8 @@ export type EditFieldViewModel = {
   readonly contextDocumentFields?: readonly string[];
   /** From EditFieldSpec.valueChips. */
   readonly valueChips?: FieldValueChips;
+  readonly quickChoices?: readonly FieldDateQuickChoice[];
+  readonly textChips?: readonly FieldTextChip[];
   /** From EditFieldSpec.concealed. */
   readonly concealed?: true;
   /** From EditFieldSpec.badge, a fixed `label` already translated. */

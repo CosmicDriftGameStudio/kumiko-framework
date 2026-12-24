@@ -2610,6 +2610,8 @@ type EditFieldViewModel = {
   editor?: "document"; // From EditFieldSpec.editor.
   contextDocumentFields?: string[]; // aiAssist.contextFields that name a document-editor field of the same form (their HTML is sent as text).
   valueChips?: FieldValueChips; // From EditFieldSpec.valueChips.
+  quickChoices?: FieldDateQuickChoice[];
+  textChips?: FieldTextChip[];
   concealed?: true; // From EditFieldSpec.concealed.
   badge?: FieldBadge; // From EditFieldSpec.badge, a fixed `label` already translated.
   hintField?: string; // From EditFieldSpec.hintField.
@@ -3012,6 +3014,17 @@ type StickyActionBarProps = { // Thumb-reach action row for custom screens: pinn
 };
 ```
 
+## packages/renderer/src/primitives-status-badge-types.ts
+
+```ts
+type StatusBadgeProps = { // Status pill.
+  value: string;
+  tone?: StatusBadgeOptionTone;
+  testId?: string;
+  editor?: DataTableCellEditor; // Turns the badge into the picker of this value; platforms without one show the badge.
+};
+```
+
 ## packages/renderer/src/primitives-value-display-types.ts
 
 ```ts
@@ -3151,11 +3164,6 @@ type ProgressProps = {
   testId?: string;
 };
 type ProgressTone = "default" | "success" | "warn" | "danger"; // Determinate progress bar (e.g. wizard step progress).
-type StatusBadgeProps = { // Status pill.
-  value: string;
-  tone?: StatusBadgeOptionTone;
-  testId?: string;
-};
 type StepBarProps = { // Wizard step overview — numbered chips, one per step label, with the active step highlighted.
   steps: string[];
   currentIndex: number;
@@ -5773,6 +5781,7 @@ type EditFieldGroup = {
 type EditFieldPrefill =
   | {
     kind: "today";
+    addDays?: number;
   }
   | {
     kind: "currentUser";
@@ -6020,9 +6029,10 @@ type RecordHeaderSpec = {
   statusFormat?: FormatSpec; // Formats the badge text (typically `enumOption` with a `keyPrefix`); tones still resolve on the raw value.
   subtitleHref?: string; // Record field holding an absolute http(s) URL.
   statusToneField?: string; // Record field whose value selects the `statusTones` entry, for a badge text that carries more than the state (e.g. "Terminated on 31.03.2027").
+  statusEdit?: Pick<ListColumnEdit, "handler" | "field" | "when"> & { entity: string; }; // Makes the `status` badge a picker: the options come from the select field `edit.field ??
   statusTones?: {
     [statusValue: string]: SelectOptionTone | "violet";
-  }; // Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic.
+  };
 };
 ```
 

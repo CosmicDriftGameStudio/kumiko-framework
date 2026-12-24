@@ -11,7 +11,8 @@
 
 import { Calendar as CalendarIcon } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
-import { lazy, type ReactNode, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
+import { choiceChipClass } from "../../components/choice-chip-class.ts";
 import { cn } from "../lib/cn.ts";
 
 const CalendarDayPicker = lazy(() => import("./calendar-day-picker.tsx"));
@@ -28,6 +29,8 @@ export type CalendarPopoverProps = {
   readonly hasError?: boolean;
   /** a11y label for the icon button (no visible text). */
   readonly triggerLabel: string;
+  /** Visible chip instead of the in-field icon button; the popover closes after a choice. */
+  readonly chip?: { readonly label: string; readonly pressed: boolean };
 };
 
 export const inFieldIconButtonClass =
@@ -57,7 +60,9 @@ export function CalendarPopover({
   disabled,
   hasError,
   triggerLabel,
+  chip,
 }: CalendarPopoverProps): ReactNode {
+  const [open, setOpen] = useState(false);
   const range = defaultRange();
   const startMonth = min ?? range.start;
   const endMonth = max ?? range.end;
@@ -67,24 +72,47 @@ export function CalendarPopover({
   ];
 
   return (
-    <PopoverPrimitive.Root>
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={triggerLabel}
-          aria-invalid={hasError === true ? true : undefined}
-          className={cn(inFieldIconButtonClass, hasError === true && "text-destructive")}
-        >
-          <CalendarIcon className="size-4" aria-hidden="true" />
-        </button>
+        {chip === undefined ? (
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={triggerLabel}
+            aria-invalid={hasError === true ? true : undefined}
+            className={cn(inFieldIconButtonClass, hasError === true && "text-destructive")}
+          >
+            <CalendarIcon className="size-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={disabled}
+            aria-pressed={chip.pressed}
+            className={cn(
+              choiceChipClass(chip.pressed),
+              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              "disabled:cursor-not-allowed disabled:opacity-50",
+            )}
+          >
+            {chip.label}
+          </button>
+        )}
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content className={popoverClass} align="end" sideOffset={4}>
+        <PopoverPrimitive.Content
+          className={popoverClass}
+          align={chip === undefined ? "end" : "start"}
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <Suspense fallback={<div className={CALENDAR_PLACEHOLDER_CLASS} aria-hidden="true" />}>
             <CalendarDayPicker
               selected={selected}
-              onSelect={onSelect}
+              onSelect={(d) => {
+                onSelect(d);
+                if (chip !== undefined) setOpen(false);
+              }}
               startMonth={startMonth}
               endMonth={endMonth}
               disabledMatchers={disabledMatchers}

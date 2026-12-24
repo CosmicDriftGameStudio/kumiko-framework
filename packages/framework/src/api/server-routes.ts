@@ -100,7 +100,9 @@ export function mountClientErrorRoute(
         (tracedRedis ? createRateLimitResolver({ redis: tracedRedis }) : undefined),
       clientIpResolver,
       meter: observability.meter,
-      identifySession: (c) => identifyOptionalSession(c, jwt),
+      identifySession: async (c) => {
+        await identifyOptionalSession(c, jwt);
+      },
     }),
   );
 }

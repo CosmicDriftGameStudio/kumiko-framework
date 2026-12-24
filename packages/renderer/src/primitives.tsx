@@ -64,12 +64,13 @@ import type {
   RecordSummaryProps,
   StepListProps,
 } from "./primitives-record-guidance.ts";
+import type { StatusBadgeProps } from "./primitives-status-badge-types.ts";
 import type {
   FileValueListProps,
   JsonViewProps,
   KeyValueListProps,
 } from "./primitives-value-display-types.ts";
-import type { StatusBadgeOptionTone, StatusTone } from "./status-tone.ts";
+import type { StatusTone } from "./status-tone.ts";
 
 export type {
   EmbeddedListCellType,
@@ -440,6 +441,9 @@ export type InputProps =
       readonly min?: string;
       readonly max?: string;
       readonly fill?: InputFillAction;
+      /** Draws the picker as a single chip instead of the typed input. A platform whose
+       *  date input has no such mode ignores it and shows the normal field. */
+      readonly chipTrigger?: { readonly label: string; readonly pressed: boolean };
       readonly disabled?: boolean;
       readonly required?: boolean;
       readonly hasError?: boolean;
@@ -1154,12 +1158,8 @@ export {
   statusToneForValue,
 } from "./status-tone.ts";
 
-/** Status pill. `value` is the raw column value — tone-mapping is the app's job. */
-export type StatusBadgeProps = {
-  readonly value: string;
-  readonly tone?: StatusBadgeOptionTone;
-  readonly testId?: string;
-};
+// Declared next door: this module is at its frozen size limit.
+export type { StatusBadgeProps };
 
 /** Page title area rendered by the app shell's header instead of inside the
  *  screen: `title` replaces the last breadcrumb, `status` sits right after it,

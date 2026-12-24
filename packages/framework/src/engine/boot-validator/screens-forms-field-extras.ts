@@ -124,8 +124,59 @@ function validateAssistTargets(
       )} field, not "${fieldDef.type}".`,
     });
   }
+  validateQuickChoices(where, fieldSpec, fieldDef);
+  validateTextChips(where, fieldSpec, fieldDef);
   if (aiAssist === undefined) return;
   validateAiAssistTarget(where, aiAssist, fieldDef);
+}
+
+function validateQuickChoices(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  fieldDef: { readonly type: string },
+): void {
+  const choices = fieldSpec.quickChoices;
+  // skip: no quick choices declared
+  if (choices === undefined) return;
+  const reject = (problem: string): never => {
+    throw bootRuleError(FORM_FIELD_RULES.quickChoicesInvalid, {
+      message: `${where} quickChoices ${problem}`,
+    });
+  };
+  if (fieldDef.type !== "date") reject(`needs a date field, not "${fieldDef.type}".`);
+  if (fieldSpec.fillAction !== undefined) reject("cannot be combined with fillAction.");
+  if (choices.length === 0) reject("is empty.");
+  if (choices.some((c) => c.label.trim() === "" || !Number.isInteger(c.addDays))) {
+    reject("needs a label and a whole number addDays in every entry.");
+  }
+  if (new Set(choices.map((c) => c.addDays)).size !== choices.length) {
+    reject("lists the same addDays twice.");
+  }
+}
+
+function validateTextChips(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  fieldDef: { readonly type: string },
+): void {
+  const chips = fieldSpec.textChips;
+  // skip: no text chips declared
+  if (chips === undefined) return;
+  const reject = (problem: string): never => {
+    throw bootRuleError(FORM_FIELD_RULES.textChipsInvalid, {
+      message: `${where} textChips ${problem}`,
+    });
+  };
+  const multiline =
+    fieldDef.type === "longText" ||
+    (fieldDef.type === "text" && Boolean(propertyOf(fieldDef, "multiline")));
+  if (!multiline) reject("needs a longText field or a text field with multiline.");
+  if (fieldSpec.editor !== undefined) reject("cannot be combined with editor.");
+  if (isSensitiveOrPasswordField(fieldDef)) reject("cannot target a sensitive field.");
+  if (chips.length === 0) reject("is empty.");
+  if (chips.some((c) => c.label.trim() === "" || c.text.trim() === "")) {
+    reject("needs a label and a text in every entry.");
+  }
 }
 
 function validateAiAssistTarget(

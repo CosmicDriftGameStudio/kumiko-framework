@@ -47,6 +47,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     // Radix fills in {hotkey} (F8).
     "kumiko.toast.viewport-label": "Notifications ({hotkey})",
 
+    "kumiko.field.dateField.choose": "Choose date",
     "kumiko.field.open-calendar": "Open calendar",
     "kumiko.field.dateField.placeholderYear": "Y",
     "kumiko.field.dateField.placeholderMonth": "M",

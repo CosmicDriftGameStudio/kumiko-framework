@@ -104,6 +104,11 @@ describe("stripUnreadableRelatedLists", () => {
     const main = { id: "main", title: "Main", fields: ["name"] };
     r.screen(
       projectionDetail("unit-detail", "akte:query:unit:detail", [], {
+        header: {
+          title: "name",
+          status: "state",
+          statusEdit: { entity: "unit", handler: "akte:write:unit:move" },
+        },
         metrics: [metric("docs"), metric("notes")],
         layout: { mode: "tabs", sections: [main, related("docs"), related("notes")] },
       }),
@@ -112,6 +117,16 @@ describe("stripUnreadableRelatedLists", () => {
     const move = "akte:write:unit:move";
     r.writeHandler(stubWrite("unit:move", { access: { roles: ["Admin"] }, data: null }));
     const expandableRow = { ...related("notes"), arrange: { handler: move } };
+    const editableRows = {
+      ...related("notes"),
+      columns: [{ field: "name", edit: { handler: move } }],
+    };
+    r.screen(listScreen("edit-list", "unit", ["name"], { expandableRow: editableRows }));
+    r.screen(
+      projectionDetail("edit-detail", "akte:query:unit:detail", [], {
+        layout: { sections: [editableRows] },
+      }),
+    );
     r.screen(listScreen("note-list", "unit", ["name"], { expandableRow }));
     r.screen({
       id: "unit-move",
@@ -147,6 +162,27 @@ describe("stripUnreadableRelatedLists", () => {
     const screens = screensOf(stripFor("User"));
     expect(screenOf(screens, "note-list", "entityList").expandableRow).toEqual(related("notes"));
     expect(screenOf(screens, "unit-move", "actionForm").undo).toBeUndefined();
+  });
+
+  test("a role that cannot run the status handler keeps the badge without the edit", () => {
+    expect(detailOf(stripFor("User")).header).toStrictEqual({ title: "name", status: "state" });
+    expect(detailOf(stripFor("Admin")).header?.statusEdit).toBeDefined();
+  });
+
+  test("a role that cannot run the write loses the column edit of a related list", () => {
+    const plain = [{ field: "name" }];
+    const columnsFor = (role: string) => {
+      const screens = screensOf(stripFor(role));
+      const [section] = screenOf(screens, "edit-detail", "projectionDetail").layout.sections;
+      return [
+        section?.kind === "relatedList" ? section.columns : undefined,
+        screenOf(screens, "edit-list", "entityList").expandableRow?.columns,
+      ];
+    };
+    expect(columnsFor("User")).toEqual([plain, plain]);
+    expect(columnsFor("Admin")[0]).toEqual([
+      { field: "name", edit: { handler: expect.anything() } },
+    ]);
   });
 
   test("a role that can run every query gets the same schema reference back", () => {

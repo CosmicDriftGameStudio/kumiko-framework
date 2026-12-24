@@ -565,6 +565,8 @@ type EditFieldSpec =
     format?: "email" | "phone"; // Text format for projectionDetail fields, which have no `EntityDefinition` to carry it: a read-only value renders as a `mailto:`/`tel:` link.
     embeddedList?: EmbeddedListEditSpec; // Embedded-list fields only (`createEmbeddedListField`).
     prefill?: EditFieldPrefill; // Fills an empty value when the create form opens; the update form and values from URL params or a handoff are never touched.
+    quickChoices?: FieldDateQuickChoice[]; // `date` fields only: one chip per choice (today plus `addDays`, in the user's time zone) followed by a chip that opens the date picker; the chosen date is written out below.
+    textChips?: FieldTextChip[]; // Multi-line `text` or `longText` fields only: chips beside the label that put a fixed text into the field, in front of anything already typed.
   }
 ;
 type EditRelatedListSection = EditSectionShared & {

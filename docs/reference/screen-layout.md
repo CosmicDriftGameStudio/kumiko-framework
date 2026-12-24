@@ -73,6 +73,7 @@ The slot holds one `overflowItems` list per page; the last `PageHeader` that set
 | `recordTitleField` | projectionDetail | query output field that titles the page header (breadcrumb "list > record"); rejected together with `header` |
 | `pageHelp` | entityList, projectionDetail, relatedList section | `{ sections }`: a button labelled *Explanations* (icon only below `sm`) in the shell header, left of the assistant button, opens a drawer with one card per section. A `{ kind: "status", field, entity?, title? }` section shows the badge (label and tone) and a sentence for every option of that select field; the card heading is `title` (i18n key), else the tab title of a relatedList section, else the screen title. The sentence is the i18n key `<option label key>:help`, e.g. `rental:entity:lease:field:status:option:active:help`. A `{ kind: "text", title, text }` section shows free text (both i18n keys). `entity` is required on a projectionDetail and defaults to the screen entity on an entityList and to the section `entity` on a relatedList. A relatedList renders no button: its sections join the help of the projectionDetail around them, after the screen's own, so tabs share one help. `entity` may be `<feature>:<entity>` for an entity of another feature; labels and `:help` texts then belong to that feature. Boot rules (an unknown feature or entity is an error) `page-help/status-field-invalid` and `page-help/option-help-missing`; `page-help/unsupported-site` rejects a `pageHelp` on a relatedList of an entityEdit, which no screen renders |
 | `statusTones` | projectionDetail | same for the `status` field of the header badge, or for `header.statusToneField` when the badge text carries more than the state |
+| `statusEdit` | projectionDetail | `header.statusEdit: { entity, handler, field?, when? }`: the status badge becomes a choice of the options of that select field, like a relatedList column `edit`. The handler receives `{ id, <field> }` (`field` defaults to `header.status`), then the page reloads; a CRUD `:update` expects `{ id, version, changes }` and fails boot, for a column `edit` too. Roles that cannot run the handler see the plain badge |
 | `statusFormat` | projectionDetail | `FormatSpec` for the header badge text (typically `enumOption` with `keyPrefix`); tones keep resolving on the raw value. Defaults to the layout renderer of the `status` field when that is `enumOption` or `i18nText` |
 | `subtitle` | projectionDetail | `header.subtitle`: a query output field, or a list of parts (field name or `{ field, navigate? }`) shown as one line under the title |
 | `valueType` | relatedList column | `number`, `decimal`, `bigInt` or `money`: right-aligned tabular column and header |
@@ -502,8 +503,30 @@ See the [record detail layout recipe](/en/samples/recipes-record-detail-layout/)
 | `editor: "document"` | longText field | rich-text editor registered for "document" instead of a textarea; the value is an HTML string. Textarea when no editor is registered; with `aiAssist` the result is inserted as `<p>` paragraphs and `contextFields` naming a document field send its plain text. The value is HTML from the browser: the write handler must sanitize it server-side (for example `sanitizeDocumentHtml` from template-resolver). Not combinable with `fillAction` or `valueChips` |
 | `flow: false` | fields section | screen forms and drawers size fields by type and ignore `columns`; `flow: false` renders `columns` equal grid cells so every field fills its cell |
 | `valueChips` | number, decimal, bigInt, money field | `{ from }`: quick-pick chips from an array field of the same form |
+| `quickChoices` | date field (actionForm, entityEdit) | `[{ label, addDays }]`: chips for days counted from the user's today, followed by a "Choose date" chip that opens the date picker; the chosen date is written out with its weekday below. The form stores the date. Replaces the typed date input; not combinable with `fillAction` |
+| `textChips` | longText field, multiline text field | `[{ label, text }]` (i18n keys): chips beside the field label that write `text` into the field, in front of existing text. Nothing is submitted. Not for `editor` or sensitive fields |
+| `prefill: { kind: "today", addDays }` | date field (actionForm, entityEdit) | fills an empty field with today in the user's time zone, shifted by `addDays` whole days |
 | `display: "chips"` | multiSelect field | toggle chips with a check mark instead of checkboxes or a dropdown |
 | `readOnly` | config `mask` | `mask: { title, readOnly: true }` keeps the key on the generated settings screen as a read-only value. A readOnly key that is also `required` fails at boot |
+
+```ts illustration
+// actionForm / entityEdit layout fields
+{
+  field: "dueOn",
+  quickChoices: [
+    { label: "tasks:due.tomorrow", addDays: 1 },
+    { label: "tasks:due.in-a-week", addDays: 7 },
+  ],
+},
+{ field: "note", textChips: [{ label: "tasks:note.no-answer", text: "tasks:note.no-answer-text" }] },
+
+// projectionDetail header: the status badge opens a choice where the user may run the handler
+header: {
+  title: "title",
+  status: "status",
+  statusEdit: { entity: "task", handler: "tasks:write:task:set-status" },
+},
+```
 
 ```ts illustration
 aiAssist: {

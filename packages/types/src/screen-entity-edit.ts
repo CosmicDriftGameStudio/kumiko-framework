@@ -122,6 +122,13 @@ export type EditFieldSpec =
        *  values from URL params or a handoff are never touched. Unlike a
        *  field `default`, it is not applied server-side. */
       readonly prefill?: EditFieldPrefill;
+      /** `date` fields only: one chip per choice (today plus `addDays`, in the user's time zone)
+       *  followed by a chip that opens the date picker; the chosen date is written out below. The
+       *  stored value is the date. */
+      readonly quickChoices?: readonly FieldDateQuickChoice[];
+      /** Multi-line `text` or `longText` fields only: chips beside the label that put a fixed text
+       *  into the field, in front of anything already typed. Nothing is submitted. */
+      readonly textChips?: readonly FieldTextChip[];
     };
 
 /** Pill next to a field label: a fixed i18n `label`, or the text of another value `field`. */
@@ -206,8 +213,22 @@ export type EmbeddedListEditSpec = {
   readonly fixedRows?: boolean;
 };
 
+export type FieldDateQuickChoice = {
+  /** i18n key (falls back to the literal) of the chip. */
+  readonly label: string;
+  /** Whole days from today; negative is the past. */
+  readonly addDays: number;
+};
+
+export type FieldTextChip = {
+  /** i18n key (falls back to the literal) of the chip. */
+  readonly label: string;
+  /** i18n key (falls back to the literal) of the text written into the field. */
+  readonly text: string;
+};
+
 export type EditFieldPrefill =
-  | { readonly kind: "today" }
+  | { readonly kind: "today"; readonly addDays?: number }
   | {
       readonly kind: "currentUser";
       readonly property: "displayName" | "email" | "id";

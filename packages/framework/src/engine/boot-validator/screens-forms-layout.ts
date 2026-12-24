@@ -19,6 +19,7 @@ import type {
 import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
+import { validatePrefill } from "./screens-forms-entity-fields.ts";
 import { validateFieldFormRefs, validateFillActionTarget } from "./screens-forms-field-extras.ts";
 import { FORM_LAYOUT_RULES } from "./screens-forms-layout-rules.ts";
 import type { ScreenValidationContext } from "./screens-kind-shared.ts";
@@ -330,6 +331,10 @@ export function validateFormLayoutSections(
       const fieldWhere = `${site.where} field "${field.field}"`;
       validateFieldFormRefs(fieldWhere, field, fields.fieldNames);
       validateFillActionTarget(fieldWhere, field, fields.fieldDefs[field.field]);
+      const fieldDef = fields.fieldDefs[field.field];
+      if (site.screenKind === "actionForm" && fieldDef !== undefined) {
+        validatePrefill(fieldWhere, fieldDef, field.prefill);
+      }
     }
   }
 }

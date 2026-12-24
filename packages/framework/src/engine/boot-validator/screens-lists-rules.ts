@@ -40,8 +40,8 @@ export const LIST_SCREEN_RULES = {
   columnEditInvalid: {
     id: "list/column-edit-invalid",
     summary:
-      "A column's edit is set on a relatedList column only and names a registered write handler and a select field of the section's entity.",
-    fix: "Move edit to a relatedList column with an entity, point it at a registered write handler and a select field, or remove it.",
+      "A column's edit is set on a relatedList column or a header.statusEdit only and names a registered write handler and a select field of the entity.",
+    fix: "Set edit on a relatedList column or header.statusEdit with an entity, point it at a registered write handler and a select field, or remove it.",
   },
   dateOnlyAfterDaysInvalid: {
     id: "list/date-only-after-days-invalid",

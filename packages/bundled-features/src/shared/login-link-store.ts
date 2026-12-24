@@ -1,6 +1,6 @@
 // Redis store for the passwordless login link. Only sha256(token) is ever a key or value, so a
 // Redis dump or MONITOR trace never carries a usable link. At most one live link per user and
-// source: a new one deletes the previous one of the same source. Consuming is one atomic GETDEL,
+// slot: a new one deletes the previous one of the same slot. Consuming is one atomic GETDEL,
 // which makes a link single-use even when two requests race.
 //
 // The expiry is also stored in the value and checked against the app clock by the consumer: the
@@ -30,7 +30,9 @@ const REVOKED_STAMP_SECONDS = 400 * 24 * 60 * 60;
 // "issued": an app handed the link out itself. "mailed": the link went to the account's own
 // mailbox, which proves the mailbox (an unconfirmed account is then claimed, as with a sign-in code).
 export type LoginLinkSource = "issued" | "mailed";
-const SOURCES: readonly LoginLinkSource[] = ["issued", "mailed"];
+// A redeem-on-open link has its own slot: a redirect must not kill a link already sitting in a mail.
+const SLOTS = ["issued", "mailed", "redeem-on-open"] as const;
+type LoginLinkSlot = (typeof SLOTS)[number];
 
 const StoredLoginLink = z.object({
   userId: z.uuid(),
@@ -42,6 +44,8 @@ const StoredLoginLink = z.object({
   // it is compared with the decrypted current address (never the raw column, which is ciphertext
   // under an active KMS), so an address change kills the link and an unrelated row update does not.
   recipientDigest: z.string().optional(),
+  // Issued links only: the landing page redeems without a click. Kept here, never in the URL.
+  redeemOnOpen: z.boolean().optional(),
 });
 
 export type LoginLinkGrant = z.infer<typeof StoredLoginLink>;
@@ -55,9 +59,13 @@ function tokenKey(tokenHash: string): string {
   return `${TOKEN_PREFIX}${tokenHash}`;
 }
 
-// One index per source, so a link a user asks for never replaces one the app handed out.
-function userKey(userId: string, source: LoginLinkSource): string {
-  return `${USER_PREFIX}${source}:${userId}`;
+// One index per slot, so a link a user asks for never replaces one the app handed out.
+function userKey(userId: string, slot: LoginLinkSlot): string {
+  return `${USER_PREFIX}${slot}:${userId}`;
+}
+
+function slotOf(grant: LoginLinkGrant): LoginLinkSlot {
+  return grant.redeemOnOpen ? "redeem-on-open" : grant.source;
 }
 
 function traceKey(tokenHash: string): string {
@@ -87,7 +95,7 @@ export async function storeLoginLink(
     STORE_LINK,
     3,
     tokenKey(tokenHash),
-    userKey(args.grant.userId, args.grant.source),
+    userKey(args.grant.userId, slotOf(args.grant)),
     traceKey(tokenHash),
     JSON.stringify(args.grant),
     String(args.ttlSeconds),
@@ -114,7 +122,7 @@ export async function consumeLoginLink(
   }
   if (!parsed.success) return null;
   const grant = parsed.data;
-  await redis.eval(DELETE_IF_EQUAL, 1, userKey(grant.userId, grant.source), tokenHash);
+  await redis.eval(DELETE_IF_EQUAL, 1, userKey(grant.userId, slotOf(grant)), tokenHash);
   if (nowMs >= grant.expiresAtMs) return null;
   return grant;
 }
@@ -152,10 +160,10 @@ export async function peekLoginLink(
   return traced === null ? { state: "unknown" } : { state: "ended", grant: traced };
 }
 
-/** Kills every live link of a user, whichever source. Called when the user's credentials are revoked. */
+/** Kills every live link of a user, whichever slot. Called when the user's credentials are revoked. */
 export async function deleteLoginLinksOfUser(redis: Redis, userId: string): Promise<void> {
-  for (const source of SOURCES) {
-    const key = userKey(userId, source);
+  for (const slot of SLOTS) {
+    const key = userKey(userId, slot);
     const hash = await redis.getdel(key);
     if (hash !== null) await redis.del(tokenKey(hash), traceKey(hash));
   }

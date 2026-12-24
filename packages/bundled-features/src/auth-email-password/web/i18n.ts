@@ -15,6 +15,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.loginLink.confirmBody": "Click the button to finish signing in.",
     "auth.loginLink.confirm": "Sign in",
     "auth.loginLink.signingIn": "Signing you in…",
+    "auth.loginLink.oneMoment": "One moment…",
     "auth.loginLink.expiredTitle": "This link is no longer valid",
     "auth.loginLink.intro":
       "The link has expired or was already used. Enter your email address and we will send a new one.",

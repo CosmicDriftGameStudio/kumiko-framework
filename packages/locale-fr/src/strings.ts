@@ -1197,6 +1197,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.field.locatedTzHint": "Heure locale du lieu indiqué",
   "kumiko.field.multiSelect.deselect-all": "Tout désélectionner",
   "kumiko.field.multiSelect.select-all": "Tout sélectionner",
+  "kumiko.field.dateField.choose": "Choisir une date",
   "kumiko.field.open-calendar": "Ouvrir le calendrier",
   "kumiko.field.reference-created-no-id":
     "L'enregistrement a été créé, mais n'a pas pu être sélectionné automatiquement. Veuillez le sélectionner manuellement.",
@@ -4668,6 +4669,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.confirmBody": "Cliquez sur le bouton pour terminer la connexion.",
   "auth.loginLink.confirm": "Se connecter",
   "auth.loginLink.signingIn": "Connexion en cours…",
+  "auth.loginLink.oneMoment": "Un instant…",
   "auth.loginLink.expiredTitle": "Ce lien n'est plus valable",
   "auth.loginLink.intro":
     "Le lien a expiré ou a déjà été utilisé. Saisissez votre adresse e-mail et nous vous en enverrons un nouveau.",

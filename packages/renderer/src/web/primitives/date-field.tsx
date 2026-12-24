@@ -55,6 +55,7 @@ export type DateFieldProps = {
    *  separately via the Zod schemas. */
   readonly min?: string;
   readonly max?: string;
+  readonly chipTrigger?: { readonly label: string; readonly pressed: boolean };
 };
 
 const inputClass =
@@ -76,6 +77,7 @@ export function DateField({
   locale,
   min,
   max,
+  chipTrigger,
 }: DateFieldProps): ReactNode {
   const t = useTranslation();
   const resolvedLocale = locale ?? guessLocale();
@@ -99,6 +101,23 @@ export function DateField({
 
   const minDate = min !== undefined ? parseIso(min) : undefined;
   const maxDate = max !== undefined ? parseIso(max) : undefined;
+
+  const picker = (
+    <CalendarPopover
+      {...(chipTrigger !== undefined && { chip: chipTrigger })}
+      selected={selected !== undefined ? toNativeDate(selected) : undefined}
+      onSelect={(d) => {
+        onChange(d !== undefined ? toIso(fromNativeDate(d)) : undefined);
+        setDraft(null);
+      }}
+      {...(minDate !== undefined && { min: toNativeDate(minDate) })}
+      {...(maxDate !== undefined && { max: toNativeDate(maxDate) })}
+      {...(disabled !== undefined && { disabled })}
+      {...(hasError !== undefined && { hasError })}
+      triggerLabel={t("kumiko.field.open-calendar")}
+    />
+  );
+  if (chipTrigger !== undefined) return picker;
 
   return (
     <div className="relative w-full">
@@ -136,18 +155,7 @@ export function DateField({
           hasError === true && "border-destructive focus-visible:ring-destructive",
         )}
       />
-      <CalendarPopover
-        selected={selected !== undefined ? toNativeDate(selected) : undefined}
-        onSelect={(d) => {
-          onChange(d !== undefined ? toIso(fromNativeDate(d)) : undefined);
-          setDraft(null);
-        }}
-        {...(minDate !== undefined && { min: toNativeDate(minDate) })}
-        {...(maxDate !== undefined && { max: toNativeDate(maxDate) })}
-        {...(disabled !== undefined && { disabled })}
-        {...(hasError !== undefined && { hasError })}
-        triggerLabel={t("kumiko.field.open-calendar")}
-      />
+      {picker}
     </div>
   );
 }

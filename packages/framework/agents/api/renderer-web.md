@@ -1020,6 +1020,10 @@ type InputProps =
     min?: string; // Datumsgrenzen als ISO `yyyy-mm-dd` — begrenzen Picker (Jahres- Dropdown-Range + ausgegraute Tage).
     max?: string;
     fill?: InputFillAction;
+    chipTrigger?: {
+      label: string;
+      pressed: boolean;
+    }; // Draws the picker as a single chip instead of the typed input.
     disabled?: boolean;
     required?: boolean;
     hasError?: boolean;

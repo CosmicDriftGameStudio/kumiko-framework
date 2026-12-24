@@ -141,6 +141,24 @@ describe("what the lookup says about the link", () => {
   });
 });
 
+describe("a link issued to be used on opening", () => {
+  test("is used once while loading, without a button; a refusal shows the dead-link page", async () => {
+    describeLinkAs({ ...liveLink, redeemOnOpen: true });
+    renderWithProviders(
+      <StrictMode>
+        <LoginLinkScreen token="redirected" />
+      </StrictMode>,
+    );
+
+    await screen.findByText("One moment…");
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    await screen.findByText(LINK_IS_DEAD);
+    expect(bodiesSentTo(EXCHANGE_ROUTE)).toEqual([
+      { method: "login-link", payload: { token: "redirected" } },
+    ]);
+  });
+});
+
 describe("the lookup fails", () => {
   async function expectClickRedeemsLink(): Promise<void> {
     await lookupFinished();

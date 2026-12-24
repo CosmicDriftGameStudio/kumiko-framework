@@ -620,6 +620,10 @@ type FieldBadge = // Pill next to a field label: a fixed i18n `label`, or the te
     tone: SelectOptionTone;
   }
 ;
+type FieldDateQuickChoice = {
+  label: string; // i18n key (falls back to the literal) of the chip.
+  addDays: number; // Whole days from today; negative is the past.
+};
 type FieldFillAction = {
   label: string; // i18n key (falls back to the literal) of the button label.
   query: string; // Qualified query name, run with the current form values picked by `params`.
@@ -630,6 +634,10 @@ type FieldFillAction = {
 };
 type FieldIconKey = "mail" | "lock" | "hash" | "search" | "user" | "phone" | "calendar" | "link" | "tag" | "building" | "globe" | "key" | "map-pin";
 type FieldRenderer = PlatformComponent | string | FormatSpec;
+type FieldTextChip = {
+  label: string; // i18n key (falls back to the literal) of the chip.
+  text: string; // i18n key (falls back to the literal) of the text written into the field.
+};
 type FieldTextRef = // A label or help text: an i18n key, a key whose `{placeholder}`s are filled from form values (`params` maps each placeholder to the name of a form field, hidden fields count), or a key picked by the current value of another form field (`byField`): `keys[value]`, else `otherwise`.
   | string
   | {

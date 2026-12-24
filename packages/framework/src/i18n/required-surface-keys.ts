@@ -178,6 +178,11 @@ function pushEditFieldTextKeys(out: Set<string>, spec: EditFieldSpec, treatAsKey
   for (const affix of [spec.prefix, spec.suffix]) {
     if (typeof affix === "string") pushKey(out, affix, treatAsKey);
   }
+  for (const choice of spec.quickChoices ?? []) pushKey(out, choice.label, treatAsKey);
+  for (const chip of spec.textChips ?? []) {
+    pushKey(out, chip.label, treatAsKey);
+    pushKey(out, chip.text, treatAsKey);
+  }
   pushKey(out, spec.fillAction?.label, treatAsKey);
   for (const fact of spec.fillAction?.facts ?? []) pushKey(out, fact.label, treatAsKey);
   for (const chip of spec.aiAssist?.chips ?? []) pushKey(out, chip.label, treatAsKey);
