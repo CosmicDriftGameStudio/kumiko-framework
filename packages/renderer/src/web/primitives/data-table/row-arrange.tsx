@@ -1,4 +1,4 @@
-import { GripVertical } from "lucide-react";
+import { Menu } from "lucide-react";
 import {
   createContext,
   type KeyboardEvent,
@@ -394,7 +394,7 @@ export function RowArrangeGrip({
           drag.onPointerCancel(event);
         }}
       >
-        <GripVertical className="size-4" aria-hidden="true" />
+        <Menu className="size-4" aria-hidden="true" />
       </button>
       {pointer !== undefined &&
         // The body, so neither the scroll area clips it nor a sticky cell covers it.

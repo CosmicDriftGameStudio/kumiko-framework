@@ -115,6 +115,10 @@ export function RowActionsCell({
           <RowActionButton key={a.id} row={row} action={a} compact={compact} small={small} />
         ))}
         {rest.length > 0 && <RowActionsKebab row={row} actions={rest} />}
+        {/* Keeps the icons in one column when only some rows have the menu. */}
+        {rest.length === 0 && !small && actions.some((a) => a.display === undefined) && (
+          <span aria-hidden="true" className="size-8 max-md:hidden" />
+        )}
       </div>
     );
   }

@@ -4,14 +4,22 @@ import { Table, TableBody, TableCell, TableFooter, TableRow } from "../../ui/tab
 import { isInsideCardFrame } from "./card-frame.ts";
 import { ColumnWidthGroup } from "./column-resize-handle.tsx";
 import { renderEmptyBlock } from "./row-render-parts.tsx";
+import { SubListColumnWidths } from "./sub-list-column-widths.tsx";
 import { renderTableBody } from "./table-body.tsx";
 import { FILL_TABLE_CLASS, FlushTable, MUTED_HEADER_CELLS_CLASS } from "./table-chrome.tsx";
 import { renderTableHeader } from "./table-header-row.tsx";
 import { FooterValueRow, SummaryFooterRow, TotalsFooterRow } from "./totals-footer.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
+// The rows of a sub-list move between tables, so without a header of its own it follows the outer one.
+const isAlignedSubList = (m: DataTableModel): boolean =>
+  m.showHeader === false && m.arrange !== undefined;
+
 function renderColumnWidths(m: DataTableModel): ReactNode {
   const { sizing } = m;
+  if (isAlignedSubList(m)) {
+    return <SubListColumnWidths columns={m.columns} leadWidth={m.leadColumnWidth} />;
+  }
   if (sizing === undefined || !sizing.fixed) return null;
   return (
     <ColumnWidthGroup
@@ -122,6 +130,8 @@ export function renderTableView(m: DataTableModel): ReactNode {
         className={cn(
           fillsHeight && FILL_TABLE_CLASS,
           m.headerTone === "muted" && MUTED_HEADER_CELLS_CLASS,
+          // Together with the inset of the expansion area this is the outer table's edge.
+          isAlignedSubList(m) && "[&>tbody>tr>td:last-child]:pr-[22px]",
         )}
         {...(sizing?.tableStyle !== undefined && { style: sizing.tableStyle })}
       >

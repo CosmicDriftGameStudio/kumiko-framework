@@ -228,6 +228,7 @@ function useScreenListHeader(
     sfSymbolFor,
     startSelect,
     openFilterSheet: () => setFiltersOpen(true),
+    foldsFilter: Platform.OS === "ios" && !wide && expandAll !== undefined,
   });
   // iPhone select mode: the count titles the page and "Done" ends it.
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;

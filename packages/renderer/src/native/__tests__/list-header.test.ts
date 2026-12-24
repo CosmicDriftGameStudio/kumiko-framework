@@ -57,8 +57,9 @@ describe("listHeaderButtonsOf", () => {
     label: "Type",
     options: [{ value: "flat", label: "Flat" }],
   };
-  const filterButton = (overrides: Partial<DataTableProps>) =>
+  const buttons = (overrides: Partial<DataTableProps>, foldsFilter = false) =>
     listHeaderButtonsOf({
+      foldsFilter,
       props: {
         columns: [],
         rows: [],
@@ -72,7 +73,9 @@ describe("listHeaderButtonsOf", () => {
       sfSymbolFor: undefined,
       startSelect: undefined,
       openFilterSheet: () => {},
-    }).find(({ key }) => key === "filter");
+    });
+  const filterButton = (overrides: Partial<DataTableProps>) =>
+    buttons(overrides).find(({ key }) => key === "filter");
 
   test("a filter button that opens the sheet asks for a popover", () => {
     const button = filterButton({
@@ -87,5 +90,16 @@ describe("listHeaderButtonsOf", () => {
     const button = filterButton({});
     expect(button?.menu).toHaveLength(1);
     expect(button?.opensPopover).toBeUndefined();
+  });
+
+  test("a folded filter sits in the more menu until it is in use", () => {
+    const [more, ...others] = buttons({}, true);
+    expect(others).toEqual([]);
+    expect(more?.key).toBe("more");
+    expect(more?.menu?.map(({ label }) => label)).toEqual(["Flat"]);
+
+    expect(buttons({ filterValues: { type: ["flat"] } }, true).map(({ key }) => key)).toEqual([
+      "filter",
+    ]);
   });
 });
