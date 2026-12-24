@@ -1,152 +1,91 @@
-// Soft-delete cleanup runs through the real job runner with ctx.db as a
-// tenant-filtered TenantDb: a run purges only its own tenant's expired rows.
-import { describe, expect, test } from "bun:test";
-import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+// The cleanup of soft-deleted rows through the real job runner, whose database handle sees only
+// the tenant of the run.
 
-import { asRawClient, selectMany } from "../../db/query.ts";
-import { buildEntityTable } from "../../db/table-builder.ts";
+import { expect, test } from "bun:test";
+import {
+  emptyStackBeforeEachTest,
+  runJob,
+  setupTestStackForSuite,
+  updateRows,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { entityOverHttp } from "../../__tests__/framework-stage.ts";
+import { entityStore, requiredText } from "../../db/__tests__/db-stage.ts";
 import { rebuildProjection } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
-import {
-  createEntity,
-  createTextField,
-  defineEntityCreateHandler,
-  defineEntityDeleteHandler,
-  defineFeature,
-} from "../index.ts";
+import { createEntity, defineFeature } from "../index.ts";
 import { SOFT_DELETE_CLEANUP_JOB, SOFT_DELETE_CLEANUP_SYSTEM_JOB } from "../soft-delete-cleanup.ts";
+
+const { admin, otherTenant } = TestUsers;
+const EXPIRED = 400;
+const FRESH = 1;
+const projectionOnly = "a test cannot wait until the grace period is over";
 
 const itemEntity = createEntity({
   name: "item",
-  table: "fw2914_sdc_items",
   softDelete: true,
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { label: requiredText },
 });
-const itemTable = buildEntityTable(itemEntity);
-
-// Mirrors the bundled `user` entity: global tenancy, yet the table still carries a tenant_id column.
+// Like the bundled `user` entity: global, yet the table still carries a tenant_id column.
 const globalItemEntity = createEntity({
   name: "globalItem",
-  table: "fw3529_sdc_global_items",
   tenancy: "global",
   systemStream: true,
   softDelete: true,
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { label: requiredText },
   access: { write: { Admin: "all" } },
 });
-const globalItemTable = buildEntityTable(globalItemEntity);
 
 const feature = defineFeature("sdcjob", (r) => {
-  r.entity(itemEntity);
-  r.entity(globalItemEntity);
-  r.writeHandler(
-    defineEntityCreateHandler("globalItem", globalItemEntity, { access: { roles: ["Admin"] } }),
-  );
-  r.writeHandler(
-    defineEntityDeleteHandler("globalItem", globalItemEntity, { access: { roles: ["Admin"] } }),
-  );
-  r.writeHandler(defineEntityCreateHandler("item", itemEntity, { access: { roles: ["Admin"] } }));
-  r.writeHandler(defineEntityDeleteHandler("item", itemEntity, { access: { roles: ["Admin"] } }));
+  const access = { roles: ["Admin"] };
+  r.crud(itemEntity, { write: { access }, read: { access } });
+  r.crud(globalItemEntity, { write: { access }, read: { access } });
 });
-
-const ITEM_PROJECTION = "sdcjob:projection:item-entity";
-const GLOBAL_ITEM_PROJECTION = "sdcjob:projection:global-item-entity";
 
 const stack = setupTestStackForSuite(() => ({
   features: [feature],
-  jobs: {
-    consumerLane: "worker",
-    getActiveTenantIds: async () => [TestUsers.admin.tenantId],
-  },
+  jobs: { consumerLane: "worker", getActiveTenantIds: async () => [admin.tenantId] },
 }));
+emptyStackBeforeEachTest(stack);
 
-async function ageDeletedAt(tableName: string, id: string, days: number): Promise<void> {
-  // kumiko-lint-ignore raw-sql test fixture ages deletedAt past the default grace period
-  await asRawClient(stack.db).unsafe(
-    `UPDATE ${tableName} SET deleted_at = now() - make_interval(days => $2) WHERE id = $1`,
-    [id, days],
-  );
+const items = entityStore(stack, itemEntity);
+const globalItems = entityStore(stack, globalItemEntity);
+
+async function addDeleted(entity: "item" | "global-item", days: number, user = admin) {
+  const http = entityOverHttp(stack, "sdcjob", entity);
+  const { id } = await http.create({ label: "gone" }, user);
+  await http.delete(id, user);
+  const { table } = entity === "item" ? items : globalItems;
+  const deletedAt = Temporal.Now.instant().subtract({ hours: days * 24 });
+  await updateRows(stack.db, table, { deletedAt }, { id }, { projectionOnly });
+  return id;
 }
+const left = async (store: typeof items | typeof globalItems) =>
+  (await store.rows()).map(({ id, isDeleted }) => ({ id, isDeleted }));
+const rebuild = (projection: string) =>
+  rebuildProjection(`sdcjob:projection:${projection}`, { db: stack.db, registry: stack.registry });
 
-async function createSoftDeleted(
-  entityName: "item" | "global-item",
-  tableName: string,
-  user: typeof TestUsers.admin,
-  ageDays: number,
-): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    `sdcjob:write:${entityName}:create`,
-    { label: `row-${user.tenantId}` },
-    user,
-  );
-  await stack.http.writeOk(`sdcjob:write:${entityName}:delete`, { id: created.id }, user);
-  await ageDeletedAt(tableName, created.id, ageDays);
-  return created.id;
-}
-
-function createExpiredDeletedItem(user: typeof TestUsers.admin): Promise<string> {
-  return createSoftDeleted("item", "fw2914_sdc_items", user, 400);
-}
-
-describe("soft-delete cleanup job smoke run on a tenant-filtered JobContext.db", () => {
-  test("a per-tenant fan-out run purges only the active tenant's expired soft-deleted rows", async () => {
-    const ownId = await createExpiredDeletedItem(TestUsers.admin);
-    const foreignId = await createExpiredDeletedItem(TestUsers.otherTenant);
-    const jobRunner = stack.jobRunner;
-    if (!jobRunner) throw new Error("setupTestStack({ jobs }) did not wire a jobRunner");
-
-    await jobRunner.dispatch(SOFT_DELETE_CLEANUP_JOB, {});
-
-    await waitFor(async () => {
-      const own = await selectMany(stack.db, itemTable, { id: ownId });
-      expect(own).toHaveLength(0);
-    });
-    const foreign = await selectMany(stack.db, itemTable, { id: foreignId });
-    expect(foreign).toHaveLength(1);
-    expect(foreign[0]?.["isDeleted"]).toBe(true);
-
-    await rebuildProjection(ITEM_PROJECTION, { db: stack.db, registry: stack.registry });
-    expect(await selectMany(stack.db, itemTable, { id: ownId })).toHaveLength(0);
-    expect(await selectMany(stack.db, itemTable, { id: foreignId })).toHaveLength(1);
-  });
+test("the run of a tenant purges its expired rows, not those of another tenant", async () => {
+  await addDeleted("item", EXPIRED);
+  const foreign = { id: await addDeleted("item", EXPIRED, otherTenant), isDeleted: true };
+  await runJob(stack, SOFT_DELETE_CLEANUP_JOB);
+  expect(await left(items)).toEqual([foreign]);
+  await rebuild("item-entity");
+  expect(await left(items)).toEqual([foreign]);
 });
 
-describe("soft-delete cleanup with a tenancy: global entity", () => {
-  test("per-tenant run survives the global table; the system run purges only the expired global row", async () => {
-    const jobRunner = stack.jobRunner;
-    if (!jobRunner) throw new Error("setupTestStack({ jobs }) did not wire a jobRunner");
-    const tenantItemId = await createExpiredDeletedItem(TestUsers.admin);
-    const expiredGlobalId = await createSoftDeleted(
-      "global-item",
-      "fw3529_sdc_global_items",
-      TestUsers.admin,
-      400,
-    );
-    const freshGlobalId = await createSoftDeleted(
-      "global-item",
-      "fw3529_sdc_global_items",
-      TestUsers.admin,
-      1,
-    );
+test("only the system run purges a global entity, and only its expired rows", async () => {
+  await addDeleted("item", EXPIRED);
+  const expired = { id: await addDeleted("global-item", EXPIRED), isDeleted: true };
+  const fresh = { id: await addDeleted("global-item", FRESH), isDeleted: true };
 
-    await jobRunner.dispatch(SOFT_DELETE_CLEANUP_JOB, {});
-    await waitFor(async () => {
-      expect(await selectMany(stack.db, itemTable, { id: tenantItemId })).toHaveLength(0);
-    });
-    expect(await selectMany(stack.db, globalItemTable, { id: expiredGlobalId })).toHaveLength(1);
+  await runJob(stack, SOFT_DELETE_CLEANUP_JOB);
+  expect(await left(items)).toEqual([]);
+  expect((await left(globalItems)).map(({ id }) => id).sort()).toEqual(
+    [expired.id, fresh.id].sort(),
+  );
 
-    await jobRunner.dispatch(SOFT_DELETE_CLEANUP_SYSTEM_JOB, {});
-    await waitFor(async () => {
-      expect(await selectMany(stack.db, globalItemTable, { id: expiredGlobalId })).toHaveLength(0);
-    });
-    expect(await selectMany(stack.db, globalItemTable, { id: freshGlobalId })).toHaveLength(1);
-
-    await rebuildProjection(GLOBAL_ITEM_PROJECTION, { db: stack.db, registry: stack.registry });
-    expect(await selectMany(stack.db, globalItemTable, { id: expiredGlobalId })).toHaveLength(0);
-    expect(await selectMany(stack.db, globalItemTable, { id: freshGlobalId })).toHaveLength(1);
-  });
+  await runJob(stack, SOFT_DELETE_CLEANUP_SYSTEM_JOB);
+  expect(await left(globalItems)).toEqual([fresh]);
+  await rebuild("global-item-entity");
+  expect(await left(globalItems)).toEqual([fresh]);
 });
