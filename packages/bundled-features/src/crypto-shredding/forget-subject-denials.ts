@@ -29,7 +29,7 @@ import { appendDomainEventCore } from "@cosmicdrift/kumiko-framework/pipeline";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import type { CrossTenantReads } from "@cosmicdrift/kumiko-types/tenant-db-types";
 import type * as z from "zod";
-import { resolveRetentionPolicyForTenant } from "../data-retention/index.ts";
+import { resolveRetentionPolicyForTenant, retentionKeepsRows } from "../data-retention/index.ts";
 import { isSystemAdminActor, resolveAdminReachOverUser } from "../user-data-rights/index.ts";
 import {
   CRYPTO_SHREDDING_AGGREGATE_TYPE,
@@ -158,7 +158,7 @@ export async function resolveRetentionDenial(
     tenantId: owningTenantId,
     entityName: raw.entity,
   });
-  return effective.policy?.strategy === "blockDelete" ? deny() : undefined;
+  return retentionKeepsRows(effective) ? deny() : undefined;
 }
 
 // AccessDeniedError.code is the generic "access_denied" for every branch;

@@ -54,6 +54,11 @@ export interface ResolveRetentionPolicyArgs {
   readonly tenantOverride: RetentionOverride | null;
 }
 
+/** True when rows must not be deleted: a blockDelete, or an override nobody can apply as written. */
+export function retentionKeepsRows({ policy, source }: EffectiveRetentionPolicy): boolean {
+  return policy?.strategy === "blockDelete" || source === "override-incomplete";
+}
+
 /**
  * Resolves the three layers. This is a pure function with no database
  * access; the caller supplies all inputs (the cleanup job aggregates them

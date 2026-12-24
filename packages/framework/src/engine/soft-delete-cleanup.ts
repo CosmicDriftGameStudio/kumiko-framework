@@ -178,7 +178,7 @@ type ExpiredRows = {
 type RetentionHolds = ReadonlyMap<string, BlockDeleteWindow>;
 
 /** Undefined when no feature resolves retention policies in this app. */
-async function loadRetentionHolds(args: {
+export async function loadRetentionHolds(args: {
   readonly db: NonNullable<JobContext["db"]>;
   readonly registry: Registry;
   readonly tenantId: TenantId;

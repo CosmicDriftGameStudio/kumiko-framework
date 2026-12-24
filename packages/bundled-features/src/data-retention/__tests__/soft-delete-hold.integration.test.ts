@@ -7,6 +7,7 @@ import {
   createEntity,
   createImageField,
   createSystemUser,
+  defineEntityListHandler,
   defineEntityRestoreHandler,
   defineFeature,
   type EntityDefinition,
@@ -45,6 +46,13 @@ const letterEntity = createEntity({
   softDelete: true,
   fields: { label },
 });
+const noteEntity = createEntity({
+  name: "trash-note",
+  table: "read_trash_note",
+  softDelete: true,
+  fields: { label },
+  retention: { keepFor: "30d", strategy: "hardDelete" },
+});
 const globalEntity = createEntity({
   name: "trash-global",
   table: "read_trash_global",
@@ -60,8 +68,12 @@ const { stack, as } = retentionSuite({
   files: { storageProvider: provider },
   features: [
     defineFeature("trash-fixtures", (r) => {
-      for (const entity of [invoiceEntity, contractEntity, letterEntity]) r.entity(entity);
+      for (const entity of [invoiceEntity, contractEntity, letterEntity, noteEntity])
+        r.entity(entity);
       const access = { roles: ["Reader"] };
+      for (const entity of [invoiceEntity, letterEntity]) {
+        r.queryHandler(defineEntityListHandler(entity.name, entity, { access }));
+      }
       r.writeHandler(defineEntityRestoreHandler(invoiceEntity.name, invoiceEntity, { access }));
     }),
     defineFeature("trash-global-fixtures", (r) => {
@@ -215,6 +227,38 @@ describe("the override of a tenant", () => {
 
     expect(await labels(letterEntity)).toEqual(["letter"]);
   });
+});
+
+test("an unreadable override also stops a deletion the entity declares itself", async () => {
+  const { trash, seed, override, emptyTrash, runCleanupJob, labels } = tenantWithTrash();
+  await override(noteEntity, { strategy: "blockDelete", keepFor: "10 years" });
+  await seed(noteEntity, { label: "alive" }, 60);
+  await trash(noteEntity, "deleted");
+
+  await emptyTrash();
+  await runCleanupJob();
+
+  expect((await labels(noteEntity)).sort()).toEqual(["alive", "deleted"]);
+});
+
+test("the trash names its period only for rows that really go after it", async () => {
+  const [plain, holding] = [tenantWithTrash(), tenantWithTrash()];
+  await holding.override(letterEntity, keptFor10Years());
+  const shownDays = async (
+    { user }: ReturnType<typeof tenantWithTrash>,
+    entity: EntityDefinition,
+  ) =>
+    (
+      await stack.http.queryOk<{ retentionDays?: number }>(
+        `trash-fixtures:query:${entity.name}:list`,
+        { onlyDeleted: true },
+        colleagueOf(user, ["Reader"]),
+      )
+    ).retentionDays;
+
+  expect(await shownDays(plain, letterEntity)).toBe(30);
+  expect(await shownDays(plain, invoiceEntity)).toBeUndefined();
+  expect(await shownDays(holding, letterEntity)).toBeUndefined();
 });
 
 test("the system-wide run holds rows of a global entity the same way", async () => {

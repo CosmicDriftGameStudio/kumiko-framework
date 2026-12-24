@@ -81,9 +81,7 @@ export async function resolveRetentionPolicyForTenant(
     tenantPreset,
     tenantOverride,
   });
-  // The tenant did state a rule. With no other policy to fall back on, "none" would hide that.
+  // The tenant did state a rule, so the policy below it is only a stand-in: nothing may be deleted by it.
   const isUnreadable = tenantOverride === null && Boolean(overrideRow?.config?.trim());
-  return isUnreadable && resolved.policy === null
-    ? { ...resolved, source: "override-incomplete" }
-    : resolved;
+  return isUnreadable ? { ...resolved, source: "override-incomplete" } : resolved;
 }

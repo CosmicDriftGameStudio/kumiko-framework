@@ -33,6 +33,7 @@ export {
   type ResolveRetentionPolicyArgs,
   type RetentionOverride,
   resolveRetentionPolicy,
+  retentionKeepsRows,
 } from "./resolver.ts";
 export {
   type RetentionCleanupSkip,

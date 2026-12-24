@@ -23,6 +23,7 @@ import { collectFileRefIds, planFileFields } from "../shared/index.ts";
 import { computeCutoff, type Instant } from "./keep-for.ts";
 import { resolveRetentionPolicyForTenant } from "./resolve-for-tenant.ts";
 import { resolveTenantRetentionPreset } from "./resolve-tenant-preset.ts";
+import { retentionKeepsRows } from "./resolver.ts";
 import {
   anonymizeMatchingRows,
   DEFAULT_REFERENCE_FIELD,
@@ -66,7 +67,7 @@ async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<Block
     const entityName = proj.source;
     const entity = registry.getEntity(entityName);
     if (!entity) continue;
-    const { policy, source } = await resolveRetentionPolicyForTenant({
+    const effective = await resolveRetentionPolicyForTenant({
       db,
       registry,
       tenantId,
@@ -74,11 +75,11 @@ async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<Block
       preloadedTenantPreset,
       preloadedOverride: overrideByEntity.get(entityName) ?? null,
     });
-    const isIncomplete = source === "override-incomplete";
-    if (policy?.strategy !== "blockDelete" && !isIncomplete) continue;
+    if (!retentionKeepsRows(effective)) continue;
     // Rows of an entity without tenantId column cannot be attributed to this tenant.
     if (propertyOf(proj.table, "tenantId") === undefined) continue;
-    if (policy === null) {
+    const { policy } = effective;
+    if (policy?.strategy !== "blockDelete") {
       found.push({ entityName, entity, table: proj.table, referenceField: null, cutoff: now });
       continue;
     }

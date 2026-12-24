@@ -317,7 +317,7 @@ async function sweepProjection(run: CleanupRun, proj: ProjectionDefinition): Pro
   const entityName = proj.source;
   const { db, registry, tenantId, preloadedTenantPreset, now } = run.args;
 
-  const { policy } = await resolveRetentionPolicyForTenant({
+  const { policy, source } = await resolveRetentionPolicyForTenant({
     db,
     registry,
     tenantId,
@@ -325,7 +325,7 @@ async function sweepProjection(run: CleanupRun, proj: ProjectionDefinition): Pro
     preloadedTenantPreset,
     preloadedOverride: run.overrideByEntity.get(entityName) ?? null,
   });
-  if (!policy) return;
+  if (!policy || source === "override-incomplete") return;
   const entity = registry.getEntity(entityName);
   if (!entity) return;
 
