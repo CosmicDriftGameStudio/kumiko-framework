@@ -29,7 +29,7 @@ detail: The status and the start event are now written together, so a failed sta
 feature: template-resolver
 type: fix
 title: Seeding a text block again applies a changed content format
-detail: The new content was stored but kept the old format, so HTML was rendered as Markdown. Without a given format the row keeps its own.
+detail: The new content was stored but kept the old format, so HTML was rendered as Markdown. Without a given format the row gets Markdown, as a new block does.
 -->
 
 <!-- kumiko-changes

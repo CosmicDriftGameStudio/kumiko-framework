@@ -95,7 +95,7 @@ function instantOfIsoString(value: string): Temporal.Instant | undefined {
 
 // Event payloads carry instants as ISO strings with microseconds; a projection rebuild binds them
 // as-is, so without the same truncation the replayed row differs from the live one.
-function timestamptzInstantOf(value: unknown): Temporal.Instant | undefined {
+export function timestamptzInstantOf(value: unknown): Temporal.Instant | undefined {
   if (isTemporalInstant(value)) return value;
   if (typeof value === "string") return instantOfIsoString(value);
   return undefined;

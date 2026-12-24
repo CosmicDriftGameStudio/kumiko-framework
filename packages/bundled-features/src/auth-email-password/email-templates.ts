@@ -16,7 +16,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.reset.appLine": "This is about your access to {app}.",
   "auth.mail.reset.greeting": "Hi,",
   "auth.mail.reset.intro": "Click the link below to set a new password:",
-  "auth.mail.reset.button": "Reset password",
+  "auth.mail.reset.button": "Set password",
   "auth.mail.reset.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.reset.ignore":
     "If you didn't ask for this, you can safely ignore this email — your password won't change.",

@@ -216,13 +216,13 @@ describe("seedTextBlock", () => {
     expect(await eventTypes(id)).toEqual([CREATED, UPDATED]);
   });
 
-  test("a re-seed applies a changed format and keeps it when none is given", async () => {
+  test("a re-seed applies a changed format, markdown when none is given", async () => {
     const block = blockOf(freshSlug());
     const { id } = await seedTextBlock(stack.db, block);
     await seedTextBlock(stack.db, { ...block, contentFormat: "html", ifExists: "update" });
     expect((await storedRow(id)).contentFormat).toBe("html");
     await seedTextBlock(stack.db, { ...block, content: "y", ifExists: "update" });
-    expect(await storedRow(id)).toMatchObject({ contentFormat: "html", content: "y" });
+    expect(await storedRow(id)).toMatchObject({ contentFormat: "markdown", content: "y" });
   });
 });
 

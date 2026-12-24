@@ -213,6 +213,24 @@ describe("who gets a notification, as a job asks", () => {
     });
   });
 
+  test("switching the category on counts as an explicit opt-in, a never for the notification wins", async () => {
+    const picker = userOfNewTenant(["User"]);
+    const colleague = colleagueOf(picker);
+    for (const { id: userId } of [picker, colleague]) {
+      await seedTenantMembership(stack.db, { userId, tenantId: picker.tenantId, roles: ["User"] });
+    }
+    await storeChoices(picker.tenantId, colleague.id, [
+      [BRIEFING, "email", false],
+      [BRIEFINGS, "email", true],
+    ]);
+    const switchOn = { notificationType: BRIEFINGS, channel: "email", enabled: true };
+    await stack.http.writeOk(DeliveryHandlers.setPreference, switchOn, picker);
+
+    expect(await optedIn(picker.tenantId, BRIEFING, "email", { explicitOptInOnly: true })).toEqual({
+      userIds: [picker.id],
+    });
+  });
+
   test("a notification for some roles has only their holders, whatever others chose", async () => {
     const tenantId = await tenantOf({ seller: [], choosy: [[ADMIN_DIGEST, "email", true]] });
     await seedTenantMembership(stack.db, { userId: "boss", tenantId, roles: ["TenantAdmin"] });

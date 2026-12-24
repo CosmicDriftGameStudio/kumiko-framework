@@ -77,7 +77,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.quietHours.from": "Von",
   "delivery.settings.quietHours.to": "Bis",
   "delivery.settings.quietHours.hint":
-    "E-Mails und Mitteilungen, die warten können, kommen erst am Ende der Ruhezeit. Alarme und Sicherheitsmeldungen kommen trotzdem sofort.",
+    "E-Mails und Mitteilungen, die warten können, kommen erst am Ende der Ruhezeit. Was bis dahin nicht mehr gilt, entfällt. Die gesammelte E-Mail kommt zu ihren festen Zeiten. Alarme und Sicherheitsmeldungen kommen trotzdem sofort.",
   "delivery.settings.quietHours.zone": "Uhrzeiten in deiner Zeitzone: {zone}.",
   "delivery.settings.marketingNote": "Gilt für dein ganzes Konto.",
   "delivery.settings.alwaysTitle": "Kommt immer per E-Mail",

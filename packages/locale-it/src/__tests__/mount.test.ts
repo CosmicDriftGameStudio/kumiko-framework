@@ -12,6 +12,6 @@ describe("localeIt mount", () => {
     const feature = localeIt();
     expect(feature.name).toBe("locale-it");
     expect(feature.translations?.["kumiko.actions.save"]?.["it"]).toBe("Salva");
-    expect(localeItBundle["auth.mail.reset.button"]).toBe("Reimposta la password");
+    expect(localeItBundle["auth.mail.reset.button"]).toBe("Imposta la password");
   });
 });

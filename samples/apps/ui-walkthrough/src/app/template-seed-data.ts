@@ -374,13 +374,13 @@ export const SYSTEM_AUTH_MAILS: readonly SeedTemplate[] = [
     "Passwort für {{appName}} zurücksetzen",
     [
       "<p>Hallo,</p>",
-      `<p>für Ihr Konto bei ${v("appName")} wurde ein neues Passwort angefordert. Über den folgenden Link können Sie es festlegen: <a href="{{actionUrl}}">Passwort zurücksetzen</a></p>`,
+      `<p>für Ihr Konto bei ${v("appName")} wurde ein neues Passwort angefordert. Über den folgenden Link können Sie es festlegen: <a href="{{actionUrl}}">Passwort festlegen</a></p>`,
       `<p>Der Link ist ${v("validFor")} gültig, bis ${v("validUntil")}. Haben Sie das nicht angefordert, können Sie diese Nachricht ignorieren.</p>`,
     ],
   ),
   authMail("password-reset", "en", "Reset password", "Reset your {{appName}} password", [
     "<p>Hello,</p>",
-    `<p>a new password was requested for your ${v("appName")} account. You can set it with this link: <a href="{{actionUrl}}">Reset password</a></p>`,
+    `<p>a new password was requested for your ${v("appName")} account. You can set it with this link: <a href="{{actionUrl}}">Set password</a></p>`,
     `<p>The link is valid for ${v("validFor")}, until ${v("validUntil")}. If you did not ask for this, you can ignore this message.</p>`,
   ]),
   authMail(

@@ -82,7 +82,7 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.quietHours.from": "De",
   "delivery.settings.quietHours.to": "À",
   "delivery.settings.quietHours.hint":
-    "Les e-mails et notifications qui peuvent attendre arrivent à la fin des heures calmes. Les alarmes et les messages de sécurité arrivent tout de même aussitôt.",
+    "Les e-mails et notifications qui peuvent attendre arrivent à la fin des heures calmes. Ce qui n'est plus valable d'ici là n'arrive pas. L'e-mail groupé arrive à ses heures fixes. Les alarmes et les messages de sécurité arrivent tout de même aussitôt.",
   "delivery.settings.quietHours.zone": "Les heures sont dans votre fuseau horaire : {zone}.",
   "delivery.settings.marketingNote": "S'applique à tout votre compte.",
   "delivery.settings.alwaysTitle": "Arrive toujours par e-mail",

@@ -268,7 +268,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.intro":
     "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le lien pour l'utiliser dès maintenant :",
   "auth.mail.emailChange.subject": "Confirmez votre nouvelle adresse e-mail",
-  "auth.mail.reset.button": "Réinitialiser le mot de passe",
+  "auth.mail.reset.button": "Définir le mot de passe",
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
   "auth.mail.reset.ignore":

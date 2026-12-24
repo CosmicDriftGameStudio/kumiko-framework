@@ -1,11 +1,7 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  type UserDataDeleteHook,
-  type UserDataExportHook,
-} from "@cosmicdrift/kumiko-framework/engine";
+import type { UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
 import { notificationPoliciesTable, notificationPolicyEntity } from "../../delivery/index.ts";
-import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
+import { clearUserReferenceDeleteHook } from "./clear-user-reference-delete-hook.ts";
 import { featureMounted } from "./feature-mounted.ts";
 
 // The team default outlives the person who set it: erasure removes only the name, and a rebuild
@@ -32,27 +28,10 @@ export const notificationPolicyExportHook: UserDataExportHook = async (ctx) => {
   };
 };
 
-export const notificationPolicyDeleteHook: UserDataDeleteHook = async (ctx) => {
-  // skip: delivery not mounted — its table doesn't exist, nothing to erase.
-  if (!featureMounted(ctx, "delivery")) return;
-  const rows = await ctx.db.selectMany<{ readonly id: string; readonly version: number }>(
-    notificationPoliciesTable,
-    { tenantId: ctx.tenantId, setByUserId: ctx.userId },
-    { fields: ["id", "version"] },
-  );
-  const systemUser = createSystemUser(ctx.tenantId);
-  const failures: string[] = [];
-  for (const row of rows) {
-    collectErasureFailure(
-      await crud.update(
-        { id: row.id, version: row.version, changes: { setByUserId: null } },
-        systemUser,
-        ctx.db,
-      ),
-      "notification-policy",
-      row.id,
-      failures,
-    );
-  }
-  throwIfErasureFailed(failures);
-};
+export const notificationPolicyDeleteHook = clearUserReferenceDeleteHook({
+  featureName: "delivery",
+  entityName: "notification-policy",
+  table: notificationPoliciesTable,
+  executor: crud,
+  userField: "setByUserId",
+});

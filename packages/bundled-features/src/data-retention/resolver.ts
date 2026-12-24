@@ -37,8 +37,8 @@ export interface RetentionOverride {
  * supplied the value, as an audit trail for the DPO.
  *
  * `override-incomplete` means a tenant override is set but is unreadable, or fills keepFor
- * neither itself nor through the preset/entity fallback. The cleanup job
- * logs a warning and skips instead of deleting everything at once with a
+ * or strategy neither itself nor through the preset/entity fallback. The cleanup job
+ * reports the entity as skipped instead of deleting everything at once with a
  * default "0d".
  */
 export interface EffectiveRetentionPolicy {
