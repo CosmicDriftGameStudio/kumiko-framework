@@ -179,7 +179,6 @@ export const INVOICE_TENANT = {
   tenantKey: "falkenried",
   tenantName: "Falkenried Hausverwaltung",
 } as const;
-export const INVOICE_PASSWORD = "falkenried-rechnungen";
 export const INVOICE_CLERK = {
   email: "s.krueger@falkenried-hv.de",
   name: "Sabine Krüger",

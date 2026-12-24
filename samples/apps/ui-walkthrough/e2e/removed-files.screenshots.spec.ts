@@ -9,7 +9,7 @@ import {
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { Page } from "@playwright/test";
-import { INVOICE_ADMIN, INVOICE_CLERK, INVOICE_PASSWORD } from "../src/app/auth-constants";
+import { ADMIN_PASSWORD, INVOICE_ADMIN, INVOICE_CLERK } from "../src/app/auth-constants";
 import { loginAs } from "./_helpers/login";
 
 test.use({ locale: "de-DE", viewport: { width: 1280, height: 900 } });
@@ -23,7 +23,7 @@ type Person = typeof INVOICE_CLERK | typeof INVOICE_ADMIN;
 
 async function signIn(page: Page, person: Person): Promise<void> {
   await page.context().clearCookies();
-  await loginAs(page, person.email, INVOICE_PASSWORD);
+  await loginAs(page, person.email, ADMIN_PASSWORD);
 }
 
 async function csrfHeaders(page: Page): Promise<Record<string, string>> {
