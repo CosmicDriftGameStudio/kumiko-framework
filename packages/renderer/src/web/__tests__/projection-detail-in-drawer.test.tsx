@@ -1,342 +1,216 @@
-// A list row opens its projectionDetail (tabs, related tab, header actions) in a wide drawer.
+// A list row opens its projectionDetail in a drawer: a wide panel with drawers of its own, or a
+// `popup` with a flat header whose `back` actions show their form in place of the tab content.
 
-import { describe, expect, type Mock, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+import { createEntity, createTextField } from "@cosmicdrift/kumiko-framework/engine";
 import type {
   ActionFormScreenDefinition,
-  EntityDefinition,
-  EntityListScreenDefinition,
-  ProjectionDetailScreenDefinition,
-  ProjectionListScreenDefinition,
+  RowAction,
+  ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import { LeaveGuardDialog, setLeaveConfirmer } from "../../index.ts";
 import {
-  type MockQueryHandler,
-  type MockWriteHandler,
-  mountScreen,
-  screen,
-  waitFor,
-  within,
-} from "./test-utils.tsx";
+  click,
+  type DetailOverrides,
+  type DetailSetup,
+  inputOf,
+  ORDER_ID,
+  ORDER_QUERY,
+  order,
+  PAYMENTS_QUERY,
+  part,
+  paymentRows,
+  paymentsList,
+  showDetail,
+  typeInto,
+} from "./_projection-detail-stage.tsx";
+import { screen, waitFor, within } from "./test-utils.tsx";
 
-const drawerAction = {
+type DrawerAction = Extract<RowAction, { kind: "drawer" }>;
+
+const LIST_QUERY = "shop:query:order:list";
+const DRAWER = "toolbar-drawer-open-order";
+const openOrder: DrawerAction = {
   kind: "drawer",
-  id: "open-offer",
-  label: "offers:action:open",
-  screen: "offer-detail",
+  id: "open-order",
+  label: "Open order",
+  screen: "order-detail",
   rowClick: true,
   inMenu: false,
-} as const;
-
-const offerList: ProjectionListScreenDefinition = {
-  id: "offer-list",
+};
+const orderList = (action: Partial<DrawerAction> = {}): ScreenDefinition => ({
+  id: "order-list",
   type: "projectionList",
-  query: "offers:query:offer:list",
-  columns: [{ field: "title", label: "offers:col:title" }],
-  rowActions: [{ ...drawerAction, width: "wide" as const }],
-};
-
-const addNoteAction = {
-  kind: "drawer",
-  id: "add-note",
-  label: "offers:action:add-note",
-  screen: "position-note",
-} as const;
-
-const positionsSection = {
-  id: "positions",
-  kind: "relatedList",
-  title: "Positions",
-  query: "offers:query:offer:positions",
-  parentParam: "offerId",
-  columns: [{ field: "label", label: "offers:col:label" }],
-} as const;
-
-const offerDetail: ProjectionDetailScreenDefinition = {
-  id: "offer-detail",
-  type: "projectionDetail",
-  query: "offers:query:offer:detail",
-  idParam: "offerId",
-  layout: {
-    mode: "tabs",
-    sections: [
-      { id: "details", tabLabel: "Details", title: "Details", fields: ["status"] },
-      {
-        ...positionsSection,
-        tabLabel: "Positions",
-        rowActions: [{ ...addNoteAction, params: { pick: ["label"] } }],
-      },
-    ],
+  query: LIST_QUERY,
+  columns: [{ field: "title", label: "Title" }],
+  rowActions: [{ ...openOrder, ...action }],
+});
+const feature = {
+  entities: {
+    order: createEntity({
+      name: "order",
+      fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
+    }),
   },
-  fieldLabels: { status: "offers:detail:status" },
-  actions: [
-    {
-      kind: "writeHandler",
-      id: "accept",
-      label: "offers:action:accept",
-      handler: "offers:write:offer:accept",
-    },
-  ],
+};
+const orderEntityList: ScreenDefinition = {
+  id: "order-list",
+  type: "entityList",
+  entity: "order",
+  columns: ["title"],
+  rowActions: [openOrder],
 };
 
-const positionNote: ActionFormScreenDefinition = {
-  id: "position-note",
+const writeAction = (id: string) => ({
+  kind: "writeHandler" as const,
+  id,
+  label: `Do ${id}`,
+  handler: `shop:write:${id}`,
+});
+const drawerAction = (id: string, form: string, extra: Partial<DrawerAction> = {}) => ({
+  kind: "drawer" as const,
+  id,
+  label: `Open ${id}`,
+  screen: form,
+  ...extra,
+});
+const noteForm: ActionFormScreenDefinition = {
+  id: "note-form",
   type: "actionForm",
-  handler: "offers:write:position:note",
-  fields: { label: { type: "text" }, note: { type: "text", required: true } },
-  layout: { sections: [{ fields: ["label", "note"] }] },
+  handler: "shop:write:note",
+  fields: { amount: { type: "text" }, note: { type: "text", required: true } },
+  layout: { sections: [{ fields: ["amount", "note"] }] },
 };
+const stateSection = { id: "details", title: "Details", fields: ["state"] };
 
-const schema: FeatureSchema = {
-  featureName: "offers",
-  entities: {},
-  screens: [offerList, offerDetail, positionNote],
+/** Opens the detail page in its drawer by a click on the list row. */
+async function openDetail(overrides: DetailOverrides = {}, setup: DetailSetup = {}) {
+  const page = showDetail(
+    { idParam: "orderId", sections: [stateSection], ...overrides },
+    {
+      from: orderList(),
+      screens: [noteForm],
+      ...setup,
+      answers: {
+        [LIST_QUERY]: [{ id: ORDER_ID, title: "Order 1", number: "A-17" }],
+        [PAYMENTS_QUERY]: paymentRows,
+      },
+    },
+  );
+  await click(await screen.findByText("Order 1"));
+  const drawer = await screen.findByTestId(DRAWER);
+  await within(drawer).findByTestId("render-edit-form");
+  const count = (type: string) => page.queries.filter((query) => query.type === type).length;
+  return { ...page, drawer, count };
+}
+
+const button = (id: string) => screen.getByTestId(`render-edit-action-${id}`);
+const named = (name: string) => screen.getByRole("button", { name });
+const drawerOf = (id: string) => screen.queryByTestId(`toolbar-drawer-${id}`);
+const gone = (id: string) => waitFor(() => expect(drawerOf(id)).toBeNull());
+const discardDialog = () => screen.findByTestId("drawer-discard-dialog");
+const stateText = () => screen.getByTestId("field-value-state").textContent;
+
+const paymentsTab = {
+  ...paymentsList,
+  id: "payments",
+  parentParam: "orderId",
+  rowActions: [drawerAction("annotate", "note-form", { params: { pick: ["amount"] } })],
 };
+const tabbed: DetailOverrides = { tabs: true, sections: [stateSection, paymentsTab] };
 
-const DETAIL_DRAWER = "toolbar-drawer-open-offer";
-
-type Translations = Readonly<Record<string, Readonly<Record<string, string>>>>;
-type RecordedQuery = { readonly type: string; readonly payload: unknown };
-
-/** Answers list, detail and positions queries with one row each and records every call. */
-function makeServer(
-  row: Record<string, unknown> = {},
-  detail: Record<string, unknown> = { status: "draft" },
-) {
-  const queries: RecordedQuery[] = [];
-  const rows = (entry: Record<string, unknown>) => ({ rows: [entry], nextCursor: null });
-  const query: MockQueryHandler = async (type: string, payload: unknown) => {
-    queries.push({ type, payload });
-    if (type === "offers:query:offer:detail") {
-      return { isSuccess: true, data: { id: "o1", ...detail } };
-    }
-    if (type === "offers:query:offer:positions") {
-      return { isSuccess: true, data: rows({ id: "p1", label: "Position A" }) };
-    }
-    return { isSuccess: true, data: rows({ id: "o1", title: "Offer 1", ...row }) };
-  };
-  const count = (type: string): number => queries.filter((q) => q.type === type).length;
-  return { query, queries, count };
+async function openNoteFromRow(setup?: DetailSetup) {
+  const page = await openDetail(tabbed, setup);
+  await click(part("tabs-payments"));
+  await click(await screen.findByTestId("row-pay-1-action-annotate"));
+  return { ...page, noteDrawer: await screen.findByTestId("toolbar-drawer-annotate") };
 }
 
-function mount(
-  schemaUnderTest: FeatureSchema,
-  {
-    query = makeServer().query,
-    write,
-    nav,
-    translations,
-  }: {
-    query?: MockQueryHandler;
-    write?: Mock<MockWriteHandler>;
-    nav?: Partial<NavApi>;
-    translations?: Translations;
-  } = {},
-): void {
-  const [list, ...screens] = schemaUnderTest.screens;
-  if (list === undefined) throw new Error("expected the list screen first");
-  mountScreen(list, {
-    feature: { ...schemaUnderTest, screens },
-    server: { query, ...(write && { write }) },
-    ...(nav && { nav }),
-    ...(translations && { translations }),
-    appFeatures: [],
+describe("a row click opens the projectionDetail in a drawer", () => {
+  test.each<[string, ScreenDefinition, string]>([
+    ["projectionList, wide", orderList({ width: "wide" }), "width: 1280px"],
+    ["entityList", orderEntityList, ""],
+  ])("%s: loads the row's record, and closing reloads the list", async (_name, from, style) => {
+    const { drawer, queries, navigated, count } = await openDetail(tabbed, { from, feature });
+    within(drawer).getByTestId("kumiko-screen-projection-detail-tabs");
+    expect(stateText()).toBe("active");
+    expect(drawer.getAttribute("style") ?? "").toContain(style);
+    expect(queries.find((query) => query.type === ORDER_QUERY)?.payload).toEqual({
+      orderId: ORDER_ID,
+    });
+    expect(navigated).toEqual([]);
+
+    const listQueries = count(LIST_QUERY);
+    expect(listQueries).toBeGreaterThan(0);
+    await click(within(drawer).getByRole("button", { name: "Close" }));
+    await gone("open-order");
+    await waitFor(() => expect(count(LIST_QUERY)).toBeGreaterThan(listQueries));
   });
-}
 
-/** Server whose accept write changes the detail status, plus a stub nav on the list. */
-function renderList(schemaUnderTest: FeatureSchema = schema, translations?: Translations) {
-  const detail = { status: "draft" };
-  const server = makeServer({}, detail);
-  const write = mock<MockWriteHandler>(async (type: string) => {
-    if (type === "offers:write:offer:accept") detail.status = "accepted";
-    return { isSuccess: true, data: {} };
+  test("a header action writes and refreshes the detail", async () => {
+    let state = "draft";
+    const write = async () => {
+      state = "accepted";
+      return { isSuccess: true as const, data: {} };
+    };
+    const { dispatcher } = await openDetail(
+      { ...tabbed, actions: [writeAction("accept")] },
+      { record: () => ({ ...order, state }), server: { write } },
+    );
+    expect(stateText()).toBe("draft");
+    await click(button("accept"));
+    await waitFor(() => expect(stateText()).toBe("accepted"));
+    expect(dispatcher.sent.map(({ type }) => type)).toEqual(["shop:write:accept"]);
   });
-  const setSearchParams = mock<NavApi["setSearchParams"]>(() => {});
-  const nav = { route: { screenId: "offers:screen:offer-list" }, setSearchParams };
-  mount(schemaUnderTest, {
-    query: server.query,
-    write,
-    nav,
-    ...(translations && { translations }),
+
+  test("a related row opens a second drawer; its submit reloads the related tab", async () => {
+    const { dispatcher, count, searched } = await openNoteFromRow();
+    // Switching tabs does not touch the search params of the list behind.
+    expect(searched).toEqual([]);
+    screen.getByTestId(DRAWER);
+    expect(inputOf("amount").value).toBe("42");
+    const paymentQueries = count(PAYMENTS_QUERY);
+    typeInto("note", "hello");
+    await click(screen.getByTestId("render-edit-submit"));
+    await gone("annotate");
+    expect(dispatcher.sent).toEqual([
+      { type: "shop:write:note", payload: { amount: "42", note: "hello" } },
+    ]);
+    await waitFor(() => expect(count(PAYMENTS_QUERY)).toBeGreaterThan(paymentQueries));
+    screen.getByTestId(DRAWER);
   });
-  return { ...server, write, setSearchParams };
-}
 
-async function openDetail(): Promise<HTMLElement> {
-  await waitFor(() => screen.getByText("Offer 1"));
-  await userEvent.setup().click(screen.getByText("Offer 1"));
-  return waitFor(() => screen.getByTestId(DETAIL_DRAWER));
-}
-
-const find = (container: HTMLElement, testId: string) =>
-  waitFor(() => within(container).getByTestId(testId));
-
-const click = (container: HTMLElement, testId: string) =>
-  userEvent.setup().click(within(container).getByTestId(testId));
-
-const closeDrawer = (drawer: HTMLElement) =>
-  userEvent.setup().click(within(drawer).getByRole("button", { name: /close|schlie/i }));
-
-async function inputOf(container: HTMLElement, field: string): Promise<HTMLInputElement> {
-  return waitFor(() => {
-    const input = within(container).getByTestId(`field-${field}`).querySelector("input");
-    if (input === null) throw new Error(`expected an <input> inside field-${field}`);
-    return input;
-  });
-}
-
-async function openPositionsTab(drawer: HTMLElement): Promise<void> {
-  await find(drawer, "kumiko-screen-projection-detail-tabs");
-  await click(drawer, "kumiko-screen-projection-detail-tabs-positions");
-  await waitFor(() => within(drawer).getByText("Position A"));
-}
-
-async function openNoteFromRow(drawer: HTMLElement): Promise<HTMLElement> {
-  await userEvent
-    .setup()
-    .click(await waitFor(() => within(drawer).getByTestId("row-p1-action-add-note")));
-  return waitFor(() => screen.getByTestId("toolbar-drawer-add-note"));
-}
-
-describe("detail drawer with unsent writeForm input", () => {
-  test("closing asks before discarding the input, and keeps the drawer open meanwhile", async () => {
-    const noteSection = {
+  test("closing asks before discarding an unsent writeForm and stays open meanwhile", async () => {
+    const note = {
       id: "note",
-      tabLabel: "Note",
       kind: "writeForm",
       title: "Add note",
       fieldDefs: { body: { type: "text" } },
       fields: ["body"],
-      handler: "offers:write:offer:add-note",
+      handler: "shop:write:add-note",
     } as const;
-    const layout = {
-      mode: "tabs",
-      sections: [...offerDetail.layout.sections, noteSection],
-    } as const;
-    mount({ ...schema, screens: [offerList, { ...offerDetail, layout }, positionNote] });
-    const drawer = await openDetail();
-    await find(drawer, "kumiko-screen-projection-detail-tabs-note");
-    await click(drawer, "kumiko-screen-projection-detail-tabs-note");
-    await userEvent.setup().type(await inputOf(drawer, "body"), "unsent");
-
-    await closeDrawer(drawer);
-
-    await waitFor(() => screen.getByTestId("drawer-discard-dialog"));
-    screen.getByTestId(DETAIL_DRAWER);
+    const { drawer } = await openDetail({ tabs: true, sections: [stateSection, note] });
+    await click(part("tabs-note"));
+    typeInto("body", "unsent");
+    await click(within(drawer).getByRole("button", { name: "Close" }));
+    await discardDialog();
+    screen.getByTestId(DRAWER);
   });
 });
 
-const statusText = (drawer: HTMLElement) =>
-  within(drawer).getByTestId("field-value-status").textContent;
-
-describe("row click opens the projectionDetail in a drawer", () => {
-  test("shows the detail with tabs for the clicked row, in a wide panel", async () => {
-    const { queries } = renderList();
-    const drawer = await openDetail();
-
-    await find(drawer, "field-value-status");
-    within(drawer).getByTestId("kumiko-screen-projection-detail-tabs");
-    const detailQuery = queries.find((q) => q.type === "offers:query:offer:detail");
-    expect(detailQuery?.payload).toEqual({ offerId: "o1" });
-    expect(drawer.getAttribute("style") ?? "").toContain("width: 1280px");
-  });
-
-  test("a header action is visible in the drawer and its write refreshes the detail", async () => {
-    const { write } = renderList();
-    const drawer = await openDetail();
-    await waitFor(() => expect(statusText(drawer)).toBe("draft"));
-
-    await click(drawer, "render-edit-action-accept");
-
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(write.mock.calls[0]?.[0]).toBe("offers:write:offer:accept");
-    await waitFor(() => expect(statusText(drawer)).toBe("accepted"));
-  });
-
-  test("switching tabs does not touch the search params of the list behind", async () => {
-    const { setSearchParams } = renderList();
-    const drawer = await openDetail();
-
-    await openPositionsTab(drawer);
-
-    expect(setSearchParams).not.toHaveBeenCalled();
-  });
-
-  test("a related row action opens a second drawer; submit reloads the related tab", async () => {
-    const { count, write } = renderList();
-    const detailDrawer = await openDetail();
-    await openPositionsTab(detailDrawer);
-    const positionQueriesBefore = count("offers:query:offer:positions");
-
-    const noteDrawer = await openNoteFromRow(detailDrawer);
-    screen.getByTestId(DETAIL_DRAWER);
-    expect((await inputOf(noteDrawer, "label")).value).toBe("Position A");
-    await userEvent.setup().type(await inputOf(noteDrawer, "note"), "hello");
-    await click(noteDrawer, "render-edit-submit");
-
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(write.mock.calls[0]?.[0]).toBe("offers:write:position:note");
-    await waitFor(() => expect(screen.queryByTestId("toolbar-drawer-add-note")).toBeNull());
-    await waitFor(() =>
-      expect(count("offers:query:offer:positions")).toBeGreaterThan(positionQueriesBefore),
-    );
-    screen.getByTestId(DETAIL_DRAWER);
-  });
-
-  test("closing the detail drawer reloads the list behind it", async () => {
-    const { count } = renderList();
-    const drawer = await openDetail();
-    await find(drawer, "field-value-status");
-    const listQueriesBefore = count("offers:query:offer:list");
-
-    await closeDrawer(drawer);
-
-    await waitFor(() => expect(screen.queryByTestId(DETAIL_DRAWER)).toBeNull());
-    await waitFor(() =>
-      expect(count("offers:query:offer:list")).toBeGreaterThan(listQueriesBefore),
-    );
-  });
-});
-
-function withDetail(
-  extra: Partial<ProjectionDetailScreenDefinition>,
-  listExtra: Partial<(typeof offerList.rowActions & object)[number]> = {},
-): FeatureSchema {
-  return {
-    ...schema,
-    screens: [
-      { ...offerList, rowActions: [{ ...offerList.rowActions?.[0], ...listExtra } as never] },
-      { ...offerDetail, layout: { mode: "single", sections: [] }, ...extra },
-      positionNote,
-    ],
-  };
-}
-
-describe("detail drawer layout and header", () => {
-  const footerSchema = withDetail({
-    layout: {
-      mode: "single",
-      sections: [
-        { id: "details", title: "Details", fields: ["status"] },
-        {
-          kind: "writeForm",
-          placement: "footer",
-          fieldDefs: { message: { type: "text" } },
-          fields: ["message"],
-          actions: [
-            { kind: "writeHandler", id: "send", label: "Send", handler: "offers:write:offer:send" },
-          ],
-        },
-      ],
-    },
-  });
-
+describe("drawer layout and heading", () => {
   test("only the record content scrolls; the footer is a pinned sibling below it", async () => {
-    mount(footerSchema);
-    const drawer = await openDetail();
-    const footer = await find(drawer, "write-form-footer");
-    const scroller = within(drawer).getByTestId("field-value-status").closest(".overflow-y-auto");
+    const footerForm = {
+      kind: "writeForm",
+      placement: "footer",
+      fieldDefs: { message: { type: "text" } },
+      fields: ["message"],
+      actions: [writeAction("send")],
+    } as const;
+    await openDetail({ sections: [stateSection, footerForm] });
+    const footer = screen.getByTestId("write-form-footer");
+    const scroller = screen.getByTestId("field-value-state").closest(".overflow-y-auto");
     expect(scroller).not.toBeNull();
     expect(scroller?.contains(footer)).toBe(false);
     const pinned = footer.parentElement;
@@ -347,219 +221,354 @@ describe("detail drawer layout and header", () => {
   });
 
   test("the drawer header shows the primary and the secondary status badge", async () => {
-    const header = { title: "status", status: "status", secondaryStatus: "stage" };
-    mount(withDetail({ header }), {
-      query: makeServer({}, { status: "draft", stage: "overdue" }).query,
-    });
-    const drawer = await openDetail();
-    const badge = await find(drawer, "kumiko-screen-projection-detail-secondary-status");
-    expect(badge.textContent).toBe("overdue");
-    within(drawer).getByTestId("kumiko-screen-projection-detail-status");
+    const header = { title: "name", status: "state", secondaryStatus: "stage" };
+    const { drawer } = await openDetail({ header }, { record: { ...order, stage: "overdue" } });
+    expect(drawer.contains(part("status"))).toBe(true);
+    expect(drawer.contains(part("secondary-status"))).toBe(true);
+    expect(part("secondary-status").textContent).toBe("overdue");
   });
 
   test("title and subtitle resolve {name} params picked from the row", async () => {
-    const layout = {
-      mode: "single",
-      sections: [{ id: "d", title: "D", fields: ["status"] }],
-    } as const;
-    const params = { pick: ["quoteNumber", "title"] };
-    const listExtra = {
-      title: "offers:drawer:title",
-      subtitle: "offers:drawer:subtitle",
-      params,
-    };
-    const en = {
-      "offers:drawer:title": "Quote {quoteNumber}",
-      "offers:drawer:subtitle": "For {title}",
-    };
-    mount(withDetail({ layout }, listExtra), {
-      query: makeServer({ quoteNumber: "A-17" }).query,
-      translations: { en },
-    });
-    await openDetail();
-    expect(screen.getByTestId(`${DETAIL_DRAWER}-header`).textContent).toContain("Quote A-17");
-    expect(screen.getByTestId(`${DETAIL_DRAWER}-subtitle`).textContent).toBe("For Offer 1");
-  });
-});
-
-describe("headingFields feed the drawer heading only", () => {
-  const headingAction = {
-    ...addNoteAction,
-    title: "offers:drawer:title",
-    subtitle: "offers:drawer:subtitle",
-    headingFields: ["label", "gone"],
-  };
-  const headingSchema: FeatureSchema = {
-    ...schema,
-    screens: [
-      offerList,
+    await openDetail(
+      {},
       {
-        ...offerDetail,
-        layout: {
-          mode: "single",
-          sections: [{ ...positionsSection, rowActions: [headingAction] }],
+        from: orderList({
+          title: "shop.drawer.title",
+          subtitle: "shop.drawer.subtitle",
+          params: { pick: ["number", "title"] },
+        }),
+        translations: {
+          en: { "shop.drawer.title": "Quote {number}", "shop.drawer.subtitle": "For {title}" },
         },
       },
+    );
+    expect(screen.getByTestId(`${DRAWER}-header`).textContent).toContain("Quote A-17");
+    expect(screen.getByTestId(`${DRAWER}-subtitle`).textContent).toBe("For Order 1");
+  });
+
+  test("headingFields fill the subtitle, a missing one as empty, and stay out of the payload", async () => {
+    const annotate = drawerAction("annotate", "note-form", {
+      title: "Note",
+      subtitle: "shop.drawer.subtitle",
+      headingFields: ["amount", "gone"],
+    });
+    const { dispatcher } = await openDetail(
+      { sections: [{ ...paymentsTab, rowActions: [annotate] }] },
       {
-        ...positionNote,
-        fields: { note: { type: "text", required: true } },
-        layout: { sections: [{ fields: ["note"] }] },
+        translations: { en: { "shop.drawer.subtitle": "{amount} / {gone}" } },
+        screens: [
+          {
+            ...noteForm,
+            fields: { note: { type: "text", required: true } },
+            layout: { sections: [{ fields: ["note"] }] },
+          },
+        ],
       },
-    ],
-  };
-
-  test("subtitle shows row values, a missing one as empty, and the payload stays clean", async () => {
-    const en = { "offers:drawer:title": "Note", "offers:drawer:subtitle": "{label} / {gone}" };
-    const { write } = renderList(headingSchema, { en });
-    const noteDrawer = await openNoteFromRow(await openDetail());
-
-    const subtitle = within(noteDrawer).getByTestId("toolbar-drawer-add-note-subtitle");
-    expect(subtitle.textContent).toBe("Position A / ");
-    await userEvent.setup().type(await inputOf(noteDrawer, "note"), "hello");
-    await click(noteDrawer, "render-edit-submit");
-
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(write.mock.calls[0]?.[1]).toEqual({ note: "hello" });
+    );
+    await click(await screen.findByTestId("row-pay-1-action-annotate"));
+    expect((await screen.findByTestId("toolbar-drawer-annotate-subtitle")).textContent).toBe(
+      "42 / ",
+    );
+    typeInto("note", "hello");
+    await click(screen.getByTestId("render-edit-submit"));
+    await waitFor(() =>
+      expect(dispatcher.sent).toEqual([{ type: "shop:write:note", payload: { note: "hello" } }]),
+    );
   });
 });
 
 describe("field actions in a fields section", () => {
-  const regenerate = {
-    kind: "writeHandler",
-    id: "regenerate",
-    label: "Regenerate",
-    handler: "offers:write:offer:regenerate",
-    display: "button",
-  } as const;
-  const annotate = {
-    kind: "drawer",
-    id: "annotate",
-    label: "Annotate",
-    screen: "position-note",
-    display: "button",
-    params: { pick: ["status"] },
-  } as const;
-  const fieldActionSchema = withDetail({
-    layout: {
-      mode: "single",
-      sections: [
-        { id: "d", title: "D", fields: [{ field: "status", actions: [regenerate, annotate] }] },
-      ],
-    },
-  });
-
-  async function openStatusField(options: Parameters<typeof mount>[1] = {}) {
-    mount(fieldActionSchema, options);
-    return find(await openDetail(), "field-status");
-  }
-
-  test("buttons sit beside the value and a write action runs against the record", async () => {
-    const write = mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
-    const holder = await openStatusField({ write });
-    within(holder).getByTestId("render-edit-action-annotate");
-
-    await click(holder, "render-edit-action-regenerate");
-
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(write.mock.calls[0]?.[0]).toBe("offers:write:offer:regenerate");
-  });
-
-  test("buttons render when the value is empty", async () => {
-    const holder = await openStatusField({ query: makeServer({}, { status: null }).query });
-
-    within(holder).getByTestId("render-edit-action-regenerate");
-  });
-
-  test("a drawer field action opens its screen in a second drawer with the prefill", async () => {
-    const holder = await openStatusField();
-
-    await click(holder, "render-edit-action-annotate");
-
-    await waitFor(() => screen.getByTestId("toolbar-drawer-annotate"));
-    screen.getByTestId(DETAIL_DRAWER);
+  test.each([
+    ["beside the value", "active"],
+    ["with an empty value", null],
+  ])("%s the buttons write and open a second drawer", async (_name, state) => {
+    const display = "button" as const;
+    const actions = [
+      { ...writeAction("regenerate"), display },
+      { ...drawerAction("annotate", "note-form"), params: { pick: ["state"] }, display },
+    ];
+    const { dispatcher } = await openDetail(
+      { sections: [{ ...stateSection, fields: [{ field: "state", actions }] }] },
+      { record: { ...order, state } },
+    );
+    const holder = screen.getByTestId("field-state");
+    expect(holder.contains(button("regenerate"))).toBe(true);
+    expect(holder.contains(button("annotate"))).toBe(true);
+    await click(button("regenerate"));
+    await waitFor(() =>
+      expect(dispatcher.sent.map(({ type }) => type)).toEqual(["shop:write:regenerate"]),
+    );
+    await click(button("annotate"));
+    await screen.findByTestId("toolbar-drawer-annotate");
+    screen.getByTestId(DRAWER);
   });
 });
 
 describe("actionForm Cancel in a drawer", () => {
-  async function openNote(note = positionNote): Promise<HTMLElement> {
-    mount({ ...schema, screens: [offerList, offerDetail, note] });
-    const detailDrawer = await openDetail();
-    await openPositionsTab(detailDrawer);
-    return openNoteFromRow(detailDrawer);
-  }
-
   test("cancelTarget: false leaves the drawer form without Cancel", async () => {
-    const noteDrawer = await openNote({ ...positionNote, cancelTarget: false });
-
+    const { noteDrawer } = await openNoteFromRow({
+      screens: [{ ...noteForm, cancelTarget: false }],
+    });
+    within(noteDrawer).getByTestId("render-edit-submit");
     expect(within(noteDrawer).queryByTestId("render-edit-cancel")).toBeNull();
   });
 
   test("Cancel closes the pristine drawer, labelled Cancel", async () => {
-    const noteDrawer = await openNote();
+    const { noteDrawer } = await openNoteFromRow();
     const cancel = within(noteDrawer).getByTestId("render-edit-cancel");
-    expect(cancel.textContent).toMatch(/cancel|abbrech/i);
-
-    await userEvent.setup().click(cancel);
-
-    await waitFor(() => expect(screen.queryByTestId("toolbar-drawer-add-note")).toBeNull());
+    expect(cancel.textContent).toBe("Cancel");
+    await click(cancel);
+    await gone("annotate");
   });
 
   test("Cancel asks before discarding unsent input", async () => {
-    const noteDrawer = await openNote();
-    await userEvent.setup().type(await inputOf(noteDrawer, "note"), "unsent");
-
-    await click(noteDrawer, "render-edit-cancel");
-
-    await waitFor(() => screen.getByTestId("drawer-discard-dialog"));
-    screen.getByTestId("toolbar-drawer-add-note");
+    const { noteDrawer } = await openNoteFromRow();
+    typeInto("note", "unsent");
+    await click(within(noteDrawer).getByTestId("render-edit-cancel"));
+    await discardDialog();
+    screen.getByTestId("toolbar-drawer-annotate");
   });
 });
 
-describe("entityList row click opens the projectionDetail in a drawer", () => {
-  const offerEntityList: EntityListScreenDefinition = {
-    id: "offer-entity-list",
-    type: "entityList",
-    entity: "offer",
-    columns: ["title"],
-    rowActions: [drawerAction],
-  };
-  const entitySchema: FeatureSchema = {
-    featureName: "offers",
-    entities: { offer: { fields: { title: { type: "text" } } } as unknown as EntityDefinition },
-    screens: [offerEntityList, offerDetail, positionNote],
-  };
+const approve = writeAction("approve");
+const toLostForm = { params: { map: { orderId: "id" } }, back: true as const };
+const popupDetail: DetailOverrides = {
+  header: { title: "name", status: "state" },
+  tabs: true,
+  sections: [
+    {
+      ...stateSection,
+      fields: [
+        {
+          field: "state",
+          actions: [
+            approve,
+            { ...approve, id: "approve-iconed", icon: "check" },
+            // Same id as the footer's drawer action, but not an action of the footer form.
+            drawerAction("lost", "note-form", { label: "Open note" }),
+          ],
+        },
+      ],
+    },
+    { id: "notes", title: "Notes", fields: ["name"] },
+    {
+      id: "footer-note",
+      kind: "writeForm",
+      placement: "footer",
+      uploadEntity: "order",
+      fieldDefs: { memo: { type: "text" }, proof: { type: "file" } },
+      fields: ["memo", "proof"],
+      actions: [
+        { ...writeAction("lost-all"), style: "danger" },
+        drawerAction("lost", "lost-form", { label: "Lost with reason", ...toLostForm }),
+      ],
+    },
+  ],
+  actions: [
+    drawerAction("edit", "note-form", { subtitle: "Edit subtitle", back: true }),
+    drawerAction("lost-header", "lost-form", toLostForm),
+  ],
+};
+const lostForm: ActionFormScreenDefinition = {
+  id: "lost-form",
+  type: "actionForm",
+  handler: "shop:write:lost",
+  fields: {
+    orderId: { type: "text" },
+    memo: { type: "text" },
+    reason: { type: "text", required: true },
+  },
+  layout: {
+    sections: [
+      {
+        fields: [{ field: "orderId", visible: false }, { field: "memo", visible: false }, "reason"],
+      },
+    ],
+  },
+};
 
-  function renderEntityList() {
-    const { query, queries } = makeServer();
-    const navigate = mock<NavApi["navigate"]>(() => {});
-    const route = { screenId: "offers:screen:offer-entity-list" };
-    mount(entitySchema, { query, nav: { route, navigate } });
-    return { queries, navigate };
-  }
-
-  test("a row click opens the detail with the row id, without navigating to edit", async () => {
-    const { queries, navigate } = renderEntityList();
-    const drawer = await openDetail();
-
-    await find(drawer, "field-value-status");
-    expect(queries.find((q) => q.type === "offers:query:offer:detail")?.payload).toEqual({
-      offerId: "o1",
-    });
-    expect(navigate).not.toHaveBeenCalled();
+const openPopup = (setup: DetailSetup = {}) =>
+  openDetail(popupDetail, {
+    from: orderList({ width: "popup" }),
+    screens: [noteForm, lostForm],
+    ...setup,
   });
 
-  test("closing the drawer queries the list again", async () => {
-    const { queries } = renderEntityList();
-    const drawer = await openDetail();
-    await find(drawer, "field-value-status");
-    const isListQuery = (q: RecordedQuery): boolean => q.type !== "offers:query:offer:detail";
-    const listQueriesBefore = queries.filter(isListQuery).length;
+/** Popup with the back-action form "edit" open in place of the tab content. */
+async function openEditForm(setup?: DetailSetup) {
+  const popup = await openPopup(setup);
+  await click(button("edit"));
+  await within(popup.drawer).findByTestId("toolbar-drawer-edit");
+  return popup;
+}
 
-    await closeDrawer(drawer);
+async function submitForm(id: string) {
+  const submit = screen.getByTestId(`toolbar-drawer-${id}`).querySelector("button[type='submit']");
+  if (submit === null) throw new Error(`expected a submit button in ${id}`);
+  await click(submit);
+}
 
-    await waitFor(() => expect(screen.queryByTestId(DETAIL_DRAWER)).toBeNull());
-    await waitFor(() =>
-      expect(queries.filter(isListQuery).length).toBeGreaterThan(listQueriesBefore),
+describe("popup drawer", () => {
+  test("keeps a 24px margin on every side, has no width cap and no title bar, × closes it", async () => {
+    const { drawer } = await openPopup();
+    expect(drawer.className.split(" ")).toEqual(
+      expect.arrayContaining(["inset-6", "max-w-none", "rounded-xl", "bg-card"]),
     );
+    expect(screen.queryByTestId(`${DRAWER}-header`)).toBeNull();
+    expect(within(drawer).getByText("Open order").className).toContain("sr-only");
+    await click(within(drawer).getByRole("button", { name: "Close" }));
+    await gone("open-order");
+  });
+
+  test("the detail header is flat in the drawer: no card around title and metrics", async () => {
+    await openPopup();
+    const header = part("flat-header");
+    expect(header.contains(part("title"))).toBe(true);
+    expect(part("title").textContent).toBe("Loft 4B");
+    expect(part("title").className).toContain("text-[22px]");
+    expect(header.querySelector("[data-slot='card']")).toBeNull();
+  });
+
+  test("buttons show an icon only when the author declared one", async () => {
+    await openPopup();
+    expect(button("lost-all").querySelector("svg")).toBeNull();
+    expect(button("approve").querySelector("svg")).toBeNull();
+    expect(button("approve-iconed").querySelector("svg")).not.toBeNull();
+  });
+
+  test("the form adds no gutter; only the footer's file field gets a fixed column", async () => {
+    const { drawer } = await openPopup();
+    expect(screen.getByTestId("render-edit-form-scroll").className).not.toContain("px-6");
+    const fixedColumn = "[class*='sm:w-[260px]']";
+    const pick = drawer.querySelector("[data-slot='file-upload-pick']");
+    expect(pick?.closest(fixedColumn)).toBeInstanceOf(HTMLElement);
+    expect(inputOf("memo").closest(fixedColumn)).toBeNull();
+  });
+});
+
+describe("in-place form of the popup", () => {
+  test("shows in the same popup; Back without input returns to the tabs without asking", async () => {
+    const { drawer } = await openEditForm();
+    expect(screen.getAllByRole("dialog")).toEqual([drawer]);
+    within(drawer).getByText("Edit subtitle");
+    await click(named("Back"));
+    await gone("edit");
+    expect(screen.queryByTestId("drawer-discard-dialog")).toBeNull();
+    part("tabs");
+  });
+
+  test("Escape closes only the form; with input it asks first", async () => {
+    await openEditForm();
+    typeInto("note", "draft");
+    await userEvent.setup().keyboard("{Escape}");
+    await discardDialog();
+    screen.getByTestId(DRAWER);
+    await click(named("Discard"));
+    await gone("edit");
+    screen.getByTestId(DRAWER);
+  });
+
+  test("a tab click asks once about unsent input, closes the form and switches the tab", async () => {
+    await openEditForm({
+      frame: (view) => (
+        <>
+          {view}
+          <LeaveGuardDialog />
+        </>
+      ),
+    });
+    typeInto("note", "draft");
+    await click(part("tabs-notes"));
+    await discardDialog();
+    await click(named("Discard"));
+    await waitFor(() => expect(part("tabs-notes").getAttribute("aria-selected")).toBe("true"));
+    expect(drawerOf("edit")).toBeNull();
+    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+  });
+
+  test("a header action asks before it replaces a form holding input", async () => {
+    await openEditForm();
+    typeInto("note", "draft");
+    await click(button("lost-header"));
+    await discardDialog();
+    await click(named("Keep editing"));
+    await waitFor(() => expect(screen.queryByTestId("drawer-discard-dialog")).toBeNull());
+    expect(inputOf("note").value).toBe("draft");
+    await click(button("lost-header"));
+    await discardDialog();
+    await click(named("Discard"));
+    await screen.findByTestId("toolbar-drawer-lost-header-body");
+    expect(drawerOf("edit")).toBeNull();
+    expect(inputOf("reason").value).toBe("");
+  });
+
+  test("saving closes the form and reloads the detail", async () => {
+    const { dispatcher, count } = await openEditForm();
+    const loads = count(ORDER_QUERY);
+    typeInto("note", "done");
+    await submitForm("edit");
+    await gone("edit");
+    expect(dispatcher.sent.map(({ type }) => type)).toEqual(["shop:write:note"]);
+    await waitFor(() => expect(count(ORDER_QUERY)).toBeGreaterThan(loads));
+  });
+});
+
+describe("unsent footer note of the popup", () => {
+  test("survives opening and closing the form", async () => {
+    await openEditForm();
+    // The footer form is hidden while the form shows, but stays mounted and keeps its value.
+    typeInto("memo", "keep me");
+    await click(named("Back"));
+    await gone("edit");
+    expect(inputOf("memo").value).toBe("keep me");
+  });
+
+  test("a tab switch keeps it and asks nothing", async () => {
+    const confirmer = mock(() => {});
+    const unsetConfirmer = setLeaveConfirmer(confirmer);
+    await openPopup();
+    typeInto("memo", "keep me");
+    await click(part("tabs-notes"));
+    unsetConfirmer();
+    expect(confirmer).not.toHaveBeenCalled();
+    expect(part("tabs-notes").getAttribute("aria-selected")).toBe("true");
+    expect(inputOf("memo").value).toBe("keep me");
+  });
+
+  test("a form opened from the footer carries it without asking", async () => {
+    const { dispatcher } = await openPopup();
+    typeInto("memo", "keep me");
+    await click(named("Lost with reason"));
+    await screen.findByTestId("toolbar-drawer-lost-body");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    typeInto("reason", "price");
+    await submitForm("lost");
+    await waitFor(() =>
+      expect(dispatcher.sent).toEqual([
+        {
+          type: "shop:write:lost",
+          payload: { orderId: ORDER_ID, memo: "keep me", reason: "price" },
+        },
+      ]),
+    );
+  });
+
+  // Same action id as the footer's drawer action, so only its origin tells them apart.
+  test("a same-id drawer action outside the footer leaves it unsent", async () => {
+    const { drawer, dispatcher, count } = await openPopup();
+    typeInto("memo", "keep me");
+    await click(named("Open note"));
+    // The unsent footer note is asked about first; the form itself keeps it.
+    await click(await screen.findByRole("button", { name: "Discard changes and continue" }));
+    await screen.findByTestId("toolbar-drawer-lost");
+    const loads = count(ORDER_QUERY);
+    typeInto("note", "done");
+    await submitForm("lost");
+    await waitFor(() =>
+      expect(dispatcher.sent.map(({ type }) => type)).toEqual(["shop:write:note"]),
+    );
+    await waitFor(() => expect(count(ORDER_QUERY)).toBeGreaterThan(loads));
+    await click(within(drawer).getByRole("button", { name: "Close" }));
+    await discardDialog();
   });
 });
