@@ -2,14 +2,15 @@
 
 # list-table-options
 
-Opt-in table behaviour of a list: remembered search/sort/filters, one reset button, column picker with hidden columns, row density, server-side groups with sums, a totals row and a number range facet.
+Table behaviour of a list: remembered search/sort/filters, column picker with hidden columns, row density, server-side groups with sums, a totals row and a number range facet.
 
 ## README
 
 # List table options
 
-Opt-in table behaviour for entity, projection and related lists. A list without
-the `table` block renders and behaves as before.
+Table behaviour for entity, projection and related lists. Keyboard navigation and
+the Reset button come with every list; everything else is opt-in through the
+`table` block.
 
 ## What it shows
 

@@ -275,7 +275,7 @@ nav.navigate(
 
 ## DataTable `table` block
 
-An `entityList`, `projectionList` or `relatedList` section takes an optional `table` block. Without it the list renders and behaves as before. The recipe `samples/recipes/list-table-options` boots a list with the full block.
+An `entityList`, `projectionList` or `relatedList` section takes an optional `table` block. Without it the list still has keyboard navigation and the Reset button (see below); the keys in the table below are opt-in. The recipe `samples/recipes/list-table-options` boots a list with the full block.
 
 ```ts illustration
 r.screen({
