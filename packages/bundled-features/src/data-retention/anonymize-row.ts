@@ -1,4 +1,8 @@
-import { subjectIdToKey } from "@cosmicdrift/kumiko-framework/crypto";
+import {
+  distinctSubjects,
+  ownKeyFields,
+  subjectIdToKey,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import {
   type createEventStoreExecutor,
   nullBlindIndexesForSubject,
@@ -10,7 +14,6 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { errorKindOf, runInSubTransaction } from "../shared/index.ts";
 import { type EntitySweep, reportSkipOncePerEntity } from "./entity-sweep.ts";
-import { distinctSubjects, ownKeyFields } from "./forget-row.ts";
 
 const log = createFallbackLogger("data-retention");
 

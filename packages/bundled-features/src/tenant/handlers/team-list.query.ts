@@ -9,10 +9,11 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { userSessionTable } from "../../sessions/index.ts";
-import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
+import { KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
 import { userTable } from "../../user/index.ts";
 import {
   INVITATION_STATUS,
+  readInvitationEmail,
   tenantInvitationEntity,
   tenantInvitationsTable,
 } from "../invitation-table.ts";
@@ -289,7 +290,7 @@ export const teamListQuery = definePagedQueryHandler({
         }
         const email = invitationEmailById.get(row.id);
         if (email === undefined) return row;
-        return { ...row, email: await decryptStoredPii(email, "email", "tenant:team-list") };
+        return { ...row, email: await readInvitationEmail(row.id, email, "tenant:team-list") };
       });
     };
 

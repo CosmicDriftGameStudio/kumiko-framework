@@ -79,6 +79,10 @@ export {
 } from "./email-login-code.ts";
 export { encryptForDirectWrite } from "./encrypt-for-direct-write.ts";
 export { entitiesOf } from "./entities-of.ts";
+export {
+  type ErasureEvent,
+  eraseLeftoverOwnKeys,
+} from "./erase-leftover-keys.ts";
 export { eraseSubjectData } from "./erase-subject-data.ts";
 export { FRESH_SIGN_IN_MAX_AGE_SECONDS, freshSignInFailure } from "./fresh-sign-in.ts";
 export { isWithinGracePeriod } from "./grace-period.ts";
@@ -126,6 +130,10 @@ export {
   notificationCategoryTexts,
   notificationCategoryTextsEn,
 } from "./notification-category-texts.ts";
+export {
+  eraseOwnKeysOfRows,
+  type OwnKeyScope,
+} from "./own-subject-keys.ts";
 export {
   denyUnlessJoinRowParentVisible,
   joinRowParentIsVisible,

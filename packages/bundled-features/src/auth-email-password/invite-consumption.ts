@@ -13,11 +13,11 @@ import {
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { decryptStoredPii } from "../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import the handler loads the pending invitation and marks it accepted
 import {
   INVITATION_STATUS,
   isInvitingTenantEnabled,
+  readInvitationEmail,
   tenantInvitationEntity,
   tenantInvitationsTable,
 } from "../tenant/invitation-table.ts";
@@ -94,7 +94,7 @@ export async function consumeInviteToken<TData>(
     // would otherwise be a way back in. Enabling revives the link.
     if (!(await isInvitingTenantEnabled(dbConn, row.tenantId))) return invalidInviteToken();
 
-    const email = await decryptStoredPii(row.email, "email", piiReason);
+    const email = await readInvitationEmail(invitationId, row.email, piiReason);
     const result = await accept({ ...row, id: invitationId, email }, dbConn);
     if (result.isSuccess) {
       await deleteInviteToken(redis, { invitationId, token });

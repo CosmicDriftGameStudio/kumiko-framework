@@ -1,4 +1,3 @@
-import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { deleteStoredFileAndDerivatives } from "@cosmicdrift/kumiko-framework/derivatives";
 import type {
@@ -190,40 +189,20 @@ export const helpdeskExportHook: UserDataExportHook = async (ctx) => {
 };
 
 // Requests and replies carry no statutory retention duty, so both strategies erase: rows are
-// purged through the executor (replays on rebuild) and the record subject keys are shredded so
-// the event log's ciphertext becomes unreadable. Replies go with their request.
+// purged through the executor (replays on rebuild) and the forgotten-keys consumer shreds their own
+// keys, so the event log's ciphertext becomes unreadable. Replies go with their request.
 export const helpdeskDeleteHook: UserDataDeleteHook = async (ctx) => {
-  const kms = configuredPiiSubjectKms();
   const failures: string[] = [];
-  const erase = async (
-    entity: string,
-    id: string,
-    forgotten: Parameters<typeof collectErasureFailure>[0],
-  ) => {
-    collectErasureFailure(forgotten, entity, id, failures);
-    if (forgotten.isSuccess && kms) {
-      await kms.eraseKey(
-        { kind: "record", entity, id },
-        { requestId: ERASE_REASON, userId: ctx.userId, eraseReason: ERASE_REASON },
-      );
-    }
-  };
   for (const request of await findRequests(ctx)) {
     for (const reply of await findReplies(ctx, request.id)) {
       await purgeAttachments(ctx, HELPDESK_REPLY_ENTITY, reply.id);
-      await erase(
-        HELPDESK_REPLY_ENTITY,
-        reply.id,
-        await replyExecutor.forget({ id: reply.id }, platformActor(), ctx.db),
-      );
+      const forgotten = await replyExecutor.forget({ id: reply.id }, platformActor(), ctx.db);
+      collectErasureFailure(forgotten, HELPDESK_REPLY_ENTITY, reply.id, failures);
     }
     await eraseNotesOnRequest(ctx, HELPDESK_REQUEST_ENTITY, request.id, ctx.userId);
     await purgeAttachments(ctx, HELPDESK_REQUEST_ENTITY, request.id);
-    await erase(
-      HELPDESK_REQUEST_ENTITY,
-      request.id,
-      await requestExecutor.forget({ id: request.id }, platformActor(), ctx.db),
-    );
+    const forgotten = await requestExecutor.forget({ id: request.id }, platformActor(), ctx.db);
+    collectErasureFailure(forgotten, HELPDESK_REQUEST_ENTITY, request.id, failures);
   }
   throwIfErasureFailed(failures);
 };

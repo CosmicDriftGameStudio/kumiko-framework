@@ -3,7 +3,11 @@ import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
-import { INVITATION_STATUS, tenantInvitationsTable } from "../invitation-table.ts";
+import {
+  INVITATION_STATUS,
+  readInvitationEmail,
+  tenantInvitationsTable,
+} from "../invitation-table.ts";
 import { isSystemAdmin } from "./is-system-admin.ts";
 
 // Pending invitations for the current tenant, admin-only, filtered to
@@ -33,7 +37,7 @@ export const invitationsQuery = defineQueryHandler({
       const email = row["email"];
       const decryptedEmail =
         typeof email === "string"
-          ? await decryptStoredPii(email, "email", "tenant:invitations")
+          ? await readInvitationEmail(String(row["id"]), email, "tenant:invitations")
           : email;
       const invitedBy = row["invitedBy"];
       // `userOwned` alone marks a field as a PII subject field, so invitedBy

@@ -9,6 +9,7 @@ import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
+  KeyErasedError,
   PII_CIPHERTEXT_PREFIX,
   PII_ERASED_SENTINEL,
   subjectIdToKey,
@@ -21,6 +22,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import type { SaveContext } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { FORGOTTEN_KEYS_CONSUMER_NAME } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetBlindIndexKeyForTests,
@@ -28,7 +30,11 @@ import {
   resetTestTables,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  drainEventConsumers,
+  setupTestStack,
+  type TestStack,
+} from "@cosmicdrift/kumiko-testing/stack";
 import { employeeEntity, hrFeature } from "../feature";
 
 let stack: TestStack;
@@ -37,7 +43,11 @@ let kms: InMemoryKmsAdapter;
 const admin = TestUsers.admin;
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [hrFeature], jobs: { consumerLane: "worker" } });
+  stack = await setupTestStack({
+    features: [hrFeature],
+    jobs: { consumerLane: "worker" },
+    systemHooks: ["sse", "search", "forgotten-keys"],
+  });
 });
 
 afterAll(async () => {
@@ -114,6 +124,33 @@ describe("crypto-shredding-hr", () => {
     const rows = ((result as any).rows ?? result) as Array<{ body: string }>;
     // The comment row's ciphertext names the EMPLOYEE as subject, not the row.
     expect(rows[0]?.body).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${employeeId}:`);
+  });
+
+  test("keyDiesWithRow: the key of a purged comment is destroyed, those of the employee and other comments stay", async () => {
+    const employeeId = await createEmployee();
+    const writeComment = async (body: string) => {
+      const payload = { employeeId, body, authorName: "Manager X" };
+      const { id } = await stack.http.writeOk<SaveContext>(
+        "hr:write:hr-comment:create",
+        payload,
+        admin,
+      );
+      return String(id);
+    };
+    const purged = await writeComment("archived note");
+    const kept = await writeComment("current note");
+
+    await stack.jobRunner?.dispatch("hr:job:purge-archived-comments", {
+      commentIds: [purged],
+      tenantId: admin.tenantId,
+    });
+    await stack.drainJobs();
+    await drainEventConsumers(stack, [FORGOTTEN_KEYS_CONSUMER_NAME]);
+
+    const keyOfComment = (id: string) => kms.getKey({ kind: "record", entity: "hr-comment", id });
+    await expect(keyOfComment(purged)).rejects.toBeInstanceOf(KeyErasedError);
+    await keyOfComment(kept);
+    await kms.getKey({ kind: "user", userId: employeeId });
   });
 
   test("purge-archived-comments job forgets the comment row; its declaration lets the cron run past the gate", async () => {

@@ -23,6 +23,7 @@ import {
   type EventConsumer,
   type EventDispatcher,
 } from "../pipeline/event-dispatcher.ts";
+import { createForgottenKeysEventConsumer } from "../pipeline/forgotten-keys-consumer.ts";
 import { createJobTriggerEventConsumer } from "../pipeline/job-trigger-consumer.ts";
 import {
   createSearchIndexedPublisher,
@@ -64,7 +65,7 @@ export function createServerEventDispatcher(deps: {
   // Async event-dispatcher — the replacement for the old transactional
   // outbox. Consumer sources:
   //   1. System: SSE broadcast (iff sseBroker), Search index (iff
-  //      context.searchAdapter).
+  //      context.searchAdapter), key erasure of forgotten rows.
   //   2. Features: every r.multiStreamProjection registered in the registry
   //      becomes its own consumer row with an independent cursor. The MSP
   //      apply map is routed by event.type; apply receives the raw DbRunner
@@ -170,6 +171,9 @@ function buildSystemEventConsumers(
     options.eventDispatcher?.systemConsumers?.accessInvalidation ?? true;
   if (accessInvalidationEnabled) {
     systemConsumers.push(createAccessInvalidationEventConsumer(sseBroker, options.registry));
+  }
+  if (options.eventDispatcher?.systemConsumers?.forgottenKeys ?? true) {
+    systemConsumers.push(createForgottenKeysEventConsumer(options.registry));
   }
   return systemConsumers;
 }

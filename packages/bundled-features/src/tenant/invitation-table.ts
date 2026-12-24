@@ -21,6 +21,7 @@
 // reuses the existing row, refreshes the Redis token, and sends the email
 // (analogous to signup resend).
 
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { buildEntityTable, type DbRunner, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -31,6 +32,7 @@ import {
   createTimestampField,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { decryptStoredPii } from "../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import global-role options are owned by the user feature
 import { GLOBAL_ROLE_OPTIONS } from "../user/web/constants.ts";
 import { tenantTable } from "./schema/tenant.ts";
@@ -62,6 +64,7 @@ export const INVITATION_STATUSES = [
 export const tenantInvitationEntity = createEntity({
   name: "tenant-invitation",
   table: "read_tenant_invitations",
+  keyDiesWithRow: true,
   // Counted from creation: updatedAt stays empty until the first change, and a row with an empty anchor never expires.
   retention: { keepFor: "1y", strategy: "hardDelete", reference: "createdAt" },
   fields: {
@@ -122,6 +125,21 @@ export const tenantInvitationEntity = createEntity({
 });
 
 export const tenantInvitationsTable = buildEntityTable(tenantInvitationEntity);
+
+// The row id keeps the unique index on (tenantId, email) free of collisions.
+export function forgottenInvitationEmail(invitationId: string): string {
+  return `forgotten-${invitationId}@anonymized.invalid`;
+}
+
+/** The invited address; an invitation whose key is destroyed reads as its pseudonym, never as the erased marker. */
+export async function readInvitationEmail(
+  invitationId: string,
+  storedEmail: string,
+  readReason: string,
+): Promise<string> {
+  const email = await decryptStoredPii(storedEmail, "email", readReason);
+  return email === PII_ERASED_SENTINEL ? forgottenInvitationEmail(invitationId) : email;
+}
 
 /** A missing tenant row counts as disabled. */
 export async function isInvitingTenantEnabled(db: DbRunner, tenantId: TenantId): Promise<boolean> {

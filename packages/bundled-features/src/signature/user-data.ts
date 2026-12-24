@@ -1,5 +1,5 @@
-import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
-import { WritePurposes } from "@cosmicdrift/kumiko-framework/db";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
+import { type TenantDb, WritePurposes } from "@cosmicdrift/kumiko-framework/db";
 import { deleteStoredFileAndDerivatives } from "@cosmicdrift/kumiko-framework/derivatives";
 import {
   createSystemUser,
@@ -11,16 +11,32 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { deleteFileRef, type GeneratedFileContext } from "../file-foundation/index.ts";
-import { collectErasureFailure, throwIfErasureFailed } from "../shared/index.ts";
+import {
+  collectErasureFailure,
+  decryptStoredPii,
+  eraseLeftoverOwnKeys,
+  eraseOwnKeysOfRows,
+  throwIfErasureFailed,
+} from "../shared/index.ts";
 import { resolveVerifiedUserEmail } from "../user/index.ts";
-import { signatureSignerTable, signerExecutor, ungatedRequestExecutor } from "./entity.ts";
+import {
+  signatureSignerEntity,
+  signatureSignerTable,
+  signerExecutor,
+  ungatedRequestExecutor,
+} from "./entity.ts";
 import { setRequestStatus } from "./lib.ts";
 import { SIGNATURE_REQUEST_STATUS, SIGNATURE_SIGNER_ENTITY } from "./web/constants.ts";
+
+const log = createFallbackLogger("signature");
 
 const PII_DECRYPT_REASON = "signature:user-data";
 export const ANONYMIZED_SIGNER_NAME = "anonymized";
 const ERASE_REASON = "signature:subject-forget";
+const LEFTOVER_REASON = "signature:erase-leftover-keys";
 
 export type SignerRecord = Record<string, unknown>;
 
@@ -39,16 +55,29 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-// The signer's fields belong to the row's own record key, not to the user's key, so the user
-// forget run does not shred them; and anonymizing only empties the current row, the old events
-// still hold the ciphertext. Without a mounted KMS this erases nothing: record-owned fields stay
-// plaintext framework-wide (see notes-history-user-data), so apps that need Art. 17 coverage mount one.
-async function shredSignerKey(ctx: UserDataHookCtx, signerId: string): Promise<void> {
-  // skip: no KMS adapter mounted, nothing is encrypted per record
-  await configuredPiiSubjectKms()?.eraseKey(
-    { kind: "record", entity: SIGNATURE_SIGNER_ENTITY, id: signerId },
-    { requestId: ERASE_REASON, userId: ctx.userId, eraseReason: ERASE_REASON },
+const SIGNER_KEYS = {
+  entity: signatureSignerEntity,
+  entityName: SIGNATURE_SIGNER_ENTITY,
+} as const;
+
+// Only an erasure ever changes a signer's name.
+async function wasAnonymized(payload: Readonly<Record<string, unknown>>): Promise<boolean> {
+  const name = propertyOf(payload["changes"], "name");
+  return (
+    typeof name === "string" &&
+    (await decryptStoredPii(name, "name", LEFTOVER_REASON)) === ANONYMIZED_SIGNER_NAME
   );
+}
+
+export async function eraseLeftoverSignerKeys(db: TenantDb): Promise<number> {
+  const scope = { ...SIGNER_KEYS, db, tenantId: db.tenantId, eraseReason: LEFTOVER_REASON };
+  return eraseLeftoverOwnKeys(scope, async (events) => {
+    const signerIds: string[] = [];
+    for (const event of events) {
+      if (await wasAnonymized(event.payload)) signerIds.push(event.aggregateId);
+    }
+    return signerIds;
+  });
 }
 
 export const signatureExportHook: UserDataExportHook = async (ctx) => {
@@ -69,6 +98,18 @@ export const signatureExportHook: UserDataExportHook = async (ctx) => {
     })),
   };
 };
+
+// The delete hook hands over stored rows, the other callers decrypted ones.
+async function readImageFileId(signerId: string, row: SignerRecord): Promise<string | null> {
+  const stored = stringOrNull(row["imageFileId"]);
+  if (stored === null) return null;
+  const imageFileId = await decryptStoredPii(stored, "imageFileId", PII_DECRYPT_REASON);
+  if (imageFileId !== PII_ERASED_SENTINEL) return imageFileId;
+  log.warn(
+    `signer ${signerId}: the key was destroyed by an earlier run, its signature image can no longer be found`,
+  );
+  return null;
+}
 
 async function purgeSignatureImage(
   ctx: UserDataHookCtx,
@@ -116,6 +157,9 @@ async function cancelUnfinishedRequest(
 // contract (Art. 17(3)(e) GDPR), and the row's status and timestamps under "anonymize". A forgotten
 // signer would let the others complete the request without them (delete) or leave an all-signed
 // request without the image it needs (anonymize), so an open or all-signed request is cancelled.
+// The signer's fields belong to the row's own key, and the old events keep their ciphertext. A deleted
+// row's key falls in the forgotten-keys consumer; an anonymized row stays, so its key is destroyed
+// here. That also takes the anonymized name; the signer list puts it back.
 export async function eraseSignerRows(
   ctx: UserDataHookCtx,
   rows: readonly SignerRecord[],
@@ -123,10 +167,11 @@ export async function eraseSignerRows(
 ): Promise<void> {
   const systemUser = createSystemUser(ctx.tenantId);
   const failures: string[] = [];
+  const anonymizedIds: string[] = [];
   for (const row of rows) {
     const id = stringOrNull(row["id"]);
     if (id === null) continue;
-    const imageFileId = stringOrNull(row["imageFileId"]);
+    const imageFileId = await readImageFileId(id, row);
     if (imageFileId !== null) await purgeSignatureImage(ctx, systemUser, imageFileId);
     const requestId = stringOrNull(row["requestId"]);
     if (strategy === "delete") {
@@ -135,7 +180,6 @@ export async function eraseSignerRows(
       if (forgotten.isSuccess && requestId !== null) {
         await cancelUnfinishedRequest(ctx, systemUser, requestId);
       }
-      if (forgotten.isSuccess) await shredSignerKey(ctx, id);
       continue;
     }
     const anonymized = await signerExecutor.update(
@@ -158,9 +202,19 @@ export async function eraseSignerRows(
     collectErasureFailure(anonymized, SIGNATURE_SIGNER_ENTITY, id, failures);
     if (!anonymized.isSuccess) continue;
     if (requestId !== null) await cancelUnfinishedRequest(ctx, systemUser, requestId);
-    await shredSignerKey(ctx, id);
+    anonymizedIds.push(id);
   }
   throwIfErasureFailed(failures);
+  await eraseOwnKeysOfRows(
+    {
+      ...SIGNER_KEYS,
+      db: ctx.db,
+      tenantId: ctx.tenantId,
+      erasedBy: ctx.userId,
+      eraseReason: ERASE_REASON,
+    },
+    anonymizedIds,
+  );
 }
 
 export const signatureDeleteHook: UserDataDeleteHook = async (ctx, strategy) =>

@@ -108,6 +108,8 @@ export type ServerOptions = {
       search?: boolean;
       jobTrigger?: boolean;
       accessInvalidation?: boolean;
+      /** Destroys the keys of forgotten rows; off means their old events stay readable. */
+      forgottenKeys?: boolean;
     };
     // LISTEN-capable client (Bun.SQL) for NOTIFY wake-up. When
     // present, `.start()` subscribes to EVENTS_PUBSUB_CHANNEL — delivery

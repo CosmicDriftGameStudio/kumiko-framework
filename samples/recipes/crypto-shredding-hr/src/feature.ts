@@ -16,6 +16,9 @@ export const employeeEntity = createEntity({
 export const hrCommentEntity = createEntity({
   name: "hr-comment",
   table: "read_hr_comments",
+  // Nothing else is encrypted under a comment's id, so its key goes with the forgotten comment.
+  // An employee must not declare this: their comments share the key user:<employee id>.
+  keyDiesWithRow: true,
   fields: {
     employeeId: createTextField({ personal: "ref", required: true }),
     body: createTextField({ required: true, personal: { of: "employeeId" }, find: "none" }),

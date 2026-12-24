@@ -613,6 +613,8 @@ export function createEntity<const F, const T extends EntityTenancy = "tenant">(
   readonly streamRetention?: EntityDefinition["streamRetention"];
   /** See EntityDefinition.forgetWithSubject. */
   readonly forgetWithSubject?: true;
+  /** See EntityDefinition.keyDiesWithRow. */
+  readonly keyDiesWithRow?: true;
   /** See EntityDefinition.tenantRef. */
   readonly tenantRef?: string;
   readonly derivedFields?: EntityDefinition["derivedFields"];

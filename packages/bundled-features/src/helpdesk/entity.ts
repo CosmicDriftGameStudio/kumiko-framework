@@ -49,6 +49,7 @@ export function createHelpdeskRequestEntity(retentionKeepFor: string = DEFAULT_R
       "A message from a website visitor or a signed-in user to the platform operators (question, contact request, bug report or wish), tracked through open, answered and done as SystemAdmins process it; name, email, phone, subject and message are the reporter's personal data.",
     systemStream: true,
     tenancy: "global",
+    keyDiesWithRow: true,
     retention: { keepFor: retentionKeepFor, strategy: "hardDelete", reference: "submittedAt" },
     fields: {
       kind: createSelectField({
@@ -138,6 +139,7 @@ export function createHelpdeskReplyEntity(retentionKeepFor: string = DEFAULT_RET
       "A SystemAdmin's answer to a helpdesk request, with the channels it went out on; the message is the reporter's personal data because it quotes and addresses them.",
     systemStream: true,
     tenancy: "global",
+    keyDiesWithRow: true,
     retention: { keepFor: retentionKeepFor, strategy: "hardDelete", reference: "sentAt" },
     fields: {
       requestId: createTextField({

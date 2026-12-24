@@ -151,6 +151,7 @@ function stackEventDispatcherOptions(
       sse: enabledHooks.includes("sse"),
       search: enabledHooks.includes("search"),
       accessInvalidation: enabledHooks.includes("sse"),
+      forgottenKeys: enabledHooks.includes("forgotten-keys"),
     },
   };
 }

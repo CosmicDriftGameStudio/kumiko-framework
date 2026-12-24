@@ -1,6 +1,7 @@
 import { defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type ConsumerProgress,
+  FORGOTTEN_KEYS_CONSUMER_NAME,
   getAllConsumerProgress,
   getConsumerState,
   SEARCH_CONSUMER_NAME,
@@ -39,6 +40,7 @@ function registeredConsumerNames(registry: Registry): readonly string[] {
   return [
     SSE_BROADCAST_CONSUMER_NAME,
     SEARCH_CONSUMER_NAME,
+    FORGOTTEN_KEYS_CONSUMER_NAME,
     ...registry.getAllMultiStreamProjections().keys(),
   ];
 }
@@ -69,7 +71,7 @@ const statusFilterSchema = z.strictObject({
 export const consumersQuery = defineQueryHandler({
   name: "consumers",
   description:
-    "Lists every event consumer (projections, search indexer, SSE broadcaster) with status, lag behind the event store and last error, dead consumers first; use it to find a stuck consumer.",
+    "Lists every event consumer (projections, search indexer, SSE broadcaster, key erasure of forgotten rows) with status, lag behind the event store and last error, dead consumers first; use it to find a stuck consumer.",
   schema: z.object({
     filters: z.array(statusFilterSchema).max(1).optional(),
     sort: z.enum(["name", "status", "lag", "attempts"]).optional(),

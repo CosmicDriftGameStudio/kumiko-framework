@@ -17,6 +17,7 @@ export { resolvePlatformKeks } from "./kek-source.ts";
 export {
   KeyAlreadyExistsError,
   KeyErasedError,
+  KeyNotFoundError,
   type KmsAdapter,
   type KmsContext,
   type LocalKeyKmsAdapter,
@@ -44,6 +45,7 @@ export {
   hashOpaqueTokenSync,
   opaqueTokenHashMatches,
 } from "./opaque-token-hash.ts";
+export { distinctSubjects, ownKeyFields } from "./own-subject-keys.ts";
 export {
   createPgKmsAdapter,
   printableRewrapReason,

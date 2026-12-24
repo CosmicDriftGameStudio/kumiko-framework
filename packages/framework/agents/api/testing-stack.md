@@ -101,7 +101,7 @@ type TestStack = {
 };
 type TestStackOptions = {
   features: FeatureDefinition[];
-  systemHooks?: ("sse" | "search")[]; // System hooks to wire up.
+  systemHooks?: ("sse" | "search" | "forgotten-keys")[]; // System hooks to wire up.
   lifecycleSystemHooks?: SystemHooks; // Pipeline system hooks handed to buildServer, e.g. the cascade-delete preDelete hook.
   searchConfig?: {
     tenantId: TenantId;

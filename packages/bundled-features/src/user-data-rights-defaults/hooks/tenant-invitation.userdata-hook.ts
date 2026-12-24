@@ -1,4 +1,9 @@
-import { createEventStoreExecutor, WritePurposes } from "@cosmicdrift/kumiko-framework/db";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
+import {
+  createEventStoreExecutor,
+  type TenantDb,
+  WritePurposes,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   type UserDataDeleteHook,
@@ -6,13 +11,20 @@ import {
   type UserDataHookCtx,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   collectErasureFailure,
   decryptStoredPii,
+  eraseLeftoverOwnKeys,
+  eraseOwnKeysOfRows,
   KMS_POOL_CONCURRENCY,
   throwIfErasureFailed,
 } from "../../shared/index.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/index.ts";
+import {
+  forgottenInvitationEmail,
+  tenantInvitationEntity,
+  tenantInvitationsTable,
+} from "../../tenant/index.ts";
 import { userTable } from "../../user/index.ts";
 import { featureMounted } from "./feature-mounted.ts";
 
@@ -38,6 +50,9 @@ const crud = createEventStoreExecutor(tenantInvitationsTable, tenantInvitationEn
 });
 
 const INVITED_BY_ANONYMIZED = "anonymized";
+const ERASE_REASON = "user-data-rights:invitation-forget";
+const LEFTOVER_REASON = "user-data-rights:invitation-leftover-keys";
+const INVITATION_KEYS = { entity: tenantInvitationEntity, entityName: "tenant-invitation" };
 
 async function resolveUserEmail(ctx: UserDataHookCtx): Promise<string | null> {
   if (ctx.userEmailBeforeDelete) return ctx.userEmailBeforeDelete.toLowerCase();
@@ -84,11 +99,25 @@ export const tenantInvitationExportHook: UserDataExportHook = async (ctx) => {
   };
 };
 
+// With its key already destroyed (a rolled-back earlier run) an address can only be stored as the
+// erased marker, which the unique index on (tenantId, email) admits once per tenant.
+async function isErasedMarkerTaken(ctx: UserDataHookCtx, storedEmail: unknown): Promise<boolean> {
+  if (typeof storedEmail !== "string") return false;
+  const email = await decryptStoredPii(storedEmail, "email", ERASE_REASON);
+  if (email !== PII_ERASED_SENTINEL) return false;
+  const holder = await ctx.db.fetchOne(tenantInvitationsTable, {
+    tenantId: ctx.tenantId,
+    email: PII_ERASED_SENTINEL,
+  });
+  return Boolean(holder);
+}
+
 export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
   // skip: tenant not mounted — its table doesn't exist, nothing to erase.
   if (!featureMounted(ctx, "tenant")) return;
   const systemUser = createSystemUser(ctx.tenantId);
   const failures: string[] = [];
+  const pseudonymizedIds: string[] = [];
 
   const email = await resolveUserEmail(ctx);
   if (email) {
@@ -99,7 +128,7 @@ export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strate
     for (const row of inviteeRows) {
       const id = row["id"]; // @cast-boundary db-row
       if (typeof id !== "string") continue;
-      if (strategy === "delete") {
+      if (strategy === "delete" || (await isErasedMarkerTaken(ctx, row["email"]))) {
         collectErasureFailure(
           await crud.forget({ id }, systemUser, ctx.db),
           "tenant-invitation",
@@ -107,15 +136,14 @@ export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strate
           failures,
         );
       } else {
-        // Row-id in the pseudonym keeps the (tenantId, email) unique index
-        // collision-free when a user has invitations in several states.
         const pseudonymized = await crud.update(
-          { id, changes: { email: `forgotten-${id}@anonymized.invalid` } },
+          { id, changes: { email: forgottenInvitationEmail(id) } },
           systemUser,
           ctx.db,
           { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
         );
         collectErasureFailure(pseudonymized, "tenant-invitation", id, failures);
+        pseudonymizedIds.push(id);
       }
     }
   }
@@ -142,4 +170,39 @@ export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strate
     collectErasureFailure(severed, "tenant-invitation", id, failures);
   }
   throwIfErasureFailed(failures);
+  // Only the pseudonymized rows: where the inviter was cut, the address belongs to someone else, and
+  // the keys of forgotten rows fall in the forgotten-keys consumer.
+  await eraseOwnKeysOfRows(
+    {
+      ...INVITATION_KEYS,
+      db: ctx.db,
+      tenantId: ctx.tenantId,
+      erasedBy: ctx.userId,
+      eraseReason: ERASE_REASON,
+    },
+    pseudonymizedIds,
+  );
 };
+
+async function wasPseudonymized(
+  invitationId: string,
+  payload: Readonly<Record<string, unknown>>,
+): Promise<boolean> {
+  const email = propertyOf(payload["changes"], "email");
+  return (
+    typeof email === "string" &&
+    (await decryptStoredPii(email, "email", LEFTOVER_REASON)) ===
+      forgottenInvitationEmail(invitationId)
+  );
+}
+
+export async function eraseLeftoverInvitationKeys(db: TenantDb): Promise<number> {
+  const scope = { ...INVITATION_KEYS, db, tenantId: db.tenantId, eraseReason: LEFTOVER_REASON };
+  return eraseLeftoverOwnKeys(scope, async (events) => {
+    const ids: string[] = [];
+    for (const { aggregateId, payload } of events) {
+      if (await wasPseudonymized(aggregateId, payload)) ids.push(aggregateId);
+    }
+    return ids;
+  });
+}

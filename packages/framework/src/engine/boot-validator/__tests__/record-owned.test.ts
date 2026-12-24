@@ -5,11 +5,17 @@
 // guard catches that combination before it ships.
 
 import { describe, expect, test } from "bun:test";
-import type { FieldsMap } from "@cosmicdrift/kumiko-types/fields";
+import type { FieldsMap, RetentionDef } from "@cosmicdrift/kumiko-types/fields";
 import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createFileField, createTextField } from "../../factories.ts";
+import { defineEntityListHandler } from "../../entity-handlers.ts";
+import {
+  createEntity,
+  createFileField,
+  createReferenceField,
+  createTextField,
+} from "../../factories.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
 import {
   validateEntityTenantRef,
@@ -110,6 +116,87 @@ describe("validateForgetWithSubject", () => {
 
   test("a personal: { of: 'id' } field boots fine", () => {
     expect(() => validateForgetWithSubject(forgetFeature("record"))).not.toThrow();
+  });
+});
+
+describe("keyDiesWithRow", () => {
+  const ownName = () => createTextField({ personal: "self", find: "none" });
+
+  function contactsFeature(
+    fields: FieldsMap,
+    entity: { keyDiesWithRow?: true; retention?: RetentionDef } = { keyDiesWithRow: true },
+  ): FeatureDefinition {
+    const contact = createEntity({
+      name: "contact",
+      table: "key_dies_with_row_contacts",
+      fields,
+      ...entity,
+    });
+    return defineFeature("contacts", (r) => {
+      r.entity(contact);
+      r.queryHandler(
+        defineEntityListHandler("contact", contact, { access: { roles: ["TenantAdmin"] } }),
+      );
+    });
+  }
+
+  // The tickets live in another feature and store their title under user:<contact id>.
+  const ticketsFeature = defineFeature("tickets", (r) => {
+    r.entity(
+      createEntity({
+        name: "ticket",
+        table: "key_dies_with_row_tickets",
+        fields: {
+          contactId: createReferenceField({
+            entity: "contacts:contact",
+            required: true,
+            personal: false,
+            reason: "technical_reference",
+          }),
+          title: createTextField({ personal: { of: "contactId" }, find: "none" }),
+        },
+      }),
+    );
+  });
+
+  test("an entity without a key of its own fails the boot", () => {
+    expect(() => validateBoot([contactsFeature({ name: plaintextText })])).toThrow(
+      /"contact" declares keyDiesWithRow but has no personal: "self"/,
+    );
+  });
+
+  test("retention blockDelete fails the boot", () => {
+    const feature = contactsFeature(
+      { name: ownName() },
+      { keyDiesWithRow: true, retention: { keepFor: "10y", strategy: "blockDelete" } },
+    );
+    expect(() => validateBoot([feature])).toThrow(/"contact" declares keyDiesWithRow.*blockDelete/);
+  });
+
+  const recordKeyed = () => createTextField({ personal: { of: "id" }, find: "none" });
+
+  test.each([
+    { keyed: "self", name: ownName() },
+    { keyed: "record", name: recordKeyed() },
+  ])(
+    "a field of another feature under user:<id> fails the boot, naming both places ($keyed)",
+    ({ name }) => {
+      const boot = () => validateBoot([contactsFeature({ name }), ticketsFeature]);
+      expect(boot).toThrow(/\[Feature contacts\] entity "contact"/);
+      expect(boot).toThrow(/\[Feature tickets\] entity "ticket" field "title"/);
+    },
+  );
+
+  test("an entity with a key nobody else can use boots fine", () => {
+    for (const name of [ownName(), recordKeyed()]) {
+      expect(() => validateBoot([contactsFeature({ name })])).not.toThrow();
+    }
+  });
+
+  test("a shared key without the declaration boots fine", () => {
+    expect(() =>
+      validateBoot([contactsFeature({ name: ownName() }, {}), ticketsFeature]),
+    ).not.toThrow();
   });
 });
 

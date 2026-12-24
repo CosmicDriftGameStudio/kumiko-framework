@@ -1,10 +1,7 @@
 import {
-  collectPiiSubjectFields,
-  isRecordKeyedField,
-  isSelfPiiField,
+  distinctSubjects,
   type KmsAdapter,
-  resolveSubjectForField,
-  type SubjectId,
+  ownKeyFields,
   subjectIdToKey,
 } from "@cosmicdrift/kumiko-framework/crypto";
 import {
@@ -30,47 +27,6 @@ import { errorKindOf, runInSubTransaction } from "../shared/index.ts";
 import { eraseNotesOfDeletedRow } from "./erase-notes-of-deleted-row.ts";
 
 const log = createFallbackLogger("data-retention");
-
-// hardDelete crypto-shredding.
-//
-// recordOwned/self-pii resolution (subject-resolver.ts) only ever reads
-// `row.id` for these two kinds — resolveRecordSubject uses opts.entityName +
-// row.id, resolveSelfPiiSubject uses row.id alone — so a `{ id }`-shaped row
-// (purgeMatchingRows's hardDelete select) is enough; the with-files path's
-// full row works the same way.
-//
-// userOwned/tenantOwned are explicitly excluded (except a whenAbsent: "self" field
-// of an ownerless row, which resolves to this row's own record key): hardDelete only destroys
-// THIS row's own data, but the owning user's/tenant's key may still protect
-// OTHER live rows that reference the same subject — erasing it here would
-// be a silent cross-row data-loss bug, not a retention fix.
-function mayResolveToOwnRecordKey(field: EntityDefinition["fields"][string]): boolean {
-  if ("tenantOwned" in field && field.tenantOwned === true) return false;
-  if ("userOwned" in field && field.userOwned !== undefined) return isRecordKeyedField(field);
-  return ("recordOwned" in field && field.recordOwned === true) || isSelfPiiField(field);
-}
-
-// The row's personal fields whose subject key is this row's own.
-export function ownKeyFields(
-  entity: EntityDefinition,
-  entityName: string,
-  tenantId: TenantId,
-  row: Record<string, unknown>,
-): readonly { readonly fieldName: string; readonly subject: SubjectId }[] {
-  return collectPiiSubjectFields(entity).flatMap((fieldName) => {
-    const field = entity.fields[fieldName];
-    if (!field || !mayResolveToOwnRecordKey(field)) return [];
-    const subject = resolveSubjectForField(entity, fieldName, row, { tenantId, entityName });
-    // whenAbsent: "self" resolves to the owner's key while the row has an owner — never erased here
-    const isUserOwned = "userOwned" in field && field.userOwned !== undefined;
-    if (!subject || (isUserOwned && subject.kind !== "record")) return [];
-    return [{ fieldName, subject }];
-  });
-}
-
-export function distinctSubjects(subjects: readonly SubjectId[]): readonly SubjectId[] {
-  return [...new Map(subjects.map((subject) => [subjectIdToKey(subject), subject])).values()];
-}
 
 type ForgetRowArgs = {
   readonly db: DbRunner;

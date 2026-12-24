@@ -1171,18 +1171,13 @@ export type EntityDefinition<
    */
   readonly readGate?: ReadGateDef;
   /**
-   * Default retention policy for this entity. Tenant administrators can
-   *   override it through compliance profiles and tenant overrides.
-   *   The cleanup job applies these strategies:
-   *
+   * Default retention policy; tenant administrators can override it through compliance profiles
+   * and tenant overrides. Strategies of the cleanup job:
    *   - "hardDelete" → physically remove the row after `keepFor`
    *   - "softDelete" → set `deletedAt = now()` (with the core-soft-delete feature)
-   *   - "anonymize"  → overwrite fields with an `anonymize` function while the
-   *                    row remains
-   *   - "blockDelete" → the cleanup job skips the row; user forget instead
-   *                    triggers anonymization. Accounting records, mandates,
-   *                    and patient records.
-   * See docs/plans/features/core-data-retention.md.
+   *   - "anonymize"  → overwrite fields with an `anonymize` function while the row remains
+   *   - "blockDelete" → the cleanup job skips the row; user forget instead triggers anonymization.
+   *                    Accounting records, mandates, and patient records.
    */
   readonly retention?: RetentionDef;
   /** Prunes whole event streams of this entity once their newest event is older than keepFor.
@@ -1192,6 +1187,11 @@ export type EntityDefinition<
   /** crypto-shredding:write:forget-subject forgets this entity's row when its own subject is forgotten (`record:<entity>:<id>`,
    *  or `user:<id>` with a `personal: "self"` field). Needs such a field; excludes `retention.strategy: "blockDelete"`. */
   readonly forgetWithSubject?: true;
+  /** The keys of this row (`user:<id>`, `record:<entity>:<id>`) encrypt nothing that has to outlive it: once the row is
+   *  forgotten both are destroyed for good, also for rows forgotten in the past. Without it they stay.
+   *  Boot sees only fields that point here through a `reference`; a plain text id, events and own encryption calls
+   *  under the row's id are yours to rule out. Excludes `retention.strategy: "blockDelete"`. */
+  readonly keyDiesWithRow?: true;
   /** Field holding the id of the tenant a row is ABOUT; destroying it forgets the row and erases its keys. */
   readonly tenantRef?: string;
   /**
