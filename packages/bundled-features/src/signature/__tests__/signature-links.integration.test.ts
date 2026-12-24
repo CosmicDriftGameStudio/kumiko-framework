@@ -205,23 +205,6 @@ describe("a link", () => {
   });
 });
 
-describe.each([
-  ["empty", ""],
-  ["blank", "   "],
-])("with a linkSecret that is %s", (_label, linkSecret) => {
-  const unsafeStack = setupTestStackForSuite(() => signatureApp({ linkSecret }));
-
-  test("the app starts, but no link works", async () => {
-    const { open, sign } = linkHolder(unsafeStack);
-    const { outcome, request } = signaturesOf(unsafeStack);
-    const { signerIds } = await request(["Ada"]);
-    const [signerId] = signerIds;
-    expect(await outcome(SignatureHandlers.issueLink, { signerId })).toBe("200");
-    const [, issued = ""] = deliveries.get(signerId)?.url.split("#") ?? [];
-    expect(issued).toContain(signerId);
-    for (const token of [issued, "x", "a.b.c", "forged-token"]) {
-      expect(await open(token)).toBe(INVALID_LINK);
-      expect(await sign(token)).toBe(INVALID_LINK);
-    }
-  });
+test.each(["", "   "])("an app with the linkSecret %j does not start", (linkSecret) => {
+  expect(() => signatureApp({ linkSecret })).toThrow("`linkSecret` must not be empty");
 });
