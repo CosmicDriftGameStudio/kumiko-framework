@@ -1,10 +1,11 @@
+import { KeyErasedError } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { IN_APP_NOTIFICATION_DELIVERED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { type ChannelContext, type DeliveryChannel, wasWithdrawn } from "../delivery/index.ts";
 import { targetOfNotificationData, withoutPushData } from "./in-app-target.ts";
-import { encryptMessageTexts } from "./message-pii.ts";
+import { encryptMessageTexts, type InAppMessageTexts } from "./message-pii.ts";
 import { inAppMessagesTable } from "./tables.ts";
 
 const log = createFallbackLogger("channel-in-app");
@@ -51,11 +52,18 @@ export const inAppChannel: DeliveryChannel = {
         ? null
         : JSON.stringify({ ...withoutPushData(message.data), target: target ?? undefined });
 
-    const texts = await encryptMessageTexts(userId, {
-      title: message.title,
-      body: message.body ?? null,
-      data: storedData,
-    });
+    let texts: InAppMessageTexts;
+    try {
+      texts = await encryptMessageTexts(userId, {
+        title: message.title,
+        body: message.body ?? null,
+        data: storedData,
+      });
+    } catch (error) {
+      // The person was erased: there is no inbox left to write to.
+      if (error instanceof KeyErasedError) return { status: "skipped", error: "no_address" };
+      throw error;
+    }
     const row = await ctx.db.insertOne<{ id: string }>(inAppMessagesTable, {
       userId,
       notificationType: message.notificationType,
