@@ -6,6 +6,7 @@ import { GroupedSelectionViewContext } from "../components/multi-select-grouped.
 import { useTranslation } from "../i18n.tsx";
 import { useInsideDrawer } from "../inside-drawer.ts";
 import type { FormProps, SectionProps } from "../primitives.tsx";
+import { FLOATED_LABEL_OVERHANG } from "./android-outlined-field.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
 import { fieldCardShape } from "./field-box-styles.ts";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
@@ -43,7 +44,10 @@ const formStyles = createThemedStyles((colors) => {
     pinnedError: { flexGrow: 0, maxHeight: "40%" },
     pinnedErrorContent: { gap: 8 },
     content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: 8 },
-    contentInSheet: { padding: 0 },
+    contentInSheet: {
+      padding: 0,
+      paddingTop: Platform.OS === "android" ? FLOATED_LABEL_OVERHANG : 0,
+    },
     header: { gap: 4 },
     footnote: { marginTop: -4 },
     titleRow: {
