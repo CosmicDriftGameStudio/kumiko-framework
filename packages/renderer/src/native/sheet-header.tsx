@@ -7,7 +7,8 @@ import { Platform, Pressable, StyleSheet, Text } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const capsuleStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -66,6 +67,23 @@ export function SheetBackButton({ onPress }: { readonly onPress: () => void }): 
       accessibilityLabel={t("kumiko.actions.back")}
       onPress={onPress}
     />
+  );
+}
+
+/** The cross on the left of a drawn sheet whose right side holds the form's main action. */
+export function SheetCrossButton({ onPress }: { readonly onPress: () => void }): ReactNode {
+  const t = useTranslation();
+  const theme = useNativeTheme();
+  const styles = useThemedStyles(capsuleStyles);
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.dialog.close")}
+      onPress={onPress}
+      style={styles.capsule}
+    >
+      <ControlSymbol name="x" size={24} color={theme.foreground} />
+    </Pressable>
   );
 }
 

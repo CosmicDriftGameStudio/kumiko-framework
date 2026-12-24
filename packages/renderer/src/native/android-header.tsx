@@ -71,7 +71,7 @@ const barStyles = createThemedStyles((colors) =>
 );
 
 /** The form's main action as a filled text button at the right of the bar. */
-function SaveButton({
+export function BarMainButton({
   button,
   onPress,
 }: {
@@ -413,7 +413,7 @@ export function androidBarOptionsOf(
     headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
     headerRight:
       main !== undefined
-        ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
+        ? () => <BarMainButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
         : edit !== undefined
           ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
           : leading !== undefined ||
