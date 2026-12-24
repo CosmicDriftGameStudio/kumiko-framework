@@ -61,6 +61,11 @@ async function openPage(list: ReactNode, rowId: string): Promise<Detail> {
   return detail;
 }
 
+function renderPage(detail: Detail, onActionDone = () => {}): void {
+  cleanup();
+  render(<RowDetailView detail={detail} onActionDone={onActionDone} />);
+}
+
 describe("a native row with a status detail", () => {
   test("shows it behind the status, a row without one stays as it was", () => {
     render(<NativeDataTable columns={columns} rows={[product, plain]} />);
@@ -203,40 +208,32 @@ describe("an expandable native row where rows have a detail page", () => {
     screen.getByTestId("row-p1-expansion");
   });
 
-  test("draws the sub-list and the add row in one card on the row's page", async () => {
-    const onTrigger = mock((_row: ListRowViewModel) => {});
-    const detail = await openPage(
-      <NativeDataTable
-        {...expandable(false)}
-        expandedRowsTitle="Parts"
-        rowActions={[addPart(onTrigger)]}
-      />,
-      "p1",
-    );
+  async function openProductPage(onTrigger = mock((_row: ListRowViewModel) => {})) {
+    const table = { ...expandable(false), rowActions: [addPart(onTrigger)] };
     const openInner = mock((_detail: Detail) => {});
-    render(
-      <RowDetailView
-        detail={{
-          ...detail,
-          related: detail.related && { ...detail.related, openDetail: openInner },
-        }}
-        onActionDone={() => {}}
-      />,
-    );
+    const detail = await openPage(<NativeDataTable {...table} expandedRowsTitle="Parts" />, "p1");
+    const related = detail.related && { ...detail.related, openDetail: openInner };
+    renderPage({ ...detail, related });
+    return { onTrigger, openInner, card: within(screen.getByTestId("row-detail-related")) };
+  }
+
+  test("draws the sub-list and the add row in one card on the row's page", async () => {
+    const { onTrigger, card } = await openProductPage();
     screen.getByText("Parts");
-    const card = within(screen.getByTestId("row-detail-related"));
     expect(card.getByTestId("row-c1").textContent).toBe("APIDown›");
     expect(screen.getAllByTestId("row-detail-action-add-part")).toHaveLength(1);
-    const user = userEvent.setup();
-    await user.click(card.getByTestId("row-detail-action-add-part"));
+    await userEvent.setup().click(card.getByTestId("row-detail-action-add-part"));
     expect(onTrigger.mock.calls.map(([row]) => row.id)).toEqual(["p1"]);
-    await user.click(card.getByTestId("row-c1-open"));
+  });
+
+  test("a sub-list row opens its own page, which names the parent and leads back", async () => {
+    const { openInner, card } = await openProductPage();
+    await userEvent.setup().click(card.getByTestId("row-c1-open"));
     const inner = openInner.mock.calls[0]?.[0];
     if (inner === undefined) throw new Error("the row opened no page");
-    cleanup();
     const goBack = mock(() => {});
-    render(<RowDetailView detail={inner} onActionDone={goBack} />);
-    await user.click(screen.getByRole("link", { name: "Belongs to, Portal" }));
+    renderPage(inner, goBack);
+    await userEvent.setup().click(screen.getByRole("link", { name: "Belongs to, Portal" }));
     expect(goBack).toHaveBeenCalledTimes(1);
   });
 });
@@ -244,11 +241,7 @@ describe("an expandable native row where rows have a detail page", () => {
 describe("a phone row description", () => {
   const phoneRow = {
     summaryField: "summary",
-    link: {
-      titleField: "incident",
-      screen: "incident-detail",
-      entityIdField: "incidentId",
-    },
+    link: { titleField: "incident", screen: "incident-detail", entityIdField: "incidentId" },
     pageStatusField: "state",
   };
   const hit: ListRowViewModel = {
@@ -269,28 +262,31 @@ describe("a phone row description", () => {
     expect(screen.getByTestId("row-p2").textContent).toBe("ArchiveOperational");
   });
 
-  test("puts the link card on the page only where the row names a target", async () => {
-    const navigate = mock((_target: object) => {});
-    const edit = { id: "edit", label: "Edit", onTrigger: () => {} };
-    const list = (
-      <NavProvider value={createStubNav({ navigate })}>
-        <NativeDataTable
-          columns={columns}
-          rows={[hit, calm]}
-          phoneRow={phoneRow}
-          rowActions={[edit]}
-        />
-      </NavProvider>
-    );
-    const linked = await openPage(list, "p1");
-    expect(linked.entries.map((entry) => entry.field)).not.toContain("status");
-    render(<RowDetailView detail={linked} onActionDone={() => {}} />);
+  const navigate = mock((_target: object) => {});
+  const list = (
+    <NavProvider value={createStubNav({ navigate })}>
+      <NativeDataTable
+        columns={columns}
+        rows={[hit, calm]}
+        phoneRow={phoneRow}
+        rowActions={[{ id: "edit", label: "Edit", onTrigger: () => {} }]}
+      />
+    </NavProvider>
+  );
+  const fieldsOf = (detail: Detail) => detail.entries.map((entry) => entry.field);
+
+  test("puts the status line and the link card on the page of a row that names a target", async () => {
+    const detail = await openPage(list, "p1");
+    expect(fieldsOf(detail)).not.toContain("status");
+    renderPage(detail);
     expect(screen.getByTestId("row-detail-status").textContent).toBe("Down");
     await userEvent.setup().click(screen.getByTestId("row-detail-link"));
     expect(navigate).toHaveBeenCalledWith({ screenId: "incident-detail", entityId: "i1" });
-    cleanup();
-    const unlinked = await openPage(list, "p2");
-    expect(unlinked.link).toBeUndefined();
-    expect(unlinked.entries.map((entry) => entry.field)).toContain("status");
+  });
+
+  test("a row without a target keeps its status column and has no link card", async () => {
+    const detail = await openPage(list, "p2");
+    expect(detail.link).toBeUndefined();
+    expect(fieldsOf(detail)).toContain("status");
   });
 });
