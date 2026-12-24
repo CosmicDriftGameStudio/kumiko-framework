@@ -16,6 +16,7 @@ import {
   notificationAddressBlocksTable,
 } from "../../delivery/index.ts";
 import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
+import { clearUserReferenceDeleteHook } from "./clear-user-reference-delete-hook.ts";
 import { featureMounted } from "./feature-mounted.ts";
 
 // Holds and address blocks outlive the operator who set or lifted them: erasure removes only the id.
@@ -104,27 +105,10 @@ export const addressBlockExportHook: UserDataExportHook = async (ctx) => {
   };
 };
 
-export const addressBlockDeleteHook: UserDataDeleteHook = async (ctx) => {
-  // skip: delivery not mounted, its table does not exist.
-  if (!featureMounted(ctx, "delivery")) return;
-  const rows = await ctx.db.selectMany<{ readonly id: string; readonly version: number }>(
-    notificationAddressBlocksTable,
-    { tenantId: ctx.tenantId, liftedBy: ctx.userId },
-    { fields: ["id", "version"] },
-  );
-  const systemUser = createSystemUser(ctx.tenantId);
-  const failures: string[] = [];
-  for (const row of rows) {
-    collectErasureFailure(
-      await blockCrud.update(
-        { id: row.id, version: row.version, changes: { liftedBy: null } },
-        systemUser,
-        ctx.db,
-      ),
-      "notification-address-block",
-      row.id,
-      failures,
-    );
-  }
-  throwIfErasureFailed(failures);
-};
+export const addressBlockDeleteHook = clearUserReferenceDeleteHook({
+  featureName: "delivery",
+  entityName: "notification-address-block",
+  table: notificationAddressBlocksTable,
+  executor: blockCrud,
+  userField: "liftedBy",
+});

@@ -174,7 +174,14 @@ function PasskeyErrorNotice({ error }: { readonly error: LoginFailure }): ReactN
   return <AuthNotice tone="error">{t(key, params)}</AuthNotice>;
 }
 
-function ForgotPasswordLinks({ href }: { readonly href: string }): ReactNode {
+// With self-signup a first-time visitor has no account yet, so no password mail would reach them.
+function ForgotPasswordLinks({
+  href,
+  offersFirstTime,
+}: {
+  readonly href: string;
+  readonly offersFirstTime: boolean;
+}): ReactNode {
   const t = useTranslation();
   const { Link } = usePrimitives();
   return (
@@ -182,9 +189,11 @@ function ForgotPasswordLinks({ href }: { readonly href: string }): ReactNode {
       <Link href={href} variant="muted" className="self-center">
         {t("auth.login.forgotPassword")}
       </Link>
-      <Link href={appendFirstTimeFlag(href)} variant="muted" className="self-center">
-        {t("auth.login.firstTime")}
-      </Link>
+      {offersFirstTime && (
+        <Link href={appendFirstTimeFlag(href)} variant="muted" className="self-center">
+          {t("auth.login.firstTime")}
+        </Link>
+      )}
     </>
   );
 }
@@ -339,7 +348,9 @@ function LoginScreenBody({
           </Button>
         </HintedAction>
       )}
-      {forgotHref !== null && <ForgotPasswordLinks href={forgotHref} />}
+      {forgotHref !== null && (
+        <ForgotPasswordLinks href={forgotHref} offersFirstTime={signupHref === undefined} />
+      )}
     </>
   );
 

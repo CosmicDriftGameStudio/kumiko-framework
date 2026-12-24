@@ -10,6 +10,7 @@ import { reraiseAsKumikoError } from "../errors/index.ts";
 import { getStreamVersion } from "../event-store/event-store.ts";
 import { flattenCompoundTypes, rehydrateCompoundTypes } from "./compound-types.ts";
 import type { DbConnection } from "./connection.ts";
+import { timestamptzInstantOf } from "./driver-value-preparation.ts";
 import { entityTableFromRegistry } from "./entity-table-from-registry.ts";
 import { createEventStoreExecutor } from "./event-store-executor.ts";
 import { deleteRowsWithoutReplayableStream } from "./queries/event-store-orphan-rows.ts";
@@ -29,8 +30,14 @@ function isSameValue(
 ): boolean {
   // One instant has many spellings, so timestamps compare as points in time.
   if (field?.type === "timestamp" && stored && seeded) {
-    return Temporal.Instant.from(String(stored)).equals(String(seeded));
+    // The write path hands text that is no ISO instant to Postgres, so it cannot be compared here.
+    const seededInstant = timestamptzInstantOf(seeded);
+    return (
+      seededInstant !== undefined && Temporal.Instant.from(String(stored)).equals(seededInstant)
+    );
   }
+  // A stored date is read back as a PlainDate, the seed spells it as text.
+  if (field?.type === "date" && stored && seeded) return String(stored) === String(seeded);
   if (typeof seeded !== "object") return toComparable(stored) === toComparable(seeded);
   return isUnchangedValue(toComparable(stored), seeded);
 }

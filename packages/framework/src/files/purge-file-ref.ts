@@ -1,9 +1,12 @@
 import type { TenantDb } from "../db/tenant-db.ts";
 import { deleteFileRefBytes } from "../derivatives/delete-stored-file.ts";
 import type { SessionUser } from "../engine/types/index.ts";
+import { createFallbackLogger, errorKindOf } from "../logging/index.ts";
 import { getFileRefExecutor } from "./create-file-ref.ts";
 import type { FileContext } from "./file-handle.ts";
 import { fileRefsTable } from "./file-ref-table.ts";
+
+const log = createFallbackLogger("files");
 
 export type PurgeFileRefOutcome =
   | { readonly kind: "purged" }
@@ -41,7 +44,12 @@ export async function purgeFileRef(
         "purge-file-ref",
       );
       bytesDeleted = failedKeys.length === 0;
-    } catch {
+    } catch (err) {
+      // Adapter text and the key can carry customer names; a failed delete is logged where it happens.
+      log.warn("stored bytes not deleted, the storage must grant list and delete", {
+        fileRefId,
+        error: errorKindOf(err),
+      });
       bytesDeleted = false;
     }
   }

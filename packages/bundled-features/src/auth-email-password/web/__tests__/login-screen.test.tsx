@@ -230,6 +230,12 @@ describe("links below the form", () => {
     expect(hrefOfLink(/First time here\? Set your password/)).toBe("/forgot-password?first=1");
   });
 
+  test("with self-signup there is no first-time link", () => {
+    renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" signupHref="/signup" />);
+    expect(hrefOfLink(FORGOT)).toBe("/forgot-password");
+    expect(screen.queryByRole("link", { name: /First time here/ })).toBeNull();
+  });
+
   test("signupHref → the signup link", () => {
     renderWithProviders(<LoginScreen signupHref="/signup" />);
     expect(hrefOfLink("Create account")).toBe("/signup");

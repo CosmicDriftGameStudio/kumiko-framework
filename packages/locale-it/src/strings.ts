@@ -263,7 +263,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.intro":
     "questo indirizzo è stato indicato come nuovo indirizzo e-mail di un account. Fai clic sul link per usarlo da subito:",
   "auth.mail.emailChange.subject": "Conferma il tuo nuovo indirizzo e-mail",
-  "auth.mail.reset.button": "Reimposta la password",
+  "auth.mail.reset.button": "Imposta la password",
   "auth.mail.reset.expiry": "Il link è valido per {duration} (fino a {when}).",
   "auth.mail.reset.greeting": "Ciao,",
   "auth.mail.reset.ignore":

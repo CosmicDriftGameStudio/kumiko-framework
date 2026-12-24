@@ -1,10 +1,12 @@
 import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { deleteRowsWithoutReplayableStream } from "@cosmicdrift/kumiko-framework/event-store";
+import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "./events.ts";
 import { inboundMessagesProjectionTable } from "./projection.ts";
 
 const MESSAGE_PURGE_ERASE_REASON = "inbound-mail-foundation:message-purge";
+const log = createFallbackLogger("inbound-mail-foundation");
 
 export async function eraseInboundMessageKey(
   messageId: string,
@@ -57,7 +59,9 @@ export async function purgeInboundMessages(
       if (args.eraseRecordKey === true) {
         await eraseInboundMessageKey(row.id, MESSAGE_PURGE_ERASE_REASON);
       }
-    } catch {
+    } catch (err) {
+      // Adapter text and storage keys can carry customer data.
+      log.warn("message purge failed", { messageId: row.id, error: errorKindOf(err) });
       failedIds.push(row.id);
       continue;
     }

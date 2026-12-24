@@ -262,7 +262,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.quietHours.from": { en: "From" },
   "delivery.settings.quietHours.to": { en: "To" },
   "delivery.settings.quietHours.hint": {
-    en: "Emails and notifications that can wait arrive when the quiet hours end. Alarms and security messages still arrive at once.",
+    en: "Emails and notifications that can wait arrive when the quiet hours end. What is no longer valid by then is dropped. The combined email comes at its fixed times. Alarms and security messages still arrive at once.",
   },
   "delivery.settings.quietHours.zone": { en: "Times are in your time zone: {zone}." },
   "delivery.settings.alwaysTitle": { en: "Always arrives by email" },

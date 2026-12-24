@@ -11,6 +11,7 @@ import { entityStore, written } from "../db/__tests__/db-stage.ts";
 import { seedReferenceData } from "../db/reference-data.ts";
 import { createTenantDb } from "../db/tenant-db.ts";
 import {
+  createDateField,
   createEntity,
   createJsonbField,
   createLocatedTimestampField,
@@ -56,6 +57,7 @@ const offerEntity = createEntity({
     price: createMoneyField(),
     pickup: createLocatedTimestampField(refField),
     validFrom: createTimestampField(refField),
+    listedOn: createDateField(refField),
   },
 });
 const feature = defineFeature("refdata", (r) => {
@@ -198,4 +200,16 @@ describe("values are compared by content, not by how they are stored", () => {
     expect(await seed(entity, [after])).toEqual([0, 1]);
     expect(await stores[entity].rows()).toMatchObject([{ version: 2 }]);
   });
+});
+
+test("a date field is compared as text, so an unchanged seed updates nothing", async () => {
+  const listed = [{ slug: "listed", listedOn: "2026-01-01" }];
+  expect(await seed("offer", listed)).toEqual([1, 0]);
+  expect(await seed("offer", listed)).toEqual([0, 0]);
+});
+
+test("a timestamp that is no ISO instant counts as changed instead of failing the boot", async () => {
+  const dated = [{ slug: "dated", validFrom: "2026-01-01" }];
+  expect(await seed("offer", dated)).toEqual([1, 0]);
+  expect(await seed("offer", dated)).toEqual([0, 1]);
 });

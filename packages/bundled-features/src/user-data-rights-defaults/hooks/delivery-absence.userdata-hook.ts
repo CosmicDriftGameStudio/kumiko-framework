@@ -1,11 +1,7 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  type UserDataDeleteHook,
-  type UserDataExportHook,
-} from "@cosmicdrift/kumiko-framework/engine";
+import type { UserDataDeleteHook, UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
 import { deliveryAbsenceEntity, deliveryAbsencesTable } from "../../delivery/index.ts";
-import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
+import { clearUserReferenceDeleteHook } from "./clear-user-reference-delete-hook.ts";
 import { featureMounted } from "./feature-mounted.ts";
 import { forgetOwnRowsDeleteHook } from "./forget-own-rows-delete-hook.ts";
 
@@ -46,28 +42,17 @@ const forgetOwnAbsences = forgetOwnRowsDeleteHook({
   ownerFields: ["userId", "substituteUserId"],
 });
 
+const clearAbsenceSetBy = clearUserReferenceDeleteHook({
+  featureName: "delivery",
+  entityName: "delivery-absence",
+  table: deliveryAbsencesTable,
+  executor: crud,
+  userField: "setByUserId",
+});
+
 export const deliveryAbsenceDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
   // skip: delivery not mounted, its table does not exist.
   if (!featureMounted(ctx, "delivery")) return;
   await forgetOwnAbsences(ctx, strategy);
-  const rows = await ctx.db.selectMany<{ readonly id: string; readonly version: number }>(
-    deliveryAbsencesTable,
-    { tenantId: ctx.tenantId, setByUserId: ctx.userId },
-    { fields: ["id", "version"] },
-  );
-  const systemUser = createSystemUser(ctx.tenantId);
-  const failures: string[] = [];
-  for (const row of rows) {
-    collectErasureFailure(
-      await crud.update(
-        { id: row.id, version: row.version, changes: { setByUserId: null } },
-        systemUser,
-        ctx.db,
-      ),
-      "delivery-absence",
-      row.id,
-      failures,
-    );
-  }
-  throwIfErasureFailed(failures);
+  await clearAbsenceSetBy(ctx, strategy);
 };

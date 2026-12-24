@@ -10,7 +10,7 @@ Password mails name the app, the sign-in page offers a first-time path, text fie
 feature: auth-email-password
 type: improvement
 title: Password mails name the app, sign-in offers "First time here? Set your password"
-detail: The reset and initial-password mails name the app in subject and first line when the mail has an app name, and stay neutral otherwise (the reset text also fits someone who never had a password). Stored mail texts are rebuilt from the translations, so a tenant override keeps its old text. The sign-in page shows a second link next to "Forgot password?" that opens `/forgot-password?first=1`, which says "Set your password" instead of "Reset password". A subject may now use `{{#if name}}…{{else}}…{{/if}}`; a misplaced or unclosed one is rejected on save.
+detail: The reset and initial-password mails name the app in subject and first line when the mail has an app name, and stay neutral otherwise (the reset text also fits someone who never had a password). Stored mail texts are rebuilt from the translations, so a tenant override keeps its old text. The sign-in page of an app without self-signup shows a second link next to "Forgot password?" that opens `/forgot-password?first=1`, which says "Set your password" instead of "Reset password". A subject may now use `{{#if name}}…{{else}}…{{/if}}`; a misplaced or unclosed one is rejected on save.
 -->
 
 <!-- kumiko-changes

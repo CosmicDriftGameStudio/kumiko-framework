@@ -17,7 +17,7 @@ export function parseRetentionOverrideOrNull(
     const reason = e instanceof Error ? e.message : String(e);
     // biome-ignore lint/suspicious/noConsole: operator visibility for DB-corruption edge-case
     console.warn(
-      `[${callerLabel}] tenant ${tenantId}: stored override is not valid JSON, ignoring. Reason: ${reason}`,
+      `[${callerLabel}] tenant ${tenantId}: stored override is not valid JSON, rows are kept until it is fixed. Reason: ${reason}`,
     );
     return null;
   }
@@ -25,7 +25,7 @@ export function parseRetentionOverrideOrNull(
   if (!validation.success) {
     // biome-ignore lint/suspicious/noConsole: operator visibility for schema-drift
     console.warn(
-      `[${callerLabel}] tenant ${tenantId}: stored override fails schema validation, ignoring. Issue: ${validation.error.issues[0]?.path.join(".")}: ${validation.error.issues[0]?.message}`,
+      `[${callerLabel}] tenant ${tenantId}: stored override fails schema validation, rows are kept until it is fixed. Issue: ${validation.error.issues[0]?.path.join(".")}: ${validation.error.issues[0]?.message}`,
     );
     return null;
   }

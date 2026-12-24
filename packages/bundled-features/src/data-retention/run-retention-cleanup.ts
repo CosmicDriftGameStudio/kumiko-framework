@@ -133,6 +133,7 @@ export interface RetentionCleanupSkip {
     | "missing_softdelete_columns"
     | "missing_anonymize_fields"
     | "record_key_field_without_anonymize"
+    | "override_incomplete"
     | "missing_file_storage"
     | "file_delete_failed"
     | "anonymize_failed"
@@ -325,12 +326,15 @@ async function sweepProjection(run: CleanupRun, proj: ProjectionDefinition): Pro
     preloadedTenantPreset,
     preloadedOverride: run.overrideByEntity.get(entityName) ?? null,
   });
-  if (!policy) return;
   // The policy below an unusable override deletes nothing, except for a parked tenant: only its
   // blockDelete can end the hold, and the override itself goes with the tenant.
   const endsDestructionHold =
-    run.args.purgeExpiredBlockDelete === true && policy.strategy === "blockDelete";
-  if (source === "override-incomplete" && !endsDestructionHold) return;
+    run.args.purgeExpiredBlockDelete === true && policy?.strategy === "blockDelete";
+  if (source === "override-incomplete" && !endsDestructionHold) {
+    run.shared.skipped.push({ entityName, reason: "override_incomplete" });
+    return;
+  }
+  if (!policy) return;
   const entity = registry.getEntity(entityName);
   if (!entity) return;
 

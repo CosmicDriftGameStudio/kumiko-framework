@@ -73,16 +73,20 @@ async function membersWithEnabledRow(
   tenantId: TenantId,
   notificationType: string,
   channelName: string,
+  entry: NotificationCatalogEntry | undefined,
 ): Promise<readonly string[]> {
+  // The settings page stores a choice per category, so for a catalog notification that row is one too.
+  const names = notificationTypeNames(registry, notificationType);
+  const chosenTypes = preferenceTypeNamesFor([notificationType], entry);
   const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
     tenantId,
     channel: channelName,
-    notificationType: { in: [...notificationTypeNames(registry, notificationType)] },
+    notificationType: { in: [...preferenceTypeNamesFor(names, entry)] },
     ...STANDING_CHOICE,
   });
 
   const userIds = collapsePreferenceRows(registry, rows)
-    .filter((row) => row.notificationType === notificationType && row.enabled === true)
+    .filter((row) => chosenTypes.includes(row.notificationType) && row.enabled === true)
     .map((row) => row.userId);
   const candidateIds = [...new Set(userIds)];
   if (candidateIds.length === 0) return [];
@@ -110,7 +114,7 @@ export const optedInUserIdsQuery = defineQueryHandler({
   access: { roles: [SYSTEM_ROLE] },
   agent: { expose: false },
   description:
-    "Job-only: returns the ids of the calling tenant's members who get this notification on exactly this channel. A notification with a catalog entry follows the settings page: the person's own choice for it or its category, else the team default, so members who never chose anything can be listed. Pass explicitOptInOnly to get only members with an explicitly enabled row for exactly this type, as a job sending an ordered digest or advertising needs. Without a catalog entry only such rows ever count. A notification addressed to operators or to a mail address has no member recipients, so the list is empty.",
+    "Job-only: returns the ids of the calling tenant's members who get this notification on exactly this channel. A notification with a catalog entry follows the settings page: the person's own choice for it or its category, else the team default, so members who never chose anything can be listed. Pass explicitOptInOnly to get only members who explicitly switched on the notification or its category, as a job sending an ordered digest or advertising needs. Without a catalog entry only an enabled row for exactly this type ever counts. A notification addressed to operators or to a mail address has no member recipients, so the list is empty.",
   systemScope: true,
   handler: async (query, ctx) => {
     const db = ctx.systemDb.scopedTo(query.user.tenantId);
@@ -121,7 +125,14 @@ export const optedInUserIdsQuery = defineQueryHandler({
     const entry = catalogEntryOf(ctx.registry, notificationType);
     if (entry === undefined) {
       return {
-        userIds: await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel),
+        userIds: await membersWithEnabledRow(
+          ctx.registry,
+          db,
+          tenantId,
+          notificationType,
+          channel,
+          entry,
+        ),
       };
     }
     if (!isMemberEntry(entry)) return { userIds: [] };
@@ -136,7 +147,7 @@ export const optedInUserIdsQuery = defineQueryHandler({
     );
     if (query.payload.explicitOptInOnly !== true) return { userIds: receiving };
     const ordered = new Set(
-      await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel),
+      await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel, entry),
     );
     return { userIds: receiving.filter((userId) => ordered.has(userId)) };
   },

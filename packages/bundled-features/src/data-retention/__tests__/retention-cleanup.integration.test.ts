@@ -8,6 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createInMemorySearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantRetentionOverrideEntity } from "../schema/tenant-retention-override.ts";
 import {
   ANONYMIZED,
   anonymized,
@@ -150,6 +151,23 @@ describe("retention cleanup", () => {
     expect(await labels(entity)).toEqual(["survives"]);
     expect(skipsOf(result, entity)).toEqual([...skips]);
     expect(result).toMatchObject({ hardDeleted: 0, softDeleted: 0, anonymized: 0 });
+  });
+});
+
+describe("an override nobody can apply", () => {
+  test.each([
+    ["is unreadable", hardEntity, '{"keepFor":"10 years"}'],
+    ["is incomplete with no policy below", plainEntity, '{"strategy":"hardDelete"}'],
+  ])("%s: the rows stay and the entity is reported", async (_case, entity, config) => {
+    const tenant = as();
+    await tenant.seed(entity, { label: "expired" });
+    const override = { entityName: entity.name, config, reason: "test" };
+    await tenant.seed(tenantRetentionOverrideEntity, override);
+
+    const result = await tenant.cleanup();
+
+    expect(skipsOf(result, entity)).toEqual(["override_incomplete"]);
+    expect(await tenant.labels(entity)).toEqual(["expired"]);
   });
 });
 

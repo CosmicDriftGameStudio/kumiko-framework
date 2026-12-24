@@ -1,7 +1,7 @@
 // How a mail is removed for good: forgotten by a user, purged by retention, or destroyed with its
 // tenant. Row, stored original and attachment go, the neighbour's stay, and nothing brings it back.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -114,8 +114,25 @@ describe("forget-message", () => {
 
   test("keeps a mail whose attachment cannot be deleted, a second try removes it", async () => {
     const { admin, messageId, state } = await mailboxWithMail();
-    mail.setUndeletable((key) => !key.endsWith(".eml"));
-    expect(await mail.outcome(admin, forgetMessage, { messageId })).toBe("500 internal_error");
+    const attachmentKeys: string[] = [];
+    mail.setUndeletable((key) => {
+      if (key.endsWith(".eml")) return false;
+      attachmentKeys.push(key);
+      return true;
+    });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await mail.outcome(admin, forgetMessage, { messageId })).toBe("500 internal_error");
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(warn.mock.calls).toContainEqual([
+        "[inbound-mail-foundation] message purge failed",
+        { messageId, error: "Error" },
+      ]);
+      expect(attachmentKeys).not.toEqual([]);
+      for (const key of attachmentKeys) expect(logged).not.toContain(key);
+    } finally {
+      warn.mockRestore();
+    }
     expect(await state()).toMatchObject({ row: true, attachment: "stored" });
 
     mail.setUndeletable(() => false);
