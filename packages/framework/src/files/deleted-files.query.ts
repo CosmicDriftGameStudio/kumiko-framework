@@ -1,11 +1,15 @@
 import * as z from "zod";
 import { findImplicitEntityTable } from "../db/parent-ownership.ts";
+import { maskWriteOnlyFields } from "../engine/field-access.ts";
 import { defineQueryHandler } from "../engine/index.ts";
+import { normalizeAccessEntry, userCanReadFieldRow } from "../engine/ownership.ts";
+import { registeredEntityExecutor } from "../engine/registered-entity-executor.ts";
 import {
   isUnderRetention,
   readSoftDeleteGraceDays,
   softDeleteGracePeriod,
 } from "../engine/soft-delete-cleanup.ts";
+import type { HandlerContext, SessionUser } from "../engine/types/index.ts";
 import { InternalError, NotFoundError } from "../errors/index.ts";
 import { getFileRefExecutor } from "./create-file-ref.ts";
 import { deletedFileRights, type RestoreBlocker } from "./deleted-file-access.ts";
@@ -28,6 +32,29 @@ export type DeletedFileEntry = {
   readonly restoreBlockedBy: RestoreBlocker | null;
   readonly canPurge: boolean;
 };
+
+// Records are labelled by their first searchable field, as in search and approval requests.
+async function recordTitleOf(
+  ctx: HandlerContext,
+  user: SessionUser,
+  entityType: string,
+  entityId: string,
+): Promise<string | null> {
+  const entity = ctx.registry.getEntity(entityType);
+  const labelField = ctx.registry.getSearchableFields(entityType)[0];
+  const field = labelField === undefined ? undefined : entity?.fields[labelField];
+  if (entity === undefined || labelField === undefined || field === undefined) return null;
+  const record = await registeredEntityExecutor(ctx.registry, entityType)?.detail(
+    { id: entityId },
+    user,
+    ctx.db,
+  );
+  if (!record) return null;
+  const readRule = normalizeAccessEntry(field.access?.read);
+  if (readRule !== undefined && !userCanReadFieldRow(user, readRule, record)) return null;
+  const title = maskWriteOnlyFields(entity, { [labelField]: record[labelField] })[labelField];
+  return typeof title === "string" && title !== "" ? title : null;
+}
 
 export const deletedFilesQuery = defineQueryHandler({
   name: "deleted-files",
@@ -94,6 +121,7 @@ export const deletedFilesQuery = defineQueryHandler({
       typeof id === "string" ? (names.get(id) ?? null) : null;
     const entity = ctx.registry.getEntity(entityType);
     return {
+      recordTitle: rows.length === 0 ? null : await recordTitleOf(ctx, user, entityType, entityId),
       recordIsRetained:
         entity !== undefined &&
         (await isUnderRetention({

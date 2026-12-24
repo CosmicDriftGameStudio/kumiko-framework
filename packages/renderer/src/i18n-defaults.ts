@@ -853,6 +853,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.actions.restore": "Restore",
     "kumiko.removedFiles.showOne": "Show 1 removed file",
     "kumiko.removedFiles.showMany": "Show {count} removed files",
+    "kumiko.removedFiles.hide": "Hide removed files",
     "kumiko.removedFiles.uploaded": "Uploaded on {date} · {size}",
     "kumiko.removedFiles.uploadedBy": "Uploaded on {date} by {name} · {size}",
     "kumiko.removedFiles.removed": "Removed on {date}",
@@ -872,6 +873,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.removedFiles.dialogTitle": "Delete file for good?",
     "kumiko.removedFiles.dialogText":
       "“{name}” ({size}, uploaded on {date}) will disappear forever, including its preview images. This cannot be undone. The entry and its other files stay. Backup copies may still contain the file until they expire.",
+    "kumiko.removedFiles.dialogTextNamed":
+      "“{name}” ({size}, uploaded on {date}) will disappear forever, including its preview images. This cannot be undone. The entry “{record}” and its other files stay. Backup copies may still contain the file until they expire.",
     "kumiko.removedFiles.retained":
       "This entry has to be kept, and so do its documents. Only delete files that do not belong here.",
     "kumiko.removedFiles.reason": "Reason",

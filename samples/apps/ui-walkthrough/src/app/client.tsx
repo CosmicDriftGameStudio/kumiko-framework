@@ -1,6 +1,7 @@
 // Browser entry. Only collects the ClientFeatures (auth + tasks) and
 // hands shell + clientFeatures to createKumikoApp.
 
+import { auditClient } from "@cosmicdrift/kumiko-bundled-features/audit/web";
 import { emailPasswordClient } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
 import { billingFoundationClient } from "@cosmicdrift/kumiko-bundled-features/billing-foundation/web";
 import { channelPushClient } from "@cosmicdrift/kumiko-bundled-features/channel-push/web";
@@ -23,6 +24,7 @@ createKumikoApp({
   clientFeatures: [
     localeDeClient(),
     emailPasswordClient(),
+    auditClient(),
     tasksClient,
     rentalClient,
     vehiclesClient,

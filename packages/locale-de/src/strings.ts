@@ -1077,6 +1077,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.actions.restore": "Wiederherstellen",
   "kumiko.removedFiles.showOne": "1 entfernte Datei anzeigen",
   "kumiko.removedFiles.showMany": "{count} entfernte Dateien anzeigen",
+  "kumiko.removedFiles.hide": "Entfernte Dateien ausblenden",
   "kumiko.removedFiles.uploaded": "Hochgeladen am {date} · {size}",
   "kumiko.removedFiles.uploadedBy": "Hochgeladen am {date} von {name} · {size}",
   "kumiko.removedFiles.removed": "Entfernt am {date}",
@@ -1096,6 +1097,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "Datei endgültig löschen?",
   "kumiko.removedFiles.dialogText":
     "„{name}“ ({size}, hochgeladen am {date}) verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen. Der Eintrag und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.dialogTextNamed":
+    "„{name}“ ({size}, hochgeladen am {date}) verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen. Der Eintrag „{record}“ und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
   "kumiko.removedFiles.retained":
     "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Lösche nur Dateien, die nicht hierher gehören.",
   "kumiko.removedFiles.reason": "Begründung",
@@ -3176,6 +3179,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Mitgliedschaft",
   "audit.log.entity.tenant-invitation": "Einladung",
   "audit.log.entity.user": "Benutzer",
+  "audit.log.entity.file-purge": "Datei",
   "audit.log.entity.folder": "Ordner",
   "audit.log.entity.folder-assignment": "Ordnerzuordnung",
   "audit.log.entity.field-definition": "Eigenes Feld",

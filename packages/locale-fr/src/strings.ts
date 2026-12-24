@@ -1089,6 +1089,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.actions.restore": "Restaurer",
   "kumiko.removedFiles.showOne": "Afficher 1 fichier retiré",
   "kumiko.removedFiles.showMany": "Afficher {count} fichiers retirés",
+  "kumiko.removedFiles.hide": "Masquer les fichiers retirés",
   "kumiko.removedFiles.uploaded": "Importé le {date} · {size}",
   "kumiko.removedFiles.uploadedBy": "Importé le {date} par {name} · {size}",
   "kumiko.removedFiles.removed": "Retiré le {date}",
@@ -1109,6 +1110,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "Supprimer définitivement le fichier ?",
   "kumiko.removedFiles.dialogText":
     "« {name} » ({size}, importé le {date}) disparaîtra pour toujours, avec ses aperçus. Cette action est irréversible. La fiche et ses autres fichiers sont conservés. Des copies de sauvegarde peuvent encore contenir le fichier jusqu’à leur expiration.",
+  "kumiko.removedFiles.dialogTextNamed":
+    "« {name} » ({size}, importé le {date}) disparaîtra pour toujours, avec ses aperçus. Cette action est irréversible. La fiche « {record} » et ses autres fichiers sont conservés. Des copies de sauvegarde peuvent encore contenir le fichier jusqu’à leur expiration.",
   "kumiko.removedFiles.retained":
     "Cet enregistrement doit être conservé, ses justificatifs aussi. Ne supprimez que des fichiers qui n’ont rien à faire ici.",
   "kumiko.removedFiles.reason": "Motif",
@@ -3195,6 +3198,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Appartenance",
   "audit.log.entity.tenant-invitation": "Invitation",
   "audit.log.entity.user": "Utilisateur",
+  "audit.log.entity.file-purge": "Fichier",
   "audit.log.entity.folder": "Dossier",
   "audit.log.entity.folder-assignment": "Affectation de dossier",
   "audit.log.entity.field-definition": "Champ personnalisé",

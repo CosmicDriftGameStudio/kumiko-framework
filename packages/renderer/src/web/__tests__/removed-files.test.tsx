@@ -28,9 +28,10 @@ function show(
   rows: readonly object[],
   options: MockDispatcherOptions = {},
   recordIsRetained = false,
+  recordTitle: string | null = null,
 ) {
   const dispatcher = createMockDispatcher({
-    query: async () => ({ isSuccess: true, data: { rows, recordIsRetained } }),
+    query: async () => ({ isSuccess: true, data: { rows, recordIsRetained, recordTitle } }),
     ...options,
   });
   render(
@@ -70,12 +71,13 @@ describe("RemovedFiles", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     await user.click(button);
 
-    expect(screen.getByText(/by Anna Muster/)).toBeDefined();
-    expect(screen.getByText(/^Removed on [^b]+$/)).toBeDefined();
+    screen.getByText(/by Anna Muster/);
+    screen.getByText(/^Removed on [^b]+$/);
     expect(screen.getByRole("link", { name: "View" }).getAttribute("href")).toBe(
       `/api/files/${removed.id}/deleted`,
     );
-    expect(screen.getByText("Only administrators can delete a file for good.")).toBeDefined();
+    screen.getByText("Only administrators can delete a file for good.");
+    expect(button.textContent).toBe("Hide removed files");
     await user.click(screen.getByRole("button", { name: "Restore" }));
 
     expect(dispatcher.sent).toEqual([
@@ -89,7 +91,7 @@ describe("RemovedFiles", () => {
     await user.click(await toggle());
 
     expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(/There is no room left in this field/)).toBeDefined();
+    screen.getByText(/There is no room left in this field/);
   });
 
   test("a refused purge keeps the dialog and the reason", async () => {
@@ -113,7 +115,7 @@ describe("RemovedFiles", () => {
     await user.type(screen.getByRole("textbox"), "uploaded to the wrong record");
     await user.click(confirm);
 
-    expect(await screen.findByText(/Not deleted yet\./)).toBeDefined();
+    await screen.findByText(/Not deleted yet\./);
     expect(screen.getByRole("textbox").textContent).toBe("uploaded to the wrong record");
     expect(dispatcher.sent).toHaveLength(1);
   });
@@ -128,5 +130,17 @@ describe("RemovedFiles", () => {
     await user.click(screen.getByRole("button", { name: "Delete for good" }));
 
     expect(screen.queryAllByText(/This entry has to be kept/)).toHaveLength(warnings);
+  });
+
+  test.each([
+    ["Lease Lindenstraße", /The entry “Lease Lindenstraße” and its other files stay\./],
+    [null, /The entry and its other files stay\./],
+  ])("names the record in the dialog when it has a title: %p", async (title, text) => {
+    const user = userEvent.setup();
+    show([{ ...removed, canPurge: true }], {}, false, title);
+    await user.click(await toggle());
+    await user.click(screen.getByRole("button", { name: "Delete for good" }));
+
+    expect(screen.getByRole("dialog").textContent).toMatch(text);
   });
 });

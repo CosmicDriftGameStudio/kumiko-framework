@@ -126,6 +126,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.entity.tenant-membership": { en: "Membership" },
   "audit.log.entity.tenant-invitation": { en: "Invitation" },
   "audit.log.entity.user": { en: "User" },
+  "audit.log.entity.file-purge": { en: "File" },
   "audit.log.entity.folder": { en: "Folder" },
   "audit.log.entity.folder-assignment": { en: "Folder assignment" },
   "audit.log.entity.field-definition": { en: "Custom field" },

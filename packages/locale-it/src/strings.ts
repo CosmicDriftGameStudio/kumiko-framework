@@ -1069,6 +1069,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.actions.restore": "Ripristina",
   "kumiko.removedFiles.showOne": "Mostra 1 file rimosso",
   "kumiko.removedFiles.showMany": "Mostra {count} file rimossi",
+  "kumiko.removedFiles.hide": "Nascondi i file rimossi",
   "kumiko.removedFiles.uploaded": "Caricato il {date} · {size}",
   "kumiko.removedFiles.uploadedBy": "Caricato il {date} da {name} · {size}",
   "kumiko.removedFiles.removed": "Rimosso il {date}",
@@ -1088,6 +1089,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "Eliminare definitivamente il file?",
   "kumiko.removedFiles.dialogText":
     "«{name}» ({size}, caricato il {date}) sparirà per sempre, comprese le anteprime. L’operazione non si può annullare. La voce e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
+  "kumiko.removedFiles.dialogTextNamed":
+    "«{name}» ({size}, caricato il {date}) sparirà per sempre, comprese le anteprime. L’operazione non si può annullare. La voce «{record}» e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
   "kumiko.removedFiles.retained":
     "Questa voce deve essere conservata, e anche i suoi documenti giustificativi. Elimina solo file che non appartengono qui.",
   "kumiko.removedFiles.reason": "Motivo",
@@ -3154,6 +3157,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Appartenenza",
   "audit.log.entity.tenant-invitation": "Invito",
   "audit.log.entity.user": "Utente",
+  "audit.log.entity.file-purge": "File",
   "audit.log.entity.folder": "Cartella",
   "audit.log.entity.folder-assignment": "Assegnazione di cartella",
   "audit.log.entity.field-definition": "Campo personalizzato",

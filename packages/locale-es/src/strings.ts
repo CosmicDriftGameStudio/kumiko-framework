@@ -1066,6 +1066,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.actions.restore": "Restaurar",
   "kumiko.removedFiles.showOne": "Mostrar 1 archivo quitado",
   "kumiko.removedFiles.showMany": "Mostrar {count} archivos quitados",
+  "kumiko.removedFiles.hide": "Ocultar archivos quitados",
   "kumiko.removedFiles.uploaded": "Subido el {date} · {size}",
   "kumiko.removedFiles.uploadedBy": "Subido el {date} por {name} · {size}",
   "kumiko.removedFiles.removed": "Quitado el {date}",
@@ -1086,6 +1087,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "¿Eliminar el archivo definitivamente?",
   "kumiko.removedFiles.dialogText":
     "«{name}» ({size}, subido el {date}) desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer. El registro y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
+  "kumiko.removedFiles.dialogTextNamed":
+    "«{name}» ({size}, subido el {date}) desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer. El registro «{record}» y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
   "kumiko.removedFiles.retained":
     "Este registro debe conservarse, y sus justificantes también. Elimina solo archivos que no correspondan aquí.",
   "kumiko.removedFiles.reason": "Motivo",
@@ -3149,6 +3152,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Pertenencia",
   "audit.log.entity.tenant-invitation": "Invitación",
   "audit.log.entity.user": "Usuario",
+  "audit.log.entity.file-purge": "Archivo",
   "audit.log.entity.folder": "Carpeta",
   "audit.log.entity.folder-assignment": "Asignación de carpeta",
   "audit.log.entity.field-definition": "Campo personalizado",

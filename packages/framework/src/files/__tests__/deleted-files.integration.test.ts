@@ -46,7 +46,7 @@ const vaultEntity = createEntity({
   name: "vault",
   table: "deleted_files_vaults",
   fields: {
-    label: requiredText,
+    label: { ...requiredText, searchable: true, access: { read: ["TenantAdmin"] } },
     cover: createFileField(),
     secret: createFileField({ access: { read: ["TenantAdmin"] } }),
   },
@@ -470,5 +470,34 @@ describe("retention hint", () => {
 
     expect(await retainedOf(admin, "dossier", dossierId)).toBe(false);
     expect(await retainedOf(admin, "contract", contractId)).toBe(true);
+  });
+});
+
+describe("record title", () => {
+  const titleOf = async (user: SessionUser, entityId: string) => {
+    const file = await files.uploaded(user, pngFile("cover.png"), {
+      entityType: "vault",
+      entityId,
+      fieldName: "cover",
+    });
+    const version = async () => Number((await vaults.detail(user, entityId))["version"]);
+    await vaults.update(user, entityId, { cover: file.id }, await version());
+    await vaults.update(user, entityId, { cover: null }, await version());
+    return async (reader: SessionUser) =>
+      (
+        await files.stack.http.queryOk<{ recordTitle: string | null }>(
+          DELETED_QUERY,
+          { entityType: "vault", entityId },
+          reader,
+        )
+      ).recordTitle;
+  };
+
+  test("names the record only to a caller who may read its label field", async () => {
+    const { admin, clerk } = people();
+    const read = await titleOf(admin, await vaults.create(admin, { label: "Lease" }));
+
+    expect(await read(admin)).toBe("Lease");
+    expect(await read(clerk)).toBeNull();
   });
 });

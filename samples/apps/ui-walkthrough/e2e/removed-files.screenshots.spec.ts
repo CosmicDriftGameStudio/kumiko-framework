@@ -1,6 +1,6 @@
 // @runtime test
 // Removed files of an invoice, clicked through by a clerk and an administrator: remove, save,
-// open the list, restore, delete for good. Pictures land in SCREENSHOT_DIR, wide and as a phone.
+// open the list, view, restore, delete for good, read the log. Pictures land in SCREENSHOT_DIR, wide and as a phone.
 
 import { readFileSync } from "node:fs";
 import {
@@ -17,6 +17,7 @@ test.use({ locale: "de-DE", viewport: { width: 1280, height: 900 } });
 const PDF = readFileSync(new URL("./fixtures/rechnung-hausmeisterdienst.pdf", import.meta.url));
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 900 };
+const PURGE_REASON = "Gehört zu einem anderen Objekt.";
 
 type Person = typeof INVOICE_CLERK | typeof INVOICE_ADMIN;
 
@@ -97,7 +98,7 @@ async function shoot(page: Page, name: string): Promise<void> {
 const toggle = (page: Page, name: RegExp) => page.getByRole("button", { name });
 
 test("clerk and administrator work with removed attachments", async ({ page }) => {
-  const { id, invoice } = await invoiceWithRemovedAttachments(page);
+  const { id, scan, invoice } = await invoiceWithRemovedAttachments(page);
 
   await signIn(page, INVOICE_CLERK);
   await page.goto(editUrl(id));
@@ -107,7 +108,16 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
   await toggle(page, /2 entfernte Dateien anzeigen/).click();
   await expect(page.getByText(`von ${INVOICE_CLERK.name} ·`).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Endgültig löschen" })).toHaveCount(0);
+  await expect(toggle(page, /Entfernte Dateien ausblenden/)).toBeVisible();
   await shoot(page, "b-sachbearbeitung");
+  const [viewed] = await Promise.all([
+    page
+      .context()
+      .waitForEvent("response", (r) => r.url().includes(`/api/files/${invoice}/deleted`)),
+    page.getByTestId(`removed-file-${invoice}`).getByRole("link", { name: "Ansehen" }).click(),
+  ]);
+  expect(viewed.status()).toBe(200);
+  expect(viewed.headers()["content-type"]).toContain("application/pdf");
 
   await signIn(page, INVOICE_ADMIN);
   await page.goto(editUrl(id));
@@ -119,8 +129,9 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
     .getByTestId(`removed-file-${invoice}`)
     .getByRole("button", { name: "Endgültig löschen" })
     .click();
-  await page.getByRole("textbox", { name: /Begründung/ }).fill("Gehört zu einem anderen Objekt.");
+  await page.getByRole("textbox", { name: /Begründung/ }).fill(PURGE_REASON);
   await expect(page.getByText(/muss aufbewahrt werden/)).toBeVisible();
+  await expect(page.getByText(/Eintrag „Heizungswartung Lindenstraße 14“/)).toBeVisible();
   await shoot(page, "d-loeschen");
   await page.getByRole("button", { name: "Abbrechen" }).click();
 
@@ -131,21 +142,36 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
     .getByTestId(`removed-file-${invoice}`)
     .getByRole("button", { name: "Wiederherstellen" })
     .click();
-  await expect(page.getByText("Datei wiederhergestellt")).toBeVisible();
+  await expect(page.getByText("Datei wiederhergestellt", { exact: true })).toBeVisible();
   await expect(page.locator(`[href*="/api/files/${invoice}"]`).first()).toBeVisible();
-  await expect(toggle(page, /1 entfernte Datei anzeigen/)).toBeVisible();
+  await expect(page.getByTestId(`removed-file-${invoice}`)).toHaveCount(0);
   // The toast is what picture e shows, so no settle wait that could outlast it.
-  await page.screenshot({
-    path: `${process.env["SCREENSHOT_DIR"]}/e-wiederhergestellt-1280.png`,
-    animations: "disabled",
-    fullPage: true,
-  });
+  await captureScreenshot(page, "e-wiederhergestellt-1280", { fit: "fullPage" });
   await page.setViewportSize(PHONE);
-  await page.screenshot({
-    path: `${process.env["SCREENSHOT_DIR"]}/e-wiederhergestellt-390.png`,
-    animations: "disabled",
-    fullPage: true,
-  });
+  await captureScreenshot(page, "e-wiederhergestellt-390", { fit: "fullPage" });
+  await page.setViewportSize(DESKTOP);
+
+  await signIn(page, INVOICE_ADMIN);
+  await page.goto(editUrl(id));
+  await toggle(page, /1 entfernte Datei anzeigen/).click();
+  await page
+    .getByTestId(`removed-file-${scan}`)
+    .getByRole("button", { name: "Endgültig löschen" })
+    .click();
+  await page.getByRole("textbox", { name: /Begründung/ }).fill(PURGE_REASON);
+  await page.getByTestId("purge-file-dialog-confirm").click();
+  await expect(page.getByText("Datei endgültig gelöscht", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("removed-files")).toHaveCount(0);
+  expect((await page.request.get(`/api/files/${scan}/deleted`)).status()).toBe(404);
+  expect((await page.request.get(`/api/files/${scan}`)).status()).toBe(404);
+
+  await page.goto(editUrl(id));
+  await page.getByRole("link", { name: "Ereignisprotokoll" }).click();
+  await expect(page.getByText("Datei endgültig gelöscht").first()).toBeVisible();
+  // The reason is part of the event's details, which the row opens.
+  await page.getByRole("row", { name: /Datei endgültig gelöscht/ }).click();
+  await expect(page.getByText(PURGE_REASON).first()).toBeVisible();
+  await shoot(page, "g-protokoll");
 });
 
 test("an occupied single field blocks restoring", async ({ page }) => {

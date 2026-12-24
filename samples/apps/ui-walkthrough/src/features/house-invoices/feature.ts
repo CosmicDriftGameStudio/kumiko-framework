@@ -15,7 +15,7 @@ export const houseInvoiceEntity = createEntity({
   name: "house-invoice",
   table: "read_ui_walkthrough_house_invoices",
   fields: {
-    titel: createTextField({ ...INVOICE_DATA, required: true }),
+    titel: createTextField({ ...INVOICE_DATA, required: true, searchable: true }),
     originalbeleg: createFileField(INVOICE_FILE),
     anhaenge: createFilesField({ ...INVOICE_FILE, maxCount: 5 }),
   },
