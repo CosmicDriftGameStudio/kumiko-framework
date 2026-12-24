@@ -4,7 +4,7 @@
 "@cosmicdrift/kumiko-renderer": minor
 ---
 
-Settings of screens and widgets that nobody set are gone; their defaults are now fixed, so screens look and behave the same.
+Unused screen and widget settings are gone; their defaults are now fixed, so screens look and behave the same.
 
 <!-- kumiko-changes
 feature: types

@@ -5,7 +5,7 @@
 "@cosmicdrift/kumiko-dev-server": minor
 ---
 
-Settings of the core and the server that nobody set are gone; their defaults are now fixed, so behaviour stays the same.
+Unused core and server settings are gone; their defaults are now fixed, so behaviour stays the same.
 
 <!-- kumiko-changes
 feature: framework

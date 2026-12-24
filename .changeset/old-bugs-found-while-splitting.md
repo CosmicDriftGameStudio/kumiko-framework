@@ -15,28 +15,28 @@ Bugs that were already in the code and came up while the long files were split.
 feature: auth-email-password
 type: fix
 title: The sign-in form stays usable when the server cannot be reached
-detail: A failed connection left the form locked without a message until the page was reloaded. It now shows "Login failed." and can be sent again. The code form behaves the same and keeps the typed code, which is still valid.
+detail: A failed connection left the form locked without a message until the page was reloaded. It now shows "Login failed." and can be sent again. The code form behaves the same and keeps the typed code.
 -->
 
 <!-- kumiko-changes
 feature: tenant-lifecycle
 type: fix
 title: One tenant that cannot start its destruction no longer stops the sweep for all others
-detail: The status and the start event are now written together, so a failed start is retried by the next run and never leaves the event out of the history.
+detail: A failed start is now retried by the next run.
 -->
 
 <!-- kumiko-changes
 feature: template-resolver
 type: fix
 title: Seeding a text block again applies a changed content format
-detail: The new content was stored but kept the old format, so HTML was rendered as Markdown. Without a given format the row gets Markdown, as a new block does.
+detail: The row kept the old format, so HTML was rendered as Markdown. Without a given format the row gets Markdown, as a new block does.
 -->
 
 <!-- kumiko-changes
 feature: inbound-mail-foundation
 type: fix
 title: A mail watcher restarts even if recording its error fails
-detail: The failed write was an unhandled rejection and the watcher stayed down. It is logged now and the restart goes ahead.
+detail: The failed write is logged now and the restart goes ahead.
 -->
 
 <!-- kumiko-changes

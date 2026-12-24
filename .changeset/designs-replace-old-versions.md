@@ -46,7 +46,7 @@ migration: `metricsStyle`: remove the option. Tests that read `…-metric-<field
 feature: renderer
 type: breaking
 title: A form-wide error stays right above the buttons on every form
-detail: Applies to entityEdit, configEdit and actionForm. Where the action bar is pinned the message sits outside the scrolling part, otherwise directly above the buttons; it is scrolled into view only when it is off screen. Before, it sat below the fields unless an actionForm asked for the top. Errors of the whole form, of extension sections and of screen actions share the place. Own `Form` primitives draw `errorBanner`.
+detail: Applies to entityEdit, configEdit and actionForm. With a pinned action bar the message sits outside the scrolling part; it is scrolled into view only when off screen. Errors of the whole form, of extension sections and of screen actions share the place. Own `Form` primitives draw `errorBanner`.
 affects: formErrorOnTop, FormProps.topBanner
 migration: `formErrorOnTop`: remove the option (also as `RenderEdit` prop). `FormProps.topBanner` is now `errorBanner`; draw it next to your action bar.
 -->

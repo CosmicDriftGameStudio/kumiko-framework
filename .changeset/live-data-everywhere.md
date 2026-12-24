@@ -9,7 +9,7 @@
 "@cosmicdrift/kumiko-testing": patch
 ---
 
-Live updates need far fewer requests and reach read models that were left out: the signal carries the changed row for roles that read every row, projections and store tables announce themselves, bulk changes travel as a few signals, and public queries can push one finished answer to every visitor.
+Live updates need far fewer requests and also reach projections, store tables and public queries.
 
 <!-- kumiko-changes
 feature: framework
@@ -22,7 +22,7 @@ detail: `liveSources` on a query handler names the multi-stream projections (`fe
 feature: renderer
 type: improvement
 title: A change costs one or two requests instead of one per counter
-detail: The live signal carries the changed row when the viewer's roles read every row of the entity, so a list swaps it without a request. Counters, totals and dashboard panels hit by the same signal reload in one batch, and an answer that did not change causes no re-render. Several events of one row in one dispatcher pass become one signal with the `eventType` of the newest, and up to 200 changed rows travel as one signal that names them in `ids`. The notification bell and the native app load nothing while hidden and catch up on return. `live: true` on a query that no signal can reach logs a warning in development.
+detail: The live signal carries the changed row when the viewer's roles read every row of the entity, so a list swaps it without a request. Counters, totals and dashboard panels hit by one signal reload in one batch; an unchanged answer causes no re-render. Several events of one row in one dispatcher pass become one signal with the `eventType` of the newest, and up to 200 changed rows travel as one signal that names them in `ids`. The notification bell and the native app load nothing while hidden and catch up on return. `live: true` on a query that no signal can reach logs a warning in development.
 -->
 
 <!-- kumiko-changes
