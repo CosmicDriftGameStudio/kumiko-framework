@@ -1,242 +1,110 @@
-// Own stack: tenant destroy erases keys process-wide, so these tests must not share a KMS with the
+// Own file: tenant destroy erases keys process-wide, so these tests must not share a KMS with the
 // webhook tests.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import {
-  configuredPiiSubjectKms,
-  configurePiiSubjectKms,
-  InMemoryKmsAdapter,
-  PII_ERASED_SENTINEL,
-} from "@cosmicdrift/kumiko-framework/crypto";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { configuredPiiSubjectKms, PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { ComplianceProfileHandlers } from "../../compliance-profiles/index.ts";
-import { createSecretsFeature } from "../../secrets/feature.ts";
-import { TenantHandlers } from "../../tenant/web/constants.ts";
+import { seedTenant } from "../../tenant/seeding.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
 } from "../../tenant-lifecycle/testing.ts";
-import { whatsappMessageAggregateId, whatsappStatusAggregateId } from "../aggregate-id.ts";
-import { WhatsappHandlers } from "../constants.ts";
+import { whatsappMessageAggregateId } from "../aggregate-id.ts";
 import { createChannelWhatsappFeature } from "../feature.ts";
-import { readWhatsappMessagePii, readWhatsappStatusPii } from "../pii.ts";
 import { runWhatsappRetention, whatsappRetentionCursorTable } from "../retention.ts";
-import { createInMemoryMeta } from "../testing.ts";
+import { metaStatus } from "../testing.ts";
+import {
+  type Business,
+  RETENTION_DAYS,
+  SENDER,
+  textFromSender,
+  whatsappSuite,
+} from "./whatsapp-stage.ts";
 
-const PHONE_NUMBER_ID = "109876543210";
-const SENDER = "4915100000001";
-const RECIPIENT = "4915100000002";
-const RETENTION_DAYS = 30;
+const { stack, newBusiness } = whatsappSuite();
 
-let stack: TestStack;
-let wamidCounter = 0;
-
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
-}
-
-function nextWamid(): string {
-  wamidCounter += 1;
-  return `wamid.retention-${wamidCounter}`;
-}
-
-beforeAll(async () => {
-  resetPiiSubjectKmsForTests();
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
-  const masterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-  stack = await setupTestStack({
-    features: [
-      ...tenantLifecycleFeatures(),
-      createSecretsFeature(),
-      createChannelWhatsappFeature({
-        transport: createInMemoryMeta().transport,
-        eventRetentionDays: RETENTION_DAYS,
-      }),
-    ],
-    masterKeyProvider,
-  });
+let business: Business;
+beforeEach(async () => {
+  business = await newBusiness();
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
-});
+const receiveMessage = (wamid: string) => business.receive({ messages: [textFromSender(wamid)] });
+const senderOf = async (wamid: string) => (await business.readMessage(wamid)).from;
 
-async function ingestMessage(admin: ReturnType<typeof adminFor>, wamid: string): Promise<void> {
-  await stack.http.writeOk(
-    WhatsappHandlers.receiveMessage,
-    {
-      phoneNumberId: PHONE_NUMBER_ID,
-      wamid,
-      from: SENDER,
-      timestampIso: getTemporal().Now.instant().toString(),
-      messageType: "text",
-      text: "Hallo",
-      buttonPayload: null,
-      contextWamid: null,
-      mediaId: null,
-      mimeType: null,
-    },
-    admin,
-  );
-}
-
-async function ingestStatus(admin: ReturnType<typeof adminFor>, wamid: string): Promise<void> {
-  await stack.http.writeOk(
-    WhatsappHandlers.recordStatus,
-    {
-      phoneNumberId: PHONE_NUMBER_ID,
-      wamid,
-      status: "delivered",
-      rawStatus: null,
-      timestampIso: getTemporal().Now.instant().toString(),
-      recipient: RECIPIENT,
-      errorCode: null,
-    },
-    admin,
-  );
-}
-
-async function readMessage(admin: ReturnType<typeof adminFor>, wamid: string) {
-  const events = await loadAggregate(
-    stack.db,
-    whatsappMessageAggregateId(admin.tenantId, wamid),
-    admin.tenantId,
-  );
-  return readWhatsappMessagePii(admin.tenantId, events[0]?.payload);
-}
-
-async function readStatus(admin: ReturnType<typeof adminFor>, wamid: string) {
-  const events = await loadAggregate(
-    stack.db,
-    whatsappStatusAggregateId(admin.tenantId, wamid, "delivered"),
-    admin.tenantId,
-  );
-  return readWhatsappStatusPii(admin.tenantId, events[0]?.payload);
-}
-
-function retentionAt(admin: ReturnType<typeof adminFor>, offsetDays: number) {
-  return runWhatsappRetention({
-    db: createTenantDb({ db: stack.db, tenantId: admin.tenantId, mode: "tenant" }),
+/** The number of streams the retention run erases that many days from now. */
+async function erasedAfter(days: number): Promise<number> {
+  const { streamsErased } = await runWhatsappRetention({
+    db: createTenantDb({ db: stack.db, tenantId: business.tenantId, mode: "tenant" }),
     retentionDays: RETENTION_DAYS,
     now: getTemporal()
       .Now.instant()
-      .add({ hours: offsetDays * 24 }),
+      .add({ hours: days * 24 }),
   });
+  return streamsErased;
 }
 
 describe("channel-whatsapp retention", () => {
-  test("without eventRetentionDays no retention job is registered", () => {
+  test("the retention job is registered only with eventRetentionDays, which must be positive", () => {
+    const jobsOf = (eventRetentionDays?: number) =>
+      Object.keys(createChannelWhatsappFeature({ eventRetentionDays }).jobs);
     expect(Object.keys(createChannelWhatsappFeature({}).jobs)).not.toContain(
       "whatsapp-event-retention",
     );
-  });
-
-  test("with eventRetentionDays the retention job is registered", () => {
-    expect(
-      Object.keys(createChannelWhatsappFeature({ eventRetentionDays: RETENTION_DAYS }).jobs),
-    ).toContain("whatsapp-event-retention");
-  });
-
-  test("a non-positive eventRetentionDays fails the boot", () => {
-    expect(() => createChannelWhatsappFeature({ eventRetentionDays: 0 })).toThrow(
-      "eventRetentionDays",
-    );
+    expect(jobsOf(RETENTION_DAYS)).toContain("whatsapp-event-retention");
+    expect(() => jobsOf(0)).toThrow("eventRetentionDays");
   });
 
   test("retention keeps streams younger than 30 days readable", async () => {
-    const admin = adminFor(9201);
-    const wamid = nextWamid();
-    await ingestMessage(admin, wamid);
-
-    const report = await retentionAt(admin, 1);
-
-    expect(report.streamsErased).toBe(0);
-    expect((await readMessage(admin, wamid)).from).toBe(SENDER);
+    await receiveMessage("wamid.YOUNG");
+    expect(await erasedAfter(1)).toBe(0);
+    expect(await senderOf("wamid.YOUNG")).toBe(`+${SENDER}`);
   });
 
   test("retention erases the record keys of message and status streams older than 30 days", async () => {
-    const admin = adminFor(9202);
-    const wamid = nextWamid();
-    await ingestMessage(admin, wamid);
-    await ingestStatus(admin, wamid);
-
-    const report = await retentionAt(admin, 31);
-
-    expect(report.streamsErased).toBe(2);
-    const message = await readMessage(admin, wamid);
-    expect(message.from).toBe(PII_ERASED_SENTINEL);
-    expect(message.text).toBe(PII_ERASED_SENTINEL);
-    expect((await readStatus(admin, wamid)).recipient).toBe(PII_ERASED_SENTINEL);
-
-    expect((await retentionAt(admin, 31)).streamsErased).toBe(0);
+    await business.receive({
+      messages: [textFromSender("wamid.OLD")],
+      statuses: [metaStatus({ wamid: "wamid.OLD", status: "delivered", recipient: SENDER })],
+    });
+    expect(await erasedAfter(31)).toBe(2);
+    expect(await business.readMessage("wamid.OLD")).toMatchObject({
+      from: PII_ERASED_SENTINEL,
+      text: PII_ERASED_SENTINEL,
+    });
+    expect((await business.readStatus("wamid.OLD", "delivered")).recipient).toBe(
+      PII_ERASED_SENTINEL,
+    );
+    expect(await erasedAfter(31)).toBe(0);
   });
 
   test("the stream key is per stream, not the tenant key", async () => {
-    const admin = adminFor(9203);
-    const first = nextWamid();
-    const second = nextWamid();
-    await ingestMessage(admin, first);
-    await ingestMessage(admin, second);
-
+    await receiveMessage("wamid.ONE");
+    await receiveMessage("wamid.TWO");
+    const id = whatsappMessageAggregateId(business.tenantId, "wamid.ONE");
     await configuredPiiSubjectKms()?.eraseKey(
-      {
-        kind: "record",
-        entity: "whatsapp-message",
-        id: whatsappMessageAggregateId(admin.tenantId, first),
-      },
+      { kind: "record", entity: "whatsapp-message", id },
       { requestId: "test" },
     );
-
-    expect((await readMessage(admin, first)).from).toBe(PII_ERASED_SENTINEL);
-    expect((await readMessage(admin, second)).from).toBe(SENDER);
+    expect(await senderOf("wamid.ONE")).toBe(PII_ERASED_SENTINEL);
+    expect(await senderOf("wamid.TWO")).toBe(`+${SENDER}`);
   });
 
   test("tenant destroy erases every whatsapp stream key and the cursor row", async () => {
-    const admin = adminFor(9204);
-    await stack.http.writeOk(
-      TenantHandlers.create,
-      { id: admin.tenantId, key: `t-${admin.tenantId}`, name: "Tenant" },
-      TestUsers.systemAdmin,
-    );
-    await stack.http.writeOk(
-      ComplianceProfileHandlers.setProfile,
-      { profileKey: "eu-dsgvo" },
-      admin,
-    );
-    const first = nextWamid();
-    const second = nextWamid();
-    await ingestMessage(admin, first);
-    await retentionAt(admin, 31);
-    await ingestMessage(admin, second);
-    expect(
-      await selectMany(stack.db, whatsappRetentionCursorTable, { tenantId: admin.tenantId }),
-    ).toHaveLength(1);
+    const { tenantId, admin } = business;
+    const cursors = () => selectMany(stack.db, whatsappRetentionCursorTable, { tenantId });
+    await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
+    const profile = { profileKey: "eu-dsgvo" };
+    await stack.http.writeOk(ComplianceProfileHandlers.setProfile, profile, admin);
+    await receiveMessage("wamid.BEFORE");
+    await erasedAfter(31);
+    await receiveMessage("wamid.AFTER");
+    expect(await cursors()).toHaveLength(1);
+    expect(await senderOf("wamid.AFTER")).toBe(`+${SENDER}`);
 
-    await seedDestroyingTenant(stack, admin.tenantId);
-    const finalStatus = await driveDestructionToCompletion(stack, stack.db, admin.tenantId);
-
-    expect(finalStatus).toBe("destroyed");
-    expect((await readMessage(admin, second)).from).toBe(PII_ERASED_SENTINEL);
-    expect(
-      await selectMany(stack.db, whatsappRetentionCursorTable, { tenantId: admin.tenantId }),
-    ).toHaveLength(0);
+    await seedDestroyingTenant(stack, tenantId);
+    expect(await driveDestructionToCompletion(stack, stack.db, tenantId)).toBe("destroyed");
+    expect(await senderOf("wamid.AFTER")).toBe(PII_ERASED_SENTINEL);
+    expect(await cursors()).toEqual([]);
   });
 });
