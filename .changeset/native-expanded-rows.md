@@ -10,6 +10,10 @@
 
 Native apps: where rows have a detail page, a list with `expandableRow` no longer expands; the sub-list is one card on the row's page, with the row's button as its last row. A new optional `phoneRow` on `entityList` and `relatedList` sets the phone row's subtitle, puts a status line under the detail page's title and a link card on top of it, and hides columns there. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone. The mark that opens a row is a full-size chevron, and a form section's heading keeps clear of an outlined field on Android.
 
+On the iPad a form that rises as a sheet stands in the middle instead of filling the screen, and a mounted list header that draws nothing takes no room.
+
+Existing options: `phoneRow` replaces nothing. A table shows status, count and incident as columns side by side, a phone row has one line for them, and which field carries that sentence or opens which record is known only to the app. `cardTitle`, `cardBadge` and `badgeDetailField` place single columns and can neither replace the subtitle nor link a second record.
+
 <!-- kumiko-changes
 feature: renderer
 type: fix
