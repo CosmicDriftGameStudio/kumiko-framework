@@ -77,10 +77,15 @@ export function WebGroupedSelection({
         />
         <Input
           id={`${id}-search`}
+          type="search"
           value={query}
           placeholder={searchLabel}
           aria-label={searchLabel}
           onChange={(event) => onQueryChange(event.target.value)}
+          onKeyDown={(event) => {
+            // Enter would send the form around it.
+            if (event.key === "Enter") event.preventDefault();
+          }}
           className="pl-9"
         />
       </div>

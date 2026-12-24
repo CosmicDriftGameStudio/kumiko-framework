@@ -264,7 +264,7 @@ export function useRowArrange(): RowArrange | undefined {
 }
 
 export const ARRANGE_ROW_CLASS = cn(
-  "data-[arrange-dragged]:bg-card data-[arrange-dragged]:opacity-80 data-[arrange-dragged]:shadow-lg",
+  "data-[arrange-dragged]:[&>td]:bg-card! data-[arrange-dragged]:opacity-80",
   // On the cells of a table row: its sticky actions cell would cover an outline of the row.
   "[li&]:data-[arrange-target]:outline-2 [li&]:data-[arrange-target]:-outline-offset-2 [li&]:data-[arrange-target]:outline-primary",
   "data-[arrange-target]:[&>td]:shadow-[inset_0_2px_0_var(--color-primary),inset_0_-2px_0_var(--color-primary)]",

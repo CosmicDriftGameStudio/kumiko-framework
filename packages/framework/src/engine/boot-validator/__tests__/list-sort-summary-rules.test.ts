@@ -104,6 +104,22 @@ describe("sortOptions", () => {
       orders({ sortOptions: [urgency], defaultSort: undefined }, { list: z.object({}) }),
     ],
     ["an entityList option on no listed column", "list/sort-option-not-sortable", onName("ghost")],
+    // Only the stored order may lack its column, a choice of the user may not.
+    [
+      "such an option on a list whose rows can be arranged",
+      "list/sort-option-not-sortable",
+      items({
+        sortOptions: [{ ...number, field: "ghost" }],
+        expandableRow: {
+          kind: "relatedList",
+          title: "shop:rows",
+          query: "shop:query:order:summary",
+          parentParam: "item",
+          columns: ["name"],
+          arrange: { handler: "shop:write:item:arrange" },
+        },
+      }),
+    ],
   ])("reject %s: %s", (_name, rule, boot) => {
     expect(ruleIdsOf(boot)).toContain(rule);
   });

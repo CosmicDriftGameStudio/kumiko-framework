@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { MultiSelectFieldDef } from "@cosmicdrift/kumiko-types/fields";
 import { failure, showForm, submit } from "./_action-form-stage.tsx";
 import { pick, picker } from "./_picker-stage.tsx";
-import { type Answer, click, screen, waitFor } from "./test-utils.tsx";
+import { type Answer, click, fireEvent, screen, waitFor } from "./test-utils.tsx";
 
 const checkbox = (name: string | RegExp) =>
   screen.findByRole<HTMLButtonElement>("checkbox", { name });
@@ -81,6 +81,46 @@ describe("multiSelect optionsQuery", () => {
     expect(offered("Lease 1", "Lease 2", "Lease 3")).toEqual(["Lease 1", "Lease 3"]);
     await submit();
     expect(sent()).toEqual([{ kind: "owner", scopes: ["lease-1"] }]);
+  });
+});
+
+describe("multiSelect display grouped", () => {
+  const ITEMS_QUERY = "demo:query:items";
+  const showItems = () =>
+    showForm(
+      {
+        fields: {
+          items: {
+            type: "multiSelect",
+            options: [],
+            display: "grouped",
+            optionsQuery: ITEMS_QUERY,
+          },
+        },
+        urlPrefillFields: ["items"],
+      },
+      {
+        params: { items: "apple" },
+        answers: {
+          [ITEMS_QUERY]: [
+            { value: "fruit", label: "Fruit" },
+            { value: "apple", label: "Apple", parent: "fruit" },
+            { value: "pear", label: "Pear", parent: "fruit" },
+          ],
+        },
+      },
+    );
+
+  test("a partly chosen group stands open once the options arrive", async () => {
+    showItems();
+    await checkbox("Pear");
+  });
+
+  test("Enter in the search does not send the form", async () => {
+    const { sent } = showItems();
+    const search = await screen.findByRole("searchbox");
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(sent()).toEqual([]);
   });
 });
 

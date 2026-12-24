@@ -97,7 +97,7 @@ export function FormRoot({
           const field = e.target;
           if (!(field instanceof HTMLInputElement)) return;
           if (field.closest("[data-kumiko-form-root]") !== e.currentTarget) return;
-          if (["checkbox", "radio", "submit", "button"].includes(field.type)) return;
+          if (["checkbox", "radio", "submit", "button", "search"].includes(field.type)) return;
           e.preventDefault();
           onSubmit();
         }}

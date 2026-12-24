@@ -132,7 +132,12 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
       }
       content={
         <ArrangeProvider
-          api={list.atDefault && list.groupField === undefined ? arrangeApi : undefined}
+          api={
+            // Behind the last loaded row are more: a drop there would land at the end of all of them.
+            list.atDefault && list.groupField === undefined && !listRows.truncated
+              ? arrangeApi
+              : undefined
+          }
           parentId={arrangeParentId}
         >
           <RelatedListContent

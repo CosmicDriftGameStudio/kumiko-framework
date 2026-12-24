@@ -131,7 +131,7 @@ export function renderTableView(m: DataTableModel): ReactNode {
           fillsHeight && FILL_TABLE_CLASS,
           m.headerTone === "muted" && MUTED_HEADER_CELLS_CLASS,
           // Together with the inset of the expansion area this is the outer table's edge.
-          isAlignedSubList(m) && "[&>tbody>tr>td:last-child]:pr-[22px]",
+          isAlignedSubList(m) && "[&>tbody>tr>td:last-child]:pr-[18px]",
         )}
         {...(sizing?.tableStyle !== undefined && { style: sizing.tableStyle })}
       >

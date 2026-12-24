@@ -66,7 +66,8 @@ export function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
           key="embedded"
           options={{ framed: false, padded: false, headerPadding: "flush" }}
           slots={{
-            title: `${section.title}${countSuffix}`,
+            // Without a header the rows continue the outer list, and a title would cut them off.
+            ...(section.showHeader !== false && { title: `${section.title}${countSuffix}` }),
             ...(actions !== undefined && { headerActions: actions }),
           }}
           testId={section.testId ?? `related-list-${section.title}-${props.parentId}`}

@@ -48,6 +48,13 @@ function ArrangeableTable({ rows }: DataTableProps): ReactNode {
   return <p data-testid="arrangeable">{rows.length > 0 && (arrangeable ? "yes" : "no")}</p>;
 }
 
+function OpenedTable(props: DataTableProps): ReactNode {
+  if (props.renderExpandedRow === undefined) return <ArrangeableTable {...props} />;
+  return props.rows.map((row) => (
+    <Fragment key={row.id}>{props.renderExpandedRow?.(row)}</Fragment>
+  ));
+}
+
 describe("entityList expandableRow", () => {
   const RENTS = "app:query:rent:list";
   const POSTS = "app:query:post:list";
@@ -104,6 +111,27 @@ describe("entityList expandableRow", () => {
     showScreen(listScreen({ pageSize, expandableRow }), {
       primitives: { DataTable: ArrangeableTable },
       answers: { [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }] },
+    });
+    await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
+  });
+
+  test.each([
+    ["all of them are loaded", null, "yes"],
+    ["more wait on the server", "next", "no"],
+  ])("sub-rows can be arranged while %s", async (_name, nextCursor, expected) => {
+    const expandableRow = {
+      kind: "relatedList",
+      title: "",
+      query: POSTS,
+      columns: [{ field: "date", label: "Date" }],
+      arrange: { handler: "app:write:post:arrange" },
+    } as const;
+    showScreen(listScreen({ expandableRow }), {
+      primitives: { DataTable: OpenedTable },
+      answers: {
+        [RENTS]: [{ id: "rent-1" }],
+        [POSTS]: { rows: [{ id: "post-1", date: "2026-10-01" }], nextCursor },
+      },
     });
     await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
   });

@@ -170,7 +170,7 @@ type QueryOptionsMultiSelectProps = {
   readonly row: Readonly<Record<string, unknown>>;
   readonly values: readonly string[];
   readonly onChange: (value: unknown) => void;
-  /** Not used here: the native field frame reads it to know what the options are drawn as. */
+  /** The native field frame reads it too, to know what the options are drawn as. */
   readonly display?: string | undefined;
   readonly children: (options: readonly SelectOptionEntry[]) => ReactNode;
 };
@@ -182,6 +182,7 @@ export function QueryOptionsMultiSelect({
   row,
   values,
   onChange,
+  display,
   children,
 }: QueryOptionsMultiSelectProps): ReactNode {
   const resolvedPayload = resolveOptionsQueryPayload(payload, row);
@@ -201,6 +202,8 @@ export function QueryOptionsMultiSelect({
     const kept = values.filter((value) => data.rows.some((r) => r.value === value));
     if (kept.length !== values.length) onChange(kept);
   }, [data, payloadKey, values, onChange]);
+  // Which groups start open is decided once, from rows that name their group.
+  if (display === "grouped" && data === null) return null;
   const rows = data?.rows ?? [];
   const missing = values.filter((value) => !rows.some((r) => r.value === value));
   const options: SelectOptionEntry[] = [

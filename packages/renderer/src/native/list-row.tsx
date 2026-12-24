@@ -467,12 +467,14 @@ function CompactRowContent({
   row,
   locale,
   tone,
+  look,
   opens,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly tone: NativeToneName | undefined;
+  readonly look: RowLook;
   readonly opens: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -495,7 +497,13 @@ function CompactRowContent({
       )}
       <Text
         numberOfLines={1}
-        style={[styles.title, inline && styles.titleRegular, styles.compactTitle]}
+        style={[
+          styles.title,
+          inline && styles.titleRegular,
+          styles.compactTitle,
+          look.muted && styles.textMuted,
+          look.struck && styles.textStruck,
+        ]}
       >
         {title === undefined ? "" : cellText(row, title, locale, t)}
       </Text>
@@ -891,6 +899,7 @@ export function ListRow({
         row={row}
         locale={locale}
         tone={tile.tone}
+        look={look}
         opens={open !== undefined && !selecting && !floating}
       />
     ) : (

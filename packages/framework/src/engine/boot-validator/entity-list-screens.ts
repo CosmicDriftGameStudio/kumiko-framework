@@ -114,7 +114,10 @@ function checkSortSpecColumn(
   const prefix = screenPrefix(feature, screen);
   const isListed = screen.columns.some((c) => normalizeListColumn(c).field === sortField);
   // Dragging shows and changes the stored order, a column with its number would only repeat it.
-  if (!isListed && screen.expandableRow?.arrange === undefined) {
+  const isArrangedOrder =
+    screen.expandableRow?.arrange !== undefined &&
+    rules.notListed === ENTITY_LIST_RULES.defaultSortNotListed;
+  if (!isListed && !isArrangedOrder) {
     throw bootRuleError(rules.notListed, {
       message: `${prefix}: ${label}.field "${sortField}" is not a listed column. Pick a field from columns or add it there.`,
     });
