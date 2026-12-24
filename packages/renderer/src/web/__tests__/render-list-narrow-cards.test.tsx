@@ -5,9 +5,9 @@
 // happy-dom's real innerWidth backs the matchMedia query of useIsNarrowViewport, no mock needed.
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ComponentProps } from "react";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { cellOf } from "./_render-list-stage.tsx";
+import { type Column, col, PHONE, type TableProps } from "./_table-stage.tsx";
 import {
   click,
   fireEvent,
@@ -20,27 +20,17 @@ import {
 } from "./test-utils.tsx";
 
 const { DataTable } = defaultPrimitives;
-type TableProps = ComponentProps<typeof DataTable>;
-type Column = TableProps["columns"][number];
 type RowAction = NonNullable<TableProps["rowActions"]>[number];
 
-const PHONE = 500;
 const DESKTOP = 1024;
 
 restoreViewportWidthAfterEach();
 // Every test starts below the breakpoint; table-layout cases widen the viewport themselves.
 beforeEach(() => setViewportWidth(PHONE));
 
-const column = (label: string, extra: Partial<Column> = {}): Column => ({
-  field: label.toLowerCase(),
-  label,
-  type: "string",
-  sortable: false,
-  ...extra,
-});
-const name = column("Name");
+const name = col("name");
 const sortable = { sortable: true };
-const COLUMNS = [column("Name", sortable), column("Email"), column("Role", sortable)];
+const COLUMNS = [col("name", sortable), col("email"), col("role", sortable)];
 const ANNA = { name: "Anna", email: "anna@haendler.de", role: "Admin" };
 
 const mountTable = (props: Partial<TableProps> = {}) =>
@@ -98,7 +88,7 @@ describe("card or table", () => {
   });
 
   test("hideOnNarrow keeps a column out of the cards but in the table", () => {
-    const columns = [name, column("Email"), column("Role", { hideOnNarrow: true })];
+    const columns = [name, col("email"), col("role", { hideOnNarrow: true })];
     const { unmount } = mountTable({ columns });
     cellOf("u1", "email");
     expect(screen.queryByTestId("cell-u1-role")).toBeNull();
@@ -134,12 +124,12 @@ describe("tone stripe", () => {
 
 describe("what stands where in a card", () => {
   test("a highlighted column becomes the title", () => {
-    const card = mountCard([name, column("Role", { highlighted: true })], ANNA);
+    const card = mountCard([name, col("role", { highlighted: true })], ANNA);
     expect(titleOf(card).textContent).toBe("Admin");
   });
 
   test("a select value is a badge next to the title, the other values stay below", () => {
-    const columns = [name, column("Status", { type: "select" }), column("City")];
+    const columns = [name, col("status", { type: "select" }), col("city")];
     mountCard(columns, { name: "Anna", status: "active", city: "Köln" });
     const badge = cellOf("u1", "status");
     const titleRow = cellOf("u1", "name").parentElement;
@@ -151,7 +141,7 @@ describe("what stands where in a card", () => {
 
   test("every value has its own line and none is cut off", () => {
     const values = { name: "Anna", from: "4. Okt. 2026", to: "5. Okt.", city: "Köln" };
-    mountCard([name, column("From"), column("To"), column("City")], values);
+    mountCard([name, col("from"), col("to"), col("city")], values);
     const meta = metaOf("u1");
     expect(meta.className).toContain("flex-col");
     expect(Array.from(meta.children).map((line) => line.lastElementChild)).toEqual([
@@ -169,7 +159,7 @@ describe("what stands where in a card", () => {
 
   test("a long value truncates only itself", () => {
     const note = "A very long description ".repeat(10).trim();
-    const columns = [name, column("Note", { ellipsis: true }), column("City")];
+    const columns = [name, col("note", { ellipsis: true }), col("city")];
     mountCard(columns, { name: "Anna", note, city: "Köln" });
     const cell = cellOf("u1", "note");
     expect(cell.className).toContain("truncate");
@@ -181,9 +171,9 @@ describe("what stands where in a card", () => {
   });
 
   test("an image leads the card, the first text column stays the title", () => {
-    const photo = column("Photo", { type: "file", fileDisplay: { kind: "image" } });
+    const photo = col("photo", { type: "file", fileDisplay: { kind: "image" } });
     const fileId = "11111111-2222-4333-8444-555555555555";
-    const card = mountCard([photo, name, column("Role")], { ...ANNA, photo: fileId });
+    const card = mountCard([photo, name, col("role")], { ...ANNA, photo: fileId });
     const image = within(card).getByTestId("card-image-u1").querySelector("img");
     expect(image?.className).toContain("size-14");
     expect(titleOf(card).textContent).toBe("Anna");
@@ -199,7 +189,7 @@ describe("what stands where in a card", () => {
       { id: "u1", values },
       { id: "u2", values: { ...ANNA, next: "" } },
     ];
-    mountTable({ columns: [name, column("Next", { hint }), column("Role")], rows });
+    mountTable({ columns: [name, col("next", { hint }), col("role")], rows });
     const lead = cellOf("u1", "next");
     expect(lead.textContent).toContain("Send reminder");
     expect(lead.textContent).toContain("by Friday");
@@ -216,8 +206,8 @@ describe("boolean values", () => {
       { id: "a", values: { name: "A", plan: "FY26", baseline: true, note: "  " } },
       { id: "b", values: { name: "B", plan: "FY26", baseline: false, note: "" } },
     ];
-    const baseline = column("Baseline", { type: "boolean" });
-    mountTable({ columns: [name, column("Plan"), baseline, column("Note")], rows });
+    const baseline = col("baseline", { type: "boolean" });
+    mountTable({ columns: [name, col("plan"), baseline, col("note")], rows });
     expect(cellOf("a", "baseline").textContent).toBe("Baseline");
     expect(screen.queryByTestId("cell-a-note")).toBeNull();
     expect(metaOf("a").children).toHaveLength(2);
@@ -235,20 +225,20 @@ describe("boolean values", () => {
       "Active",
     ],
   ])("%s", (_name, extra, current, shown) => {
-    mountCard([name, column("Current", extra)], { name: "A", current });
+    mountCard([name, col("current", extra)], { name: "A", current });
     expect(screen.queryByTestId("cell-u1-current")?.textContent).toBe(shown);
   });
 
   test.each([PHONE, DESKTOP])("false in another format still renders at %ipx", (width) => {
     setViewportWidth(width);
     const renderer = { format: "enumOption", keyPrefix: "x:option:" } as const;
-    mountCard([name, column("Flag", { type: "boolean", renderer })], { name: "A", flag: false });
+    mountCard([name, col("flag", { type: "boolean", renderer })], { name: "A", flag: false });
     expect(cellOf("u1", "flag").textContent).toBe("false");
   });
 });
 
 describe("tooltip of a value", () => {
-  const columns = [name, column("Note")];
+  const columns = [name, col("note")];
 
   /** happy-dom measures nothing, so the test says whether the text fits; then the pointer enters. */
   function hover(note: HTMLElement, clientWidth: number) {
@@ -394,7 +384,7 @@ describe("sort select", () => {
 
 describe("link columns", () => {
   const ownerPress = mock();
-  const owner = column("Owner", { linkFor: () => ({ href: "/owners/o1", onPress: ownerPress }) });
+  const owner = col("owner", { linkFor: () => ({ href: "/owners/o1", onPress: ownerPress }) });
 
   test("with a row opener the link sits below it and opens its own target", () => {
     ownerPress.mockClear();
@@ -412,7 +402,7 @@ describe("link columns", () => {
   });
 
   test("a lead link moves into the links row, a link without a value stays out of it", () => {
-    const next = column("Next", {
+    const next = col("next", {
       hint: { emptyLabel: "", reasonLabel: "Why?" },
       linkFor: () => ({ href: "/next/n1", onPress: () => {} }),
     });

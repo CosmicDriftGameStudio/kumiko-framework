@@ -14,16 +14,14 @@ import {
   editScreen,
   entityWith,
   extensionSection,
-  fieldInput,
   mount,
   orderLayout,
   press,
   section,
   submitButton,
-  typeInto,
   wizardScreen,
 } from "./_render-edit-stage.tsx";
-import { fireEvent, render, screen, within } from "./test-utils.tsx";
+import { fireEvent, inputOf, render, screen, typeInto, within } from "./test-utils.tsx";
 
 const { Button, Form, Section, Grid, GridCell } = defaultPrimitives;
 const stored = { entityId: "order-1", initial: { title: "Existing", count: 0, isUrgent: false } };
@@ -77,7 +75,7 @@ describe("RenderEdit sections", () => {
     expect(subtitle.textContent).toBe("How we'll reach you.");
     const field = screen.getByTestId("field-email");
     expect(field.querySelector("svg[aria-hidden='true']")).not.toBeNull();
-    expect(classOf(fieldInput("email"))).toContain("pl-8");
+    expect(classOf(inputOf("email"))).toContain("pl-8");
   });
 
   // hideSectionTitles belongs to a tabs layout: the active tab names the section, and the head
@@ -354,7 +352,7 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     expect(submitButton().disabled).toBe(false);
 
     await press("render-edit-discard");
-    expect(fieldInput("title").value).toBe("Existing");
+    expect(inputOf("title").value).toBe("Existing");
     expectClean();
     expect(sent).toEqual([]);
   });

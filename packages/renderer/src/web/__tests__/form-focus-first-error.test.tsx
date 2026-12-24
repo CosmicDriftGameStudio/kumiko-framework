@@ -6,14 +6,13 @@ import {
   type EditProps,
   editScreen,
   entityWith,
-  fieldInput,
   mount,
   press,
   rejectingWith,
   section,
   submitForm,
 } from "./_render-edit-stage.tsx";
-import { screen, waitFor } from "./test-utils.tsx";
+import { inputOf, screen, waitFor } from "./test-utils.tsx";
 
 const entity = entityWith({
   title: { type: "text", required: true },
@@ -46,14 +45,14 @@ async function expectOnlyBannerScrolledIntoView(): Promise<void> {
   expect(scrolled.every((element) => element.contains(banner))).toBe(true);
 }
 const focused = (field: string) =>
-  waitFor(() => expect(document.activeElement).toBe(fieldInput(field)));
+  waitFor(() => expect(document.activeElement).toBe(inputOf(field)));
 
 describe("focus the first invalid field after a failed submit", () => {
   test("client-side validation focuses the first invalid field and scrolls it into view", async () => {
     showForm("", "");
     await submitForm();
     await focused("title");
-    expect(scrolled).toContain(fieldInput("title"));
+    expect(scrolled).toContain(inputOf("title"));
   });
 
   test("server-side field errors focus the first invalid field on every failed submit", async () => {
@@ -61,10 +60,10 @@ describe("focus the first invalid field after a failed submit", () => {
     showForm("Ok", "x", {}, { write: rejectingWith(issue) });
     await submitForm();
     await focused("notes");
-    fieldInput("title").focus();
+    inputOf("title").focus();
     await submitForm();
     await focused("notes");
-    expect(document.activeElement).toBe(fieldInput("notes"));
+    expect(document.activeElement).toBe(inputOf("notes"));
   });
 
   test("a refusal no field can show scrolls the error banner into view", async () => {
@@ -77,11 +76,11 @@ describe("focus the first invalid field after a failed submit", () => {
   test("a rejected delete brings the banner into view, not a field that is still invalid", async () => {
     showForm("", "x", { onDelete: () => locked });
     await submitForm();
-    await waitFor(() => expect(scrolled).toEqual([fieldInput("title")]));
+    await waitFor(() => expect(scrolled).toEqual([inputOf("title")]));
     scrolled.length = 0;
     await press("render-edit-delete");
     await press("render-edit-delete-dialog-confirm");
     await expectOnlyBannerScrolledIntoView();
-    expect(scrolled).not.toContain(fieldInput("title"));
+    expect(scrolled).not.toContain(inputOf("title"));
   });
 });

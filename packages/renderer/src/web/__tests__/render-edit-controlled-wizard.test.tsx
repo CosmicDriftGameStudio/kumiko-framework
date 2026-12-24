@@ -15,7 +15,6 @@ import {
   editScreen,
   entityWith,
   extensionSection,
-  fieldInput,
   mount,
   mountControlled,
   press,
@@ -23,9 +22,8 @@ import {
   submitButton,
   submitForm,
   type TestValues,
-  typeInto,
 } from "./_render-edit-stage.tsx";
-import { act, createMockDispatcher, render, screen } from "./test-utils.tsx";
+import { act, createMockDispatcher, inputOf, render, screen, typeInto } from "./test-utils.tsx";
 
 const empty: TestValues = { title: "", count: 0, isUrgent: false };
 const order = { ...empty, title: "Order" };
@@ -153,7 +151,7 @@ describe("RenderEdit controlled mode", () => {
     act(() => controls().patch({ count: 42 }));
 
     expect(controls().getValues()).toMatchObject({ count: 42, title: "User-typed" });
-    expect(fieldInput("title").value).toBe("User-typed");
+    expect(inputOf("title").value).toBe("User-typed");
   });
 
   test("controls.validate() reports errors on the field, no summary banner, no write", () => {
@@ -204,7 +202,7 @@ describe("RenderEdit with a host-driven save", () => {
 
   test("hideActions renders the fields but drops RenderEdit's own action bar", () => {
     mountHost({ hideActions: true });
-    expect(fieldInput("title")).not.toBeNull();
+    inputOf("title");
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
   });
 
@@ -281,12 +279,12 @@ describe("RenderEdit FieldConditions react to an extension's patch()", () => {
   }
   const expectUndecoded = () => {
     expect(screen.queryByTestId("field-trim")).toBeNull();
-    expect(fieldInput("vin").disabled).toBe(false);
+    expect(inputOf("vin").disabled).toBe(false);
   };
   const expectDecoded = () => {
-    expect(fieldInput("trim").value).toBe("Sport");
-    expect(fieldInput("trim").getAttribute("aria-required")).toBe("true");
-    expect(fieldInput("vin").disabled).toBe(true);
+    expect(inputOf("trim").value).toBe("Sport");
+    expect(inputOf("trim").getAttribute("aria-required")).toBe("true");
+    expect(inputOf("vin").disabled).toBe(true);
   };
   const decodeStatus = () => screen.getByTestId("decode-status").textContent;
 

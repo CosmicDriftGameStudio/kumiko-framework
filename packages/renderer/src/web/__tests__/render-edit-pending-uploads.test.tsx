@@ -8,10 +8,9 @@ import {
   settle,
   submitButton,
   submitForm,
-  typeInto,
   wizardScreen,
 } from "./_render-edit-stage.tsx";
-import { fireEvent, screen } from "./test-utils.tsx";
+import { fireEvent, screen, typeInto } from "./test-utils.tsx";
 
 let answerUpload: (body: object, status: number) => void;
 let fetchSpy: Mock<typeof fetch>;

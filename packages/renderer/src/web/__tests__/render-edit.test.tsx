@@ -12,7 +12,6 @@ import {
   editScreen,
   entityWith,
   failingOnce,
-  fieldInput,
   mount,
   okWrite,
   press,
@@ -22,10 +21,9 @@ import {
   submitButton,
   submitForm,
   toggleUrgent,
-  typeInto,
   urgentSwitch,
 } from "./_render-edit-stage.tsx";
-import { fireEvent, type MockWriteHandler, screen } from "./test-utils.tsx";
+import { fireEvent, inputOf, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
 
 const acme = { title: "Acme", count: 1, isUrgent: false };
 
@@ -115,17 +113,17 @@ describe("RenderEdit valueDisplay", () => {
 
   test("by default a read-only field stays a disabled input", () => {
     mountAccount();
-    expect(fieldInput("active").disabled).toBe(true);
+    expect(inputOf("active").disabled).toBe(true);
   });
 
   test('"text" renders read-only fields as formatted text and leaves the others editable', () => {
     mountAccount({ valueDisplay: "text" });
 
-    expect(fieldInput("active")).toBeNull();
+    expect(screen.getByTestId("field-active").querySelector("input")).toBeNull();
     expect(shownValue("active")).toBe("Yes");
-    expect(fieldInput("balance")).toBeNull();
+    expect(screen.getByTestId("field-balance").querySelector("input")).toBeNull();
     expect(shownValue("balance")).toContain("12.50");
-    expect(fieldInput("name").value).toBe("Ada");
+    expect(inputOf("name").value).toBe("Ada");
   });
 
   test("a stored currency that is no ISO-4217 code falls back instead of crashing", () => {
@@ -151,7 +149,7 @@ describe("RenderEdit submit", () => {
     const { sent } = mount({ onSubmit: (result) => results.push(result) });
 
     typeInto("title", "Hello");
-    expect(fieldInput("title").value).toBe("Hello");
+    expect(inputOf("title").value).toBe("Hello");
     await submitForm();
 
     expect(sent).toHaveLength(1);
@@ -192,8 +190,8 @@ describe("RenderEdit submit", () => {
     const onDelete = mock(async () => {});
     const { sent } = mount({ initial: acme, onDelete, disabled: true });
 
-    expect(fieldInput("title").disabled).toBe(true);
-    expect(fieldInput("count").disabled).toBe(true);
+    expect(inputOf("title").disabled).toBe(true);
+    expect(inputOf("count").disabled).toBe(true);
     expect(urgentSwitch().disabled).toBe(true);
     expect(submitButton().disabled).toBe(true);
     const deleteButton = screen.getByTestId<HTMLButtonElement>("render-edit-delete");
@@ -208,7 +206,7 @@ describe("RenderEdit submit", () => {
 
   test("without disabled the fields stay active", () => {
     mount({ initial: acme });
-    expect(fieldInput("title").disabled).toBe(false);
+    expect(inputOf("title").disabled).toBe(false);
   });
 });
 
@@ -236,7 +234,7 @@ describe("RenderEdit writeExcludedFields", () => {
   test("update shows the excluded field read-only and omits its unchanged value", async () => {
     const stored = { entityId: "42", initial: { title: "Old", notes: "stored value" } };
     const payloads = await submitChangedTitle(stored);
-    const notes = fieldInput("notes");
+    const notes = inputOf("notes");
     expect(notes.value).toBe("stored value");
     expect(notes.disabled || notes.readOnly).toBe(true);
     expect(payloads).toHaveLength(1);

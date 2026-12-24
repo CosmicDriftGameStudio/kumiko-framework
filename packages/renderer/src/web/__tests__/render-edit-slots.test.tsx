@@ -17,19 +17,16 @@ import {
   editScreen,
   extensionSection,
   failingOnce,
-  fieldInput,
   mount,
   mountControlled,
-  precedes,
   press,
   save,
   section,
   submitButton,
   submitForm,
-  typeInto,
   wizardScreen,
 } from "./_render-edit-stage.tsx";
-import { render, screen, within } from "./test-utils.tsx";
+import { inputOf, precedes, render, screen, typeInto, within } from "./test-utils.tsx";
 
 const stored = { entityId: "order-1", initial: { title: "Acme", count: 0, isUrgent: false } };
 const newOrder = { initial: { title: "Acme", count: 0 } };
@@ -282,7 +279,7 @@ describe("RenderEdit extension sections", () => {
     expect(screen.getByTestId("sees-title").textContent).toBe("Acme");
 
     await press("decode");
-    expect(fieldInput("notes").value).toBe("decoded-from-vin");
+    expect(inputOf("notes").value).toBe("decoded-from-vin");
     expect(seen.at(-1)?.values.notes).toBe("decoded-from-vin");
   });
 

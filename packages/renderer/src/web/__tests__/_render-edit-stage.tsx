@@ -231,10 +231,6 @@ export const save = () => press("render-edit-submit");
 export const submitForm = () =>
   settle(() => fireEvent.submit(screen.getByTestId("render-edit-form")));
 
-export const fieldInput = (field: string) =>
-  screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
-export const typeInto = (field: string, value: string) =>
-  fireEvent.change(fieldInput(field), { target: { value } });
 export const urgentSwitch = () =>
   screen.getByTestId("field-isUrgent").querySelector('[role="switch"]') as HTMLButtonElement;
 export const toggleUrgent = () => fireEvent.click(urgentSwitch());
@@ -242,5 +238,3 @@ export const submitButton = () => screen.getByTestId<HTMLButtonElement>("render-
 /** Whether the field is mounted on a wizard step or tab that is not the current one. */
 export const isHidden = (field: string) =>
   screen.getByTestId(`field-${field}`).closest("[hidden]") !== null;
-export const precedes = (first: Element, second: Element) =>
-  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);

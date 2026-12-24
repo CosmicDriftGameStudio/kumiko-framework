@@ -7,7 +7,6 @@ import {
   type EditOptions,
   type EditProps,
   entityWith,
-  fieldInput,
   isHidden,
   mountControlled,
   next,
@@ -15,7 +14,6 @@ import {
   save,
   section,
   submitForm,
-  typeInto,
   wizardScreen,
 } from "./_render-edit-stage.tsx";
 import {
@@ -23,7 +21,9 @@ import {
   createFakeDraftStorage,
   createMockDispatcher,
   fireEvent,
+  inputOf,
   screen,
+  typeInto,
   waitFor,
   within,
 } from "./test-utils.tsx";
@@ -115,7 +115,7 @@ describe("RenderEdit wizard draft", () => {
     await waitFor(() => expect(stepLabel()).toContain("2"));
     expect([isHidden("title"), isHidden("count")]).toEqual([true, false]);
     await press("render-edit-wizard-back");
-    expect(fieldInput("title").value).toBe("Acme");
+    expect(inputOf("title").value).toBe("Acme");
   });
 
   // Security: the draft blob is stored in the clear server-side and restored in
@@ -223,7 +223,7 @@ describe("RenderEdit wizard draft", () => {
     answerRestore({ draft: { values: { title: "From storage", count: 9 }, stepIndex: 1 } });
     // Step 2 only shows once the restore effect ran, so the title check is meaningful.
     await waitFor(() => expect(stepLabel()).toContain("2"));
-    expect(fieldInput("title").value).toBe("Typed while loading");
+    expect(inputOf("title").value).toBe("Typed while loading");
   });
 
   // The entity write already succeeded when discardDraft() runs; propagating its
@@ -271,7 +271,7 @@ describe("RenderEdit draft saves after controls.patch()", () => {
     unmount();
 
     mountDraft(server, {}, { storage });
-    await debounced(() => expect(fieldInput("title").value).toBe("Patched"));
+    await debounced(() => expect(inputOf("title").value).toBe("Patched"));
   });
 
   test("a draftKey over the server's 256-char limit is not sent: warns and skips", async () => {
@@ -354,11 +354,11 @@ describe("RenderEdit draft per record", () => {
   test("a stored record keeps its own draft and never sees another record's", async () => {
     const server = draftServer({ [`${draftScreen.id}:order-A`]: "Draft for A" });
     const first = mountDraft(server, { entityId: "order-A" });
-    await waitFor(() => expect(fieldInput("title").value).toBe("Draft for A"));
+    await waitFor(() => expect(inputOf("title").value).toBe("Draft for A"));
     first.unmount();
 
     mountDraft(server, { entityId: "order-B" });
-    expect(fieldInput("title").value).toBe("");
+    expect(inputOf("title").value).toBe("");
     typeInto("title", "B edited");
     await submitForm();
     expect([...server.drafts.keys()]).toEqual([
@@ -387,7 +387,7 @@ describe("RenderEdit draft picker", () => {
   // this tab someone else's in-progress work.
   test("one open draft shows the picker; Start new leaves that draft alone", async () => {
     const server = await mountWithPicker(one);
-    expect(fieldInput("title").value).toBe("");
+    expect(inputOf("title").value).toBe("");
     expect(picker()?.textContent).toContain("Found an open draft for this form");
     expect(picker()?.textContent).not.toContain("kumiko.form.draft.resume-single");
     expect(screen.getByTestId("render-edit-draft-start-new").textContent).toBe("Start new");
@@ -404,7 +404,7 @@ describe("RenderEdit draft picker", () => {
     await mountWithPicker(two);
     expect(picker()?.textContent).toContain("Found multiple open drafts");
     await pick("draft-2");
-    await waitFor(() => expect(fieldInput("title").value).toBe("Second draft"));
+    await waitFor(() => expect(inputOf("title").value).toBe("Second draft"));
     expect(picker()).toBeNull();
   });
 
@@ -412,7 +412,7 @@ describe("RenderEdit draft picker", () => {
     await mountWithPicker(two, { disabled: true });
     await pick("draft-2");
     expect(picker()).not.toBeNull();
-    expect(fieldInput("title").value).toBe("");
+    expect(inputOf("title").value).toBe("");
   });
 
   // A surviving picker could repoint draftKey at an unrelated draft mid-edit.
@@ -431,7 +431,7 @@ describe("RenderEdit draft picker", () => {
     // didListRef gates exactly this call, so counting it beats any DOM side effect.
     const listCalls = () => server.queries.filter((type) => type === "form-draft:query:list");
     await pick("draft-1");
-    await waitFor(() => expect(fieldInput("title").value).toBe("First draft"));
+    await waitFor(() => expect(inputOf("title").value).toBe("First draft"));
     expect(listCalls()).toHaveLength(1);
 
     // A real submit (not only a draft-saving Next) discards the adopted draftId.
@@ -450,6 +450,6 @@ describe("RenderEdit draft picker", () => {
     expect(listCalls()).toHaveLength(1);
     expect(isHidden("title")).toBe(true);
     expect(picker()).toBeNull();
-    expect(fieldInput("count").value).toBe("5");
+    expect(inputOf("count").value).toBe("5");
   });
 });

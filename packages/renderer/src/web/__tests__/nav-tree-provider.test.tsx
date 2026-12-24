@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, jest, type Mock, spyOn, test }
 import type { TargetRef, TreeAction, TreeNode } from "@cosmicdrift/kumiko-framework/engine";
 import { act } from "@testing-library/react";
 import { LIVE_REFETCH_COALESCE_MS } from "../../hooks/live-refetch-scheduler.ts";
-import type { LiveEventSubscriber } from "../../index.ts";
-import { createStaticLocaleResolver, LiveEventsProvider, LocaleProvider } from "../../index.ts";
+import { createStaticLocaleResolver, LocaleProvider } from "../../index.ts";
 import { setDispatchListener } from "../layout/target-resolver-stub.tsx";
+import { liveEvents } from "./_kumiko-screen-helpers.tsx";
 import {
   contentSchema,
   mountProvided,
@@ -90,31 +90,16 @@ describe("NavTree provider children", () => {
 });
 
 describe("NavTree live refresh of provider children", () => {
-  function liveEvents() {
-    const listeners = new Map<string, Set<() => void>>();
-    const subscribe: LiveEventSubscriber = (entity, callback) => {
-      const set = listeners.get(entity) ?? new Set();
-      // NavTree ignores the event argument, the cast only bridges the signatures.
-      set.add(callback as () => void);
-      listeners.set(entity, set);
-      return () => {
-        set.delete(callback as () => void);
-      };
-    };
-    async function fireAndFlush(times = 1) {
-      jest.useFakeTimers();
-      try {
-        await act(async () => {
-          for (let fired = 0; fired < times; fired++) {
-            for (const listener of listeners.get("text-block") ?? []) listener();
-          }
-          jest.advanceTimersByTime(LIVE_REFETCH_COALESCE_MS);
-        });
-      } finally {
-        jest.useRealTimers();
-      }
+  async function fireAndFlush(live: ReturnType<typeof liveEvents>, times = 1) {
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        for (let fired = 0; fired < times; fired++) live.emit("text-block");
+        jest.advanceTimersByTime(LIVE_REFETCH_COALESCE_MS);
+      });
+    } finally {
+      jest.useRealTimers();
     }
-    return { subscribe, fireAndFlush };
   }
 
   test("an event of the provider's entity shows newly created nodes", async () => {
@@ -122,11 +107,11 @@ describe("NavTree live refresh of provider children", () => {
     const live = liveEvents();
     await mountProvided({
       nodes: () => pages.map(pageLeaf),
-      frame: (tree) => <LiveEventsProvider value={live.subscribe}>{tree}</LiveEventsProvider>,
+      frame: live.frame,
     });
     expect(shown("apex", "pricing")).toEqual(["apex"]);
     pages = ["apex", "hero", "pricing"];
-    await live.fireAndFlush();
+    await fireAndFlush(live);
     expect(shown("apex", "pricing")).toEqual(["apex", "pricing"]);
   });
 
@@ -145,13 +130,13 @@ describe("NavTree live refresh of provider children", () => {
     const live = liveEvents();
     const view = await mountProvided({
       provider,
-      frame: (tree) => <LiveEventsProvider value={live.subscribe}>{tree}</LiveEventsProvider>,
+      frame: live.frame,
     });
     // Differences instead of fixed counts stay robust against StrictMode double mounting.
     expect(subscribed - ended).toBe(1);
 
     const before = subscribed;
-    await live.fireAndFlush(5);
+    await fireAndFlush(live, 5);
     expect(subscribed).toBe(before + 1);
     expect(subscribed - ended).toBe(1);
     screen.getByText("apex");

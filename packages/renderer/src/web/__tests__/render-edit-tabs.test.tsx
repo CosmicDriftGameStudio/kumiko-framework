@@ -7,16 +7,14 @@ import * as z from "zod";
 import {
   type EditProps,
   editScreen,
-  fieldInput,
   isHidden,
   mount,
   rejectingWith,
   section,
   submitForm,
   toggleUrgent,
-  typeInto,
 } from "./_render-edit-stage.tsx";
-import { act, fireEvent, type MockWriteHandler, screen } from "./test-utils.tsx";
+import { act, fireEvent, inputOf, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
 
 const tab = (title: string, ...fields: EditFieldSpec[]) => ({
   id: title.toLowerCase(),
@@ -92,7 +90,7 @@ describe("RenderEdit tabs mode", () => {
     test("update keeps the tab with the excluded field read-only", () => {
       mount({ screen: excluded, initial, entityId: "42" });
       expect(tabOf("extra")).not.toBeNull();
-      const notes = fieldInput("notes");
+      const notes = inputOf("notes");
       expect(notes.disabled || notes.readOnly).toBe(true);
     });
   });

@@ -149,7 +149,9 @@ describe("table cells", () => {
       columns: [col("preview", { fileDisplay: { kind: "image" } })],
       rows: rowsOf({ preview: "https://example.test/missing.jpg" }),
     });
-    fireEvent.error(document.querySelector("tbody img") ?? document);
+    const image = document.querySelector("tbody img");
+    if (image === null) throw new Error("expected an image");
+    fireEvent.error(image);
     expect(document.querySelector("tbody img")).toBeNull();
     expect(document.querySelector("tbody svg")).not.toBeNull();
   });

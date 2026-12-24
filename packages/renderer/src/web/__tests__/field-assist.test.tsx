@@ -5,15 +5,8 @@ import { describe, expect, mock, test } from "bun:test";
 import type { EditFieldSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import { failure } from "./_action-form-stage.tsx";
-import {
-  type EditProps,
-  editScreen,
-  entityWith,
-  fieldInput,
-  mount,
-  section,
-} from "./_render-edit-stage.tsx";
-import { click, createMockDispatcher, screen, waitFor } from "./test-utils.tsx";
+import { type EditProps, editScreen, entityWith, mount, section } from "./_render-edit-stage.tsx";
+import { click, createMockDispatcher, inputOf, screen, waitFor } from "./test-utils.tsx";
 
 const boom = failure("boom");
 type Result = typeof boom | { readonly isSuccess: true; readonly data: unknown };
@@ -102,11 +95,11 @@ describe("field prefix, suffix and fillAction", () => {
       results: [answer({ suggestion: "quiet-fox" })],
       onDirtyChange,
     });
-    expect(fieldInput("slug").disabled).toBe(true);
+    expect(inputOf("slug").disabled).toBe(true);
     expect(onDirtyChange).not.toHaveBeenCalledWith(true);
 
     await fill("slug");
-    await waitFor(() => expect(fieldInput("slug").value).toBe("quiet-fox"));
+    await waitFor(() => expect(inputOf("slug").value).toBe("quiet-fox"));
     expect(asked).toEqual([{ type: "demo:query:suggest-slug", payload: { seats: 3 } }]);
     expect(onDirtyChange).toHaveBeenCalledWith(true);
     await submit();
@@ -123,7 +116,7 @@ describe("field prefix, suffix and fillAction", () => {
     showSite({ results: [result] });
     await fill(field);
     await fillError(field);
-    expect(fieldInput(field).value).toBe("");
+    expect(inputOf(field).value).toBe("");
   });
 
   test("the button is inert while the query runs and a later success clears the error", async () => {
@@ -135,7 +128,7 @@ describe("field prefix, suffix and fillAction", () => {
     await fill("slug");
     await waitFor(() => expect(fillButton("slug").disabled).toBe(true));
     pending.resolve(answer({ suggestion: "calm-owl" }));
-    await waitFor(() => expect(fieldInput("slug").value).toBe("calm-owl"));
+    await waitFor(() => expect(inputOf("slug").value).toBe("calm-owl"));
     expect(fillButton("slug").disabled).toBe(false);
     expect(screen.queryByTestId("field-fill-error-slug")).toBeNull();
   });
@@ -174,7 +167,7 @@ describe("fillAction on a date field and fillAction.visible", () => {
     showCampaign();
     const addons = screen.getByTestId("field-startsOn").querySelector("[data-slot=input-addons]");
     expect(addons?.className).toContain("flex-wrap");
-    const inputSlot = fieldInput("startsOn").closest("div[class*=flex-1]");
+    const inputSlot = inputOf("startsOn").closest("div[class*=flex-1]");
     expect(addons?.contains(inputSlot)).toBe(true);
     expect(inputSlot?.className).toContain("min-w-44");
     expect(inputSlot?.className).not.toContain("min-w-0");
@@ -183,7 +176,7 @@ describe("fillAction on a date field and fillAction.visible", () => {
   test("writes the ISO date from the query into the field", async () => {
     const { sent } = showCampaign(answer({ date: "2026-03-05" }));
     await fill("startsOn");
-    await waitFor(() => expect(fieldInput("startsOn").value).toContain("2026"));
+    await waitFor(() => expect(inputOf("startsOn").value).toContain("2026"));
     await submit();
     expect(sent.map(({ payload }) => payload)).toEqual([
       expect.objectContaining({ startsOn: "2026-03-05" }),
@@ -197,15 +190,15 @@ describe("fillAction on a date field and fillAction.visible", () => {
     showCampaign(answer({ date }));
     await fill("startsOn");
     await fillError("startsOn");
-    expect(fieldInput("startsOn").value).toBe("");
+    expect(inputOf("startsOn").value).toBe("");
   });
 
   test("the button is absent until its visible condition holds, the input stays", async () => {
     showCampaign();
     expect(screen.queryByTestId("field-fill-note")).toBeNull();
-    expect(fieldInput("note").value).toBe("");
-    await userEvent.clear(fieldInput("mode"));
-    await userEvent.type(fieldInput("mode"), "advanced");
+    expect(inputOf("note").value).toBe("");
+    await userEvent.clear(inputOf("mode"));
+    await userEvent.type(inputOf("mode"), "advanced");
     expect((await screen.findByTestId("field-fill-note")).textContent).toBe("Suggest note");
   });
 });
@@ -254,7 +247,7 @@ describe("fillAction error message and facts", () => {
     // The facts grow only this cell, so its row has to align to the top.
     expect(field.querySelector("[data-appendix-below]")).not.toBeNull();
 
-    await userEvent.type(fieldInput("code"), "x");
+    await userEvent.type(inputOf("code"), "x");
     await waitFor(() => expect(screen.queryByText("demo.fill.validUntil")).toBeNull());
   });
 });
@@ -340,12 +333,12 @@ describe("chips on a field", () => {
     showOffer();
     expect(valueChip("seats-5").textContent).toBe("5 seats");
     await click(valueChip("seats-5"));
-    expect(fieldInput("seats").value).toBe("5");
+    expect(inputOf("seats").value).toBe("5");
 
     expect(valueChip("price-300").textContent).toMatch(/^(\$|€)3/);
     expect(valueChip("price-300").getAttribute("aria-pressed")).toBe("false");
     await click(valueChip("price-300"));
-    expect(fieldInput("price").value).toMatch(/3/);
+    expect(inputOf("price").value).toMatch(/3/);
     expect(valueChip("price-300").getAttribute("aria-pressed")).toBe("true");
     expect(valueChip("price-300").querySelector("svg")).not.toBeNull();
     expect(valueChip("price-300").textContent).not.toContain("✓");

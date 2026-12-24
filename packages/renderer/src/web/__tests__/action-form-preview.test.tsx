@@ -1,6 +1,5 @@
 // The preview of an actionForm: when it asks, what it shows, how it steers the submit button.
 import { describe, expect, test } from "bun:test";
-import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import {
   type FormSetup,
   type FormSpec,
@@ -9,6 +8,7 @@ import {
   submit,
   submitButton,
 } from "./_action-form-stage.tsx";
+import { withFiles } from "./_file-meta-stage.tsx";
 import {
   fireEvent,
   inputOf,
@@ -138,18 +138,11 @@ describe("facts", () => {
     expect(byId("fact-1-line-0")?.textContent).toBe(note);
   });
 
-  test("a file fact lists the stored file with name and download link", async () => {
+  describe("a file fact", () => {
     const fileId = "11111111-2222-4333-8444-555555555555";
-    clearFileMetaCache();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      if (!String(input).startsWith("/api/files/meta?ids=")) {
-        return new Response("not found", { status: 404 });
-      }
-      const file = { id: fileId, fileName: "Letter.pdf", mimeType: "application/pdf", size: 1 };
-      return Response.json({ files: [file] });
-    }) as unknown as typeof fetch;
-    try {
+    withFiles({ [fileId]: { fileName: "Letter.pdf" } });
+
+    test("lists the stored file with name and download link", async () => {
       const facts = [
         { field: "attachment", label: "Attachment", type: "file" },
         { field: "missing", label: "Other", type: "file" },
@@ -159,10 +152,7 @@ describe("facts", () => {
       const download = byId(`fact-0-files-${fileId}-download`);
       expect(download?.getAttribute("href")).toBe(`/api/files/${fileId}`);
       expect(byId("fact-1")).toBeNull();
-    } finally {
-      globalThis.fetch = realFetch;
-      clearFileMetaCache();
-    }
+    });
   });
 });
 

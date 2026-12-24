@@ -1,6 +1,6 @@
 // Lists in sections: groups the server counts, and the letters of a list sorted by its title.
-import { describe, expect, jest, mock, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { describe, expect, mock, test } from "bun:test";
+import { fireEvent } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type {
   DataTableServerGroup,
@@ -11,7 +11,13 @@ import { screen, within } from "../../web/__tests__/test-utils.tsx";
 import { LEASE_COLUMNS, LEASE_ROWS } from "../test-setup/lease-fixture.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 import { leaseTable, renderTable, type TableProps, tap } from "./_list-stage.tsx";
-import { onPlatform, renderNative, StandInSwipeRow, setPlatform } from "./native-test-utils.tsx";
+import {
+  longPress,
+  onPlatform,
+  renderNative,
+  StandInSwipeRow,
+  setPlatform,
+} from "./native-test-utils.tsx";
 
 mockSafeAreaContext();
 const { NativeToastHost } = await import("../toast.tsx");
@@ -172,16 +178,7 @@ describe("a grouped native list", () => {
     test("a long press on a row starts the selection", () => {
       renderSwipeable();
       gone("selection-bar");
-      const row = screen.getByTestId("row-l1-open");
-      jest.useFakeTimers();
-      try {
-        fireEvent.mouseDown(row);
-        // Pressable's own hold delay is 500 ms.
-        act(() => void jest.advanceTimersByTime(550));
-      } finally {
-        jest.useRealTimers();
-      }
-      fireEvent.mouseUp(row);
+      longPress("row-l1-open");
       expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
     });
   });

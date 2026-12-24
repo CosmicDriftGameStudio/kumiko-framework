@@ -14,7 +14,6 @@ import {
   editScreen,
   entityWith,
   extensionSection,
-  fieldInput,
   isHidden,
   mount,
   mountControlled,
@@ -25,10 +24,9 @@ import {
   section,
   submitButton,
   submitForm,
-  typeInto,
   wizardScreen,
 } from "./_render-edit-stage.tsx";
-import { act, createMockDispatcher, render, screen } from "./test-utils.tsx";
+import { act, createMockDispatcher, inputOf, render, screen, typeInto } from "./test-utils.tsx";
 
 const acme = { initial: { title: "Acme", count: 0 } };
 const titleSchema = z.object({ title: z.string().min(1), count: z.number().optional() });
@@ -66,7 +64,7 @@ describe("RenderEdit wizard steps", () => {
 
     await press("render-edit-wizard-back");
     expect(isHidden("title")).toBe(false);
-    expect(fieldInput("title").value).toBe("Acme");
+    expect(inputOf("title").value).toBe("Acme");
     expect(screen.queryByTestId("field-title-errors")).toBeNull();
   });
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach } from "bun:test";
+import { afterEach, beforeEach, jest } from "bun:test";
 import { act, fireEvent, type RenderResult } from "@testing-library/react";
 import type { ContextType, ReactElement, ReactNode } from "react";
 import type { NavApi } from "../../app/nav.tsx";
@@ -73,12 +73,18 @@ export function restoreWindowSizeAfterEach(): void {
   });
 }
 
+// Pressable's own hold delay is 500 ms.
 const PRESS_HOLD_MS = 550;
 
-export async function longPress(testId: string): Promise<void> {
+export function longPress(testId: string): void {
   const target = screen.getByTestId(testId);
-  fireEvent.mouseDown(target);
-  await act(() => new Promise<void>((resolve) => setTimeout(resolve, PRESS_HOLD_MS)));
+  jest.useFakeTimers();
+  try {
+    fireEvent.mouseDown(target);
+    act(() => void jest.advanceTimersByTime(PRESS_HOLD_MS));
+  } finally {
+    jest.useRealTimers();
+  }
   fireEvent.mouseUp(target);
 }
 

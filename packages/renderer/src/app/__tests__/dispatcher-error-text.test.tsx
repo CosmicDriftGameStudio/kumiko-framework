@@ -86,6 +86,7 @@ describe("ErrorReference", () => {
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   afterEach(() => {
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
   });
 
   test("shows the full request id and copies it", async () => {

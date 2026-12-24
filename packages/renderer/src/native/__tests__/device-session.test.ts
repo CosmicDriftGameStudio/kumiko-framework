@@ -78,6 +78,9 @@ describe("registerDeviceSession", () => {
 });
 
 describe("renewDeviceSession", () => {
+  const renew = (send: FetchLike, device = DEVICE) =>
+    renewDeviceSession({ serverUrl: "http://srv", device, send, nowMs: NOW_MS });
+
   test("a renewal brings the new token, the new secret and the current user", async () => {
     let body: unknown;
     const send: FetchLike = async (_url, init) => {
@@ -91,7 +94,7 @@ describe("renewDeviceSession", () => {
     };
     // The answer carries no name, so the stored one has to survive for a start without network.
     const named = { ...DEVICE, user: { ...USER, displayName: "Ada" } };
-    const result = await renewDeviceSession({ serverUrl: "http://srv", device: named, send });
+    const result = await renew(send, named);
     expect(body).toEqual({ sessionId: "sid-1", deviceSecret: "secret-1" });
     expect(result).toEqual({
       kind: "renewed",
@@ -106,9 +109,7 @@ describe("renewDeviceSession", () => {
 
   test("401 is a refusal", async () => {
     const send: FetchLike = async () => json(401, { error: "device_session_invalid" });
-    expect(await renewDeviceSession({ serverUrl: "http://srv", device: DEVICE, send })).toEqual({
-      kind: "refused",
-    });
+    expect(await renew(send)).toEqual({ kind: "refused" });
   });
 
   test("no network or a server error never counts as a refusal", async () => {
@@ -117,9 +118,7 @@ describe("renewDeviceSession", () => {
     };
     const failing: FetchLike = async () => json(503, {});
     for (const send of [offline, failing]) {
-      expect(await renewDeviceSession({ serverUrl: "http://srv", device: DEVICE, send })).toEqual({
-        kind: "unreachable",
-      });
+      expect(await renew(send)).toEqual({ kind: "unreachable" });
     }
   });
 });

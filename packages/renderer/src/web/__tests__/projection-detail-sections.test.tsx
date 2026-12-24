@@ -390,6 +390,7 @@ describe("copy button", () => {
 
   afterEach(() => {
     if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
   });
 
   test("a copyable field copies its value; an empty value gets none", async () => {

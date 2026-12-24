@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -14,6 +14,7 @@ const { SystemControlsContext } = await import("../system-controls.ts");
 const { AndroidSwitch } = await import("../../native-android/android-switch.tsx");
 const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+const { longPress } = await import("./native-test-utils.tsx");
 
 afterEach(cleanup);
 
@@ -31,8 +32,6 @@ function rgb(hex: string): string {
 function backgroundOf(testId: string): string {
   return getComputedStyle(screen.getByTestId(testId)).backgroundColor;
 }
-
-const PRESS_HOLD_MS = 550;
 
 describe("the floating action button", () => {
   const targets = [{ key: "create", label: "Neu", onPress: () => {} }];
@@ -53,7 +52,7 @@ describe("the floating action button", () => {
 describe("the selected row on Android", () => {
   beforeEach(() => setPlatform("android"));
 
-  test("a long press marks the row as secondary container and its avatar circle in the contrasting on-container colour", async () => {
+  test("a long press marks the row as secondary container and its avatar circle in the contrasting on-container colour", () => {
     render(
       <NativeDataTable
         columns={LEASE_COLUMNS}
@@ -61,12 +60,7 @@ describe("the selected row on Android", () => {
         rowActions={[{ id: "print", label: "Drucken", onTrigger: () => {} }]}
       />,
     );
-    const target = screen.getByTestId("row-l1-open");
-    fireEvent.mouseDown(target);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, PRESS_HOLD_MS));
-    });
-    fireEvent.mouseUp(target);
+    longPress("row-l1-open");
     expect(backgroundOf("row-checked")).toBe(rgb(COLORS.onSecondaryContainer));
     expect(backgroundOf("row-l1")).toBe(rgb(COLORS.secondaryContainer));
   });

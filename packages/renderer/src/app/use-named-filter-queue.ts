@@ -19,7 +19,7 @@ export function useNamedFilterQueue({
   listPayloadFor,
 }: {
   readonly screen: EntityListScreenDefinition;
-  readonly urlState: ListUrlStateApi;
+  readonly urlState: Pick<ListUrlStateApi, "q" | "namedFilter" | "setNamedFilter">;
   readonly userRoles: readonly string[] | undefined;
   readonly translate: Translate;
   readonly filterPayload: readonly unknown[];

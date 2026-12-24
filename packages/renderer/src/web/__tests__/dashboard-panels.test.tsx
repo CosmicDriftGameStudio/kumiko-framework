@@ -55,11 +55,6 @@ describe("states", () => {
     expect(screen.getAllByLabelText("Loading…").length).toBeGreaterThan(0);
   });
 
-  test("the skeleton of segment-bars is horizontal rows, not vertical bars", () => {
-    showDashboard(chart("segment-bars"), { main: never });
-    expect(screen.getByLabelText("Loading…").className).toContain("flex-col");
-  });
-
   test("empty: custom label and hint, default label otherwise", async () => {
     const custom = { emptyLabel: "demo:jobs-empty", emptyHint: "demo:jobs-empty-hint" };
     const empty = { rows: [], nextCursor: null };

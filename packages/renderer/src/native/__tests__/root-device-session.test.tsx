@@ -32,7 +32,7 @@ const STORED_DEVICE = {
   sessionId: "sid-1",
   deviceSecret: "secret-1",
   user: SESSION_USER,
-  expiresAt: "2027-01-15T12:00:00.000Z",
+  expiresAt: new Date((FUTURE_EXP + 30 * 24 * 60 * 60) * 1000).toISOString(),
 };
 const STORED_SESSION = {
   [TOKEN_KEY]: SIGNED_IN_TOKEN,

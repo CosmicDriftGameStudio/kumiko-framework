@@ -34,7 +34,7 @@ const swipes = () => screen.queryAllByTestId(/^swipe-/).map((node) => node.datas
 /** Long-presses the first row, taps the others and returns what the delete question says. */
 async function askToDelete(...alsoSelected: string[]) {
   const alert = spyOn(Alert, "alert").mockImplementation(() => {});
-  await longPress("row-l1-open");
+  longPress("row-l1-open");
   for (const testId of alsoSelected) fireEvent.click(screen.getByTestId(testId));
   fireEvent.click(screen.getByTestId("selection-delete"));
   const [title, message, buttons] = alert.mock.calls[0] ?? [];
@@ -46,11 +46,11 @@ async function askToDelete(...alsoSelected: string[]) {
 describe("on Android", () => {
   onPlatform("android");
 
-  test("a dangerous action that is no delete has no swipe and no delete button", async () => {
+  test("a dangerous action that is no delete has no swipe and no delete button", () => {
     const onTrigger = mock(() => {});
     renderList([action("revoke", { confirm: "Alle Sitzungen enden sofort", onTrigger })]);
     expect(swipes()).toStrictEqual([]);
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
     expect(screen.queryByTestId("selection-delete")).toBeNull();
     expect(onTrigger).not.toHaveBeenCalled();

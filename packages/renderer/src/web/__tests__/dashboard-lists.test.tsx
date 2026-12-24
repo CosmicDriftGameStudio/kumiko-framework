@@ -403,7 +403,7 @@ describe("rowLink", () => {
   test.each([
     ["a string", "e0", /task-detail.*e0/],
     ["a number", 7, /task-detail.*7/],
-    ["null opens the screen without an id", null, /^(?!.*null)/],
+    ["null opens the screen without an id", null, /^(?!.*null).*task-detail/],
   ])("paramField value %s", async (_name, target, href) => {
     await showLinked(toDetail, { ...task, target });
     expect(hrefOf(openLinks()[0])).toMatch(href);

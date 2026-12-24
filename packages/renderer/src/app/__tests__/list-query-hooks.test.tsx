@@ -10,7 +10,6 @@ import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { QueryResult } from "../../headless/index.ts";
-import type { ListUrlStateApi } from "../../hooks/use-list-url-state.ts";
 import { createMockDispatcher, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { namedFilterCountPayload } from "../named-filter-facet.ts";
 import { useEntityRangeFacets } from "../use-entity-range-facets.ts";
@@ -167,7 +166,7 @@ describe("empty state of a named filter", () => {
       q: "",
       namedFilter,
       setNamedFilter: (id: string | undefined) => chosen.push(id),
-    } as unknown as ListUrlStateApi;
+    };
     const { result } = renderHook(() =>
       useNamedFilterQueue({
         screen: definition,

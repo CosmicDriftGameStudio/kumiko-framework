@@ -24,9 +24,10 @@ import {
   TextField,
 } from "../widgets/form-fields.tsx";
 import { Field, Input } from "./_primitives-helpers.tsx";
-import { editScreen, entityWith, fieldInput } from "./_render-edit-stage.tsx";
+import { editScreen, entityWith } from "./_render-edit-stage.tsx";
 import {
   createMockDispatcher,
+  inputOf,
   mountScreen,
   precedes,
   render,
@@ -225,7 +226,7 @@ describe("field renderer", () => {
   test("a format on a readOnly field shows the formatted value instead of an input", () => {
     showStatus("4200", { readOnly: true, renderer: currency });
     expect(screen.getByTestId("field-value-status").textContent).toBe("42,00\u00a0€");
-    expect(fieldInput("status")).toBeNull();
+    expect(screen.getByTestId("field-status").querySelector("input")).toBeNull();
   });
 
   test("a component on a readOnly field gets value, row and column", () => {
@@ -239,7 +240,7 @@ describe("field renderer", () => {
   // A renderer is no widget: applied to an editable field it would make it un-editable.
   test("on an editable field the renderer is ignored, the input stays", () => {
     showStatus("42", { renderer: currency });
-    expect(fieldInput("status").value).toBe("42");
+    expect(inputOf("status").value).toBe("42");
   });
 });
 

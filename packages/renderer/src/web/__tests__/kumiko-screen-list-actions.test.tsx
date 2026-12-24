@@ -5,11 +5,10 @@ import type {
   ScreenDefinition,
   ToolbarAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactNode } from "react";
 import type { DispatcherError } from "../../headless/index.ts";
-import { NavProvider, type NavTarget } from "../../index.ts";
-import { useBrowserNavApi } from "../app/nav.tsx";
+import type { NavTarget } from "../../index.ts";
 import { ToastProvider } from "../primitives/toast.tsx";
+import { BrowserNav, goTo, param, path, resetUrlAfterEach } from "./_browser-nav-stage.tsx";
 import {
   actionForm,
   alpha,
@@ -21,6 +20,8 @@ import {
   taskList,
 } from "./_kumiko-screen-helpers.tsx";
 import { screen, waitFor } from "./test-utils.tsx";
+
+resetUrlAfterEach();
 
 const rows = { data: { rows: [alpha], nextCursor: null } };
 const withRowActions = (...rowActions: RowAction[]) => taskList({ rowActions });
@@ -256,15 +257,15 @@ describe("KumikoScreen: navigating list actions", () => {
   });
 
   test("row action with the real useBrowserNavApi → path + ?param on the new URL", async () => {
-    window.history.replaceState(null, "", "/task-list");
+    goTo("/task-list");
     const params = { map: { from: "title" } };
     await openTasks(withRowActions({ ...edit, entityId: "id", params }), {
       ...rows,
       frame: (view) => <BrowserNav>{view}</BrowserNav>,
     });
     await press("row-r1-action-edit");
-    await waitFor(() => expect(window.location.pathname).toBe("/task-edit/r1"));
-    expect(new URLSearchParams(window.location.search).get("from")).toBe("Alpha");
+    await waitFor(() => expect(path()).toBe("/task-edit/r1"));
+    expect(param("from")).toBe("Alpha");
   });
 
   // The target screen is itself the confirmation, so danger must not force a dialog.
@@ -291,8 +292,3 @@ describe("KumikoScreen: navigating list actions", () => {
     noDialog("render-list-toolbar-action-edit");
   });
 });
-
-/** Real browser navigation, as opposed to the recording one of mountScreen. */
-function BrowserNav({ children }: { readonly children: ReactNode }) {
-  return <NavProvider value={useBrowserNavApi({ hasWorkspaces: false })}>{children}</NavProvider>;
-}
