@@ -696,6 +696,8 @@ describe("Material chips on Android", () => {
   });
 });
 
+const Hidden = () => null;
+
 describe("the list header slot", () => {
   test("stacked notices keep a gap between them", () => {
     render(
@@ -713,5 +715,28 @@ describe("the list header slot", () => {
     const slot = screen.getByText("Refused").closest("[role=alert]")?.parentElement;
     expect(slot).not.toBeNull();
     expect(getComputedStyle(slot as HTMLElement).gap).toBe("12px");
+  });
+
+  test("a mounted header that draws nothing takes no room", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        testId="l"
+        headerSlot={<Hidden />}
+      />,
+    );
+    // happy-dom lays nothing out: report the heights the way the layout observer would.
+    const content = [...screen.getByTestId("l").querySelectorAll("*")].find(
+      (node) => Reflect.has(node, "__reactLayoutHandler") && node.childElementCount === 0,
+    );
+    const marginAt = (height: number) => {
+      act(() =>
+        Reflect.get(content ?? {}, "__reactLayoutHandler")({ nativeEvent: { layout: { height } } }),
+      );
+      const slot = content?.parentElement;
+      return slot ? getComputedStyle(slot).marginTop : undefined;
+    };
+    expect([marginAt(0), marginAt(40)]).toEqual(["0px", "12px"]);
   });
 });

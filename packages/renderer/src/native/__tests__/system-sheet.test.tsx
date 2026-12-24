@@ -162,6 +162,7 @@ await import("../test-setup/react-native-web-alias.ts");
 const { NativeFormSheet, SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
   "../system-sheet.tsx"
 );
+const { stackEntryOptions } = await import("../sheet-header.tsx");
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 const { ChoiceList } = await import("../choice-list.tsx");
 const { SheetHeaderContext } = await import("../sheet-header-context.ts");
@@ -272,6 +273,8 @@ describe("sheetPresentationOf", () => {
     Object.defineProperty(Platform, "isPad", { value: true, configurable: true });
     try {
       expect(sheetPresentationOf(false, "close")).toEqual({ presentation: "formSheet" });
+      const page = { title: "T", asSheet: true, cancelLabel: "Cancel", onCancel: () => {} };
+      expect(stackEntryOptions(page).presentation).toBe("formSheet");
       expect(sheetPresentationOf(true, "back").presentation).toBe("containedModal");
     } finally {
       Object.defineProperty(Platform, "OS", { value: os, configurable: true });

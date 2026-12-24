@@ -93,12 +93,13 @@ function stubDispatcher(): Dispatcher {
 
 // Mirrors the web table's contract: a toggle per row, the expansion rendered
 // under an open row, and row actions as plain buttons.
+const noop = (): ReactNode => null;
 // "hold" keeps the sub-list element from the tap, the way a native row's detail page does.
 const ExpandingTable: ComponentType<DataTableProps> = (props) => {
-  const [held, setHeld] = useState<{ readonly content: () => ReactNode }>();
+  const [held, setHeld] = useState<() => ReactNode>(() => noop);
   return (
     <div>
-      {held?.content()}
+      {held()}
       {props.rows.map((row) => (
         <div key={row.id} data-testid={`row-${row.id}`}>
           {props.renderExpandedRow !== undefined && (
@@ -109,13 +110,11 @@ const ExpandingTable: ComponentType<DataTableProps> = (props) => {
               onClick={() => props.onToggleRowExpanded?.(row.id)}
             />
           )}
-          {props.renderExpandedRow !== undefined && (
-            <button
-              type="button"
-              data-testid={`hold-${row.id}`}
-              onClick={() => setHeld({ content: () => props.renderExpandedRow?.(row) })}
-            />
-          )}
+          <button
+            type="button"
+            data-testid={`hold-${row.id}`}
+            onClick={() => setHeld(() => () => props.renderExpandedRow?.(row))}
+          />
           {(props.rowActions ?? []).map((action) => (
             <button
               key={action.id}
@@ -135,7 +134,6 @@ const ExpandingTable: ComponentType<DataTableProps> = (props) => {
   );
 };
 
-const noop = (): ReactNode => null;
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
 const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) => (
   <button type="button" data-testid={testId} onClick={() => void onClick?.()}>
@@ -144,10 +142,10 @@ const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) =
 );
 
 const TestCard: ComponentType<CardProps> = ({ children, slots }) => (
-  <>
+  <div>
     {slots?.headerActions}
     {children}
-  </>
+  </div>
 );
 
 const testPrimitives = createStubPrimitives({
@@ -171,6 +169,11 @@ const testPrimitives = createStubPrimitives({
   Link: noop,
 });
 
+function writeAction(id: string) {
+  const handler = `campaigns:write:campaign:${id}`;
+  return { kind: "writeHandler" as const, id, label: id, handler };
+}
+
 function buildSchema(withExpandableRow: boolean): FeatureSchema {
   const entity: EntityDefinition = {
     name: "item",
@@ -190,14 +193,7 @@ function buildSchema(withExpandableRow: boolean): FeatureSchema {
     type: "entityList",
     entity: "campaign",
     columns: ["name"],
-    rowActions: [
-      {
-        kind: "writeHandler",
-        id: "add-post",
-        label: "Add post",
-        handler: "campaigns:write:campaign:add-post",
-      },
-    ],
+    rowActions: [writeAction("add-post")],
     ...(withExpandableRow && {
       expandableRow: {
         kind: "relatedList",
@@ -205,14 +201,7 @@ function buildSchema(withExpandableRow: boolean): FeatureSchema {
         query: CHILD_QN,
         parentFilter: { field: "campaign" },
         columns: [{ field: "datum", label: "Date" }],
-        actions: [
-          {
-            kind: "writeHandler",
-            id: "plan",
-            label: "Plan",
-            handler: "campaigns:write:campaign:plan",
-          },
-        ],
+        actions: [writeAction("plan")],
         rowActions: [
           {
             kind: "writeHandler",
@@ -334,14 +323,9 @@ describe("entityList expandableRow", () => {
     renderListScreen();
     await mountedParentList();
     fireEvent.click(screen.getByTestId("hold-campaign-1"));
-    const action = await waitFor(() => screen.getByTestId(actionTestId));
     await waitFor(() => screen.getByTestId("action-post-of-campaign-1-mark-posted"));
     const childBefore = callsFor(CHILD_QN).length;
-
-    await act(async () => {
-      fireEvent.click(action);
-    });
-
+    fireEvent.click(screen.getByTestId(actionTestId));
     await waitFor(() => expect(callsFor(CHILD_QN)).toHaveLength(childBefore + 1));
   });
 

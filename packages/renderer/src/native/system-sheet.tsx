@@ -23,7 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeButton } from "./button.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
@@ -37,7 +37,7 @@ import {
 import { navigationThemeOf } from "./navigation-theme.ts";
 import { NativeSheet as ChromeSheet, type SheetProps } from "./sheet.tsx";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
-import { sheetLeftItemOptions } from "./sheet-header.tsx";
+import { risingSheetPresentation, sheetLeftItemOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createSheetStack, type SheetEntry, type SheetStack } from "./sheet-stack.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -164,9 +164,7 @@ export function sheetPresentationOf(
       sheetGrabberVisible: true,
     };
   }
-  // A modal page fills an upright iPad edge to edge; the system's own tasks rise there as a narrow sheet in the middle.
-  const isTablet = Platform.OS === "ios" && Platform.isPad;
-  return { presentation: isTablet ? "formSheet" : "modal" };
+  return { presentation: risingSheetPresentation() };
 }
 
 function AnchorScreen(): ReactNode {

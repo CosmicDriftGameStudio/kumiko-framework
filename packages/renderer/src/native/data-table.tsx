@@ -83,7 +83,9 @@ const tableStyles = createThemedStyles((colors) => {
     sliced: { paddingBottom: 32 },
     belowFab: { paddingBottom: FAB_CLEARANCE },
     aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
-    headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12, gap: 12 },
+    headerSlot: { marginHorizontal: 16 },
+    headerSlotFilled: { marginVertical: 12 },
+    headerSlotContent: { gap: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",
@@ -298,6 +300,22 @@ function ListEmpty({
     >
       {props.emptyState}
     </EmptyStateLayout>
+  );
+}
+
+/** A mounted header may draw nothing, e.g. a usage bar far below its limit: its margins count only once it has a height. */
+function HeaderSlot({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(tableStyles);
+  const [filled, setFilled] = useState(false);
+  return (
+    <View style={[styles.headerSlot, filled && styles.headerSlotFilled]}>
+      <View
+        style={styles.headerSlotContent}
+        onLayout={(event) => setFilled(event.nativeEvent.layout.height > 0)}
+      >
+        {children}
+      </View>
+    </View>
   );
 }
 
@@ -545,9 +563,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
           ListHeaderComponent={
             <>
               {collapsingTitle.largeTitle}
-              {props.headerSlot === undefined ? null : (
-                <View style={styles.headerSlot}>{props.headerSlot}</View>
-              )}
+              {props.headerSlot === undefined ? null : <HeaderSlot>{props.headerSlot}</HeaderSlot>}
               {pageChips}
               {toolbar}
             </>
