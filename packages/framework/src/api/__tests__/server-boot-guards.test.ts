@@ -1,7 +1,11 @@
-// buildServer boot-time guards + httpRoute verb wiring (PUT branch).
+// What buildServer refuses to boot with, what it boots with, and what it only warns about.
 
 import { describe, expect, spyOn, test } from "bun:test";
-import type { FileProviderResolver } from "@cosmicdrift/kumiko-types/file-provider-resolver-types";
+import {
+  consoleCallsMentioning,
+  withEnv,
+  withEnvForEachTest,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   createEntity,
@@ -9,7 +13,6 @@ import {
   createRegistry,
   createTextField,
   defineFeature,
-  defineQueryHandler,
   EXT_PRINCIPAL_STATUS,
   EXT_TENANT_LIFECYCLE_STATUS,
 } from "../../engine/index.ts";
@@ -17,643 +20,315 @@ import { SEED_MODE_ENV } from "../../event-store/seed-clock.ts";
 import { createInMemorySearchAdapter } from "../../search/index.ts";
 import { buildServer } from "../server.ts";
 import { createSseBroker } from "../sse-broker.ts";
+import { TEST_JWT_SECRET } from "./auth-stage.ts";
 
-const JWT_SECRET = "server-boot-guards-test-secret-min-32-chars";
+type Features = Parameters<typeof createRegistry>[0];
+type ServerOptions = Partial<Parameters<typeof buildServer>[0]>;
 
-// Find the "[kumiko:boot] ... SearchAdapter" line among all console.warn calls
-// so the unrelated instanceIdWasRandom warning (fires whenever
-// KUMIKO_INSTANCE_ID is unset, as it is in this test run) can't false-fire
-// or hide the assertion.
-function searchAdapterWarning(calls: unknown[][]): string | undefined {
-  const hit = calls.find(
-    (args) => typeof args[0] === "string" && args[0].includes("SearchAdapter is wired"),
-  );
-  return hit ? String(hit[0]) : undefined;
+const boot = (features: Features, options: ServerOptions = {}) =>
+  buildServer({
+    registry: createRegistry(features),
+    context: {},
+    jwtSecret: TEST_JWT_SECRET,
+    ...options,
+  });
+
+/** The boot warnings that contain `fragment`; other warnings of the same boot do not count. */
+function bootWarnings(fragment: string, features: Features, options?: ServerOptions): string[] {
+  using warn = spyOn(console, "warn").mockImplementation(() => {});
+  boot(features, options);
+  return consoleCallsMentioning(warn, fragment).map(([text]) => String(text));
 }
 
-describe("buildServer — cross-replica fanout warning", () => {
-  function fanoutWarning(calls: unknown[][]): string | undefined {
-    const hit = calls.find(
-      (args) => typeof args[0] === "string" && args[0].includes("cross-replica fanout disabled"),
-    );
-    return hit ? String(hit[0]) : undefined;
-  }
+const text = { personal: false, reason: "test_fixture" } as const;
 
-  test("warns loudly when no REDIS_URL selects the process-local SSE broker", () => {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    const previousRedisUrl = process.env["REDIS_URL"];
-    delete process.env["REDIS_URL"];
-    try {
-      buildServer({ registry: createRegistry([]), context: {}, jwtSecret: JWT_SECRET });
-      expect(fanoutWarning(calls)).toContain("REDIS_URL is not set");
-    } finally {
-      if (previousRedisUrl !== undefined) process.env["REDIS_URL"] = previousRedisUrl;
-      spy.mockRestore();
-    }
+const fileField = defineFeature("needs-files", (r) => {
+  r.entity(
+    createEntity({
+      name: "doc",
+      table: "boot_guard_docs",
+      fields: { title: createTextField(text), attachment: createFileField() },
+    }),
+  );
+});
+
+const payloadLimitedWrite = defineFeature("payload-limited", (r) => {
+  r.writeHandler({
+    name: "request",
+    schema: z.object({ email: z.string() }),
+    handler: async () => ({ isSuccess: true, data: {} }),
+    access: { roles: ["anonymous"] },
+    rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
+    additionalRateLimits: [{ per: { payloadField: "email" }, limit: 3, windowSeconds: 86400 }],
+  });
+});
+
+const payloadLimitedQuery = defineFeature("query-limited", (r) => {
+  r.queryHandler({
+    name: "lookup",
+    schema: z.object({ caseId: z.string() }),
+    handler: async () => ({}),
+    access: { roles: ["anonymous"] },
+    rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
+    additionalRateLimits: [
+      { per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 },
+    ],
+  });
+});
+
+const decision = {
+  allowed: true,
+  limit: 1,
+  remaining: 1,
+  retryAfterSeconds: 0,
+  windowSeconds: 60,
+  resetAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+};
+const rateLimit = {
+  enforce: async () => decision,
+  enforceAll: async (requests: readonly unknown[]) => requests.map(() => decision),
+  check: async () => decision,
+  peek: async () => decision,
+};
+
+// Short handler names become `<feature>:query:<name>`, so this feature has to be named "tenant".
+const memberships = defineFeature("tenant", (r) => {
+  r.queryHandler({
+    name: "memberships",
+    schema: z.object({ userId: z.string() }),
+    handler: async () => [],
+    access: { roles: ["all"] },
+  });
+});
+const auth = { membershipQuery: "tenant:query:memberships" };
+
+const principalStatus = {
+  resolveStatus: async () => "active" as const,
+  resolveProfile: async () => ({ globalRoles: [] }),
+};
+const principalProvider = defineFeature("principal", (r) => {
+  r.extendsRegistrar(EXT_PRINCIPAL_STATUS, {});
+  r.applyExtension({ name: EXT_PRINCIPAL_STATUS, entity: "principal", ...principalStatus });
+});
+const secondPrincipalProvider = defineFeature("principal-2", (r) => {
+  r.applyExtension({ name: EXT_PRINCIPAL_STATUS, entity: "principal-2", ...principalStatus });
+});
+
+const lifecycleStatus = { resolveStatus: async () => null };
+const lifecycleProvider = defineFeature("lifecycle", (r) => {
+  r.extendsRegistrar(EXT_TENANT_LIFECYCLE_STATUS, {});
+  r.applyExtension({ name: EXT_TENANT_LIFECYCLE_STATUS, entity: "lifecycle", ...lifecycleStatus });
+});
+const secondLifecycleProvider = defineFeature("lifecycle-2", (r) => {
+  r.applyExtension({
+    name: EXT_TENANT_LIFECYCLE_STATUS,
+    entity: "lifecycle-2",
+    ...lifecycleStatus,
+  });
+});
+
+const _fileProviderResolver = async (): Promise<never> => {
+  throw new Error("provider resolution is not exercised at boot");
+};
+
+describe("buildServer refuses to boot", () => {
+  test.each<[string, Features, ServerOptions, RegExp]>([
+    ["a file field without a provider", [fileField], {}, /no file-storage provider is mounted/],
+    [
+      "a global rate limit without a resolver",
+      [],
+      { rateLimit: { global: { limit: 100, windowSeconds: 60 } } },
+      /rateLimit middleware requested but no resolver available/,
+    ],
+    [
+      "a payload limit on a write handler without a resolver",
+      [payloadLimitedWrite],
+      {},
+      /payload-limited:write:request/,
+    ],
+    [
+      "a payload limit on a query handler without a resolver",
+      [payloadLimitedQuery],
+      {},
+      /query-limited:query:lookup/,
+    ],
+    [
+      "a registered membershipQuery without a principalStatus provider",
+      [memberships],
+      { auth },
+      /no feature provides the "principalStatus" contract/,
+    ],
+    [
+      "two principalStatus providers",
+      [memberships, principalProvider, secondPrincipalProvider],
+      { auth },
+      /2 features provide the "principalStatus" contract/,
+    ],
+    [
+      "a tenant lifecycle provider without context.db",
+      [lifecycleProvider],
+      {},
+      /tenantLifecycleStatus provider is mounted .* but context\.db is missing/,
+    ],
+    [
+      "two tenant lifecycle providers",
+      [lifecycleProvider, secondLifecycleProvider],
+      {},
+      /multiple "tenantLifecycleStatus" providers registered/,
+    ],
+    [
+      "a file provider resolver without context.db",
+      [],
+      { context: { _fileProviderResolver } },
+      /file routes require db in context/,
+    ],
+  ])("%s", (_case, features, options, message) => {
+    expect(() => boot(features, options)).toThrow(message);
+  });
+});
+
+describe("buildServer boots", () => {
+  test.each<[string, Features, ServerOptions]>([
+    ["a payload limit with a resolver", [payloadLimitedWrite], { context: { rateLimit } }],
+    ["one principalStatus provider", [memberships, principalProvider], { auth }],
+    ["a membershipQuery whose handler is not registered at all", [], { auth }],
+    ["no tenant lifecycle provider", [], {}],
+  ])("%s", (_case, features, options) => {
+    expect(() => boot(features, options)).not.toThrow();
   });
 
-  test("stays silent when the caller injects its own SSE broker", () => {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    const previousRedisUrl = process.env["REDIS_URL"];
-    delete process.env["REDIS_URL"];
-    try {
-      buildServer({
-        registry: createRegistry([]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        sseBroker: createSseBroker(),
+  test("a feature's PUT httpRoute reaches the declared handler", async () => {
+    const putRoute = defineFeature("put-route", (r) => {
+      r.httpRoute({
+        method: "PUT",
+        path: "/resource/42",
+        anonymous: true,
+        handler: (c) => c.json({ method: "PUT", ok: true }),
       });
-      expect(fanoutWarning(calls)).toBeUndefined();
-    } finally {
-      if (previousRedisUrl !== undefined) process.env["REDIS_URL"] = previousRedisUrl;
-      spy.mockRestore();
-    }
-  });
-});
-
-describe("buildServer — file-storage provider guard", () => {
-  const fileFieldFeature = defineFeature("needs-files", (r) => {
-    r.entity(
-      createEntity({
-        name: "doc",
-        table: "boot_guard_docs",
-        fields: {
-          title: createTextField({ personal: false, reason: "test_fixture" }),
-          attachment: createFileField(),
-        },
-      }),
-    );
-  });
-
-  test("throws when registry declares file fields but no provider is mounted", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([fileFieldFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      }),
-    ).toThrow(/no file-storage provider is mounted/);
-  });
-});
-
-describe("buildServer — rateLimit resolver guard", () => {
-  test("throws when L1 global middleware requested without resolver", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        rateLimit: { global: { limit: 100, windowSeconds: 60 } },
-      }),
-    ).toThrow(/rateLimit middleware requested but no resolver available/);
-  });
-});
-
-describe("buildServer — payload rate limits need a resolver", () => {
-  const payloadLimitedFeature = defineFeature("payload-limited", (r) => {
-    r.writeHandler({
-      name: "request",
-      schema: z.object({ email: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: { roles: ["anonymous"] },
-      rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
-      additionalRateLimits: [{ per: { payloadField: "email" }, limit: 3, windowSeconds: 86400 }],
     });
-  });
 
-  test("throws at boot naming the handler when no resolver can be built", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([payloadLimitedFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      }),
-    ).toThrow(/payload-limited:write:request/);
-  });
+    const res = await boot([putRoute]).app.request("/resource/42", { method: "PUT" });
 
-  test("throws at boot naming a query handler with payload buckets when no resolver can be built", () => {
-    const queryLimitedFeature = defineFeature("query-limited", (r) => {
-      r.queryHandler({
-        name: "lookup",
-        schema: z.object({ caseId: z.string() }),
-        handler: async () => ({}),
-        access: { roles: ["anonymous"] },
-        rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
-        additionalRateLimits: [
-          { per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 },
-        ],
-      });
-    });
-    expect(() =>
-      buildServer({
-        registry: createRegistry([queryLimitedFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      }),
-    ).toThrow(/query-limited:query:lookup/);
-  });
-
-  test("boots when the caller supplies a resolver", () => {
-    const decision = {
-      allowed: true,
-      limit: 1,
-      remaining: 1,
-      retryAfterSeconds: 0,
-      windowSeconds: 60,
-      resetAt: Temporal.Now.instant(),
-    };
-    const resolver = {
-      enforce: async () => decision,
-      enforceAll: async (requests: readonly unknown[]) => requests.map(() => decision),
-      check: async () => decision,
-      peek: async () => decision,
-    };
-    expect(() =>
-      buildServer({
-        registry: createRegistry([payloadLimitedFeature]),
-        context: { rateLimit: resolver },
-        jwtSecret: JWT_SECRET,
-      }),
-    ).not.toThrow();
-  });
-});
-
-describe("buildServer — tenant/user rate limits need a resolver", () => {
-  function featureWith(per: "ip" | "tenant" | "user+handler", kind: "write" | "query") {
-    return defineFeature("limited", (r) => {
-      const rateLimit = { per, limit: 10, windowSeconds: 60 };
-      if (kind === "write") {
-        r.writeHandler({
-          name: "act",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: {} }),
-          access: { roles: ["anonymous"] },
-          rateLimit,
-        });
-      } else {
-        r.queryHandler({
-          name: "look",
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { roles: ["anonymous"] },
-          rateLimit,
-        });
-      }
-    });
-  }
-
-  function bootWarningTexts(feature: ReturnType<typeof featureWith>): string[] {
-    const texts: string[] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      if (typeof args[0] === "string") texts.push(args[0]);
-    });
-    try {
-      buildServer({ registry: createRegistry([feature]), context: {}, jwtSecret: JWT_SECRET });
-    } finally {
-      spy.mockRestore();
-    }
-    return texts.filter((text) => text.includes("non-ip") || text.includes("tenant/user"));
-  }
-
-  test("a tenant bucket on a write handler boots and warns naming the handler", () => {
-    const [warning] = bootWarningTexts(featureWith("tenant", "write"));
-    expect(warning).toContain("limited:write:act");
-    expect(warning).toContain("500");
-    expect(warning).toContain("context.rateLimit");
-  });
-
-  test("a user+handler bucket on a query handler warns naming the handler", () => {
-    const [warning] = bootWarningTexts(featureWith("user+handler", "query"));
-    expect(warning).toContain("limited:query:look");
-  });
-
-  test("an ip-only bucket boots silently without a resolver", () => {
-    expect(bootWarningTexts(featureWith("ip", "write"))).toEqual([]);
-  });
-});
-
-describe("buildServer — feature httpRoute PUT mounting", () => {
-  const putFeature = defineFeature("put-route", (r) => {
-    r.httpRoute({
-      method: "PUT",
-      path: "/resource/42",
-      anonymous: true,
-      handler: (c) => c.json({ method: "PUT", ok: true }),
-    });
-  });
-
-  const { app } = buildServer({
-    registry: createRegistry([putFeature]),
-    context: {},
-    jwtSecret: JWT_SECRET,
-  });
-
-  test("PUT /resource/42 reaches the declared handler", async () => {
-    const res = await app.request("/resource/42", { method: "PUT" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ method: "PUT", ok: true });
   });
 });
 
-describe("buildServer — search-adapter boot warning", () => {
-  const searchableFeature = defineFeature("has-search", (r) => {
+function searchable(entity: string, options: { field: boolean; screen?: false }) {
+  return defineFeature("search-probe", (r) => {
     r.entity(
       createEntity({
-        name: "note",
-        table: "boot_guard_notes",
-        fields: {
-          title: createTextField({ personal: false, reason: "test_fixture", searchable: true }),
-        },
-      }),
-    );
-    r.screen({ id: "note-list", type: "entityList", entity: "note", columns: ["title"] });
-  });
-
-  const nonSearchableFeature = defineFeature("no-search", (r) => {
-    r.entity(
-      createEntity({
-        name: "note",
-        table: "boot_guard_plain_notes",
-        fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.screen({ id: "note-list", type: "entityList", entity: "note", columns: ["title"] });
-  });
-
-  // Pins the `screen.searchable === false` exclusion specifically: without
-  // it, this would false-positive purely off the entity having a searchable
-  // field, ignoring that the screen (whitelisted per entity-list-screens.ts
-  // SEARCHABLE_FALSE_WHITELIST) never renders the search box.
-  const explicitlyNonSearchableScreenFeature = defineFeature("opted-out-search", (r) => {
-    r.entity(
-      createEntity({
-        name: "download-attempt",
-        table: "boot_guard_download_attempts",
-        fields: {
-          title: createTextField({ personal: false, reason: "test_fixture", searchable: true }),
-        },
+        name: entity,
+        table: "boot_guard_search",
+        fields: { title: createTextField({ ...text, searchable: options.field }) },
       }),
     );
     r.screen({
-      id: "download-attempt-list",
+      id: `${entity}-list`,
       type: "entityList",
-      entity: "download-attempt",
+      entity,
       columns: ["title"],
-      searchable: false,
+      searchable: options.screen,
     });
   });
+}
 
-  test("warns naming the entity when a searchable screen has no context.searchAdapter", () => {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
+const act = { schema: z.object({}), access: { roles: ["anonymous"] } };
+const limitedWrite = (per: "ip" | "tenant") =>
+  defineFeature("limited", (r) => {
+    r.writeHandler({
+      name: "act",
+      ...act,
+      handler: async () => ({ isSuccess: true, data: {} }),
+      rateLimit: { per, limit: 10, windowSeconds: 60 },
     });
-    try {
-      buildServer({
-        registry: createRegistry([searchableFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      });
-      const logged = searchAdapterWarning(calls);
-      expect(logged).toBeDefined();
-      expect(logged).toContain("note");
-    } finally {
-      spy.mockRestore();
-    }
   });
-
-  test("stays silent when context.searchAdapter is wired", () => {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    try {
-      buildServer({
-        registry: createRegistry([searchableFeature]),
-        context: { searchAdapter: createInMemorySearchAdapter() },
-        jwtSecret: JWT_SECRET,
-      });
-      expect(searchAdapterWarning(calls)).toBeUndefined();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test("stays silent when no screen has a searchable field", () => {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    try {
-      buildServer({
-        registry: createRegistry([nonSearchableFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      });
-      expect(searchAdapterWarning(calls)).toBeUndefined();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test("stays silent when the entity has a searchable field but the screen opts out (searchable: false)", () => {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    try {
-      buildServer({
-        registry: createRegistry([explicitlyNonSearchableScreenFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      });
-      expect(searchAdapterWarning(calls)).toBeUndefined();
-    } finally {
-      spy.mockRestore();
-    }
+const limitedQuery = defineFeature("limited", (r) => {
+  r.queryHandler({
+    name: "look",
+    ...act,
+    handler: async () => ({}),
+    rateLimit: { per: "user+handler", limit: 10, windowSeconds: 60 },
   });
 });
 
-describe("buildServer — auth membershipQuery requires a principalStatus provider", () => {
-  const MEMBERSHIP_QN = "tenant:query:memberships";
-
-  // The registry auto-qualifies a SHORT handler name as `<feature>:query:<name>`,
-  // so the feature must be named "tenant" for MEMBERSHIP_QN to come out right.
-  const membershipQueryFeature = defineFeature("tenant", (r) => {
-    r.queryHandler(
-      defineQueryHandler({
-        name: "memberships",
-        schema: z.object({ userId: z.string() }),
-        handler: async () => [],
-        access: { roles: ["all"] },
-      }),
-    );
-  });
-
-  const principalStatusFeature = defineFeature("has-principal-status", (r) => {
-    r.extendsRegistrar(EXT_PRINCIPAL_STATUS, {});
-    r.applyExtension({
-      name: EXT_PRINCIPAL_STATUS,
-      entity: "has-principal-status",
-      resolveStatus: async () => "active" as const,
-      resolveProfile: async () => ({ globalRoles: [] }),
-    });
-  });
-
-  test("throws when membershipQuery is registered but no feature provides principalStatus", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([membershipQueryFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        auth: { membershipQuery: MEMBERSHIP_QN },
-      }),
-    ).toThrow(/no feature provides the "principalStatus" contract/);
-  });
-
-  test("throws when more than one feature provides principalStatus", () => {
-    const secondPrincipalStatusFeature = defineFeature("second-principal-status", (r) => {
-      r.applyExtension({
-        name: EXT_PRINCIPAL_STATUS,
-        entity: "second-principal-status",
-        resolveStatus: async () => "active" as const,
-        resolveProfile: async () => ({ globalRoles: [] }),
-      });
-    });
-    expect(() =>
-      buildServer({
-        registry: createRegistry([
-          membershipQueryFeature,
-          principalStatusFeature,
-          secondPrincipalStatusFeature,
-        ]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        auth: { membershipQuery: MEMBERSHIP_QN },
-      }),
-    ).toThrow(/2 features provide the "principalStatus" contract/);
-  });
-
-  test("boots when a feature provides principalStatus", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([membershipQueryFeature, principalStatusFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        auth: { membershipQuery: MEMBERSHIP_QN },
-      }),
-    ).not.toThrow();
-  });
-
-  test("boots when the membershipQuery handler isn't registered at all (e.g. features:[] tests)", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        auth: { membershipQuery: MEMBERSHIP_QN },
-      }),
-    ).not.toThrow();
+const systemScoped = defineFeature("sys-scoped-probe", (r) => {
+  r.systemScope();
+  r.queryHandler({
+    name: "ping",
+    schema: z.object({}),
+    handler: async () => [],
+    access: { roles: ["SystemAdmin"] },
   });
 });
 
-describe("buildServer — tenant-lifecycle gate derivation", () => {
-  const lifecyclePlugin = { resolveStatus: async () => null };
-  const providerFeature = defineFeature("lifecycle-provider", (r) => {
-    r.extendsRegistrar(EXT_TENANT_LIFECYCLE_STATUS, {});
-    r.applyExtension({
-      name: EXT_TENANT_LIFECYCLE_STATUS,
-      entity: "lifecycle-provider",
-      ...lifecyclePlugin,
-    });
-  });
-  const secondProviderFeature = defineFeature("lifecycle-provider-2", (r) => {
-    r.applyExtension({
-      name: EXT_TENANT_LIFECYCLE_STATUS,
-      entity: "lifecycle-provider-2",
-      ...lifecyclePlugin,
-    });
-  });
+const FANOUT = "cross-replica fanout disabled";
+const SEARCH = "SearchAdapter is wired";
+const SYSTEM_SCOPE = "r.systemScope() features";
+const RANDOM_ID = "generated a random UUID";
+const METRICS_OFF = "/metrics is off";
 
-  test("throws when a lifecycle provider is mounted but context.db is missing", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([providerFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      }),
-    ).toThrow(/tenantLifecycleStatus provider is mounted .* but context\.db is missing/);
-  });
+describe("buildServer warns at boot", () => {
+  withEnvForEachTest({ REDIS_URL: undefined, KUMIKO_INSTANCE_ID: undefined });
 
-  test("throws when two lifecycle providers are registered", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([providerFeature, secondProviderFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      }),
-    ).toThrow(/multiple "tenantLifecycleStatus" providers registered/);
+  test.each<[string, string, Features, string[]]>([
+    ["no REDIS_URL and no broker", FANOUT, [], ["REDIS_URL is not set"]],
+    ["a searchable list", SEARCH, [searchable("note", { field: true })], ["note"]],
+    [
+      "a tenant limit on a write handler",
+      "tenant/user",
+      [limitedWrite("tenant")],
+      ["limited:write:act", "500", "context.rateLimit"],
+    ],
+    ["a user limit on a query handler", "tenant/user", [limitedQuery], ["limited:query:look"]],
+    [
+      "a system-scoped feature without a resolver",
+      SYSTEM_SCOPE,
+      [systemScoped],
+      ["sys-scoped-probe"],
+    ],
+    ["no instance id from options or environment", RANDOM_ID, [], []],
+  ])("%s", (_case, fragment, features, named) => {
+    const warnings = bootWarnings(fragment, features);
+
+    expect(warnings).toHaveLength(1);
+    for (const part of named) expect(warnings[0]).toContain(part);
   });
 
-  test("no provider mounted leaves the gate unwired", () => {
-    expect(() =>
-      buildServer({
-        registry: createRegistry([]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      }),
-    ).not.toThrow();
-  });
-});
-
-describe("buildServer — systemScope without RateLimitResolver boot warning", () => {
-  const systemScopedFeature = defineFeature("sys-scoped-probe", (r) => {
-    r.systemScope();
-    r.queryHandler(
-      defineQueryHandler({
-        name: "ping",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["SystemAdmin"] },
-      }),
-    );
-  });
-
-  function bootWarnings(): { calls: unknown[][]; restore: () => void } {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    return { calls, restore: () => spy.mockRestore() };
-  }
-  const hasWarning = (calls: unknown[][]) =>
-    calls.some((a) => typeof a[0] === "string" && a[0].includes("r.systemScope() features"));
-
-  test("warns naming the feature when no resolver is configured", () => {
-    const { calls, restore } = bootWarnings();
-    try {
-      buildServer({
-        registry: createRegistry([systemScopedFeature]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-      });
-      const hit = calls.find((a) => String(a[0]).includes("r.systemScope() features"));
-      expect(String(hit?.[0])).toContain("sys-scoped-probe");
-    } finally {
-      restore();
-    }
+  // The screen that opts out of search shows no search box, whatever fields its entity has.
+  test.each<[string, string, Features, ServerOptions]>([
+    ["an injected SSE broker", FANOUT, [], { sseBroker: createSseBroker() }],
+    [
+      "a searchable list with an adapter",
+      SEARCH,
+      [searchable("note", { field: true })],
+      { context: { searchAdapter: createInMemorySearchAdapter() } },
+    ],
+    ["a list without a searchable field", SEARCH, [searchable("note", { field: false })], {}],
+    [
+      "a searchable field on a screen with searchable: false",
+      SEARCH,
+      [searchable("download-attempt", { field: true, screen: false })],
+      {},
+    ],
+    ["an ip limit (tenant/user text)", "tenant/user", [limitedWrite("ip")], {}],
+    ["an ip limit (non-ip text)", "non-ip", [limitedWrite("ip")], {}],
+    ["no system-scoped feature", SYSTEM_SCOPE, [], {}],
+    ["an explicit instance id", RANDOM_ID, [], { instanceId: "pod-a" }],
+  ])("stays silent: %s", (_case, fragment, features, options) => {
+    expect(bootWarnings(fragment, features, options)).toEqual([]);
   });
 
-  test("stays silent without any systemScope feature", () => {
-    const { calls, restore } = bootWarnings();
-    try {
-      buildServer({ registry: createRegistry([]), context: {}, jwtSecret: JWT_SECRET });
-      expect(hasWarning(calls)).toBe(false);
-    } finally {
-      restore();
-    }
-  });
-});
+  test("production without metrics warns, with metrics it stays silent", async () => {
+    const metrics = { token: "test-metrics-token-not-real-0123456789" };
+    const production = { NODE_ENV: "production", [SEED_MODE_ENV]: undefined };
 
-describe("buildServer — instance id fallback warning", () => {
-  function randomUuidWarning(calls: unknown[][]): string | undefined {
-    const hit = calls.find(
-      (args) => typeof args[0] === "string" && args[0].includes("generated a random UUID"),
-    );
-    return hit ? String(hit[0]) : undefined;
-  }
+    const [off, on] = await withEnv(production, () => [
+      bootWarnings(METRICS_OFF, []),
+      bootWarnings(METRICS_OFF, [], { metrics }),
+    ]);
 
-  function buildWithInstanceId(instanceId: string | undefined): unknown[][] {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    const previousInstanceId = process.env["KUMIKO_INSTANCE_ID"];
-    delete process.env["KUMIKO_INSTANCE_ID"];
-    try {
-      buildServer({
-        registry: createRegistry([]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        ...(instanceId !== undefined ? { instanceId } : {}),
-      });
-      return calls;
-    } finally {
-      if (previousInstanceId === undefined) delete process.env["KUMIKO_INSTANCE_ID"];
-      else process.env["KUMIKO_INSTANCE_ID"] = previousInstanceId;
-      spy.mockRestore();
-    }
-  }
-
-  test("warns when neither ServerOptions.instanceId nor KUMIKO_INSTANCE_ID is set", () => {
-    expect(randomUuidWarning(buildWithInstanceId(undefined))).toContain("generated a random UUID");
-  });
-
-  test("stays silent with an explicit instanceId", () => {
-    expect(randomUuidWarning(buildWithInstanceId("pod-a"))).toBeUndefined();
-  });
-});
-
-describe("buildServer — /metrics off warning in production", () => {
-  function metricsOffWarning(calls: unknown[][]): string | undefined {
-    const hit = calls.find(
-      (args) => typeof args[0] === "string" && args[0].includes("/metrics is off"),
-    );
-    return hit ? String(hit[0]) : undefined;
-  }
-
-  function buildInProduction(metrics: { token: string } | undefined): unknown[][] {
-    const calls: unknown[][] = [];
-    const spy = spyOn(console, "warn").mockImplementation((...args) => {
-      calls.push(args);
-    });
-    const previousNodeEnv = process.env["NODE_ENV"];
-    const previousSeedMode = process.env[SEED_MODE_ENV];
-    process.env["NODE_ENV"] = "production";
-    delete process.env[SEED_MODE_ENV];
-    try {
-      buildServer({
-        registry: createRegistry([]),
-        context: {},
-        jwtSecret: JWT_SECRET,
-        ...(metrics ? { metrics } : {}),
-      });
-      return calls;
-    } finally {
-      if (previousNodeEnv === undefined) delete process.env["NODE_ENV"];
-      else process.env["NODE_ENV"] = previousNodeEnv;
-      if (previousSeedMode === undefined) delete process.env[SEED_MODE_ENV];
-      else process.env[SEED_MODE_ENV] = previousSeedMode;
-      spy.mockRestore();
-    }
-  }
-
-  test("warns in production when no metrics option is set", () => {
-    expect(metricsOffWarning(buildInProduction(undefined))).toContain("/metrics is off");
-  });
-
-  test("stays silent in production when metrics are wired", () => {
-    expect(metricsOffWarning(buildInProduction({ token: "m".repeat(32) }))).toBeUndefined();
-  });
-});
-
-describe("buildServer — file routes without db", () => {
-  test("throws at boot when a file provider resolver is wired but context has no db", () => {
-    const resolveProvider: FileProviderResolver = async () => {
-      throw new Error("provider resolution is not exercised at boot");
-    };
-    expect(() =>
-      buildServer({
-        registry: createRegistry([]),
-        context: { _fileProviderResolver: resolveProvider },
-        jwtSecret: JWT_SECRET,
-      }),
-    ).toThrow(/file routes require db in context/);
+    expect(off).toHaveLength(1);
+    expect(on).toEqual([]);
   });
 });

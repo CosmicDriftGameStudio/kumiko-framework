@@ -1,4 +1,10 @@
+// What a failed request answers, and which line reaches the log: 5xx on error with its cause,
+// 4xx and client aborts on warn without anything the client submitted.
+
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { withEnv, withEnvForEachTest } from "@cosmicdrift/kumiko-testing/helpers";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import * as z from "zod";
 import { table as pgTable, serial } from "../../db/dialect.ts";
 import { createTenantDbStatementRunner } from "../../db/tenant-db-statement-runner.ts";
@@ -6,65 +12,58 @@ import { createRegistry, defineFeature } from "../../engine/index.ts";
 import { RateLimitError, UnprocessableError } from "../../errors/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { ensureTemporalPolyfill } from "../../time/index.ts";
+import { handleUncaughtRouteError } from "../route-error-responses.ts";
 import { buildServer } from "../server.ts";
+import { bearer, TEST_JWT_SECRET } from "./auth-stage.ts";
 
-// Self-ensure Temporal rather than rely on the suite-level preload: the check
-// runs `bun test` from packages/framework where the root preload path doesn't
-// resolve, so buildHandlerContext would otherwise throw before our handler runs
-// and the logged cause would be the polyfill error, not the thrown one.
+// Without Temporal the handler context throws first and the logged cause is the polyfill error;
+// a run from packages/framework does not resolve the suite preload.
 await ensureTemporalPolyfill();
-
-const JWT_SECRET = "test-secret-at-least-32-chars-long!!";
 
 const openToAll = {
   access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
 } as const;
 const noInput = { schema: z.object({}), ...openToAll };
 
-let midRequestController = new AbortController();
-let parallelReadsController = new AbortController();
-const parallelReadsTable = pgTable("abort_parallel_reads", {
-  id: serial("id").primaryKey(),
-});
+// The handler calls this in the middle of its work, as if the client had just hung up.
+let hangUp = () => {};
+const readsTable = pgTable("abort_parallel_reads", { id: serial("id").primaryKey() });
 
-function throwing(createError: () => Error) {
-  return async (): Promise<never> => {
-    throw createError();
-  };
-}
-
-const boomFeature = defineFeature("boom", (r) => {
+const boom = defineFeature("boom", (r) => {
   r.queryHandler({
     name: "explode",
     ...noInput,
-    handler: throwing(() => new Error("disk on fire")),
+    handler: async () => {
+      throw new Error("disk on fire");
+    },
   });
   r.writeHandler({
     name: "explode",
     ...noInput,
-    handler: throwing(() => new Error("disk on fire during write")),
+    handler: async () => {
+      throw new Error("disk on fire during write");
+    },
   });
   r.queryHandler({
     name: "decode",
     ...noInput,
-    handler: throwing(
-      () => new UnprocessableError("vin_not_decodable", { details: { vin: "WDB0000000SECRET" } }),
-    ),
+    handler: async () => {
+      throw new UnprocessableError("vin_not_decodable", { details: { vin: "WDB0000000SECRET" } });
+    },
   });
   r.queryHandler({
     name: "throttled",
     ...noInput,
-    handler: throwing(
-      () =>
-        new RateLimitError({
-          bucket: "ip:203.0.113.7",
-          limit: 1,
-          windowSeconds: 60,
-          remaining: 0,
-          retryAfterSeconds: 60,
-          resetAt: "2026-01-01T00:00:00.000Z",
-        }),
-    ),
+    handler: async () => {
+      throw new RateLimitError({
+        bucket: "ip:203.0.113.7",
+        limit: 1,
+        windowSeconds: 60,
+        remaining: 0,
+        retryAfterSeconds: 60,
+        resetAt: "2026-01-01T00:00:00.000Z",
+      });
+    },
   });
   r.queryHandler({
     name: "login",
@@ -74,19 +73,11 @@ const boomFeature = defineFeature("boom", (r) => {
   });
   // Same abort path TenantDb uses (signal.throwIfAborted()), without a DB.
   r.queryHandler({
-    name: "abort-probe",
-    ...noInput,
-    handler: async (_query, ctx) => {
-      ctx.lifecycle.signal?.throwIfAborted();
-      return { ok: true };
-    },
-  });
-  r.queryHandler({
-    name: "abort-mid-request",
+    name: "abort",
     ...noInput,
     handler: async (_query, ctx) => {
       await Promise.resolve();
-      midRequestController.abort();
+      hangUp();
       ctx.lifecycle.signal?.throwIfAborted();
       return { ok: true };
     },
@@ -97,13 +88,13 @@ const boomFeature = defineFeature("boom", (r) => {
     ...noInput,
     handler: async (_query, ctx) => {
       await Promise.resolve();
-      parallelReadsController.abort();
+      hangUp();
       const withDbSpan = createTenantDbStatementRunner({
         signal: ctx.lifecycle.signal,
         tenantId: TestUsers.admin.tenantId,
         mode: "tenant",
       });
-      const select = () => withDbSpan("select", parallelReadsTable, async () => 1);
+      const select = () => withDbSpan("select", readsTable, async () => 1);
       const read = async () => {
         await Promise.resolve();
         return select();
@@ -112,7 +103,7 @@ const boomFeature = defineFeature("boom", (r) => {
     },
   });
   r.streamHandler({
-    name: "abort-before-first-yield",
+    name: "abort",
     ...noInput,
     handler: async function* (_query, ctx) {
       ctx.lifecycle.signal?.throwIfAborted();
@@ -122,132 +113,111 @@ const boomFeature = defineFeature("boom", (r) => {
 });
 
 const { app, jwt } = buildServer({
-  registry: createRegistry([boomFeature]),
+  registry: createRegistry([boom]),
   context: {},
-  jwtSecret: JWT_SECRET,
+  jwtSecret: TEST_JWT_SECRET,
+});
+const adminToken = await jwt.sign(TestUsers.admin);
+
+// Registered on the root app after buildServer: they sit behind the same /api/* middleware as
+// real routes and throw instead of shaping a response.
+app.get("/api/test-rethrow-abort", async (c) => {
+  hangUp();
+  c.req.raw.signal.throwIfAborted();
+  return c.json({ ok: true });
+});
+app.get("/api/test-generic-throw", () => {
+  throw new Error("disk on fire");
+});
+app.get("/api/test-http-exception", () => {
+  throw new HTTPException(418, { message: "short and stout" });
 });
 
-async function send(
-  type: unknown,
-  payload: unknown = {},
-  { path = "/api/query", signal }: { path?: string; signal?: AbortSignal } = {},
-) {
-  const warnings: unknown[][] = [];
-  const errors: unknown[][] = [];
-  const warnSpy = spyOn(console, "warn").mockImplementation((...args) => {
-    warnings.push(args);
-  });
-  const errorSpy = spyOn(console, "error").mockImplementation((...args) => {
-    errors.push(args);
-  });
-  try {
-    const token = await jwt.sign(TestUsers.admin);
-    const res = await app.request(
-      new Request(`http://test.local${path}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ type, payload }),
-        signal,
-      }),
-    );
-    return { status: res.status, warnings, errors };
-  } finally {
-    warnSpy.mockRestore();
-    errorSpy.mockRestore();
-  }
-}
+const FAILED = "[api] handler failed";
+const REJECTED = "[api] handler rejected";
+const ABORTED = "[api] request aborted by client";
 
-function abortedSignal(): AbortSignal {
+let warn: ReturnType<typeof spyOn<typeof console, "warn">>;
+let error: ReturnType<typeof spyOn<typeof console, "error">>;
+
+beforeEach(() => {
+  warn = spyOn(console, "warn").mockImplementation(() => {});
+  error = spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  warn.mockRestore();
+  error.mockRestore();
+  hangUp = () => {};
+});
+
+/** The data of every log line with this message; unrelated console output does not count. */
+const logged = (spy: typeof warn | typeof error, message: string): unknown[] =>
+  spy.mock.calls.filter(([line]) => String(line).includes(message)).map(([, data]) => data);
+
+const get = (path: string, signal?: AbortSignal) =>
+  app.request(new Request(`http://test.local${path}`, { headers: bearer(adminToken), signal }));
+
+const send = (type: unknown, payload: unknown = {}, path = "/api/query", signal?: AbortSignal) =>
+  app.request(
+    new Request(`http://test.local${path}`, {
+      method: "POST",
+      headers: { ...bearer(adminToken), "Content-Type": "application/json" },
+      body: JSON.stringify({ type, payload }),
+      signal,
+    }),
+  );
+
+function signalOfClientHangingUp(): AbortSignal {
   const controller = new AbortController();
-  controller.abort();
+  hangUp = () => controller.abort();
   return controller.signal;
 }
 
-// Match on the namespaced message so unrelated console noise can't false-fire.
-function logLine(calls: unknown[][], message: string): unknown[] | undefined {
-  return calls.find((args) => typeof args[0] === "string" && args[0].includes(message));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function logData(calls: unknown[][], message: string): Record<string, unknown> | undefined {
-  const data = logLine(calls, message)?.[1];
-  return isRecord(data) ? data : undefined;
-}
-
-// logServerFault emits "handler failed" for 5xx and "handler rejected" (warn) for 4xx.
-const faultLine = (errors: unknown[][]) => logLine(errors, "[api] handler failed");
-const rejection = (warnings: unknown[][]) => logData(warnings, "[api] handler rejected");
-const abortWarning = (warnings: unknown[][]) =>
-  logLine(warnings, "[api] request aborted by client");
-
-describe("HTTP layer logs unexpected 5xx faults", () => {
-  test("a throwing query 500s AND the cause stack reaches the log", async () => {
-    const { status, errors } = await send("boom:query:explode");
-    expect(status).toBe(500);
-    expect(faultLine(errors)).toBeDefined();
-    const logged = JSON.stringify(faultLine(errors));
-    expect(logged).toContain("boom:query:explode"); // which handler 500'd
-    expect(logged).toContain("disk on fire"); // the cause — the line that was missing in prod
+describe("5xx faults reach the error log with their cause", () => {
+  test.each([
+    ["query", "boom:query:explode", "/api/query", "disk on fire"],
+    ["write", "boom:write:explode", "/api/write", "disk on fire during write"],
+  ])("a throwing %s", async (_kind, type, path, cause) => {
+    expect((await send(type, {}, path)).status).toBe(500);
+    expect(logged(error, FAILED)).toEqual([expect.objectContaining({ type, cause })]);
   });
 
-  test("a throwing write 500s AND its cause reaches the log (reraise keeps the cause)", async () => {
-    const { status, errors } = await send("boom:write:explode", {}, { path: "/api/write" });
-    expect(status).toBe(500);
-    expect(logData(errors, "[api] handler failed")).toMatchObject({
-      type: "boom:write:explode",
-      cause: "disk on fire during write",
-    });
+  test("a handler that fails for another reason stays a 500 when the client is gone", async () => {
+    const res = await send("boom:query:explode", {}, "/api/query", AbortSignal.abort());
+
+    expect(res.status).toBe(500);
+    expect(logged(error, FAILED)).toHaveLength(1);
+  });
+});
+
+describe("a client abort answers 499 and warns, never an error line", () => {
+  test.each<[string, string, string, () => AbortSignal]>([
+    ["before the query starts", "boom:query:abort", "/api/query", () => AbortSignal.abort()],
+    ["during a running query", "boom:query:abort", "/api/query", signalOfClientHangingUp],
+    [
+      "before a stream's first yield",
+      "boom:stream:abort",
+      "/api/stream",
+      () => AbortSignal.abort(),
+    ],
+  ])("%s", async (_when, type, path, signal) => {
+    expect((await send(type, {}, path, signal())).status).toBe(499);
+    expect(logged(error, FAILED)).toStrictEqual([]);
+    expect(logged(warn, ABORTED)).toEqual([expect.objectContaining({ status: 499, type })]);
   });
 
-  test("a 404 stays off the error level (client outcome, not a server fault)", async () => {
-    const { status, errors } = await send("nope:query:nothing");
-    expect(status).toBe(404);
-    expect(faultLine(errors)).toBeUndefined();
-  });
-
-  test("a pre-aborted client signal 499s and logs a warn, not '[api] handler failed'", async () => {
-    const signal = abortedSignal();
-    const { status, warnings, errors } = await send("boom:query:abort-probe", {}, { signal });
-    expect(status).toBe(499);
-    expect(faultLine(errors)).toBeUndefined();
-    expect(abortWarning(warnings)).toBeDefined();
-    expect(logData(warnings, "[api] request aborted by client")).toMatchObject({
-      status: 499,
-      type: "boom:query:abort-probe",
-    });
-  });
-
-  test("a client abort during a running query 499s with a warn and no error log", async () => {
-    midRequestController = new AbortController();
-    const { status, warnings, errors } = await send(
-      "boom:query:abort-mid-request",
-      {},
-      { signal: midRequestController.signal },
-    );
-    expect(status).toBe(499);
-    expect(faultLine(errors)).toBeUndefined();
-    expect(abortWarning(warnings)).toBeDefined();
-  });
-
-  test("parallel reads after a client abort 499, no unhandledRejection, then 200", async () => {
+  test("with parallel reads in flight, no unhandledRejection, then 200", async () => {
     const unhandled: unknown[] = [];
-    const onUnhandled = (err: unknown) => {
-      unhandled.push(err);
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
     };
     process.on("unhandledRejection", onUnhandled);
     try {
-      parallelReadsController = new AbortController();
-      const { status, warnings, errors } = await send(
-        "boom:query:abort-parallel-reads",
-        {},
-        { signal: parallelReadsController.signal },
-      );
-      expect(status).toBe(499);
-      expect(faultLine(errors)).toBeUndefined();
-      expect(abortWarning(warnings)).toBeDefined();
+      const signal = signalOfClientHangingUp();
+      const res = await send("boom:query:abort-parallel-reads", {}, "/api/query", signal);
+      expect(res.status).toBe(499);
+      expect(logged(error, FAILED)).toStrictEqual([]);
+      expect(logged(warn, ABORTED)).toHaveLength(1);
 
       // unhandledRejection fires after the microtask queue drains.
       await new Promise((resolve) => setImmediate(resolve));
@@ -259,100 +229,116 @@ describe("HTTP layer logs unexpected 5xx faults", () => {
       process.off("unhandledRejection", onUnhandled);
     }
   });
-
-  test("a pre-aborted signal on /api/stream 499s before the first yield, warn only", async () => {
-    const { status, warnings, errors } = await send(
-      "boom:stream:abort-before-first-yield",
-      {},
-      { path: "/api/stream", signal: abortedSignal() },
-    );
-    expect(status).toBe(499);
-    expect(faultLine(errors)).toBeUndefined();
-    expect(abortWarning(warnings)).toBeDefined();
-  });
-
-  test("a pre-aborted signal still 500s + logs when the handler fails for another reason", async () => {
-    const { status, errors } = await send("boom:query:explode", {}, { signal: abortedSignal() });
-    expect(status).toBe(500);
-    expect(faultLine(errors)).toBeDefined();
-  });
 });
 
-describe("HTTP layer logs 4xx client faults on warn", () => {
-  let previousLogLevel: string | undefined;
-
-  beforeEach(() => {
-    previousLogLevel = process.env["LOG_LEVEL"];
-    process.env["LOG_LEVEL"] = "info";
-  });
-
-  afterEach(() => {
-    if (previousLogLevel === undefined) delete process.env["LOG_LEVEL"];
-    else process.env["LOG_LEVEL"] = previousLogLevel;
-  });
-
-  test("a 422 leaves a log line with status, code and duration", async () => {
-    const { status, warnings } = await send("boom:query:decode");
-    expect(status).toBe(422);
-    const logged = rejection(warnings);
-    expect(logged).toMatchObject({ status: 422, code: "unprocessable", type: "boom:query:decode" });
-    expect(logged?.["durationMs"]).toBeGreaterThanOrEqual(0);
-  });
+describe("4xx rejections leave one warn line and no error line", () => {
+  withEnvForEachTest({ LOG_LEVEL: "info" });
 
   const invalidLogin = { email: "nope", password: "short" };
-  test.each([
-    ["429", "boom:query:throttled", {}, 429, "rate_limited"],
-    ["400 validation failure", "boom:query:login", invalidLogin, 400, "validation_error"],
-  ])("a %s leaves a log line", async (_name, type, payload, expectedStatus, code) => {
-    const { status, warnings } = await send(type, payload);
-    expect(status).toBe(expectedStatus);
-    expect(rejection(warnings)).toMatchObject({ status: expectedStatus, code });
+  test.each<[string, unknown, object, number, object]>([
+    ["422", "boom:query:decode", {}, 422, { code: "unprocessable", type: "boom:query:decode" }],
+    ["429", "boom:query:throttled", {}, 429, { code: "rate_limited" }],
+    ["400 validation failure", "boom:query:login", invalidLogin, 400, { code: "validation_error" }],
+    ["404 unknown handler", "nope:query:nothing", {}, 404, {}],
+    ["400 for a type that is not a string", { name: "ghost:query:x" }, {}, 400, {}],
+  ])("%s", async (_case, type, payload, status, line) => {
+    expect((await send(type, payload)).status).toBe(status);
+    expect(logged(warn, REJECTED)).toEqual([expect.objectContaining({ status, ...line })]);
+    expect(logged(error, FAILED)).toStrictEqual([]);
   });
 
-  test("a 404 leaves a log line and truncates the client-supplied type", async () => {
-    const { status, warnings } = await send(`ghost:query:${"x".repeat(500)}`);
-    expect(status).toBe(404);
-    const loggedType = rejection(warnings)?.["type"];
-    expect(typeof loggedType).toBe("string");
-    expect(String(loggedType).length).toBeLessThanOrEqual(120);
+  test("the line truncates a client-supplied type", async () => {
+    await send(`ghost:query:${"x".repeat(500)}`);
+
+    const type = expect.stringMatching(/^ghost:query:.{0,108}$/);
+    expect(logged(warn, REJECTED)).toEqual([expect.objectContaining({ type })]);
   });
 
-  test("a non-string type yields a clean 400 and no error-level log", async () => {
-    const { status, errors } = await send({ name: "ghost:query:x" });
-    expect(status).toBe(400);
-    expect(faultLine(errors)).toBeUndefined();
-  });
-
-  test("the 4xx line carries no submitted values, no message, no details, no stack", async () => {
-    const { warnings } = await send("boom:query:login", {
+  test("the line carries no submitted values, no message, no details, no stack", async () => {
+    await send("boom:query:login", {
       email: "victim-at-example.com",
-      password: "hunter2-super-secret",
-      apiKey: "sk-live-0000000000",
+      password: "test-password-not-real",
+      apiKey: "test-api-key-not-real",
     });
-    const logged = rejection(warnings);
-    expect(logged).toBeDefined();
-    const keys = Object.keys(logged ?? {}).sort();
-    expect(keys).toEqual(["code", "durationMs", "requestId", "status", "type"]);
-    const serialized = JSON.stringify(logged);
-    expect(serialized).not.toContain("victim-at-example.com");
-    expect(serialized).not.toContain("hunter2-super-secret");
-    expect(serialized).not.toContain("sk-live-0000000000");
+
+    // toEqual on the whole line: any further key, whatever it carries, fails here.
+    expect(logged(warn, REJECTED)).toEqual([
+      {
+        code: "validation_error",
+        durationMs: expect.any(Number),
+        requestId: expect.any(String),
+        status: 400,
+        type: "boom:query:login",
+      },
+    ]);
   });
 
-  test("a 422 does NOT reach the error level (5xx contract unchanged)", async () => {
-    const { errors } = await send("boom:query:decode");
-    expect(faultLine(errors)).toBeUndefined();
+  test("the duration is not negative", async () => {
+    await send("boom:query:decode");
+
+    const [line] = z.array(z.object({ durationMs: z.number() })).parse(logged(warn, REJECTED));
+    expect(line?.durationMs).toBeGreaterThanOrEqual(0);
   });
 
   test("LOG_LEVEL=error silences the 4xx lines but keeps 5xx", async () => {
-    process.env["LOG_LEVEL"] = "error";
+    await withEnv({ LOG_LEVEL: "error" }, async () => {
+      expect((await send("boom:query:decode")).status).toBe(422);
+      expect(logged(warn, REJECTED)).toStrictEqual([]);
 
-    const rejected = await send("boom:query:decode");
-    expect(rejected.status).toBe(422);
-    expect(rejection(rejected.warnings)).toBeUndefined();
+      expect((await send("boom:query:explode")).status).toBe(500);
+      expect(logged(error, FAILED)).toHaveLength(1);
+    });
+  });
+});
 
-    const exploded = await send("boom:query:explode");
-    expect(exploded.status).toBe(500);
-    expect(faultLine(exploded.errors)).toBeDefined();
+describe("root app.onError", () => {
+  test("a rethrown client abort answers 499 with no body, warns, no console.error", async () => {
+    const res = await get("/api/test-rethrow-abort", signalOfClientHangingUp());
+
+    expect(res.status).toBe(499);
+    expect(await res.text()).toBe("");
+    expect(logged(warn, ABORTED)).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  // An abort that did not cause the failure does not turn it into a 499.
+  test.each([
+    ["a generic throw", undefined],
+    ["a generic throw while the client is gone", AbortSignal.abort()],
+  ])("%s is a 500 envelope plus the error line", async (_case, signal) => {
+    const res = await get("/api/test-generic-throw", signal);
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({
+      error: { code: "internal_error", message: "internal error" },
+    });
+    expect(logged(error, FAILED)).toHaveLength(1);
+    expect(JSON.stringify(error.mock.calls)).toContain("disk on fire");
+  });
+
+  test("an HTTPException passes through with its own response", async () => {
+    const res = await get("/api/test-http-exception");
+
+    expect(res.status).toBe(418);
+    expect(await res.text()).toBe("short and stout");
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  test("a sub-app mounted with route() and no handler of its own inherits it", async () => {
+    const parent = new Hono();
+    parent.onError(handleUncaughtRouteError);
+    const sub = new Hono();
+    sub.get("/rethrow", (c) => {
+      c.req.raw.signal.throwIfAborted();
+      return c.json({ ok: true });
+    });
+    parent.route("/api", sub);
+
+    const res = await parent.request(
+      new Request("http://test.local/api/rethrow", { signal: AbortSignal.abort() }),
+    );
+
+    expect(res.status).toBe(499);
+    expect(error).not.toHaveBeenCalled();
   });
 });

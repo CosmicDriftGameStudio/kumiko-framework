@@ -1,26 +1,20 @@
 // The http span and the request metric are labelled with the route pattern, never the raw path:
 // path params can be secrets (heartbeat tokens) and every distinct id would be its own series.
 
-import { beforeEach, describe, expect, test } from "bun:test";
-import {
-  createRecordingProvider,
-  type RecordingProvider,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { Hono } from "hono";
+import { describe, expect, test } from "bun:test";
+import { createRecordingProvider } from "@cosmicdrift/kumiko-testing/helpers";
+import { Hono, type MiddlewareHandler } from "hono";
 import { registerStandardMetrics } from "../../observability/standard-metrics.ts";
-
 import { observabilityMiddleware } from "../observability-middleware.ts";
 
 const SECRET = "secret-token-123";
 
-let provider: RecordingProvider;
-let app: Hono;
-
-beforeEach(() => {
-  provider = createRecordingProvider();
-  registerStandardMetrics(provider.meter);
-  app = new Hono();
-  app.use("/api/*", observabilityMiddleware({ tracer: provider.tracer, meter: provider.meter }));
+/** Sends the requests to an app under observation; `guard` runs before the routes. */
+async function observe(requests: Request[], guard: MiddlewareHandler = (_c, next) => next()) {
+  const { tracer, meter, spans, metricEvents } = createRecordingProvider();
+  registerStandardMetrics(meter);
+  const app = new Hono();
+  app.use("/api/*", observabilityMiddleware({ tracer, meter }), guard);
   app.get("/api/x/:token", (c) => c.json({ ok: true }));
   app.get("/api/boom/:token", () => {
     throw new Error("handler exploded");
@@ -29,93 +23,59 @@ beforeEach(() => {
   mounted.get("/heartbeat/:token", (c) => c.json({ ok: true }));
   app.route("/api", mounted);
   app.onError((_err, c) => c.json({ error: "boom" }, 500));
-  app.notFound((c) => c.text("Not Found", 404));
-});
 
-function routeLabels(): string[] {
-  return provider.metricEvents.flatMap((event) =>
-    event.labels?.["route"] !== undefined ? [String(event.labels["route"])] : [],
-  );
+  const statuses: number[] = [];
+  for (const request of requests) statuses.push((await app.request(request)).status);
+  const labels = metricEvents.map((event) => event.labels?.["route"]).filter(Boolean);
+  return {
+    statuses,
+    spans,
+    metricRoutes: [...new Set(labels)],
+    emitted: JSON.stringify({ spans, metricEvents }),
+  };
 }
 
-function everythingEmitted(): string {
-  return JSON.stringify({ spans: provider.spans, metrics: provider.metricEvents });
-}
+const to = (path: string, method = "GET") => new Request(`http://localhost${path}`, { method });
+const answers =
+  (status: 401 | 429): MiddlewareHandler =>
+  async (c) =>
+    c.json({ error: "refused" }, status);
 
 describe("observabilityMiddleware route label", () => {
-  test("a param route is labelled with its pattern in span name, span attribute and metrics", async () => {
-    const res = await app.request(`/api/x/${SECRET}?token=${SECRET}`);
-    expect(res.status).toBe(200);
+  test.each<[string, Request, MiddlewareHandler | undefined, number, string]>([
+    ["a param route", to(`/api/x/${SECRET}?token=${SECRET}`), undefined, 200, "GET /api/x/:token"],
+    [
+      "a route mounted under a prefix",
+      to(`/api/heartbeat/${SECRET}`),
+      undefined,
+      200,
+      "GET /api/heartbeat/:token",
+    ],
+    ["a method without route", to(`/api/x/${SECRET}`, "POST"), undefined, 404, "POST unmatched"],
+    ["a throwing handler", to(`/api/boom/${SECRET}`), undefined, 500, "GET /api/boom/:token"],
+    ["a 401 before the handler", to(`/api/x/${SECRET}`), answers(401), 401, "GET /api/x/:token"],
+    ["a 429 before the handler", to(`/api/x/${SECRET}`), answers(429), 429, "GET /api/x/:token"],
+  ])("%s carries the pattern", async (_case, request, guard, status, name) => {
+    const { statuses, spans, metricRoutes, emitted } = await observe([request], guard);
+    const [method, route] = name.split(" ");
 
-    expect(provider.spans).toHaveLength(1);
-    const span = provider.spans[0];
-    expect(span?.name).toBe("GET /api/x/:token");
-    expect(span?.attributes["http.route"]).toBe("/api/x/:token");
-    expect(span?.attributes["http.method"]).toBe("GET");
-    expect(span?.attributes).not.toHaveProperty("http.target");
-    expect(new Set(routeLabels())).toEqual(new Set(["/api/x/:token"]));
-    expect(routeLabels().length).toBeGreaterThan(0);
-    expect(everythingEmitted()).not.toContain(SECRET);
-  });
-
-  test("a route mounted under a prefix carries the full pattern", async () => {
-    expect((await app.request(`/api/heartbeat/${SECRET}`)).status).toBe(200);
-
-    expect(provider.spans[0]?.name).toBe("GET /api/heartbeat/:token");
-    expect(provider.spans[0]?.attributes["http.route"]).toBe("/api/heartbeat/:token");
-    expect(new Set(routeLabels())).toEqual(new Set(["/api/heartbeat/:token"]));
-    expect(everythingEmitted()).not.toContain(SECRET);
+    expect(statuses).toEqual([status]);
+    expect(spans.map((span) => span.name)).toEqual([name]);
+    expect(spans[0]?.attributes).toMatchObject({ "http.route": route, "http.method": method });
+    expect(spans[0]?.attributes).not.toHaveProperty("http.target");
+    expect(metricRoutes).toStrictEqual([route]);
+    expect(emitted).not.toContain(SECRET);
   });
 
   test("two different unmatched paths share the single label unmatched", async () => {
-    expect((await app.request("/api/nope/qqq")).status).toBe(404);
-    expect((await app.request("/api/other/zzz")).status).toBe(404);
+    const paths = [to("/api/nope/qqq"), to("/api/other/zzz")];
 
-    expect(provider.spans.map((span) => span.name)).toEqual(["GET unmatched", "GET unmatched"]);
-    expect(provider.spans.map((span) => span.attributes["http.route"])).toEqual([
-      "unmatched",
-      "unmatched",
-    ]);
-    expect(new Set(routeLabels())).toEqual(new Set(["unmatched"]));
-    expect(everythingEmitted()).not.toContain("qqq");
-    expect(everythingEmitted()).not.toContain("zzz");
+    const { statuses, spans, metricRoutes, emitted } = await observe(paths);
+
+    expect(statuses).toEqual([404, 404]);
+    expect(spans.map((span) => span.name)).toEqual(["GET unmatched", "GET unmatched"]);
+    expect(spans.map((span) => span.attributes["http.route"])).toStrictEqual(["unmatched", "unmatched"]);
+    expect(metricRoutes).toStrictEqual(["unmatched"]);
+    expect(emitted).not.toMatch(/qqq|zzz/);
   });
-
-  test("a method with no route on the path is unmatched", async () => {
-    expect((await app.request(`/api/x/${SECRET}`, { method: "POST" })).status).toBe(404);
-    expect(provider.spans[0]?.name).toBe("POST unmatched");
-    expect(everythingEmitted()).not.toContain(SECRET);
-  });
-
-  test("a throwing handler still carries the pattern label", async () => {
-    const res = await app.request(`/api/boom/${SECRET}`);
-    expect(res.status).toBe(500);
-
-    const span = provider.spans[0];
-    expect(span?.name).toBe("GET /api/boom/:token");
-    expect(span?.attributes["http.route"]).toBe("/api/boom/:token");
-    expect(new Set(routeLabels())).toEqual(new Set(["/api/boom/:token"]));
-    expect(everythingEmitted()).not.toContain(SECRET);
-  });
-
-  test.each<[401 | 429, string]>([
-    [401, "unauthorized"],
-    [429, "rate_limited"],
-  ])(
-    "a middleware that answers %d before the handler keeps the route pattern",
-    async (status, code) => {
-      const guarded = new Hono();
-      guarded.use(
-        "/api/*",
-        observabilityMiddleware({ tracer: provider.tracer, meter: provider.meter }),
-      );
-      guarded.use("/api/*", async (c) => c.json({ error: code }, status));
-      guarded.get("/api/x/:token", (c) => c.json({ ok: true }));
-
-      expect((await guarded.request(`/api/x/${SECRET}`)).status).toBe(status);
-      expect(provider.spans[0]?.name).toBe("GET /api/x/:token");
-      expect(new Set(routeLabels())).toEqual(new Set(["/api/x/:token"]));
-      expect(everythingEmitted()).not.toContain(SECRET);
-    },
-  );
 });
