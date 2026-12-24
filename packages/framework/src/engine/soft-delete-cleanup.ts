@@ -9,6 +9,8 @@
 // event replays on a projection rebuild, so the purged row stays gone. The earlier events stay
 // in the log; irreversible event-log purging is data-retention's job (pruneEvents), a separate,
 // consumer-lag-guarded path.
+//
+// A row under a blockDelete retention goes only once its keepFor has run out as well.
 
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -17,7 +19,7 @@ import { type AnyDb, asEntityTableMeta, selectMany, type WhereObject } from "../
 import { hasFieldProperty } from "../db/table-introspection.ts";
 import { tenantDbRunner } from "../db/tenant-db-runner.ts";
 import { deleteFileRefBytes } from "../derivatives/delete-stored-file.ts";
-import { reraiseAsKumikoError } from "../errors/index.ts";
+import { InternalError, reraiseAsKumikoError } from "../errors/index.ts";
 import { getFileRefExecutor } from "../files/create-file-ref.ts";
 import { purgeExpiredFileRefsWithBytes } from "../files/purge-expired-file-ref-bytes.ts";
 import {
@@ -28,9 +30,11 @@ import {
 } from "../files/purge-row-file-refs.ts";
 import { rebindFileRef } from "../files/rebind-file-ref.ts";
 import { FILE_REF_ENTITY_NAME } from "../files/types.ts";
+import { EXT_RETENTION_HOLD } from "./extension-names.ts";
+import { type BlockDeleteWindow, isRetentionHoldPlugin } from "./retention-hold.ts";
 import { createSystemUser, SYSTEM_USER_ID } from "./system-user.ts";
 import type { ConfigKeyDefinition, JobDefinition, JobHandlerFn } from "./types/config.ts";
-import { SYSTEM_TENANT_ID } from "./types/identifiers.ts";
+import { SYSTEM_TENANT_ID, type TenantId } from "./types/identifiers.ts";
 import type { Registry, SessionUser } from "./types/index.ts";
 
 // qualifyEntityName convention (feature:type:kebab-name) with a reserved
@@ -108,7 +112,9 @@ export const softDeleteCleanupJob: JobHandlerFn = async (_payload, ctx) => {
   const tenantId = ctx.systemUser.tenantId;
 
   const graceDays = await resolveGraceDays(ctx, tenantId, db);
-  const cutoff = ctx.tz.now().subtract({ hours: graceDays * 24 });
+  const now = ctx.tz.now();
+  const cutoff = now.subtract({ hours: graceDays * 24 });
+  const holds = await loadRetentionHolds({ db, registry, tenantId, now });
 
   // System-global entities (tenancy "global" or no tenantId column, e.g. `user`) are NOT swept
   // here: this handler runs once PER TENANT, so a tenant-scoped grace value
@@ -120,7 +126,7 @@ export const softDeleteCleanupJob: JobHandlerFn = async (_payload, ctx) => {
     const executor = createEventStoreExecutor(table, entity, { entityName: source });
     const writer = { db, executor, user: ctx.systemUser ?? createSystemUser(tenantId) };
     await purgeExpiredRows(
-      { writer, source, table, ctx },
+      { writer, source, table, entity, holds, ctx },
       { where, cutoff, readDb: db, purgeHeldFiles: true },
     );
   }
@@ -157,6 +163,8 @@ type PurgeTarget = {
   readonly writer: PurgeWriter;
   readonly source: string;
   readonly table: PurgeTable;
+  readonly entity: EntityDefinition;
+  readonly holds: RetentionHolds | undefined;
   readonly ctx: Pick<JobContext, "obs" | "services" | "registry">;
 };
 
@@ -167,8 +175,58 @@ type ExpiredRows = {
   readonly purgeHeldFiles: boolean;
 };
 
-async function purgeExpiredRows(target: PurgeTarget, expired: ExpiredRows): Promise<void> {
+type RetentionHolds = ReadonlyMap<string, BlockDeleteWindow>;
+
+/** Undefined when no feature resolves retention policies in this app. */
+async function loadRetentionHolds(args: {
+  readonly db: NonNullable<JobContext["db"]>;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly now: Temporal.Instant;
+}): Promise<RetentionHolds | undefined> {
+  const [usage, ...others] = args.registry.getExtensionUsages(EXT_RETENTION_HOLD);
+  if (!usage) return undefined;
+  if (others.length > 0 || !isRetentionHoldPlugin(usage.options)) {
+    throw new InternalError({
+      message:
+        `soft-delete cleanup: "${EXT_RETENTION_HOLD}" needs exactly one provider ` +
+        "with a blockDeleteWindowsOfTenant function.",
+    });
+  }
+  return await usage.options.blockDeleteWindowsOfTenant({ ...args, db: tenantDbRunner(args.db) });
+}
+
+/** Undefined when the retention of the entity cannot be dated, so none of its rows may go. */
+function outsideRetentionHold(
+  { source, entity, holds }: PurgeTarget,
+  expired: ExpiredRows,
+): ExpiredRows | undefined {
+  if (holds === undefined) {
+    return entity.retention?.strategy === "blockDelete" ? undefined : expired;
+  }
+  const hold = holds.get(source);
+  if (hold === undefined) return expired;
+  const { referenceField } = hold;
+  if (referenceField === null) return undefined;
+  if (referenceField !== "deletedAt") {
+    return { ...expired, where: { ...expired.where, [referenceField]: { lt: hold.cutoff } } };
+  }
+  const holdIsLonger = hold.cutoff.epochMilliseconds < expired.cutoff.epochMilliseconds;
+  const cutoff = holdIsLonger ? hold.cutoff : expired.cutoff;
+  return { ...expired, cutoff, where: { ...expired.where, deletedAt: { lt: cutoff } } };
+}
+
+async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): Promise<void> {
   const { writer, source, table, ctx } = target;
+  const expired = outsideRetentionHold(target, candidates);
+  if (expired === undefined) {
+    ctx.obs.log.warn(
+      `[soft-delete-cleanup] ${source} kept: the end of its blockDelete retention is unknown ` +
+        "(data-retention not mounted, or the reference column is missing)",
+    );
+    // skip: without a known end of the retention every row stays
+    return;
+  }
   if (source === FILE_REF_ENTITY_NAME) {
     // The row is the only record of the storageKey, so its bytes go first.
     return await purgeExpiredFileRefsWithBytes({
@@ -298,7 +356,9 @@ export const softDeleteCleanupSystemJob: JobHandlerFn = async (_payload, ctx) =>
       "soft-delete system cleanup: ctx.db + ctx.registry required (JobContext incomplete)",
     );
   }
-  const cutoff = ctx.tz.now().subtract({ hours: DEFAULT_GRACE_DAYS * 24 });
+  const now = ctx.tz.now();
+  const cutoff = now.subtract({ hours: DEFAULT_GRACE_DAYS * 24 });
+  const holds = await loadRetentionHolds({ db, registry, tenantId: SYSTEM_TENANT_ID, now });
   for (const { source, table, entity } of softDeleteTables(registry, "system")) {
     const where: WhereObject = { isDeleted: true, deletedAt: { lt: cutoff } };
     const writer: PurgeWriter = {
@@ -309,7 +369,7 @@ export const softDeleteCleanupSystemJob: JobHandlerFn = async (_payload, ctx) =>
     // A global-tenancy table is invisible to a tenant-mode ctx.db, so its candidates are read unscoped.
     const readDb = isGlobalTenancyTable(table) ? db.unsafeRawAllTenants() : db;
     await purgeExpiredRows(
-      { writer, source, table, ctx },
+      { writer, source, table, entity, holds, ctx },
       { where, cutoff, readDb, purgeHeldFiles: false },
     );
   }

@@ -11,6 +11,7 @@ import {
   WritePurposes,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
+  type BlockDeleteWindow,
   createSystemUser,
   type EntityDefinition,
   type Registry,
@@ -115,11 +116,7 @@ export async function tenantHasBlockDeleteRows(args: TenantHoldArgs): Promise<bo
   return false;
 }
 
-/** `referenceField` null means the entity's retention cannot date any row: all of its rows stay. */
-export type BlockDeleteWindow = {
-  readonly referenceField: string | null;
-  readonly cutoff: Instant;
-};
+export type { BlockDeleteWindow };
 
 /** Per entity the owner keeps under blockDelete: only rows whose referenceField is < cutoff may be deleted. */
 export async function blockDeleteWindowsOfTenant(

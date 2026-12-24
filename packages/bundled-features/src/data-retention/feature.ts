@@ -1,4 +1,8 @@
-import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  EXT_RETENTION_HOLD,
+  type FeatureDefinition,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import { findTenantDestructionHoldProvider } from "../shared/index.ts";
 import { DATA_RETENTION_FEATURE } from "./constants.ts";
@@ -7,6 +11,7 @@ import { resolveTenantRetentionPreset } from "./resolve-tenant-preset.ts";
 import { runRetentionCleanup } from "./run-retention-cleanup.ts";
 import { runStreamRetention } from "./run-stream-retention.ts";
 import { tenantRetentionOverrideEntity } from "./schema/tenant-retention-override.ts";
+import { blockDeleteWindowsOfTenant } from "./tenant-destruction-hold.ts";
 
 export { retentionOverrideSchema } from "./override-schema.ts";
 export {
@@ -69,6 +74,14 @@ export function createDataRetentionFeature(): FeatureDefinition {
     // Cross-feature API for the forget flow and cleanup job
     r.exposesApi("retention.policyFor");
     r.queryHandler(policyForQuery);
+
+    // Self-extension: the framework's soft-delete cleanup asks here which deleted rows must stay.
+    r.extendsRegistrar(EXT_RETENTION_HOLD, {});
+    r.applyExtension({
+      name: EXT_RETENTION_HOLD,
+      entity: DATA_RETENTION_FEATURE,
+      blockDeleteWindowsOfTenant,
+    });
 
     // Autonomous retention cleanup. perTenant fan-out (one run per active
     // tenant plus the system tenant, like soft-delete-cleanup): runRetentionCleanup's raw

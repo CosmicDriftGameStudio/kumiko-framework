@@ -1086,6 +1086,7 @@ interface KumikoExtensionOptionsMap {
   [EXT_DERIVATIVE_OVERLAY_RESOLVER]: OverlayResolverPlugin;
   [EXT_PRINCIPAL_STATUS]: PrincipalStatusPlugin;
   [EXT_TENANT_LIFECYCLE_STATUS]: TenantLifecycleStatusPlugin;
+  [EXT_RETENTION_HOLD]: RetentionHoldPlugin;
   [EXT_ASSIGNABLE_ROLE]: {
     assignableFrom?: AssignableFromRole;
   };

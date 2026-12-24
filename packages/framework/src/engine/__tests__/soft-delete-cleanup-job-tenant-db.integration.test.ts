@@ -34,11 +34,30 @@ const globalItemEntity = createEntity({
   fields: { label: requiredText },
   access: { write: { Admin: "all" } },
 });
+// Nothing in this stack resolves a retention policy, so its end is unknown to both runs.
+const retention = { keepFor: "1d", strategy: "blockDelete" } as const;
+const heldItemEntity = createEntity({
+  name: "heldItem",
+  softDelete: true,
+  fields: { label: requiredText },
+  retention,
+});
+const globalHeldItemEntity = createEntity({
+  name: "globalHeldItem",
+  tenancy: "global",
+  systemStream: true,
+  softDelete: true,
+  fields: { label: requiredText },
+  access: { write: { Admin: "all" } },
+  retention,
+});
 
 const feature = defineFeature("sdcjob", (r) => {
   const access = { roles: ["Admin"] };
   r.crud(itemEntity, { write: { access }, read: { access } });
   r.crud(globalItemEntity, { write: { access }, read: { access } });
+  r.crud(heldItemEntity, { write: { access }, read: { access } });
+  r.crud(globalHeldItemEntity, { write: { access }, read: { access } });
 });
 
 const stack = setupTestStackForSuite(() => ({
@@ -49,17 +68,23 @@ emptyStackBeforeEachTest(stack);
 
 const items = entityStore(stack, itemEntity);
 const globalItems = entityStore(stack, globalItemEntity);
+const stores = {
+  item: items,
+  "global-item": globalItems,
+  "held-item": entityStore(stack, heldItemEntity),
+  "global-held-item": entityStore(stack, globalHeldItemEntity),
+};
 
-async function addDeleted(entity: "item" | "global-item", days: number, user = admin) {
+async function addDeleted(entity: keyof typeof stores, days: number, user = admin) {
   const http = entityOverHttp(stack, "sdcjob", entity);
   const { id } = await http.create({ label: "gone" }, user);
   await http.delete(id, user);
-  const { table } = entity === "item" ? items : globalItems;
+  const { table } = stores[entity];
   const deletedAt = Temporal.Now.instant().subtract({ hours: days * 24 });
   await updateRows(stack.db, table, { deletedAt }, { id }, { projectionOnly });
   return id;
 }
-const left = async (store: typeof items | typeof globalItems) =>
+const left = async (store: (typeof stores)[keyof typeof stores]) =>
   (await store.rows()).map(({ id, isDeleted }) => ({ id, isDeleted }));
 const rebuild = (projection: string) =>
   rebuildProjection(`sdcjob:projection:${projection}`, { db: stack.db, registry: stack.registry });
@@ -88,4 +113,17 @@ test("only the system run purges a global entity, and only its expired rows", as
   expect(await left(globalItems)).toEqual([fresh]);
   await rebuild("global-item-entity");
   expect(await left(globalItems)).toEqual([fresh]);
+});
+
+test.each([
+  ["a tenant", "item", "held-item", SOFT_DELETE_CLEANUP_JOB],
+  ["the system", "global-item", "global-held-item", SOFT_DELETE_CLEANUP_SYSTEM_JOB],
+] as const)("the run of %s keeps blockDelete rows", async (_run, free, held, job) => {
+  await addDeleted(free, EXPIRED);
+  const kept = { id: await addDeleted(held, EXPIRED), isDeleted: true };
+
+  await runJob(stack, job);
+
+  expect(await left(stores[free])).toEqual([]);
+  expect(await left(stores[held])).toEqual([kept]);
 });

@@ -214,6 +214,7 @@ const EXT_EXTERNAL_RESOURCE: "externalResource"; // `externalResource` — exter
 const EXT_FILE_PROVIDER: "fileProvider"; // `fileProvider` — file-storage provider plugin selection (file-foundation).
 const EXT_INFRA_RESOURCE: "infraResource"; // `infraResource` — Pulumi-managed per-tenant resource tenant-destroy hook (custom domain, cert-manager issuer, dedicated pod/volume).
 const EXT_PRINCIPAL_STATUS: "principalStatus"; // `principalStatus` — "is this principal blocked from signing in" contract, consulted by the active-membership building block; fulfilled by the bundled `user` feature.
+const EXT_RETENTION_HOLD: "retentionHold"; // `retentionHold` — which rows a tenant must still keep under a blockDelete retention, fulfilled by the bundled `data-retention` feature and asked by the soft-delete cleanup before it purges.
 const EXT_SEARCH_ADAPTER: "searchAdapter"; // `searchAdapter` — search-index tenant-destroy hook (Meilisearch index cleanup on tenant-destroy).
 const EXT_STORAGE_PROVIDER: "storageProvider"; // `storageProvider` — file-storage-plugin tenant-destroy hook.
 const EXT_TENANT_DATA: "tenantData"; // `tenantData` — per-entity tenant-destroy hooks (GDPR + end of data processing agreement).
@@ -349,6 +350,10 @@ type BeforeTransactionResult<TPrepared = unknown> = // Outcome of a write handle
   }
   | WriteFailure
 ;
+type BlockDeleteWindow = { // `referenceField` null means the entity's retention cannot date any row: all of its rows stay.
+  referenceField: string | null;
+  cutoff: Temporal.Instant;
+};
 type BootOptionName = "mail" | "kmsMode" | "fileStorage" | "billing" | "featureToggles" | "rateLimit"; // runProdApp options a stack can depend on; runProdApp checks the set at boot.
 type BootRule = {
   id: string;
@@ -1730,6 +1735,9 @@ type RetentionDef = {
   keepFor: string;
   strategy: "hardDelete" | "softDelete" | "anonymize" | "blockDelete";
   reference?: string;
+};
+type RetentionHoldPlugin = {
+  blockDeleteWindowsOfTenant: (args: { db: DbRunner; registry: Registry; tenantId: TenantId; now: Temporal.Instant; }) => Promise<ReadonlyMap<string, BlockDeleteWindow>>; // Per blockDelete entity of the tenant: only rows with referenceField < cutoff may go.
 };
 type RoleAccessPersonalData = "public-intake";
 type RoleAccessRule = {
