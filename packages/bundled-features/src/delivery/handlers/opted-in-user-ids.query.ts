@@ -123,18 +123,9 @@ export const optedInUserIdsQuery = defineQueryHandler({
 
     const { tenantId } = query.user;
     const entry = catalogEntryOf(ctx.registry, notificationType);
-    if (entry === undefined) {
-      return {
-        userIds: await membersWithEnabledRow(
-          ctx.registry,
-          db,
-          tenantId,
-          notificationType,
-          channel,
-          entry,
-        ),
-      };
-    }
+    const enabledByRow = () =>
+      membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel, entry);
+    if (entry === undefined) return { userIds: await enabledByRow() };
     if (!isMemberEntry(entry)) return { userIds: [] };
     if (!isChannelAllowedByCatalog(entry, channel)) return { userIds: [] };
     const receiving = await membersReceiving(
@@ -146,9 +137,7 @@ export const optedInUserIdsQuery = defineQueryHandler({
       channel,
     );
     if (query.payload.explicitOptInOnly !== true) return { userIds: receiving };
-    const ordered = new Set(
-      await membersWithEnabledRow(ctx.registry, db, tenantId, notificationType, channel, entry),
-    );
+    const ordered = new Set(await enabledByRow());
     return { userIds: receiving.filter((userId) => ordered.has(userId)) };
   },
 });
