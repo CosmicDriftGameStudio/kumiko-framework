@@ -11,10 +11,8 @@ import {
   probeWriteHandler,
   runJob,
   userOfNewTenant,
-  waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { executeRawQuery } from "../../db/queries/raw-sql.ts";
 import {
   createBooleanField,
   createEntity,
@@ -295,22 +293,13 @@ describe("a file stays where it is", () => {
     const written = createBarrier({ expected: 2 });
     const commit = Promise.withResolvers<void>();
     archiveHold = { written: () => written.arrive(), committing: commit.promise };
-    const moveWaits = async () => {
-      const [waiting] = await executeRawQuery<{ count: number }>(
-        files.stack.db,
-        `SELECT count(*)::int AS count FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND wait_event = 'transactionid'`,
-      );
-      return (waiting?.count ?? 0) > 0;
-    };
 
     const archiving = uploads.update(clerk, rebind.sourceId, { isArchived: true });
     await written.arrive();
     const moving = files.stack.http.write(REBIND, rebind, clerk);
     // Without the row lock the move would not see the uncommitted archiving and finish here.
     try {
-      await waitFor(moveWaits, { delays: Array<number>(40).fill(50) });
+      await files.rowLockWait();
     } finally {
       archiveHold = undefined;
       commit.resolve();

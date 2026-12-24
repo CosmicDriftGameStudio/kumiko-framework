@@ -7,8 +7,10 @@ import {
   patchFileInstanceofForBunTest,
   setupTestStackForSuite,
   userOfNewTenant,
+  waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
+import { executeRawQuery } from "../../db/queries/raw-sql.ts";
 import { selectMany } from "../../db/query.ts";
 import {
   createTextField,
@@ -199,6 +201,20 @@ export function filesStage({
         keys: storage.keys().filter((key) => key.includes(tenantId)),
         ledgerKeys: ledger.map(({ storageKey }) => storageKey),
       };
+    },
+
+    /** Resolves once a transaction waits for a row that another open transaction holds. */
+    async rowLockWait(): Promise<void> {
+      const waiting = () =>
+        executeRawQuery(
+          stack.db,
+          `SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND wait_event = 'transactionid'`,
+        );
+      await waitFor(async () => (await waiting()).length > 0, {
+        delays: Array<number>(40).fill(50),
+      });
     },
 
     /** The generic handlers of an entity over HTTP. An update expects version 1 unless told. */

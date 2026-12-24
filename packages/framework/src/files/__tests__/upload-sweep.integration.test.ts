@@ -1,4 +1,4 @@
-// The hourly sweep. Bytes in storage are in the upload ledger until their file row commits; what
+// The daily sweep. Bytes in storage are in the upload ledger until their file row commits; what
 // never commits is removed after a day. Files no record ever took are deleted later as well:
 // anonymous ones always, those of signed-in users only with pendingUploadGraceHours.
 
@@ -237,7 +237,11 @@ describe("bytes whose file row commits", () => {
     justAfter(LEDGER_GRACE_HOURS);
     // The open transaction locks the ledger row, so the sweep cannot finish before the commit.
     const sweeping = sweep();
-    gate.opened.resolve();
+    try {
+      await files.rowLockWait();
+    } finally {
+      gate.opened.resolve();
+    }
     const { id, storageKey } = await writing;
     await sweeping;
 
