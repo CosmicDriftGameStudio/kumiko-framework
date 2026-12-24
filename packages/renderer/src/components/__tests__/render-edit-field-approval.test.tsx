@@ -1,19 +1,15 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+// Fields whose change another person must approve: locked in the form, requested in a drawer, and
+// the open requests shown at their field.
+
+import { describe, expect, test } from "bun:test";
 import type {
   EntityDefinition,
   EntityEditScreenDefinition,
   FeatureSchema,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import {
-  act,
-  fireEvent,
-  render,
-  screen as rtlScreen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { type ComponentType, type ReactNode, useState } from "react";
-import { type RecordedWrite, stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
+import { stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
 import { AppFeaturesProvider } from "../../app/app-features-context.tsx";
 import { type ActionNotice, ActionNoticeProvider } from "../../app/client-actions.tsx";
 import {
@@ -21,213 +17,52 @@ import {
   useExtensionFormSubmit,
 } from "../../app/extension-form-submit.tsx";
 import { ExtensionSectionsProvider } from "../../app/extension-sections.tsx";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { BatchResult, Command, WriteResult } from "../../headless/index.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { mapServerError } from "../../live/error-mapping.ts";
 import {
-  type BannerProps,
-  type ButtonProps,
-  type DialogProps,
-  type DrawerProps,
-  type FieldProps,
-  type FormProps,
-  type InputProps,
-  PrimitivesProvider,
-  type TextProps,
-} from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
-import { RenderEdit } from "../render-edit.tsx";
-
-type Values = { name: string; iban: string; bic: string };
+  type EditSetup,
+  formError,
+  input,
+  itemScreen,
+  saveButton,
+  settle,
+  showEdit,
+  textField,
+} from "./_render-edit-stage.tsx";
 
 const OLD_IBAN = "DE02120300000000202051";
 const NEW_IBAN = "DE89370400440532013000";
 const OLD_BIC = "BYLADEM1001";
-const UPDATE = "contacts:write:contact:update";
-const CREATE = "contacts:write:contact:create";
+const UPDATE = "items:write:contact:update";
+const CREATE = "items:write:contact:create";
 const REQUEST_CHANGE = "field-approval:write:request-change";
 const REJECT_CHANGE = "field-approval:write:reject-change";
 const PENDING_CHANGES = "field-approval:query:pending-changes";
 const DRAWER = "render-edit-field-approval-drawer";
-// The drawer form nests in the record form, so its field ids carry a scope of their own.
-const DRAWER_IBAN_ISSUE = /^field-kumiko-edit-.+-iban-issue$/;
+const DISCARD_DIALOG = "render-edit-field-approval-discard-dialog";
+const AFTER_CREATE = "Request a value once the record is saved";
+const AWAITING = "Awaiting approval";
+const REQUESTED_IBAN = `Requested: ${NEW_IBAN} · awaiting approval`;
+const REQUESTED_BY_OTHERS = "A change request for this field is awaiting approval";
 
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
-
-const testButton: ComponentType<ButtonProps> = ({ children, onClick, testId, type, disabled }) => (
-  <button type={type ?? "button"} data-testid={testId} onClick={onClick} disabled={disabled}>
-    {children}
-  </button>
-);
-
-const testForm: ComponentType<FormProps> = ({ children, actions, errorBanner, onSubmit }) => (
-  <form
-    onSubmit={(e) => {
-      e.preventDefault();
-      onSubmit();
-    }}
-  >
-    {errorBanner}
-    {children}
-    {actions}
-  </form>
-);
-
-const testInput: ComponentType<InputProps> = (props) =>
-  props.kind === "text" ? (
-    <input
-      aria-label={props.name}
-      value={props.value}
-      disabled={props.disabled}
-      onChange={(e) => props.onChange(e.target.value)}
-    />
-  ) : null;
-
-const testField: ComponentType<FieldProps> = ({
-  id,
-  description,
-  status,
-  issues,
-  children,
-  fieldAppendix,
-}) => (
-  <div data-testid={`field-${id}`}>
-    {status !== undefined ? <span data-tone={status.tone}>{status.label}</span> : null}
-    {children}
-    {fieldAppendix}
-    {description !== undefined ? <span>{description}</span> : null}
-    {issues?.map((issue) => (
-      <span key={issue.code} data-testid={`field-${id}-issue`}>
-        {issue.i18nKey}
-      </span>
-    ))}
-  </div>
-);
-
-const testBanner: ComponentType<BannerProps> = ({ children, actions, testId, variant }) => (
-  <div data-testid={testId} data-variant={variant}>
-    {children}
-    {actions}
-  </div>
-);
-
-const testText: ComponentType<TextProps> = ({ children, testId }) => (
-  <span data-testid={testId}>{children}</span>
-);
-
-const testDrawer: ComponentType<DrawerProps> = ({ open, title, children, testId, onOpenChange }) =>
-  open ? (
-    <section data-testid={testId} aria-label={title}>
-      <button type="button" data-testid={`${testId}-close`} onClick={() => onOpenChange(false)}>
-        close
-      </button>
-      {children}
-    </section>
-  ) : null;
-
-const testDialog: ComponentType<DialogProps> = ({ open, testId, onConfirm, onOpenChange }) =>
-  open ? (
-    <>
-      <button type="button" data-testid={testId} onClick={onConfirm}>
-        confirm
-      </button>
-      <button type="button" data-testid={`${testId}-cancel`} onClick={() => onOpenChange(false)}>
-        cancel
-      </button>
-    </>
-  ) : null;
-
-const entity: EntityDefinition = {
+const contact: EntityDefinition = {
   name: "contact",
   fields: {
-    name: { type: "text", allowPlaintext: "test fixture", maxLength: 64 },
-    iban: { type: "text", allowPlaintext: "test fixture", maxLength: 34, required: true },
-    bic: { type: "text", allowPlaintext: "test fixture", maxLength: 11 },
-    accessPin: { type: "text", allowPlaintext: "test fixture", writeOnly: true },
+    name: textField,
+    iban: { ...textField, required: true },
+    bic: textField,
+    accessPin: { ...textField, writeOnly: true },
     manager: { type: "reference", entity: "user", labelField: "name" },
     notes: { type: "longText", allowPlaintext: "test fixture" },
   },
 };
 
-const MANAGER_ID = "7f3c2a10-0000-4000-8000-000000000001";
+type Section = EntityEditScreenDefinition["layout"]["sections"][number];
+type Fields = Extract<Section, { fields: unknown }>["fields"];
 
-const editScreen: EntityEditScreenDefinition = {
-  id: "contact-edit",
-  type: "entityEdit",
-  entity: "contact",
-  layout: { sections: [{ title: "Main", fields: ["name", "iban", "bic"] }] },
-};
-
-const editScreenWithCustomFields: EntityEditScreenDefinition = {
-  ...editScreen,
-  layout: {
-    sections: [
-      { title: "Main", fields: ["name", "iban", "bic"] },
-      {
-        kind: "extension",
-        title: "Custom Fields",
-        component: { react: { __component: "ContactCustomFields" } },
-        contributesToFormSubmit: true,
-      },
-    ],
-  },
-};
-
-const editScreenWithAccessPin: EntityEditScreenDefinition = {
-  ...editScreen,
-  layout: { sections: [{ title: "Main", fields: ["name", "iban", "accessPin"] }] },
-};
-
-const editScreenWithManagerAndNotes: EntityEditScreenDefinition = {
-  ...editScreen,
-  layout: {
-    sections: [
-      {
-        title: "Main",
-        fields: ["name", "iban", "manager", { field: "notes", editor: "document" }],
-      },
-    ],
-  },
-};
-
-let customFieldSubmits: ExtensionSubmitContext[] = [];
-
-beforeEach(() => {
-  customFieldSubmits = [];
-});
-
-function ContactCustomFields(): ReactNode {
-  const [touched, setTouched] = useState(false);
-  useExtensionFormSubmit({
-    dirty: touched,
-    onSubmit: async (ctx) => {
-      customFieldSubmits.push(ctx);
-      return { isSuccess: true as const };
-    },
-  });
-  return (
-    <button type="button" data-testid="custom-fields-touch" onClick={() => setTouched(true)}>
-      touch
-    </button>
-  );
-}
-
-const fieldApprovalSchema: FeatureSchema = {
-  featureName: "field-approval",
-  entities: {},
-  screens: [],
-};
-
-// The server's 403 envelope for a gated field, mapped like the live dispatcher maps it.
-const approvalDenied = mapServerError({
-  code: "access_denied",
-  httpStatus: 403,
-  i18nKey: "errors.access.fieldApprovalRequired",
-  message: "field approval required",
-  details: { reason: "field_approval_required", entity: "contact", fields: ["iban"] },
-});
+/** The contact form with these fields, followed by further sections. */
+const contactScreen = (fields: Fields, ...sections: Section[]) =>
+  itemScreen([{ title: "Main", fields }, ...sections], { entity: "contact" });
 
 type OpenRequest = {
   readonly id: string;
@@ -237,577 +72,428 @@ type OpenRequest = {
   readonly filedByCaller?: boolean;
 };
 
-type RecordedQuery = { readonly type: string; readonly payload: unknown };
+const request = (fieldName: string, rest: Partial<OpenRequest> = {}): OpenRequest => ({
+  id: `fcr-${fieldName}`,
+  version: 1,
+  fieldName,
+  ...rest,
+});
+const ownRequest = request("iban", { version: 3, value: NEW_IBAN, filedByCaller: true });
 
-type ContactEditSetup = {
-  readonly features?: readonly FeatureSchema[];
-  readonly gatedFields?: readonly string[];
-  readonly openRequests?: readonly OpenRequest[];
-  readonly screen?: EntityEditScreenDefinition;
-  readonly entityId?: string;
-  readonly rejectUpdate?: boolean;
-  readonly payloadMode?: "values" | "changes";
-  readonly initial?: Values;
-  // Holds the pending-changes answer back until the test resolves it.
-  readonly pendingChangesAnswered?: Promise<void>;
-  readonly batch?: (commands: readonly Command[]) => BatchResult;
-  readonly rejectChange?: () => WriteResult<unknown> | Promise<WriteResult<unknown>>;
-  readonly buildPayload?: (snapshot: {
-    readonly changes: Readonly<Record<string, unknown>>;
-  }) => unknown;
+type ContactSetup = EditSetup & {
+  readonly gated?: readonly string[];
+  readonly requests?: readonly OpenRequest[];
+  /** Holds the answer about gated fields and open requests back. */
+  readonly pendingAnswered?: Promise<void>;
+  readonly write?: (type: string) => WriteResult<unknown> | Promise<WriteResult<unknown>>;
+  readonly batch?: () => BatchResult;
+  readonly installed?: boolean;
 };
 
-type ContactEditRun = {
-  readonly writes: RecordedWrite[];
-  readonly batches: (readonly Command[])[];
-  readonly queries: RecordedQuery[];
-  readonly notices: ActionNotice[];
-};
+const fieldApproval: FeatureSchema = { featureName: "field-approval", entities: {}, screens: [] };
 
-function renderContactEdit(setup: ContactEditSetup = {}): ContactEditRun {
+/** Mounts the form of the saved contact `c1`, or of a new one with `entityId: ""`. */
+async function showContact(setup: ContactSetup = {}) {
+  const { gated = [], requests = [], pendingAnswered, write, batch, installed, ...props } = setup;
   const batches: (readonly Command[])[] = [];
-  const queries: RecordedQuery[] = [];
+  const pendingQueries: unknown[] = [];
   const notices: ActionNotice[] = [];
-  const features = setup.features ?? [fieldApprovalSchema];
-  const entityId = setup.entityId ?? "c1";
   const { dispatcher, writes } = stubDispatcher({
     query: async (type, payload) => {
-      queries.push({ type, payload });
-      if (type === PENDING_CHANGES) await setup.pendingChangesAnswered;
-      return {
-        isSuccess: true,
-        data:
-          type === PENDING_CHANGES
-            ? { rows: setup.openRequests ?? [], gatedFields: setup.gatedFields ?? [] }
-            : {},
-      };
+      if (type !== PENDING_CHANGES) return { isSuccess: true, data: {} };
+      pendingQueries.push(payload);
+      await pendingAnswered;
+      return { isSuccess: true, data: { rows: requests, gatedFields: gated } };
     },
-    write: (type) => {
-      if (type === REJECT_CHANGE && setup.rejectChange !== undefined) return setup.rejectChange();
-      return type === UPDATE && setup.rejectUpdate === true
-        ? { isSuccess: false, error: approvalDenied }
-        : { isSuccess: true, data: { id: "c1" } };
-    },
+    write: (type) => write?.(type) ?? { isSuccess: true, data: { id: "c1" } },
     batch: (commands) => {
       batches.push(commands);
-      return setup.batch?.(commands) ?? { isSuccess: true, results: [] };
+      return batch?.() ?? { isSuccess: true, results: [] };
     },
   });
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={[
-        { en: { "contacts:entity:contact:field:iban": "IBAN" } },
-        kumikoDefaultTranslations,
-      ]}
-    >
-      <AppFeaturesProvider features={features}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <ActionNoticeProvider notify={(notice) => notices.push(notice)}>
-            <PrimitivesProvider
-              value={createStubPrimitives({
-                Button: testButton,
-                Banner: testBanner,
-                Field: testField,
-                Input: testInput,
-                Form: testForm,
-                Section: passChildren,
-                Card: passChildren,
-                Grid: passChildren,
-                GridCell: passChildren,
-                Text: testText,
-                Drawer: testDrawer,
-                Dialog: testDialog,
-              })}
-            >
-              <ExtensionSectionsProvider value={{ ContactCustomFields }}>
-                <RenderEdit<Values>
-                  screen={setup.screen ?? editScreen}
-                  entity={entity}
-                  featureName="contacts"
-                  entityId={entityId}
-                  writeCommand={entityId === "" ? CREATE : UPDATE}
-                  payloadMode={setup.payloadMode ?? "changes"}
-                  {...(setup.buildPayload !== undefined && { buildPayload: setup.buildPayload })}
-                  initial={
-                    setup.initial ??
-                    (entityId === ""
-                      ? { name: "", iban: "", bic: "" }
-                      : { name: "Owner", iban: OLD_IBAN, bic: OLD_BIC })
-                  }
-                />
-              </ExtensionSectionsProvider>
-            </PrimitivesProvider>
-          </ActionNoticeProvider>
-        </DispatcherProvider>
+  const isNew = props.entityId === "";
+  showEdit({
+    screen: contactScreen(["name", "iban", "bic"]),
+    entity: contact,
+    entityId: "c1",
+    writeCommand: isNew ? CREATE : UPDATE,
+    payloadMode: "changes",
+    initial: isNew
+      ? { name: "", iban: "", bic: "" }
+      : { name: "Owner", iban: OLD_IBAN, bic: OLD_BIC },
+    dispatcher,
+    frame: (form) => (
+      <AppFeaturesProvider features={installed === false ? [] : [fieldApproval]}>
+        <ActionNoticeProvider notify={(notice) => notices.push(notice)}>
+          <ExtensionSectionsProvider value={{ CustomFields }}>{form}</ExtensionSectionsProvider>
+        </ActionNoticeProvider>
       </AppFeaturesProvider>
-    </LocaleProvider>,
-  );
-  return { writes, batches, queries, notices };
-}
-
-function input(name: string): HTMLInputElement {
-  return rtlScreen.getByLabelText(name) as HTMLInputElement;
-}
-
-async function openDrawer(fieldName = "iban"): Promise<HTMLElement> {
-  fireEvent.click(await rtlScreen.findByTestId(`field-approval-request-${fieldName}`));
-  return rtlScreen.getByTestId(DRAWER);
-}
-
-function drawerInput(drawer: HTMLElement, name: string): HTMLInputElement {
-  return within(drawer).getByLabelText(name) as HTMLInputElement;
-}
-
-describe("RenderEdit — the server lock stays as a safety net", () => {
-  test("a refused save shows the approval error once at the field and keeps every input", async () => {
-    renderContactEdit({ rejectUpdate: true });
-    fireEvent.change(input("name"), { target: { value: "Owner GmbH" } });
-    fireEvent.change(input("iban"), { target: { value: NEW_IBAN } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    const issue = await rtlScreen.findByTestId("field-kumiko-edit-iban-issue");
-    expect(issue.textContent).toBe("errors.access.fieldApprovalRequired");
-    expect(rtlScreen.getAllByTestId("field-kumiko-edit-iban-issue")).toHaveLength(1);
-    expect(rtlScreen.queryByTestId("render-edit-form-error")).toBeNull();
-    expect(input("name").value).toBe("Owner GmbH");
-    expect(input("iban").value).toBe(NEW_IBAN);
+    ),
+    ...props,
   });
+  await settle();
+  return {
+    batches,
+    pendingQueries,
+    notices,
+    written: (type: string) => writes.filter((one) => one.type === type).map((one) => one.payload),
+  };
+}
 
-  test("the refused save offers no pill and no submit-for-approval button in the form", async () => {
-    renderContactEdit({ rejectUpdate: true });
-    fireEvent.change(input("iban"), { target: { value: NEW_IBAN } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-    await rtlScreen.findByTestId("field-kumiko-edit-iban-issue");
+const click = (target: HTMLElement) => settle(() => fireEvent.click(target));
+const type = (target: HTMLElement, value: string) =>
+  fireEvent.change(target, { target: { value } });
+const requestButton = (field: string) => screen.queryByTestId(`field-approval-request-${field}`);
+const withdrawButton = (field: string) =>
+  screen.queryByTestId<HTMLButtonElement>(`field-approval-withdraw-${field}`);
+const isInField = (field: string, text: string) =>
+  screen.getByTestId(`field-kumiko-edit-${field}`).contains(screen.getByText(text));
 
-    expect(rtlScreen.queryByText("Needs approval")).toBeNull();
-    expect(rtlScreen.queryByTestId("render-edit-field-approval-submit")).toBeNull();
+/** Opens the request drawer of a field; its form is nested in the form of the record. */
+async function openDrawer(field = "iban") {
+  await click(screen.getByTestId(`field-approval-request-${field}`));
+  const drawer = screen.getByTestId(DRAWER);
+  const submit = within(drawer).getByTestId<HTMLButtonElement>("render-edit-submit");
+  return {
+    drawer,
+    submit,
+    drawerInput: (name: string) => within(drawer).getByLabelText<HTMLInputElement>(name),
+    ibanIssue: () => within(drawer).queryByTestId(/^field-kumiko-edit-.+-iban-issue$/),
+    requestIban: async (value: string) => {
+      type(within(drawer).getByLabelText("iban"), value);
+      await click(submit);
+    },
+  };
+}
+
+test("a save the server refuses shows the approval error once, at the field", async () => {
+  // Mapped like the live dispatcher maps the 403 for a gated field.
+  const error = mapServerError({
+    code: "access_denied",
+    httpStatus: 403,
+    i18nKey: "errors.access.fieldApprovalRequired",
+    message: "field approval required",
+    details: { reason: "field_approval_required", entity: "contact", fields: ["iban"] },
   });
+  await showContact({ write: () => ({ isSuccess: false, error }) });
+  type(input("name"), "Owner GmbH");
+  type(input("iban"), NEW_IBAN);
+  await click(saveButton());
+
+  const issue = screen.getByTestId("field-kumiko-edit-iban-issue");
+  expect(issue.textContent).toBe("errors.access.fieldApprovalRequired");
+  expect(formError()).toBeNull();
+  expect(input("name").value).toBe("Owner GmbH");
+  expect(input("iban").value).toBe(NEW_IBAN);
+  expect(screen.queryByText("Needs approval")).toBeNull();
+  expect(screen.queryByTestId("render-edit-field-approval-submit")).toBeNull();
 });
 
-describe("RenderEdit — gated fields", () => {
-  test("a gated field is read-only and Save sends only the other fields", async () => {
-    const { writes } = renderContactEdit({ gatedFields: ["iban", "bic"] });
-    await rtlScreen.findByTestId("field-approval-request-iban");
-
+describe("a gated field in the form", () => {
+  test("is read-only and stays out of the save", async () => {
+    const { written } = await showContact({ gated: ["iban", "bic"] });
+    expect(requestButton("iban")).not.toBeNull();
     expect(input("iban").disabled).toBe(true);
     expect(input("name").disabled).toBe(false);
-    fireEvent.change(input("name"), { target: { value: "Owner GmbH" } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(writes.filter((w) => w.type === UPDATE)).toHaveLength(1));
-    const saved = JSON.stringify(writes.find((w) => w.type === UPDATE)?.payload);
+    type(input("name"), "Owner GmbH");
+    await click(saveButton());
+    expect(written(UPDATE)).toHaveLength(1);
+    const saved = JSON.stringify(written(UPDATE));
     expect(saved).toContain("Owner GmbH");
     expect(saved).not.toContain("iban");
   });
 
-  test("the drawer files only the changed field in one batch and writes no update", async () => {
-    const { writes, batches } = renderContactEdit({ gatedFields: ["iban", "bic"] });
-    const drawer = await openDrawer();
-
-    expect(drawerInput(drawer, "bic").value).toBe(OLD_BIC);
-    fireEvent.change(drawerInput(drawer, "iban"), { target: { value: NEW_IBAN } });
-    fireEvent.click(within(drawer).getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batches).toHaveLength(1));
-    expect(batches[0]).toEqual([
-      {
-        type: REQUEST_CHANGE,
-        payload: { entityType: "contact", entityId: "c1", fieldName: "iban", value: NEW_IBAN },
-      },
-    ]);
-    expect(writes.filter((w) => w.type === UPDATE)).toEqual([]);
-  });
-
-  test("a filed request closes the drawer and answers at the field, without a notice", async () => {
-    const openRequests: OpenRequest[] = [];
-    const run = renderContactEdit({
-      gatedFields: ["iban"],
-      openRequests,
-      batch: () => {
-        openRequests.push({
-          id: "fcr-1",
-          version: 1,
-          fieldName: "iban",
-          value: NEW_IBAN,
-          filedByCaller: true,
-        });
-        return { isSuccess: true, results: [] };
-      },
-    });
-    const drawer = await openDrawer();
-    fireEvent.change(drawerInput(drawer, "iban"), { target: { value: NEW_IBAN } });
-    fireEvent.click(within(drawer).getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(rtlScreen.queryByTestId(DRAWER)).toBeNull());
-    const hint = await rtlScreen.findByText(`Requested: ${NEW_IBAN} · awaiting approval`);
-    expect(run.notices).toEqual([]);
-    expect(rtlScreen.getByTestId("field-kumiko-edit-iban").contains(hint)).toBe(true);
-    expect(run.queries.filter((q) => q.type === PENDING_CHANGES)).toHaveLength(2);
-    expect(input("iban").value).toBe(OLD_IBAN);
-  });
-
-  test("a failed batch puts the error at the field inside the drawer and keeps it open", async () => {
-    const { batches } = renderContactEdit({
-      gatedFields: ["iban", "bic"],
-      batch: () => ({
-        isSuccess: false,
-        failedIndex: 0,
-        results: [],
-        error: {
-          code: "validation_failed",
-          httpStatus: 400,
-          i18nKey: "errors.validation.invalidIban",
-          message: "invalid iban",
-        },
-      }),
-    });
-    const drawer = await openDrawer();
-    fireEvent.change(drawerInput(drawer, "iban"), { target: { value: "DE00" } });
-    fireEvent.click(within(drawer).getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batches).toHaveLength(1));
-    const issue = await within(drawer).findByTestId(DRAWER_IBAN_ISSUE);
-    expect(issue.textContent).toBe("errors.validation.invalidIban");
-    expect(drawer.isConnected).toBe(true);
-  });
-
-  test("the drawer's client validation blocks the batch", async () => {
-    const { batches } = renderContactEdit({ gatedFields: ["iban"] });
-    const drawer = await openDrawer();
-    fireEvent.change(drawerInput(drawer, "iban"), { target: { value: "" } });
-    fireEvent.click(within(drawer).getByTestId("render-edit-submit"));
-
-    await within(drawer).findByTestId(DRAWER_IBAN_ISSUE);
-    expect(batches).toEqual([]);
-  });
-
-  test("an approver edits the gated field directly", async () => {
-    const { writes } = renderContactEdit({ gatedFields: [] });
-    await waitFor(() => expect(input("iban").disabled).toBe(false));
-    expect(rtlScreen.queryByTestId("field-approval-request-iban")).toBeNull();
-    fireEvent.change(input("iban"), { target: { value: NEW_IBAN } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(writes.filter((w) => w.type === UPDATE)).toHaveLength(1));
-    expect(JSON.stringify(writes.find((w) => w.type === UPDATE)?.payload)).toContain(NEW_IBAN);
-  });
-
-  test("in create mode a gated field is read-only with the after-create hint and no action", async () => {
-    const { queries } = renderContactEdit({ gatedFields: ["iban"], entityId: "" });
-
-    const hint = await rtlScreen.findByText("Request a value once the record is saved");
-    expect(rtlScreen.getByTestId("field-kumiko-edit-iban").contains(hint)).toBe(true);
-    expect(input("iban").disabled).toBe(true);
-    expect(rtlScreen.queryByTestId("field-approval-request-iban")).toBeNull();
-    expect(queries).toContainEqual({
-      type: PENDING_CHANGES,
-      payload: { entityType: "contact", entityId: null },
-    });
-  });
-
-  test("a form with a gated field saves a changed extension section through the one Save", async () => {
-    const { writes } = renderContactEdit({
-      gatedFields: ["iban"],
-      screen: editScreenWithCustomFields,
-    });
-    await rtlScreen.findByTestId("field-approval-request-iban");
-    fireEvent.click(rtlScreen.getByTestId("custom-fields-touch"));
-    fireEvent.change(input("name"), { target: { value: "Owner GmbH" } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(customFieldSubmits).toEqual([{ entityId: "c1", saveNow: false }]));
-    expect(writes.filter((w) => w.type === UPDATE)).toHaveLength(1);
-    expect(writes.filter((w) => w.type === REQUEST_CHANGE)).toEqual([]);
-  });
-
-  test("with the entity-edit payload builder, an extension-only change sends no empty update", async () => {
-    const { writes } = renderContactEdit({
-      gatedFields: ["iban"],
-      screen: editScreenWithCustomFields,
-      buildPayload: (snapshot) => ({ id: "c1", version: 1, changes: snapshot.changes }),
-    });
-    await rtlScreen.findByTestId("field-approval-request-iban");
-    fireEvent.click(rtlScreen.getByTestId("custom-fields-touch"));
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(customFieldSubmits).toEqual([{ entityId: "c1", saveNow: false }]));
-    expect(writes.filter((w) => w.type === UPDATE)).toEqual([]);
-  });
-
-  test("without the field-approval feature the form asks nothing and the field stays editable", async () => {
-    const { queries } = renderContactEdit({ features: [], gatedFields: ["iban"] });
-    await rtlScreen.findByLabelText("iban");
-
-    expect(queries.filter((q) => q.type === PENDING_CHANGES)).toEqual([]);
+  test("is an ordinary field for an approver", async () => {
+    const { written } = await showContact();
     expect(input("iban").disabled).toBe(false);
-    expect(rtlScreen.queryByTestId("field-approval-request-iban")).toBeNull();
+    expect(requestButton("iban")).toBeNull();
+    type(input("iban"), NEW_IBAN);
+    await click(saveButton());
+    expect(written(UPDATE)).toHaveLength(1);
+    expect(JSON.stringify(written(UPDATE))).toContain(NEW_IBAN);
   });
-});
 
-describe("RenderEdit — gated fields at the edges", () => {
-  test("in create mode an untouched gated field stays out of the payload, even with a start value", async () => {
-    const { writes } = renderContactEdit({
-      gatedFields: ["iban"],
+  test("without the feature nothing is asked and nothing locked", async () => {
+    const setup = { installed: false, gated: ["iban"], requests: [request("iban")] };
+    const { pendingQueries } = await showContact(setup);
+    expect(pendingQueries).toEqual([]);
+    expect(input("iban").disabled).toBe(false);
+    expect(requestButton("iban")).toBeNull();
+    expect(screen.queryByText(AWAITING)).toBeNull();
+  });
+
+  test("of a new record is read-only with a hint and without an action", async () => {
+    const { pendingQueries } = await showContact({ gated: ["iban"], entityId: "" });
+    expect(isInField("iban", AFTER_CREATE)).toBe(true);
+    expect(input("iban").disabled).toBe(true);
+    expect(requestButton("iban")).toBeNull();
+    expect(pendingQueries).toEqual([{ entityType: "contact", entityId: null }]);
+  });
+
+  test("of a new record stays out of the payload, even with a start value", async () => {
+    const { written } = await showContact({
+      gated: ["iban"],
       entityId: "",
       payloadMode: "values",
       initial: { name: "", iban: OLD_IBAN, bic: "" },
     });
-    await rtlScreen.findByText("Request a value once the record is saved");
-    fireEvent.change(input("name"), { target: { value: "Owner GmbH" } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(writes.filter((w) => w.type === CREATE)).toHaveLength(1));
-    const created = writes.find((w) => w.type === CREATE)?.payload;
-    expect(created).toMatchObject({ name: "Owner GmbH" });
-    expect(created).not.toHaveProperty("iban");
+    type(input("name"), "Owner GmbH");
+    await click(saveButton());
+    expect(written(CREATE)).toEqual([{ name: "Owner GmbH" }]);
   });
 
-  test("a gated field typed into before the answer arrives stays editable until it is reverted", async () => {
-    let answerPendingChanges = (): void => {};
-    const pendingChangesAnswered = new Promise<void>((resolve) => {
-      answerPendingChanges = resolve;
+  test("typed into before the answer arrives stays editable until it is reverted", async () => {
+    let answer = () => {};
+    const pendingAnswered = new Promise<void>((resolve) => {
+      answer = resolve;
     });
-    renderContactEdit({ gatedFields: ["iban", "bic"], pendingChangesAnswered });
-    fireEvent.change(input("iban"), { target: { value: NEW_IBAN } });
-    await act(async () => answerPendingChanges());
-    await rtlScreen.findByTestId("field-approval-request-bic");
-
+    await showContact({ gated: ["iban", "bic"], pendingAnswered });
+    type(input("iban"), NEW_IBAN);
+    await settle(answer);
     expect(input("bic").disabled).toBe(true);
     expect(input("iban").disabled).toBe(false);
-    fireEvent.change(input("iban"), { target: { value: OLD_IBAN } });
+    type(input("iban"), OLD_IBAN);
     expect(input("iban").disabled).toBe(true);
   });
 
-  test("a gated field the layout makes read-only offers no request", async () => {
-    renderContactEdit({
-      gatedFields: ["iban", "bic"],
-      screen: {
-        ...editScreen,
-        layout: {
-          sections: [
-            {
-              title: "Main",
-              fields: ["name", { field: "iban", readOnly: { field: "name", eq: "Owner" } }, "bic"],
-            },
-          ],
-        },
+  test("that the layout makes read-only offers no request", async () => {
+    const lockedIban = { field: "iban", readOnly: { field: "name", eq: "Owner" } };
+    const locked = contactScreen(["name", lockedIban, "bic"]);
+    await showContact({ gated: ["iban", "bic"], screen: locked });
+    expect(requestButton("bic")).not.toBeNull();
+    expect(requestButton("iban")).toBeNull();
+  });
+});
+
+let extensionSubmits: ExtensionSubmitContext[] = [];
+
+function CustomFields(): ReactNode {
+  const [dirty, setDirty] = useState(false);
+  useExtensionFormSubmit({
+    dirty,
+    onSubmit: async (context) => {
+      extensionSubmits.push(context);
+      return { isSuccess: true as const };
+    },
+  });
+  return <button type="button" data-testid="touch-extension" onClick={() => setDirty(true)} />;
+}
+
+// The payload builder is the one of the entity edit screen: no change, no update.
+test.each<[string, string | undefined, EditSetup, number]>([
+  ["with a changed field", "Owner GmbH", {}, 1],
+  [
+    "alone, without an empty update",
+    undefined,
+    { buildPayload: ({ changes }) => ({ id: "c1", version: 1, changes }) },
+    0,
+  ],
+])("next to a gated field Save also saves an extension %s", async (_name, name, props, updates) => {
+  extensionSubmits = [];
+  const { written } = await showContact({
+    gated: ["iban"],
+    screen: contactScreen(["name", "iban", "bic"], {
+      kind: "extension",
+      title: "Custom Fields",
+      component: { react: { __component: "CustomFields" } },
+      contributesToFormSubmit: true,
+    }),
+    ...props,
+  });
+  await click(screen.getByTestId("touch-extension"));
+  if (name !== undefined) type(input("name"), name);
+  await click(saveButton());
+  expect(extensionSubmits).toEqual([{ entityId: "c1", saveNow: false }]);
+  expect(written(UPDATE)).toHaveLength(updates);
+  expect(written(REQUEST_CHANGE)).toEqual([]);
+});
+
+describe("the request drawer", () => {
+  test("files only the changed field, in one batch and without an update", async () => {
+    const { written, batches } = await showContact({ gated: ["iban", "bic"] });
+    const { drawerInput, requestIban } = await openDrawer();
+    expect(drawerInput("bic").value).toBe(OLD_BIC);
+    await requestIban(NEW_IBAN);
+    const payload = { entityType: "contact", entityId: "c1", fieldName: "iban", value: NEW_IBAN };
+    expect(batches).toEqual([[{ type: REQUEST_CHANGE, payload }]]);
+    expect(written(UPDATE)).toEqual([]);
+  });
+
+  test("closes once filed; the field answers instead of a notice", async () => {
+    const requests: OpenRequest[] = [];
+    const { notices, pendingQueries } = await showContact({
+      gated: ["iban"],
+      requests,
+      batch: () => {
+        requests.push(ownRequest);
+        return { isSuccess: true, results: [] };
       },
     });
-    await rtlScreen.findByTestId("field-approval-request-bic");
-
-    expect(rtlScreen.queryByTestId("field-approval-request-iban")).toBeNull();
+    const { requestIban } = await openDrawer();
+    await requestIban(NEW_IBAN);
+    expect(screen.queryByTestId(DRAWER)).toBeNull();
+    expect(isInField("iban", REQUESTED_IBAN)).toBe(true);
+    expect(notices).toEqual([]);
+    expect(pendingQueries).toHaveLength(2);
+    expect(input("iban").value).toBe(OLD_IBAN);
   });
 
-  test("the drawer files and reports nothing while no field has changed", async () => {
-    const { batches, notices } = renderContactEdit({ gatedFields: ["iban"] });
-    const drawer = await openDrawer();
-    const submit = within(drawer).getByTestId("render-edit-submit") as HTMLButtonElement;
-
-    expect(submit.disabled).toBe(true);
-    await act(async () => {
-      fireEvent.submit(submit.form as HTMLFormElement);
+  test("stays open with the error at the field when the batch fails", async () => {
+    const i18nKey = "errors.validation.invalidIban";
+    const error = { code: "validation_failed", httpStatus: 400, i18nKey, message: "invalid" };
+    const { batches } = await showContact({
+      gated: ["iban", "bic"],
+      batch: () => ({ isSuccess: false, failedIndex: 0, results: [], error }),
     });
+    const { drawer, requestIban, ibanIssue } = await openDrawer();
+    await requestIban("DE00");
+    expect(batches).toHaveLength(1);
+    expect(ibanIssue()?.textContent).toBe(i18nKey);
+    expect(drawer.isConnected).toBe(true);
+  });
+
+  test("validates before it files", async () => {
+    const { batches } = await showContact({ gated: ["iban"] });
+    const { requestIban, ibanIssue } = await openDrawer();
+    await requestIban("");
+    expect(ibanIssue()).not.toBeNull();
+    expect(batches).toEqual([]);
+  });
+
+  test("files and reports nothing while no field has changed", async () => {
+    const { batches, notices } = await showContact({ gated: ["iban"] });
+    const { drawer, submit } = await openDrawer();
+    expect(submit.disabled).toBe(true);
+    // The Enter key submits a form past its disabled button.
+    await settle(() => submit.form && fireEvent.submit(submit.form));
     expect(batches).toEqual([]);
     expect(notices).toEqual([]);
-    expect(rtlScreen.getByTestId(DRAWER)).toBe(drawer);
+    expect(screen.getByTestId(DRAWER)).toBe(drawer);
+  });
+
+  test("asks before it drops input: cancel keeps it, discard files nothing", async () => {
+    const { batches } = await showContact({ gated: ["iban"] });
+    const { drawerInput } = await openDrawer();
+    type(drawerInput("iban"), NEW_IBAN);
+
+    await click(screen.getByTestId(`${DRAWER}-close`));
+    await click(screen.getByTestId(`${DISCARD_DIALOG}-cancel`));
+    expect(screen.queryByTestId(DISCARD_DIALOG)).toBeNull();
+    expect(drawerInput("iban").value).toBe(NEW_IBAN);
+
+    await click(screen.getByTestId(`${DRAWER}-close`));
+    await click(screen.getByTestId(`${DISCARD_DIALOG}-confirm`));
+    expect(screen.queryByTestId(DRAWER)).toBeNull();
+    expect(batches).toEqual([]);
   });
 });
 
-describe("RenderEdit — open approval request", () => {
-  test("a freshly loaded form shows the open request at its field without any edit", async () => {
-    const { queries } = renderContactEdit({
-      openRequests: [{ id: "fcr-1", version: 1, fieldName: "iban" }],
-    });
-
-    const hint = await rtlScreen.findByText("Awaiting approval");
-    expect(rtlScreen.getByTestId("field-kumiko-edit-iban").contains(hint)).toBe(true);
-    expect(rtlScreen.getAllByText("Awaiting approval")).toHaveLength(1);
+describe("an open request", () => {
+  test("shows at its field in a freshly loaded form", async () => {
+    const { pendingQueries } = await showContact({ requests: [request("iban")] });
+    expect(isInField("iban", AWAITING)).toBe(true);
     expect(input("iban").value).toBe(OLD_IBAN);
-    expect(queries).toContainEqual({
-      type: PENDING_CHANGES,
-      payload: { entityType: "contact", entityId: "c1" },
-    });
+    expect(pendingQueries).toEqual([{ entityType: "contact", entityId: "c1" }]);
   });
 
-  test("only the requester sees the withdraw action, which rejects the request and asks again", async () => {
-    const { writes, queries } = renderContactEdit({
-      gatedFields: ["iban", "bic"],
-      openRequests: [
-        { id: "fcr-1", version: 3, fieldName: "iban", value: NEW_IBAN, filedByCaller: true },
-        { id: "fcr-2", version: 1, fieldName: "bic", filedByCaller: false },
-      ],
-    });
-
-    const withdraw = await rtlScreen.findByTestId("field-approval-withdraw-iban");
-    expect(rtlScreen.queryByTestId("field-approval-withdraw-bic")).toBeNull();
-    expect(rtlScreen.queryByTestId("field-approval-request-iban")).toBeNull();
-    fireEvent.click(withdraw);
-
-    await waitFor(() =>
-      expect(writes.filter((w) => w.type === REJECT_CHANGE)).toEqual([
-        { type: REJECT_CHANGE, payload: { id: "fcr-1", version: 3 } },
-      ]),
-    );
-    await waitFor(() => expect(queries.filter((q) => q.type === PENDING_CHANGES)).toHaveLength(2));
-  });
-
-  test("a reopened form names the requested value while the field keeps the saved one", async () => {
-    renderContactEdit({
-      openRequests: [{ id: "fcr-1", version: 1, fieldName: "iban", value: NEW_IBAN }],
-    });
-
-    const hint = await rtlScreen.findByText(`Requested: ${NEW_IBAN} · awaiting approval`);
-    expect(rtlScreen.getByTestId("field-kumiko-edit-iban").contains(hint)).toBe(true);
+  test("names the requested value while the field keeps the saved one", async () => {
+    await showContact({ requests: [request("iban", { value: NEW_IBAN })] });
+    expect(isInField("iban", REQUESTED_IBAN)).toBe(true);
     expect(input("iban").value).toBe(OLD_IBAN);
-    expect(rtlScreen.queryByText("Awaiting approval")).toBeNull();
+    expect(screen.queryByText(AWAITING)).toBeNull();
   });
 
-  test("a writeOnly field shows only that a request is open, never a value", async () => {
-    renderContactEdit({
-      openRequests: [{ id: "fcr-1", version: 1, fieldName: "accessPin", value: true }],
-      screen: editScreenWithAccessPin,
-    });
+  const MANAGER_ID = "7f3c2a10-0000-4000-8000-000000000001";
 
-    const hint = await rtlScreen.findByText("Awaiting approval");
-    expect(rtlScreen.getByTestId("field-kumiko-edit-accessPin").contains(hint)).toBe(true);
-    expect(rtlScreen.queryByText(/Requested:/)).toBeNull();
+  test.each([
+    ["a writeOnly field shows no value", "accessPin", true, AWAITING],
+    ["a reference shows no raw id", "manager", MANAGER_ID, AWAITING],
+    [
+      "a document shows its plain text",
+      "notes",
+      "<p>New <strong>text</strong></p>",
+      "Requested: New text · awaiting approval",
+    ],
+  ])("%s", async (_name, field, value, hint) => {
+    const fields = [
+      "name",
+      "accessPin",
+      "manager",
+      { field: "notes", editor: "document" as const },
+    ];
+    await showContact({ requests: [request(field, { value })], screen: contactScreen(fields) });
+    expect(isInField(field, hint)).toBe(true);
+    expect(screen.queryAllByText(/Requested:/)).toHaveLength(hint === AWAITING ? 0 : 1);
+    expect(screen.queryByText(new RegExp(MANAGER_ID))).toBeNull();
   });
 
-  test("a reference field never shows the raw record id as the requested value", async () => {
-    renderContactEdit({
-      openRequests: [{ id: "fcr-1", version: 1, fieldName: "manager", value: MANAGER_ID }],
-      screen: editScreenWithManagerAndNotes,
-    });
-
-    const hint = await rtlScreen.findByText("Awaiting approval");
-    expect(rtlScreen.getByTestId("field-kumiko-edit-manager").contains(hint)).toBe(true);
-    expect(rtlScreen.queryByText(new RegExp(MANAGER_ID))).toBeNull();
-  });
-
-  test("a document field names the requested value as plain text, not HTML", async () => {
-    renderContactEdit({
-      openRequests: [
-        { id: "fcr-1", version: 1, fieldName: "notes", value: "<p>New <strong>text</strong></p>" },
-      ],
-      screen: editScreenWithManagerAndNotes,
-    });
-
-    const hint = await rtlScreen.findByText("Requested: New text · awaiting approval");
-    expect(rtlScreen.getByTestId("field-kumiko-edit-notes").contains(hint)).toBe(true);
-  });
-
-  test("without the field-approval feature the form asks for no open requests", async () => {
-    const { queries } = renderContactEdit({
-      features: [],
-      openRequests: [{ id: "fcr-1", version: 1, fieldName: "iban" }],
-    });
-    await rtlScreen.findByLabelText("iban");
-
-    expect(queries.filter((q) => q.type === PENDING_CHANGES)).toEqual([]);
-    expect(rtlScreen.queryByText("Awaiting approval")).toBeNull();
-  });
-});
-
-describe("RenderEdit — someone else's open request", () => {
-  test("the field shows that a request is open instead of offering a second one", async () => {
-    renderContactEdit({
-      gatedFields: ["iban", "bic"],
-      openRequests: [{ id: "fcr-2", version: 1, fieldName: "bic", filedByCaller: false }],
-    });
-
-    const hint = await rtlScreen.findByText("A change request for this field is awaiting approval");
-    expect(rtlScreen.getByTestId("field-kumiko-edit-bic").contains(hint)).toBe(true);
-    expect(rtlScreen.queryByTestId("field-approval-request-bic")).toBeNull();
-    expect(rtlScreen.queryByTestId("field-approval-withdraw-bic")).toBeNull();
-    const drawer = await openDrawer("iban");
+  test("of someone else blocks a second one and shows no value", async () => {
+    const requests = [request("bic", { filedByCaller: false })];
+    await showContact({ gated: ["iban", "bic"], requests });
+    expect(isInField("bic", REQUESTED_BY_OTHERS)).toBe(true);
+    expect(requestButton("bic")).toBeNull();
+    expect(withdrawButton("bic")).toBeNull();
+    const { drawer, drawerInput } = await openDrawer("iban");
     expect(within(drawer).queryByLabelText("bic")).toBeNull();
-    expect(drawerInput(drawer, "iban").value).toBe(OLD_IBAN);
+    expect(drawerInput("iban").value).toBe(OLD_IBAN);
   });
 
-  test("an approver still sees the requested value of another person's request", async () => {
-    renderContactEdit({
-      gatedFields: [],
-      openRequests: [
-        { id: "fcr-2", version: 1, fieldName: "iban", value: NEW_IBAN, filedByCaller: false },
-      ],
-    });
-
-    await rtlScreen.findByText(`Requested: ${NEW_IBAN} · awaiting approval`);
-    expect(
-      rtlScreen.queryByText("A change request for this field is awaiting approval"),
-    ).toBeNull();
+  test("of someone else shows its value to an approver", async () => {
+    await showContact({ requests: [{ ...ownRequest, filedByCaller: false }] });
+    expect(isInField("iban", REQUESTED_IBAN)).toBe(true);
+    expect(screen.queryByText(REQUESTED_BY_OTHERS)).toBeNull();
   });
 });
 
-describe("RenderEdit — withdrawing and discarding", () => {
-  const ownRequest: OpenRequest = {
-    id: "fcr-1",
-    version: 3,
-    fieldName: "iban",
-    value: NEW_IBAN,
-    filedByCaller: true,
+describe("withdrawing a request", () => {
+  const withdrawIban = async () => {
+    const button = withdrawButton("iban");
+    if (button === null) throw new Error("the request offers no withdraw");
+    await click(button);
+    return button;
   };
 
-  test("a double click on withdraw sends one call while the first is running", async () => {
-    let answerWithdraw = (): void => {};
-    const { writes } = renderContactEdit({
-      gatedFields: ["iban"],
-      openRequests: [ownRequest],
-      rejectChange: () =>
-        new Promise((resolve) => {
-          answerWithdraw = () => resolve({ isSuccess: true, data: { id: "fcr-1" } });
-        }),
+  test("is offered to the requester only, rejects the request and asks again", async () => {
+    const { written, pendingQueries } = await showContact({
+      gated: ["iban", "bic"],
+      requests: [ownRequest, request("bic", { filedByCaller: false })],
     });
-    const withdraw = (await rtlScreen.findByTestId(
-      "field-approval-withdraw-iban",
-    )) as HTMLButtonElement;
-
-    fireEvent.click(withdraw);
-    fireEvent.click(withdraw);
-
-    expect(writes.filter((w) => w.type === REJECT_CHANGE)).toHaveLength(1);
-    expect(withdraw.disabled).toBe(true);
-    await act(async () => answerWithdraw());
-    expect(writes.filter((w) => w.type === REJECT_CHANGE)).toHaveLength(1);
+    expect(withdrawButton("bic")).toBeNull();
+    expect(requestButton("iban")).toBeNull();
+    await withdrawIban();
+    expect(written(REJECT_CHANGE)).toEqual([{ id: "fcr-iban", version: 3 }]);
+    expect(pendingQueries).toHaveLength(2);
   });
 
-  test("a failed withdraw shows the error and keeps the request hint and the withdraw action", async () => {
-    renderContactEdit({
-      gatedFields: ["iban"],
-      openRequests: [ownRequest],
-      rejectChange: () => ({
-        isSuccess: false,
-        error: mapServerError({
-          code: "unprocessable",
-          httpStatus: 422,
-          i18nKey: "errors.unprocessable",
-          message: "request not pending",
-          details: { reason: "field_change_request_not_pending" },
-        }),
-      }),
-    });
-    fireEvent.click(await rtlScreen.findByTestId("field-approval-withdraw-iban"));
-
-    await rtlScreen.findByTestId("render-edit-form-error");
-    rtlScreen.getByText(`Requested: ${NEW_IBAN} · awaiting approval`);
-    const withdraw = rtlScreen.getByTestId("field-approval-withdraw-iban") as HTMLButtonElement;
-    expect(withdraw.disabled).toBe(false);
+  test("a double click sends one call", async () => {
+    let answer = () => {};
+    const write = () =>
+      new Promise<WriteResult<unknown>>((resolve) => {
+        answer = () => resolve({ isSuccess: true, data: { id: "fcr-iban" } });
+      });
+    const { written } = await showContact({ gated: ["iban"], requests: [ownRequest], write });
+    const button = withdrawButton("iban");
+    // Each click renders before the next one, as in the browser.
+    for (const target of [button, button]) if (target) fireEvent.click(target);
+    expect(written(REJECT_CHANGE)).toHaveLength(1);
+    expect(button?.disabled).toBe(true);
+    await settle(answer);
+    expect(written(REJECT_CHANGE)).toHaveLength(1);
   });
 
-  test("closing the drawer with input asks first; cancel keeps the input, discard files nothing", async () => {
-    const { batches } = renderContactEdit({ gatedFields: ["iban"] });
-    const drawer = await openDrawer();
-    fireEvent.change(drawerInput(drawer, "iban"), { target: { value: NEW_IBAN } });
-
-    fireEvent.click(rtlScreen.getByTestId(`${DRAWER}-close`));
-    fireEvent.click(rtlScreen.getByTestId("render-edit-field-approval-discard-dialog-cancel"));
-    expect(rtlScreen.queryByTestId("render-edit-field-approval-discard-dialog")).toBeNull();
-    expect(drawerInput(drawer, "iban").value).toBe(NEW_IBAN);
-
-    fireEvent.click(rtlScreen.getByTestId(`${DRAWER}-close`));
-    fireEvent.click(rtlScreen.getByTestId("render-edit-field-approval-discard-dialog"));
-    expect(rtlScreen.queryByTestId(DRAWER)).toBeNull();
-    expect(batches).toEqual([]);
+  test("a failure shows the error and keeps the hint and the action", async () => {
+    const error = mapServerError({
+      code: "unprocessable",
+      httpStatus: 422,
+      i18nKey: "errors.unprocessable",
+      message: "request not pending",
+      details: { reason: "field_change_request_not_pending" },
+    });
+    const write = () => ({ isSuccess: false, error }) as const;
+    await showContact({ gated: ["iban"], requests: [ownRequest], write });
+    await withdrawIban();
+    expect(formError()).not.toBeNull();
+    expect(isInField("iban", REQUESTED_IBAN)).toBe(true);
+    expect(withdrawButton("iban")?.disabled).toBe(false);
   });
 });

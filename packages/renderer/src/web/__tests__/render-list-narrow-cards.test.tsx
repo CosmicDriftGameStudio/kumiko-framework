@@ -1,21 +1,17 @@
-// DataTable — card layout below the 768px breakpoint. Below
-// that width the table scrolled its columns out of reach with no visible
-// affordance (worse: the `md:sticky` actions column scrolled away WITH the
-// last data columns instead of staying reachable). These tests pin the
-// replacement: below the breakpoint, no <table> at all — one card per row,
-// every ViewModel column present as a label/value pair, actions always
-// visible, and a native <select> standing in for the header-click sort
-// affordance that has no header to attach to down here.
+// DataTable below the 768px breakpoint. A table there scrolls its columns out of reach without a
+// visible hint, so every row becomes a card: all columns as values, actions always visible, and a
+// native <select> for sorting, which has no column header to click on down here.
 //
-// Viewport is driven the same way embedded-list-input.test.tsx does it —
-// happy-dom's real innerWidth backs useIsNarrowViewport's matchMedia query,
-// so no matchMedia mock is needed.
+// happy-dom's real innerWidth backs the matchMedia query of useIsNarrowViewport, no mock needed.
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { defaultPrimitives } from "../primitives/index.tsx";
+import { cellOf } from "./_render-list-stage.tsx";
 import {
+  click,
   fireEvent,
+  precedes,
   render,
   restoreViewportWidthAfterEach,
   screen,
@@ -24,6 +20,9 @@ import {
 } from "./test-utils.tsx";
 
 const { DataTable } = defaultPrimitives;
+type TableProps = ComponentProps<typeof DataTable>;
+type Column = TableProps["columns"][number];
+type RowAction = NonNullable<TableProps["rowActions"]>[number];
 
 const PHONE = 500;
 const DESKTOP = 1024;
@@ -32,606 +31,381 @@ restoreViewportWidthAfterEach();
 // Every test starts below the breakpoint; table-layout cases widen the viewport themselves.
 beforeEach(() => setViewportWidth(PHONE));
 
-const textColumn = (field: string, label: string) =>
-  ({ field, label, type: "string", sortable: false }) as const;
+const column = (label: string, extra: Partial<Column> = {}): Column => ({
+  field: label.toLowerCase(),
+  label,
+  type: "string",
+  sortable: false,
+  ...extra,
+});
+const name = column("Name");
+const sortable = { sortable: true };
+const COLUMNS = [column("Name", sortable), column("Email"), column("Role", sortable)];
+const ANNA = { name: "Anna", email: "anna@haendler.de", role: "Admin" };
 
-const LONG_BIO =
-  "Anna joined the handler team in 2019 and has led onboarding for every partner integration since, focusing on payment reconciliation edge cases and cross-border tax handling.";
+const mountTable = (props: Partial<TableProps> = {}) =>
+  render(<DataTable columns={COLUMNS} rows={[{ id: "u1", values: ANNA }]} testId="t" {...props} />);
 
-const COLUMNS = [
-  { field: "name", label: "Name", type: "string", sortable: true },
-  textColumn("email", "Email"),
-  { field: "role", label: "Role", type: "string", sortable: true },
-  textColumn("bio", "Bio"),
-] as const;
+/** One card `u1` with these values. */
+const mountCard = (
+  columns: readonly Column[],
+  values: Readonly<Record<string, unknown>>,
+  props: Partial<TableProps> = {},
+) => {
+  mountTable({ columns, rows: [{ id: "u1", values }], ...props });
+  return screen.getByTestId("row-u1");
+};
 
-const ROWS = [
-  {
-    id: "u1",
-    values: { name: "Anna Beispiel", email: "anna@haendler.de", role: "Admin", bio: LONG_BIO },
-  },
-];
+const rowOf = (id: string) => screen.getByTestId(`row-${id}`);
+const metaOf = (id: string) => screen.getByTestId(`card-meta-${id}`);
+const titleOf = (card: HTMLElement) => {
+  const title = card.querySelector(".font-semibold");
+  if (title === null) throw new Error("expected a card title");
+  return title;
+};
+const actionOf = (id: string, label: string, extra: Partial<RowAction> = {}): RowAction => ({
+  id,
+  label,
+  onTrigger: () => {},
+  ...extra,
+});
 
-describe("DataTable — cards below 768px", () => {
-  test("desktop viewport: table renders as before, no cards", () => {
+describe("card or table", () => {
+  test("from 768px on it is a table, without cards and sort select", () => {
     setViewportWidth(DESKTOP);
-    render(<DataTable columns={COLUMNS} rows={ROWS} testId="t" />);
+    mountTable({ onSortChange: () => {} });
     expect(screen.getByTestId("t").tagName).toBe("TABLE");
     expect(screen.queryByTestId("t-cards")).toBeNull();
+    expect(screen.queryByTestId("t-sort")).toBeNull();
   });
 
-  test("narrow viewport: no <table>, one list row per record with title and meta values", () => {
-    render(<DataTable columns={COLUMNS} rows={ROWS} testId="t" />);
+  test("below it is one list item per record with title and every value", () => {
+    mountTable();
     expect(document.querySelector("table")).toBeNull();
-    const card = within(screen.getByTestId("t-cards")).getByTestId("row-u1");
+    // The bare testId stays resolvable around -cards.
+    const cards = within(screen.getByTestId("t")).getByTestId("t-cards");
+    const card = within(cards).getByTestId("row-u1");
     expect(card.tagName).toBe("LI");
-    expect(card.querySelector(".font-semibold")?.textContent).toBe("Anna Beispiel");
-    expect(within(card).getByTestId("cell-u1-email").textContent).toBe("anna@haendler.de");
-    expect(within(card).getByTestId("cell-u1-role").textContent).toBe("Admin");
-    expect(within(card).getByTestId("cell-u1-bio").textContent).toBe(LONG_BIO);
+    expect(titleOf(card).textContent).toBe("Anna");
+    expect(cellOf("u1", "email").textContent).toBe("anna@haendler.de");
+    expect(cellOf("u1", "role").textContent).toBe("Admin");
   });
 
-  test("narrow viewport: rowTone draws the tone stripe, an untoned card in a toned list a grey one", () => {
-    const rows = [
-      { id: "a1", values: { name: "A1", role: "late" } },
-      { id: "a2", values: { name: "A2", role: "ok" } },
-    ];
-    render(
-      <DataTable
-        columns={COLUMNS}
-        rows={rows}
-        testId="t"
-        rowTone={(row) => (row.values["role"] === "late" ? "bad" : undefined)}
-      />,
-    );
-    const late = screen.getByTestId("row-a1");
-    expect(late.getAttribute("data-tone")).toBe("bad");
-    expect(late.className).toContain("before:bg-status-bad");
-    const neutral = screen.getByTestId("row-a2");
-    expect(neutral.getAttribute("data-tone")).toBeNull();
-    expect(neutral.className).toContain("before:bg-border-strong");
-    expect(neutral.className).toContain("pl-5");
-    expect(late.className).toContain("pl-5");
-  });
-
-  test("narrow viewport: a list without rowTone draws no stripe", () => {
-    render(<DataTable columns={COLUMNS} rows={ROWS} testId="t" />);
-    const card = screen.getByTestId("row-u1");
-    expect(card.className).not.toContain("before:");
-    expect(card.className).not.toContain("pl-5");
-  });
-
-  test("highlighted column becomes the row title", () => {
-    const columns = COLUMNS.map((c) => (c.field === "role" ? { ...c, highlighted: true } : c));
-    render(<DataTable columns={columns} rows={ROWS} testId="t" />);
-    const card = within(screen.getByTestId("t-cards")).getByTestId("row-u1");
-    expect(card.querySelector(".font-semibold")?.textContent).toBe("Admin");
-  });
-
-  test("a select column renders as badge next to the title, the meta values stay out of the title row", () => {
-    const columns = [
-      textColumn("name", "Name"),
-      { field: "status", label: "Status", type: "select", sortable: false },
-      textColumn("a", "A"),
-      textColumn("b", "B"),
-      textColumn("c", "C"),
-      { ...textColumn("d", "D"), hideOnNarrow: true },
-    ] as const;
-    const rows = [
-      { id: "u1", values: { name: "Anna", status: "active", a: "1", b: "2", c: "3", d: "4" } },
-    ];
-    render(<DataTable columns={columns} rows={rows} testId="t" />);
-    const card = within(screen.getByTestId("t-cards")).getByTestId("row-u1");
-    const badge = within(card).getByTestId("cell-u1-status");
-    expect(badge.className).toContain("shrink-0");
-    const titleRow = within(card).getByTestId("cell-u1-name").parentElement;
-    expect(badge.parentElement).toBe(titleRow);
-    expect(titleRow?.className).toContain("items-start");
-    expect(titleRow?.contains(within(card).getByTestId("cell-u1-a"))).toBe(false);
-    expect(within(card).queryByTestId("cell-u1-d")).toBeNull();
-    expect(within(card).getByTestId("cell-u1-c").textContent).toBe("3");
-  });
-
-  test("each meta value sits on its own line, all values stay in the DOM", () => {
-    const columns = [
-      textColumn("name", "Name"),
-      textColumn("from", "From"),
-      textColumn("to", "To"),
-      textColumn("city", "City"),
-    ] as const;
-    const rows = [
-      { id: "u1", values: { name: "Anna", from: "4. Okt. 2026", to: "5. Okt.", city: "Köln" } },
-    ];
-    const { container } = render(<DataTable columns={columns} rows={rows} testId="t" />);
-    const metaRow = screen.getByTestId("card-meta-u1");
-    const values = ["cell-u1-from", "cell-u1-to", "cell-u1-city"].map((id) =>
-      screen.getByTestId(id),
-    );
-    expect(metaRow.className).toContain("flex-col");
-    expect(metaRow.children).toHaveLength(3);
-    expect(Array.from(metaRow.children).map((item) => item.lastElementChild)).toEqual(values);
-    expect(values.map((value) => value.textContent)).toEqual(["4. Okt. 2026", "5. Okt.", "Köln"]);
-    expect(metaRow.className).not.toContain("max-h-");
-    expect(metaRow.className).not.toContain("overflow-hidden");
-    expect(metaRow.parentElement?.className).not.toContain("overflow-hidden");
-    expect(container.querySelector("[class*='max-h-']")).toBeNull();
-  });
-
-  test("a long value truncates only its own value element", () => {
-    const longValue = "A very long description ".repeat(10).trim();
-    const columns = [
-      textColumn("name", "Name"),
-      { ...textColumn("note", "Note"), ellipsis: true },
-      textColumn("city", "City"),
-    ] as const;
-    const rows = [{ id: "u1", values: { name: "Anna", note: longValue, city: "Köln" } }];
-    render(<DataTable columns={columns} rows={rows} testId="t" />);
-    const note = screen.getByTestId("cell-u1-note");
-    const city = screen.getByTestId("cell-u1-city");
-    expect(note.className).toContain("truncate");
-    expect(note.textContent).toBe(longValue);
-    expect(note.parentElement?.className).toContain("max-w-full");
-    expect(city.textContent).toBe("Köln");
-    expect(city.parentElement?.className).not.toContain("truncate");
-    expect(screen.getByTestId("card-meta-u1").className).not.toContain("truncate");
-  });
-
-  function stubOverflow(element: HTMLElement, overflowing: boolean): void {
-    Object.defineProperty(element, "scrollWidth", { configurable: true, value: 200 });
-    Object.defineProperty(element, "clientWidth", {
-      configurable: true,
-      value: overflowing ? 100 : 200,
-    });
-  }
-
-  const noteColumns = [textColumn("name", "Name"), textColumn("note", "Note")] as const;
-
-  test("hovering an overflowing meta value exposes its full text as tooltip", () => {
-    const rows = [{ id: "u1", values: { name: "Anna", note: "Full note text" } }];
-    render(<DataTable columns={noteColumns} rows={rows} testId="t" />);
-    const note = screen.getByTestId("cell-u1-note");
-    expect(note.getAttribute("title")).toBeNull();
-    stubOverflow(note, true);
-    fireEvent.pointerEnter(note);
-    expect(note.getAttribute("title")).toBe("Full note text");
-  });
-
-  test("hovering a meta value that fits sets no tooltip", () => {
-    const rows = [{ id: "u1", values: { name: "Anna", note: "Short" } }];
-    render(<DataTable columns={noteColumns} rows={rows} testId="t" />);
-    const note = screen.getByTestId("cell-u1-note");
-    stubOverflow(note, false);
-    fireEvent.pointerEnter(note);
-    expect(note.getAttribute("title")).toBe("");
-  });
-
-  test("the tooltip follows a changed value after a rerender", () => {
-    const first = [{ id: "u1", values: { name: "Anna", note: "Offen" } }];
-    const second = [{ id: "u1", values: { name: "Anna", note: "Erledigt" } }];
-    const { rerender } = render(<DataTable columns={noteColumns} rows={first} testId="t" />);
-    const note = screen.getByTestId("cell-u1-note");
-    stubOverflow(note, true);
-    fireEvent.pointerEnter(note);
-    expect(note.getAttribute("title")).toBe("Offen");
-    rerender(<DataTable columns={noteColumns} rows={second} testId="t" />);
-    expect(screen.getByTestId("cell-u1-note")).toBe(note);
-    fireEvent.pointerEnter(note);
-    expect(note.getAttribute("title")).toBe("Erledigt");
-  });
-
-  describe("rowClick action hidden per row", () => {
-    const columns = [textColumn("name", "Name")] as const;
-    const rows = [
-      { id: "r1", values: { id: "r1", name: "Alpha" } },
-      { id: "r2", values: { id: "r2", name: "Beta" } },
-    ];
-    const rowActions = [
-      {
-        id: "open",
-        label: "Open",
-        rowClick: true,
-        isVisible: (row: { readonly id: string }) => row.id === "r1",
-        onTrigger: mock(),
-      },
-    ];
-
-    test("card layout: hidden row has no button and ignores click and Enter, the open row has no chevron", async () => {
-      const user = userEvent.setup();
-      const onRowClick = mock();
-      render(
-        <DataTable
-          columns={columns}
-          rows={rows}
-          testId="t"
-          onRowClick={onRowClick}
-          rowActions={rowActions}
-        />,
-      );
-      const hidden = screen.getByTestId("row-r2");
-      expect(within(hidden).queryByRole("button")).toBeNull();
-      expect(hidden.querySelector("svg")).toBeNull();
-      await user.click(hidden);
-      fireEvent.keyDown(hidden, { key: "Enter" });
-      expect(onRowClick).not.toHaveBeenCalled();
-      const open = screen.getByTestId("row-r1");
-      expect(open.querySelector("svg")).toBeNull();
-      await user.click(within(open).getByRole("button"));
-      expect(onRowClick).toHaveBeenCalledTimes(1);
-      expect(onRowClick.mock.calls[0]?.[0]).toMatchObject({ id: "r1" });
-    });
-
-    test("table layout: first cell is a button only for the visible row", async () => {
-      const user = userEvent.setup();
-      const onRowClick = mock();
-      setViewportWidth(DESKTOP);
-      render(
-        <DataTable
-          columns={columns}
-          rows={rows}
-          testId="t"
-          onRowClick={onRowClick}
-          rowActions={rowActions}
-        />,
-      );
-      expect(within(screen.getByTestId("cell-r2-name")).queryByRole("button")).toBeNull();
-      const link = within(screen.getByTestId("cell-r1-name")).getByRole("button");
-      await user.click(link);
-      expect(onRowClick).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  test("a true boolean meta column shows its label, false and blank values show nothing", () => {
-    render(
-      <DataTable
-        columns={[
-          textColumn("name", "Name"),
-          textColumn("plan", "Plan"),
-          { field: "baseline", label: "Baseline", type: "boolean", sortable: false },
-          textColumn("note", "Note"),
-        ]}
-        rows={[
-          { id: "a", values: { name: "A", plan: "FY26", baseline: true, note: "  " } },
-          { id: "b", values: { name: "B", plan: "FY26", baseline: false, note: "" } },
-        ]}
-        testId="t"
-      />,
-    );
-    const rowA = screen.getByTestId("row-a");
-    expect(within(rowA).getByTestId("cell-a-baseline").textContent).toBe("Baseline");
-    expect(within(rowA).queryByTestId("cell-a-note")).toBeNull();
-    expect(screen.getByTestId("card-meta-a").children).toHaveLength(2);
-    const rowB = screen.getByTestId("row-b");
-    expect(within(rowB).queryByTestId("cell-b-baseline")).toBeNull();
-    expect(screen.getByTestId("card-meta-b").children).toHaveLength(1);
-  });
-
-  test("a text-typed column with format boolean behaves like a boolean column in the card", () => {
-    render(
-      <DataTable
-        columns={[
-          textColumn("name", "Name"),
-          {
-            field: "current",
-            label: "This device",
-            type: "text",
-            sortable: false,
-            renderer: { format: "boolean" },
-          },
-        ]}
-        rows={[
-          { id: "a", values: { name: "A", current: true } },
-          { id: "b", values: { name: "B", current: false } },
-        ]}
-        testId="t"
-      />,
-    );
-    expect(within(screen.getByTestId("row-a")).getByTestId("cell-a-current").textContent).toBe(
-      "This device",
-    );
-    expect(within(screen.getByTestId("row-b")).queryByTestId("cell-b-current")).toBeNull();
-  });
-
-  test("a false boolean column with a non-boolean format spec still renders in card and table", () => {
-    const columns = [
-      textColumn("name", "Name"),
-      {
-        field: "flag",
-        label: "Flag",
-        type: "boolean",
-        sortable: false,
-        renderer: { format: "enumOption", keyPrefix: "x:option:" },
-      },
-    ] as const;
-    const rows = [{ id: "a", values: { name: "A", flag: false } }];
-    render(<DataTable columns={columns} rows={rows} testId="t" />);
-    expect(screen.getByTestId("cell-a-flag").textContent).toBe("false");
-    setViewportWidth(DESKTOP);
-    render(<DataTable columns={columns} rows={rows} testId="t2" />);
-    expect(screen.getAllByTestId("cell-a-flag").at(-1)?.textContent).toBe("false");
-  });
-
-  test("a boolean column with its own trueLabel keeps it in the card subtitle", () => {
-    render(
-      <DataTable
-        columns={[
-          textColumn("name", "Name"),
-          {
-            field: "baseline",
-            label: "Baseline",
-            type: "boolean",
-            sortable: false,
-            renderer: { format: "boolean", trueLabel: "Active", falseLabel: "Off" },
-          },
-        ]}
-        rows={[{ id: "a", values: { name: "A", baseline: true } }]}
-        testId="t"
-      />,
-    );
-    expect(screen.getByTestId("cell-a-baseline").textContent).toBe("Active");
-  });
-
-  test("with onRowClick the whole row opens the record, also via Enter", async () => {
-    const onRowClick = mock();
-    render(<DataTable columns={COLUMNS} rows={ROWS} onRowClick={onRowClick} testId="t" />);
-    const card = screen.getByTestId("row-u1");
-    await userEvent.setup().click(card);
-    expect(onRowClick).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(card.querySelector("button") as HTMLElement, { key: "Enter" });
-    expect(onRowClick).toHaveBeenCalledTimes(2);
-  });
-
-  test("row actions are present in the DOM and operable in card mode", async () => {
-    const onTrigger = mock();
-    render(
-      <DataTable
-        columns={COLUMNS}
-        rows={ROWS}
-        rowActions={[{ id: "edit", label: "Edit", onTrigger }]}
-        testId="t"
-      />,
-    );
-    const button = screen.getByTestId("row-u1-action-edit");
-    await userEvent.setup().click(button);
-    expect(onTrigger).toHaveBeenCalledTimes(1);
-  });
-
-  test("empty state renders the same way in card mode, no card container", () => {
-    render(<DataTable columns={COLUMNS} rows={[]} testId="t" />);
+  test("an empty list shows its empty state, no card container", () => {
+    mountTable({ rows: [] });
     screen.getByTestId("t-empty");
     expect(screen.queryByTestId("t-cards")).toBeNull();
   });
-});
-
-// No column headers below the breakpoint, so SortableHeader's click-to-sort
-// has nothing to attach to — a native <select> fed from the sortable
-// columns is the whole replacement, only rendered when there is something
-// to sort and somewhere for the result to go.
-describe("DataTable — card-mode sort select", () => {
-  test("lists only the sortable columns, both directions, and reports the picked one", () => {
-    const onSortChange = mock();
-    render(<DataTable columns={COLUMNS} rows={ROWS} onSortChange={onSortChange} testId="t" />);
-    const select = screen.getByTestId("t-sort") as HTMLSelectElement;
-    const optionLabels = Array.from(select.options).map((o) => o.textContent);
-    expect(optionLabels).toEqual(["Unsorted", "Name ↑", "Name ↓", "Role ↑", "Role ↓"]);
-
-    fireEvent.change(select, { target: { value: "role:desc" } });
-    expect(onSortChange).toHaveBeenCalledWith({ field: "role", dir: "desc" });
-  });
-
-  test("a sort on a non-sortable column still shows up in the select instead of 'Unsorted'", () => {
-    render(
-      <DataTable
-        columns={COLUMNS}
-        rows={ROWS}
-        sort={{ field: "email", dir: "asc" }}
-        onSortChange={mock()}
-        testId="t"
-      />,
-    );
-    const select = screen.getByTestId("t-sort") as HTMLSelectElement;
-    expect(select.value).toBe("email:asc");
-    expect(select.selectedOptions[0]?.textContent).toBe("Email ↑");
-  });
-
-  test("narrow viewport: the bare testId stays resolvable next to -cards", () => {
-    render(<DataTable columns={COLUMNS} rows={ROWS} testId="t" />);
-    within(screen.getByTestId("t")).getByTestId("t-cards");
-  });
-
-  test("no select without onSortChange — nothing to wire it to", () => {
-    render(<DataTable columns={COLUMNS} rows={ROWS} testId="t" />);
-    expect(screen.queryByTestId("t-sort")).toBeNull();
-  });
-
-  test("no select when no column is sortable", () => {
-    const onSortChange = mock();
-    const nonSortableColumns = COLUMNS.map((c) => ({ ...c, sortable: false }));
-    render(
-      <DataTable columns={nonSortableColumns} rows={ROWS} onSortChange={onSortChange} testId="t" />,
-    );
-    expect(screen.queryByTestId("t-sort")).toBeNull();
-  });
-
-  test("desktop viewport never renders the select — header clicks already cover it", () => {
-    setViewportWidth(DESKTOP);
-    const onSortChange = mock();
-    render(<DataTable columns={COLUMNS} rows={ROWS} onSortChange={onSortChange} testId="t" />);
-    expect(screen.queryByTestId("t-sort")).toBeNull();
-  });
-});
-
-describe("DataTable — card-mode row menu and hideOnNarrow", () => {
-  test("the rowClick action alone leaves no menu next to the chevron", () => {
-    render(
-      <DataTable
-        columns={COLUMNS}
-        rows={ROWS}
-        onRowClick={() => {}}
-        rowActions={[{ id: "edit", label: "Edit", rowClick: true, onTrigger: mock() }]}
-        testId="t"
-      />,
-    );
-    expect(within(screen.getByTestId("row-u1")).queryAllByRole("button")).toHaveLength(1);
-  });
-
-  test("an action beyond the rowClick one keeps its menu", () => {
-    render(
-      <DataTable
-        columns={COLUMNS}
-        rows={ROWS}
-        onRowClick={() => {}}
-        rowActions={[
-          { id: "edit", label: "Edit", rowClick: true, onTrigger: mock() },
-          { id: "wizard", label: "Wizard", onTrigger: mock() },
-        ]}
-        testId="t"
-      />,
-    );
-    expect(within(screen.getByTestId("row-u1")).queryAllByRole("button")).toHaveLength(2);
-  });
 
   test("hideOnNarrow keeps a column out of the cards but in the table", () => {
-    const columns = COLUMNS.map((c) => (c.field === "role" ? { ...c, hideOnNarrow: true } : c));
-    render(<DataTable columns={columns} rows={ROWS} testId="t" />);
+    const columns = [name, column("Email"), column("Role", { hideOnNarrow: true })];
+    const { unmount } = mountTable({ columns });
+    cellOf("u1", "email");
     expect(screen.queryByTestId("cell-u1-role")).toBeNull();
-    screen.getByTestId("cell-u1-email");
+    unmount();
     setViewportWidth(DESKTOP);
-    render(<DataTable columns={columns} rows={ROWS} testId="t2" />);
-    screen.getByTestId("cell-u1-role");
+    mountTable({ columns });
+    cellOf("u1", "role");
+  });
+});
+
+describe("tone stripe", () => {
+  test("rowTone draws it, an untoned card in a toned list gets a grey one", () => {
+    const late = { id: "a1", values: { name: "A1", role: "late" } };
+    const ok = { id: "a2", values: { name: "A2", role: "ok" } };
+    mountTable({
+      rows: [late, ok],
+      rowTone: (row) => (row.values["role"] === "late" ? "bad" : undefined),
+    });
+    expect(rowOf("a1").getAttribute("data-tone")).toBe("bad");
+    expect(rowOf("a1").className).toContain("before:bg-status-bad");
+    expect(rowOf("a1").className).toContain("pl-5");
+    expect(rowOf("a2").getAttribute("data-tone")).toBeNull();
+    expect(rowOf("a2").className).toContain("before:bg-border-strong");
+    expect(rowOf("a2").className).toContain("pl-5");
   });
 
-  describe('display: "responsive" row actions', () => {
-    const responsiveActions = (icon?: "check") => [
-      {
-        id: "mark-posted",
-        label: "Mark as posted",
-        display: "responsive" as const,
-        ...(icon !== undefined && { icon }),
-        onTrigger: mock(),
-      },
-    ];
+  test("a list without rowTone draws none", () => {
+    mountTable();
+    expect(rowOf("u1").className).not.toContain("before:");
+    expect(rowOf("u1").className).not.toContain("pl-5");
+  });
+});
 
-    test("table layout: a labelled button with its icon", () => {
+describe("what stands where in a card", () => {
+  test("a highlighted column becomes the title", () => {
+    const card = mountCard([name, column("Role", { highlighted: true })], ANNA);
+    expect(titleOf(card).textContent).toBe("Admin");
+  });
+
+  test("a select value is a badge next to the title, the other values stay below", () => {
+    const columns = [name, column("Status", { type: "select" }), column("City")];
+    mountCard(columns, { name: "Anna", status: "active", city: "Köln" });
+    const badge = cellOf("u1", "status");
+    const titleRow = cellOf("u1", "name").parentElement;
+    expect(badge.className).toContain("shrink-0");
+    expect(badge.parentElement).toBe(titleRow);
+    expect(titleRow?.className).toContain("items-start");
+    expect(titleRow?.contains(cellOf("u1", "city"))).toBe(false);
+  });
+
+  test("every value has its own line and none is cut off", () => {
+    const values = { name: "Anna", from: "4. Okt. 2026", to: "5. Okt.", city: "Köln" };
+    mountCard([name, column("From"), column("To"), column("City")], values);
+    const meta = metaOf("u1");
+    expect(meta.className).toContain("flex-col");
+    expect(Array.from(meta.children).map((line) => line.lastElementChild)).toEqual([
+      cellOf("u1", "from"),
+      cellOf("u1", "to"),
+      cellOf("u1", "city"),
+    ]);
+    expect(Array.from(meta.children).map((line) => line.lastElementChild?.textContent)).toEqual([
+      "4. Okt. 2026",
+      "5. Okt.",
+      "Köln",
+    ]);
+    expect(meta.className).not.toContain("overflow-hidden");
+    expect(meta.parentElement?.className).not.toContain("overflow-hidden");
+    expect(document.querySelector("[class*='max-h-']")).toBeNull();
+  });
+
+  test("a long value truncates only itself", () => {
+    const note = "A very long description ".repeat(10).trim();
+    const columns = [name, column("Note", { ellipsis: true }), column("City")];
+    mountCard(columns, { name: "Anna", note, city: "Köln" });
+    const cell = cellOf("u1", "note");
+    expect(cell.className).toContain("truncate");
+    expect(cell.textContent).toBe(note);
+    expect(cell.parentElement?.className).toContain("max-w-full");
+    expect(cellOf("u1", "city").textContent).toBe("Köln");
+    expect(cellOf("u1", "city").parentElement?.className).not.toContain("truncate");
+    expect(metaOf("u1").className).not.toContain("truncate");
+  });
+
+  test("an image leads the card, the first text column stays the title", () => {
+    const photo = column("Photo", { type: "file", fileDisplay: { kind: "image" } });
+    const fileId = "11111111-2222-4333-8444-555555555555";
+    const card = mountCard([photo, name, column("Role")], { ...ANNA, photo: fileId });
+    const image = within(card).getByTestId("card-image-u1").querySelector("img");
+    expect(image?.className).toContain("size-14");
+    expect(titleOf(card).textContent).toBe("Anna");
+    expect(screen.queryByTestId("cell-u1-photo")).toBeNull();
+    expect(cellOf("u1", "role").textContent).toBe("Admin");
+  });
+
+  const hint = { emptyLabel: "", reasonLabel: "Why?", detailField: "due" };
+
+  test("a hint sentence leads the card with its detail, an empty one leaves no line", () => {
+    const values = { ...ANNA, next: "Send reminder", due: "by Friday" };
+    const rows = [
+      { id: "u1", values },
+      { id: "u2", values: { ...ANNA, next: "" } },
+    ];
+    mountTable({ columns: [name, column("Next", { hint }), column("Role")], rows });
+    const lead = cellOf("u1", "next");
+    expect(lead.textContent).toContain("Send reminder");
+    expect(lead.textContent).toContain("by Friday");
+    expect(precedes(lead, titleOf(rowOf("u1")))).toBe(true);
+    expect(screen.queryByTestId("cell-u2-next")).toBeNull();
+  });
+});
+
+describe("boolean values", () => {
+  const boolean = { format: "boolean" } as const;
+
+  test("a true value shows its label, false and blank values take no line", () => {
+    const rows = [
+      { id: "a", values: { name: "A", plan: "FY26", baseline: true, note: "  " } },
+      { id: "b", values: { name: "B", plan: "FY26", baseline: false, note: "" } },
+    ];
+    const baseline = column("Baseline", { type: "boolean" });
+    mountTable({ columns: [name, column("Plan"), baseline, column("Note")], rows });
+    expect(cellOf("a", "baseline").textContent).toBe("Baseline");
+    expect(screen.queryByTestId("cell-a-note")).toBeNull();
+    expect(metaOf("a").children).toHaveLength(2);
+    expect(screen.queryByTestId("cell-b-baseline")).toBeNull();
+    expect(metaOf("b").children).toHaveLength(1);
+  });
+
+  test.each<[string, Partial<Column>, boolean, string | undefined]>([
+    ["a text column with format boolean, true", { renderer: boolean }, true, "Current"],
+    ["a text column with format boolean, false", { renderer: boolean }, false, undefined],
+    [
+      "an own trueLabel",
+      { type: "boolean", renderer: { ...boolean, trueLabel: "Active", falseLabel: "Off" } },
+      true,
+      "Active",
+    ],
+  ])("%s", (_name, extra, current, shown) => {
+    mountCard([name, column("Current", extra)], { name: "A", current });
+    expect(screen.queryByTestId("cell-u1-current")?.textContent).toBe(shown);
+  });
+
+  test.each([PHONE, DESKTOP])("false in another format still renders at %ipx", (width) => {
+    setViewportWidth(width);
+    const renderer = { format: "enumOption", keyPrefix: "x:option:" } as const;
+    mountCard([name, column("Flag", { type: "boolean", renderer })], { name: "A", flag: false });
+    expect(cellOf("u1", "flag").textContent).toBe("false");
+  });
+});
+
+describe("tooltip of a value", () => {
+  const columns = [name, column("Note")];
+
+  /** happy-dom measures nothing, so the test says whether the text fits; then the pointer enters. */
+  function hover(note: HTMLElement, clientWidth: number) {
+    Object.defineProperty(note, "scrollWidth", { configurable: true, value: 200 });
+    Object.defineProperty(note, "clientWidth", { configurable: true, value: clientWidth });
+    fireEvent.pointerEnter(note);
+    return note.getAttribute("title");
+  }
+
+  test("a cut-off value shows its full text, also after it changed", () => {
+    const { rerender } = mountTable({
+      columns,
+      rows: [{ id: "u1", values: { name: "Anna", note: "Offen" } }],
+    });
+    const note = cellOf("u1", "note");
+    expect(note.getAttribute("title")).toBeNull();
+    expect(hover(note, 100)).toBe("Offen");
+    const changed = [{ id: "u1", values: { name: "Anna", note: "Erledigt" } }];
+    rerender(<DataTable columns={columns} rows={changed} testId="t" />);
+    expect(cellOf("u1", "note")).toBe(note);
+    expect(hover(note, 100)).toBe("Erledigt");
+  });
+
+  test("a value that fits has none", () => {
+    mountCard(columns, { name: "Anna", note: "Short" });
+    expect(hover(cellOf("u1", "note"), 200)).toBe("");
+  });
+});
+
+describe("opening a record", () => {
+  test("the whole card opens it, also via Enter", async () => {
+    const onRowClick = mock();
+    mountTable({ onRowClick });
+    await click(rowOf("u1"));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(within(rowOf("u1")).getByRole("button"), { key: "Enter" });
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+  });
+
+  const rows = ["r1", "r2"].map((id) => ({ id, values: { id, name: id } }));
+  const open = actionOf("open", "Open", { rowClick: true, isVisible: (row) => row.id === "r1" });
+
+  test("a card whose rowClick action is hidden is no button, neither card has a chevron", async () => {
+    const onRowClick = mock();
+    mountTable({ columns: [name], rows, onRowClick, rowActions: [open] });
+    const hidden = rowOf("r2");
+    expect(within(hidden).queryByRole("button")).toBeNull();
+    expect(hidden.querySelector("svg")).toBeNull();
+    await click(hidden);
+    fireEvent.keyDown(hidden, { key: "Enter" });
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(rowOf("r1").querySelector("svg")).toBeNull();
+    await click(within(rowOf("r1")).getByRole("button"));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick.mock.lastCall?.[0]).toMatchObject({ id: "r1" });
+  });
+
+  test("in the table only the first cell of the visible row is a button", async () => {
+    setViewportWidth(DESKTOP);
+    const onRowClick = mock();
+    mountTable({ columns: [name], rows, onRowClick, rowActions: [open] });
+    expect(within(cellOf("r2", "name")).queryByRole("button")).toBeNull();
+    await click(within(cellOf("r1", "name")).getByRole("button"));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("row actions", () => {
+  const edit = actionOf("edit", "Edit", { rowClick: true });
+
+  test.each([
+    ["the rowClick action alone needs no menu", [edit], 1],
+    ["an action beyond it keeps the menu", [edit, actionOf("wizard", "Wizard")], 2],
+  ])("%s", (_name, rowActions, buttons) => {
+    mountTable({ onRowClick: () => {}, rowActions });
+    expect(within(rowOf("u1")).getAllByRole("button")).toHaveLength(buttons);
+  });
+
+  test("an action works from the card", async () => {
+    const onTrigger = mock();
+    mountTable({ rowActions: [actionOf("edit", "Edit", { onTrigger })] });
+    await click(screen.getByTestId("row-u1-action-edit"));
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  describe('display "responsive"', () => {
+    const mountPosted = (extra: Partial<RowAction>) => {
+      const responsive = { display: "responsive", ...extra } as const;
+      mountTable({ rowActions: [actionOf("post", "Mark as posted", responsive)] });
+      return screen.getByTestId("row-u1-action-post");
+    };
+
+    test("in the table a labelled button with its icon", () => {
       setViewportWidth(DESKTOP);
-      render(<DataTable columns={COLUMNS} rows={ROWS} rowActions={responsiveActions("check")} />);
-      const button = screen.getByTestId("row-u1-action-mark-posted");
+      const button = mountPosted({ icon: "check" });
       expect(button.textContent).toBe("Mark as posted");
       expect(button.querySelector("svg")).not.toBeNull();
       expect(button.getAttribute("aria-label")).toBeNull();
     });
 
-    test("card layout: icon only, the label stays the accessible name", async () => {
-      const actions = responsiveActions("check");
-      render(<DataTable columns={COLUMNS} rows={ROWS} rowActions={actions} testId="t" />);
-      const button = screen.getByRole("button", { name: "Mark as posted" });
+    test("in the card only the icon, the label stays the accessible name", async () => {
+      const onTrigger = mock();
+      const button = mountPosted({ icon: "check", onTrigger });
+      expect(screen.getByRole("button", { name: "Mark as posted" })).toBe(button);
       expect(button.textContent).toBe("");
       expect(button.querySelector("svg")).not.toBeNull();
-      await userEvent.setup().click(button);
-      expect(actions[0]?.onTrigger).toHaveBeenCalledTimes(1);
+      await click(button);
+      expect(onTrigger).toHaveBeenCalledTimes(1);
     });
 
-    test("card layout without an icon keeps the label", () => {
-      render(<DataTable columns={COLUMNS} rows={ROWS} rowActions={responsiveActions()} />);
-      expect(screen.getByTestId("row-u1-action-mark-posted").textContent).toBe("Mark as posted");
+    test("in the card without an icon the label stays", () => {
+      expect(mountPosted({}).textContent).toBe("Mark as posted");
     });
   });
 });
 
-describe("DataTable card with an image column", () => {
-  const FILE_ID = "11111111-2222-4333-8444-555555555555";
-  const COLUMNS_WITH_IMAGE = [
-    {
-      field: "photo",
-      label: "Photo",
-      type: "file",
-      sortable: false,
-      fileDisplay: { kind: "image" },
-    },
-    { field: "name", label: "Name", type: "string", sortable: true },
-    textColumn("role", "Role"),
-  ] as const;
+describe("sort select", () => {
+  const sortSelect = () => screen.getByTestId<HTMLSelectElement>("t-sort");
 
-  test("the image leads the card and the title is the first text column", () => {
-    render(
-      <DataTable
-        columns={COLUMNS_WITH_IMAGE}
-        rows={[{ id: "p1", values: { photo: FILE_ID, name: "Anna", role: "Admin" } }]}
-        testId="t"
-      />,
-    );
-    const card = within(screen.getByTestId("t-cards")).getByTestId("row-p1");
-    const img = within(card).getByTestId("card-image-p1").querySelector("img");
-    expect(img?.className).toContain("size-14");
-    expect(card.querySelector(".font-semibold")?.textContent).toBe("Anna");
-    expect(within(card).queryByTestId("cell-p1-photo")).toBeNull();
-    expect(within(card).getByTestId("cell-p1-role").textContent).toBe("Admin");
+  test("lists the sortable columns in both directions and reports the picked one", () => {
+    const onSortChange = mock();
+    mountTable({ onSortChange });
+    const labels = Array.from(sortSelect().options).map((option) => option.textContent);
+    expect(labels).toEqual(["Unsorted", "Name ↑", "Name ↓", "Role ↑", "Role ↓"]);
+    fireEvent.change(sortSelect(), { target: { value: "role:desc" } });
+    expect(onSortChange).toHaveBeenCalledWith({ field: "role", dir: "desc" });
+  });
+
+  test("a sort on a column that is not sortable still shows instead of Unsorted", () => {
+    mountTable({ sort: { field: "email", dir: "asc" }, onSortChange: () => {} });
+    expect(sortSelect().value).toBe("email:asc");
+    expect(sortSelect().selectedOptions[0]?.textContent).toBe("Email ↑");
+  });
+
+  test.each<[string, Partial<TableProps>]>([
+    ["without onSortChange", {}],
+    ["without a sortable column", { columns: [name], onSortChange: () => {} }],
+  ])("there is none %s", (_name, props) => {
+    mountTable(props);
+    expect(screen.queryByTestId("t-sort")).toBeNull();
   });
 });
 
-describe("DataTable — card lead line", () => {
-  const hint = { emptyLabel: "", reasonLabel: "Why?", detailField: "due" };
-  const columns = [
-    textColumn("name", "Name"),
-    { field: "next", label: "Next", type: "string", sortable: false, hint },
-    textColumn("role", "Role"),
-  ] as const;
+describe("link columns", () => {
+  const ownerPress = mock();
+  const owner = column("Owner", { linkFor: () => ({ href: "/owners/o1", onPress: ownerPress }) });
 
-  test("the sentence comes before the title and its detail line is shown", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={[
-          {
-            id: "l1",
-            values: { name: "Anna", next: "Send reminder", due: "by Friday", role: "Admin" },
-          },
-        ]}
-        testId="t"
-      />,
-    );
-    const card = screen.getByTestId("row-l1");
-    const lead = within(card).getByTestId("cell-l1-next");
-    const title = card.querySelector(".font-semibold") as HTMLElement;
-    expect(lead.textContent).toContain("Send reminder");
-    expect(lead.textContent).toContain("by Friday");
-    expect(lead.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(card).getAllByTestId("cell-l1-next")).toHaveLength(1);
-  });
-
-  test("an empty sentence leaves no lead line", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={[{ id: "l2", values: { name: "Anna", next: "", role: "Admin" } }]}
-        testId="t"
-      />,
-    );
-    expect(within(screen.getByTestId("row-l2")).queryByTestId("cell-l2-next")).toBeNull();
-  });
-});
-
-describe("DataTable cards — link columns", () => {
-  const LINK_COLUMNS = [
-    textColumn("name", "Name"),
-    {
-      ...textColumn("owner", "Owner"),
-      linkFor: () => ({ href: "/owners/o1", onPress: ownerPress }),
-    },
-  ] as const;
-  const LINK_ROWS = [{ id: "u1", values: { name: "Anna", owner: "Beta GmbH" } }];
-  const ownerPress = mock(() => {});
-
-  test("with a row opener the link sits below the opener button and opens its own target", () => {
+  test("with a row opener the link sits below it and opens its own target", () => {
     ownerPress.mockClear();
-    const onRowClick = mock(() => {});
-    render(
-      <DataTable columns={LINK_COLUMNS} rows={LINK_ROWS} testId="t" onRowClick={onRowClick} />,
-    );
-    const card = screen.getByTestId("row-u1");
-    const link = within(within(card).getByTestId("cell-u1-owner")).getByText("Beta GmbH");
+    const onRowClick = mock();
+    const card = mountCard([name, owner], { name: "Anna", owner: "Beta GmbH" }, { onRowClick });
+    const link = within(cellOf("u1", "owner")).getByText("Beta GmbH");
     expect(link.tagName).toBe("A");
     expect(link.closest("button")).toBeNull();
-    expect(within(card).getByTestId("card-links-u1").contains(link)).toBe(true);
+    expect(screen.getByTestId("card-links-u1").contains(link)).toBe(true);
     fireEvent.click(link);
     expect(ownerPress).toHaveBeenCalledTimes(1);
     expect(onRowClick).not.toHaveBeenCalled();
@@ -639,47 +413,29 @@ describe("DataTable cards — link columns", () => {
     expect(onRowClick).toHaveBeenCalledTimes(1);
   });
 
-  test("a link lead column moves out of the body into the links row, an empty link value stays", () => {
-    const leadColumns = [
-      textColumn("name", "Name"),
-      {
-        field: "next",
-        label: "Next",
-        type: "string",
-        sortable: false,
-        hint: { emptyLabel: "", reasonLabel: "Why?" },
-        linkFor: () => ({ href: "/next/n1", onPress: ownerPress }),
-      },
-      ...LINK_COLUMNS.slice(1),
-    ] as const;
-    render(
-      <DataTable
-        columns={leadColumns}
-        rows={[
-          { id: "u1", values: { name: "Anna", next: "Call back", owner: "Beta GmbH" } },
-          { id: "u2", values: { name: "Bert", next: "Call back", owner: "" } },
-        ]}
-        testId="t"
-        onRowClick={() => {}}
-      />,
-    );
-    const withLinks = screen.getByTestId("row-u1");
-    const links = within(withLinks).getByTestId("card-links-u1");
-    within(links).getByTestId("cell-u1-next");
-    within(links).getByTestId("cell-u1-owner");
-    expect(within(withLinks).getAllByTestId("cell-u1-next")).toHaveLength(1);
-    expect(
-      within(withLinks.querySelector("button") as HTMLElement).queryByText("Call back"),
-    ).toBeNull();
-
-    const emptyOwner = within(screen.getByTestId("row-u2")).getByTestId("card-links-u2");
-    expect(within(emptyOwner).queryByTestId("cell-u2-owner")).toBeNull();
+  test("a lead link moves into the links row, a link without a value stays out of it", () => {
+    const next = column("Next", {
+      hint: { emptyLabel: "", reasonLabel: "Why?" },
+      linkFor: () => ({ href: "/next/n1", onPress: () => {} }),
+    });
+    const rows = [
+      { id: "u1", values: { name: "Anna", next: "Call back", owner: "Beta GmbH" } },
+      { id: "u2", values: { name: "Bert", next: "Call back", owner: "" } },
+    ];
+    mountTable({ columns: [name, next, owner], rows, onRowClick: () => {} });
+    const links = screen.getByTestId("card-links-u1");
+    // getByTestId fails on a second one, so the sentence has left the body.
+    expect(links.contains(cellOf("u1", "next"))).toBe(true);
+    expect(links.contains(cellOf("u1", "owner"))).toBe(true);
+    const opener = within(rowOf("u1")).getByRole("button");
+    expect(within(opener).queryByText("Call back")).toBeNull();
+    screen.getByTestId("card-links-u2");
+    expect(screen.queryByTestId("cell-u2-owner")).toBeNull();
   });
 
   test("without a row opener the link stays in the body", () => {
-    render(<DataTable columns={LINK_COLUMNS} rows={LINK_ROWS} testId="t" />);
-    const card = screen.getByTestId("row-u1");
-    expect(within(card).queryByTestId("card-links-u1")).toBeNull();
+    const card = mountCard([name, owner], { name: "Anna", owner: "Beta GmbH" });
+    expect(screen.queryByTestId("card-links-u1")).toBeNull();
     expect(within(card).getByText("Beta GmbH").tagName).toBe("A");
   });
 });
