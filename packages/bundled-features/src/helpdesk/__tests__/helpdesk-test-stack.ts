@@ -227,7 +227,6 @@ export function helpdeskStage(
       }),
       masterKeyProvider,
       ...(existingDatabase && { dbName: existingDatabase.dbName, persistentDb: true }),
-      ...(options.encrypted && { systemHooks: ["sse", "search", "forgotten-keys"] as const }),
       ...(options.jobConsumer && { jobs: { consumerLane: "worker" as const } }),
       extraContext: (deps) => {
         const { db, registry, redis } = deps;

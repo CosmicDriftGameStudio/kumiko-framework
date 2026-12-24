@@ -44,7 +44,6 @@ const stack = setupTestStackForSuite(() => ({
     createAuthEmailPasswordFeature(),
     createWaitlistFeature(),
   ],
-  systemHooks: ["sse", "search", "forgotten-keys"],
 }));
 subjectKeysForEachTest();
 const destroyForgottenKeys = () => drainEventConsumers(stack, [FORGOTTEN_KEYS_CONSUMER_NAME]);

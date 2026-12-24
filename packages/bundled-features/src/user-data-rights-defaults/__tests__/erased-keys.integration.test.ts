@@ -86,7 +86,6 @@ const stack = setupTestStackForSuite(() => ({
     ...createDeliveryTestContext(deps, { addressCipher: createTestEnvelopeCipher() }),
     configResolver: createConfigResolver(),
   }),
-  systemHooks: ["sse", "search", "forgotten-keys"],
   jobs: {
     scheduleCronJobs: false,
     consumerLane: "worker",

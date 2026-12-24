@@ -101,8 +101,8 @@ export type TestStack = {
 
 export type TestStackOptions = {
   features: readonly FeatureDefinition[];
-  /** System hooks to wire up. Default: sse and search. "forgotten-keys" destroys the keys of forgotten rows. */
-  systemHooks?: readonly ("sse" | "search" | "forgotten-keys")[];
+  /** System hooks to wire up. Default: sse and search. */
+  systemHooks?: readonly ("sse" | "search")[];
   /** Pipeline system hooks handed to buildServer, e.g. the cascade-delete preDelete hook. None by default. */
   lifecycleSystemHooks?: SystemHooks;
   /** Search config per tenant — defaults to tenant 1 with all text fields */
