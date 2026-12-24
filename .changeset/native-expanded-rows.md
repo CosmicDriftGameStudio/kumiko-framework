@@ -12,7 +12,9 @@ Native apps: where rows have a detail page, a list with `expandableRow` no longe
 
 On the iPad a form that rises as a sheet stands in the middle instead of filling the screen, and a mounted list header that draws nothing takes no room.
 
-Existing options: `phoneRow` replaces nothing. A table shows status, count and incident as columns side by side, a phone row has one line for them, and which field carries that sentence or opens which record is known only to the app. `cardTitle`, `cardBadge` and `badgeDetailField` place single columns and can neither replace the subtitle nor link a second record.
+Rows can be arranged by hand: `expandableRow.arrange` gives rows and sub-rows a drag handle on phone, tablet and web, with arrow keys on the web and "move up/down" for screen readers in the app. A multi-select with `display: "grouped"` is a searchable checklist of groups, a preview with `placement: "docked"` stays in view at the bottom of the drawer or sheet, and an action form's `undo` puts "Undo" on its success toast.
+
+Existing options: no option lets a user set the order of a list; `defaultSort` only reads a stored one. `display: "checkboxes"` shows no groups and no search, and `placement: "beforeFields"` scrolls away with the fields. `phoneRow` replaces nothing. A table shows status, count and incident as columns side by side, a phone row has one line for them, and which field carries that sentence or opens which record is known only to the app. `cardTitle`, `cardBadge` and `badgeDetailField` place single columns and can neither replace the subtitle nor link a second record.
 
 <!-- kumiko-changes
 feature: renderer
@@ -20,4 +22,12 @@ type: fix
 title: Sub-lists on the detail page and phone row options in native lists
 detail: With a navigation, a native `expandableRow` list draws no toggle; a tap opens the row's detail page, which shows the sub-list under the section's title and the `display: "button"` action as the card's last row. Without a navigation, or where rows open their own page, the list expands as before. Rows opened from the sub-list start their detail page with "Belongs to" (new i18n key `kumiko.list.row.parent`). `phoneRow` takes `summaryField`, `pageStatusField`, `hidesOnPage` and `link`; the web renderer ignores it. The app no longer starts when `phoneRow` names an unknown field or screen. A list embedded in a page draws its server groups and its `bodyOverride`. `useRowDecoration` asks again for every shown row when the live signal names a record that is no row of the list, and it no longer takes a kept answer for the fresh one. `badgeDetailField` is drawn behind the status, on its own where the system look hides a settled status.
 migration: None. An app with its own locale adds `kumiko.list.row.parent`.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: feat
+title: Lists arranged by dragging, grouped checklist, docked preview, undo on the success toast
+detail: `expandableRow.arrange` (`handler`, `hint`) draws a drag handle on rows and sub-rows. The handler gets `{ id, parentId, beforeId }`; the toast after a move offers "Undo", which sends the former position. The handles disappear while the list is searched, filtered or sorted by a column. The boot stops when the handler is not registered, when the list uses `pagination: "pages"`, or when `defaultSort` names an unknown field. `phoneRow` also takes `countField` and `countLabelField`. `display: "grouped"` on a multiSelect needs `optionsQuery` rows that name their group in `parent`. `preview.placement: "docked"` pins the preview to the bottom of a drawer or sheet. `undo` on an action form names a handler and the success payload's field to send. A select with `display: "radio"` draws one row per choice in the native app. A choice that had no value before is no longer marked "changed". On a phone, a web list sorted by a field that is no column reads "Own order" instead of the field name.
+migration: None. An app with its own locale adds `kumiko.list.arrange.*`, `kumiko.list.row.expand-all`, `kumiko.list.row.collapse-all` and `kumiko.list.sort.own`.
 -->
