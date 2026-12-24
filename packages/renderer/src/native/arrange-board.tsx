@@ -23,12 +23,13 @@ import {
   type ArrangePosition,
   type ArrangeRow,
   arrangePositionOf,
+  arrangeStep,
   arrangeTargetAt,
   isSameArrangePosition,
 } from "../app/arrange-model.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
-import { type ArrangeListRow, arrangeRowsOf, arrangeStep } from "./arrange-step.ts";
+import { type ArrangeListRow, arrangeRowsOf } from "./arrange-step.ts";
 import { rowTitleText } from "./data-table-text.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
 import { useSystemControls } from "./system-controls.ts";

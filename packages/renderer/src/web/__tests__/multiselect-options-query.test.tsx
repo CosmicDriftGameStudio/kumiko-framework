@@ -84,6 +84,37 @@ describe("multiSelect optionsQuery", () => {
   });
 });
 
+describe("optionsQuery that fails", () => {
+  const ITEMS_QUERY = "demo:query:items";
+
+  test.each([
+    ["multiSelect", "grouped"],
+    ["multiSelect", "checkboxes"],
+  ] as const)("%s %s says why and loads the options on retry", async (type, display) => {
+    let asked = 0;
+    showForm(
+      { fields: { items: { type, options: [], display, optionsQuery: ITEMS_QUERY } } },
+      {
+        answers: {
+          [ITEMS_QUERY]: () => {
+            asked += 1;
+            return asked === 1
+              ? failure("Options are gone")
+              : [
+                  { value: "fruit", label: "Fruit" },
+                  { value: "apple", label: "Apple", parent: "fruit" },
+                ];
+          },
+        },
+      },
+    );
+    await screen.findByTestId("kumiko-screen-error");
+    await click(await screen.findByTestId("kumiko-screen-retry"));
+    await checkbox(display === "grouped" ? "Fruit" : "Apple");
+    expect(screen.queryByTestId("kumiko-screen-error")).toBeNull();
+  });
+});
+
 describe("multiSelect display grouped", () => {
   const ITEMS_QUERY = "demo:query:items";
   const showItems = () =>

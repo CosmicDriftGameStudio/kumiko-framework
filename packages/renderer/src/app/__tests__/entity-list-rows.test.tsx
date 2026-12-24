@@ -14,6 +14,7 @@ import {
   type ScreenSetup,
   settle,
   showScreen,
+  textField,
 } from "./_screen-stage.tsx";
 
 // "hold" keeps the sub-list element from the tap, the way a native row's detail page does.
@@ -53,6 +54,47 @@ function OpenedTable(props: DataTableProps): ReactNode {
   return props.rows.map((row) => (
     <Fragment key={row.id}>{props.renderExpandedRow?.(row)}</Fragment>
   ));
+}
+
+function FilterableTable(props: DataTableProps): ReactNode {
+  return (
+    <>
+      <ArrangeableTable {...props} />
+      <button
+        type="button"
+        data-testid="clear-status"
+        onClick={() => props.onFilterChange?.("status", [])}
+      />
+    </>
+  );
+}
+
+function HeldSearch(): ReactNode {
+  const [typed, setTyped] = useState("");
+  return (
+    <button type="button" data-testid="sub-search" onClick={() => setTyped("rent")}>
+      {typed}
+    </button>
+  );
+}
+
+function SearchableTable(props: DataTableProps): ReactNode {
+  if (props.renderExpandedRow !== undefined) {
+    return props.rows.map((row) => (
+      <div key={row.id} data-testid={`row-${row.id}`}>
+        {props.rowActions?.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            data-testid={`action-${row.id}-${action.id}`}
+            onClick={() => void action.onTrigger(row)}
+          />
+        ))}
+        {props.renderExpandedRow?.(row)}
+      </div>
+    ));
+  }
+  return <HeldSearch />;
 }
 
 describe("entityList expandableRow", () => {
@@ -113,6 +155,42 @@ describe("entityList expandableRow", () => {
       answers: { [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }] },
     });
     await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
+  });
+
+  test("a default filter keeps the rows fixed until it is cleared", async () => {
+    const arrange = { handler: "app:write:post:arrange" };
+    const expandableRow = {
+      kind: "relatedList",
+      title: "",
+      query: POSTS,
+      columns: [],
+      arrange,
+    } as const;
+    showScreen(listScreen({ expandableRow, defaultFilters: { status: ["open"] } }), {
+      primitives: { DataTable: FilterableTable },
+      entity: {
+        fields: {
+          name: textField,
+          status: { type: "select", options: ["open"], filterable: true, required: false },
+        },
+      },
+      answers: { [RENTS]: [{ id: "rent-1" }] },
+    });
+    await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe("no"));
+    await press("clear-status");
+    await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe("yes"));
+  });
+
+  test("a sub-list keeps its search when an action of the outer row reloads it", async () => {
+    const { counts } = await open({ primitives: { DataTable: SearchableTable } });
+    const [subSearch] = await screen.findAllByTestId("sub-search");
+    if (subSearch !== undefined) fireEvent.click(subSearch);
+    await waitFor(() => expect(counts().posts).toBeGreaterThan(0));
+    await settle();
+    const before = counts().posts;
+    await press("action-rent-1-add-post");
+    await waitFor(() => expect(counts().posts).toBeGreaterThan(before));
+    expect(screen.getAllByTestId("sub-search")[0]?.textContent).toBe("rent");
   });
 
   test.each([

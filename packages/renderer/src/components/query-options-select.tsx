@@ -1,7 +1,9 @@
 import { isOptionsQueryFieldRef, type OptionsQueryPayload } from "@cosmicdrift/kumiko-types/fields";
 import { type ReactNode, useEffect, useRef } from "react";
+import { QueryErrorBanner } from "../app/query-state-banners.tsx";
 import type { EditFieldViewModel } from "../headless/index.ts";
 import { useQuery } from "../hooks/use-query.ts";
+import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import type { SelectOptionEntry } from "./availability-options-select.tsx";
 
@@ -69,6 +71,17 @@ type QueryOptionsSelectProps = {
   readonly onSuggest?: (value: string) => void;
 };
 
+// Without any answer there are no options to choose from, so the reason and a retry take their place.
+function useOptionsQuery(query: string, payload: ResolvedOptionsQueryPayload) {
+  const t = useTranslation();
+  const { data, loading, error, refetch } = useQuery<OptionsQueryResult>(query, payload);
+  const failure =
+    data === null && error !== null ? (
+      <QueryErrorBanner error={error} translate={t} onRetry={refetch} padded={false} />
+    ) : null;
+  return { data, loading, failure };
+}
+
 // Select whose options come from a query (SelectFieldDef.optionsQuery), so it
 // has to be a mounted component for useQuery. useQuery re-fetches on the
 // serialized payload, hence no payload memoization here.
@@ -85,7 +98,7 @@ export function QueryOptionsSelect({
   const { Input } = usePrimitives();
   const resolvedPayload = resolveOptionsQueryPayload(payload, row);
   const payloadKey = JSON.stringify(resolvedPayload);
-  const { data, loading } = useQuery<OptionsQueryResult>(query, resolvedPayload);
+  const { data, loading, failure } = useOptionsQuery(query, resolvedPayload);
   const current = typeof field.value === "string" ? field.value : "";
   const rows = data?.rows ?? [];
 
@@ -128,7 +141,7 @@ export function QueryOptionsSelect({
   // radio/dropdown by option count and jump once the rows arrive.
   const display =
     field.display === "radio" || field.display === "dropdown" ? field.display : "dropdown";
-  return (
+  const input = (
     <Input
       kind="select"
       id={id}
@@ -145,6 +158,12 @@ export function QueryOptionsSelect({
         field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
       {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
     />
+  );
+  return (
+    <>
+      {failure}
+      {input}
+    </>
   );
 }
 
@@ -187,7 +206,7 @@ export function QueryOptionsMultiSelect({
 }: QueryOptionsMultiSelectProps): ReactNode {
   const resolvedPayload = resolveOptionsQueryPayload(payload, row);
   const payloadKey = JSON.stringify(resolvedPayload);
-  const { data } = useQuery<OptionsQueryResult>(query, resolvedPayload);
+  const { data, failure } = useOptionsQuery(query, resolvedPayload);
   const settledData = useRef<OptionsQueryResult | null>(null);
   const settledPayloadKey = useRef<string | null>(null);
   // Acts once per fresh result object: useQuery keeps the old data while a changed payload reloads,
@@ -203,7 +222,7 @@ export function QueryOptionsMultiSelect({
     if (kept.length !== values.length) onChange(kept);
   }, [data, payloadKey, values, onChange]);
   // Which groups start open is decided once, from rows that name their group.
-  if (display === "grouped" && data === null) return null;
+  if (display === "grouped" && data === null) return failure;
   const rows = data?.rows ?? [];
   const missing = values.filter((value) => !rows.some((r) => r.value === value));
   const options: SelectOptionEntry[] = [
@@ -219,5 +238,10 @@ export function QueryOptionsMultiSelect({
       };
     }),
   ];
-  return children(options);
+  return (
+    <>
+      {failure}
+      {children(options)}
+    </>
+  );
 }

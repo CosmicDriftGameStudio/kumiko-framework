@@ -35,7 +35,6 @@ export function useNotificationPreferenceSave(scope: {
   return usePreferenceSave({
     ...scope,
     handler: DeliveryHandlers.setPreference,
-    refetchAfterFailure: false,
     names: (list) => new Intl.ListFormat(locale, { type: "conjunction" }).format(list),
     savedTitle: (affected, wholeAccount) => {
       const [only] = affected;

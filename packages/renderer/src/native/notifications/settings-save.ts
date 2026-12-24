@@ -33,8 +33,6 @@ export function useSettingsSave({
     tenants: data.tenants,
     selected: data.tenants,
     refetch,
-    // An error leaves the server value in place; the refetch puts the switch back.
-    refetchAfterFailure: true,
     names: useNameList(),
     savedTitle: (affected) => savedText(affected, t),
     notify: ({ kind, undo, ...text }) =>

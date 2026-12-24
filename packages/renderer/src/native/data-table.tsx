@@ -611,11 +611,11 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const inset = useInsetList();
   const { selection, bar, start } = useListSelection(props);
   const arranged = useArrange() !== undefined;
-  // Kept once drawn: taking the board away while a search is on would mount the list anew under the search field.
-  const hasBoard = useRef(arranged);
-  if (arranged) hasBoard.current = true;
+  // Stays once true, so the create button does not jump while a search pauses arranging.
+  const wasArranged = useRef(arranged);
+  if (arranged) wasArranged.current = true;
   const expandAll = useExpandAll(props, arranged);
-  const header = useScreenListHeader(props, bar, start, expandAll.button, hasBoard.current);
+  const header = useScreenListHeader(props, bar, start, expandAll.button, wasArranged.current);
   const { ownsHeader } = header;
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const searchInset = useSearchCapsuleInset(header.hasSearch);
@@ -733,20 +733,17 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         create={ownsHeader ? header.floatingCreate : undefined}
         notice={props.toolbarNotice}
       >
-        {hasBoard.current ? (
-          <ArrangeBoard
-            fill
-            scroll={arrangeScroll}
-            expandedRowIds={props.expandedRowIds}
-            onExpandedRowsChange={props.onExpandedRowsChange}
-            float={<ArrangeFloat />}
-          >
-            {arranged && <ArrangeOrder columns={props.columns} rows={rows} />}
-            {list}
-          </ArrangeBoard>
-        ) : (
-          list
-        )}
+        {/* Always drawn: adding the board later would mount the list anew. */}
+        <ArrangeBoard
+          fill
+          scroll={arrangeScroll}
+          expandedRowIds={props.expandedRowIds}
+          onExpandedRowsChange={props.onExpandedRowsChange}
+          float={<ArrangeFloat />}
+        >
+          {arranged && <ArrangeOrder columns={props.columns} rows={rows} />}
+          {list}
+        </ArrangeBoard>
         {header.filterSheet}
       </ListFrame>
     </RowHidingContext>

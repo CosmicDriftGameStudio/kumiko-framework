@@ -38,8 +38,8 @@ export function createExpansionEpoch() {
 }
 
 // Content of an entityList row's expansion area: the row's record is the
-// parent of a relatedList. The epoch in the key remounts the sub-list after a
-// write that ran outside of it (drawer submit, title-row action).
+// parent of a relatedList. The epoch reloads the sub-list after a write that ran
+// outside of it (drawer submit, title-row action).
 export function EntityListExpandedRow({
   arrangeApi,
   section,
@@ -64,7 +64,7 @@ export function EntityListExpandedRow({
   ) => void;
   /** Reloads the parent list after a write in the sub-list. */
   readonly onAfterWrite: () => void | Promise<void>;
-  /** Asks the host to remount every open sub-list. */
+  /** Asks the host to reload every open sub-list. */
   readonly onSubListInvalidated: () => void;
 }): ReactNode {
   const { Banner, Button, Dialog } = usePrimitives();
@@ -133,7 +133,7 @@ export function EntityListExpandedRow({
         </Banner>
       )}
       <RelatedListSection
-        key={epoch}
+        refreshToken={epoch}
         embedded
         section={section}
         parentId={parentId}
