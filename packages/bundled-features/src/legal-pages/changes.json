@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "The legal pages layout takes its styles only through css",
+    "migration": "`stylesheetHrefs`: remove the option and pass the stylesheet text as `css`. A `wrapLayout` of your own can still link files.",
+    "affects": ["createLegalPagesLayout", "stylesheetHrefs"]
+  },
+  {
     "version": "0.376.0",
     "type": "improvement",
     "title": "Legal layout receives alternates"

@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The address of a forgotten person can no longer be decrypted from their pseudonymized tenant invitations",
+    "migration": "The job starts by itself once, on the next start, for every active tenant and the system tenant. A run that fails, for example because the key service is down, does not come back by itself: dispatch the job once by hand. If a pod of the old version is still running during the rollout, it can anonymize one more row the old way after the job has run: dispatch the job once by hand when the rollout is done. After re-enabling a disabled tenant, dispatch it once for that tenant."
+  },
+  {
     "version": "0.429.0",
     "type": "fix",
     "title": "user forget reaches trashed files and soft-deleted accounts"

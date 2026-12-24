@@ -1,5 +1,215 @@
 # @cosmicdrift/kumiko-guards
 
+## 0.430.0
+
+### Minor Changes
+
+- d14316f: The complexity guard reports a function from 25 branches on instead of 15. The hard cap of 40 is unchanged. The lower limit made code longer: functions were split into helpers with a single caller just to stay below it.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: Complexity guard reports from 25 branches on, the hard cap of 40 stays
+  affects: all
+  migration: Run `kumiko-guards guards --write-baseline --guard="Complexity Check"` once on the bump, and delete the `complexity-budget` markers that the unused-ignore-tags guard then reports.
+  -->
+
+### Patch Changes
+
+- be2a33a: The guards share one search per file and node kind, and the dev server's event dispatcher polls once a second.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Guard runs need less CPU time, and the dev server stops polling for events every 50 ms
+  detail: The guards asked ts-morph for the same node kinds over the same files again and again (call expressions in 37 places); the answer is now kept per file, and the access-log guard skips files that name neither the table nor its definition. Findings are unchanged. The dev server's event dispatcher is woken by NOTIFY and polls every second as a safety net, as in production, instead of every 50 ms.
+  -->
+- 47b30fb: `kumiko-guards guards` needs less memory and time: the guards that use the type checker run in a project of their own, and the Handler Definitions guard no longer wraps every token of every file.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: kumiko-guards guards needs less memory and time in large repos
+  detail: The guards that ask the type checker now run first, in a ts-morph project of their own. The project is dropped before the remaining guards run in a fresh one, so the memory of the type checker no longer adds up with the rest of the run. The Handler Definitions guard looks up functions by kind instead of walking every token, which took several gigabytes in a large app. Findings, flags and exit code stay the same. The order of the result lines changes, the check for unused kumiko-lint-ignore markers prints one line per batch, and the banner no longer prints the number of project files.
+  -->
+- bf1becc: The remaining long files of the framework, the bundled features, the renderer, the guards and the tooling are split into files with one job each, and long functions read as named steps. Public imports, messages and behaviour stay the same.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: API routes, SSE, boot validation, upgrade runner, jobs and search in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Edit screens, action forms, dashboards, charts, lists and navigation in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Guards share their search, baseline and reporting steps
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: improvement
+  title: Extractors read every pattern through the same few helpers
+  -->
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Test stack, screenshot matrix and e2e helpers in files with one job each
+  -->
+- 2af3cc9: The daily MCP row counter is always seeded from the access log when it is created, even if it expires between the check and the reservation. The token access query marks a name search that stopped after 20 token pages with `searchTruncated`. String sorts that fed serialized output use `compareByCodepoint`.
+  
+  <!-- kumiko-changes
+  feature: mcp-server
+  type: fix
+  title: Token read budget survives an expired counter, token search reports truncation
+  detail: The MCP token read budget seeds a recreated counter from the access log, so an expiring key no longer opens a short window above the budget. Token access search returns `searchTruncated: true` when it stopped after its page limit.
+  -->
+- 5bdefda: The retention cleanup job now removes the search documents of the rows it hard-deletes, as the tenant destroy path already did; pass `searchAdapter` to `runRetentionCleanup` when you call it directly. The i18n key guard follows re-export chains of any depth and ends cycles, no longer follows `export * as ns` or the default export through `export *`. The MCP guide keeps the dev secrets across restarts.
+  
+  <!-- kumiko-changes
+  feature: data-retention
+  type: fix
+  title: Retention hard deletes remove the search documents of the deleted rows
+  detail: runRetentionCleanup accepts searchAdapter and the cleanup job passes the app's search adapter, so a row hard-deleted by retention no longer stays searchable.
+  -->
+- b7b577c: <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Forget-subject snapshot sweep, projection progress, stream uploads, token audit and two guards corrected
+  detail: The snapshot sweep of forget-subject only reads events of streams that have a snapshot instead of scanning the whole event log. `ctx.dispatch.projectionProgress` answers a caller from a foreign tenant with `access_denied` (403) instead of `internal_error`, and its timestamp is documented as a lower bound (`created_at` is the transaction start). An MP4-family stream whose track directory lies behind the first bytes is refused as `stream_unverifiable` instead of "unrecognized", and a cut-off track directory no longer counts as sound-only. The MCP daily row budget seeds and reserves in one Redis step, sums the seed in SQL, and the token search stops after 20 pages. A PAT used on the wrong route or of the wrong kind is logged as `wrong_route` or `wrong_kind` instead of `scope`. The Migration-DML guard also flags `COPY ... FROM` into read_* and kumiko_* tables, and its upgrade entry stays open for a baseline with headroom. The Direct-Entity-Writes guard excludes `packages/*/src/testing` only in the framework repo, and an upgrade entry with a detector is decided by the detector alone.
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- 3860f06: Pattern matches that could take quadratic time on long input now run in linear time; what they match is unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Linear-time patterns for email shape, heading ids and guard scans
+  detail: The email shape check, the handbook heading ids, the native web address and the source scans of the native-parity and raw-SQL guards no longer backtrack on long input. Accepted and rejected values are the same as before.
+  migration: None.
+  -->
+- 34a2e7d: `setupTestStackForSuite` starts one test stack for a file or a describe block and cleans it up after its last test. It replaces the `let`, `beforeAll` and `afterAll` that every integration test repeated.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: setupTestStackForSuite starts and cleans up the stack of a file or describe block
+  detail: `const stack = setupTestStackForSuite(() => ({ features }))` from `@cosmicdrift/kumiko-testing/helpers` registers the `beforeAll` that runs `setupTestStack` and the `afterAll` that calls `cleanup`. The options are a function, so they may build values or await something first. Read the returned object in tests and in hooks registered after the call; an earlier read throws. The test-stack-drift guard accepts it as a server entrypoint. `setupTestStack` stays for suites that restart the stack or tear down more than the stack.
+  -->
+- Updated dependencies [facdca5]
+- Updated dependencies [04c42b0]
+- Updated dependencies [c7a62af]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [04b0add]
+- Updated dependencies [14e4a79]
+- Updated dependencies [2f4ccc0]
+- Updated dependencies [511aaef]
+- Updated dependencies [f36f8b6]
+- Updated dependencies [4847d8e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [26ae8a2]
+- Updated dependencies [ffa43f4]
+- Updated dependencies [1d6ab19]
+- Updated dependencies [9f8f749]
+- Updated dependencies [3e4a529]
+- Updated dependencies [f068f72]
+- Updated dependencies [df52433]
+- Updated dependencies [48948de]
+- Updated dependencies [08d6eae]
+- Updated dependencies [4178b8e]
+- Updated dependencies [30db466]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [247c8c7]
+- Updated dependencies [8b8346c]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [24736a3]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [bf1becc]
+- Updated dependencies [d14316f]
+- Updated dependencies [48948de]
+- Updated dependencies [bf2919e]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [4ae6f97]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [3860f06]
+- Updated dependencies [4c02bd1]
+- Updated dependencies [0e9b6a7]
+- Updated dependencies [34231e8]
+- Updated dependencies [5626c68]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [dc09dee]
+- Updated dependencies [5333816]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [5bdefda]
+- Updated dependencies [b7b577c]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [b3d9f1f]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [f242aea]
+- Updated dependencies [1a4d85c]
+- Updated dependencies [76ccf1d]
+- Updated dependencies [3860f06]
+- Updated dependencies [1572ac9]
+- Updated dependencies [d1800e3]
+- Updated dependencies [cf52991]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [e04deb8]
+- Updated dependencies [9b675d1]
+- Updated dependencies [b0849f0]
+- Updated dependencies [1420b01]
+- Updated dependencies [8e927c2]
+- Updated dependencies [4266566]
+- Updated dependencies [5404e3f]
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-types@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

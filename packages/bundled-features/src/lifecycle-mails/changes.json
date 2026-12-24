@@ -1,5 +1,36 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Mail series state is exported and erased per person",
+    "migration": "None. Before, the rows were removed only with the tenant."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "An announcement type with unsubscribe fails boot",
+    "detail": "Announcements are notices that unsubscribes must not hold back. A notification type with unsubscribe: true is now refused at boot like one with requiresOptIn (lifecycle-mails/announcement-unsubscribable).",
+    "migration": "Remove `unsubscribe: true` from the notification type of every announcement, or use another notification type for it.",
+    "affects": [
+      "announcements",
+      "unsubscribe",
+      "lifecycle-mails/announcement-unsubscribable"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "tenantHasPushDevices takes only the tenant db handle, and step ids may not start with announcement:",
+    "detail": "`tenantHasPushDevices(db)` answers for the tenant of the given handle; the former `tenantId` argument was ignored by tenant-scoped reads and is gone. A lifecycle step id that starts with `announcement:` is refused, because that prefix is reserved for announcements.",
+    "migration": "Calls of `tenantHasPushDevices(db, tenantId)` become `tenantHasPushDevices(db)` with a db handle bound to the tenant to ask about. Rename lifecycle steps whose id starts with `announcement:`.",
+    "affects": ["tenantHasPushDevices", "announcement:"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Lifecycle mails, push transports and notes lookup corrected"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "announcements reach the owners of every existing tenant once"

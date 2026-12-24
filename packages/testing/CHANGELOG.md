@@ -1,5 +1,288 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.430.0
+
+### Minor Changes
+
+- ad7ee5a: A cleaned-up test stack releases everything it held, and the e2e template records no Playwright trace in CI.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: breaking
+  title: Reading a test stack after cleanup() throws, and CI e2e runs record no trace
+  detail: After `cleanup()` every field of a `TestStack` throws `TestStack: "<key>" was read after cleanup()`, so test processes free the stack's memory; a second `cleanup()` does nothing. Code that needs a value afterwards reads it into a variable first. With `CI` set, `defineAppE2eConfig` records no trace for a local target; failure screenshots stay. The dev server's `stop()` tears down once, later calls return the same promise.
+  affects: setupTestStack, setupTestStackForSuite
+  migration: A test that reads a stack field after `cleanup()` reads it into a variable before the cleanup. Nothing else changes for apps.
+  -->
+- a590a62: A test stack opens 4 + 2 database connections instead of 10 + 3. Tests that fire more than 4 requests at once set `dbPoolMax`.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: breaking
+  title: A test stack opens 6 database connections instead of 13
+  detail: Bun.SQL dials every connection of a pool on the first query, and each one costs Postgres start-up and catalog loading. In an app with 416 integration test files that was a fifth of the CPU time of Postgres. `setupTestStack` and `createTestDb` now default to 4 connections plus 2 for work outside the transaction. Dev and e2e servers keep 10 plus 3.
+  affects: setupTestStack, setupTestStackForSuite, setupAppTestStack, createTestDb, burst, dbPoolMax
+  migration: An integration test that calls `burst` with more than 4 requests fails with "exceeds dbPoolMax 4"; pass `dbPoolMax` with the number of parallel requests to `setupTestStack` or `setupAppTestStack`. A race built with a bare `Promise.all` over more than 4 writes needs the same line to keep its full overlap. The same goes for parallel runs that each hold a lock connection while they use another one; on a pool of 4 they wait for each other until the test times out.
+  -->
+
+### Patch Changes
+
+- f49c299: `readAppE2ePort(import.meta.dirname)` gives `playwright.config.ts` the e2e port without loading the app.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: The Playwright config no longer loads the whole app for its port
+  detail: `readAppE2ePort(import.meta.dirname)` from `@cosmicdrift/kumiko-testing/e2e` reads `ports.e2e` from kumiko.config.ts without executing it, and the scaffolded `playwright.config.ts` uses it. Without an argument it looks in the working directory. Importing kumiko.config.ts there ran every feature module of the app in each Playwright process.
+  migration: Optional. In `playwright.config.ts` replace `import appConfig from "./kumiko.config";` and `appConfig.ports.e2e` with `readAppE2ePort(import.meta.dirname)`.
+  -->
+- 3e4a529: New test helper `freeLoopbackPort` finds a port for a server a test reaches through 127.0.0.1.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Test helper for a port no other program answers on
+  detail: With port 0, macOS can hand a test server on all addresses a port that another program already holds on 127.0.0.1; that program then answers the test. `freeLoopbackPort` from kumiko-testing/helpers returns a port that is free on both, and throws any bind error other than an occupied port.
+  -->
+- 247c8c7: Live updates need far fewer requests and also reach projections, store tables and public queries.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Projections, store tables and public pages update live
+  detail: `liveSources` on a query handler names the multi-stream projections (`feature:projection:name`) and store tables it reads; projections signal after their commit, code that writes a store table calls `ctx.services.liveSources.changed(name)`. The job run and failure lists of a tenant use it. `liveIfMounted` takes names of features the app may leave out. `sharedAnswer: true` publishes an anonymous query whose answer is the same for every visitor: the server computes it once per change and pushes it to `/api/sse?answers=<query>`, which a public page opens with its own `EventSource`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A change costs one or two requests instead of one per counter
+  detail: The live signal carries the changed row when the viewer's roles read every row of the entity, so a list swaps it without a request. Counters, totals and dashboard panels hit by one signal reload in one batch; an unchanged answer causes no re-render. Several events of one row in one dispatcher pass become one signal with the `eventType` of the newest, and up to 200 changed rows travel as one signal that names them in `ids`. The notification bell and the native app load nothing while hidden and catch up on return. `live: true` on a query that no signal can reach logs a warning in development.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: Usage cards update live
+  detail: A cap names the entities and live sources its `usage` and `limit` read in `liveIfMounted`; open usage cards refetch when one of them or the tenant's tier changes. Without it a card refreshes on a tier change only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Live frames can stand for several events and several rows
+  detail: One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.
+  affects: useLiveEvents, /api/sse, useQuery data reference
+  migration: An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as "anything may have changed", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.
+  -->
+- bf1becc: The remaining long files of the framework, the bundled features, the renderer, the guards and the tooling are split into files with one job each, and long functions read as named steps. Public imports, messages and behaviour stay the same.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: API routes, SSE, boot validation, upgrade runner, jobs and search in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Edit screens, action forms, dashboards, charts, lists and navigation in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Guards share their search, baseline and reporting steps
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: improvement
+  title: Extractors read every pattern through the same few helpers
+  -->
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Test stack, screenshot matrix and e2e helpers in files with one job each
+  -->
+- bf1becc: The app schema, the registrar methods, the form controller, the live list updates and the edit view model are split into files with one job each. The production bundle, the PDF renderers, the handbook generator, the e2e generator and the file purge of a forgotten person read more simply. Behaviour stays the same, apart from the fix below.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: App schema, registrar methods, form controller and live lists in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: fix
+  title: Forgetting a user deletes all their pending uploads even if one of them cannot be deleted
+  detail: The first pending upload whose bytes the storage refused to delete stopped the purge, so the person's other pending uploads stayed. Now every upload is tried and the first failure is reported at the end.
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- 1a4d85c: Large integration runs migrate one template database for the whole app, and test stacks ask the database less often while pushing projection tables and draining jobs.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Large integration runs share one template database per app
+  detail: When `kumiko-testing integration` runs 20 files or more in an app with a `kumiko/migrations/.snapshot.json`, test stacks whose tables are identical to those in that snapshot clone one template with the whole app schema, including the file tables. Such a stack therefore also holds tables of features it did not mount. Stacks with their own or differing tables, `entityTables: false` and smaller runs behave as before. `pushEntityProjectionTables` reads the live schema once, and `drainJobs` reads all consumer states in one query. No change is needed.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: A time zone is validated once per process
+  detail: `isValidIanaTimeZone` remembers names it has confirmed instead of building an `Intl.DateTimeFormat` on every handler call. Unknown and miscased names are still rejected each time. No change is needed.
+  -->
+- e1735c8: Integration tests of one folder can share one stage: a new tenant per call, probe handlers, stored events and subject keys come from `@cosmicdrift/kumiko-testing/helpers`.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Shared stage helpers for integration suites
+  detail: `userOfNewTenant(roles)` gives a user in a tenant of its own, so tests share one stack without seeing each other's rows; `colleagueOf(user)` is another user of that tenant. `probeWriteHandler` builds a handler that only runs a probe, `outcomeOf(response)` reads "200" or "429 cap_exceeded", `storedEvents(db, where)` lists events oldest first. `emptyStackBeforeEachTest(stack)` empties the event store, projections and store tables, `subjectKeysForEachTest()` gives every test new subject keys in memory. `runJob(stack, name, payload?, meta?)` starts a job and waits until it and everything it triggered is done, `writtenAt(instant, write)` stores the events of a write with an earlier date.
+  migration: None, additive.
+  -->
+- cf52991: Integration test setup builds a fresh test database in one round trip.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Integration test setup builds a fresh test database in one round trip
+  detail: `setupTestStack` creates the entity tables of a throwaway database in a single statement batch. Persistent and named test databases keep the per-table push.
+  migration: None.
+  -->
+- 34a2e7d: `setupTestStackForSuite` starts one test stack for a file or a describe block and cleans it up after its last test. It replaces the `let`, `beforeAll` and `afterAll` that every integration test repeated.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: setupTestStackForSuite starts and cleans up the stack of a file or describe block
+  detail: `const stack = setupTestStackForSuite(() => ({ features }))` from `@cosmicdrift/kumiko-testing/helpers` registers the `beforeAll` that runs `setupTestStack` and the `afterAll` that calls `cleanup`. The options are a function, so they may build values or await something first. Read the returned object in tests and in hooks registered after the call; an earlier read throws. The test-stack-drift guard accepts it as a server entrypoint. `setupTestStack` stays for suites that restart the stack or tear down more than the stack.
+  -->
+- 4266566: `waitFor` polls early: its default schedule now tries at 10, 30, 70 and 150 ms before the former attempts at 250 ms, 1.25 s and 4.25 s. A wait that used to sleep 250 ms for work that settles within tens of milliseconds returns as soon as the work is done. The total budget of 4.25 s is unchanged.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: waitFor polls early instead of sleeping 250 ms first
+  detail: The default delay schedule of `waitFor` is now `[10, 20, 40, 80, 100, 250, 750, 3000]` instead of `[250, 1000, 3000]`. The attempts at 250 ms, 1.25 s and 4.25 s and the total budget stay; the check function runs up to nine times instead of four, so a check with side effects sees more calls. Measured in an app suite: a wait that always needed its second attempt took 76 ms instead of 290 ms on average.
+  migration: None. A check function that must not run more often can pass its own `delays`.
+  -->
+- Updated dependencies [facdca5]
+- Updated dependencies [04c42b0]
+- Updated dependencies [d14316f]
+- Updated dependencies [c7a62af]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [04b0add]
+- Updated dependencies [14e4a79]
+- Updated dependencies [2f4ccc0]
+- Updated dependencies [511aaef]
+- Updated dependencies [f36f8b6]
+- Updated dependencies [4847d8e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [26ae8a2]
+- Updated dependencies [ffa43f4]
+- Updated dependencies [1d6ab19]
+- Updated dependencies [9f8f749]
+- Updated dependencies [3e4a529]
+- Updated dependencies [be2a33a]
+- Updated dependencies [47b30fb]
+- Updated dependencies [f068f72]
+- Updated dependencies [df52433]
+- Updated dependencies [48948de]
+- Updated dependencies [08d6eae]
+- Updated dependencies [4178b8e]
+- Updated dependencies [30db466]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [247c8c7]
+- Updated dependencies [8b8346c]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [24736a3]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [bf1becc]
+- Updated dependencies [d14316f]
+- Updated dependencies [48948de]
+- Updated dependencies [bf2919e]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [4ae6f97]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [3860f06]
+- Updated dependencies [4c02bd1]
+- Updated dependencies [0e9b6a7]
+- Updated dependencies [34231e8]
+- Updated dependencies [5626c68]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [dc09dee]
+- Updated dependencies [5333816]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [5bdefda]
+- Updated dependencies [b7b577c]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [b3d9f1f]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [f242aea]
+- Updated dependencies [1a4d85c]
+- Updated dependencies [76ccf1d]
+- Updated dependencies [3860f06]
+- Updated dependencies [1572ac9]
+- Updated dependencies [d1800e3]
+- Updated dependencies [cf52991]
+- Updated dependencies [34a2e7d]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [e04deb8]
+- Updated dependencies [9b675d1]
+- Updated dependencies [b0849f0]
+- Updated dependencies [1420b01]
+- Updated dependencies [8e927c2]
+- Updated dependencies [4266566]
+- Updated dependencies [5404e3f]
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-guards@0.430.0
+  - @cosmicdrift/kumiko-types@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

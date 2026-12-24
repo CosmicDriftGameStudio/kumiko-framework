@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The master key rotation no longer skips system values that an operator set from another tenant",
+    "migration": "Before you remove an old master key, run `config:job:reencrypt`, `secrets:job:rotate` and `auth-mfa:job:reencrypt` again on this version until each reports `failed: 0` and `stoppedReason: \"done\"`."
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Config keys of type number can declare a currency and show an amount field"

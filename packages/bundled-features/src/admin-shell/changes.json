@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "The admin shell workspaces always have the ids tenant-admin and platform",
+    "detail": "Seven settings of the bundled features that no known app sets are gone; what was their default now always applies.",
+    "migration": "`workspaceIds`: remove the option. For other ids set `registerWorkspaces: false` and register your own workspaces with `collectAdminArea: \"tenant\"` and `\"platform\"`.",
+    "affects": ["workspaceIds"]
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "Tenant KPI group reusable in app dashboards"

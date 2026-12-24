@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The team list can search only the display name"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The team list decrypts only the members it shows"
+  },
+  {
     "version": "0.429.0",
     "type": "fix",
     "title": "A disabled tenant loses its sessions and access tokens at once",

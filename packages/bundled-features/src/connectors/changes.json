@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A connector heartbeat no longer lowers the upload limit of its address"
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Inbound item moves and the duplicate merge no longer race"

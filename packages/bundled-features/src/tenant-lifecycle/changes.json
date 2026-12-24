@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "One tenant that cannot start its destruction no longer stops the sweep for all others"
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Tenant destruction forgets entity rows that reference the tenant",

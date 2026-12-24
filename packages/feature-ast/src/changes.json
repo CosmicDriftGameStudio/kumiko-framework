@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Unused fields of the codemod helpers and the entity-ref form field are gone",
+    "migration": "Remove `extraFileNames` from a CodemodCliConfig, `extraSkippedDirNames` from collectSourceFiles, `handlerLine` from FileAnalysis and `allowQualified` from an entity-ref field.",
+    "affects": [
+      "extraFileNames",
+      "extraSkippedDirNames",
+      "handlerLine",
+      "allowQualified"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A change set with an irreversible projection is no longer rejected"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Quoted keys such as \"access\" survive reading and rewriting a feature"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Removing a pattern keeps other code on the same line"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The object form of r.hook keeps its phase when a feature is read and rewritten"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Extractors read every pattern through the same few helpers"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "security-baseline-stack codemod checks the runProdApp options object"

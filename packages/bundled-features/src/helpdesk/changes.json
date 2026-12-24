@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A forget that fails halfway no longer destroys keys of helpdesk requests that are kept",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Forgetting a user removes the file entry of an attachment on a helpdesk reply"
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "The helpdesk hint no longer names the tenant"

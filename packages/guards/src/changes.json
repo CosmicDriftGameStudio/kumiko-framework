@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Complexity guard reports from 25 branches on, the hard cap of 40 stays",
+    "detail": "The complexity guard reports a function from 25 branches on instead of 15. The hard cap of 40 is unchanged. The lower limit made code longer: functions were split into helpers with a single caller just to stay below it.",
+    "migration": "Run `kumiko-guards guards --write-baseline --guard=\"Complexity Check\"` once on the bump, and delete the `complexity-budget` markers that the unused-ignore-tags guard then reports."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Guard runs need less CPU time, and the dev server stops polling for events every 50 ms"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "kumiko-guards guards needs less memory and time in large repos"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Guards share their search, baseline and reporting steps"
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "guard-raw-sql sees tagged-template writes and scans seeds, guard-direct-entity-writes scans seeds"

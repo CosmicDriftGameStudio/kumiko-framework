@@ -1,5 +1,374 @@
 [
   {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "An app without the MCP server feature can serve its own /api/mcp again"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "in, array values, ne and notIn see encrypted rows",
+    "migration": "Updates and deletes with a value list on a field with find \"exact\" or \"fuzzy\" now also hit encrypted rows, and ne/notIn now exclude them. Review such calls before upgrading."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Event dispatcher, projection rebuild and batched delete have fixed limits",
+    "detail": "A dead consumer is retried 5 minutes after its last write, at most 3 times. A rebuild waits at most 5 seconds for the table lock. deleteManyBatched always runs until no matching row is left.",
+    "migration": "`eventDispatcher.rearmCooldownMs` and `eventDispatcher.maxRearmCount`: remove the options. `fenceLockTimeoutMs` on rebuildProjection: remove the option. `onMetrics` on both rebuild functions: remove it and use the returned RebuildResult. `maxBatches` on deleteManyBatched: remove the option.",
+    "affects": [
+      "rearmCooldownMs",
+      "maxRearmCount",
+      "fenceLockTimeoutMs",
+      "onMetrics",
+      "maxBatches"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "The MFA routes answer with the status of the handler's error",
+    "migration": "Remove the three options. A handler of your own that needs another status returns an error with that httpStatus. `loginErrorStatusMap` is unchanged.",
+    "affects": [
+      "mfaVerifyErrorStatusMap",
+      "mfaPreauthEnableStartErrorStatusMap",
+      "mfaPreauthConfirmErrorStatusMap"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Unique names, the console provider and the cache sync bus have fewer options",
+    "detail": "generateUniqueName tries 3 plain names, then names with a 3 character suffix, 20 attempts in total. The console provider always prints the whole span tree when the root span ends. Every cache sync bus creates its own origin id.",
+    "migration": "Remove the options `maxCleanAttempts`, `suffixLength` and `maxTotalAttempts` of generateUniqueName, `bufferUntilRoot` of createConsoleProvider and `originId` of createCacheSyncBusOverSignal.",
+    "affects": [
+      "maxCleanAttempts",
+      "suffixLength",
+      "maxTotalAttempts",
+      "bufferUntilRoot",
+      "originId"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Cross-tenant parity tests fail when a rebuild writes nothing"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The dev server runs jobs without the jobs feature",
+    "migration": "None. Scheduled jobs of such an app now also run in the dev server."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "discardQueuedJobs empties lane queues between tests",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Forgotten rows of `keyDiesWithRow` entities can no longer be decrypted",
+    "migration": "Nothing to change. To cover an entity of your own, first check that no text column, event field or encryption call of your app uses the row's id as its subject, then add `keyDiesWithRow: true`; that also destroys the keys of rows of this entity forgotten in the past. The destroyed keys cannot be restored. On the first start the consumer reads the whole event log once; until it has caught up, event retention does not prune. Event log backups and key backups taken before still allow decryption until they expire."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Event schema change declared compatible by its owner passes the gate",
+    "migration": "None. The next `kumiko schema generate` records the new fingerprint in .snapshot.json; commit it."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "failField rejects a write on one field",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Text lists sort without splitting upper and lower case"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Test helper for a port no other program answers on"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A handler can return the result of a dispatched save with files",
+    "migration": "None. A handler that returned `{ isSuccess: true, data: {} }` instead may return the result."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Hooks of an entity also run for handlers registered before it",
+    "migration": "None. A hook that was skipped before runs now, and a write that breaks the entity's `transitions` is rejected."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A handed-on save or delete runs the hooks of its entity once",
+    "migration": "None. Remove a guard against the second run where a hook has one."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Concurrent job runners no longer collide on scheduler start"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A failed Key Manager decrypt names its environment variable",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "One key lookup per subject and list page",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Projections, store tables and public pages update live"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Live frames can stand for several events and several rows",
+    "detail": "One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.",
+    "migration": "An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as \"anything may have changed\", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.",
+    "affects": ["useLiveEvents", "/api/sse", "useQuery data reference"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "meilisearch peer raised to ^0.64.0",
+    "detail": "The Meilisearch search adapter (`@cosmicdrift/kumiko-framework/search/meilisearch`) is built and tested against meilisearch 0.64; the optional peer range moved from `^0.63.0` to ^0.64.0.",
+    "migration": "Apps with Meilisearch search raise `meilisearch` to `^0.64.0` in their package.json and run `bun install`. Apps without Meilisearch search change nothing.",
+    "affects": ["createMeilisearchAdapter"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Reference data with JSON, money or time values no longer writes an update event on every start"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A stream handler that fails while the client disconnects no longer raises an unhandled rejection"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Field rules in map form require entity-mapped handlers, as role lists already do",
+    "detail": "A field with `access: { write: { Admin: \"all\" } }` and a write handler that maps to no entity started without a warning, and the handler skipped the field check. The start now fails with \"is not mapped to any entity\", and with \"looks entity-bound\" for a query whose name has a colon but no matching entity.",
+    "migration": "Name the handler \"entity:verb\", or the query without a colon."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A search no longer matches a soft-deleted reference target that is still in the search index"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "No plaintext of an erased person is left in the search index",
+    "migration": "None. An index that may hold such a document is cleaned by a reindex, which now removes the documents of rows whose key is erased."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Boot checks and registry in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The boot error for an unregistered edit handler in a related list column names the feature once"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Data layer, jobs, dispatcher, migrations and file routes in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Delivery, MCP server, job run log and retention cleanup in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Dispatcher helpers and event consumers live in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Event delivery, batch writes, queries and projection rebuilds read as named steps"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A failing batch hook is logged under its own name"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "API routes, SSE, boot validation, upgrade runner, jobs and search in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "App schema, registrar methods, form controller and live lists in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Concurrent reads survive a column added by a rolling deploy",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "No false alarm for a dead event consumer that still revives itself"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A second close of the Redis broker no longer fails",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Metrics and lists over a camelCase entity with a backingTable show names instead of ids"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "r.httpRoute bodies outside /api are limited",
+    "migration": "A route that needs larger bodies has to move to an extra route with its own limit."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "An already stored job schedule no longer fails the boot"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "A delivery proof for security messages needs a stated reason",
+    "detail": "Security mails can carry codes or sign-in links that must not stay readable in a stored proof.",
+    "migration": "Catalog entries of kind `security` with `proof` need `proof: { noCredentials: { reason: \"why this mail carries no code and no sign-in link\" } }`; boot fails otherwise.",
+    "affects": ["NotificationCatalogEntry"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "selectMany offset, TenantDb.insertMany and job definition priority",
+    "migration": "Hand-written `TenantDb` implementations need `insertMany`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Seeding compares dates and unreadable timestamps without failing"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "New boot rules and a stricter unsafeProjectionDelete refuse configurations that used to boot",
+    "detail": "Boot errors now name nav/collapsible-not-top-level (remove collapsible or parent), timeline/filter-option-value-invalid (use a declared option value) and the above-tabs stepList rules (set layout.mode \"tabs\" and do not point a navigate or metric tab at it). unsafeProjectionDelete in tenant mode throws AccessDeniedError for a where clause with a foreign tenantId.",
+    "migration": "Remove `collapsible` from nav entries that have a parent, give timeline filters only declared option values, set `layout.mode \"tabs\"` on a form with an above-tabs stepList and point no navigate or metric tab at it. Calls of `unsafeProjectionDelete` in tenant mode filter by the handle's own tenant id only.",
+    "affects": [
+      "nav/collapsible-not-top-level",
+      "timeline/filter-option-value-invalid",
+      "collapsible",
+      "stepList",
+      "unsafeProjectionDelete"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Native action and nav behavior, cross-tenant read reports and schema-cli warnings"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Forget-subject snapshot sweep, projection progress, stream uploads, token audit and two guards corrected"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "One locale-independent string comparator for every sort"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "No bulk action into a form the role may not open"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "A time zone is validated once per process"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "The repeated-request test fails when a handler runs twice"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Linear-time patterns for email shape, heading ids and guard scans",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "systemStream without tenancy global is refused at start",
+    "detail": "Such an entity started fine, but with row-level security on (the default) every write by a tenant failed with a 500. The boot check `entity/system-stream-without-global` now names the feature and the entity.",
+    "migration": "Declare `tenancy: \"global\"` on the entity and `r.systemScope()` in its feature, or remove `systemStream` when the rows belong to a tenant.",
+    "affects": [
+      "systemStream",
+      "tenancy",
+      "entity/system-stream-without-global"
+    ]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Token sessions stay tenant-bound for projection reads and hook raw access"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "crossTenantReads answers a token user with access_denied everywhere",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "unsafeProjectionUpsert no longer writes rows of another tenant",
+    "detail": "A pipeline handler that builds the row from its payload could write a `tenantId` other than the caller's. Without row-level security the row was stored. The step now throws `AccessDeniedError` unless the connection runs in system mode.",
+    "migration": "Set `tenantId` in the row to the tenant of the caller. A handler that writes across tenants on purpose needs a system-mode connection.",
+    "affects": ["unsafeProjectionUpsert"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "waitFor polls early instead of sleeping 250 ms first",
+    "migration": "None. A check function that must not run more often can pass its own `delays`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Boot checks the option queries of writeForm sections",
+    "migration": "None. If boot now reports a query, correct its name or register the handler."
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "Multi-stream projections can span tenants with an explicit grant",

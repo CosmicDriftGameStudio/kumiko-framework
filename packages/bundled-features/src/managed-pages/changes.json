@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "A managed page opened without lang is served in English",
+    "migration": "`defaultLang`: remove the option. Link pages in other languages with `?lang=`, for example `/p/imprint?lang=de`.",
+    "affects": ["defaultLang"]
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Custom managed-pages layouts get escaped parts only",

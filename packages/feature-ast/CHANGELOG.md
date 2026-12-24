@@ -1,5 +1,335 @@
 # @cosmicdrift/kumiko-feature-ast
 
+## 0.430.0
+
+### Minor Changes
+
+- c7a62af: Unused core and server settings are gone; their defaults are now fixed, so behaviour stays the same.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Event dispatcher, projection rebuild and batched delete have fixed limits
+  detail: A dead consumer is retried 5 minutes after its last write, at most 3 times. A rebuild waits at most 5 seconds for the table lock. deleteManyBatched always runs until no matching row is left.
+  affects: rearmCooldownMs, maxRearmCount, fenceLockTimeoutMs, onMetrics, maxBatches
+  migration: `eventDispatcher.rearmCooldownMs` and `eventDispatcher.maxRearmCount`: remove the options. `fenceLockTimeoutMs` on rebuildProjection: remove the option. `onMetrics` on both rebuild functions: remove it and use the returned RebuildResult. `maxBatches` on deleteManyBatched: remove the option.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: The MFA routes answer with the status of the handler's error
+  affects: mfaVerifyErrorStatusMap, mfaPreauthEnableStartErrorStatusMap, mfaPreauthConfirmErrorStatusMap
+  migration: Remove the three options. A handler of your own that needs another status returns an error with that httpStatus. `loginErrorStatusMap` is unchanged.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Unique names, the console provider and the cache sync bus have fewer options
+  detail: generateUniqueName tries 3 plain names, then names with a 3 character suffix, 20 attempts in total. The console provider always prints the whole span tree when the root span ends. Every cache sync bus creates its own origin id.
+  affects: maxCleanAttempts, suffixLength, maxTotalAttempts, bufferUntilRoot, originId
+  migration: Remove the options `maxCleanAttempts`, `suffixLength` and `maxTotalAttempts` of generateUniqueName, `bufferUntilRoot` of createConsoleProvider and `originId` of createCacheSyncBusOverSignal.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: breaking
+  title: Type fields that nothing read are gone
+  affects: extendSearch, uiExtension, UiExtensionDef, sampling, SamplingConfig, baggage, filterIds, contentLength
+  migration: Remove `extendSearch` and `uiExtension` from r.extendsRegistrar, `sampling` from the observability options, `baggage` from a SerializedTraceContext, `filterIds` from CursorQueryOptions and `contentLength` from WriteStreamOptions. None of them had an effect.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: breaking
+  title: Server bundle and few-shot corpus use fixed externals and scan folders
+  affects: extraBuildOnlyExternals, scanRoots
+  migration: `extraBuildOnlyExternals` on buildServerBundle: remove the option, or use `extraRuntimeExternals` for a package that must stay out of the bundle. `scanRoots` on buildFewShotCorpus: remove the option.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: breaking
+  title: Unused fields of the codemod helpers and the entity-ref form field are gone
+  affects: extraFileNames, extraSkippedDirNames, handlerLine, allowQualified
+  migration: Remove `extraFileNames` from a CodemodCliConfig, `extraSkippedDirNames` from collectSourceFiles, `handlerLine` from FileAnalysis and `allowQualified` from an entity-ref field.
+  -->
+
+### Patch Changes
+
+- fd2be35: `parsePatternChanges` accepts `irreversibleWithoutEntryHandler` on a `multiStreamProjection` again.
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: A change set with an irreversible projection is no longer rejected
+  detail: The parser and the renderer know `irreversibleWithoutEntryHandler` on `r.multiStreamProjection` since 6 November 2026, but the validator for incoming changes did not and rejected every such change as an unknown key. It accepts the declared cases now. No change is needed.
+  -->
+- 247c8c7: Live updates need far fewer requests and also reach projections, store tables and public queries.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Projections, store tables and public pages update live
+  detail: `liveSources` on a query handler names the multi-stream projections (`feature:projection:name`) and store tables it reads; projections signal after their commit, code that writes a store table calls `ctx.services.liveSources.changed(name)`. The job run and failure lists of a tenant use it. `liveIfMounted` takes names of features the app may leave out. `sharedAnswer: true` publishes an anonymous query whose answer is the same for every visitor: the server computes it once per change and pushes it to `/api/sse?answers=<query>`, which a public page opens with its own `EventSource`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A change costs one or two requests instead of one per counter
+  detail: The live signal carries the changed row when the viewer's roles read every row of the entity, so a list swaps it without a request. Counters, totals and dashboard panels hit by one signal reload in one batch; an unchanged answer causes no re-render. Several events of one row in one dispatcher pass become one signal with the `eventType` of the newest, and up to 200 changed rows travel as one signal that names them in `ids`. The notification bell and the native app load nothing while hidden and catch up on return. `live: true` on a query that no signal can reach logs a warning in development.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: Usage cards update live
+  detail: A cap names the entities and live sources its `usage` and `limit` read in `liveIfMounted`; open usage cards refetch when one of them or the tenant's tier changes. Without it a card refreshes on a tier change only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Live frames can stand for several events and several rows
+  detail: One frame on `/api/sse` may cover several events of one row (it carries the `eventType` of the newest), name 21 to 200 changed rows in `ids` instead of `id`, or name only the source (`source.changed`, no id). `useQuery` keeps the same `data` reference when a refetch brings an equal answer, so an effect on `data` no longer runs after it. Frames of entities behind a `parentRef` host record no longer carry an id or version, because no role is known to read every row. Screens and `live: true` queries handle all of this themselves.
+  affects: useLiveEvents, /api/sse, useQuery data reference
+  migration: An own `useLiveEvents` or `EventSource` listener reads `ids` as well as `id`, treats a frame without either as "anything may have changed", and does not wait for one event type such as `*.created`. Code that used an effect on `data` to notice a finished refetch uses the `refetch()` promise instead.
+  -->
+- bf1becc: Bugs that were already in the code and came up while the long files were split.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: The sign-in form stays usable when the server cannot be reached
+  detail: A failed connection left the form locked without a message until the page was reloaded. It now shows "Login failed." and can be sent again. The code form behaves the same and keeps the typed code.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: fix
+  title: One tenant that cannot start its destruction no longer stops the sweep for all others
+  detail: A failed start is now retried by the next run.
+  -->
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Seeding a text block again applies a changed content format
+  detail: The row kept the old format, so HTML was rendered as Markdown. Without a given format the row gets Markdown, as a new block does.
+  -->
+  
+  <!-- kumiko-changes
+  feature: inbound-mail-foundation
+  type: fix
+  title: A mail watcher restarts even if recording its error fails
+  detail: The failed write is logged now and the restart goes ahead.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Reference data with JSON, money or time values no longer writes an update event on every start
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A stream handler that fails while the client disconnects no longer raises an unhandled rejection
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A native chart with a preselected range and no points shows the empty text instead of crashing
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Loading and error lines of dynamic navigation sections follow the user's language
+  detail: They were fixed German texts. The new key is kumiko.nav.provider-error; the bundled locales carry it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A download action in the record header honours display
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: Quoted keys such as "access" survive reading and rewriting a feature
+  detail: A quoted key was read as missing and dropped on the rewrite, an access rule included. This also covers applyExtension options, backingTable and secretNamespace.
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: Removing a pattern keeps other code on the same line
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: fix
+  title: The object form of r.hook keeps its phase when a feature is read and rewritten
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Field rules in map form require entity-mapped handlers, as role lists already do
+  detail: A field with `access: { write: { Admin: "all" } }` and a write handler that maps to no entity started without a warning, and the handler skipped the field check. The start now fails with "is not mapped to any entity", and with "looks entity-bound" for a query whose name has a colon but no matching entity.
+  affects: all
+  migration: Name the handler "entity:verb", or the query without a colon.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A search no longer matches a soft-deleted reference target that is still in the search index
+  -->
+- bf1becc: The remaining long files of the framework, the bundled features, the renderer, the guards and the tooling are split into files with one job each, and long functions read as named steps. Public imports, messages and behaviour stay the same.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: API routes, SSE, boot validation, upgrade runner, jobs and search in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Edit screens, action forms, dashboards, charts, lists and navigation in files with one job each
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Guards share their search, baseline and reporting steps
+  -->
+  
+  <!-- kumiko-changes
+  feature: feature-ast
+  type: improvement
+  title: Extractors read every pattern through the same few helpers
+  -->
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: Test stack, screenshot matrix and e2e helpers in files with one job each
+  -->
+- bd38d90: Sort string arrays with an explicit code-point comparator (`compareByCodepoint`, now shared from `@cosmicdrift/kumiko-types/compare-by-codepoint`), and bound two regex matches (search hint trimming, login email check).
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: One locale-independent string comparator for every sort
+  detail: `compareByCodepoint` now lives in `@cosmicdrift/kumiko-types/compare-by-codepoint` (re-exported from `@cosmicdrift/kumiko-framework/utils`) and replaces the default comparator and private copies; order is unchanged. Email plausibility checks reject input over 254 characters before matching.
+  -->
+- Updated dependencies [facdca5]
+- Updated dependencies [04c42b0]
+- Updated dependencies [c7a62af]
+- Updated dependencies [c92c72b]
+- Updated dependencies [355c358]
+- Updated dependencies [14e4a79]
+- Updated dependencies [04b0add]
+- Updated dependencies [14e4a79]
+- Updated dependencies [2f4ccc0]
+- Updated dependencies [511aaef]
+- Updated dependencies [f36f8b6]
+- Updated dependencies [4847d8e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [12805fb]
+- Updated dependencies [26ae8a2]
+- Updated dependencies [ffa43f4]
+- Updated dependencies [1d6ab19]
+- Updated dependencies [9f8f749]
+- Updated dependencies [3e4a529]
+- Updated dependencies [f068f72]
+- Updated dependencies [df52433]
+- Updated dependencies [48948de]
+- Updated dependencies [08d6eae]
+- Updated dependencies [4178b8e]
+- Updated dependencies [30db466]
+- Updated dependencies [fdf3aaa]
+- Updated dependencies [247c8c7]
+- Updated dependencies [8b8346c]
+- Updated dependencies [20977d4]
+- Updated dependencies [61653bc]
+- Updated dependencies [2b402bc]
+- Updated dependencies [a4ab242]
+- Updated dependencies [2dd809a]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [6c5ad28]
+- Updated dependencies [24736a3]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [3611e98]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [3611e98]
+- Updated dependencies [805d5b8]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [2165314]
+- Updated dependencies [20977d4]
+- Updated dependencies [14e4a79]
+- Updated dependencies [bf1becc]
+- Updated dependencies [d14316f]
+- Updated dependencies [48948de]
+- Updated dependencies [bf2919e]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [4ae6f97]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [bf1becc]
+- Updated dependencies [3860f06]
+- Updated dependencies [4c02bd1]
+- Updated dependencies [0e9b6a7]
+- Updated dependencies [34231e8]
+- Updated dependencies [5626c68]
+- Updated dependencies [4ceb853]
+- Updated dependencies [4ceb853]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [78a746c]
+- Updated dependencies [dc09dee]
+- Updated dependencies [5333816]
+- Updated dependencies [2af3cc9]
+- Updated dependencies [5d0ab00]
+- Updated dependencies [5bdefda]
+- Updated dependencies [b7b577c]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [bd38d90]
+- Updated dependencies [b3d9f1f]
+- Updated dependencies [27262a2]
+- Updated dependencies [2811b0a]
+- Updated dependencies [f242aea]
+- Updated dependencies [1a4d85c]
+- Updated dependencies [76ccf1d]
+- Updated dependencies [3860f06]
+- Updated dependencies [1572ac9]
+- Updated dependencies [d1800e3]
+- Updated dependencies [cf52991]
+- Updated dependencies [84e77de]
+- Updated dependencies [27262a2]
+- Updated dependencies [30b0a1e]
+- Updated dependencies [e04deb8]
+- Updated dependencies [9b675d1]
+- Updated dependencies [b0849f0]
+- Updated dependencies [1420b01]
+- Updated dependencies [8e927c2]
+- Updated dependencies [4266566]
+- Updated dependencies [5404e3f]
+  - @cosmicdrift/kumiko-framework@0.430.0
+  - @cosmicdrift/kumiko-types@0.430.0
+
 ## 0.429.0
 
 ### Patch Changes

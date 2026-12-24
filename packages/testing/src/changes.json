@@ -1,5 +1,61 @@
 [
   {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "The Playwright config no longer loads the whole app for its port",
+    "migration": "Optional. In `playwright.config.ts` replace `import appConfig from \"./kumiko.config\";` and `appConfig.ports.e2e` with `readAppE2ePort(import.meta.dirname)`."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Test stack, screenshot matrix and e2e helpers in files with one job each"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Large integration runs share one template database per app"
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Shared stage helpers for integration suites",
+    "migration": "None, additive."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "Integration test setup builds a fresh test database in one round trip",
+    "migration": "None."
+  },
+  {
+    "version": "0.430.0",
+    "type": "improvement",
+    "title": "setupTestStackForSuite starts and cleans up the stack of a file or describe block"
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Reading a test stack after cleanup() throws, and CI e2e runs record no trace",
+    "detail": "After `cleanup()` every field of a `TestStack` throws `TestStack: \"<key>\" was read after cleanup()`, so test processes free the stack's memory; a second `cleanup()` does nothing. Code that needs a value afterwards reads it into a variable first. With `CI` set, `defineAppE2eConfig` records no trace for a local target; failure screenshots stay. The dev server's `stop()` tears down once, later calls return the same promise.",
+    "migration": "A test that reads a stack field after `cleanup()` reads it into a variable before the cleanup. Nothing else changes for apps.",
+    "affects": ["setupTestStack", "setupTestStackForSuite"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "A test stack opens 6 database connections instead of 13",
+    "detail": "Bun.SQL dials every connection of a pool on the first query, and each one costs Postgres start-up and catalog loading. In an app with 416 integration test files that was a fifth of the CPU time of Postgres. `setupTestStack` and `createTestDb` now default to 4 connections plus 2 for work outside the transaction. Dev and e2e servers keep 10 plus 3.",
+    "migration": "An integration test that calls `burst` with more than 4 requests fails with \"exceeds dbPoolMax 4\"; pass `dbPoolMax` with the number of parallel requests to `setupTestStack` or `setupAppTestStack`. A race built with a bare `Promise.all` over more than 4 writes needs the same line to keep its full overlap. The same goes for parallel runs that each hold a lock connection while they use another one; on a pool of 4 they wait for each other until the test times out.",
+    "affects": [
+      "setupTestStack",
+      "setupTestStackForSuite",
+      "setupAppTestStack",
+      "createTestDb",
+      "burst",
+      "dbPoolMax"
+    ]
+  },
+  {
     "version": "0.429.0",
     "type": "improvement",
     "title": "The access contract helper reports handlers whose feature is off",

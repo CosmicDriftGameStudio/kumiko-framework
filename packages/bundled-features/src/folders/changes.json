@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "Filed entries in the folder manager always show the file icon",
+    "migration": "`leafIcon`: remove it from the `filing` prop.",
+    "affects": ["FolderFiling.leafIcon"]
+  },
+  {
     "version": "0.425.0",
     "type": "fix",
     "title": "Folder parents are checked and deletes lock against filing"

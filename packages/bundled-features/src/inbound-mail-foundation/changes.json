@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.430.0",
+    "type": "breaking",
+    "title": "The mailbox connect route is always /api/inbound-mail/connect",
+    "migration": "`connectPath`: remove the option from `createInboundMailConnectRoutes` and `inboundMailFoundationClient`, and point own links at `INBOUND_MAIL_CONNECT_PATH`. `oauthReconnectUrl` takes only the mailbox row, without the path in front. `callbackPath` stays.",
+    "affects": ["connectPath", "oauthReconnectUrl"]
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "Forgetting a mail deletes its attachment files at once"
+  },
+  {
+    "version": "0.430.0",
+    "type": "fix",
+    "title": "A mail watcher restarts even if recording its error fails"
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Personal mailboxes of former tenant members are no longer fetched"
