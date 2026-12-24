@@ -1,271 +1,63 @@
-// A navigate action defaults the target's entityId to the current record only
-// when the target is an entityEdit of the SAME entity (UPDATE mode, which is
-// what the boot validator assumes when it exempts params from URL prefill).
-// Targets may live in another feature; cross-entity targets open create.
+// A navigate action fills in the current record's id only when the target is an entityEdit of the
+// SAME entity: that opens it for update, which is what the boot validator assumes when it exempts
+// params from URL prefill. The target may live in another feature; other entities open a create
+// form.
 
-import { afterEach, describe, expect, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityEditScreenDefinition,
-  EntityListScreenDefinition,
-  RowActionNavigate,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import { UserRolesProvider } from "../../context/user-roles-context.tsx";
-import type { Dispatcher } from "../../headless/index.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
+import { describe, expect, test } from "bun:test";
+import type { RowActionNavigate } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
-  type ButtonProps,
-  type DataTableProps,
-  type DataTableRowAction,
-  type FormProps,
-  PrimitivesProvider,
-} from "../../primitives.tsx";
-import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
-import { AppFeaturesProvider } from "../app-features-context.tsx";
-import type { FeatureSchema } from "../feature-schema.ts";
-import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi, ScreenTarget } from "../nav.tsx";
-import { NavProvider } from "../nav.tsx";
+  browser,
+  editScreen,
+  listScreen,
+  press,
+  pressAction,
+  showScreen,
+} from "./_screen-stage.tsx";
 
-afterEach(cleanup);
-
-const noop = (): ReactNode => null;
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
-
-const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) => (
-  <button type="button" data-testid={testId} onClick={() => void onClick?.()}>
-    {children}
-  </button>
-);
-
-const FormWithActions: ComponentType<FormProps> = ({
-  children,
-  actions,
-  secondaryActions,
-  headerRegion,
-}) => (
-  <>
-    {headerRegion}
-    {children}
-    {secondaryActions}
-    {actions}
-  </>
-);
-
-let capturedRowActions: readonly DataTableRowAction[] | undefined;
-const captureDataTable: ComponentType<DataTableProps> = (props) => {
-  capturedRowActions = props.rowActions;
-  return null;
-};
-
-const testPrimitives = createStubPrimitives({
-  Button: TestButton,
-  Banner: passChildren,
-  Field: passChildren,
-  Input: noop,
-  DataTable: captureDataTable,
-  Form: FormWithActions,
-  Section: passChildren,
-  Card: ({ slots, children }) => (
-    <>
-      {slots?.headerActions}
-      {children}
-    </>
-  ),
-  Grid: passChildren,
-  GridCell: passChildren,
-  Text: passChildren,
-  Heading: noop,
-  Dialog: noop,
-  Modal: noop,
-  Lightbox: noop,
-  ConfigSourceBadge: noop,
-  ConfigCascadeView: noop,
-  Link: noop,
-});
-
-function stubDispatcher(): Dispatcher {
-  return createMockDispatcher({
-    write: async () => ({ isSuccess: true, data: {} }),
-    query: async (qn: string) =>
-      qn.endsWith(":list")
-        ? { isSuccess: true, data: { rows: [{ id: "rent-1", name: "April" }], nextCursor: null } }
-        : {
-            isSuccess: true,
-            data: { id: "rent-1", version: 1, name: "April" },
-          },
-    batch: async () => ({ isSuccess: true, results: [] }),
-  });
-}
-
-const rentEntity: EntityDefinition = {
-  name: "rent",
-  fields: {
-    name: {
-      type: "text",
-      allowPlaintext: "test fixture value, not personal data",
-      maxLength: 200,
-      required: false,
-      searchable: false,
-      sortable: false,
-    },
-  },
-};
-
-const sameEntityOtherFeature: FeatureSchema = {
+const rent = { id: "rent-1", version: 1, name: "April" };
+const billing = {
   featureName: "billing",
   entities: {},
   screens: [
-    {
-      id: "rent-billing-edit",
-      type: "entityEdit",
-      entity: "rent",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-    } as EntityEditScreenDefinition,
-    {
-      id: "unit-create",
-      type: "entityEdit",
-      entity: "unit",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-    } as EntityEditScreenDefinition,
+    editScreen({ id: "rent-billing-edit", fields: ["name"] }),
+    editScreen({ id: "unit-create", entity: "unit", fields: ["name"] }),
   ],
-} as FeatureSchema;
-
+};
 const toSameEntity: RowActionNavigate = {
   kind: "navigate",
   id: "to-same",
   label: "same",
   screen: "rent-billing-edit",
 };
-const toOtherEntity: RowActionNavigate = {
-  kind: "navigate",
-  id: "to-other",
-  label: "other",
-  screen: "unit-create",
-};
+const toOtherEntity = { ...toSameEntity, id: "to-other", screen: "unit-create" };
 
-function navApiFor(navigated: ScreenTarget[], screenId: string): NavApi {
-  return createStubNav({
-    route: { screenId },
-    navigate: (target) => {
-      if ("screenId" in target) navigated.push(target);
-    },
+async function fromListRow(action: RowActionNavigate) {
+  const data = { rows: [rent], nextCursor: null };
+  showScreen(listScreen({ rowActions: [action] }), { data, appFeatures: [billing] });
+  await press(`action-${rent.id}-${action.id}`);
+}
+async function fromEditForm(action: RowActionNavigate) {
+  showScreen(editScreen({ fields: ["name"], actions: [action] }), {
+    data: rent,
+    entityId: rent.id,
+    appFeatures: [billing],
   });
+  await pressAction(action.id);
 }
 
-function wrap(schema: FeatureSchema, navApi: NavApi, children: ReactNode): ReactNode {
-  return (
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={stubDispatcher()}>
-        <AppFeaturesProvider features={[schema, sameEntityOtherFeature]}>
-          <UserRolesProvider roles={[]}>
-            <NavProvider value={navApi}>
-              <PrimitivesProvider value={testPrimitives}>{children}</PrimitivesProvider>
-            </NavProvider>
-          </UserRolesProvider>
-        </AppFeaturesProvider>
-      </DispatcherProvider>
-    </LocaleProvider>
-  );
-}
-
-function requireRowAction(id: string): DataTableRowAction {
-  const found = capturedRowActions?.find((a) => a.id === id);
-  if (found === undefined) throw new Error(`row action ${id} not captured`);
-  return found;
-}
-
-describe("entityList rowAction navigate: default entityId", () => {
-  async function triggerFromList(action: RowActionNavigate): Promise<ScreenTarget[]> {
-    capturedRowActions = undefined;
-    const navigated: ScreenTarget[] = [];
-    const listScreen: EntityListScreenDefinition = {
-      id: "rent-list",
-      type: "entityList",
-      entity: "rent",
-      columns: ["name"],
-      rowActions: [action],
-    };
-    const schema = {
-      featureName: "app",
-      entities: { rent: rentEntity },
-      screens: [listScreen],
-    } as FeatureSchema;
-    render(
-      wrap(
-        schema,
-        navApiFor(navigated, "app:screen:rent-list"),
-        <KumikoScreen schema={schema} qn="app:screen:rent-list" />,
-      ),
-    );
-    await waitFor(() => expect(capturedRowActions).toBeDefined());
-    const rowAction = requireRowAction(action.id);
-    await act(async () => {
-      await rowAction.onTrigger({ id: "rent-1", values: { id: "rent-1", name: "April" } });
-    });
-    return navigated;
-  }
-
-  test("a same-entity entityEdit of another feature opens the clicked row (UPDATE mode)", async () => {
-    const navigated = await triggerFromList(toSameEntity);
-    expect(navigated).toHaveLength(1);
-    expect(navigated[0]).toMatchObject({ screenId: "rent-billing-edit", entityId: "rent-1" });
+describe.each([
+  ["a list row", fromListRow],
+  ["an edit form", fromEditForm],
+])("navigate action of %s", (_from, trigger) => {
+  test("an edit screen of the same entity in another feature opens this record", async () => {
+    await trigger(toSameEntity);
+    expect(browser.navigations.map(({ target }) => target)).toEqual([
+      { screenId: "rent-billing-edit", entityId: rent.id },
+    ]);
   });
 
-  test("a cross-entity entityEdit target gets no entityId (create mode)", async () => {
-    const navigated = await triggerFromList(toOtherEntity);
-    expect(navigated).toHaveLength(1);
-    expect(navigated[0]?.screenId).toBe("unit-create");
-    expect(navigated[0]?.entityId).toBeUndefined();
-  });
-});
-
-describe("entityEdit action navigate: default entityId", () => {
-  async function pressFromEdit(action: RowActionNavigate): Promise<ScreenTarget[]> {
-    const navigated: ScreenTarget[] = [];
-    const editScreen = {
-      id: "rent-edit",
-      type: "entityEdit",
-      entity: "rent",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      actions: [action],
-    } as EntityEditScreenDefinition;
-    const schema = {
-      featureName: "app",
-      entities: { rent: rentEntity },
-      screens: [editScreen],
-    } as FeatureSchema;
-    const { getByTestId } = render(
-      wrap(
-        schema,
-        navApiFor(navigated, "app:screen:rent-edit"),
-        <KumikoScreen schema={schema} qn="app:screen:rent-edit" entityId="rent-1" />,
-      ),
-    );
-    await waitFor(() => getByTestId(`render-edit-action-${action.id}`));
-    await act(async () => {
-      fireEvent.click(getByTestId(`render-edit-action-${action.id}`));
-    });
-    return navigated;
-  }
-
-  test("a same-entity entityEdit of another feature opens the shown record", async () => {
-    const navigated = await pressFromEdit(toSameEntity);
-    expect(navigated).toHaveLength(1);
-    expect(navigated[0]).toMatchObject({ screenId: "rent-billing-edit", entityId: "rent-1" });
-  });
-
-  test("a cross-entity entityEdit target does not receive the shown record's id", async () => {
-    const navigated = await pressFromEdit(toOtherEntity);
-    expect(navigated).toHaveLength(1);
-    expect(navigated[0]?.screenId).toBe("unit-create");
-    expect(navigated[0]?.entityId).toBeUndefined();
+  test("an edit screen of another entity gets no id", async () => {
+    await trigger(toOtherEntity);
+    expect(browser.navigations.map(({ target }) => target)).toEqual([{ screenId: "unit-create" }]);
   });
 });

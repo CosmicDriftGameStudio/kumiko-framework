@@ -1,75 +1,16 @@
-// Fixed secret keys the viewer cannot write (writeRoles) are hidden, not
-// read-only; the server write gate stays authoritative.
+// secretsEdit: keys the viewer cannot write are hidden, not read-only (the server's write gate
+// stays authoritative), and a transport failure leaves the form usable.
 
 import { describe, expect, test } from "bun:test";
 import type { SecretsEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import { UserRolesProvider } from "../../context/user-roles-context.tsx";
-import type { Command, Dispatcher } from "../../headless/index.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
-import { type InputProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
-import { SecretsEditBody } from "../secrets-edit-body.tsx";
+import type { SectionProps } from "../../primitives.tsx";
+import { screen } from "../../web/__tests__/test-utils.tsx";
+import { press, type ScreenSetup, showScreen } from "./_screen-stage.tsx";
+import { typedForm, typedInput, typeText } from "./_typed-form-stage.tsx";
 
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
-
-const testPrimitives = createStubPrimitives({
-  Banner: passChildren,
-  Button: ({
-    children,
-    onClick,
-    testId,
-    type,
-  }: {
-    children?: ReactNode;
-    onClick?: () => void;
-    testId?: string;
-    type?: "button" | "submit";
-  }) => (
-    <button type={type ?? "button"} data-testid={testId} onClick={onClick}>
-      {children}
-    </button>
-  ),
-  Form: ({
-    children,
-    actions,
-    onSubmit,
-  }: {
-    children?: ReactNode;
-    actions?: ReactNode;
-    onSubmit?: () => void;
-  }) => (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSubmit?.();
-      }}
-    >
-      {children}
-      {actions}
-    </form>
-  ),
-  Section: ({ children, title }: { children?: ReactNode; title?: string }) => (
-    <section data-testid={`section-${title}`}>{children}</section>
-  ),
-  Field: passChildren,
-  Input: (props: InputProps) =>
-    props.kind === "password" ? (
-      <input
-        data-testid={props.testId}
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
-      />
-    ) : null,
-  Text: passChildren,
-  Grid: passChildren,
-  Dialog: () => null,
-});
-
-const screenDef: SecretsEditScreenDefinition = {
+const systemAdminOnly = { roles: ["SystemAdmin"] };
+const secrets: SecretsEditScreenDefinition = {
   id: "secrets",
   type: "secretsEdit",
   secretKeys: {
@@ -82,90 +23,55 @@ const screenDef: SecretsEditScreenDefinition = {
     "stripe-open": "Stripe open",
     "mailer-password": "Mailer password",
   },
-  fieldAccess: {
-    "stripe-api-key": { roles: ["SystemAdmin"] },
-    "mailer-password": { roles: ["SystemAdmin"] },
-  },
+  fieldAccess: { "stripe-api-key": systemAdminOnly, "mailer-password": systemAdminOnly },
   sections: [
     { title: "stripe.settings", fields: ["stripe-api-key", "stripe-open"] },
     { title: "mailer.settings", fields: ["mailer-password"] },
   ],
 };
+const TitledSection = ({ title, children }: SectionProps): ReactNode => (
+  <section aria-label={String(title)}>{children}</section>
+);
+async function openSecrets(setup: ScreenSetup) {
+  const primitives = { ...typedForm, Section: TitledSection };
+  const view = showScreen(secrets, { data: [], primitives, ...setup });
+  await screen.findByRole("region", { name: "stripe.settings" });
+  return view;
+}
+const labels = (selector: string) =>
+  [...document.querySelectorAll(selector)].map((element) => element.getAttribute("aria-label"));
 
-function recordingDispatcher(batches: (readonly Command[])[]): Dispatcher {
-  return createMockDispatcher({
-    write: async () => ({ isSuccess: true, data: null }),
-    batch: async (commands: readonly Command[]) => {
-      batches.push(commands);
-      return { isSuccess: true, results: [] };
+describe("secretsEdit", () => {
+  const all = ["stripe-api-key", "stripe-open", "mailer-password"];
+  test.each<[string, readonly string[] | undefined, string[], string[]]>([
+    ["with the write role", ["SystemAdmin"], all, ["stripe.settings", "mailer.settings"]],
+    ["without the write role", ["TenantAdmin"], ["stripe-open"], ["stripe.settings"]],
+    ["of unknown roles", undefined, ["stripe-open"], ["stripe.settings"]],
+  ])(
+    "a viewer %s sees only writable keys and no empty section",
+    async (_who, roles, inputs, sections) => {
+      await openSecrets({ roles });
+      expect(labels("input")).toEqual(inputs);
+      expect(labels("section")).toEqual(sections);
     },
-    query: async () => ({ isSuccess: true, data: [] }),
-  });
-}
-
-function renderBody(
-  roles: readonly string[] | undefined,
-  batches: (readonly Command[])[] = [],
-): void {
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={recordingDispatcher(batches)}>
-        <UserRolesProvider roles={roles}>
-          <PrimitivesProvider value={testPrimitives}>
-            <SecretsEditBody screen={screenDef} />
-          </PrimitivesProvider>
-        </UserRolesProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
   );
-}
-
-describe("SecretsEditBody writeRoles visibility", () => {
-  test("a viewer without the write role sees only ungated fields", async () => {
-    renderBody(["TenantAdmin"]);
-
-    await rtlScreen.findByTestId("secret-input-stripe-open");
-    expect(rtlScreen.queryByTestId("secret-input-stripe-api-key")).toBeNull();
-    expect(rtlScreen.queryByTestId("secret-input-mailer-password")).toBeNull();
-  });
-
-  test("a viewer with the write role sees the gated fields", async () => {
-    renderBody(["SystemAdmin"]);
-
-    await rtlScreen.findByTestId("secret-input-stripe-open");
-    expect(rtlScreen.queryByTestId("secret-input-stripe-api-key")).not.toBeNull();
-    expect(rtlScreen.queryByTestId("secret-input-mailer-password")).not.toBeNull();
-  });
-
-  test("unknown roles hide gated fields but keep ungated ones", async () => {
-    renderBody(undefined);
-
-    await rtlScreen.findByTestId("secret-input-stripe-open");
-    expect(rtlScreen.queryByTestId("secret-input-stripe-api-key")).toBeNull();
-  });
-
-  test("a section whose fields are all hidden is not rendered", async () => {
-    renderBody(["TenantAdmin"]);
-
-    await rtlScreen.findByTestId("secret-input-stripe-open");
-    expect(rtlScreen.queryByTestId("section-mailer.settings")).toBeNull();
-    expect(rtlScreen.queryByTestId("section-stripe.settings")).not.toBeNull();
-  });
 
   test("submit sends set commands only for visible fields", async () => {
-    const batches: (readonly Command[])[] = [];
-    renderBody(["TenantAdmin"], batches);
-
-    const input = await rtlScreen.findByTestId("secret-input-stripe-open");
-    fireEvent.change(input, { target: { value: "sk-open" } });
-    fireEvent.click(rtlScreen.getByTestId("secrets-edit-submit"));
-
-    await waitFor(() => expect(batches).toHaveLength(1));
-    expect(batches[0]).toEqual([
+    const { dispatcher } = await openSecrets({ roles: ["TenantAdmin"] });
+    typeText("stripe-open", "sk-open");
+    await press("secrets-edit-submit");
+    expect(dispatcher.sent).toEqual([
       { type: "secrets:write:set", payload: { key: "stripe:secret:open", value: "sk-open" } },
     ]);
+  });
+
+  test("a rejecting batch shows an error, re-enables the form and keeps the draft", async () => {
+    const networkDown = () => Promise.reject(new Error("network down"));
+    await openSecrets({ server: { write: networkDown, batch: networkDown } });
+    typeText("stripe-open", "sk-123");
+    await press("secrets-edit-submit");
+    expect(screen.getByTestId("secrets-edit-error").textContent).toBe("Something went wrong.");
+    expect(typedInput("stripe-open").disabled).toBe(false);
+    expect(typedInput("stripe-open").value).toBe("sk-123");
   });
 });
