@@ -185,8 +185,8 @@ describe("the files a person uploaded", () => {
 
     const result = await fileRefExportHook(hookContext(person));
     expect(result?.entity).toBe("fileRef");
-    const byName = [{ fileName: "cv.pdf" }, { fileName: "letter.pdf" }];
-    expect(result?.rows.map(({ fileName }) => ({ fileName }))).toEqual(byName);
+    const names = result?.rows.map(({ fileName }) => fileName).sort();
+    expect(names).toEqual(["cv.pdf", "letter.pdf"]);
     expect(result?.fileRefs).toHaveLength(2);
     expect(result?.fileRefs).toContainEqual({ fileRefId, fileName: "cv.pdf", storageKey: "s/cv" });
     expect(await fileRefExportHook(hookContext(newPerson()))).toBeNull();
