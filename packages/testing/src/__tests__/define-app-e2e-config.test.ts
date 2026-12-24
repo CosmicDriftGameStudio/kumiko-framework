@@ -263,7 +263,7 @@ describe("defineAppE2eConfig defaults", () => {
     });
 
     expect(config.use?.locale).toBe("de");
-    expect(config.projects?.map((project) => project.name)).toEqual(["chromium", "mobile"]);
+    expect(config.projects?.map((project) => project.name)).toStrictEqual(["chromium", "mobile"]);
     const server = config.webServer;
     if (Array.isArray(server) || server === undefined) throw new Error("expected one webServer");
     expect(server.command).toBe("bun run e2e/custom-server.ts");
@@ -554,7 +554,7 @@ describe("seed token", () => {
     const tokens = [first, second].map((config) =>
       Array.isArray(config.webServer) ? undefined : config.webServer?.env?.[SEED_TOKEN_ENV],
     );
-    expect(tokens).toEqual([token, token]);
+    expect(tokens).toStrictEqual([token, token]);
   });
 
   test("an inherited token (Playwright worker) is kept, not regenerated", () => {
@@ -689,7 +689,7 @@ describe("isolatedSpecs", () => {
       defineAppE2eConfig({ port: 1 }),
       defineAppE2eConfig({ port: 1, isolatedSpecs: [] }),
     ]) {
-      expect(config.projects?.map((project) => project.name)).toEqual(["chromium"]);
+      expect(config.projects?.map((project) => project.name)).toStrictEqual(["chromium"]);
       expect(config.projects?.[0]).not.toHaveProperty("testIgnore");
     }
   });
@@ -729,7 +729,7 @@ describe("isolatedSpecs", () => {
       isolatedSpec,
     ]);
     const isolatedNames = config.projects?.map((project) => project.name).slice(2);
-    expect(isolatedNames).toEqual([ISOLATED_E2E_PROJECT_NAME, "mobile-isolated"]);
+    expect(isolatedNames).toStrictEqual([ISOLATED_E2E_PROJECT_NAME, "mobile-isolated"]);
   });
 
   test("every project keeps its isolated specs under its own use and runs them serially", () => {

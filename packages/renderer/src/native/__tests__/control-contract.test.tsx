@@ -88,11 +88,8 @@ mock.module("@react-native-segmented-control/segmented-control", () => ({
 function PassThrough({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
-type PanConfig = {
-  readonly onActivate: () => void;
-  readonly onUpdate: (event: { translationY: number }) => void;
-  readonly onDeactivate: (event: { canceled: boolean }) => void;
-};
+type PanHandler = (event?: object) => void;
+type PanConfig = Readonly<Record<"onActivate" | "onUpdate" | "onDeactivate", PanHandler>>;
 let panConfig: PanConfig | undefined;
 mock.module("react-native-gesture-handler", () => ({
   GestureHandlerRootView: PassThrough,
@@ -243,21 +240,15 @@ const BEHAVIORS: Partial<Record<keyof NativeSystemControls, Behavior>> = {
   DragHandle: (_platform, controls) => {
     const DragHandle: Component<"DragHandle"> = bound(controls, "DragHandle");
     test("reports the start, the distance and whether the drag was taken away", () => {
-      const onStart = mock(() => {});
-      const onMove = mock((_translation: number) => {});
-      const onEnd = mock((_cancelled: boolean) => {});
-      render(
-        <DragHandle onStart={onStart} onMove={onMove} onEnd={onEnd}>
-          <span>Griff</span>
-        </DragHandle>,
-      );
+      const handlers = { onStart: mock(), onMove: mock(), onEnd: mock() };
+      render(<DragHandle {...handlers}>Griff</DragHandle>);
       expect(screen.getByText("Griff")).toBeDefined();
       panConfig?.onActivate();
       panConfig?.onUpdate({ translationY: 42 });
       panConfig?.onDeactivate({ canceled: true });
-      expect(onStart).toHaveBeenCalledTimes(1);
-      expect(onMove).toHaveBeenCalledWith(42);
-      expect(onEnd).toHaveBeenCalledWith(true);
+      expect(handlers.onStart).toHaveBeenCalledTimes(1);
+      expect(handlers.onMove).toHaveBeenCalledWith(42);
+      expect(handlers.onEnd).toHaveBeenCalledWith(true);
     });
   },
   DateTimePicker: (platform, controls) => {

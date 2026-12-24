@@ -112,8 +112,9 @@ function checkSortSpecColumn(
   rules: { readonly notListed: BootRule; readonly notSortable: BootRule },
 ): void {
   const prefix = screenPrefix(feature, screen);
-  const col = screen.columns.find((c) => normalizeListColumn(c).field === sortField);
-  if (col === undefined) {
+  const isListed = screen.columns.some((c) => normalizeListColumn(c).field === sortField);
+  // Dragging shows and changes the stored order, a column with its number would only repeat it.
+  if (!isListed && screen.expandableRow?.arrange === undefined) {
     throw bootRuleError(rules.notListed, {
       message: `${prefix}: ${label}.field "${sortField}" is not a listed column. Pick a field from columns or add it there.`,
     });

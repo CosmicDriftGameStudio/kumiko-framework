@@ -3,22 +3,35 @@
 
 import { describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { render, screen } from "./test-utils.tsx";
 
 const { GridCell } = defaultPrimitives;
 
+/** One cell with this content, followed by a button outside of it. */
+function mountCell(content: ReactNode) {
+  const onFieldBlur = mock();
+  const tree = (width?: "full") => (
+    <>
+      <GridCell width={width} onFieldBlur={onFieldBlur}>
+        {content}
+      </GridCell>
+      <button type="button">outside</button>
+    </>
+  );
+  const view = render(tree());
+  return { onFieldBlur, user: userEvent.setup(), widen: () => view.rerender(tree("full")) };
+}
+
+const info = <button type="button">info</button>;
+
 describe("GridCell onFieldBlur", () => {
-  test("a button-based control with a sibling button in the cell is not left when focus moves inside the cell", async () => {
-    const onFieldBlur = mock();
-    const user = userEvent.setup();
-    render(
+  test("a switch with a sibling button is not left while focus moves inside the cell", async () => {
+    const { onFieldBlur, user } = mountCell(
       <>
-        <GridCell onFieldBlur={onFieldBlur}>
-          <button type="button" role="switch" aria-checked="false" aria-label="toggle" />
-          <button type="button">info</button>
-        </GridCell>
-        <button type="button">outside</button>
+        <button type="button" role="switch" aria-checked="false" aria-label="toggle" />
+        {info}
       </>,
     );
     await user.tab();
@@ -31,29 +44,23 @@ describe("GridCell onFieldBlur", () => {
   });
 
   test("a text input counts as left even when focus stays inside the cell", async () => {
-    const onFieldBlur = mock();
-    const user = userEvent.setup();
-    render(
-      <GridCell onFieldBlur={onFieldBlur}>
+    const { onFieldBlur, user } = mountCell(
+      <>
         <input aria-label="name" />
-        <button type="button">info</button>
-      </GridCell>,
+        {info}
+      </>,
     );
     await user.tab();
     await user.tab();
+    expect(document.activeElement).toBe(screen.getByText("info"));
     expect(onFieldBlur).toHaveBeenCalledTimes(1);
   });
 
   test("moving between radio options inside the cell does not end the field", async () => {
-    const onFieldBlur = mock();
-    const user = userEvent.setup();
-    render(
+    const { onFieldBlur, user } = mountCell(
       <>
-        <GridCell onFieldBlur={onFieldBlur}>
-          <input type="radio" name="g" aria-label="a" />
-          <input type="radio" name="g" aria-label="b" />
-        </GridCell>
-        <button type="button">outside</button>
+        <input type="radio" name="g" aria-label="a" />
+        <input type="radio" name="g" aria-label="b" />
       </>,
     );
     await user.tab();
@@ -65,34 +72,23 @@ describe("GridCell onFieldBlur", () => {
   });
 
   test("a combobox input moving focus into its list in the cell does not end the field", async () => {
-    const onFieldBlur = mock();
-    const user = userEvent.setup();
-    render(
-      <GridCell onFieldBlur={onFieldBlur}>
+    const { onFieldBlur, user } = mountCell(
+      <>
         <input role="combobox" aria-controls="list" aria-expanded="true" aria-label="search" />
         <button type="button" id="list">
           option
         </button>
-      </GridCell>,
+      </>,
     );
     await user.tab();
     await user.tab();
+    expect(document.activeElement).toBe(screen.getByText("option"));
     expect(onFieldBlur).not.toHaveBeenCalled();
   });
 
   test("keeps firing after the cell swaps its element because width appears", async () => {
-    const onFieldBlur = mock();
-    const user = userEvent.setup();
-    const cell = (width: "full" | undefined) => (
-      <>
-        <GridCell width={width} onFieldBlur={onFieldBlur}>
-          <input aria-label="name" />
-        </GridCell>
-        <button type="button">outside</button>
-      </>
-    );
-    const view = render(cell(undefined));
-    view.rerender(cell("full"));
+    const { onFieldBlur, user, widen } = mountCell(<input aria-label="name" />);
+    widen();
     await user.tab();
     await user.tab();
     expect(onFieldBlur).toHaveBeenCalledTimes(1);

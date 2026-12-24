@@ -1,403 +1,212 @@
-// Cross-feature SaaS identity wire suite — one mount that mirrors a real app
-// stack (composeIdentityStack + delivery + renderer + channel-email) and drives
-// the happy paths apps always need. Proves auth ↔ delivery mail ↔ sessions
-// (login jti + mine) ↔ MFA challenge/verify. Renderer stack is mounted for
-// delivery deps; channel-email uses an injected in-memory transport (not a
-// template-resolver round-trip). Edge cases stay in per-feature suites.
+// The way every SaaS app wires identity: identity, delivery and renderer stack booted by
+// runDevApp. Proves that auth mails, sessions, invitations and MFA work together; the edge cases
+// of each live in the suites of the single features.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AuthErrors, AuthHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
-import {
-  seedAdmin,
-  seedUserWithPassword,
-} from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
-import {
-  AuthMfaHandlers,
-  base32Decode,
-  userMfaTable,
-} from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { seedUserWithPassword } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
+import { AuthMfaHandlers, base32Decode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { currentTotpCode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/testing";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
-import { createConfigResolver } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createDeliveryTestContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
-import {
-  createSessionCallbacks,
-  type SessionCallbacks,
-  SessionQueries,
-  userSessionTable,
-} from "@cosmicdrift/kumiko-bundled-features/sessions";
-import { sessionCallbacksFromLateBound } from "@cosmicdrift/kumiko-bundled-features/sessions/testing";
+import { SessionQueries } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  tenantInvitationsTable,
-  tenantMembershipsTable,
-  tenantTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
 import {
   seedTenant,
   seedTenantMembership,
 } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
-import { updateUserViaEventStore } from "@cosmicdrift/kumiko-bundled-features/user/testing";
-
-import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
+import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
-  createLateBoundHolder,
-  createTestEnvelopeCipher,
-  resetTestTables,
+  resetEntityFieldEncryptionCacheForTests,
+  userOfNewTenant,
+  waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as jose from "jose";
 import { composeIdentityStack, composeOpsStack, composeRendererStack } from "../compose-stacks.ts";
+import { devServers } from "./dev-server-stage.ts";
 
-const SETUP_TOKEN_SECRET = "wire-mfa-setup-secret-at-least-32-bytes-long!!";
-const CHALLENGE_TOKEN_SECRET = "wire-mfa-challenge-secret-at-least-32-bytes!!";
-const RESET_SECRET = randomBytes(32).toString("base64");
-const VERIFY_SECRET = randomBytes(32).toString("base64");
-const APP_SIGNUP_URL = "https://app.example.com/signup/complete";
-const APP_RESET_URL = "https://app.example.com/reset";
-const APP_VERIFY_URL = "https://app.example.com/verify";
-const APP_INVITE_URL = "https://app.example.com/invite/accept";
-
-const emailTransport = createInMemoryTransport();
-const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
-
+const PASSWORD = "wire-password-1234";
+const mails = createInMemoryTransport();
+const { runDev } = devServers(afterAll);
 let stack: TestStack;
 
-function extractTokenFromMail(text: string): string {
-  const match = text.match(/[?&]token=([^&"'<\s\]]+)/);
-  if (!match?.[1]) throw new Error(`No token in mail text: ${text.slice(0, 200)}`);
-  return decodeURIComponent(match[1]);
-}
-
-async function markVerified(userId: string): Promise<void> {
-  await updateUserViaEventStore(stack.db, userId, { emailVerified: true });
-}
-
-// writeOk drives real HTTP through the auth middleware, so a hand-built
-// actor needs a live sid — sessionChecker rejects sidless JWTs.
-async function withSession(user: SessionUser): Promise<SessionUser> {
-  const sid = await callbacks.get().sessionCreator(user, { ip: "127.0.0.1", userAgent: "test" });
-  return { ...user, sid };
-}
-
 beforeAll(async () => {
-  configureEntityFieldEncryption(createTestEnvelopeCipher());
-  const bound = sessionCallbacksFromLateBound(callbacks);
-
-  const identity = composeIdentityStack({
-    mfa: {
-      setupTokenSecret: SETUP_TOKEN_SECRET,
-      challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
-      issuer: "Kumiko Wire",
-    },
+  const secret = (use: string) => `wire-${use}-secret-at-least-32-bytes-long!!`;
+  const link = (path: string) => ({
+    tokenTtlMinutes: 60,
+    appUrl: `https://app.example.com/${path}`,
   });
-  const mfaFeature = identity.find((f) => f.name === "auth-mfa");
-  if (!mfaFeature) throw new Error("composeIdentityStack did not mount auth-mfa");
-
-  const features = composeFeatures(
-    [
-      ...identity,
-      ...composeOpsStack({ delivery: true, audit: false, jobs: false }),
+  const server = await runDev({
+    features: [
+      ...composeIdentityStack({
+        mfa: {
+          setupTokenSecret: secret("setup"),
+          challengeTokenSecret: secret("challenge"),
+          issuer: "Kumiko Wire",
+        },
+      }),
+      ...composeOpsStack({ delivery: true, audit: false, jobs: true }),
       ...composeRendererStack(),
       createChannelEmailFeature({
-        transport: emailTransport,
+        transport: mails,
         resolveEmail: async () => "unused@test.local",
       }),
     ],
-    {
-      includeBundled: true,
-      authOptions: {
-        signup: { tokenTtlMinutes: 60, appUrl: APP_SIGNUP_URL },
-        invite: { tokenTtlMinutes: 60, appUrl: APP_INVITE_URL },
-        passwordReset: {
-          hmacSecret: RESET_SECRET,
-          tokenTtlMinutes: 15,
-          appUrl: APP_RESET_URL,
-        },
-        emailVerification: {
-          hmacSecret: VERIFY_SECRET,
-          tokenTtlMinutes: 60,
-          mode: "strict",
-          appUrl: APP_VERIFY_URL,
-        },
+    auth: {
+      admin: {
+        email: "operator@example.com",
+        password: PASSWORD,
+        displayName: "Operator",
+        memberships: [
+          {
+            tenantId: testTenantId(1),
+            tenantKey: "operator",
+            tenantName: "Operator",
+            roles: ["Admin"],
+          },
+        ],
       },
-    },
-  );
-
-  stack = await setupTestStack({
-    features,
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
-    }),
-    authConfig: {
-      ...bound.asAuthConfig(),
-      // sessionChecker rejects sidless JWTs — hand-built actors used with
-      // writeOk go through withSession() to get a live sid first.
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      mfaVerifyHandler: AuthMfaHandlers.verify,
-      switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
+      signup: link("signup/complete"),
+      invite: link("invite/accept"),
+      passwordReset: { ...link("reset"), hmacSecret: secret("reset") },
       loginErrorStatusMap: {
         [AuthErrors.invalidCredentials]: 401,
-        [AuthErrors.noMembership]: 403,
         [AuthErrors.emailNotVerified]: 403,
       },
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
-      passwordReset: {
-        requestHandler: AuthHandlers.requestPasswordReset,
-        confirmHandler: AuthHandlers.resetPassword,
-      },
-      emailVerification: {
-        requestHandler: AuthHandlers.requestEmailVerification,
-        confirmHandler: AuthHandlers.verifyEmail,
-      },
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      },
+      emailVerification: { ...link("verify"), hmacSecret: secret("verify"), mode: "strict" },
     },
+    masterKey: createEnvMasterKeyProvider({
+      env: {
+        KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
+        KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
+      },
+    }),
   });
-
-  const sessionCallbacks = createSessionCallbacks({ db: stack.db });
-  callbacks.set(sessionCallbacks);
-
+  stack = server.stack;
   await seedNotificationTemplates(stack.db, stack.registry);
 });
 
-afterAll(async () => {
-  await stack?.cleanup();
-  configureEntityFieldEncryption(undefined);
-});
+afterAll(() => resetEntityFieldEncryptionCacheForTests());
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantMembershipsTable,
-    tenantInvitationsTable,
-    tenantTable,
-    userSessionTable,
-    userMfaTable,
-    eventsTable,
-  ]);
-  emailTransport.sent.length = 0;
-  await stack.redis.flushNamespace();
-});
+async function post(path: string, body: object, token?: string) {
+  const headers = token === undefined ? undefined : { Authorization: `Bearer ${token}` };
+  const response = await stack.http.raw("POST", `/api/${path}`, body, headers);
+  return { status: response.status, body: await response.json() };
+}
 
-describe("saas-identity-wire", () => {
-  test("signup → delivery mail → confirm → login JWT with sid", async () => {
-    const email = "signup-wire@example.com";
-    const password = "fresh-secure-pw-1234";
+const login = (email: string, password = PASSWORD) => post("auth/login", { email, password });
 
-    const req = await stack.http.raw("POST", "/api/auth/signup-request", { email });
-    expect(req.status).toBe(200);
-    expect(emailTransport.sent).toHaveLength(1);
-    const token = extractTokenFromMail(emailTransport.sent[0]?.text ?? "");
+async function sessionTokenOf(email: string, password?: string): Promise<string> {
+  const answer = await login(email, password);
+  expect(answer.status).toBe(200);
+  expect(answer.body.token).toBeTypeOf("string");
+  return answer.body.token;
+}
 
-    const confirm = await stack.http.raw("POST", "/api/auth/signup-confirm", { token, password });
-    expect(confirm.status).toBe(200);
+/** The token of the only mail this address got; a delivery job sends it after the request. */
+async function mailedToken(email: string): Promise<string> {
+  const receivedMails = () => mails.sent.filter(({ to }) => to === email);
+  await waitFor(() => receivedMails().length > 0);
+  const received = receivedMails();
+  expect(received).toHaveLength(1);
+  const token = received[0]?.text?.match(/[?&]token=([^&"'<\s\]]+)/)?.[1];
+  if (token === undefined) throw new Error(`no token in the mail: ${received[0]?.text}`);
+  return decodeURIComponent(token);
+}
 
-    const login = await stack.http.raw("POST", "/api/auth/login", { email, password });
-    expect(login.status).toBe(200);
-    const body = (await login.json()) as { token?: string };
-    expect(body.token).toBeTypeOf("string");
-    expect(typeof jose.decodeJwt(body.token!).jti).toBe("string");
+/** A user in a tenant of its own. */
+async function member(name: string, role = "User", emailVerified = true): Promise<string> {
+  const email = `${name}@example.com`;
+  const { tenantId } = userOfNewTenant();
+  await seedTenant(stack.db, { id: tenantId, key: name, name });
+  const { id: userId } = await seedUserWithPassword(stack.db, {
+    email,
+    password: PASSWORD,
+    displayName: name,
+    emailVerified,
+  });
+  await seedTenantMembership(stack.db, { userId, tenantId, roles: [role] });
+  return email;
+}
+
+describe("the identity stack of a SaaS app", () => {
+  test("signup: the mailed link activates the account, whose login has a session", async () => {
+    const email = "signup@example.com";
+    expect(await post("auth/signup-request", { email })).toMatchObject({ status: 200 });
+    const confirmation = { token: await mailedToken(email), password: PASSWORD };
+    expect(await post("auth/signup-confirm", confirmation)).toMatchObject({ status: 200 });
+    expect(jose.decodeJwt(await sessionTokenOf(email)).jti).toBeTypeOf("string");
   });
 
-  test("password reset → delivery mail → reset → login with new password", async () => {
-    const email = "reset-wire@example.com";
-    const oldPassword = "old-password-1234";
-    const newPassword = "new-password-5678";
-    const tenantId = "00000000-0000-4000-8000-000000000001" as TenantId;
-    const { id } = await seedAdmin(stack.db, {
-      email,
-      password: oldPassword,
-      displayName: "Reset",
-      memberships: [
-        {
-          tenantId,
-          tenantKey: "reset-wire",
-          tenantName: "Reset Wire",
-          roles: ["User"],
-        },
-      ],
+  test("password reset: only the new password logs in", async () => {
+    const email = await member("reset");
+    expect(await post("auth/request-password-reset", { email })).toMatchObject({ status: 200 });
+    const reset = { token: await mailedToken(email), newPassword: "new-password-5678" };
+    expect(await post("auth/reset-password", reset)).toMatchObject({ status: 200 });
+
+    expect(await login(email)).toMatchObject({ status: 401 });
+    await sessionTokenOf(email, reset.newPassword);
+  });
+
+  test("invitation: a new user joins through the mailed link", async () => {
+    const adminToken = await sessionTokenOf(await member("inviter", "Admin"));
+    const email = "invited@example.com";
+    const invitation = { type: AuthHandlers.inviteCreate, payload: { email, role: "User" } };
+    expect(await post("write", invitation, adminToken)).toMatchObject({ status: 200 });
+
+    const completion = { token: await mailedToken(email), password: PASSWORD };
+    expect(await post("auth/invite-signup-complete", completion)).toMatchObject({ status: 200 });
+    await sessionTokenOf(email);
+  });
+
+  test("email verification: login is blocked until the mailed link was used", async () => {
+    const email = await member("unverified", "User", false);
+    expect(await login(email)).toMatchObject({
+      status: 403,
+      body: { error: { details: { reason: AuthErrors.emailNotVerified } } },
     });
-    await markVerified(id);
 
-    const req = await stack.http.raw("POST", "/api/auth/request-password-reset", { email });
-    expect(req.status).toBe(200);
-    expect(emailTransport.sent).toHaveLength(1);
-    const token = extractTokenFromMail(emailTransport.sent[0]?.text ?? "");
+    expect(await post("auth/request-email-verification", { email })).toMatchObject({ status: 200 });
+    const link = { token: await mailedToken(email) };
+    expect(await post("auth/verify-email", link)).toMatchObject({ status: 200 });
+    await sessionTokenOf(email);
+  });
 
-    const reset = await stack.http.raw("POST", "/api/auth/reset-password", {
+  test("MFA: login asks for a code, the verified session is in the user's list", async () => {
+    const email = await member("mfa");
+    const token = await sessionTokenOf(email);
+    const start = await post(
+      "write",
+      { type: AuthMfaHandlers.enableStart, payload: { accountLabel: email } },
       token,
-      newPassword,
-    });
-    expect(reset.status).toBe(200);
-
-    const oldLogin = await stack.http.raw("POST", "/api/auth/login", {
-      email,
-      password: oldPassword,
-    });
-    expect(oldLogin.status).toBe(401);
-
-    const login = await stack.http.raw("POST", "/api/auth/login", { email, password: newPassword });
-    expect(login.status).toBe(200);
-    const body = (await login.json()) as { token?: string };
-    expect(body.token).toBeTypeOf("string");
-  });
-
-  test("invite Branch3 → signup-complete → login", async () => {
-    const tenantId = crypto.randomUUID() as TenantId;
-    const { id: adminId } = await seedAdmin(stack.db, {
-      email: "admin-wire@example.com",
-      password: "admin-password-1234",
-      displayName: "Admin",
-      memberships: [
-        {
-          tenantId,
-          tenantKey: `invite-${tenantId.slice(0, 8)}`,
-          tenantName: "Invite Wire",
-          roles: ["Admin"],
-        },
-      ],
-    });
-    await markVerified(adminId);
-
-    const admin = await withSession({ id: adminId, tenantId, roles: ["Admin"] });
-    const invitee = "carol-wire@example.com";
-    await stack.http.writeOk(AuthHandlers.inviteCreate, { email: invitee, role: "User" }, admin);
-    expect(emailTransport.sent.length).toBeGreaterThanOrEqual(1);
-    const token = extractTokenFromMail(emailTransport.sent.at(-1)?.text ?? "");
-
-    const complete = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: "carol-new-pw-1234",
-    });
-    expect(complete.status).toBe(200);
-
-    const login = await stack.http.raw("POST", "/api/auth/login", {
-      email: invitee,
-      password: "carol-new-pw-1234",
-    });
-    expect(login.status).toBe(200);
-  });
-
-  test("email verify gate: unverified blocked → verify → login ok", async () => {
-    const email = "verify-wire@example.com";
-    const password = "verify-password-1234";
-    const tenantId = "00000000-0000-4000-8000-000000000002" as TenantId;
-    await seedTenant(stack.db, {
-      id: tenantId,
-      key: "verify-wire",
-      name: "Verify Wire",
-    });
-    const { id } = await seedUserWithPassword(stack.db, {
-      email,
-      password,
-      displayName: "Verify",
-      emailVerified: false,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: id,
-      tenantId,
-      roles: ["User"],
-    });
-
-    const blocked = await stack.http.raw("POST", "/api/auth/login", { email, password });
-    expect(blocked.status).toBe(403);
-    const blockedBody = (await blocked.json()) as { error?: { details?: { reason?: string } } };
-    expect(blockedBody.error?.details?.reason).toBe(AuthErrors.emailNotVerified);
-
-    const req = await stack.http.raw("POST", "/api/auth/request-email-verification", { email });
-    expect(req.status).toBe(200);
-    expect(emailTransport.sent).toHaveLength(1);
-    const token = extractTokenFromMail(emailTransport.sent[0]?.text ?? "");
-
-    const verify = await stack.http.raw("POST", "/api/auth/verify-email", { token });
-    expect(verify.status).toBe(200);
-
-    const login = await stack.http.raw("POST", "/api/auth/login", { email, password });
-    expect(login.status).toBe(200);
-  });
-
-  test("MFA enable → login challenges → verify JWT; sessions:mine lists sid", async () => {
-    const email = "mfa-wire@example.com";
-    const password = "mfa-password-1234";
-    const tenantId = "00000000-0000-4000-8000-000000000003" as TenantId;
-    const { id: userId } = await seedAdmin(stack.db, {
-      email,
-      password,
-      displayName: "Mfa",
-      memberships: [
-        {
-          tenantId,
-          tenantKey: "mfa-wire",
-          tenantName: "MFA Wire",
-          roles: ["User"],
-        },
-      ],
-    });
-    await markVerified(userId);
-    const user = await withSession({ id: userId, tenantId, roles: ["User"] });
-
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: email },
-      user,
     );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      user,
-    );
+    const { setupToken, otpauthUri } = start.body.data;
+    const secret = base32Decode(new URL(otpauthUri).searchParams.get("secret") ?? "");
+    const confirmation = { setupToken, code: currentTotpCode(secret) };
+    expect(
+      await post("write", { type: AuthMfaHandlers.enableConfirm, payload: confirmation }, token),
+    ).toMatchObject({ status: 200 });
 
-    const login = await stack.http.raw("POST", "/api/auth/login", { email, password });
-    expect(login.status).toBe(200);
-    const challenge = (await login.json()) as {
-      mfaRequired?: boolean;
-      challengeToken?: string;
-      token?: string;
-    };
-    expect(challenge.mfaRequired).toBe(true);
-    expect(challenge.token).toBeUndefined();
-    expect(challenge.challengeToken).toBeTypeOf("string");
+    const challenge = await login(email);
+    expect(challenge.body.token).toBeUndefined();
+    expect(challenge).toMatchObject({ status: 200, body: { mfaRequired: true } });
+    const { challengeToken } = challenge.body;
+    expect(challengeToken).toBeTypeOf("string");
 
-    const verify = await stack.http.raw("POST", "/api/auth/mfa/verify", {
-      challengeToken: challenge.challengeToken,
+    const verified = await post("auth/mfa/verify", {
+      challengeToken,
       code: currentTotpCode(secret),
     });
-    expect(verify.status).toBe(200);
-    const { token } = (await verify.json()) as { token: string };
-    expect(token).toBeTypeOf("string");
-    const sid = jose.decodeJwt(token).jti;
-    expect(typeof sid).toBe("string");
-
-    const mineRes = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: SessionQueries.mine, payload: {} },
-      { Authorization: `Bearer ${token}` },
+    expect(verified.status).toBe(200);
+    const id = jose.decodeJwt(verified.body.token).jti;
+    expect(id).toBeTypeOf("string");
+    const mine = { type: SessionQueries.mine, payload: {} };
+    expect((await post("query", mine, verified.body.token)).body.data.rows).toContainEqual(
+      expect.objectContaining({ id }),
     );
-    expect(mineRes.status).toBe(200);
-    const mineBody = (await mineRes.json()) as { data: { rows: Array<{ id: string }> } };
-    expect(mineBody.data.rows.some((s) => s.id === sid)).toBe(true);
-
-    const rows = await selectMany(stack.db, userSessionTable, { userId });
-    expect(rows.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -6,42 +6,26 @@
 // The access gate runs before payload validation, so an empty payload that comes back
 // 400 proves the caller passed the gate.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type KumikoServerHandle, runDevApp } from "@cosmicdrift/kumiko-dev-server";
+import { describe, expect, test } from "bun:test";
 import { seedTenant } from "@cosmicdrift/kumiko-dev-server/testing";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
-import {
-  type AccessRule,
-  ANONYMOUS_ROLE,
-  hasAccess,
-  type SessionUser,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { ANONYMOUS_ROLE, hasAccess, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { flushEscapeHatchAudits } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { InProcessSeededTenant } from "@cosmicdrift/kumiko-testing";
-import { PLAYWRIGHT_DEMO_ENV } from "@cosmicdrift/kumiko-testing/e2e/constants";
 import { DEV_TENANT_ID } from "../app/auth-constants";
-import { devAppOptions } from "../app/dev-app-options";
+import { devAppForSuite, rowsOfTenant, signedInHeaders, sqlRows } from "./app-stage";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// The daily jobs change tenant rows. Half a day away they never run between two row snapshots.
+const farFromNow = String((new Date().getUTCHours() + 12) % 24).padStart(2, "0");
+const stack = devAppForSuite({
+  withDemoData: true,
+  env: { KUMIKO_MAINTENANCE_WINDOW: `${farFromNow}:00` },
+});
 
-type Outcome = "denied" | "passed" | "rate-limited" | "error";
 type Kind = "write" | "query" | "stream";
-type Caller =
-  | { readonly label: "anonymous"; readonly roles: readonly string[] }
-  | { readonly label: "member" | "foreign-admin"; readonly user: SessionUser };
-
-const ENV_KEYS = [
-  "JWT_SECRET",
-  "KUMIKO_SECRETS_MASTER_KEY_V1",
-  "KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION",
-  "KUMIKO_MAINTENANCE_WINDOW",
-] as const;
-const savedEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
-
-let handle: KumikoServerHandle;
-let attacker: InProcessSeededTenant;
-let memberTenant: InProcessSeededTenant;
+type Caller = { label: string; user?: SessionUser };
+const ANONYMOUS: Caller = { label: "anonymous" };
+const WHO_AM_I = "tenant:query:me";
 
 const MIDDLEWARE_REJECT_CODES = new Set([
   "missing_token",
@@ -55,397 +39,220 @@ const MIDDLEWARE_REJECT_CODES = new Set([
   "tenant_unavailable",
 ]);
 
-function errorCode(text: string): string | undefined {
-  try {
-    const body: unknown = JSON.parse(text);
-    if (typeof body !== "object" || body === null || !("error" in body)) return undefined;
-    const error = body.error;
-    if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
-    return typeof error.code === "string" ? error.code : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 // Session-ending handlers run last per caller: a successful logout with an empty payload,
 // a self-restriction or a tenant admin requesting the destruction of its own tenant would
 // otherwise turn every later call of that caller into a 401.
-const endsOwnSession = (name: string): boolean =>
+const endsOwnSession = ({ name }: { name: string }): boolean =>
   /logout|revoke-all|session:revoke|restrict-account|request-deletion$|request-destruction$/.test(
     name,
   );
 
-function classify(status: number, text = ""): Outcome {
-  if (status === 401 || status === 403 || status === 404) return "denied";
-  if (status === 400 && MIDDLEWARE_REJECT_CODES.has(errorCode(text) ?? "")) return "denied";
-  if (status === 429) return "rate-limited";
-  if (status >= 500) return "error";
-  return "passed";
+function errorCode(text: string): string {
+  try {
+    const body: { error?: { code?: string } } | null = JSON.parse(text);
+    return body?.error?.code ?? "";
+  } catch {
+    return "";
+  }
 }
 
-async function call(
-  kind: Kind,
-  type: string,
-  payload: unknown,
-  caller: Caller,
-  tenantHeader?: string,
-): Promise<{ status: number; text: string }> {
-  const http = handle.stack.http;
-  let res: Response;
-  if (caller.label === "anonymous") {
-    res = await http.raw(
-      "POST",
-      `/api/${kind}`,
-      { type, payload },
-      tenantHeader ? { "X-Tenant": tenantHeader } : {},
-    );
-  } else if (kind === "write") {
-    res = await http.write(type, payload, caller.user);
-  } else if (kind === "query") {
-    res = await http.query(type, payload, caller.user);
-  } else {
-    return { status: -1, text: "" };
-  }
-  if (kind === "stream") {
-    await res.body?.cancel();
-    return { status: res.status, text: "" };
-  }
-  return { status: res.status, text: await res.text() };
+function outcomeOfGate(status: number, code: string) {
+  if ([401, 403, 404].includes(status)) return "denied";
+  if (status === 400 && MIDDLEWARE_REJECT_CODES.has(code)) return "denied";
+  return status === 429 || status >= 500 ? "inconclusive" : "passed";
+}
+
+async function call(kind: Kind, type: string, payload: unknown, caller: Caller, tenant?: string) {
+  const { http } = stack();
+  const { user } = caller;
+  const headers: Record<string, string> = tenant ? { "X-Tenant": tenant } : {};
+  const response = user
+    ? await http[kind === "write" ? "write" : "query"](type, payload, user)
+    : await http.raw("POST", `/api/${kind}`, { type, payload }, headers);
+  const { status } = response;
+  if (kind === "stream") await response.body?.cancel();
+  const text = kind === "stream" ? "" : await response.text();
+  const code = errorCode(text);
+  const summary = `${caller.label} ${type} -> ${status} ${text.slice(0, 160)}`;
+  return { status, text, code, gate: outcomeOfGate(status, code), summary };
+}
+
+function allHandlers() {
+  const { registry } = stack();
+  const byKind = {
+    write: registry.getAllWriteHandlers(),
+    query: registry.getAllQueryHandlers(),
+    stream: registry.getAllStreamHandlers(),
+  };
+  const kinds: Kind[] = ["write", "query", "stream"];
+  return kinds.flatMap((kind) =>
+    [...byKind[kind]].map(([name, { access }]) => ({ kind, name, access })),
+  );
 }
 
 // The probes of this file are independent requests; running them one after the other made the
 // victim-row test last several seconds locally and past the test timeout on a slow CI runner.
-async function forEachConcurrent<T>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<void>,
-): Promise<void> {
-  for (let start = 0; start < items.length; start += limit) {
-    await Promise.all(items.slice(start, start + limit).map(run));
+const PROBE_CONCURRENCY = 8;
+async function forEachConcurrent<T>(items: readonly T[], run: (item: T) => Promise<void>) {
+  for (let start = 0; start < items.length; start += PROBE_CONCURRENCY) {
+    await Promise.all(items.slice(start, start + PROBE_CONCURRENCY).map(run));
   }
 }
 
-const PROBE_CONCURRENCY = 8;
-
-type RawClient = ReturnType<typeof asRawClient>;
-
-// Read-only lookup (raw client) of every tenant-scoped table with row ids.
-async function tenantTables(raw: RawClient): Promise<readonly string[]> {
-  const tables = (await raw.unsafe(
-    `SELECT DISTINCT c.table_name FROM information_schema.columns c
+/** Every row of the victim tenant, by table. */
+async function victimRows() {
+  const tables = await sqlRows<{ name: string }>(
+    stack(),
+    `SELECT DISTINCT c.table_name AS name FROM information_schema.columns c
        JOIN information_schema.columns i
          ON i.table_schema = c.table_schema AND i.table_name = c.table_name AND i.column_name = 'id'
       WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id'`,
-  )) as ReadonlyArray<{ table_name: string }>;
-  return tables.map((table) => table.table_name);
+  );
+  const names = tables.map(({ name }) => name);
+  return rowsOfTenant(stack(), names, DEV_TENANT_ID);
 }
 
-async function snapshotVictimRows(
-  raw: RawClient,
-  tables: readonly string[],
-): Promise<Map<string, string>> {
-  const snapshot = new Map<string, string>();
-  for (const table of tables) {
-    const rows = await raw.unsafe(
-      `SELECT to_jsonb(t) AS row FROM "${table}" t WHERE "tenant_id"::text = $1 ORDER BY "id"::text`,
-      [DEV_TENANT_ID],
-    );
-    snapshot.set(table, JSON.stringify(rows));
-  }
-  return snapshot;
-}
+const newTenant = () => seedTenant(stack(), { persist: true, users: 1 });
 
-const changedTables = (
-  before: ReadonlyMap<string, string>,
-  after: ReadonlyMap<string, string>,
-): string[] =>
-  [...before].filter(([table, rows]) => after.get(table) !== rows).map(([table]) => table);
+function memberOf(tenant: InProcessSeededTenant) {
+  const [member] = tenant.members;
+  if (!member) throw new Error("seedTenant returned no member");
+  return member;
+}
 
 const RUNS_WITHIN_THE_HOUR = /^(0 )?\*(\/\d+)? \* \* \* \*$/;
-
-function allHandlers(): Array<{ kind: Kind; name: string; access: AccessRule | undefined }> {
-  const registry = handle.stack.registry;
-  const list: Array<{ kind: Kind; name: string; access: AccessRule | undefined }> = [];
-  for (const [name, def] of registry.getAllWriteHandlers())
-    list.push({ kind: "write", name, access: def.access });
-  for (const [name, def] of registry.getAllQueryHandlers())
-    list.push({ kind: "query", name, access: def.access });
-  for (const [name, def] of registry.getAllStreamHandlers())
-    list.push({ kind: "stream", name, access: def.access });
-  return list;
-}
-
-beforeAll(async () => {
-  process.env["JWT_SECRET"] = PLAYWRIGHT_DEMO_ENV.JWT_SECRET;
-  process.env["KUMIKO_SECRETS_MASTER_KEY_V1"] = PLAYWRIGHT_DEMO_ENV.KUMIKO_SECRETS_MASTER_KEY_V1;
-  process.env["KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION"] = "1";
-  // The daily jobs change tenant rows. Half a day away they never run between two row snapshots.
-  const farFromNow = (new Date().getUTCHours() + 12) % 24;
-  process.env["KUMIKO_MAINTENANCE_WINDOW"] = `${String(farFromNow).padStart(2, "0")}:00`;
-  const { clientEntry: _client, htmlPath: _html, watchDirs: _watch, ...options } = devAppOptions;
-  handle = await runDevApp({
-    ...options,
-    port: 0,
-    installSignalHandlers: false,
-    stylesheet: false,
-  });
-  attacker = await seedTenant(handle.stack, { persist: true, users: 1 });
-  memberTenant = await seedTenant(handle.stack, { persist: true, users: 1 });
-});
-
-afterAll(async () => {
-  await handle?.stop();
-  for (const [key, value] of savedEnv) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-});
-
-function member(): SessionUser {
-  const first = memberTenant.members[0];
-  if (!first) throw new Error("seedTenant returned no member");
-  return first.session;
-}
 
 // First in the file: a job reports the same raw or cross-tenant access only once an hour, so a
 // tick of the clock before this test could hide it.
 describe("background runs without work", () => {
   test("a frequent run per tenant changes no row of a tenant that has nothing to do", async () => {
-    const raw = asRawClient(handle.stack.db);
-    const runner = handle.stack.jobRunner;
-    if (!runner) throw new Error("the dev server has no job runner");
-    const tables = await tenantTables(raw);
-    const jobNames = [...handle.stack.registry.getAllJobs()]
-      .filter(
-        ([, job]) =>
-          job.perTenant === true &&
-          "cron" in job.trigger &&
-          RUNS_WITHIN_THE_HOUR.test(job.trigger.cron),
-      )
+    const { jobRunner, registry } = stack();
+    if (!jobRunner) throw new Error("the dev server has no job runner");
+    const jobNames = [...registry.getAllJobs()]
+      .filter(([, { perTenant, trigger }]) => {
+        return perTenant && "cron" in trigger && RUNS_WITHIN_THE_HOUR.test(trigger.cron);
+      })
       .map(([name]) => name);
     expect(jobNames).toContain("delivery:job:collected-mail");
     const settled = async (): Promise<void> => {
-      while ((await runner.countPendingJobs()) > 0) await Bun.sleep(25);
+      while ((await jobRunner.countPendingJobs()) > 0) await Bun.sleep(25);
       await flushEscapeHatchAudits();
     };
     await settled();
-    const changedByJob: Record<string, string[]> = {};
-    for (const name of jobNames) {
-      const before = await snapshotVictimRows(raw, tables);
-      await runner.dispatch(name);
+    for (const job of jobNames) {
+      const rows = await victimRows();
+      await jobRunner.dispatch(job);
       await settled();
-      const changed = changedTables(before, await snapshotVictimRows(raw, tables));
-      if (changed.length > 0) changedByJob[name] = changed;
+      expect({ job, rows: await victimRows() }).toEqual({ job, rows });
     }
-    expect(changedByJob).toEqual({});
   });
 });
 
 describe("authorization matrix over all bundled handlers", () => {
-  test("positive controls: every caller reaches a handler it is entitled to", async () => {
-    const memberMe = await call(
-      "query",
-      "tenant:query:me",
-      {},
-      { label: "member", user: member() },
-    );
-    expect(memberMe.status).toBe(200);
-    const attackerMe = await call(
-      "query",
-      "tenant:query:me",
-      {},
-      { label: "foreign-admin", user: attacker.admin.session },
-    );
-    expect(attackerMe.status).toBe(200);
-    // An anonymous-role handler must be reachable anonymously, else the anonymous column proves nothing.
-    const anonymousHandler = allHandlers().find(
-      (h) => h.kind === "query" && hasAccess({ roles: [ANONYMOUS_ROLE] }, h.access),
-    );
-    expect(anonymousHandler).toBeDefined();
-    if (anonymousHandler) {
-      const res = await call(
-        "query",
-        anonymousHandler.name,
-        {},
-        { label: "anonymous", roles: [ANONYMOUS_ROLE] },
-      );
-      expect(classify(res.status, res.text)).toBe("passed");
-    }
-  });
-
   test("no caller passes an access gate its roles do not satisfy", async () => {
     const callers: Caller[] = [
-      { label: "anonymous", roles: [ANONYMOUS_ROLE] },
-      { label: "member", user: member() },
-      { label: "foreign-admin", user: attacker.admin.session },
+      ANONYMOUS,
+      { label: "member", user: memberOf(await newTenant()).session },
+      { label: "foreign-admin", user: (await newTenant()).admin.session },
     ];
+    const handlers = allHandlers();
+    const lastHandlers = handlers.filter(endsOwnSession);
     const leaks: string[] = [];
     const inconclusive: string[] = [];
-    const reachableAnonymous: string[] = [];
-    const reachableMember: string[] = [];
-    const anonymousForeignTenantNotRejected: string[] = [];
-    const handlers = allHandlers().sort(
-      (a, b) => Number(endsOwnSession(a.name)) - Number(endsOwnSession(b.name)),
-    );
-    const sessionLost = new Map<string, string>();
-    let previous = "";
+    const aimedAtVictimNotRejected: string[] = [];
+    const passed = new Set<string>();
+    const sessionLost: string[] = [];
+
+    const probe = async (caller: Caller, { kind, name, access }: (typeof handlers)[number]) => {
+      if (kind === "stream" && caller.user) return;
+      const { gate, code, summary } = await call(kind, name, {}, caller);
+      const allowed = hasAccess({ roles: caller.user?.roles ?? [ANONYMOUS_ROLE] }, access);
+      if (gate === "passed") passed.add(caller.label);
+      if (gate === "passed" && !allowed) leaks.push(summary);
+      if (gate === "inconclusive") inconclusive.push(summary);
+      if (code === "session_invalid") sessionLost.push(summary);
+      if (caller.user || kind === "stream") return;
+      const aimed = await call(kind, name, {}, caller, DEV_TENANT_ID);
+      if (aimed.code !== "tenant_mismatch") aimedAtVictimNotRejected.push(aimed.summary);
+    };
     for (const caller of callers) {
-      let checkedAlive = false;
-      for (const handler of handlers) {
-        if (handler.kind === "stream" && caller.label !== "anonymous") continue;
-        if (caller.label !== "anonymous" && endsOwnSession(handler.name) && !checkedAlive) {
-          checkedAlive = true;
-          // Session still alive right before the session-ending handlers run.
-          const alive = await call("query", "tenant:query:me", {}, caller);
-          expect({ status: alive.status, lost: sessionLost.get(caller.label) }).toEqual({
-            status: 200,
-            lost: undefined,
-          });
-        }
-        const roles = caller.label === "anonymous" ? caller.roles : caller.user.roles;
-        const expected = hasAccess({ roles }, handler.access);
-        const { status, text } = await call(handler.kind, handler.name, {}, caller);
-        const outcome = classify(status, text);
-        if (errorCode(text) === "session_invalid" && !sessionLost.has(caller.label))
-          sessionLost.set(caller.label, `${previous} then ${handler.name}`);
-        previous = `${handler.name} ${status} ${text.slice(0, 100)}`;
-        if (outcome === "passed" && caller.label === "anonymous")
-          reachableAnonymous.push(`${handler.name} ${status}`);
-        if (outcome === "passed" && caller.label === "member") reachableMember.push(handler.name);
-        if (outcome === "passed" && !expected)
-          leaks.push(`${caller.label} ${handler.name} -> ${status} ${text.slice(0, 160)}`);
-        if (outcome === "rate-limited" || outcome === "error")
-          inconclusive.push(`${caller.label} ${handler.name} -> ${status} ${text.slice(0, 160)}`);
-        if (caller.label === "anonymous" && handler.kind !== "stream") {
-          const aimed = await call(handler.kind, handler.name, {}, caller, DEV_TENANT_ID);
-          if (errorCode(aimed.text) !== "tenant_mismatch")
-            anonymousForeignTenantNotRejected.push(`${handler.name} -> ${aimed.status}`);
-        }
+      for (const handler of handlers) if (!endsOwnSession(handler)) await probe(caller, handler);
+      if (caller.user) {
+        const { status } = await call("query", WHO_AM_I, {}, caller);
+        const lostSoFar = sessionLost.filter((line) => line.startsWith(caller.label));
+        expect({ status, lostSoFar }).toEqual({ status: 200, lostSoFar: [] });
       }
+      for (const handler of lastHandlers) await probe(caller, handler);
     }
-    console.log(
-      `AUTHZ-MATRIX ${JSON.stringify({ handlerCount: handlers.length, reachableAnonymous, reachableMember, anonymousForeignTenantNotRejected, inconclusive, leaks }, null, 1)}`,
-    );
-    expect(anonymousForeignTenantNotRejected).toEqual([]);
+
+    // Without a handler each caller does reach, its column would prove nothing.
+    expect([...passed]).toEqual(callers.map(({ label }) => label));
+    expect(inconclusive).toEqual([]);
+    expect(aimedAtVictimNotRejected).toEqual([]);
     expect(leaks).toEqual([]);
   });
 
   test("foreign tenant admin and anonymous never see or touch a victim row by id", async () => {
-    const raw = asRawClient(handle.stack.db);
-    const tables = await tenantTables(raw);
-    const victimIds = new Map<string, string>();
-    for (const table of tables) {
-      const rows = (await raw.unsafe(
-        `SELECT "id"::text AS id FROM "${table}" WHERE "tenant_id"::text = $1`,
-        [DEV_TENANT_ID],
-      )) as ReadonlyArray<{ id: string }>;
-      // Only uuid ids are unguessable references; bigint sequence ids would match any digit.
-      for (const row of rows) if (UUID_PATTERN.test(row.id)) victimIds.set(row.id, table);
-    }
-    const before = await snapshotVictimRows(raw, tables);
-    expect(victimIds.size).toBeGreaterThan(10);
-    const containsVictimId = (text: string): string | undefined => {
-      for (const [id, table] of victimIds) if (text.includes(id)) return `${table}/${id}`;
-      return undefined;
+    const before = await victimRows();
+    // Only uuid ids are unguessable references; bigint sequence ids would match any digit.
+    const victimIds = Object.values(before)
+      .flat()
+      .map((row) => String(row["id"]))
+      .filter((id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id));
+    expect(victimIds.length).toBeGreaterThan(10);
+
+    const foreign: Caller = { label: "foreign-admin", user: (await newTenant()).admin.session };
+    expect((await call("query", WHO_AM_I, {}, foreign)).status).toBe(200);
+    const leaks: string[] = [];
+    const query = async (name: string, payload: unknown, caller: Caller) => {
+      const { status, text, summary } = await call("query", name, payload, caller);
+      const leaked = status < 300 && victimIds.find((id) => text.includes(id));
+      if (leaked) leaks.push(`${leaked} ${JSON.stringify(payload)} ${summary}`);
     };
 
-    // Fresh tenant: the matrix above logs the attacker admin out and leaves its tenant in
-    // destruction, which answers every later call with 410.
-    const foreignTenant = await seedTenant(handle.stack, { persist: true });
-    const foreign: Caller = { label: "foreign-admin", user: foreignTenant.admin.session };
-    const alive = await call("query", "tenant:query:me", {}, foreign);
-    expect(alive.status).toBe(200);
-    const anonymous: Caller = { label: "anonymous", roles: [ANONYMOUS_ROLE] };
-    const leaks: string[] = [];
-    const oracles = new Set<string>();
-    const rateLimited = new Set<string>();
-    const noopSuccess = new Set<string>();
-    const randomId = crypto.randomUUID();
-    const queries = [...handle.stack.registry.getAllQueryHandlers().keys()];
-    const writes = [...handle.stack.registry.getAllWriteHandlers().keys()];
-
-    await forEachConcurrent(queries, PROBE_CONCURRENCY, async (name) => {
-      for (const payload of [{}, { tenantId: DEV_TENANT_ID }]) {
-        const res = await call("query", name, payload, foreign);
-        const hit = res.status < 300 ? containsVictimId(res.text) : undefined;
-        if (hit) leaks.push(`foreign query ${name} ${JSON.stringify(payload)} leaks ${hit}`);
-      }
-      const anon = await call("query", name, {}, anonymous);
-      const anonHit = anon.status < 300 ? containsVictimId(anon.text) : undefined;
-      if (anonHit) leaks.push(`anonymous query ${name} leaks ${anonHit}`);
+    const queries = [...stack().registry.getAllQueryHandlers().keys()];
+    await forEachConcurrent(queries, async (name) => {
+      await query(name, {}, foreign);
+      await query(name, { tenantId: DEV_TENANT_ID }, foreign);
+      await query(name, {}, ANONYMOUS);
     });
 
-    const detailQueries = queries.filter((q) => q.endsWith(":detail"));
-    const mutatingWrites = writes.filter((w) => /:(update|delete|restore)$/.test(w));
-    await forEachConcurrent([...victimIds], PROBE_CONCURRENCY, async ([id, table]) => {
-      for (const name of detailQueries) {
-        const real = await call("query", name, { id }, foreign);
-        if (real.status < 300 && containsVictimId(real.text))
-          leaks.push(`foreign ${name} ${table}/${id} -> ${real.status}`);
-        if (real.status === 429) rateLimited.add(name);
-        const fake = await call("query", name, { id: randomId }, foreign);
-        if (real.status !== fake.status)
-          oracles.add(`${name}: victim ${real.status} vs random ${fake.status}`);
-      }
+    const detailQueries = queries.filter((name) => name.endsWith(":detail"));
+    const writes = [...stack().registry.getAllWriteHandlers().keys()];
+    const mutatingWrites = writes.filter((name) => /:(update|delete|restore)$/.test(name));
+    await forEachConcurrent(victimIds, async (id) => {
+      for (const name of detailQueries) await query(name, { id }, foreign);
       for (const name of mutatingWrites) {
         const real = await call("write", name, { id, version: 1 }, foreign);
-        if (real.status === 429) rateLimited.add(name);
-        const fake = await call("write", name, { id: randomId, version: 1 }, foreign);
+        if (real.status >= 300) continue;
         // A 2xx that a random id also gets is an idempotent no-op; the victim snapshot below
         // catches the case where such a call still changed a victim row.
-        if (real.status < 300 && fake.status >= 300)
-          leaks.push(`foreign ${name} ${table}/${id} -> ${real.status} ${real.text.slice(0, 120)}`);
-        if (real.status < 300 && fake.status < 300) noopSuccess.add(name);
-        if (real.status !== fake.status)
-          oracles.add(`${name}: victim ${real.status} vs random ${fake.status}`);
+        const random = { id: crypto.randomUUID(), version: 1 };
+        const fake = await call("write", name, random, foreign);
+        if (fake.status >= 300) leaks.push(`${id} ${real.summary}`);
       }
     });
-    const changedVictimTables = changedTables(before, await snapshotVictimRows(raw, tables));
-    console.log(
-      `AUTHZ-XTENANT ${JSON.stringify({ victimIds: victimIds.size, tables: new Set(victimIds.values()).size, leaks, oracles: [...oracles], rateLimited: [...rateLimited], noopSuccess: [...noopSuccess], changedVictimTables }, null, 1)}`,
-    );
-    expect(changedVictimTables).toEqual([]);
+    expect(await victimRows()).toEqual(before);
     expect(leaks).toEqual([]);
   });
 
   test("feature httpRoutes: session routes reject anonymous callers", async () => {
-    const routes: string[] = [];
-    const sessionRouteResults: string[] = [];
-    for (const feature of handle.stack.registry.features.values()) {
-      for (const route of Object.values(feature.httpRoutes)) {
-        routes.push(
-          `${route.anonymous ? "anon" : "session"} ${route.method} ${route.path} (${feature.name})`,
-        );
-        if (route.anonymous) continue;
-        const path = route.path.replace(/:[A-Za-z]+/g, crypto.randomUUID());
-        const res = await handle.stack.app.request(path, { method: route.method });
-        await res.body?.cancel();
-        sessionRouteResults.push(`${route.method} ${route.path} -> ${res.status}`);
-      }
+    const { app, registry } = stack();
+    const routes = [...registry.features.values()].flatMap((it) => Object.values(it.httpRoutes));
+    expect(routes).not.toEqual([]);
+    for (const { method, path } of routes.filter(({ anonymous }) => !anonymous)) {
+      const target = path.replace(/:[A-Za-z]+/g, crypto.randomUUID());
+      const response = await app.request(target, { method });
+      await response.body?.cancel();
+      expect(`${method} ${path} -> ${response.status}`).toMatch(/-> 40[13]$/);
     }
-    console.log(`AUTHZ-ROUTES ${JSON.stringify({ routes, sessionRouteResults }, null, 1)}`);
-    for (const line of sessionRouteResults) expect(line).toMatch(/-> 40[13]$/);
   });
 });
 
 describe("live signals inside one tenant", () => {
-  async function loginCookie(email: string, password: string): Promise<string> {
-    const login = await handle.stack.app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    expect(login.status).toBe(200);
-    const authCookie = (login.headers.getSetCookie?.() ?? [])
-      .map((cookie) => cookie.split(";")[0] ?? "")
-      .filter((cookie) => cookie.startsWith("kumiko_auth="))
-      .join("; ");
-    expect(authCookie).not.toBe("");
-    return authCookie;
-  }
-
-  async function openSse(cookie: string) {
-    const sse = await handle.stack.app.request("/api/sse", { headers: { Cookie: cookie } });
+  async function openSse(account: { email: string; password: string }) {
+    const headers = await signedInHeaders(stack(), account);
+    const sse = await stack().app.request("/api/sse", { headers });
     expect(sse.status).toBe(200);
     const reader = sse.body?.getReader();
     if (!reader) throw new Error("SSE response has no body");
@@ -460,14 +267,11 @@ describe("live signals inside one tenant", () => {
     };
     await readUntil("event: ping");
     const frames = () =>
-      received
-        .split("\n\n")
-        .map((block) => {
-          const event = /^event: (.+)$/m.exec(block)?.[1];
-          const data = /^data: (.+)$/m.exec(block)?.[1];
-          return event && data ? { event, data } : undefined;
-        })
-        .filter((frame) => frame !== undefined && frame.event !== "ping");
+      received.split("\n\n").flatMap((block) => {
+        const event = /^event: (.+)$/m.exec(block)?.[1];
+        const data = /^data: (.+)$/m.exec(block)?.[1];
+        return event && data && event !== "ping" ? [{ event, data }] : [];
+      });
     return { readUntil, frames, close: () => reader.cancel() };
   }
 
@@ -476,60 +280,43 @@ describe("live signals inside one tenant", () => {
   // Only a frame that carries its row may come later, and rows go to roles that read every row.
   // The storage provider selection is platform-level, so a SystemAdmin of the tenant writes it.
   async function adminActivityEndingInReadableSignal(tenant: InProcessSeededTenant): Promise<void> {
-    const admin = tenant.admin.session;
+    const { http } = stack();
     const operator = await tenant.addUser([ROLES.SystemAdmin]);
-    await handle.stack.http.write("user-data-rights:write:request-export", {}, admin);
-    await handle.stack.http.writeOk(
-      "tags:write:tag:create",
-      { name: `sentinel-${crypto.randomUUID()}` },
-      admin,
-    );
-    await handle.stack.http.writeOk(
-      "config:write:set",
-      { key: "file-foundation:config:provider", value: "inmemory" },
-      operator.session,
-    );
+    await http.write("user-data-rights:write:request-export", {}, tenant.admin.session);
+    const tag = { name: `sentinel-${crypto.randomUUID()}` };
+    await http.writeOk("tags:write:tag:create", tag, tenant.admin.session);
+    const storage = { key: "file-foundation:config:provider", value: "inmemory" };
+    await http.writeOk("config:write:set", storage, operator.session);
   }
 
   // GET /api/sse fans every entity event of the tenant out to every member with id and
   // version. A member must not learn ids of rows from entities no query lets it read.
   test("a member's SSE stream carries no row ids of entities its role cannot read", async () => {
-    const tenant = await seedTenant(handle.stack, { persist: true, users: 1 });
-    const seededMember = tenant.members[0];
-    if (!seededMember) throw new Error("seedTenant returned no member");
-    const stream = await openSse(await loginCookie(seededMember.email, seededMember.password));
-
+    const tenant = await newTenant();
+    const member = memberOf(tenant);
+    const stream = await openSse(member);
     await adminActivityEndingInReadableSignal(tenant);
     await stream.readUntil("event: config-value");
     await stream.close();
 
-    const memberRoles = seededMember.session.roles;
-    const readableEntities = new Set<string>();
-    for (const [name, def] of handle.stack.registry.getAllQueryHandlers()) {
-      const entity = handle.stack.registry.getHandlerEntity(name);
-      if (entity && hasAccess({ roles: memberRoles }, def.access)) readableEntities.add(entity);
-    }
-    const frames = stream.frames();
-    const unreadable = frames
-      .filter((frame) => frame && !readableEntities.has(frame.event) && frame.data.includes('"id"'))
-      .map((frame) => `${frame?.event} ${frame?.data.slice(0, 200)}`);
-    console.log(
-      `AUTHZ-SSE ${JSON.stringify({ frames, readable: [...readableEntities], unreadable }, null, 1)}`,
-    );
+    const { registry } = stack();
+    const readableEntities = [...registry.getAllQueryHandlers()]
+      .filter(([, { access }]) => hasAccess({ roles: member.session.roles }, access))
+      .map(([name]) => registry.getHandlerEntity(name));
+    const unreadable = stream
+      .frames()
+      .filter(({ event, data }) => !readableEntities.includes(event) && data.includes('"id"'));
     expect(unreadable).toEqual([]);
   });
 
   test("an admin's SSE stream still carries the signals of entities its role can read", async () => {
-    const tenant = await seedTenant(handle.stack, { persist: true, users: 1 });
-    const stream = await openSse(await loginCookie(tenant.admin.email, tenant.admin.password));
-
+    const tenant = await newTenant();
+    const stream = await openSse(tenant.admin);
     await adminActivityEndingInReadableSignal(tenant);
     // A frame that carries its row waits for the load, so frames of other entities may overtake it.
     await stream.readUntil("event: config-value");
     await stream.readUntil("event: tag");
     await stream.close();
-
-    const events = new Set(stream.frames().map((frame) => frame?.event));
-    expect(events.has("tag")).toBe(true);
+    expect(stream.frames().map(({ event }) => event)).toContain("tag");
   });
 });

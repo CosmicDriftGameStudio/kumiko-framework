@@ -1,87 +1,29 @@
+// When the shown record of a projectionDetail loads again, and what a reload must not touch:
+// the related lists on an unchanged answer, and unsent input after a neighbouring form's submit.
+
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { act, renderHook } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { LIVE_REFETCH_COALESCE_MS } from "../../hooks/live-refetch-scheduler.ts";
 import { useQuery } from "../../hooks/use-query.ts";
+import type { CorePrimitives } from "../../primitives.tsx";
 import {
   LIVE_RESYNC_EVENT_TYPE,
-  type LiveEventSubscriber,
+  type LiveEvent,
   LiveEventsProvider,
-} from "../../index.ts";
-import { createMockDispatcher, type MockQueryHandler } from "../../testing.ts";
-import type { NavApi } from "../nav.tsx";
+} from "../../sse/live-events.tsx";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
+import {
+  act,
+  fireEvent,
+  type MountScreenOptions,
+  screen,
+  waitFor,
+  within,
+} from "../../web/__tests__/test-utils.tsx";
 import { useProjectionDetailData } from "../use-projection-detail-data.ts";
-
-type QueryFn = MockQueryHandler;
-type QueryResult = Awaited<ReturnType<QueryFn>>;
-
-function createLiveFeed(): { subscribe: LiveEventSubscriber; emit: (entity: string) => void } {
-  const listeners = new Map<string, Set<() => void>>();
-  return {
-    subscribe: (entity, listener) => {
-      const set = listeners.get(entity) ?? new Set();
-      listeners.set(entity, set);
-      const wrapped = () =>
-        listener({
-          type: entity,
-          data: {
-            aggregateType: entity,
-            eventType: LIVE_RESYNC_EVENT_TYPE,
-            createdAt: "2026-01-01T00:00:00.000Z",
-          },
-        });
-      set.add(wrapped);
-      return () => set.delete(wrapped);
-    },
-    emit: (entity) => {
-      for (const listener of listeners.get(entity) ?? []) listener();
-    },
-  };
-}
-
-const nav = { searchParams: {} } as unknown as NavApi;
-
-const runScreen: ProjectionDetailScreenDefinition = {
-  id: "run",
-  type: "projectionDetail",
-  query: "readiness:query:probe-run:latest-summary",
-  singleton: true,
-  layout: { sections: [] },
-};
-
-async function advance(ms: number): Promise<void> {
-  await act(async () => {
-    jest.advanceTimersByTime(ms);
-  });
-}
-
-function renderDetail() {
-  let calls = 0;
-  const dispatcher = createMockDispatcher({
-    query: (async () => {
-      calls += 1;
-      return { isSuccess: true, data: { id: "r1", okCount: calls } } as unknown as QueryResult;
-    }) as unknown as QueryFn,
-  });
-  const feed = createLiveFeed();
-  const wrapper = ({ children }: { readonly children: ReactNode }) => (
-    <DispatcherProvider dispatcher={dispatcher}>
-      <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
-    </DispatcherProvider>
-  );
-  const hook = renderHook(
-    () =>
-      useProjectionDetailData({
-        screen: runScreen,
-        nav,
-        effectiveEntityId: undefined,
-      }),
-    { wrapper },
-  );
-  return { hook, feed, calls: () => calls };
-}
+import { detailScreen, showScreen, textField } from "./_screen-stage.tsx";
 
 describe("projectionDetail live", () => {
   beforeEach(() => {
@@ -91,98 +33,184 @@ describe("projectionDetail live", () => {
     jest.useRealTimers();
   });
 
-  test("an entity event refetches the record and reloads the related lists", async () => {
-    const { hook, feed, calls } = renderDetail();
-    await advance(0);
-    expect(hook.result.current.reloadNonce).toBe(0);
-
-    feed.emit("probe-run");
-    await advance(LIVE_REFETCH_COALESCE_MS);
-
-    expect(calls()).toBe(2);
-    expect(hook.result.current.detailQuery.data).toEqual({ id: "r1", okCount: 2 });
-    expect(hook.result.current.reloadNonce).toBe(1);
-  });
-
-  test("a live answer that equals the shown record redraws nothing and leaves the related lists alone", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: (async () => {
-        calls += 1;
-        return { isSuccess: true, data: { id: "r1", okCount: 1 } } as unknown as QueryResult;
-      }) as unknown as QueryFn,
+  const definition = detailScreen({ query: "readiness:query:probe-run:latest", singleton: true });
+  const advance = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
     });
-    const feed = createLiveFeed();
+
+  /** The detail's data hook next to a second hook on the same query. */
+  async function openRun(okCount: (call: number) => number) {
+    let calls = 0;
     let renders = 0;
-    const hook = renderHook(
+    const listeners = new Map<string, (event: LiveEvent) => void>();
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        return { isSuccess: true, data: { id: "r1", okCount: okCount(calls) } as never };
+      },
+    });
+    const nav = createStubNav();
+    const { result } = renderHook(
       () => {
         renders += 1;
-        return useProjectionDetailData({
-          screen: runScreen,
-          nav,
-          effectiveEntityId: undefined,
-        });
+        const sibling = useQuery(definition.query, {});
+        return {
+          ...useProjectionDetailData({ screen: definition, nav, effectiveEntityId: undefined }),
+          sibling,
+        };
       },
       {
         wrapper: ({ children }: { readonly children: ReactNode }) => (
           <DispatcherProvider dispatcher={dispatcher}>
-            <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
+            <LiveEventsProvider
+              value={(entity, listener) => {
+                listeners.set(entity, listener);
+                return () => listeners.delete(entity);
+              }}
+            >
+              {children}
+            </LiveEventsProvider>
           </DispatcherProvider>
         ),
       },
     );
     await advance(0);
-    const shownRecord = hook.result.current.detailQuery.data;
-    const rendersBefore = renders;
+    const emit = async (entity: string) => {
+      listeners.get(entity)?.({
+        type: entity,
+        data: {
+          aggregateType: entity,
+          eventType: LIVE_RESYNC_EVENT_TYPE,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      });
+      await advance(LIVE_REFETCH_COALESCE_MS);
+    };
+    return { result, emit, calls: () => calls, renders: () => renders };
+  }
 
-    feed.emit("probe-run");
-    await advance(LIVE_REFETCH_COALESCE_MS);
-
-    expect(calls).toBe(2);
-    expect(hook.result.current.detailQuery.data).toBe(shownRecord);
-    expect(hook.result.current.reloadNonce).toBe(0);
-    expect(renders).toBe(rendersBefore);
+  test.each<[string, (run: Awaited<ReturnType<typeof openRun>>) => Promise<unknown>]>([
+    ["an entity event", ({ emit }) => emit("probe-run")],
+    ["a reload after a write", ({ result }) => act(() => result.current.reloadDetail())],
+  ])("%s refetches the record and reloads the related lists once", async (_what, trigger) => {
+    const run = await openRun((call) => call);
+    expect(run.result.current.reloadNonce).toBe(0);
+    await trigger(run);
+    expect(run.calls()).toBe(2);
+    expect(run.result.current.detailQuery.data).toEqual({ id: "r1", okCount: 2 });
+    expect(run.result.current.reloadNonce).toBe(1);
   });
 
-  test("a reload after a write refetches the record and reloads the related lists once", async () => {
-    const { hook, calls } = renderDetail();
-    await advance(0);
-
-    await act(async () => {
-      await hook.result.current.reloadDetail();
-    });
-
+  test("a live answer that equals the shown record redraws nothing", async () => {
+    const { result, emit, calls, renders } = await openRun(() => 1);
+    const shownRecord = result.current.detailQuery.data;
+    const rendersBefore = renders();
+    await emit("probe-run");
     expect(calls()).toBe(2);
-    expect(hook.result.current.detailQuery.data).toEqual({ id: "r1", okCount: 2 });
-    expect(hook.result.current.reloadNonce).toBe(1);
+    expect(result.current.detailQuery.data).toBe(shownRecord);
+    expect(result.current.reloadNonce).toBe(0);
+    expect(renders()).toBe(rendersBefore);
   });
 
   test("a record another hook on the same query loads reseeds the form", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: (async () => {
-        calls += 1;
-        return { isSuccess: true, data: { id: "r1", okCount: calls } } as unknown as QueryResult;
-      }) as unknown as QueryFn,
-    });
-    const wrapper = ({ children }: { readonly children: ReactNode }) => (
-      <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
-    );
-    const hook = renderHook(
-      () => ({
-        detail: useProjectionDetailData({ screen: runScreen, nav, effectiveEntityId: undefined }),
-        sibling: useQuery(runScreen.query, {}),
-      }),
-      { wrapper },
-    );
-    await advance(0);
-    expect(hook.result.current.detail.reloadNonce).toBe(0);
+    const { result } = await openRun((call) => call);
+    expect(result.current.reloadNonce).toBe(0);
+    await act(() => result.current.sibling.refetch());
+    expect(result.current.detailQuery.data).toEqual({ id: "r1", okCount: 2 });
+    expect(result.current.reloadNonce).toBe(1);
+  });
+});
 
-    await act(async () => {
-      await hook.result.current.sibling.refetch();
-    });
+/** Real text inputs, and sections that keep their own submit button. */
+const typingPrimitives: Partial<CorePrimitives> = {
+  Input: (props) =>
+    props.kind === "text" ? (
+      <input
+        aria-label={props.name}
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+    ) : null,
+  Section: ({ testId, children, actions }) => (
+    <div data-testid={testId}>
+      {children}
+      {actions}
+    </div>
+  ),
+  Card: ({ children, slots }) => (
+    <>
+      {children}
+      {slots?.footer}
+    </>
+  ),
+};
 
-    expect(hook.result.current.detail.detailQuery.data).toEqual({ id: "r1", okCount: 2 });
-    expect(hook.result.current.detail.reloadNonce).toBe(1);
+// Remounting the form instead would silently drop what the user typed in the other section.
+describe("projectionDetail writeForm submit", () => {
+  const NOTES = "app:query:rent:notes";
+  const noteForm = (title: string, field: string) =>
+    ({
+      kind: "writeForm",
+      title,
+      columns: 1,
+      handler: `app:write:${field}`,
+      fieldDefs: { [field]: textField },
+      fields: [field],
+    }) as const;
+
+  const typed = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+  const type = (label: string, value: string) =>
+    fireEvent.change(typed(label), { target: { value } });
+  const infoText = () => screen.getByTestId("section-Info").textContent;
+
+  test("resets its section, keeps other input, reloads record and related list", async () => {
+    let name = "Original";
+    const server: MountScreenOptions["server"] = {
+      write: () => {
+        name = "Renamed";
+        return { isSuccess: true, data: {} };
+      },
+    };
+    const definition = detailScreen({
+      layout: {
+        sections: [
+          { title: "Info", fields: ["name"] },
+          noteForm("Note A", "noteA"),
+          noteForm("Note B", "noteB"),
+          {
+            kind: "relatedList",
+            title: "Notes",
+            query: NOTES,
+            parentParam: "rentId",
+            columns: ["text"],
+          },
+        ],
+      },
+    });
+    const { dispatcher, queries } = showScreen(definition, {
+      entityId: "rent-1",
+      server,
+      primitives: typingPrimitives,
+      answers: {
+        "app:query:rent:detail": () => ({ id: "rent-1", name }),
+        [NOTES]: [],
+      },
+    });
+    const notesLoads = () => queries.filter((query) => query.type === NOTES);
+    await waitFor(() => expect(notesLoads()).toHaveLength(1));
+    expect(notesLoads()[0]?.payload).toMatchObject({ rentId: "rent-1" });
+    expect(infoText()).toBe("Original");
+    type("noteA", "first");
+    type("noteB", "unsent");
+    expect(typed("noteA").value).toBe("first");
+
+    const section = within(screen.getByTestId("write-form-Note A"));
+    fireEvent.click(section.getByTestId("write-form-section-submit"));
+    await waitFor(() => expect(infoText()).toBe("Renamed"));
+    expect(dispatcher.sent).toEqual([{ type: "app:write:noteA", payload: { noteA: "first" } }]);
+    expect(typed("noteA").value).toBe("");
+    expect(typed("noteB").value).toBe("unsent");
+    await waitFor(() => expect(notesLoads()).toHaveLength(2));
   });
 });

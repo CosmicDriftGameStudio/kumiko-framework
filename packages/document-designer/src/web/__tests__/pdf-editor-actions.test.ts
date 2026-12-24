@@ -226,7 +226,7 @@ describe("generatePdf and printOnce", () => {
     const run = harness({ queryReply: { isSuccess: false, error: failure } });
     await run.actions.generatePdf();
     expect(run.errors).toEqual([null, "Server refused"]);
-    expect(run.generated).toEqual([]);
+    expect(run.generated).toStrictEqual([]);
   });
 
   test("printOnce prints a draft a single time", async () => {

@@ -210,7 +210,7 @@ describe("a link from a mail into another administration asks before it switches
     screen.getByRole("button", { name: `Stay in ${HOME_NAME}` });
     expect(appMounts).toEqual([]);
     expect(appRequests).toEqual([]);
-    expect(switches).toEqual([]);
+    expect(switches).toStrictEqual([]);
     // Kept until the person chose: a reload of the open question asks again.
     expect(window.location.search).toBe(`?id=c-1&notificationTenant=${OFFICE}`);
   });
@@ -232,7 +232,7 @@ describe("a link from a mail into another administration asks before it switches
     fireEvent.click(screen.getByRole("button", { name: `Stay in ${HOME_NAME}` }));
     await screen.findByTestId("app");
     expect(screen.queryByRole("button", { name: STAY_BUTTON })).toBeNull();
-    expect(switches).toEqual([]);
+    expect(switches).toStrictEqual([]);
     expect(window.location.search).toBe("?id=c-1");
     expect(window.history.state).toEqual({ keep: "state" });
     expect(reloadMock).not.toHaveBeenCalled();
@@ -323,7 +323,7 @@ describe("a link from a mail into another administration asks before it switches
     open(`?id=c-1&notificationTenant=${linked}`);
     await screen.findByTestId("app");
     expect(screen.queryByRole("button", { name: STAY_BUTTON })).toBeNull();
-    expect(switches).toEqual([]);
+    expect(switches).toStrictEqual([]);
     expect(window.location.search).toBe("?id=c-1");
   });
 
@@ -331,7 +331,7 @@ describe("a link from a mail into another administration asks before it switches
     membership = [HOME];
     open(`?id=c-1&notificationTenant=${OFFICE}`);
     await screen.findByTestId("app");
-    expect(switches).toEqual([]);
+    expect(switches).toStrictEqual([]);
   });
 
   test.each([

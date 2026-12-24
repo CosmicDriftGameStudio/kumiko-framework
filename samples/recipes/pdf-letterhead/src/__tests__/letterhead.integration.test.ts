@@ -151,7 +151,7 @@ describe("pdf-letterhead", () => {
       admin,
     );
     expect(applied.applied.map((entry) => entry.slug)).toEqual([LETTER_SLUG]);
-    expect(applied.skipped).toEqual([]);
+    expect(applied.skipped).toStrictEqual([]);
 
     const published = await stack.http.writeOk<{
       published: { slug: string }[];
@@ -206,7 +206,7 @@ describe("pdf-letterhead", () => {
       { slug: REBUILT_LAYOUT_SLUG, kind: "pdf-layout", region: "header", locale: LETTER_LOCALE },
       admin,
     );
-    expect(header.blocks.map((block) => block.text)).toEqual([
+    expect(header.blocks.map((block) => block.text)).toStrictEqual([
       "Musterfirma GmbH",
       "Musterstraße 1, 12345 Musterstadt",
     ]);

@@ -84,6 +84,10 @@ import type {
   PageHeadSystemQuery,
 } from "@cosmicdrift/kumiko-renderer/headless/apex";
 import type { Redis } from "ioredis";
+import {
+  type RegisterBootAbortCleanup,
+  runWithBootAbortCleanups,
+} from "./boot/boot-abort-cleanups.ts";
 import { runEnvGate } from "./boot/env-gate.ts";
 import type { KeyedBootSeed } from "./boot/keyed-boot-seeds.ts";
 import { buildEffectiveFeaturesResolver } from "./boot/shared-boot-steps.ts";
@@ -110,9 +114,7 @@ import {
   composeProdFeatures,
   type ProdBootConfig,
   type ProdComposedFeatures,
-  type RegisterBootAbortCleanup,
   resolveProdBootConfig,
-  runWithBootAbortCleanups,
 } from "./run-prod-app-config.ts";
 import { assertProdSchemaCurrent, connectProdDependencies } from "./run-prod-app-connections.ts";
 import {
@@ -854,9 +856,12 @@ async function checkProdDatabase(
 async function startProdEntrypoint(
   boot: ProdBoot,
   effectiveFeatures: Awaited<ReturnType<typeof checkProdDatabase>>,
+  registerAbortCleanup: RegisterBootAbortCleanup,
 ): Promise<ProdEntrypoint> {
   const { options, config, composed, connections } = boot;
   const requestContext = await buildProdRequestContext(options, config, composed, connections);
+  const { ownedRedisSseBroker } = requestContext;
+  if (ownedRedisSseBroker) registerAbortCleanup(() => ownedRedisSseBroker.close());
   const authWiring = await wireProdAuth(
     config,
     composed,
@@ -870,7 +875,9 @@ async function startProdEntrypoint(
     effectiveFeatures,
   });
   const entrypoint = createProdEntrypoint(boot, entrypointOptions);
-  registerProdShutdownHooks(entrypoint, connections.cacheSync, requestContext.ownedRedisSseBroker);
+  // Runs before the pools close, so no job or event is still being worked on then.
+  registerAbortCleanup(() => entrypoint.stop());
+  registerProdShutdownHooks(entrypoint, connections.cacheSync, ownedRedisSseBroker);
   await runProdWireHook(boot, entrypoint);
   await runProdBootSeeds(
     { ...boot, requestContext },
@@ -929,7 +936,7 @@ async function bootProdApp(
   );
   const boot: ProdBoot = { options, config, composed, connections };
   const effectiveFeatures = await checkProdDatabase(boot, log);
-  const entrypoint = await startProdEntrypoint(boot, effectiveFeatures);
+  const entrypoint = await startProdEntrypoint(boot, effectiveFeatures, registerAbortCleanup);
 
   const fetch = await buildProdFetchHandler(options, config, entrypoint);
 

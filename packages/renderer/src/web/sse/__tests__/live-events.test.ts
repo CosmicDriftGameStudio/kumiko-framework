@@ -354,8 +354,8 @@ describe("createEventSourceLiveEvents — reconnect", () => {
     lastSource()?.dispatch("invoice", entityEvent({ aggregateType: "invoice", id: "i1" }));
     lastSource()?.dispatch("user", entityEvent({ aggregateType: "user", id: "u1" }));
 
-    expect(invoiceEvents.map((e) => e.data.id)).toEqual(["i1"]);
-    expect(userEvents.map((e) => e.data.id)).toEqual(["u1"]);
+    expect(invoiceEvents.map((e) => e.data.id)).toStrictEqual(["i1"]);
+    expect(userEvents.map((e) => e.data.id)).toStrictEqual(["u1"]);
   });
 
   test("every open sends one resync event per subscribed entity, the first one included", async () => {

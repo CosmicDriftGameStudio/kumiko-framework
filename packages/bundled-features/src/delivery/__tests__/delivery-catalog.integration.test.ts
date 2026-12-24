@@ -2,54 +2,42 @@
 // queued job sends: kind decides what overrides an opt-out, channels not in the entry are skipped,
 // "off" needs a setting, and time, membership, deletion and preferences are checked a second time.
 
-import { afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import { createSystemDbView, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
-  type JobContext,
-  type NotifyJobDispatcher,
   SYSTEM_TENANT_ID,
-  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTestEnvelopeCipher,
-  deleteRows,
-  setupTestStackForSuite,
-  updateRows,
-} from "@cosmicdrift/kumiko-testing/helpers";
+import { outcomeOf, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { type Account, storedTenant } from "../../__tests__/account-stage.ts";
 import { inAppChannel } from "../../channel-in-app/in-app-channel.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { USER_STATUS, userTable } from "../../user/schema/user.ts";
-import { seedUser } from "../../user/seeding.ts";
-import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
+import { DELIVERY_CHANNEL_EXTENSION, DeliveryHandlers } from "../constants.ts";
 import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
-import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
-import type { ChannelResult, DeliveryService } from "../types.ts";
+import type { ChannelResult } from "../types.ts";
 import { upsertPreference } from "../upsert-preference.ts";
-import { scopedForTest } from "./scoped-delivery-service.ts";
+import {
+  type AttemptRow,
+  categoryTexts,
+  deliverySuite,
+  FIRE,
+  leaveTenant,
+  notice,
+  PROMO,
+} from "./delivery-stage.ts";
 
-const tenantId: TenantId = testTenantId(731);
-const cipher = createTestEnvelopeCipher();
-const CHANNELS = ["inApp", "email", "push", "sms"] as const;
-
-// Every probe channel is queued: a notify records an attempt and dispatches a delivery.send job,
-// which the test runs itself, so "sent" is observable without a transport.
+// Every probe channel is queued: "sent" is observable without a transport.
 const sentTo: string[] = [];
 const probeChannels = defineFeature("probe-channels", (r) => {
   r.requires({ features: ["delivery"] });
-  for (const name of CHANNELS) {
+  for (const name of ["inApp", "email", "push", "sms"]) {
     r.applyExtension({
       name: DELIVERY_CHANNEL_EXTENSION,
       entity: name,
@@ -67,756 +55,470 @@ const probeChannels = defineFeature("probe-channels", (r) => {
 
 const NOTICE = "cat:notify:notice-a";
 const SECURITY = "cat:notify:security-a";
-const ALARM = "cat:notify:alarm-a";
-const MARKETING = "cat:notify:marketing-a";
 const PLAIN = "cat:notify:plain-a";
 const catalogFeature = defineFeature("cat", (r) => {
   r.requires({ features: ["delivery"] });
-  r.notification({
-    name: "notice-a",
-    catalog: {
-      kind: "notice",
-      category: "updates",
-      channels: { inApp: "on", email: "on", push: "off" },
-      timeToLiveMinutes: 60,
-    },
-  });
-  r.notification({
-    name: "security-a",
-    catalog: {
-      kind: "security",
-      category: "account",
-      channels: { email: "on", inApp: "on" },
-      timeToLiveMinutes: 60,
-    },
-  });
-  r.notification({
-    name: "alarm-a",
-    catalog: {
-      kind: "alarm",
-      category: "alerts",
-      channels: { email: "on" },
-      timeToLiveMinutes: 60,
-    },
-  });
-  r.notification({
-    name: "marketing-a",
-    requiresOptIn: true,
-    catalog: {
-      kind: "marketing",
-      category: "promos",
-      channels: { push: "off" },
-      timeToLiveMinutes: 60,
-    },
-  });
+  r.translations(categoryTexts({ updates: ["Updates", "News."], account: ["Account", "Yours."] }));
+  const channels = { inApp: "on", email: "on", push: "off" } as const;
+  r.notification({ name: "notice-a", catalog: notice("updates", 1, { channels }) });
+  r.notification({ name: "security-a", catalog: notice("account", 1, { kind: "security" }) });
   r.notification({ name: "plain-a" });
 });
 
-type Dispatched = { name: string; payload: Record<string, unknown> };
-const dispatched: Dispatched[] = [];
-const runner: NotifyJobDispatcher = {
-  async dispatch(name, payload) {
-    dispatched.push({ name, payload });
-    return "stub-job-id";
-  },
-};
+const suite = deliverySuite({ channels: [probeChannels], features: [catalogFeature] });
+const { stack, send, member, logOf, takeSendJobs, jobContext, runSendJobs } = suite;
+const data = { title: "T", body: "B" };
 
-let service: DeliveryService;
-const killed = new Set<string>();
-let counter = 0;
-
-const silentLog: Logger = {
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  debug: () => {},
-  child: () => silentLog,
-};
-
-function jobContext(
-  deferral?: { readonly delays: number[] },
-  jobTenantId: TenantId = tenantId,
-): JobContext {
-  return {
-    canDefer: deferral !== undefined,
-    defer: (delayMs: number) => {
-      deferral?.delays.push(delayMs);
-      return { kind: "job-deferral", delayMs } as const;
-    },
-    db: stack.db,
-    registry: stack.registry,
-    services: { extensions: {}, configEncryption: cipher },
-    lifecycle: {},
-    obs: { log: silentLog },
-    systemDb: createSystemDbView(
-      createTenantDb({
-        db: stack.db,
-        tenantId: jobTenantId,
-        mode: "system",
-        reason: "test: job context mirrors the systemScope() grant",
-        grants: { unsafeRaw: { reason: "test: job context", grants: ["unsafeRaw"] } },
-      }),
-    ),
-  } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
-}
-
-const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures(), createDeliveryFeature(), probeChannels, catalogFeature],
-  extraContext: (deps) => {
-    const ctx = createDeliveryTestContext(deps, {
-      jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
-      addressCipher: cipher,
-      isChannelKilled: async (_tenant, channel) => killed.has(channel),
-    });
-    service = scopedForTest(ctx.deliveryService);
-    return ctx;
-  },
-}));
-
-beforeAll(async () => {
-  await unsafePushTables(stack.db, { inAppMessagesTable });
-});
-
+beforeAll(() => unsafePushTables(stack.db, { inAppMessagesTable }));
 beforeEach(() => {
-  dispatched.length = 0;
   sentTo.length = 0;
-  killed.clear();
 });
 
-afterEach(() => setSystemTime());
+const setPreference = (person: Account, preference: Record<string, unknown>) =>
+  stack.http.write(DeliveryHandlers.setPreference, preference, person);
 
-async function newMember(): Promise<string> {
-  counter += 1;
-  const { id } = await seedUser(stack.db, {
-    email: `catalog-${counter}@example.com`,
-    displayName: `Catalog ${counter}`,
-    passwordHash: "x",
-    emailVerified: true,
-  });
-  await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
-  await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
-  return id;
+async function choose(person: Account, notificationType: string, channel: string, value: unknown) {
+  const choice = typeof value === "boolean" ? { enabled: value } : { mode: value };
+  const response = await setPreference(person, { notificationType, channel, ...choice });
+  expect(await outcomeOf(response)).toBe("200");
 }
 
-const system = () => createSystemUser(tenantId);
+/** Sends to the person and answers with the queued jobs. */
+async function queueFor({ id: to, tenantId }: Account, type = NOTICE, tenant = tenantId) {
+  await send(tenant, type, { to, data });
+  const jobs = takeSendJobs();
+  expect(jobs.length).toBeGreaterThan(0);
+  return jobs;
+}
 
-function notifyUser(type: string, userId: string, priority?: "critical") {
-  return service.notify(
-    type,
-    { to: userId, ...(priority && { priority }), data: { title: "T", body: "B" } },
-    system(),
-    tenantId,
+const setStatus = (person: Account, status: string) =>
+  updateRows(
+    stack.db,
+    userTable,
+    { status },
+    { id: person.id },
+    { projectionOnly: "test changes the account state between queueing and sending" },
   );
-}
 
-type AttemptRow = {
-  readonly channel: string;
-  readonly recipientId: string | null;
-  readonly status: string;
-  readonly error: string | null;
-  readonly recipientAddress: string | null;
-};
+const hoursLater = (hours: number) => setSystemTime(new Date(Date.now() + hours * 3_600_000));
 
-async function attempts(type: string, userId?: string): Promise<readonly AttemptRow[]> {
-  const rows = await selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
-    notificationType: type,
-  });
-  return rows.filter((row) => userId === undefined || row.recipientId === userId);
-}
+const OFF = "skipped:preference_disabled";
 
-// One word per channel: "queued", or "skipped:<reason>".
-async function outcome(type: string, userId: string): Promise<Record<string, string>> {
-  const result: Record<string, string> = {};
-  for (const row of await attempts(type, userId)) {
-    result[row.channel] = row.error ? `${row.status}:${row.error}` : row.status;
+describe("which channels a notification is queued for", () => {
+  type Choice = readonly [type: string, channel: string, enabled: boolean];
+  const noticeQueues = (email: string, push = OFF) => [
+    `email ${email}`,
+    "inApp queued",
+    `push ${push}`,
+  ];
+  const promoQueues = (email: string) => [`email ${email}`, `inApp ${OFF}`];
+
+  const plainQueues = (without?: string) =>
+    ["email", "inApp", "push", "sms"].map((channel) =>
+      channel === without ? `${channel} ${OFF}` : `${channel} queued`,
+    );
+
+  type Case = [title: string, type: string, choices: Choice[], queued: string[]];
+  async function expectQueued(
+    type: string,
+    choices: Choice[],
+    queued: string[],
+    priority: "critical" | "normal",
+  ) {
+    const person = await member();
+    for (const choice of choices) await choose(person, ...choice);
+    await send(person.tenantId, type, { to: person.id, data, priority });
+    expect(await logOf(person.tenantId)).toEqual(queued);
+    await runSendJobs(person.tenantId);
+    const channels = queued
+      .filter((row) => row.endsWith(" queued"))
+      .map((row) => row.split(" ")[0]);
+    expect(sentTo.sort()).toEqual(channels.map((channel) => `${person.id}@${channel}.test`));
   }
-  return result;
-}
 
-const setPreference = (
-  userId: string,
-  notificationType: string,
-  channel: string,
-  enabled: boolean,
-) =>
-  stack.http.write(
-    "delivery:write:set-preference",
-    { notificationType, channel, enabled },
-    createTestUser({ id: userId, tenantId }),
+  test.each<Case>([
+    // Channels and defaults
+    [
+      "a channel not in the entry is no target, an off default needs a setting",
+      NOTICE,
+      [],
+      noticeQueues("queued"),
+    ],
+    [
+      "a setting beats the off default",
+      NOTICE,
+      [[NOTICE, "push", true]],
+      noticeQueues("queued", "queued"),
+    ],
+    ["an opt-out by name holds", NOTICE, [[NOTICE, "email", false]], noticeQueues(OFF)],
+    ["marketing: no consent through the wildcard", PROMO, [["*", "email", true]], promoQueues(OFF)],
+    ["marketing: consent by exact name", PROMO, [[PROMO, "email", true]], promoQueues("queued")],
+    [
+      "marketing: consent by category",
+      PROMO,
+      [["category:promos", "email", true]],
+      promoQueues("queued"),
+    ],
+    [
+      "marketing: consent by category is void while the name is off on every channel",
+      PROMO,
+      [
+        ["category:promos", "email", true],
+        [PROMO, "*", false],
+      ],
+      promoQueues(OFF),
+    ],
+    // Without a catalog
+    [
+      "no catalog: an opt-out by name holds",
+      PLAIN,
+      [[PLAIN, "inApp", false]],
+      plainQueues("inApp"),
+    ],
+    [
+      "no catalog: switched off and on again",
+      PLAIN,
+      [
+        [PLAIN, "inApp", false],
+        [PLAIN, "inApp", true],
+      ],
+      plainQueues(),
+    ],
+    [
+      "no catalog: the exact name beats off for every name",
+      PLAIN,
+      [
+        ["*", "inApp", false],
+        [PLAIN, "inApp", true],
+      ],
+      plainQueues(),
+    ],
+    [
+      "no catalog: of two conflicting wildcards the one that switches off wins",
+      PLAIN,
+      [
+        ["*", "inApp", false],
+        [PLAIN, "*", true],
+      ],
+      plainQueues("inApp"),
+    ],
+    [
+      "no catalog: the exact name beats both wildcards",
+      PLAIN,
+      [
+        ["*", "inApp", false],
+        [PLAIN, "*", true],
+        [PLAIN, "inApp", true],
+      ],
+      plainQueues(),
+    ],
+    // Category, name and wildcard rows
+    [
+      "a category switches a channel off",
+      NOTICE,
+      [["category:updates", "email", false]],
+      noticeQueues(OFF),
+    ],
+    [
+      "the exact name switches it back on",
+      NOTICE,
+      [
+        ["category:updates", "email", false],
+        [NOTICE, "email", true],
+      ],
+      noticeQueues("queued"),
+    ],
+    [
+      "off for the name on every channel beats on for the category",
+      NOTICE,
+      [
+        ["category:updates", "email", true],
+        [NOTICE, "*", false],
+      ],
+      noticeQueues(OFF),
+    ],
+    [
+      "on for the exact name and channel beats off on every channel",
+      NOTICE,
+      [
+        [NOTICE, "*", false],
+        [NOTICE, "email", true],
+      ],
+      noticeQueues("queued"),
+    ],
+  ])("%s", (_, type, choices, queued) => expectQueued(type, choices, queued, "normal"));
+
+  test.each<Case>([
+    ["of a notice holds", NOTICE, [[NOTICE, "email", false]], noticeQueues(OFF)],
+    ["of an alarm holds", FIRE, [[FIRE, "email", false]], [`email ${OFF}`]],
+    ["without a catalog is overridden", PLAIN, [[PLAIN, "email", false]], plainQueues()],
+  ])("critical, and an opt-out %s", (_, type, choices, queued) =>
+    expectQueued(type, choices, queued, "critical"),
   );
 
-const setPreferenceMode = (
-  userId: string,
-  notificationType: string,
-  channel: string,
-  mode: "immediate" | "when-unread" | "never",
-) =>
-  stack.http.write(
-    "delivery:write:set-preference",
-    { notificationType, channel, mode },
-    createTestUser({ id: userId, tenantId }),
-  );
-
-// No write offers this any more; rows like it exist from before the catalog.
-async function storeOldOptOut(userId: string, notificationType: string, channel: string) {
-  const actor = createSystemUser(tenantId);
-  const stored = await upsertPreference(createTenantDb({ db: stack.db, tenantId }), actor, {
-    tenantId,
-    userId,
-    notificationType,
-    channel,
-    enabled: false,
-  });
-  expect(stored.isSuccess).toBe(true);
-}
-
-async function runSendJobs(jobTenantId: TenantId = tenantId): Promise<void> {
-  for (const job of dispatched.filter((entry) => entry.name === DeliveryJobs.send)) {
-    await deliverySendJob(job.payload, jobContext(undefined, jobTenantId));
-  }
-}
-
-describe("kind and priority", () => {
-  test("critical does not override an opt-out of a notice", async () => {
-    const userId = await newMember();
-    await setPreference(userId, NOTICE, "email", false);
-    await notifyUser(NOTICE, userId, "critical");
-    expect(await outcome(NOTICE, userId)).toMatchObject({ email: "skipped:preference_disabled" });
+  test("each of several recipients gets their own verdict; ('*','*') matches nothing", async () => {
+    const optedOut = await member();
+    const { tenantId } = optedOut;
+    const starStar = await member(undefined, { tenantId });
+    const wildcard = await member(undefined, { tenantId });
+    await choose(optedOut, PLAIN, "inApp", false);
+    await choose(starStar, "*", "*", false);
+    await choose(wildcard, "*", "inApp", false);
+    await send(tenantId, PLAIN, { to: [optedOut.id, starStar.id, wildcard.id], data });
+    const verdictOn = ({ id: recipientId }: Account) =>
+      logOf(tenantId, { recipientId, channel: "inApp" });
+    expect(await verdictOn(optedOut)).toEqual([`inApp ${OFF}`]);
+    expect(await verdictOn(starStar)).toEqual(["inApp queued"]);
+    expect(await verdictOn(wildcard)).toEqual([`inApp ${OFF}`]);
   });
 
-  test("security overrides the same opt-out, with or without critical", async () => {
-    const userId = await newMember();
-    await storeOldOptOut(userId, SECURITY, "email");
-    await notifyUser(SECURITY, userId);
-    await notifyUser(SECURITY, userId, "critical");
-    const rows = await attempts(SECURITY, userId);
-    expect(rows.filter((row) => row.channel === "email").map((row) => row.status)).toEqual([
-      "queued",
-      "queued",
-    ]);
-  });
-
-  test("an alarm is not overridden by critical either", async () => {
-    const userId = await newMember();
-    await setPreference(userId, ALARM, "email", false);
-    await notifyUser(ALARM, userId, "critical");
-    expect(await outcome(ALARM, userId)).toEqual({ email: "skipped:preference_disabled" });
-  });
-
-  test("a notification without a catalog keeps the old critical override", async () => {
-    const userId = await newMember();
-    await setPreference(userId, PLAIN, "email", false);
-    await notifyUser(PLAIN, userId, "critical");
-    expect(await outcome(PLAIN, userId)).toMatchObject({ email: "queued" });
-  });
-});
-
-describe("channels and defaults", () => {
-  test("a channel that is not in the entry is no target, an off default needs a setting", async () => {
-    const userId = await newMember();
-    await notifyUser(NOTICE, userId);
-    expect(await outcome(NOTICE, userId)).toEqual({
-      inApp: "queued",
-      email: "queued",
-      push: "skipped:preference_disabled",
-    });
+  // No write offers this any more; rows like it exist from before the catalog.
+  test.each([
+    [
+      "security mail, with or without critical",
+      SECURITY,
+      "email",
+      ["email queued", "inApp queued"],
+    ],
+    ["in-app of a notice", NOTICE, "inApp", noticeQueues("queued")],
+  ])("a stored old opt-out is ignored: %s", async (_, notificationType, channel, queued) => {
+    const { id: userId, tenantId } = await member();
+    const stored = await upsertPreference(
+      createTenantDb({ db: stack.db, tenantId }),
+      createSystemUser(tenantId),
+      { tenantId, userId, notificationType, channel, enabled: false },
+    );
+    expect(stored.isSuccess).toBe(true);
+    await send(tenantId, notificationType, { to: userId, data });
+    await send(tenantId, notificationType, { to: userId, data, priority: "critical" });
+    expect(await logOf(tenantId)).toEqual([...queued, ...queued].sort());
   });
 
   test("a channel outside the entry that the caller names is logged as not allowed", async () => {
-    const userId = await newMember();
-    await service.notify(
-      NOTICE,
-      { to: userId, channels: ["sms"], data: { title: "T", body: "B" } },
-      system(),
-      tenantId,
+    const { id, tenantId } = await member();
+    await send(tenantId, NOTICE, { to: id, channels: ["sms"], data });
+    await send(tenantId, NOTICE, { route: { sms: "+10000000" }, data });
+    const log = await selectMany(stack.db, deliveryAttemptsTable, { tenantId });
+    const notAllowed = { channel: "sms", status: "skipped", error: "channel_not_allowed" };
+    expect(log).toHaveLength(2);
+    expect(log).toContainEqual(expect.objectContaining({ ...notAllowed, recipientId: id }));
+    expect(log).toContainEqual(
+      expect.objectContaining({ ...notAllowed, recipientId: null, recipientAddress: null }),
     );
-    expect(await outcome(NOTICE, userId)).toEqual({ sms: "skipped:channel_not_allowed" });
-    expect(dispatched).toHaveLength(0);
+    expect(takeSendJobs()).toEqual([]);
   });
 
-  test("a setting beats the off default", async () => {
-    const userId = await newMember();
-    await setPreference(userId, NOTICE, "push", true);
-    await notifyUser(NOTICE, userId);
-    expect((await outcome(NOTICE, userId))["push"]).toBe("queued");
-  });
-
-  test("a route address on a channel outside the entry is skipped without an address", async () => {
-    await service.notify(
-      NOTICE,
-      { route: { sms: "+10000000" }, data: { title: "T", body: "B" } },
-      system(),
-      tenantId,
-    );
-    const rows = (await attempts(NOTICE)).filter((row) => row.recipientId === null);
-    expect(rows.map((row) => `${row.channel}:${row.status}:${row.error}`)).toContain(
-      "sms:skipped:channel_not_allowed",
-    );
-    expect(rows.every((row) => row.recipientAddress === null || row.channel !== "sms")).toBe(true);
-    expect(dispatched).toHaveLength(0);
-  });
-
-  test("marketing needs consent for the exact name or category, not a wildcard", async () => {
-    const wildcard = await newMember();
-    await setPreference(wildcard, "*", "push", true);
-    await notifyUser(MARKETING, wildcard);
-    expect(await outcome(MARKETING, wildcard)).toEqual({ push: "skipped:preference_disabled" });
-
-    const byName = await newMember();
-    await setPreference(byName, MARKETING, "push", true);
-    await notifyUser(MARKETING, byName);
-    expect(await outcome(MARKETING, byName)).toEqual({ push: "queued" });
-
-    const byCategory = await newMember();
-    await setPreference(byCategory, "category:promos", "push", true);
-    await notifyUser(MARKETING, byCategory);
-    expect(await outcome(MARKETING, byCategory)).toEqual({ push: "queued" });
+  test.each([FIRE, PLAIN])("a stopped channel also stops a route send of %s", async (type) => {
+    const tenantId = await storedTenant(stack);
+    suite.settings.mailStopped = true;
+    await send(tenantId, type, { route: { email: "ops@example.com" }, data });
+    expect(await logOf(tenantId, { recipientId: null })).toEqual([
+      "email skipped:channel_disabled",
+    ]);
+    expect(takeSendJobs()).toEqual([]);
   });
 });
 
-describe("category settings", () => {
-  test("a category switches a channel off and the exact name switches it back on", async () => {
-    const userId = await newMember();
-    await setPreference(userId, "category:updates", "email", false);
-    await notifyUser(NOTICE, userId);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
-
-    await setPreference(userId, NOTICE, "email", true);
-    await notifyUser(NOTICE, userId);
-    const emailRows = (await attempts(NOTICE, userId)).filter((row) => row.channel === "email");
-    expect(emailRows.map((row) => row.status).sort()).toEqual(["queued", "skipped"]);
-  });
-
-  test("setPreference refuses unknown and security categories", async () => {
-    const userId = await newMember();
-    const unknown = await setPreference(userId, "category:nope", "email", false);
-    expect(unknown.ok).toBe(false);
-    const security = await setPreference(userId, "category:account", "email", false);
-    expect(security.ok).toBe(false);
-    const securityName = await setPreference(userId, SECURITY, "email", false);
-    expect(securityName.ok).toBe(false);
-  });
-
-  test("in-app of a notice cannot be switched off and an old opt-out is ignored", async () => {
-    const userId = await newMember();
-    expect((await setPreference(userId, NOTICE, "inApp", false)).ok).toBe(false);
-    expect((await setPreference(userId, "category:updates", "inApp", false)).ok).toBe(false);
-    // The same row stored before the catalog existed:
-    await storeOldOptOut(userId, NOTICE, "inApp");
-    await notifyUser(NOTICE, userId);
-    expect((await outcome(NOTICE, userId))["inApp"]).toBe("queued");
-  });
-});
-
-describe("kill switch", () => {
-  test("a killed channel stops a route send of a catalog notification", async () => {
-    killed.add("email");
-    await service.notify(
-      ALARM,
-      { route: { email: "ops@example.com" }, data: { title: "T", body: "B" } },
-      system(),
-      tenantId,
-    );
-    const rows = (await attempts(ALARM)).filter((row) => row.recipientId === null);
-    expect(rows.map((row) => `${row.status}:${row.error}`)).toEqual(["skipped:channel_disabled"]);
-    expect(dispatched).toHaveLength(0);
-  });
-
-  test("a killed channel also stops a route send without a catalog", async () => {
-    killed.add("email");
-    await service.notify(
-      PLAIN,
-      { route: { email: "ops@example.com" }, data: { title: "T", body: "B" } },
-      system(),
-      tenantId,
-    );
-    const rows = (await attempts(PLAIN)).filter((row) => row.recipientId === null);
-    expect(rows.map((row) => `${row.status}:${row.error}`)).toEqual(["skipped:channel_disabled"]);
-  });
+test.each([
+  ["an unknown category", { notificationType: "category:nope", enabled: false }],
+  ["a security category", { notificationType: "category:account", enabled: false }],
+  ["a security notification", { notificationType: SECURITY, enabled: false }],
+  ["in-app of a notice", { notificationType: NOTICE, channel: "inApp", enabled: false }],
+  [
+    "in-app of a category of notices",
+    { notificationType: "category:updates", channel: "inApp", enabled: false },
+  ],
+  [
+    "when-unread for a channel other than mail",
+    { notificationType: NOTICE, channel: "push", mode: "when-unread" },
+  ],
+  ["when-unread for an alarm", { notificationType: FIRE, mode: "when-unread" }],
+  ["on and never at once", { notificationType: NOTICE, enabled: true, mode: "never" }],
+])("setPreference refuses %s", async (_, preference) => {
+  const response = await setPreference(await member(), { channel: "email", ...preference });
+  expect(await outcomeOf(response)).toMatch(/^4/);
 });
 
 describe("re-check in the send job", () => {
-  async function queueNotice(userId: string): Promise<void> {
-    await notifyUser(NOTICE, userId);
-    expect(dispatched.filter((entry) => entry.name === DeliveryJobs.send).length).toBeGreaterThan(
-      0,
-    );
-  }
-
-  test("the queued payload carries queuedAt and recipientIsUser", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    for (const job of dispatched) {
-      expect(typeof job.payload["queuedAt"]).toBe("number");
-      expect(job.payload["recipientIsUser"]).toBe(true);
-    }
-  });
-
-  test("a fresh message is sent", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    await runSendJobs();
-    expect(sentTo.sort()).toEqual([`${userId}@email.test`, `${userId}@inApp.test`]);
-  });
-
-  test("an expired message is not sent and ends as skipped/expired without retry", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    setSystemTime(new Date(Date.now() + 61 * 60_000));
-    await runSendJobs();
-    expect(sentTo).toEqual([]);
-    expect(await outcome(NOTICE, userId)).toMatchObject({
-      email: "skipped:expired",
-      inApp: "skipped:expired",
-    });
-  });
-
-  test("a person removed from the tenant between queueing and sending gets nothing", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    await deleteRows(
+  const PUSH_OFF = `push ${OFF}`;
+  const disableTenant = ({ tenantId }: Account) =>
+    updateRows(
       stack.db,
-      tenantMembershipsTable,
-      { userId, tenantId },
-      {
-        projectionOnly: "test removes the membership row between queueing and sending",
-      },
+      tenantTable,
+      { isEnabled: false },
+      { id: tenantId },
+      { projectionOnly: "test disables the tenant between queueing and sending" },
     );
-    await runSendJobs();
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
+
+  test.each<[string, string, (person: Account) => unknown, string[]]>([
+    ["nothing", NOTICE, () => {}, ["email sent", "inApp sent", PUSH_OFF]],
+    [
+      "the message expired",
+      NOTICE,
+      () => hoursLater(61 / 60),
+      ["email skipped:expired", "inApp skipped:expired", PUSH_OFF],
+    ],
+    [
+      "the person left the tenant",
+      NOTICE,
+      (person) => leaveTenant(stack, person),
+      ["email skipped:not_a_member", "inApp skipped:not_a_member", PUSH_OFF],
+    ],
+    [
+      "the tenant was disabled",
+      NOTICE,
+      disableTenant,
+      ["email skipped:not_a_member", "inApp skipped:not_a_member", PUSH_OFF],
+    ],
+    [
+      "the person left the tenant, but it is about security",
+      SECURITY,
+      (person) => leaveTenant(stack, person),
+      ["email sent", "inApp sent"],
+    ],
+    [
+      "the person opted out of the mail",
+      NOTICE,
+      (person) => choose(person, NOTICE, "email", false),
+      [`email ${OFF}`, "inApp sent", PUSH_OFF],
+    ],
+    [
+      "the person asked for deletion and is in the grace period",
+      NOTICE,
+      (person) => setStatus(person, USER_STATUS.DeletionRequested),
+      ["email sent", "inApp sent", PUSH_OFF],
+    ],
+  ])("between queueing and sending: %s", async (_, type, happens, log) => {
+    const person = await member();
+    const jobs = await queueFor(person, type);
+    const isStamped = (job: Record<string, unknown>) =>
+      typeof job["queuedAt"] === "number" && job["recipientIsUser"] === true;
+    expect(jobs.every(isStamped)).toBe(true);
+    await happens(person);
+    await runSendJobs(person.tenantId, jobs);
+    expect(await logOf(person.tenantId)).toEqual(log);
+    const sent = log.filter((row) => row.endsWith(" sent")).map((row) => row.split(" ")[0]);
+    expect(sentTo.sort()).toEqual(sent.map((channel) => `${person.id}@${channel}.test`));
   });
 
-  test("a tenant that is disabled between queueing and sending sends nothing", async () => {
-    await seedTenant(stack.db, { id: tenantId, key: "catalog", name: "Catalog" });
-    const userId = await newMember();
-    await queueNotice(userId);
-    const setEnabled = (isEnabled: boolean) =>
-      updateRows(
-        stack.db,
-        tenantTable,
-        { isEnabled },
-        { id: tenantId },
-        {
-          projectionOnly: "test disables the tenant between queueing and sending",
-        },
-      );
-    await setEnabled(false);
-    try {
-      await runSendJobs();
-    } finally {
-      await setEnabled(true);
-    }
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
-  });
-
-  test("security is still sent after the person left the tenant", async () => {
-    const userId = await newMember();
-    await notifyUser(SECURITY, userId);
-    await deleteRows(
-      stack.db,
-      tenantMembershipsTable,
-      { userId, tenantId },
-      {
-        projectionOnly: "test removes the membership row between queueing and sending",
-      },
-    );
-    await runSendJobs();
-    expect(sentTo.sort()).toEqual([`${userId}@email.test`, `${userId}@inApp.test`]);
-  });
-
-  test("a person who opted out between queueing and sending gets nothing", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    await setPreference(userId, NOTICE, "email", false);
-    await runSendJobs();
-    expect(sentTo).toEqual([`${userId}@inApp.test`]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
-  });
-
-  for (const [label, type] of [
-    ["security", SECURITY],
-    ["notice", NOTICE],
-  ] as const) {
-    test(`a person deleted between queueing and sending gets nothing (${label}), without an address in the event`, async () => {
-      const userId = await newMember();
-      await notifyUser(type, userId);
-      await updateRows(
-        stack.db,
-        userTable,
-        { status: USER_STATUS.Deleted },
-        { id: userId },
-        {
-          projectionOnly: "test marks the user deleted between queueing and sending",
-        },
-      );
-      await runSendJobs();
+  test.each([SECURITY, NOTICE])(
+    "%s to a person deleted in between goes nowhere and keeps no address",
+    async (type) => {
+      const person = await member();
+      const jobs = await queueFor(person, type);
+      await setStatus(person, USER_STATUS.Deleted);
+      await runSendJobs(person.tenantId, jobs);
       expect(sentTo).toEqual([]);
-      // push is off by default for the notice and was never queued
-      const rows = (await attempts(type, userId)).filter((row) => row.channel !== "push");
-      expect(rows.map((row) => row.channel).sort()).toEqual(["email", "inApp"]);
-      for (const row of rows) {
-        expect(row.status).toBe("skipped");
-        expect(row.error).toBe("recipient_deleted");
-        expect(row.recipientAddress).toBeNull();
-      }
-    });
-  }
-
-  test("a person in the grace period before deletion still counts as present", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    await updateRows(
-      stack.db,
-      userTable,
-      { status: USER_STATUS.DeletionRequested },
-      { id: userId },
-      {
-        projectionOnly: "test puts the user into the deletion grace period",
-      },
-    );
-    await runSendJobs();
-    expect(sentTo).toHaveLength(2);
-  });
+      const log = await selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
+        tenantId: person.tenantId,
+      });
+      // Push is off by default for the notice and was never queued.
+      const queued = log.filter((row) => row.channel !== "push");
+      expect(queued.map((row) => row.channel).sort()).toEqual(["email", "inApp"]);
+      const deleted = { status: "skipped", error: "recipient_deleted", recipientAddress: null };
+      expect(queued).toMatchObject([deleted, deleted]);
+    },
+  );
 
   test("a payload from before the re-check runs unchanged", async () => {
-    const userId = await newMember();
-    await queueNotice(userId);
-    const old = dispatched
-      .filter((entry) => entry.name === DeliveryJobs.send)
-      .map(({ payload: { queuedAt: _q, recipientIsUser: _r, ...rest } }) => rest);
-    setSystemTime(new Date(Date.now() + 10 * 24 * 60 * 60_000));
-    await deleteRows(
-      stack.db,
-      tenantMembershipsTable,
-      { userId, tenantId },
-      {
-        projectionOnly: "test removes the membership row of an old payload's recipient",
-      },
-    );
-    for (const payload of old) await deliverySendJob(payload, jobContext());
-    expect(sentTo).toHaveLength(2);
-  });
-});
-
-describe("wildcard rows and category consent", () => {
-  test("a switched-off (name, *) row beats an enabled (category, email) row", async () => {
-    const userId = await newMember();
-    await setPreference(userId, "category:updates", "email", true);
-    await setPreference(userId, NOTICE, "*", false);
-    await notifyUser(NOTICE, userId);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
-    await runSendJobs();
-    expect(sentTo.filter((address) => address.endsWith("@email.test"))).toEqual([]);
-  });
-
-  test("an exact (name, email) row still beats a switched-off (name, *) row", async () => {
-    const userId = await newMember();
-    await setPreference(userId, NOTICE, "*", false);
-    await setPreference(userId, NOTICE, "email", true);
-    await notifyUser(NOTICE, userId);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("queued");
-  });
-
-  test("marketing consent on the category is void while a wildcard of the name is off", async () => {
-    const userId = await newMember();
-    await setPreference(userId, "category:promos", "push", true);
-    await setPreference(userId, MARKETING, "*", false);
-    await notifyUser(MARKETING, userId);
-    expect(await outcome(MARKETING, userId)).toEqual({ push: "skipped:preference_disabled" });
+    const person = await member();
+    const jobs = await queueFor(person);
+    const old = jobs.map(({ queuedAt: _q, recipientIsUser: _r, ...rest }) => rest);
+    hoursLater(10 * 24);
+    await leaveTenant(stack, person);
+    await runSendJobs(person.tenantId, old);
+    expect(sentTo.sort()).toEqual([`${person.id}@email.test`, `${person.id}@inApp.test`]);
   });
 });
 
 describe("only when unread", () => {
-  async function queueWhenUnread(): Promise<{ userId: string; emailJob: Dispatched }> {
-    const userId = await newMember();
-    expect((await setPreferenceMode(userId, NOTICE, "email", "when-unread")).ok).toBe(true);
-    await notifyUser(NOTICE, userId);
-    const emailJob = dispatched.find(
-      (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
+  const AFTER_THE_WAIT = (WHEN_UNREAD_WAIT_MS + 1000) / 3_600_000;
+
+  test.each<
+    [string, { read?: "it" | "another"; hours?: number; cannotWait?: true; mode?: string }, string]
+  >([
+    ["an unread message is sent after the wait", { hours: AFTER_THE_WAIT }, "sent"],
+    ["a read one is not", { read: "it", hours: AFTER_THE_WAIT }, "skipped:already_read"],
+    [
+      "reading another notification does not stop the mail",
+      { read: "another", hours: AFTER_THE_WAIT },
+      "sent",
+    ],
+    [
+      "a job that cannot wait decides right away instead of failing",
+      { read: "it", cannotWait: true },
+      "skipped:already_read",
+    ],
+    ["expired by then: ends as expired, not as unread", { hours: 61 / 60 }, "skipped:expired"],
+    ["switched back to immediate: the mail goes at once", { mode: "immediate" }, "sent"],
+    ["before that the job waits the full time", {}, "queued"],
+  ])("%s", async (_, { read, hours = 0, cannotWait, mode }, fate) => {
+    const person = await member();
+    const { id: userId, tenantId } = person;
+    await choose(person, NOTICE, "email", "when-unread");
+    const queuedAt = Date.now();
+    setSystemTime(new Date(queuedAt));
+    const [mailJob] = (await queueFor(person)).filter((job) => job["channelName"] === "email");
+    if (!mailJob) throw new Error("no mail job was queued");
+    if (read) {
+      const notifyCallId = read === "it" ? String(mailJob["notifyCallId"]) : "some-other-call";
+      const message = { tenantId, userId, notificationType: NOTICE, title: "T", body: "B" };
+      await insertOne(stack.db, inAppMessagesTable, { ...message, isRead: true, notifyCallId });
+    }
+    if (mode) await choose(person, NOTICE, "email", mode);
+    hoursLater(hours);
+    const delays: number[] = [];
+    const deferral = { canDefer: !cannotWait, onDefer: (delay: number) => delays.push(delay) };
+    const result = await deliverySendJob(mailJob, jobContext(tenantId, deferral));
+
+    const waits = fate === "queued";
+    expect(delays).toEqual(waits ? [WHEN_UNREAD_WAIT_MS] : []);
+    expect(result).toEqual(
+      waits ? { kind: "job-deferral", delayMs: WHEN_UNREAD_WAIT_MS } : undefined,
     );
-    if (emailJob === undefined) throw new Error("no email job was queued");
-    return { userId, emailJob };
-  }
-
-  async function markReadInApp(userId: string, notifyCallId: unknown): Promise<void> {
-    await insertOne(stack.db, inAppMessagesTable, {
-      tenantId,
-      userId,
-      notificationType: NOTICE,
-      title: "T",
-      body: "B",
-      isRead: true,
-      notifyCallId: String(notifyCallId),
-    });
-  }
-
-  test("the job waits the full time before it looks at the read state", async () => {
-    const { emailJob } = await queueWhenUnread();
-    const delays: number[] = [];
-    const result = await deliverySendJob(emailJob.payload, jobContext({ delays }));
-    expect(result).toMatchObject({ kind: "job-deferral" });
-    expect(delays).toHaveLength(1);
-    expect(delays[0]).toBeGreaterThan(WHEN_UNREAD_WAIT_MS - 60_000);
-    expect(delays[0]).toBeLessThanOrEqual(WHEN_UNREAD_WAIT_MS);
-    expect(sentTo).toEqual([]);
-  });
-
-  test("after the wait an unread message is sent by mail", async () => {
-    const { userId, emailJob } = await queueWhenUnread();
-    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 1000));
-    const delays: number[] = [];
-    await deliverySendJob(emailJob.payload, jobContext({ delays }));
-    expect(delays).toEqual([]);
-    expect(sentTo).toEqual([`${userId}@email.test`]);
-  });
-
-  test("after the wait a message that was read in the app is not sent", async () => {
-    const { userId, emailJob } = await queueWhenUnread();
-    await markReadInApp(userId, emailJob.payload["notifyCallId"]);
-    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 1000));
-    await deliverySendJob(emailJob.payload, jobContext({ delays: [] }));
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:already_read");
-  });
-
-  test("reading another notification does not stop the mail", async () => {
-    const { userId, emailJob } = await queueWhenUnread();
-    await markReadInApp(userId, "some-other-call");
-    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 1000));
-    await deliverySendJob(emailJob.payload, jobContext({ delays: [] }));
-    expect(sentTo).toEqual([`${userId}@email.test`]);
-  });
-
-  test("a job that cannot wait decides right away instead of failing", async () => {
-    const { userId, emailJob } = await queueWhenUnread();
-    await markReadInApp(userId, emailJob.payload["notifyCallId"]);
-    await deliverySendJob(emailJob.payload, jobContext());
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:already_read");
-  });
-
-  test("when the message is expired by then it ends as expired, not as unread", async () => {
-    const { userId, emailJob } = await queueWhenUnread();
-    setSystemTime(new Date(Date.now() + 61 * 60_000));
-    await deliverySendJob(emailJob.payload, jobContext({ delays: [] }));
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:expired");
-  });
-
-  test("a person who switches back to immediate while the job waits gets the mail at once", async () => {
-    const { userId, emailJob } = await queueWhenUnread();
-    await setPreferenceMode(userId, NOTICE, "email", "immediate");
-    const delays: number[] = [];
-    await deliverySendJob(emailJob.payload, jobContext({ delays }));
-    expect(delays).toEqual([]);
-    expect(sentTo).toEqual([`${userId}@email.test`]);
-  });
-
-  test("when-unread is refused where it cannot work", async () => {
-    const userId = await newMember();
-    expect((await setPreferenceMode(userId, NOTICE, "push", "when-unread")).ok).toBe(false);
-    expect((await setPreferenceMode(userId, ALARM, "email", "when-unread")).ok).toBe(false);
-    expect(
-      (
-        await stack.http.write(
-          "delivery:write:set-preference",
-          { notificationType: NOTICE, channel: "email", enabled: true, mode: "never" },
-          createTestUser({ id: userId, tenantId }),
-        )
-      ).ok,
-    ).toBe(false);
-  });
-
-  test("old setPreference calls keep their behaviour", async () => {
-    const userId = await newMember();
-    await setPreference(userId, NOTICE, "email", false);
-    await notifyUser(NOTICE, userId);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
+    expect(sentTo).toEqual(fate === "sent" ? [`${userId}@email.test`] : []);
+    expect(await logOf(tenantId, { channel: "email" })).toEqual([`email ${fate}`]);
   });
 });
 
-describe("delivery catalog :: platform recipients in the system tenant", () => {
-  // A SystemAdmin belongs to the platform by role; a membership row elsewhere does not matter.
-  async function newOperator(tag: string, memberOf: TenantId): Promise<string> {
-    const { id } = await seedUser(stack.db, {
-      email: `operator-${tag}@example.com`,
-      displayName: `Operator ${tag}`,
-      passwordHash: "x",
-      emailVerified: true,
-      roles: ["SystemAdmin"],
-    });
-    await seedTenant(stack.db, { id: memberOf, key: `t-${memberOf}`, name: "Tenant" });
-    await seedTenantMembership(stack.db, { userId: id, tenantId: memberOf, roles: ["Member"] });
-    return id;
-  }
-
-  const notifyIn = (tenant: TenantId, userId: string) =>
-    service.notify(
-      NOTICE,
-      { to: userId, data: { title: "T", body: "B" } },
-      createSystemUser(tenant),
-      tenant,
-    );
-
-  const setStatus = (userId: string, status: string) =>
-    updateRows(
-      stack.db,
-      userTable,
-      { status },
-      { id: userId },
-      { projectionOnly: "test changes the account state between queueing and sending" },
-    );
-
-  test("an active SystemAdmin without a membership in the system tenant is sent the mail", async () => {
-    const home = testTenantId(9731);
-    await seedTenant(stack.db, { id: home, key: "ops-home", name: "Ops Home" });
-    const userId = await newOperator("active", home);
-    await notifyIn(SYSTEM_TENANT_ID, userId);
-    await runSendJobs(SYSTEM_TENANT_ID);
-    expect(sentTo).toContain(`${userId}@email.test`);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("sent");
-  });
-
-  test("an ordinary person without a membership in the system tenant is still skipped there", async () => {
-    const userId = await newMember();
-    await notifyIn(SYSTEM_TENANT_ID, userId);
-    await runSendJobs(SYSTEM_TENANT_ID);
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
-  });
-
-  test("a restricted SystemAdmin gets nothing in the system tenant", async () => {
-    const home = testTenantId(9732);
-    await seedTenant(stack.db, { id: home, key: "ops-restricted", name: "Ops Restricted" });
-    const userId = await newOperator("restricted", home);
-    await notifyIn(SYSTEM_TENANT_ID, userId);
-    await setStatus(userId, USER_STATUS.Restricted);
-    await runSendJobs(SYSTEM_TENANT_ID);
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
-  });
-
-  test("a deleted SystemAdmin gets nothing in the system tenant", async () => {
-    const home = testTenantId(9733);
-    await seedTenant(stack.db, { id: home, key: "ops-deleted", name: "Ops Deleted" });
-    const userId = await newOperator("deleted", home);
-    await notifyIn(SYSTEM_TENANT_ID, userId);
-    await setStatus(userId, USER_STATUS.Deleted);
-    await runSendJobs(SYSTEM_TENANT_ID);
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:recipient_deleted");
-  });
-
-  test("a SystemAdmin who is no member of an ordinary tenant is still skipped there", async () => {
-    const home = testTenantId(9734);
-    const other = testTenantId(9735);
-    await seedTenant(stack.db, { id: home, key: "ops-other-home", name: "Ops Other Home" });
-    await seedTenant(stack.db, { id: other, key: "ops-other", name: "Ops Other" });
-    const userId = await newOperator("elsewhere", home);
-    await notifyIn(other, userId);
-    await runSendJobs(other);
-    expect(sentTo).toEqual([]);
-    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
+// A SystemAdmin belongs to the platform by role; a membership elsewhere does not matter.
+describe("platform recipients without a membership in the receiving tenant", () => {
+  test.each<[string, string[], "system" | "other", string | undefined, string]>([
+    ["an active SystemAdmin gets it", ["SystemAdmin"], "system", undefined, "sent"],
+    ["an ordinary person does not", [], "system", undefined, "skipped:not_a_member"],
+    [
+      "a restricted SystemAdmin does not",
+      ["SystemAdmin"],
+      "system",
+      USER_STATUS.Restricted,
+      "skipped:not_a_member",
+    ],
+    [
+      "a deleted SystemAdmin does not",
+      ["SystemAdmin"],
+      "system",
+      USER_STATUS.Deleted,
+      "skipped:recipient_deleted",
+    ],
+    [
+      "a SystemAdmin does not in an ordinary tenant",
+      ["SystemAdmin"],
+      "other",
+      undefined,
+      "skipped:not_a_member",
+    ],
+  ])("%s (%j, %s tenant, %p)", async (_, globalRoles, where, status, fate) => {
+    const person = await member(undefined, { globalRoles });
+    const tenantId = where === "system" ? SYSTEM_TENANT_ID : await storedTenant(stack);
+    const jobs = await queueFor(person, NOTICE, tenantId);
+    if (status) await setStatus(person, status);
+    await runSendJobs(tenantId, jobs);
+    const sent = [`${person.id}@email.test`, `${person.id}@inApp.test`];
+    expect(sentTo.sort()).toEqual(fate === "sent" ? sent : []);
+    expect(await logOf(tenantId, { recipientId: person.id })).toEqual([
+      `email ${fate}`,
+      `inApp ${fate}`,
+      `push ${OFF}`,
+    ]);
   });
 });

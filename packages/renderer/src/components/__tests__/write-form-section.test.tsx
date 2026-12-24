@@ -1,16 +1,16 @@
+// A writeForm section of a detail screen: where its parts are drawn, what it writes, and which
+// failures it announces in a banner.
+
 import { describe, expect, test } from "bun:test";
-import type {
-  EditWriteFormSection,
-  EntityDefinition,
-  EntityEditScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
+import type { EditWriteFormSection } from "@cosmicdrift/kumiko-framework/ui-types";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createRouteMemoryStore, RouteMemoryScope } from "../../context/route-memory-context.tsx";
 import {
   computeEditViewModel,
-  type Dispatcher,
+  type DispatcherError,
+  type EditFieldViewModel,
   type EditWriteFormSectionViewModel,
 } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
@@ -25,506 +25,296 @@ import {
   PrimitivesProvider,
   type SectionProps,
 } from "../../primitives.tsx";
-import {
-  createMockDispatcher,
-  createStubPrimitives,
-  type MockWriteHandler,
-} from "../../testing.ts";
+import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
 import { WriteFormSection } from "../write-form-section.tsx";
 
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
-const noop = () => {};
 
-const testFillContainer: CorePrimitives["FillContainer"] = ({ children, dataAttributes }) => (
+const TestFillContainer: CorePrimitives["FillContainer"] = ({ children, dataAttributes }) => (
   <div {...dataAttributes}>{children}</div>
 );
 
-const testButton: ComponentType<ButtonProps> = ({ children, onClick, testId, disabled, icon }) => (
+const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId, disabled, icon }) => (
   <button type="button" data-testid={testId} data-icon={icon} onClick={onClick} disabled={disabled}>
     {children}
   </button>
 );
 
-const testInput: ComponentType<InputProps> = (props) =>
+const TestInput: ComponentType<InputProps> = (props) =>
   props.kind === "text" ? (
     <input
-      aria-label={props.name}
       data-testid={`input-${props.name}`}
       value={props.value}
       onChange={(e) => props.onChange(e.target.value)}
     />
   ) : null;
 
-const testBanner: ComponentType<BannerProps> = ({ children, testId }) => (
+const TestBanner: ComponentType<BannerProps> = ({ children, testId }) => (
   <div data-testid={testId}>{children}</div>
 );
 
-// Mirrors DefaultSection's real actions slot closely enough to let tests
-// assert caller actions land in the title row, apart from the body.
-// Also renders subtitle into the DOM (like DefaultSection's own subtitle
-// slot) so description-passthrough tests prove real render output, not just
-// a captured prop.
-const testSection: ComponentType<SectionProps> = ({ testId, subtitle, children, actions }) => (
-  <div data-testid={testId}>
-    {subtitle !== undefined && (
-      <p data-testid={testId !== undefined ? `${testId}-subtitle` : undefined}>{subtitle}</p>
-    )}
-    <div data-testid={testId !== undefined ? `${testId}-body` : undefined}>{children}</div>
-    {actions !== undefined && (
-      <div data-testid={testId !== undefined ? `${testId}-actions` : undefined}>{actions}</div>
-    )}
-  </div>
-);
-
-// Mirrors DefaultCard's slots (title/subtitle/headerActions/footer) closely enough
-// to distinguish "framed via Card" from "framed via Section" in tests —
-// tabs mode (hideTitle) uses Card because Section flattens inside this
-// component's host Form.
-const testCard: ComponentType<CardProps> = ({ testId, slots, children }) => (
-  <div data-testid={testId}>
-    {slots?.title !== undefined && (
-      <h3 data-testid={testId !== undefined ? `${testId}-title` : undefined}>{slots.title}</h3>
-    )}
-    {slots?.subtitle !== undefined && (
-      <p data-testid={testId !== undefined ? `${testId}-subtitle` : undefined}>{slots.subtitle}</p>
-    )}
-    <div data-testid={testId !== undefined ? `${testId}-body` : undefined}>{children}</div>
-    {slots?.headerActions !== undefined && (
-      <div data-testid={testId !== undefined ? `${testId}-actions` : undefined}>
-        {slots.headerActions}
-      </div>
-    )}
-    {slots?.footer !== undefined && <div>{slots.footer}</div>}
-  </div>
-);
-
-function testPrimitives(): CorePrimitives {
-  return createStubPrimitives({
-    Button: testButton,
-    Banner: testBanner,
-    Field: passChildren,
-    Input: testInput,
-    Section: testSection,
-    Card: testCard,
-    Grid: passChildren,
-    GridCell: passChildren,
-    FillContainer: testFillContainer,
-  });
-}
-
-function stubDispatcher(writeImpl?: MockWriteHandler): {
-  dispatcher: Dispatcher;
-  writes: Array<{ type: string; payload: unknown }>;
-} {
-  const writes: Array<{ type: string; payload: unknown }> = [];
-  const dispatcher: Dispatcher = createMockDispatcher({
-    write: async (type, payload) => {
-      writes.push({ type, payload });
-      if (writeImpl) return writeImpl(type, payload);
-      return { isSuccess: true, data: { id: "n1" } };
-    },
-    query: async () => ({ isSuccess: true, data: {} }),
-    batch: async () => ({ isSuccess: true, results: [] }),
-  });
-  return { dispatcher, writes };
-}
-
-const noteSection: EditWriteFormSectionViewModel = {
-  kind: "writeForm",
-  title: "Add note",
-  columns: 1,
-  handler: "orders:write:add-note",
-  fields: [
-    {
-      field: "note",
-      label: "Note",
-      type: "text",
-      value: "",
-      visible: true,
-      readOnly: false,
-      required: true,
-    },
-  ],
+type Slots = Pick<SectionProps, "subtitle" | "actions" | "children" | "testId"> & {
+  readonly title?: ReactNode;
+  readonly footer?: ReactNode;
+  readonly frame: "section" | "card";
 };
 
-function renderWriteForm(
-  section: EditWriteFormSectionViewModel,
-  dispatcher: Dispatcher,
-  onSubmitted: () => void,
+/** The slots of the real Section and Card, each in an element of its own. */
+const Slotted = ({ frame, testId, title, subtitle, actions, children, footer }: Slots) => (
+  <div data-testid={testId} data-frame={frame}>
+    {title !== undefined && <h3 data-testid={`${testId}-title`}>{title}</h3>}
+    {subtitle !== undefined && <p data-testid={`${testId}-subtitle`}>{subtitle}</p>}
+    <div data-testid={`${testId}-body`}>{children}</div>
+    {actions !== undefined && <div data-testid={`${testId}-actions`}>{actions}</div>}
+    {footer}
+  </div>
+);
+
+const TestSection: ComponentType<SectionProps> = (props) => <Slotted {...props} frame="section" />;
+
+const TestCard: ComponentType<CardProps> = ({ slots, children, testId }) => (
+  <Slotted
+    frame="card"
+    testId={testId}
+    title={slots?.title}
+    subtitle={slots?.subtitle}
+    actions={slots?.headerActions}
+    footer={slots?.footer}
+  >
+    {children}
+  </Slotted>
+);
+
+const primitives = createStubPrimitives({
+  Button: TestButton,
+  Banner: TestBanner,
+  Field: passChildren,
+  Input: TestInput,
+  Section: TestSection,
+  Card: TestCard,
+  Grid: passChildren,
+  GridCell: passChildren,
+  FillContainer: TestFillContainer,
+});
+
+const textField = (field: string, overrides: Partial<EditFieldViewModel> = {}) => ({
+  field,
+  label: field,
+  type: "text",
+  value: "",
+  visible: true,
+  readOnly: false,
+  required: true,
+  ...overrides,
+});
+
+const HANDLER = "orders:write:add-note";
+const untitledSection: EditWriteFormSectionViewModel = {
+  kind: "writeForm",
+  columns: 1,
+  handler: HANDLER,
+  fields: [textField("note")],
+};
+const noteSection = { ...untitledSection, title: "Add note" };
+
+type FormProps = Partial<ComponentProps<typeof WriteFormSection>>;
+
+/** Mounts one form per entry of `forms`; `failWith` lets every write fail. */
+function showForms(
+  forms: readonly FormProps[],
+  setup: { failWith?: Partial<DispatcherError>; frame?: (children: ReactNode) => ReactNode } = {},
 ) {
-  return render(
+  const { failWith, frame = (children) => children } = setup;
+  const writes: { readonly type: string; readonly payload: unknown }[] = [];
+  let submitted = 0;
+  const dispatcher = createMockDispatcher({
+    write: (type, payload) => {
+      writes.push({ type, payload });
+      if (failWith === undefined) return { isSuccess: true, data: { id: "n1" } };
+      const conflict = { code: "conflict", httpStatus: 409, i18nKey: "x", message: "conflict" };
+      return { isSuccess: false, error: { ...conflict, ...failWith } };
+    },
+  });
+  const view = render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en-US" })}
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={dispatcher}>
-        <PrimitivesProvider value={testPrimitives()}>
-          <WriteFormSection section={section} featureName="orders" onSubmitted={onSubmitted} />
+        <PrimitivesProvider value={primitives}>
+          {frame(
+            forms.map((form, index) => (
+              <WriteFormSection
+                key={String(index)}
+                section={noteSection}
+                featureName="orders"
+                onSubmitted={() => {
+                  submitted += 1;
+                }}
+                {...form}
+              />
+            )),
+          )}
         </PrimitivesProvider>
       </DispatcherProvider>
     </LocaleProvider>,
   );
+  return {
+    ...view,
+    writes,
+    submittedCount: () => submitted,
+    type: (value: string) => fireEvent.change(note(), { target: { value } }),
+    submit: () => act(async () => fireEvent.click(submitButton())),
+  };
 }
 
-describe("WriteFormSection", () => {
-  test("submit button renders in the body after the fields; caller actions stay in the title row", () => {
-    const { dispatcher } = stubDispatcher();
-    render(
-      <LocaleProvider
-        resolver={createStaticLocaleResolver({ locale: "en-US" })}
-        fallbackBundles={[kumikoDefaultTranslations]}
-      >
-        <DispatcherProvider dispatcher={dispatcher}>
-          <PrimitivesProvider value={testPrimitives()}>
-            <WriteFormSection
-              section={noteSection}
-              featureName="orders"
-              onSubmitted={noop}
-              actions={<button type="button" data-testid="caller-action" />}
-            />
-          </PrimitivesProvider>
-        </DispatcherProvider>
-      </LocaleProvider>,
-    );
+const part = (slot: string) => screen.queryByTestId(`write-form-Add note-${slot}`);
+const note = () => screen.getByTestId("input-note");
+const submitButton = () => screen.getByTestId("write-form-section-submit");
+const errorBanner = () => screen.queryByTestId("write-form-section-error");
 
-    const actions = rtlScreen.getByTestId("write-form-Add note-actions");
-    const body = rtlScreen.getByTestId("write-form-Add note-body");
-    const button = rtlScreen.getByTestId("write-form-section-submit");
-    const field = rtlScreen.getByTestId("input-note");
-
-    expect(body.contains(button)).toBe(true);
-    expect(actions.contains(button)).toBe(false);
-    expect(actions.contains(rtlScreen.getByTestId("caller-action"))).toBe(true);
-    expect(field.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(button.dataset["icon"]).toBeUndefined();
+describe("the parts of the form", () => {
+  test("submit follows the fields in the body, caller actions stay in the title row", () => {
+    showForms([{ actions: <i data-testid="caller-action" /> }]);
+    expect(part("body")?.contains(submitButton())).toBe(true);
+    expect(part("actions")?.contains(submitButton())).toBe(false);
+    expect(part("actions")?.contains(screen.getByTestId("caller-action"))).toBe(true);
+    const order = note().compareDocumentPosition(submitButton());
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(submitButton().dataset["icon"]).toBeUndefined();
   });
 
-  test("untitled sections get distinct testIds keyed by their write handler", () => {
-    const { dispatcher } = stubDispatcher();
-    const { title: _title, ...untitled } = noteSection;
-    renderWriteForm({ ...untitled, handler: "orders:write:first" }, dispatcher, noop);
-    renderWriteForm({ ...untitled, handler: "orders:write:second" }, dispatcher, noop);
-
-    rtlScreen.getByTestId("write-form-orders:write:first");
-    rtlScreen.getByTestId("write-form-orders:write:second");
+  // Section flattens to a borderless divider inside the host form, so a tab needs the Card.
+  test("hideTitle (tabs) frames the form with an untitled Card", () => {
+    showForms([{ hideTitle: true }]);
+    expect(screen.getByTestId("write-form-Add note").dataset["frame"]).toBe("card");
+    expect(part("title")).toBeNull();
+    expect(part("actions")).toBeNull();
+    expect(part("body")?.contains(submitButton())).toBe(true);
   });
 
-  test("submit dispatches through the section's configured write handler with the entered values", async () => {
-    const { dispatcher, writes } = stubDispatcher();
-    let submittedCount = 0;
-    renderWriteForm(noteSection, dispatcher, () => {
-      submittedCount += 1;
+  test("untitled forms get test ids from their write handler", () => {
+    const handlers = ["orders:write:first", "orders:write:second"];
+    showForms(handlers.map((handler) => ({ section: { ...untitledSection, handler } })));
+    for (const handler of handlers) screen.getByTestId(`write-form-${handler}`);
+  });
+
+  // The toast offset keys on the marker.
+  test.each([
+    ["is sticky and carries the marker", false, 1],
+    ["inside a drawer is not sticky", true, 0],
+  ])("a footer %s", (_name, insideDrawer, markers) => {
+    const { container } = showForms([{ section: { ...noteSection, placement: "footer" } }], {
+      frame: (children) => (
+        <InsideDrawerProvider value={insideDrawer}>{children}</InsideDrawerProvider>
+      ),
     });
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "Called back" } });
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-
-    await waitFor(() => expect(submittedCount).toBe(1));
-    expect(writes).toEqual([{ type: "orders:write:add-note", payload: { note: "Called back" } }]);
+    expect(container.querySelectorAll("[data-kumiko-sticky-footer]")).toHaveLength(markers);
   });
 
-  test("a failed write surfaces the error banner and does not call onSubmitted", async () => {
-    const { dispatcher } = stubDispatcher(async () => ({
-      isSuccess: false,
-      error: { code: "conflict", httpStatus: 409, i18nKey: "errors.conflict", message: "conflict" },
-    }));
-    let submittedCount = 0;
-    renderWriteForm(noteSection, dispatcher, () => {
-      submittedCount += 1;
-    });
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "x" } });
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-
-    await waitFor(() => rtlScreen.getByTestId("write-form-section-error"));
-    expect(submittedCount).toBe(0);
-  });
-
-  test("a server issue on a rendered field shows inline only, no banner", async () => {
-    const { dispatcher, writes } = stubDispatcher(async () => ({
-      isSuccess: false,
-      error: {
-        code: "validation_failed",
-        httpStatus: 400,
-        i18nKey: "errors.validation",
-        message: "invalid",
-        details: {
-          fields: [
-            { path: "note", code: "too_long", i18nKey: "errors.too_long", message: "too long" },
-          ],
-        },
-      },
-    }));
-    renderWriteForm(noteSection, dispatcher, noop);
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "x" } });
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-
-    await waitFor(() => expect(writes.length).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(rtlScreen.queryByTestId("write-form-section-error")).toBeNull();
-  });
-
-  test("a server issue no rendered field can show (version) keeps the error banner", async () => {
-    const { dispatcher } = stubDispatcher(async () => ({
-      isSuccess: false,
-      error: {
-        code: "validation_failed",
-        httpStatus: 400,
-        i18nKey: "errors.validation",
-        message: "invalid",
-        details: {
-          fields: [{ path: "version", code: "stale", i18nKey: "errors.stale", message: "stale" }],
-        },
-      },
-    }));
-    renderWriteForm(noteSection, dispatcher, noop);
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "x" } });
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-
-    await waitFor(() => rtlScreen.getByTestId("write-form-section-error"));
-  });
-
-  test("typing into a field dismisses the error banner", async () => {
-    const { dispatcher } = stubDispatcher(async () => ({
-      isSuccess: false,
-      error: { code: "conflict", httpStatus: 409, i18nKey: "errors.conflict", message: "conflict" },
-    }));
-    renderWriteForm(noteSection, dispatcher, noop);
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "x" } });
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-    await waitFor(() => rtlScreen.getByTestId("write-form-section-error"));
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "xy" } });
-
-    await waitFor(() => expect(rtlScreen.queryByTestId("write-form-section-error")).toBeNull());
-  });
-
-  test("submit is blocked by schema validation when a required field is left empty", async () => {
-    const { dispatcher, writes } = stubDispatcher();
-    renderWriteForm(noteSection, dispatcher, () => {
-      throw new Error("must not submit while required field is empty");
-    });
-
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-
-    await waitFor(() => expect(writes).toHaveLength(0));
-  });
-
-  // Pins the only route a writeForm section has to thread the host record's
-  // id into its payload (see EditWriteFormSection.handler's doc): a
-  // visible:false field never renders an input, but its resolved value still
-  // seeds `initial` and so rides along in the submit payload untouched.
-  test("a visible:false field's prefilled value rides along in the submit payload", async () => {
-    const sectionWithHiddenId: EditWriteFormSectionViewModel = {
-      ...noteSection,
-      fields: [
-        {
-          field: "orderId",
-          label: "Order",
-          type: "text",
-          value: "order-42",
-          visible: false,
-          readOnly: false,
-          required: false,
-        },
-        ...noteSection.fields,
-      ],
-    };
-    const { dispatcher, writes } = stubDispatcher();
-    renderWriteForm(sectionWithHiddenId, dispatcher, noop);
-
-    expect(rtlScreen.queryByTestId("input-orderId")).toBeNull();
-
-    fireEvent.change(rtlScreen.getByLabelText("note"), { target: { value: "hi" } });
-    fireEvent.click(rtlScreen.getByTestId("write-form-section-submit"));
-
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]?.payload).toEqual({ orderId: "order-42", note: "hi" });
-  });
-});
-
-// Tabs mode (hideTitle) frames through Card instead of Section — Section
-// flattens to a borderless divider inside the host RenderEdit's own Form,
-// which would otherwise leave the submit button with no card chrome.
-describe("WriteFormSection — tabs mode (hideTitle)", () => {
-  test("renders via Card, no title text, submit button lands in the body after the fields", () => {
-    const { dispatcher } = stubDispatcher();
-    render(
-      <LocaleProvider
-        resolver={createStaticLocaleResolver({ locale: "en-US" })}
-        fallbackBundles={[kumikoDefaultTranslations]}
-      >
-        <DispatcherProvider dispatcher={dispatcher}>
-          <PrimitivesProvider value={testPrimitives()}>
-            <WriteFormSection
-              section={noteSection}
-              featureName="orders"
-              onSubmitted={noop}
-              hideTitle
-            />
-          </PrimitivesProvider>
-        </DispatcherProvider>
-      </LocaleProvider>,
-    );
-
-    expect(rtlScreen.queryByTestId("write-form-Add note-title")).toBeNull();
-    const body = rtlScreen.getByTestId("write-form-Add note-body");
-    const button = rtlScreen.getByTestId("write-form-section-submit");
-    expect(body.contains(button)).toBe(true);
-    expect(rtlScreen.queryByTestId("write-form-Add note-actions")).toBeNull();
-  });
-});
-
-// section.description exists on EditWriteFormSection to make a self-service
-// write form usable without training (same doc-promise as EditFieldsSection),
-// but WriteFormSection never read it — the ViewModel translated it correctly,
-// the renderer just dropped it on the floor. Built through the real
-// computeEditViewModel pipeline (not a hand-built ViewModel) to prove the
-// full Spec -> ViewModel -> Renderer path, matching render-edit-screen-
-// description.test.tsx's approach for the sibling entityEdit-level bug.
-describe("WriteFormSection — section.description as subtitle", () => {
-  function computeNoteSection(
-    descriptionSpec: string,
-    translate: (key: string) => string,
-  ): EditWriteFormSectionViewModel {
-    const sectionSpec: EditWriteFormSection = {
+  // Through the real view model: spec, translation and renderer together.
+  test.each([
+    ["plain text", "Why you add this note.", "Why you add this note."],
+    ["a known key", "orders:explainer", "Visible to the whole team."],
+  ])("the description as subtitle: %s", (_name, description, expected) => {
+    const spec: EditWriteFormSection = {
       kind: "writeForm",
       title: "Add note",
-      description: descriptionSpec,
-      columns: 1,
-      handler: "orders:write:add-note",
+      description,
+      handler: HANDLER,
       fieldDefs: {
-        note: {
-          type: "text",
-          maxLength: 500,
-          required: true,
-          searchable: false,
-          sortable: false,
-        },
+        note: { type: "text", maxLength: 9, required: true, searchable: false, sortable: false },
       },
       fields: ["note"],
     };
-    const screen: EntityEditScreenDefinition = {
-      id: "order-detail",
-      type: "entityEdit",
-      entity: "order",
-      layout: { sections: [sectionSpec] },
-    };
-    const entity: EntityDefinition = { name: "emptyItem", fields: {} };
-    const viewModel = computeEditViewModel({
-      screen,
-      entity,
+    const [section] = computeEditViewModel({
+      screen: { id: "order", type: "entityEdit", entity: "order", layout: { sections: [spec] } },
+      entity: { fields: {} },
       values: {},
-      translate,
+      translate: (key) => (key === "orders:explainer" ? "Visible to the whole team." : key),
       featureName: "orders",
-    });
-    const section = viewModel.sections[0];
+    }).sections;
     if (section?.kind !== "writeForm") throw new Error("expected a writeForm section");
-    return section;
-  }
-
-  test("a plain-text description renders as the section's subtitle", () => {
-    const { dispatcher } = stubDispatcher();
-    const section = computeNoteSection("Explain why you're adding this note.", (key) => key);
-
-    renderWriteForm(section, dispatcher, noop);
-
-    expect(rtlScreen.getByTestId("write-form-Add note-subtitle").textContent).toBe(
-      "Explain why you're adding this note.",
-    );
-  });
-
-  test("a description that is a known i18n key renders translated, not as the raw key", () => {
-    const { dispatcher } = stubDispatcher();
-    const translations: Record<string, string> = {
-      "orders:write-form.explainer": "Notes are visible to the whole team.",
-    };
-    const section = computeNoteSection(
-      "orders:write-form.explainer",
-      (key) => translations[key] ?? key,
-    );
-
-    renderWriteForm(section, dispatcher, noop);
-
-    const subtitle = rtlScreen.getByTestId("write-form-Add note-subtitle");
-    expect(subtitle.textContent).toBe("Notes are visible to the whole team.");
-    expect(subtitle.textContent).not.toBe("orders:write-form.explainer");
-  });
-
-  describe("footer placement", () => {
-    const footerSection: EditWriteFormSectionViewModel = { ...noteSection, placement: "footer" };
-
-    test("a sticky footer carries the sticky-footer marker the toast offset keys on", () => {
-      const { dispatcher } = stubDispatcher();
-      const { container } = renderWriteForm(footerSection, dispatcher, noop);
-      expect(container.querySelector("[data-kumiko-sticky-footer]")).not.toBeNull();
-    });
-
-    test("a footer inside a drawer is not sticky and carries no marker", () => {
-      const { dispatcher } = stubDispatcher();
-      const { container } = render(
-        <LocaleProvider
-          resolver={createStaticLocaleResolver({ locale: "en-US" })}
-          fallbackBundles={[kumikoDefaultTranslations]}
-        >
-          <DispatcherProvider dispatcher={dispatcher}>
-            <PrimitivesProvider value={testPrimitives()}>
-              <InsideDrawerProvider value={true}>
-                <WriteFormSection section={footerSection} featureName="orders" onSubmitted={noop} />
-              </InsideDrawerProvider>
-            </PrimitivesProvider>
-          </DispatcherProvider>
-        </LocaleProvider>,
-      );
-      expect(container.querySelector("[data-kumiko-sticky-footer]")).toBeNull();
-    });
+    showForms([{ section }]);
+    expect(part("subtitle")?.textContent).toBe(expected);
   });
 });
 
-describe("WriteFormSection route memory", () => {
-  test("two untitled forms with the same handler keep their unsaved input apart after a rebuild", () => {
-    const { dispatcher } = stubDispatcher();
-    const { title: _title, ...untitled } = noteSection;
-    const store = createRouteMemoryStore();
-    const tree = (
-      <LocaleProvider
-        resolver={createStaticLocaleResolver({ locale: "en-US" })}
-        fallbackBundles={[kumikoDefaultTranslations]}
-      >
-        <DispatcherProvider dispatcher={dispatcher}>
-          <PrimitivesProvider value={testPrimitives()}>
-            <RouteMemoryScope store={store} routeKey="detail">
-              <WriteFormSection
-                memoryPosition={0}
-                section={untitled}
-                featureName="orders"
-                onSubmitted={noop}
-              />
-              <WriteFormSection
-                memoryPosition={1}
-                section={untitled}
-                featureName="orders"
-                onSubmitted={noop}
-              />
-            </RouteMemoryScope>
-          </PrimitivesProvider>
-        </DispatcherProvider>
-      </LocaleProvider>
-    );
-    const first = render(tree);
-    const [firstInput] = rtlScreen.getAllByTestId("input-note");
-    if (firstInput === undefined) throw new Error("no input");
-    fireEvent.change(firstInput, { target: { value: "Only in the first form" } });
-    first.unmount();
-
-    render(tree);
-
-    const values = rtlScreen
-      .getAllByTestId("input-note")
-      .map((input) => (input instanceof HTMLInputElement ? input.value : undefined));
-    expect(values).toEqual(["Only in the first form", ""]);
+describe("submitting", () => {
+  test("writes the entered values through the handler of the section", async () => {
+    const form = showForms([{}]);
+    form.type("Called back");
+    await form.submit();
+    expect(form.writes).toEqual([{ type: HANDLER, payload: { note: "Called back" } }]);
+    expect(form.submittedCount()).toBe(1);
   });
+
+  test("an empty required field blocks the write", async () => {
+    const form = showForms([{}]);
+    await form.submit();
+    expect(form.writes).toEqual([]);
+    expect(form.submittedCount()).toBe(0);
+  });
+
+  // The only way such a section can send the id of its host record.
+  test("the value of a hidden field rides along", async () => {
+    const orderId = textField("orderId", { value: "order-42", visible: false, required: false });
+    const section = { ...noteSection, fields: [orderId, ...noteSection.fields] };
+    const form = showForms([{ section }]);
+    expect(screen.queryByTestId("input-orderId")).toBeNull();
+    form.type("hi");
+    await form.submit();
+    expect(form.writes).toEqual([{ type: HANDLER, payload: { orderId: "order-42", note: "hi" } }]);
+  });
+
+  const issueOn = (path: string) => ({
+    code: "validation_failed",
+    httpStatus: 400,
+    details: { fields: [{ path, code: "bad", i18nKey: "errors.bad", message: "bad" }] },
+  });
+
+  test.each([
+    ["any other failure", {}, true],
+    ["an issue no drawn field can show", issueOn("version"), true],
+    ["an issue of a drawn field shows there only", issueOn("note"), false],
+  ])("banner after %s", async (_name, failWith, hasBanner) => {
+    const form = showForms([{}], { failWith });
+    form.type("x");
+    await form.submit();
+    expect(form.writes).toHaveLength(1);
+    expect(form.submittedCount()).toBe(0);
+    expect(errorBanner() !== null).toBe(hasBanner);
+  });
+
+  test("typing dismisses the banner", async () => {
+    const form = showForms([{}], { failWith: {} });
+    form.type("x");
+    await form.submit();
+    expect(errorBanner()).not.toBeNull();
+    await act(async () => form.type("xy"));
+    expect(errorBanner()).toBeNull();
+  });
+});
+
+test("two untitled forms of one handler keep their unsaved input apart after a rebuild", () => {
+  const store = createRouteMemoryStore();
+  const showBoth = () =>
+    showForms(
+      [0, 1].map((memoryPosition) => ({ memoryPosition, section: untitledSection })),
+      {
+        frame: (children) => (
+          <RouteMemoryScope store={store} routeKey="detail">
+            {children}
+          </RouteMemoryScope>
+        ),
+      },
+    );
+  const inputs = () => screen.getAllByTestId<HTMLInputElement>("input-note");
+  const first = showBoth();
+  for (const input of inputs().slice(0, 1)) {
+    fireEvent.change(input, { target: { value: "Only in the first form" } });
+  }
+  first.unmount();
+  showBoth();
+  expect(inputs().map((input) => input.value)).toEqual(["Only in the first form", ""]);
 });

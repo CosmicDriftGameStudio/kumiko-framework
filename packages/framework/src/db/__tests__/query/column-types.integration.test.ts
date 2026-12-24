@@ -120,7 +120,7 @@ describe("column-type roundtrip", () => {
       async ({ db, meta }) => {
         const ins = await insertOne<{ id: string; data: unknown[] }>(db, meta, { data: [] });
         const row = await fetchOne<{ data: unknown[] }>(db, meta, { id: ins!.id });
-        expect(row?.data).toEqual([]);
+        expect(row?.data).toStrictEqual([]);
       },
     );
   });

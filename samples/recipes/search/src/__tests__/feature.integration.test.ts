@@ -170,6 +170,6 @@ describe("searchable hasMany relation", () => {
     await stack.eventDispatcher?.runOnce();
 
     expect(await listArticleIds("zebracomment")).toEqual([article.id]);
-    expect(await listArticleIds("nomatchanywhere")).toEqual([]);
+    expect(await listArticleIds("nomatchanywhere")).toStrictEqual([]);
   });
 });

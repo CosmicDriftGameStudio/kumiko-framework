@@ -1,314 +1,214 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import {
-  PageVisibilityProvider,
-  type PageVisibilityState,
-} from "../../context/page-visibility-context.tsx";
-import type { Dispatcher, DispatcherError, QueryResult, Store } from "../../headless/index.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import {
-  DispatcherProvider,
-  kumikoDefaultTranslations,
-  NavProvider,
-  PrimitivesProvider,
-} from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
-import {
-  cleanup,
-  createMockDispatcher,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "../../web/__tests__/test-utils.tsx";
-import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+  absent,
+  found,
+  openDashboard,
+  type Panel,
+  shows,
+  statOf,
+  textOf,
+} from "./_dashboard-stage.tsx";
+import { NETWORK_ERROR, networkAnswering, onPlatform, SERVER_ERROR } from "./native-test-utils.tsx";
 
-mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
-
-await import("../test-setup/react-native-web-alias.ts");
-const { createNativePrimitives } = await import("../primitives.tsx");
-const { NativeDashboardBody } = await import("../dashboard-body.tsx");
-const { StaleNoticeProvider } = await import("../stale-notice-provider.tsx");
-const { GapCollectorProvider } = await import("../placeholders.tsx");
-const { createGapCollector } = await import("../gaps.ts");
-const { ScreenHeaderContext } = await import("../screen-header.ts");
-const { Platform } = await import("react-native");
 const { retryAccessibilityProps } = await import("../dashboard-offline-notice.tsx");
-const { ScreenRefreshContext, useScreenRefresh } = await import("../screen-refresh.tsx");
 
-afterEach(cleanup);
+const OFFLINE = "kumiko-screen-offline";
+const RETRY = "kumiko-screen-retry";
+// The figure and not the whole page: the time on the page has digits too.
+const FIGURE = "dashboard-stat-open";
+const STATUS = "dashboard-home-status";
 
-const NETWORK_ERROR: DispatcherError = {
-  code: "network_error",
-  httpStatus: 0,
-  i18nKey: "dispatcher.errors.network",
-  message: "offline",
+const twoStats: Panel = {
+  kind: "stat-group",
+  id: "kpis",
+  stats: [statOf("open", "Open"), statOf("late", "Late")],
 };
+const BOTH_QUERIES = ["ops:query:late", "ops:query:open"];
 
-const SERVER_ERROR: DispatcherError = {
-  code: "failed",
-  httpStatus: 500,
-  i18nKey: "errors.internal",
-  message: "boom",
-};
-
-const dashboard: DashboardScreenDefinition = {
-  id: "home",
-  type: "dashboard",
-  panels: [
-    {
-      kind: "stat-group",
-      id: "kpis",
-      stats: [
-        {
-          kind: "stat",
-          id: "open",
-          label: "Open",
-          query: "demo:query:open",
-          valueField: "count",
-        },
-        {
-          kind: "stat",
-          id: "late",
-          label: "Late",
-          query: "demo:query:late",
-          valueField: "count",
-        },
-      ],
-    },
-  ],
-};
-
-const nav = createStubNav();
-
-type Network = {
-  answer: QueryResult<unknown>;
-  readonly asked: string[];
-  readonly dispatcher: Dispatcher;
-};
-
-function networkAnswering(answer: QueryResult<unknown>): Network {
-  const asked: string[] = [];
-  const network: Network = {
-    answer,
-    asked,
-    dispatcher: createMockDispatcher({
-      query: async (qualifiedName: string) => {
-        asked.push(qualifiedName);
-        return network.answer;
-      },
-    }),
-  };
-  return network;
+type Setup = Parameters<typeof openDashboard>[1];
+function openHome(data: unknown, panel: Panel = twoStats, setup: Setup = {}) {
+  const network = networkAnswering(data);
+  const page = openDashboard([panel], {
+    embedded: true,
+    providers: { dispatcher: network.dispatcher, retainedAnswers: 5, nativePrimitives: true },
+    ...setup,
+  });
+  const askedOnce = () => [...new Set(network.asked)].sort();
+  return { network, page, askedOnce };
 }
 
-function homePage(network: Network, show: boolean): ReactElement {
-  return (
-    <LocaleProvider
-      resolver={createStaticLocaleResolver()}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={network.dispatcher} retainedAnswers={5}>
-          <StaleNoticeProvider>
-            <PrimitivesProvider value={createNativePrimitives()}>
-              <GapCollectorProvider collector={createGapCollector()}>
-                <ScreenHeaderContext
-                  value={{ setSpec: () => {}, enableLargeTitle: () => {}, setTitle: () => {} }}
-                >
-                  {show ? (
-                    <NativeDashboardBody
-                      featureName="demo"
-                      screen={dashboard}
-                      translate={(key) => key}
-                      asHome
-                      embedded
-                    />
-                  ) : null}
-                </ScreenHeaderContext>
-              </GapCollectorProvider>
-            </PrimitivesProvider>
-          </StaleNoticeProvider>
-        </DispatcherProvider>
-      </NavProvider>
-    </LocaleProvider>
-  );
-}
-
-async function reopenedWith(network: Network, answer: QueryResult<unknown>): Promise<void> {
-  const view = render(homePage(network, true));
-  await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
-  view.rerender(homePage(network, false));
-  network.answer = answer;
-  view.rerender(homePage(network, true));
+/** The start page once answered with 5; its queries so far are forgotten. */
+async function openAnsweredHome() {
+  const home = openHome({ count: 5 });
+  await shows(FIGURE, "5");
+  absent(OFFLINE);
+  home.network.asked.length = 0;
+  return home;
 }
 
 describe("the start page without network", () => {
-  test("shows one offline line with the time of the last answer and keeps the numbers", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    await reopenedWith(network, { isSuccess: false, error: NETWORK_ERROR });
-
-    const line = await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+  test("one offline line with the time of the last answer, retry loads all again", async () => {
+    const { network, page, askedOnce } = await openAnsweredHome();
+    network.fail(NETWORK_ERROR);
+    page.reopen();
+    const line = await found(OFFLINE);
     expect(line.textContent).toMatch(/No connection, as of \d{2}:\d{2}/);
-    expect(screen.getAllByTestId("kumiko-screen-offline")).toHaveLength(1);
-    expect(screen.getAllByTestId("kumiko-screen-retry")).toHaveLength(1);
-    expect(screen.queryByTestId("kumiko-screen-error")).toBeNull();
-    expect(screen.getByTestId("dashboard-home").textContent).toContain("5");
-  });
+    expect(screen.getAllByTestId(OFFLINE)).toHaveLength(1);
+    expect(screen.getAllByTestId(RETRY)).toHaveLength(1);
+    absent("kumiko-screen-error");
+    expect(textOf(FIGURE)).toContain("5");
 
-  test("the retry line loads every affected query again and goes away once they answer", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    await reopenedWith(network, { isSuccess: false, error: NETWORK_ERROR });
-    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
     network.asked.length = 0;
-
-    network.answer = { isSuccess: true, data: { count: 7 } };
-    fireEvent.click(screen.getByTestId("kumiko-screen-retry"));
-
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull());
-    expect([...new Set(network.asked)].sort()).toEqual(["demo:query:late", "demo:query:open"]);
-    expect(screen.getByTestId("dashboard-home").textContent).toContain("7");
+    network.succeed({ count: 7 });
+    fireEvent.click(screen.getByTestId(RETRY));
+    await waitFor(() => absent(OFFLINE));
+    expect(askedOnce()).toEqual(BOTH_QUERIES);
+    expect(textOf(FIGURE)).toContain("7");
   });
 
   test("shows no line while every query answers", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    await reopenedWith(network, { isSuccess: true, data: { count: 6 } });
-
-    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("6"));
-    expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull();
+    const { network, page } = await openAnsweredHome();
+    network.succeed({ count: 6 });
+    page.reopen();
+    await shows(FIGURE, "6");
+    absent(OFFLINE);
     expect(screen.queryByTestId("kumiko-screen-error")).toBeNull();
   });
 
   test("shows no such line when nothing was answered before", async () => {
-    const network = networkAnswering({ isSuccess: false, error: NETWORK_ERROR });
-    render(homePage(network, true));
-
+    const network = networkAnswering(undefined);
+    network.fail(NETWORK_ERROR);
+    openDashboard([twoStats], {
+      embedded: true,
+      providers: { dispatcher: network.dispatcher, retainedAnswers: 5, nativePrimitives: true },
+    });
     await waitFor(() => expect(network.asked.length).toBeGreaterThan(0));
-    expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull();
+    await act(async () => {});
+    absent(OFFLINE);
   });
 
   test("a server error is no offline case", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    await reopenedWith(network, { isSuccess: false, error: SERVER_ERROR });
-
-    await waitFor(() => expect(network.asked.length).toBeGreaterThan(2));
-    expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull();
-  });
-});
-
-type Visibility = Store<PageVisibilityState> & { set: (next: PageVisibilityState) => void };
-
-function visibilityStore(): Visibility {
-  let state: PageVisibilityState = "visible";
-  const listeners = new Set<() => void>();
-  return {
-    getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    set: (next) => {
-      state = next;
-      for (const listener of [...listeners]) listener();
-    },
-  };
-}
-
-type Pull = { current: (() => void) | undefined };
-
-// Stands in for the home list, which owns the pull and the return from the background.
-function HomeHost({ pull, children }: { readonly pull: Pull; readonly children: ReactElement }) {
-  const refresh = useScreenRefresh(true);
-  pull.current = () => refresh.pullToRefresh.props.onRefresh?.();
-  return <ScreenRefreshContext value={refresh.registry}>{children}</ScreenRefreshContext>;
-}
-
-function hostedHome(network: Network, visibility: Visibility, pull: Pull): ReactElement {
-  return (
-    <PageVisibilityProvider value={visibility}>
-      <HomeHost pull={pull}>{homePage(network, true)}</HomeHost>
-    </PageVisibilityProvider>
-  );
-}
-
-describe("reloading the start page", () => {
-  test("pulling it down loads every query again and a network failure shows one line", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    const pull: Pull = { current: undefined };
-    render(hostedHome(network, visibilityStore(), pull));
-    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
-    expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull();
-    network.asked.length = 0;
-
-    network.answer = { isSuccess: false, error: NETWORK_ERROR };
-    act(() => pull.current?.());
-
-    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
-    expect([...new Set(network.asked)].sort()).toEqual(["demo:query:late", "demo:query:open"]);
-    expect(screen.getAllByTestId("kumiko-screen-offline")).toHaveLength(1);
-    expect(screen.getByTestId("dashboard-home").textContent).toContain("5");
+    const { network, page } = await openAnsweredHome();
+    network.fail(SERVER_ERROR);
+    page.reopen();
+    await waitFor(() => expect(network.asked.length).toBeGreaterThan(0));
+    await act(async () => {});
+    absent(OFFLINE);
   });
 
-  test("pulling it down while the network is back takes the line away", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    const pull: Pull = { current: undefined };
-    render(hostedHome(network, visibilityStore(), pull));
-    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
-    network.answer = { isSuccess: false, error: NETWORK_ERROR };
-    act(() => pull.current?.());
-    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+  test("pulling it down loads every query again, until the network is back", async () => {
+    const { network, page, askedOnce } = await openAnsweredHome();
+    network.fail(NETWORK_ERROR);
+    page.pull();
+    await found(OFFLINE);
+    expect(askedOnce()).toEqual(BOTH_QUERIES);
+    expect(screen.getAllByTestId(OFFLINE)).toHaveLength(1);
+    expect(textOf(FIGURE)).toContain("5");
 
-    network.answer = { isSuccess: true, data: { count: 8 } };
-    act(() => pull.current?.());
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull());
-    expect(screen.getByTestId("dashboard-home").textContent).toContain("8");
+    network.succeed({ count: 8 });
+    page.pull();
+    await waitFor(() => absent(OFFLINE));
+    expect(textOf(FIGURE)).toContain("8");
   });
 
   test("coming back from the background loads it once more", async () => {
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    const visibility = visibilityStore();
-    render(hostedHome(network, visibility, { current: undefined }));
-    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
-    network.asked.length = 0;
-    act(() => visibility.set("hidden"));
+    const { network, page } = await openAnsweredHome();
+    act(() => page.visibility.set("hidden"));
     expect(network.asked).toHaveLength(0);
+    network.fail(NETWORK_ERROR);
+    act(() => page.visibility.set("visible"));
+    await found(OFFLINE);
+    expect(network.asked.toSorted()).toEqual(BOTH_QUERIES);
+  });
 
-    network.answer = { isSuccess: false, error: NETWORK_ERROR };
-    act(() => visibility.set("visible"));
+  describe("in the iPhone system look", () => {
+    onPlatform("ios");
 
-    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
-    expect([...network.asked].sort()).toEqual(["demo:query:late", "demo:query:open"]);
+    test("a grey line instead of the banner, without a button", async () => {
+      const { network, page } = await openAnsweredHome();
+      network.fail(NETWORK_ERROR);
+      page.reopen();
+      const line = await found(OFFLINE);
+      expect(line.textContent).toMatch(/No connection, as of \d{2}:\d{2}/);
+      absent(RETRY);
+      expect(textOf(FIGURE)).toContain("5");
+    });
+
+    test("screen readers get the retry as an action", () => {
+      const onRetry = mock(() => {});
+      const props = retryAccessibilityProps("Retry", onRetry);
+      expect(props.accessibilityActions).toEqual([{ name: "retry", label: "Retry" }]);
+      props.onAccessibilityAction?.({ nativeEvent: { actionName: "other" } } as never);
+      expect(onRetry).not.toHaveBeenCalled();
+      props.onAccessibilityAction?.({ nativeEvent: { actionName: "retry" } } as never);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
-describe("the start page without network in the iPhone system look", () => {
-  const originalOs = Platform.OS;
-  afterEach(() => {
-    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+describe("the status card tells the truth", () => {
+  afterEach(() => mock.restore());
+
+  const oneStat = (extra: object = {}): Panel => ({
+    kind: "stat-group",
+    id: "kpis",
+    stats: [{ ...statOf("open", "Open"), ...extra }],
+  });
+  const nestedStat = oneStat({ resultField: "count" });
+
+  /** Sets the clock to 08:12 plus these hours. */
+  function clockFromMorning() {
+    const clock = spyOn(Date, "now");
+    const passHours = (hours: number) => clock.mockReturnValue(Date.UTC(2026, 0, 5, 8 + hours, 12));
+    passHours(0);
+    return passHours;
+  }
+
+  test("a pull shows the time of the new answer although the figures are the same", async () => {
+    const passHours = clockFromMorning();
+    const { page } = openHome({ count: 5 }, oneStat());
+    const before = (await found(STATUS)).textContent;
+    passHours(3);
+    page.pull();
+    await waitFor(() => expect(textOf(STATUS)).not.toBe(before));
+    const afterPull = textOf(STATUS);
+
+    // The card tells when the answer came, not when the screen last drew.
+    passHours(5);
+    page.redraw();
+    expect(textOf(STATUS)).toBe(afterPull);
   });
 
-  test("a grey line instead of the banner, without a button", async () => {
-    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
-    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
-    await reopenedWith(network, { isSuccess: false, error: NETWORK_ERROR });
-
-    const line = await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
-    expect(line.textContent).toMatch(/No connection, as of \d{2}:\d{2}/);
-    expect(screen.queryByTestId("kumiko-screen-retry")).toBeNull();
-    expect(screen.getByTestId("dashboard-home").textContent).toContain("5");
-  });
-
-  test("screen readers get the retry as an action", () => {
-    let retried = 0;
-    const props = retryAccessibilityProps("Retry", () => {
-      retried += 1;
+  test("its time keeps running with the polling although the answer stays the same", async () => {
+    const passHours = clockFromMorning();
+    const { page } = openHome({ count: 5 }, oneStat(), {
+      definition: { refresh: { seconds: 5 } },
     });
-    expect(props.accessibilityActions).toEqual([{ name: "retry", label: "Retry" }]);
-    props.onAccessibilityAction?.({ nativeEvent: { actionName: "other" } } as never);
-    expect(retried).toBe(0);
-    props.onAccessibilityAction?.({ nativeEvent: { actionName: "retry" } } as never);
-    expect(retried).toBe(1);
+    const before = (await found(STATUS)).textContent;
+    // Coming back to the page polls once, without a loading flag and with the same answer.
+    passHours(3);
+    act(() => page.visibility.set("visible"));
+    await waitFor(() => expect(textOf(STATUS)).not.toBe(before));
+  });
+
+  test("a tile whose field is missing in the answer leaves the card away", async () => {
+    const { network } = openHome({ other: 1, count: null }, nestedStat);
+    await waitFor(() => expect(network.asked.length).toBeGreaterThan(0));
+    await act(async () => {});
+    absent(STATUS);
+  });
+
+  test("a tile that loses its figure takes it away; without network it stays", async () => {
+    const { network, page } = openHome({ count: { count: 0 } }, nestedStat);
+    await found(STATUS);
+    network.fail(NETWORK_ERROR);
+    page.pull();
+    await found(OFFLINE);
+    screen.getByTestId(STATUS);
+    network.succeed({ count: null });
+    page.pull();
+    await waitFor(() => absent(STATUS));
   });
 });

@@ -3,7 +3,13 @@ import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { LIVE_REFETCH_MAX_GAP_MS } from "../../hooks/live-refetch-scheduler.ts";
 import { useCapUsage } from "../../hooks/use-create-cap-reached.ts";
 import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
-import { act, cleanup, createMockDispatcher, render } from "./test-utils.tsx";
+import {
+  act,
+  cleanup,
+  createMockDispatcher,
+  type MockQueryHandler,
+  render,
+} from "./test-utils.tsx";
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -13,94 +19,82 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-async function advance(ms: number): Promise<void> {
-  await act(async () => {
+const advance = (ms: number) =>
+  act(async () => {
     jest.advanceTimersByTime(ms);
   });
-}
 
 function Watcher({ entity }: { readonly entity: string }): null {
   useCapUsage(true, [entity]);
   return null;
 }
 
+type Subscription = { readonly entity: string; readonly listener: (event: LiveEvent) => void };
+
+const announceTo = ({ entity, listener }: Subscription) =>
+  listener({
+    type: "entity",
+    data: { aggregateType: entity, eventType: `${entity}.created`, createdAt: "2026-01-01" },
+  });
+
+async function watchUsage(
+  entities: readonly string[],
+  answer: Awaited<ReturnType<MockQueryHandler>>,
+) {
+  const requests: unknown[] = [];
+  const everSubscribed: Subscription[] = [];
+  const active = new Set<Subscription>();
+  const dispatcher = createMockDispatcher({
+    query: async (type) => {
+      requests.push(type);
+      return answer;
+    },
+  });
+  render(
+    <LiveEventsProvider
+      value={(entity, listener) => {
+        const subscription = { entity, listener };
+        everSubscribed.push(subscription);
+        active.add(subscription);
+        return () => active.delete(subscription);
+      }}
+    >
+      <DispatcherProvider dispatcher={dispatcher}>
+        {entities.map((entity) => (
+          <Watcher key={entity} entity={entity} />
+        ))}
+      </DispatcherProvider>
+    </LiveEventsProvider>,
+  );
+  await advance(0);
+  return { requests, everSubscribed, active };
+}
+
 describe("cap usage live reload", () => {
   test("two views on different entities share one reload per burst and each hears its own entity", async () => {
-    let usageRequests = 0;
-    const listeners = new Map<string, Set<(event: LiveEvent) => void>>();
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        usageRequests += 1;
-        return { isSuccess: true, data: { rows: [] } };
-      },
+    const { requests, active } = await watchUsage(["note", "task"], {
+      isSuccess: true,
+      data: { rows: [] },
     });
-    render(
-      <LiveEventsProvider
-        value={(entity, listener) => {
-          const set = listeners.get(entity) ?? new Set();
-          set.add(listener);
-          listeners.set(entity, set);
-          return () => set.delete(listener);
-        }}
-      >
-        <DispatcherProvider dispatcher={dispatcher}>
-          <Watcher entity="note" />
-          <Watcher entity="task" />
-        </DispatcherProvider>
-      </LiveEventsProvider>,
-    );
-    await advance(0);
-    expect(usageRequests).toBe(1);
-    const event = (aggregateType: string): LiveEvent => ({
-      type: "entity",
-      data: { aggregateType, eventType: `${aggregateType}.created`, createdAt: "2026-01-01" },
-    });
-    for (const entity of ["note", "task"]) {
-      for (const emit of listeners.get(entity) ?? []) emit(event(entity));
-    }
+    expect(requests).toHaveLength(1);
+    expect(new Set([...active].map(({ entity }) => entity))).toEqual(new Set(["note", "task"]));
+    [...active].forEach(announceTo);
     await advance(LIVE_REFETCH_MAX_GAP_MS);
-    expect(usageRequests).toBe(2);
+    expect(requests).toHaveLength(2);
     await advance(LIVE_REFETCH_MAX_GAP_MS);
-    expect(usageRequests).toBe(2);
+    expect(requests).toHaveLength(2);
   });
 
   test("a 403 on the usage stops the live reloads", async () => {
-    let usageRequests = 0;
-    const listeners = new Set<(event: LiveEvent) => void>();
-    const everRegistered: ((event: LiveEvent) => void)[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        usageRequests += 1;
-        return {
-          isSuccess: false,
-          error: { code: "forbidden", httpStatus: 403, i18nKey: "errors.forbidden", message: "no" },
-        };
-      },
+    const { requests, active, everSubscribed } = await watchUsage(["note"], {
+      isSuccess: false,
+      error: { code: "forbidden", httpStatus: 403, i18nKey: "errors.forbidden", message: "no" },
     });
-    render(
-      <LiveEventsProvider
-        value={(_entity, listener) => {
-          listeners.add(listener);
-          everRegistered.push(listener);
-          return () => listeners.delete(listener);
-        }}
-      >
-        <DispatcherProvider dispatcher={dispatcher}>
-          <Watcher entity="note" />
-        </DispatcherProvider>
-      </LiveEventsProvider>,
-    );
-    await advance(0);
-    expect(usageRequests).toBe(1);
-    expect(everRegistered.length).toBeGreaterThan(0);
-    expect(listeners.size).toBe(0);
-    for (const emit of everRegistered) {
-      emit({
-        type: "entity",
-        data: { aggregateType: "note", eventType: "note.created", createdAt: "2026-01-01" },
-      });
-    }
+    expect(requests).toHaveLength(1);
+    expect(everSubscribed.length).toBeGreaterThan(0);
+    expect(active.size).toBe(0);
+    everSubscribed.forEach(announceTo);
     await advance(LIVE_REFETCH_MAX_GAP_MS);
-    expect(usageRequests).toBe(1);
+    expect(requests).toHaveLength(1);
   });
 });

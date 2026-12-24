@@ -3,7 +3,6 @@
 // rows are written through the executor without the handler's normalization, as 0.424 did.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -19,31 +18,26 @@ import {
   createSystemUser,
   defineFeature,
   SYSTEM_TENANT_ID,
-  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import {
-  createTestEnvelopeCipher,
+  createTenantDb,
+  emptyStackBeforeEachTest,
   resetBlindIndexKeyForTests,
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
-  setupTestStackForSuite,
+  storedEvents,
+  subjectKeysForEachTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
-import { AuthErrors, AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
+import { PASSWORD } from "../../__tests__/account-stage.ts";
+import {
+  answerOf,
+  authStackForSuite,
+  REFUSED,
+} from "../../auth-email-password/__tests__/auth-stage.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { seedTenantMembership } from "../../tenant/testing.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { normalizeStoredUserEmails } from "../normalize-stored-emails.ts";
 import { userEntity, userTable } from "../schema/user.ts";
-
-const PASSWORD = "legacy-account-pw-2026";
-const MEMBER_TENANT: TenantId = "00000000-0000-4000-8000-000000000001" as TenantId;
-const USER_NOTED_EVENT = "user-notes:event:noted";
 
 // A domain event on the user stream, the shape an app feature appends on a user aggregate.
 const userNotesFeature = defineFeature("user-notes", (r) => {
@@ -51,38 +45,19 @@ const userNotesFeature = defineFeature("user-notes", (r) => {
 });
 
 const legacyUserExecutor = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
+const { stack, login, signIn } = authStackForSuite({ features: [userNotesFeature] });
+emptyStackBeforeEachTest(stack);
+subjectKeysForEachTest();
+beforeEach(() => configureBlindIndexKey(Buffer.alloc(32, 21).toString("base64")));
+afterEach(() => resetBlindIndexKeyForTests());
 
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-
-  return {
-    features: [...identityFeatures(), createAuthEmailPasswordFeature(), userNotesFeature],
-    extraContext: {
-      configResolver: createConfigResolver({ cipher: encryption }),
-      configEncryption: encryption,
-    },
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      loginErrorStatusMap: {
-        [AuthErrors.invalidCredentials]: 401,
-        [AuthErrors.noMembership]: 403,
-      },
-    },
-  };
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-  await stack.redis.flushNamespace();
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
-  configureBlindIndexKey(Buffer.alloc(32, 21).toString("base64"));
-});
-
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
-  resetBlindIndexKeyForTests();
-});
+const NOTHING_FOUND = {
+  rewrittenUserIds: [],
+  duplicateUserIds: [],
+  versionConflictUserIds: [],
+  undecryptableUserIds: [],
+  failedUsers: [],
+};
 
 async function createUserAsStoredBefore(email: string): Promise<string> {
   const by = createSystemUser(SYSTEM_TENANT_ID);
@@ -92,119 +67,93 @@ async function createUserAsStoredBefore(email: string): Promise<string> {
     mode: "system",
     reason: "User is tenant-agnostic, the legacy row is written through a system-mode handle",
   });
-  const result = await legacyUserExecutor.create(
-    { email, displayName: "Max", passwordHash: await hashPassword(PASSWORD) },
-    by,
-    tdb,
-  );
+  const user = { email, displayName: "Max", passwordHash: await hashPassword(PASSWORD) };
+  const result = await legacyUserExecutor.create(user, by, tdb);
   if (!result.isSuccess) throw new Error(`legacy user insert failed: ${result.error.code}`);
-  const id = String(result.data["id"]);
-  await seedTenantMembership(stack.db, { userId: id, tenantId: MEMBER_TENANT, roles: ["User"] });
-  return id;
+  const userId = String(result.data["id"]);
+  const membership = { userId, tenantId: crypto.randomUUID(), roles: ["User"] };
+  await seedTenantMembership(stack.db, membership);
+  return userId;
 }
 
-async function login(email: string): Promise<Response> {
-  return stack.http.raw("POST", "/api/auth/login", { email, password: PASSWORD });
-}
+const signedInId = async (email: string) => (await signIn({ email })).user.id;
 
 describe("normalizeStoredUserEmails", () => {
-  test("an account stored with upper case can log in with the lower-case address afterwards", async () => {
+  test("lets an account stored in upper case sign in, and finds nothing the second time", async () => {
     const id = await createUserAsStoredBefore("Max@X.de");
-    expect((await login("max@x.de")).status).toBe(401);
+    expect(await answerOf(await login("max@x.de"))).toBe(REFUSED);
 
-    const result = await normalizeStoredUserEmails(stack.db);
+    const first = await normalizeStoredUserEmails(stack.db);
 
-    expect(result).toEqual({
-      rewrittenUserIds: [id],
-      duplicateUserIds: [],
-      versionConflictUserIds: [],
-      undecryptableUserIds: [],
-      failedUsers: [],
-    });
-    const res = await login("max@x.de");
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { id: string } }).user.id).toBe(id);
+    expect(first).toEqual({ ...NOTHING_FOUND, rewrittenUserIds: [id] });
+    expect(await signedInId("max@x.de")).toBe(id);
+
+    const events = await storedEvents(stack.db, { aggregateId: id });
+    expect(await normalizeStoredUserEmails(stack.db)).toEqual(NOTHING_FOUND);
+    expect(await storedEvents(stack.db, { aggregateId: id })).toEqual(events);
   });
 
-  test("accounts beyond the first batch are normalized too", async () => {
-    const ids = [
-      await createUserAsStoredBefore("a1@x.de"),
-      await createUserAsStoredBefore("A2@X.de"),
-      await createUserAsStoredBefore("a3@x.de"),
-      await createUserAsStoredBefore("A4@X.de"),
-      await createUserAsStoredBefore("A5@X.de"),
-    ];
+  test("goes on beyond the first batch", async () => {
+    await createUserAsStoredBefore("a1@x.de");
+    const second = await createUserAsStoredBefore("A2@X.de");
+    await createUserAsStoredBefore("a3@x.de");
+    const fourth = await createUserAsStoredBefore("A4@X.de");
+    const fifth = await createUserAsStoredBefore("A5@X.de");
 
-    const result = await normalizeStoredUserEmails(stack.db, { batchSize: 2 });
+    const { rewrittenUserIds } = await normalizeStoredUserEmails(stack.db, { batchSize: 2 });
 
-    expect([...result.rewrittenUserIds].sort()).toEqual(
-      [ids[1], ids[3], ids[4]].filter((id): id is string => id !== undefined).sort(),
-    );
-    expect((await login("a5@x.de")).status).toBe(200);
+    expect(rewrittenUserIds.toSorted()).toEqual([second, fourth, fifth].sort());
+    expect(await signedInId("a5@x.de")).toBe(fifth);
   });
 
-  test("a second run rewrites nothing and appends no event", async () => {
-    await createUserAsStoredBefore("Max@X.de");
-    await normalizeStoredUserEmails(stack.db);
-    const eventsAfterFirstRun = (await selectMany(stack.db, eventsTable)).length;
-
-    const second = await normalizeStoredUserEmails(stack.db);
-
-    expect(second.rewrittenUserIds).toEqual([]);
-    expect((await selectMany(stack.db, eventsTable)).length).toBe(eventsAfterFirstRun);
-  });
-
-  test("an existing lower-case account stays, the upper-case duplicate is only reported", async () => {
+  test("only reports a duplicate, the lower-case account stays", async () => {
     const legacyId = await createUserAsStoredBefore("Dup@X.de");
     const lowerId = await createUserAsStoredBefore("dup@x.de");
 
     const result = await normalizeStoredUserEmails(stack.db);
 
-    expect(result.rewrittenUserIds).toEqual([]);
-    expect(result.duplicateUserIds).toEqual([legacyId]);
+    expect(result).toEqual({ ...NOTHING_FOUND, duplicateUserIds: [legacyId] });
     const users = await selectMany<{ id: string; version: number }>(stack.db, userTable);
-    expect(users.map((u) => u.id).sort()).toEqual([legacyId, lowerId].sort());
-    expect(users.every((u) => u.version === 1)).toBe(true);
-    const res = await login("dup@x.de");
-    expect(((await res.json()) as { user: { id: string } }).user.id).toBe(lowerId);
+    expect(users.map(({ id, version }) => `${id} v${version}`).sort()).toEqual(
+      [`${legacyId} v1`, `${lowerId} v1`].sort(),
+    );
+    expect(await signedInId("dup@x.de")).toBe(lowerId);
   });
 
-  test("a row behind its stream reports version_conflict instead of passing, and is repaired once aligned", async () => {
+  test("reports a row behind its stream, and repairs it once aligned", async () => {
     const id = await createUserAsStoredBefore("Late@X.de");
     await append(stack.db, {
       aggregateId: id,
       aggregateType: "user",
       tenantId: SYSTEM_TENANT_ID,
       expectedVersion: 1,
-      type: USER_NOTED_EVENT,
+      type: "user-notes:event:noted",
       payload: { note: "written by a release that left row.version behind" },
       metadata: { userId: "test-legacy" },
     });
 
     const beforeAlign = await normalizeStoredUserEmails(stack.db);
-    expect(beforeAlign.versionConflictUserIds).toEqual([id]);
-    expect(beforeAlign.rewrittenUserIds).toEqual([]);
+    expect(beforeAlign).toEqual({ ...NOTHING_FOUND, versionConflictUserIds: [id] });
 
     await alignLiveRowVersionsWithStreams(stack.db, userTable.tableName, ["user"], true);
     const afterAlign = await normalizeStoredUserEmails(stack.db);
-
-    expect(afterAlign.rewrittenUserIds).toEqual([id]);
-    expect((await login("late@x.de")).status).toBe(200);
+    expect(afterAlign).toEqual({ ...NOTHING_FOUND, rewrittenUserIds: [id] });
+    expect(await signedInId("late@x.de")).toBe(id);
   });
 
-  test("a rewrite that throws is reported by code and the following accounts are still normalized", async () => {
+  test("reports a failing rewrite by code only and goes on with the next account", async () => {
     const kms = new KmsLostAfterFirstRead();
     configurePiiSubjectKms(kms);
     const brokenId = await createUserAsStoredBefore("Broken@X.de");
     const laterId = await createUserAsStoredBefore("Later@X.de");
     kms.lostUserId = brokenId;
 
-    const result = await normalizeStoredUserEmails(stack.db);
-
-    expect(result.failedUsers).toEqual([{ userId: brokenId, code: "EncryptionUnavailableError" }]);
-    expect(JSON.stringify(result)).not.toContain("roken@");
-    expect(result.rewrittenUserIds).toEqual([laterId]);
-    expect((await login("later@x.de")).status).toBe(200);
+    expect(await normalizeStoredUserEmails(stack.db)).toEqual({
+      ...NOTHING_FOUND,
+      failedUsers: [{ userId: brokenId, code: "EncryptionUnavailableError" }],
+      rewrittenUserIds: [laterId],
+    });
+    expect(await signedInId("later@x.de")).toBe(laterId);
   });
 });
 

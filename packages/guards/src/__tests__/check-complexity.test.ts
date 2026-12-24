@@ -1,93 +1,73 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import * as path from "node:path";
-import { Project } from "ts-morph";
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { baselineRatchet } from "../_lib/baseline-ratchet";
-import { analyse, HARD_COMPLEXITY_CAP } from "../check-complexity";
-import { fixtureRoot } from "./parent-workspace-fixture";
+import { analyse, HARD_COMPLEXITY_CAP as CAP } from "../check-complexity";
+import { rootOf } from "./_rule-stage";
+import { memoryProject, useTempDirs } from "./source-fixtures";
 
-const ROOTS = [
-  fixtureRoot("fixture-framework", "/repo", {
-    kind: "framework",
-    sourceRoots: ["packages/*/src"],
-    testGlobs: ["packages/*/src/**/*.test.ts"],
-  }),
-];
-const FILE = "packages/a/src/big.ts";
-const BUDGET_TAG = ["kumiko-lint-ignore", "complexity-budget"].join(" ");
+const tempDir = useTempDirs();
+const BUDGET_TAG = `// ${["kumiko-lint-ignore", "complexity-budget"].join(" ")} fixture\n`;
 
-const tempDir = mkdtempSync(path.join(tmpdir(), "check-complexity-"));
-afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
+const linesOf = (length: number, line: (index: number) => string) =>
+  Array.from({ length }, (_, index) => line(index)).join("\n");
 
-function functionWithComplexity(complexity: number, tagged: boolean, name = "big"): string {
-  const branches = Array.from(
-    { length: complexity - 1 },
-    (_, i) => `  if (x === ${i}) return ${i};`,
-  );
-  const tag = tagged ? `// ${BUDGET_TAG} fixture\n` : "";
-  return `${tag}export function ${name}(x: number): number {\n${branches.join("\n")}\n  return -1;\n}\n`;
+const functionOf = (
+  complexity: number,
+  name = "big",
+) => `export function ${name}(x: number): number {
+${linesOf(complexity - 1, (index) => `  if (x === ${index}) return ${index};`)}
+  return -1;
 }
+`;
+// The budget tag keeps a function out of the hotspot count, so the frozen count of 1 needs
+// an untagged hotspot next to it; without it the baseline itself is stale.
+const BASELINED_HOTSPOT = functionOf(CAP, "frozen");
 
-function analyseFixture(
-  code: string,
-  withBaseline: boolean,
-  compareBaseline = true,
-  file: string = FILE,
-) {
-  const project = new Project({ useInMemoryFileSystem: true });
-  const sf = project.createSourceFile(`/repo/${file}`, code);
+function analyseSource(source: string, options: { frozen?: number; file?: string } = {}) {
+  const { frozen, file = "packages/a/src/big.ts" } = options;
   const ratchet = baselineRatchet({
-    file: path.join(tempDir, `baseline-${Math.random().toString(36).slice(2)}.json`),
+    file: join(tempDir("check-complexity-"), "baseline.json"),
     formatVersion: 1,
     unit: "Complexity-Hotspot(s)",
   });
-  if (withBaseline) ratchet.write({ [file]: 1 });
-  return analyse([sf], ROOTS, compareBaseline, { ratchet }).violations;
+  if (frozen !== undefined) ratchet.write({ [file]: frozen });
+  const files = memoryProject({ [`/repo/${file}`]: source }).getSourceFiles();
+  const roots = [rootOf("framework", "/repo")];
+  return analyse(files, roots, frozen !== undefined, { ratchet }).violations;
 }
 
-// The budget tag keeps a function out of the hotspot count, so the frozen count of 1 needs
-// an untagged hotspot next to it; without it the baseline itself is stale.
-const BASELINED_HOTSPOT = functionWithComplexity(HARD_COMPLEXITY_CAP, false, "frozen");
+const overCap = (file: string) => [
+  expect.objectContaining({
+    file,
+    neverFrozen: true,
+    message: expect.stringContaining(`complexity ${CAP + 1}`),
+  }),
+];
 
 describe("Complexity guard hard cap", () => {
-  test("a tagged, baselined function above the cap is still a violation", () => {
-    const violations = analyseFixture(
-      functionWithComplexity(HARD_COMPLEXITY_CAP + 1, true) + BASELINED_HOTSPOT,
-      true,
-    );
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatchObject({ file: FILE, neverFrozen: true });
-    expect(violations[0]?.message).toContain(`complexity ${HARD_COMPLEXITY_CAP + 1}`);
+  test.each<[name: string, source: string, frozen: number | undefined]>([
+    ["tagged and baselined", BUDGET_TAG + functionOf(CAP + 1) + BASELINED_HOTSPOT, 1],
+    ["untagged although the baseline covers its hotspot", functionOf(CAP + 1), 1],
+    ["tagged without a baseline comparison", BUDGET_TAG + functionOf(CAP + 1), undefined],
+  ])("a function above the cap fails: %s", (_name, source, frozen) => {
+    expect(analyseSource(source, { frozen })).toEqual(overCap("packages/a/src/big.ts"));
   });
 
   test("a tagged, baselined function exactly at the cap passes", () => {
-    expect(
-      analyseFixture(functionWithComplexity(HARD_COMPLEXITY_CAP, true) + BASELINED_HOTSPOT, true),
-    ).toEqual([]);
-  });
-
-  test("an untagged function above the cap fails even when the baseline covers its hotspot", () => {
-    const violations = analyseFixture(functionWithComplexity(HARD_COMPLEXITY_CAP + 1, false), true);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.neverFrozen).toBe(true);
-  });
-
-  test("the cap also applies when the baseline comparison is skipped", () => {
-    const code = functionWithComplexity(HARD_COMPLEXITY_CAP + 1, true);
-    expect(analyseFixture(code, false, false)).toHaveLength(1);
+    const source = BUDGET_TAG + functionOf(CAP) + BASELINED_HOTSPOT;
+    expect(analyseSource(source, { frozen: 1 })).toEqual([]);
   });
 
   test("conditional JSX in a .tsx component counts toward the cap", () => {
     const file = "packages/a/src/big-screen.tsx";
-    const slots = Array.from(
-      { length: HARD_COMPLEXITY_CAP },
-      (_, i) => `      {x === ${i} && <span>${i}</span>}`,
-    );
-    const code = `export function BigScreen({ x }: { x: number }) {\n  return (\n    <div>\n${slots.join("\n")}\n    </div>\n  );\n}\n`;
-    const violations = analyseFixture(code, false, false, file);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatchObject({ file, neverFrozen: true });
-    expect(violations[0]?.message).toContain(`complexity ${HARD_COMPLEXITY_CAP + 1}`);
+    const source = `export function BigScreen({ x }: { x: number }) {
+  return (
+    <div>
+${linesOf(CAP, (index) => `      {x === ${index} && <span>${index}</span>}`)}
+    </div>
+  );
+}
+`;
+    expect(analyseSource(source, { file })).toEqual(overCap(file));
   });
 });

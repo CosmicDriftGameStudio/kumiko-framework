@@ -15,7 +15,9 @@ const { NativeButton } = await import("../button.tsx");
 const { headerOptionsOf } = await import("../header-bridge.ts");
 const { NativeFab } = await import("../fab.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
-const { onPlatform, StandInSwipeRow, withNative } = await import("./native-test-utils.tsx");
+const { longPress, onPlatform, StandInSwipeRow, withNative } = await import(
+  "./native-test-utils.tsx"
+);
 
 afterEach(cleanup);
 onPlatform("android");
@@ -42,18 +44,6 @@ function renderList(
   return scheduler;
 }
 
-// Pressable's own hold delay is 500 ms; bun's fake timers leak into later files, so the hold is waited out.
-const PRESS_HOLD_MS = 550;
-
-async function longPress(testId: string): Promise<void> {
-  const target = screen.getByTestId(testId);
-  fireEvent.mouseDown(target);
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, PRESS_HOLD_MS));
-  });
-  fireEvent.mouseUp(target);
-}
-
 const ROWS = LEASE_ROWS.slice(0, 3);
 
 function tableWith(
@@ -72,10 +62,10 @@ function tableWith(
 }
 
 describe("multi-select by long press on Android", () => {
-  test("a long press starts the selection, the bar counts, X ends it", async () => {
+  test("a long press starts the selection, the bar counts, X ends it", () => {
     renderList(tableWith(() => {}));
     expect(screen.queryByTestId("selection-bar")).toBeNull();
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
     expect(screen.getAllByTestId("row-checked")).toHaveLength(1);
     fireEvent.click(screen.getByTestId("row-l2-open"));
@@ -85,7 +75,7 @@ describe("multi-select by long press on Android", () => {
     expect(screen.queryByTestId("row-checked")).toBeNull();
   });
 
-  test("a selected row that disappears leaves no row in selecting mode", async () => {
+  test("a selected row that disappears leaves no row in selecting mode", () => {
     const table = tableWith(() => {});
     const scheduler = manualScheduler();
     const tree = (rows: DataTableProps["rows"]): ReactElement =>
@@ -95,7 +85,7 @@ describe("multi-select by long press on Android", () => {
         </NativeToastHost>,
       );
     const view = render(tree(ROWS));
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     view.rerender(tree(ROWS.slice(1)));
     expect(screen.queryByTestId("selection-bar")).toBeNull();
     expect(screen.queryByTestId("row-checked")).toBeNull();
@@ -103,7 +93,7 @@ describe("multi-select by long press on Android", () => {
     expect(screen.queryByTestId("selection-count")).toBeNull();
   });
 
-  test("hardware back ends the selection first", async () => {
+  test("hardware back ends the selection first", () => {
     let onBack: ((event: never) => boolean | null | undefined) | undefined;
     const subscription = spyOn(BackHandler, "addEventListener").mockImplementation(
       (_event, handler) => {
@@ -112,7 +102,7 @@ describe("multi-select by long press on Android", () => {
       },
     );
     renderList(tableWith(() => {}));
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     act(() => {
       expect(onBack?.(undefined as never)).toBe(true);
     });
@@ -124,7 +114,7 @@ describe("multi-select by long press on Android", () => {
     const deleted: string[] = [];
     const alert = spyOn(Alert, "alert").mockImplementation(() => {});
     renderList(tableWith((id) => deleted.push(id)));
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     fireEvent.click(screen.getByTestId("row-l3-open"));
     fireEvent.click(screen.getByTestId("selection-delete"));
     expect(deleted).toEqual([]);
@@ -140,13 +130,13 @@ describe("multi-select by long press on Android", () => {
     alert.mockRestore();
   });
 
-  test("without a delete action on every selected row there is no delete button", async () => {
+  test("without a delete action on every selected row there is no delete button", () => {
     renderList({
       columns: LEASE_COLUMNS,
       rows: ROWS,
       rowActions: [{ id: "print", label: "Drucken", onTrigger: () => {} }],
     });
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
     expect(screen.queryByTestId("selection-delete")).toBeNull();
     expect(screen.queryByTestId("selection-more")).toBeNull();
@@ -170,7 +160,7 @@ describe("multi-select by long press on Android", () => {
         },
       }),
     );
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     fireEvent.click(screen.getByTestId("selection-more"));
     await act(async () => {
       fireEvent.click(screen.getByText("Exportieren"));
@@ -186,7 +176,7 @@ describe("swipe to delete on Android", () => {
   test("only the delete action is offered; the row leaves and the delete waits for the snackbar", () => {
     const deleted: string[] = [];
     const scheduler = renderList(tableWith((id) => deleted.push(id)));
-    expect(screen.getAllByTestId(/^swipe-/).map((node) => node.dataset["testid"])).toEqual([
+    expect(screen.getAllByTestId(/^swipe-/).map((node) => node.dataset["testid"])).toStrictEqual([
       "swipe-delete",
       "swipe-delete",
       "swipe-delete",
@@ -289,14 +279,14 @@ function renderScreenList(table: DataTableProps, specs: HeaderSpec[]): void {
 }
 
 describe("the selection in the navigation header on Android", () => {
-  test("the header takes the count, delete and the end of the selection; no bar sits in the list", async () => {
+  test("the header takes the count, delete and the end of the selection; no bar sits in the list", () => {
     const specs: HeaderSpec[] = [];
     renderScreenList(
       tableWith(() => {}),
       specs,
     );
     expect(specs.at(-1)?.selection).toBeUndefined();
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     const selection = specs.at(-1)?.selection;
     expect(selection?.title).toBe("1 selected");
     expect(selection?.deleteAction?.label).toBe("Delete");
@@ -349,7 +339,7 @@ function StandInSearch(_props: {
 }
 
 describe("the search in the header during a selection", () => {
-  test("the selection's actions stand alone on the right; the search comes back after it", async () => {
+  test("the selection's actions stand alone on the right; the search comes back after it", () => {
     const specs: HeaderSpec[] = [];
     renderScreenList(
       tableWith(() => {}, {
@@ -360,7 +350,7 @@ describe("the search in the header during a selection", () => {
       specs,
     );
     expect(specs.at(-1)?.search).toBeDefined();
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     expect(specs.at(-1)?.search).toBeUndefined();
     expect(specs.at(-1)?.selection).toBeDefined();
     act(() => specs.at(-1)?.selection?.onEnd());
@@ -405,7 +395,7 @@ describe("the floating create button on Android", () => {
       specs,
     );
     expect(screen.queryByTestId("fab")).not.toBeNull();
-    await longPress("row-l1-open");
+    longPress("row-l1-open");
     expect(screen.queryByTestId("fab")).toBeNull();
     act(() => specs.at(-1)?.selection?.onEnd());
     await act(async () => {

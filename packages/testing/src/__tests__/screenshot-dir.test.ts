@@ -138,7 +138,7 @@ describe("captureScreenshot", () => {
       await expect(captureScreenshot(page, "endless", { fit: "content" })).rejects.toThrow(
         /did not converge after 4 rounds, 100px still overflow/,
       );
-      expect(calls.screenshot).toEqual([]);
+      expect(calls.screenshot).toStrictEqual([]);
       expect(calls.viewportSizes.at(-1)).toEqual({ width: 1280, height: 800 });
     }));
 

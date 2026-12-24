@@ -3,7 +3,7 @@
 // 2. A ticket is assigned to the user, delivery fans the push out to the registered device
 // 3. After logout the device is gone and the next ticket sends nothing
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import {
   AuthHandlers,
   createAuthEmailPasswordFeature,
@@ -15,14 +15,10 @@ import {
   createInMemoryPushTransport,
   PushDeviceHandlers,
 } from "@cosmicdrift/kumiko-bundled-features/channel-push";
-import {
-  configValuesTable,
-  createConfigFeature,
-} from "@cosmicdrift/kumiko-bundled-features/config";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import {
@@ -30,149 +26,96 @@ import {
   createSessionsFeature,
   type SessionCallbacks,
 } from "@cosmicdrift/kumiko-bundled-features/sessions";
-import {
-  sessionCallbacksFromLateBound,
-  withMintedSession,
-} from "@cosmicdrift/kumiko-bundled-features/sessions/testing";
-import {
-  createTenantFeature,
-  TenantQueries,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { sessionCallbacksFromLateBound } from "@cosmicdrift/kumiko-bundled-features/sessions/testing";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
-import { createUserFeature, UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
-import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createLateBoundHolder } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { supportFeature, ticketTable } from "../feature";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createLateBoundHolder, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { supportFeature } from "../feature";
 
-const TENANT = testTenantId(1);
 const DEVICE_TOKEN = "apns-token-of-the-phone";
+const EMAIL = "device@example.com";
 const PASSWORD = "super-long-password";
 
-const pushTransport = createInMemoryPushTransport();
+const pushes = createInMemoryPushTransport();
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
+let userId: string;
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthEmailPasswordFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createJobsFeature(),
+    createDeliveryFeature(),
+    createChannelPushFeature({ transport: pushes }),
+    supportFeature,
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps, { idempotencyRedis: deps.redis }),
+  authConfig: {
+    ...sessionCallbacksFromLateBound(callbacks).asAuthConfig(),
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+  },
+}));
 
 beforeAll(async () => {
-  const bound = sessionCallbacksFromLateBound(callbacks);
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createJobsFeature(),
-      createDeliveryFeature(),
-      createChannelPushFeature({ transport: pushTransport }),
-      supportFeature,
-    ],
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        idempotencyRedis: deps.redis,
-      }),
-    authConfig: {
-      ...bound.asAuthConfig(),
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-    },
-  });
   callbacks.set(createSessionCallbacks({ db: stack.db }));
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    ticketTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-async function createSupportUser(email: string): Promise<string> {
-  const actor = await withMintedSession(
-    (user, meta) => callbacks.get().sessionCreator(user, meta),
-    TestUsers.systemAdmin,
-  );
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
-    { email, passwordHash: await hashPassword(PASSWORD), displayName: "Support" },
-    actor,
-  );
+  const passwordHash = await hashPassword(PASSWORD);
+  const user = await seedUser(stack.db, { email: EMAIL, passwordHash, displayName: "Support" });
+  userId = user.id;
   await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TENANT,
+    userId,
+    tenantId: testTenantId(1),
     roles: ["Support"],
   });
-  return created.id;
-}
+});
 
-async function login(email: string): Promise<string> {
-  const res = await stack.http.raw("POST", "/api/auth/login", { email, password: PASSWORD });
-  expect(res.status).toBe(200);
-  return ((await res.json()) as { token: string }).token;
-}
-
-function bearer(token: string): Record<string, string> {
-  return { Authorization: `Bearer ${token}` };
-}
-
-describe("channel-push device mode", () => {
-  test("a registered device gets the ticket push until its session is signed out", async () => {
-    const userId = await createSupportUser("device@example.com");
-    const token = await login("device@example.com");
-
-    const registered = await stack.http.raw(
-      "POST",
-      "/api/write",
-      {
+/** Signs the user in, like the app on one phone does, and answers with the calls it makes. */
+async function signedInApp() {
+  const login = await stack.http.raw("POST", "/api/auth/login", {
+    email: EMAIL,
+    password: PASSWORD,
+  });
+  expect(login.status).toBe(200);
+  const { token } = (await login.json()) as { token: string };
+  const post = async (path: string, body?: unknown) => {
+    const response = await stack.http.raw("POST", path, body, { Authorization: `Bearer ${token}` });
+    expect(response.status).toBe(200);
+  };
+  return {
+    registerDevice: () =>
+      post("/api/write", {
         type: PushDeviceHandlers.registerDevice,
         payload: { platform: "ios", token: DEVICE_TOKEN },
-      },
-      bearer(token),
-    );
-    expect(registered.status).toBe(200);
-
-    const assign = (title: string) =>
-      stack.http.raw(
-        "POST",
-        "/api/write",
-        {
-          type: "support:write:ticket:create",
-          payload: { title, assigneeId: userId, priority: "normal", status: "open" },
-        },
-        bearer(token),
-      );
-
-    expect((await assign("Printer on fire")).status).toBe(200);
-    expect(pushTransport.sent.map((message) => message.token)).toEqual([DEVICE_TOKEN]);
-    expect(pushTransport.sent[0]?.body).toBe("A ticket was assigned to you.");
-    expect(pushTransport.sent[0]?.body).not.toContain("Printer on fire");
-
-    const second = await login("device@example.com");
-    expect(
-      (await stack.http.raw("POST", "/api/auth/logout", undefined, bearer(token))).status,
-    ).toBe(200);
-    pushTransport.sent.length = 0;
-    const afterLogout = await stack.http.raw(
-      "POST",
-      "/api/write",
-      {
+      }),
+    assignTicket: (title: string) =>
+      post("/api/write", {
         type: "support:write:ticket:create",
-        payload: { title: "Second", assigneeId: userId, priority: "normal", status: "open" },
-      },
-      bearer(second),
-    );
-    expect(afterLogout.status).toBe(200);
-    expect(pushTransport.sent).toHaveLength(0);
-  });
+        payload: { title, assigneeId: userId, priority: "normal", status: "open" },
+      }),
+    signOut: () => post("/api/auth/logout"),
+  };
+}
+
+test("a registered device gets the ticket push until its session is signed out", async () => {
+  const phone = await signedInApp();
+  await phone.registerDevice();
+
+  await phone.assignTicket("Printer on fire");
+  // The text shows on the lock screen, so it does not name the ticket.
+  expect(pushes.sent).toMatchObject([
+    { token: DEVICE_TOKEN, body: "A ticket was assigned to you." },
+  ]);
+
+  const otherSession = await signedInApp();
+  await phone.signOut();
+  pushes.sent.length = 0;
+  await otherSession.assignTicket("Second");
+  expect(pushes.sent).toHaveLength(0);
 });

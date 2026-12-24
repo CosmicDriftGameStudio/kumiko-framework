@@ -32,7 +32,7 @@ export type SignatureLegacyHostResolver = (
 export type SignatureOptions = {
   /** keepFor: how long requests and signers are kept, counted from creation (hard delete). unfinishedKeepFor (optional, no default; without it nothing is anonymized): signers of declined, expired, failed or cancelled requests are anonymized this long after the request's last change. Both in data-retention keepFor syntax. */
   readonly retention: SignatureRetention;
-  /** HMAC secret of the signing links. Without it every link is rejected. */
+  /** HMAC secret of the signing links. Empty or blank stops the boot. */
   readonly linkSecret: string;
   /** Sends a freshly issued link to the signer, e.g. by mail. Runs inside the issue-link transaction, before it commits: enqueue through `ctx.dispatch` so the send commits or rolls back with the new link; a throw fails issue-link and leaves no link sent. */
   readonly deliverLink: DeliverSignatureLink;

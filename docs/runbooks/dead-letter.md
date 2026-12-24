@@ -24,7 +24,8 @@ the cursor stays on the last good event and `attempts` climbs. At `maxAttempts` 
 consumer is marked `dead` and parked. A dead consumer is revived automatically after a cooldown
 (default 5 minutes), at most 3 times in a row (`DEFAULT_REARM_COOLDOWN_MS`,
 `DEFAULT_MAX_REARM_COUNT` in `event-dispatcher.ts`). A poison event never advances the cursor, so
-after the third revival the consumer stays dead until someone acts.
+after the third revival the consumer stays dead until someone acts. Only then does
+`kumiko_event_consumer_rearm_exhausted_total` count.
 
 Inspect (read-only, from the app directory with `DATABASE_URL` set):
 

@@ -1,82 +1,22 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ComponentType, type ReactNode, useState } from "react";
-import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { act, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import type { BiometricResult } from "../system-controls.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+import { setPlatform } from "./native-test-utils.tsx";
 
-await import("../test-setup/react-native-web-alias.ts");
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 const { AppLock, untilLocked } = await import("../app-lock.tsx");
 const { NativeDialog } = await import("../dialog.tsx");
-const { Alert, Platform } = await import("react-native");
 const { showNativeConfirm } = await import("../confirm.ts");
-const { TextInput, Text, View } = await import("react-native");
+const { Alert, Platform, Text, TextInput, View } = await import("react-native");
 type AppStateStatus = import("react-native").AppStateStatus;
-type BiometricResult = import("../system-controls.ts").BiometricResult;
-type LockClockReading = import("../app-lock.tsx").LockClockReading;
 
-afterEach(cleanup);
-
-const AFTER_SECONDS = 60;
+const AWAY_LIMIT_MS = 60_000;
 
 function LockLayer({ children }: { readonly children: ReactNode }): ReactNode {
   return <View testID="lock-layer">{children}</View>;
-}
-
-function fakeAppState(): {
-  readonly subscribe: (listener: (state: AppStateStatus) => void) => () => void;
-  readonly change: (state: AppStateStatus) => void;
-} {
-  const listeners = new Set<(state: AppStateStatus) => void>();
-  return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    change: (state) => {
-      act(() => {
-        for (const listener of listeners) listener(state);
-      });
-    },
-  };
-}
-
-function fakeClock(): {
-  readonly read: () => LockClockReading;
-  readonly advance: (ms: number, wallMs?: number) => void;
-} {
-  let monotonicMs = 1_000;
-  let wallMs = Date.UTC(2026, 11, 16, 22, 0, 0);
-  return {
-    read: () => ({ monotonicMs, wallMs }),
-    advance: (ms, wallDeltaMs = ms) => {
-      monotonicMs += ms;
-      wallMs += wallDeltaMs;
-    },
-  };
-}
-
-function biometricsAnswering(
-  answers: readonly BiometricResult[],
-  duringPrompt: { current: () => void },
-): {
-  readonly calls: () => number;
-  readonly biometrics: import("../system-controls.ts").NativeBiometrics;
-} {
-  let calls = 0;
-  return {
-    calls: () => calls,
-    biometrics: {
-      isAvailable: async () => true,
-      authenticate: async () => {
-        const answer = answers[Math.min(calls, answers.length - 1)] ?? "success";
-        calls += 1;
-        duringPrompt.current();
-        return answer;
-      },
-    },
-  };
 }
 
 function Draft({ target }: { readonly target: string }) {
@@ -89,201 +29,217 @@ function Draft({ target }: { readonly target: string }) {
   );
 }
 
-function renderLock(options: {
-  readonly lockedAtStart: boolean;
-  readonly answers: BiometricResult[];
-  readonly target?: string;
-  readonly Overlay?: ComponentType<{ readonly children: ReactNode }>;
-}) {
-  const appState = fakeAppState();
-  const clock = fakeClock();
+type LockSetup = Pick<Partial<ComponentProps<typeof AppLock>>, "lockedAtStart" | "Overlay"> & {
+  /** What the biometric prompts end with, in order; the last one repeats. */
+  readonly answers?: readonly BiometricResult[];
+};
+
+/** An app behind the lock; its clock and foreground state move only by hand. */
+function renderLock({ answers = ["success"], lockedAtStart = false, ...props }: LockSetup = {}) {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  let monotonicMs = 1_000;
+  let wallMs = Date.UTC(2026, 11, 16, 22, 0, 0);
+  const events = { prompts: 0, signedOut: 0, unavailable: 0 };
   const duringPrompt = { current: () => {} };
-  const auth = biometricsAnswering(options.answers, duringPrompt);
-  const events = { signedOut: 0, unavailable: 0 };
-  const props = {
-    biometrics: auth.biometrics,
-    afterSeconds: AFTER_SECONDS,
-    lockedAtStart: options.lockedAtStart,
-    appName: "Field Notes",
-    ...(options.Overlay !== undefined && { Overlay: options.Overlay }),
-    clock: clock.read,
-    subscribeAppState: appState.subscribe,
-    onSignOut: () => {
-      events.signedOut += 1;
-    },
-    onUnavailable: () => {
-      events.unavailable += 1;
-    },
+  const authenticate = async () => {
+    const answer = answers[events.prompts] ?? answers.at(-1) ?? "success";
+    events.prompts += 1;
+    duringPrompt.current();
+    return answer;
   };
-  const view = render(
-    <AppLock {...props}>
-      <Draft target={options.target ?? "home"} />
-    </AppLock>,
+  const app = (target: string) => (
+    <AppLock
+      biometrics={{ isAvailable: async () => true, authenticate }}
+      afterSeconds={AWAY_LIMIT_MS / 1000}
+      lockedAtStart={lockedAtStart}
+      appName="Field Notes"
+      clock={() => ({ monotonicMs, wallMs })}
+      subscribeAppState={(listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      }}
+      onSignOut={() => {
+        events.signedOut += 1;
+      }}
+      onUnavailable={() => {
+        events.unavailable += 1;
+      }}
+      {...props}
+    >
+      <Draft target={target} />
+    </AppLock>
   );
-  const rerenderTarget = (target: string) =>
-    view.rerender(
-      <AppLock {...props}>
-        <Draft target={target} />
-      </AppLock>,
-    );
-  return { appState, clock, auth, events, rerenderTarget, duringPrompt };
+  const view = render(app("home"));
+  const change = (state: AppStateStatus) =>
+    act(() => {
+      for (const listener of listeners) listener(state);
+    });
+  const advance = (ms: number, wallDeltaMs = ms) => {
+    monotonicMs += ms;
+    wallMs += wallDeltaMs;
+  };
+  const leaveFor = (ms: number) => {
+    change("inactive");
+    change("background");
+    advance(ms);
+    change("active");
+  };
+  const showTarget = (target: string) => view.rerender(app(target));
+  return { events, duringPrompt, change, advance, leaveFor, showTarget };
 }
 
-function leaveFor(lock: ReturnType<typeof renderLock>, ms: number): void {
-  lock.appState.change("inactive");
-  lock.appState.change("background");
-  lock.clock.advance(ms);
-  lock.appState.change("active");
+const locked = () => screen.getByTestId("app-lock");
+const notLocked = () => expect(screen.queryByTestId("app-lock")).toBeNull();
+const promptCancelled = () => screen.findByTestId("app-lock-cancelled");
+const type = (value: string) =>
+  fireEvent.change(screen.getByTestId("draft"), { target: { value } });
+const hiddenPart = () => screen.getByTestId("draft").closest("[aria-hidden='true']");
+const layerAround = (testId: string) =>
+  screen.getByTestId(testId).closest("[data-testid='lock-layer']");
+
+async function unlock(): Promise<void> {
+  await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
+  await waitFor(notLocked);
 }
 
 describe("app lock", () => {
   test("a restored session starts locked and the prompt opens by itself once", async () => {
-    const lock = renderLock({ lockedAtStart: true, answers: ["success"] });
-    screen.getByTestId("app-lock");
+    const { events } = renderLock({ lockedAtStart: true });
+    locked();
     screen.getByText("Field Notes");
-    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
-    expect(lock.auth.calls()).toBe(1);
+    await waitFor(notLocked);
+    expect(events.prompts).toBe(1);
   });
 
   test("right after a sign-in there is no lock", () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    expect(screen.queryByTestId("app-lock")).toBeNull();
-    expect(lock.auth.calls()).toBe(0);
+    const { events } = renderLock();
+    notLocked();
+    expect(events.prompts).toBe(0);
   });
 
-  test("leaving the foreground covers the app, and a short absence only lifts the cover", () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    lock.appState.change("inactive");
+  test("leaving the foreground covers the app, a short absence only lifts the cover", () => {
+    const { change, advance, events } = renderLock();
+    change("inactive");
     screen.getByTestId("app-cover");
-    expect(screen.getByTestId("draft").closest("[aria-hidden='true']")).not.toBeNull();
-    lock.clock.advance((AFTER_SECONDS - 1) * 1000);
-    lock.appState.change("active");
+    expect(screen.queryByTestId("lock-layer")).toBeNull();
+    expect(hiddenPart()).not.toBeNull();
+    advance(AWAY_LIMIT_MS - 1000);
+    change("active");
     expect(screen.queryByTestId("app-cover")).toBeNull();
-    expect(screen.queryByTestId("app-lock")).toBeNull();
-    expect(lock.auth.calls()).toBe(0);
+    notLocked();
+    expect(events.prompts).toBe(0);
   });
 
   test("after the given time away the lock asks again", async () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    screen.getByTestId("app-lock");
-    await screen.findByTestId("app-lock-cancelled");
-    expect(lock.auth.calls()).toBe(1);
+    const { leaveFor, events } = renderLock({ answers: ["cancelled"] });
+    leaveFor(AWAY_LIMIT_MS);
+    locked();
+    await promptCancelled();
+    expect(events.prompts).toBe(1);
   });
 
   test("a wall clock set back does not shorten the absence", () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
-    lock.appState.change("background");
-    lock.clock.advance(AFTER_SECONDS * 1000, -60 * 60 * 1000);
-    lock.appState.change("active");
-    screen.getByTestId("app-lock");
+    const { change, advance } = renderLock({ answers: ["cancelled"] });
+    change("background");
+    advance(AWAY_LIMIT_MS, -60 * 60 * 1000);
+    change("active");
+    locked();
   });
 
   test("the content stays mounted and hidden from screen readers behind the lock", async () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled", "success"] });
-    fireEvent.change(screen.getByTestId("draft"), { target: { value: "half a sentence" } });
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    await screen.findByTestId("app-lock-cancelled");
-    expect(screen.getByTestId("draft").closest("[aria-hidden='true']")).not.toBeNull();
-    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
-    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    const { leaveFor } = renderLock({ answers: ["cancelled", "success"] });
+    type("half a sentence");
+    leaveFor(AWAY_LIMIT_MS);
+    await promptCancelled();
+    expect(hiddenPart()).not.toBeNull();
+    await unlock();
     screen.getByDisplayValue("half a sentence");
-    expect(screen.getByTestId("draft").closest("[aria-hidden='true']")).toBeNull();
+    expect(hiddenPart()).toBeNull();
   });
 
   test("a notification opened while locked shows its screen after unlocking", async () => {
-    const lock = renderLock({ lockedAtStart: true, answers: ["cancelled", "success"] });
-    await screen.findByTestId("app-lock-cancelled");
-    lock.rerenderTarget("ticket 42");
-    screen.getByTestId("app-lock");
-    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
-    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    const { showTarget } = renderLock({ lockedAtStart: true, answers: ["cancelled", "success"] });
+    await promptCancelled();
+    showTarget("ticket 42");
+    locked();
+    await unlock();
     screen.getByText("ticket 42");
   });
 
   test("cancelling offers sign-out", async () => {
-    const lock = renderLock({ lockedAtStart: true, answers: ["cancelled"] });
+    const { events } = renderLock({ lockedAtStart: true, answers: ["cancelled"] });
     await userEvent.setup().click(await screen.findByTestId("app-lock-sign-out"));
-    expect(lock.events.signedOut).toBe(1);
+    expect(events.signedOut).toBe(1);
   });
 
   test("without biometrics or passcode the password is asked for", async () => {
-    const lock = renderLock({ lockedAtStart: true, answers: ["unavailable"] });
-    await waitFor(() => expect(lock.events.unavailable).toBe(1));
+    const { events } = renderLock({ lockedAtStart: true, answers: ["unavailable"] });
+    await waitFor(() => expect(events.unavailable).toBe(1));
   });
 
-  test("with a layer above the system's own windows, cover and lock page live in it and not in the page", async () => {
-    const lock = renderLock({
-      lockedAtStart: false,
+  test("a layer above the system's own windows takes cover and lock page", async () => {
+    const { change, leaveFor } = renderLock({
       answers: ["cancelled", "success"],
       Overlay: LockLayer,
     });
     expect(screen.queryByTestId("lock-layer")).toBeNull();
-    fireEvent.change(screen.getByTestId("draft"), { target: { value: "open sheet text" } });
-    lock.appState.change("inactive");
-    expect(screen.getByTestId("app-cover").closest("[data-testid='lock-layer']")).not.toBeNull();
-    expect(screen.getByTestId("draft").closest("[data-testid='lock-layer']")).toBeNull();
-    lock.appState.change("active");
+    type("open sheet text");
+    change("inactive");
+    expect(layerAround("app-cover")).not.toBeNull();
+    expect(layerAround("draft")).toBeNull();
+    change("active");
     expect(screen.queryByTestId("lock-layer")).toBeNull();
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    await screen.findByTestId("app-lock-cancelled");
-    expect(screen.getByTestId("app-lock").closest("[data-testid='lock-layer']")).not.toBeNull();
-    expect(
-      screen.getByTestId("app-lock-unlock").closest("[data-testid='lock-layer']"),
-    ).not.toBeNull();
-    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
-    await waitFor(() => expect(screen.queryByTestId("lock-layer")).toBeNull());
+    leaveFor(AWAY_LIMIT_MS);
+    await promptCancelled();
+    expect(layerAround("app-lock")).not.toBeNull();
+    expect(layerAround("app-lock-unlock")).not.toBeNull();
+    await unlock();
+    expect(screen.queryByTestId("lock-layer")).toBeNull();
     screen.getByDisplayValue("open sheet text");
   });
 
-  test("without a layer the cover is a view in the page as before", () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    lock.appState.change("inactive");
-    screen.getByTestId("app-cover");
-    expect(screen.queryByTestId("lock-layer")).toBeNull();
-  });
-
   test("the system prompt sending the app to inactive is no absence", async () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    lock.duringPrompt.current = () => {
-      lock.appState.change("inactive");
-      lock.clock.advance(2 * AFTER_SECONDS * 1000);
-      lock.appState.change("active");
+    const { duringPrompt, change, advance, leaveFor, events } = renderLock();
+    duringPrompt.current = () => {
+      change("inactive");
+      advance(2 * AWAY_LIMIT_MS);
+      change("active");
     };
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    leaveFor(AWAY_LIMIT_MS);
+    await waitFor(notLocked);
     expect(screen.queryByTestId("app-cover")).toBeNull();
-    expect(lock.auth.calls()).toBe(1);
+    expect(events.prompts).toBe(1);
   });
 });
 
-describe("a system question that is open when the lock engages", () => {
-  test("its confirm does nothing after the lock page engaged and the cancel path runs", () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
-    const calls: string[] = [];
-    const confirm = untilLocked(
-      () => calls.push("confirm"),
-      () => calls.push("cancel"),
-    );
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    confirm();
-    expect(calls).toEqual(["cancel"]);
+/** A question whose two ways out are written down. */
+function askedQuestion() {
+  const calls: string[] = [];
+  const confirm = () => void calls.push("confirm");
+  const cancel = () => void calls.push("cancel");
+  return { calls, confirm, cancel, press: untilLocked(confirm, cancel) };
+}
+
+describe("a question that is open when the lock engages", () => {
+  test.each([
+    ["the lock page takes the cancel path", AWAY_LIMIT_MS, ["cancel"]],
+    ["a short absence still confirms", AWAY_LIMIT_MS - 1000, ["confirm"]],
+  ])("%s", (_name, awayMs, outcome) => {
+    const { leaveFor } = renderLock({ answers: ["cancelled"] });
+    const { press, calls } = askedQuestion();
+    leaveFor(awayMs);
+    press();
+    expect(calls).toEqual(outcome);
   });
 
-  test("a question opened while the lock page is up does not confirm, and does after the unlock", async () => {
+  test("one opened over the lock page confirms only after the unlock", async () => {
     renderLock({ lockedAtStart: true, answers: ["cancelled", "success"] });
-    const calls: string[] = [];
-    const press = (): void =>
-      untilLocked(
-        () => calls.push("confirm"),
-        () => calls.push("cancel"),
-      )();
-    await screen.findByTestId("app-lock-cancelled");
-    press();
+    const { calls, confirm, cancel } = askedQuestion();
+    await promptCancelled();
+    untilLocked(confirm, cancel)();
     expect(calls).toEqual(["cancel"]);
-    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
-    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
-    press();
+    await unlock();
+    untilLocked(confirm, cancel)();
     expect(calls).toEqual(["cancel", "confirm"]);
   });
 
@@ -292,167 +248,102 @@ describe("a system question that is open when the lock engages", () => {
     untilLocked((word: string) => received.push(word))("delete");
     expect(received).toEqual(["delete"]);
   });
-
-  test("a short absence only covers the app and the confirm still runs", () => {
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    const calls: string[] = [];
-    const confirm = untilLocked(
-      () => calls.push("confirm"),
-      () => calls.push("cancel"),
-    );
-    leaveFor(lock, (AFTER_SECONDS - 1) * 1000);
-    confirm();
-    expect(calls).toEqual(["confirm"]);
-  });
-
-  describe("in the dialog", () => {
-    type AlertButton = { readonly text?: string; readonly onPress?: () => void };
-    let alertSpy: ReturnType<typeof spyOn<typeof Alert, "alert">>;
-    beforeEach(() => {
-      alertSpy = spyOn(Alert, "alert");
-    });
-    afterEach(() => alertSpy.mockRestore());
-
-    function confirmButton(): AlertButton {
-      const buttons: unknown = alertSpy.mock.calls[0]?.[2];
-      const button = Array.isArray(buttons) ? buttons[1] : undefined;
-      if (button === undefined) throw new Error("the alert has no confirm button");
-      return button;
-    }
-
-    test("confirming after the lock engaged neither confirms nor leaves the dialog open", () => {
-      const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
-      const events: string[] = [];
-      render(
-        <NativeDialog
-          open
-          onOpenChange={(open) => events.push(`open:${open}`)}
-          title="Delete?"
-          onConfirm={() => {
-            events.push("confirm");
-          }}
-        />,
-      );
-      leaveFor(lock, AFTER_SECONDS * 1000);
-      act(() => confirmButton().onPress?.());
-      expect(events).toEqual(["open:false"]);
-    });
-
-    test("confirming without a lock confirms", async () => {
-      const events: string[] = [];
-      render(
-        <NativeDialog
-          open
-          onOpenChange={() => {}}
-          title="Delete?"
-          onConfirm={() => {
-            events.push("confirm");
-          }}
-        />,
-      );
-      act(() => confirmButton().onPress?.());
-      await waitFor(() => expect(events).toEqual(["confirm"]));
-    });
-  });
 });
 
-describe("a question from showNativeConfirm when the lock engages", () => {
-  type Button = { readonly text?: string; readonly onPress?: (typed?: string) => void };
+describe("a system question on screen when the lock engages", () => {
   const originalOs = Platform.OS;
-  const originalPrompt: unknown = Reflect.get(Alert, "prompt");
+  const originalPrompt = Object.getOwnPropertyDescriptor(Alert, "prompt");
   const promptSpy = mock((..._args: unknown[]) => {});
-  const translate = (key: string): string => key;
   let alertSpy: ReturnType<typeof spyOn<typeof Alert, "alert">>;
-
-  function setOs(os: "ios" | "android"): void {
-    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
-  }
-
-  function confirmOf(calls: readonly (readonly unknown[])[], call: number): Button {
-    const buttons: unknown = calls[call]?.[2];
-    const button = Array.isArray(buttons) ? buttons[1] : undefined;
-    if (button === undefined) throw new Error("the question has no confirm button");
-    return button;
-  }
-
-  function spec(events: string[], typeToConfirm?: string) {
-    return {
-      title: "Delete?",
-      confirmLabel: "Delete",
-      destructive: true,
-      typeToConfirm,
-      onConfirm: () => events.push("confirm"),
-      onCancel: () => events.push("cancel"),
-    };
-  }
 
   beforeEach(() => {
     promptSpy.mockClear();
     alertSpy = spyOn(Alert, "alert");
-    Object.defineProperty(Alert, "prompt", {
-      value: promptSpy,
-      configurable: true,
-      writable: true,
-    });
+    Object.defineProperty(Alert, "prompt", { value: promptSpy, configurable: true });
   });
   afterEach(() => {
     alertSpy.mockRestore();
     Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-    Object.defineProperty(Alert, "prompt", {
-      value: originalPrompt,
-      configurable: true,
-      writable: true,
-    });
+    if (originalPrompt) Object.defineProperty(Alert, "prompt", originalPrompt);
+    else Reflect.deleteProperty(Alert, "prompt");
   });
 
-  test("the Android dialog does not confirm after the lock engaged and takes the cancel path", () => {
-    setOs("android");
-    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+  /** Presses the confirm button of the newest question, with the word typed into a prompt. */
+  function pressConfirm(typed?: string): void {
+    const asked = typed === undefined ? alertSpy : promptSpy;
+    const buttons: unknown = asked.mock.lastCall?.[2];
+    const button: unknown = Array.isArray(buttons) ? buttons[1] : undefined;
+    const isButton = button instanceof Object && "onPress" in button;
+    if (!isButton || typeof button.onPress !== "function") throw new Error("no confirm button");
+    const { onPress } = button;
+    act(() => onPress(typed));
+  }
+
+  function openDialog() {
     const events: string[] = [];
-    showNativeConfirm(spec(events), translate);
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    act(() => confirmOf(alertSpy.mock.calls, 0).onPress?.());
-    expect(events).toEqual(["cancel"]);
+    render(
+      <NativeDialog
+        open
+        onOpenChange={(open) => events.push(`open:${open}`)}
+        title="Delete?"
+        onConfirm={() => void events.push("confirm")}
+      />,
+    );
+    return events;
+  }
+
+  function openConfirm(typeToConfirm?: string) {
+    const { calls, confirm, cancel } = askedQuestion();
+    const labels = { title: "Delete?", confirmLabel: "Delete", destructive: true };
+    const spec = { ...labels, typeToConfirm, onConfirm: confirm, onCancel: cancel };
+    showNativeConfirm(spec, (key) => key);
+    return calls;
+  }
+
+  test("confirming the dialog then neither confirms nor leaves it open", () => {
+    const { leaveFor } = renderLock({ answers: ["cancelled"] });
+    const events = openDialog();
+    leaveFor(AWAY_LIMIT_MS);
+    pressConfirm();
+    expect(events).toEqual(["open:false"]);
   });
 
-  test("the iOS alert does not confirm after the lock engaged and takes the cancel path", () => {
-    setOs("ios");
-    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
-    const events: string[] = [];
-    showNativeConfirm(spec(events), translate);
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    act(() => confirmOf(alertSpy.mock.calls, 0).onPress?.());
-    expect(events).toEqual(["cancel"]);
+  test("confirming the dialog without a lock confirms", async () => {
+    const events = openDialog();
+    pressConfirm();
+    await waitFor(() => expect(events).toEqual(["confirm", "open:false"]));
   });
 
-  test("the iOS word prompt does not confirm after the lock engaged, even once unlocked", () => {
-    setOs("ios");
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    const events: string[] = [];
-    showNativeConfirm(spec(events, "delete"), translate);
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    act(() => confirmOf(promptSpy.mock.calls, 0).onPress?.("delete"));
-    expect(events).toEqual(["cancel"]);
+  test.each([
+    { question: "Android dialog", os: "android" },
+    { question: "iOS alert", os: "ios" },
+    { question: "iOS word prompt", os: "ios", word: "delete" },
+  ] as const)("the $question takes the cancel path", ({ os, ...asked }) => {
+    setPlatform(os);
+    const word = "word" in asked ? asked.word : undefined;
+    const { leaveFor } = renderLock({ answers: [word ? "success" : "cancelled"] });
+    const calls = openConfirm(word);
+    leaveFor(AWAY_LIMIT_MS);
+    pressConfirm(word);
+    expect(calls).toEqual(["cancel"]);
   });
 
-  test("the iOS word prompt repeated after a wrong word still honours a lock engaged in between", async () => {
-    setOs("ios");
-    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
-    const events: string[] = [];
-    showNativeConfirm(spec(events, "delete"), translate);
-    act(() => confirmOf(promptSpy.mock.calls, 0).onPress?.("wrong"));
-    expect(promptSpy.mock.calls).toHaveLength(2);
-    leaveFor(lock, AFTER_SECONDS * 1000);
-    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
-    act(() => confirmOf(promptSpy.mock.calls, 1).onPress?.("delete"));
-    expect(events).toEqual(["cancel"]);
+  test("the iOS word prompt repeated after a wrong word still honours the lock", async () => {
+    setPlatform("ios");
+    const { leaveFor } = renderLock();
+    const calls = openConfirm("delete");
+    pressConfirm("wrong");
+    expect(promptSpy).toHaveBeenCalledTimes(2);
+    leaveFor(AWAY_LIMIT_MS);
+    await waitFor(notLocked);
+    pressConfirm("delete");
+    expect(calls).toEqual(["cancel"]);
   });
 
   test("without a lock the iOS word prompt confirms the right word", () => {
-    setOs("ios");
-    const events: string[] = [];
-    showNativeConfirm(spec(events, "delete"), translate);
-    act(() => confirmOf(promptSpy.mock.calls, 0).onPress?.("Delete"));
-    expect(events).toEqual(["confirm"]);
+    setPlatform("ios");
+    const calls = openConfirm("delete");
+    pressConfirm("Delete");
+    expect(calls).toEqual(["confirm"]);
   });
 });

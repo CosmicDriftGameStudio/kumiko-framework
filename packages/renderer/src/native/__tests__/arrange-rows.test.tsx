@@ -1,21 +1,16 @@
-import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import type { ArrangeApi, ArrangeMove } from "../../app/arrange-context.tsx";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "../../web/__tests__/test-utils.tsx";
-import type { HeaderSpec } from "../header-spec.ts";
+import { act, fireEvent, screen, waitFor, within } from "../../web/__tests__/test-utils.tsx";
 import type { NativeSystemControls } from "../system-controls.ts";
+import {
+  recordedHeader,
+  renderNative,
+  restoreWindowSizeAfterEach,
+  setWindowSize,
+} from "./native-test-utils.tsx";
 
-await import("../test-setup/react-native-web-alias.ts");
-const { Dimensions } = await import("react-native");
 const { ArrangeProvider } = await import("../../app/arrange-context.tsx");
 const { useArrangeBoard } = await import("../arrange-board.tsx");
 const { stepAccessibilityProps } = await import("../arrange-rows.tsx");
@@ -23,9 +18,7 @@ const { arrangeRowsOf, arrangeStep } = await import("../arrange-step.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { RowDetailView } = await import("../row-detail.tsx");
-const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
-const { SystemControlsContext } = await import("../system-controls.ts");
 
 const PHONE_WIDTH = 390;
 const TABLET_WIDTH = 1180;
@@ -34,7 +27,6 @@ const ROW_HEIGHT = 40;
 const columns: readonly ListColumnViewModel[] = [
   { field: "name", label: "Name", type: "text", sortable: false, cardTitle: true },
 ];
-const phoneRow = { countField: "partCount", countLabelField: "partLabel" };
 function rowOf(id: string, name: string, partCount?: number): ListRowViewModel {
   return {
     id,
@@ -78,14 +70,6 @@ function BoardProbe(): ReactNode {
   return <span />;
 }
 
-let headerSpec: HeaderSpec = {};
-const header = {
-  setSpec: (spec: HeaderSpec) => {
-    headerSpec = spec;
-  },
-  enableLargeTitle: () => {},
-};
-
 function Boxes({
   api,
   open = [],
@@ -95,34 +79,42 @@ function Boxes({
 }): ReactNode {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set(open));
   return (
-    <SystemControlsContext value={{ DragHandle: FakeDragHandle }}>
-      <ScreenTitleContext value="Boxes">
-        <ScreenHeaderContext value={header}>
-          <RowDetailContext value={() => {}}>
-            <ArrangeProvider api={api}>
-              <NativeDataTable
-                columns={columns}
-                rows={boxes}
-                phoneRow={phoneRow}
-                toolbarTitle="Boxes"
-                headerSlot={<BoardProbe />}
-                expandedRowIds={expanded}
-                onExpandedRowsChange={setExpanded}
-                onToggleRowExpanded={(id) =>
-                  setExpanded((now) => new Set(now.has(id) ? [] : [...now, id]))
-                }
-                renderExpandedRow={(row) => (
-                  <ArrangeProvider api={api} parentId={row.id}>
-                    <NativeDataTable columns={columns} rows={parts[row.id] ?? []} />
-                  </ArrangeProvider>
-                )}
-              />
-            </ArrangeProvider>
-          </RowDetailContext>
-        </ScreenHeaderContext>
-      </ScreenTitleContext>
-    </SystemControlsContext>
+    <ScreenTitleContext value="Boxes">
+      <RowDetailContext value={() => {}}>
+        <ArrangeProvider api={api}>
+          <NativeDataTable
+            columns={columns}
+            rows={boxes}
+            phoneRow={{ countField: "partCount", countLabelField: "partLabel" }}
+            toolbarTitle="Boxes"
+            headerSlot={<BoardProbe />}
+            expandedRowIds={expanded}
+            onExpandedRowsChange={setExpanded}
+            onToggleRowExpanded={(id) =>
+              setExpanded((now) => new Set(now.has(id) ? [] : [...now, id]))
+            }
+            renderExpandedRow={(row) => (
+              <ArrangeProvider api={api} parentId={row.id}>
+                <NativeDataTable columns={columns} rows={parts[row.id] ?? []} />
+              </ArrangeProvider>
+            )}
+          />
+        </ArrangeProvider>
+      </RowDetailContext>
+    </ScreenTitleContext>
   );
+}
+
+const controls = { DragHandle: FakeDragHandle };
+
+/** The list "Boxes"; `bar` reads the button it puts into the navigation bar. */
+function renderBoxes(api: ArrangeApi | undefined, open?: readonly string[]) {
+  const header = recordedHeader();
+  const view = renderNative(<Boxes api={api} open={open} />, { controls, header });
+  return {
+    bar: () => header.specs.at(-1)?.leading,
+    arrange: (next: ArrangeApi) => view.update(<Boxes api={next} open={open} />),
+  };
 }
 
 function arrangeApi(): { readonly api: ArrangeApi; readonly moves: ArrangeMove[] } {
@@ -131,23 +123,29 @@ function arrangeApi(): { readonly api: ArrangeApi; readonly moves: ArrangeMove[]
     moves,
     api: {
       hint: "Hold the handle to sort",
-      move: async (move) => {
-        moves.push(move);
-        return true;
-      },
+      move: async (move) => moves.push(move) > 0,
     },
   };
 }
+
+const shows = (...testIds: string[]) => testIds.map((id) => screen.queryByTestId(id) !== null);
+
+async function pickUp(id: string): Promise<void> {
+  act(() => handleOf(id).onStart());
+  await waitFor(() => expect(shows("arrange-float")).toEqual([true]));
+}
+const dragBy = (id: string, rows: number) => act(() => handleOf(id).onMove(ROW_HEIGHT * rows));
+const drop = (id: string, cancelled = false) => act(async () => handleOf(id).onEnd(cancelled));
+
+const ROW_SELECTOR = ["a", "b", "c", "a1", "a2", "b1"]
+  .map((id) => `[data-testid="row-${id}"]`)
+  .join();
 
 /** The rows on screen stand below each other, each of the same height. */
 function stackRows(): () => void {
   const original = Element.prototype.getBoundingClientRect;
   Element.prototype.getBoundingClientRect = function rectOf(this: Element): DOMRect {
-    const isRow = (node: Element): boolean =>
-      /^row-(a|b|c|a1|a2|b1)$/.test(node.getAttribute("data-testid") ?? "");
-    const index = [...document.querySelectorAll('[data-testid^="row-"]')]
-      .filter(isRow)
-      .indexOf(this);
+    const index = [...document.querySelectorAll(ROW_SELECTOR)].indexOf(this);
     return index < 0
       ? new DOMRect(0, 0, 0, 0)
       : new DOMRect(0, 200 + index * ROW_HEIGHT, PHONE_WIDTH, ROW_HEIGHT);
@@ -157,68 +155,54 @@ function stackRows(): () => void {
   };
 }
 
-// react-native-web refuses Dimensions.set; useWindowDimensions reads get("window").
-const windowSize = spyOn(Dimensions, "get");
-function setWindowWidth(width: number): void {
-  windowSize.mockReturnValue({ width, height: 900, scale: 2, fontScale: 1 });
-}
-afterAll(() => windowSize.mockRestore());
-
+restoreWindowSizeAfterEach();
 beforeEach(() => {
-  setWindowWidth(PHONE_WIDTH);
+  setWindowSize(PHONE_WIDTH);
   handles.clear();
-  headerSpec = {};
-});
-afterEach(() => {
-  cleanup();
 });
 
 describe("a list whose rows can be arranged", () => {
   test("only then a row has a handle, and the hint stands above the list", () => {
-    const { rerender } = render(<Boxes api={undefined} />);
-    expect(screen.queryByTestId("arrange-handle-a")).toBeNull();
-    expect(screen.queryByTestId("row-a-toggle")).toBeNull();
-    expect(headerSpec.leading).toBeUndefined();
+    const { bar, arrange } = renderBoxes(undefined);
+    expect(shows("arrange-handle-a", "row-a-toggle")).toEqual([false, false]);
+    expect(bar()).toBeUndefined();
 
-    rerender(<Boxes api={arrangeApi().api} />);
+    arrange(arrangeApi().api);
     expect(screen.getByTestId("arrange-handle-a").getAttribute("aria-label")).toContain("Alpha");
     expect(screen.getByTestId("arrange-hint").textContent).toBe("Hold the handle to sort");
   });
 
   test("the count stands beside the title, a row without sub-rows has nothing to open", () => {
-    render(<Boxes api={arrangeApi().api} />);
+    renderBoxes(arrangeApi().api);
     expect(screen.getByTestId("row-a").textContent).toContain("2 parts");
-    expect(screen.queryByTestId("row-a-toggle")).not.toBeNull();
-    expect(screen.queryByTestId("row-c-toggle")).toBeNull();
+    expect(shows("row-a-toggle", "row-c-toggle")).toEqual([true, false]);
   });
 
   test("the round button opens the sub-rows with their own handles and closes them again", () => {
-    render(<Boxes api={arrangeApi().api} />);
+    renderBoxes(arrangeApi().api);
     fireEvent.click(screen.getByTestId("row-a-toggle"));
     const opened = within(screen.getByTestId("row-a-expansion"));
     expect(opened.getByTestId("arrange-handle-a1")).toBeDefined();
     expect(opened.getByText("Nut")).toBeDefined();
     fireEvent.click(screen.getByTestId("row-a-toggle"));
-    expect(screen.queryByTestId("row-a-expansion")).toBeNull();
+    expect(shows("row-a-expansion")).toEqual([false]);
   });
 
   test("the bar opens and closes all rows that have sub-rows", () => {
-    render(<Boxes api={arrangeApi().api} />);
-    expect(headerSpec.leading?.label).toBe("Expand all");
-    act(() => headerSpec.leading?.onPress());
-    expect(screen.queryByTestId("row-a-expansion")).not.toBeNull();
-    expect(screen.queryByTestId("row-b-expansion")).not.toBeNull();
-    expect(screen.queryByTestId("row-c-expansion")).toBeNull();
-    expect(headerSpec.leading?.label).toBe("Collapse all");
-    act(() => headerSpec.leading?.onPress());
-    expect(screen.queryByTestId("row-a-expansion")).toBeNull();
+    const { bar } = renderBoxes(arrangeApi().api);
+    const opened = () => shows("row-a-expansion", "row-b-expansion", "row-c-expansion");
+    expect(bar()?.label).toBe("Expand all");
+    act(() => bar()?.onPress());
+    expect(opened()).toEqual([true, true, false]);
+    expect(bar()?.label).toBe("Collapse all");
+    act(() => bar()?.onPress());
+    expect(opened()).toEqual([false, false, false]);
   });
 
   test("a wide window starts with all rows open", async () => {
-    setWindowWidth(TABLET_WIDTH);
-    render(<Boxes api={arrangeApi().api} />);
-    await waitFor(() => expect(screen.queryByTestId("row-b-expansion")).not.toBeNull());
-    expect(screen.queryByTestId("row-a-expansion")).not.toBeNull();
+    setWindowSize(TABLET_WIDTH);
+    renderBoxes(arrangeApi().api);
+    await waitFor(() => expect(shows("row-a-expansion", "row-b-expansion")).toEqual([true, true]));
   });
 });
 
@@ -236,52 +220,49 @@ describe("arranging without dragging", () => {
     expect(steps).toEqual(["down", "up"]);
   });
 
-  test("a step stores where the row came from and where it goes", async () => {
-    const { api, moves } = arrangeApi();
-    render(<Boxes api={api} />);
-    await act(async () =>
-      board?.step({ id: "a", parentId: null, label: "Alpha" }, "down", api.move),
-    );
-    expect(moves).toEqual([
+  const at = (parentId: string | null, beforeId: string | null) => ({ parentId, beforeId });
+  test.each<
+    [string, readonly string[], Parameters<NonNullable<typeof board>["step"]>[0], ArrangeMove]
+  >([
+    [
+      "a step stores where the row came from and where it goes",
+      [],
+      { id: "a", parentId: null, label: "Alpha" },
+      { id: "a", label: "Alpha", from: at(null, "b"), to: at(null, "c") },
+    ],
+    [
+      "a sub-row steps on into the next row and names it",
+      ["a", "b"],
+      { id: "a2", parentId: "a", label: "Nut" },
       {
-        id: "a",
-        label: "Alpha",
-        from: { parentId: null, beforeId: "b" },
-        to: { parentId: null, beforeId: "c" },
+        id: "a2",
+        label: "Nut",
+        from: at("a", null),
+        to: at("b", "b1"),
+        parentLabel: "Beta",
       },
-    ]);
-  });
-
-  test("a sub-row steps on into the next row and names it", async () => {
+    ],
+  ])("%s", async (_name, open, row, expected) => {
     const { api, moves } = arrangeApi();
-    render(<Boxes api={api} open={["a", "b"]} />);
-    await act(async () => board?.step({ id: "a2", parentId: "a", label: "Nut" }, "down", api.move));
-    expect(moves[0]).toEqual({
-      id: "a2",
-      label: "Nut",
-      from: { parentId: "a", beforeId: null },
-      to: { parentId: "b", beforeId: "b1" },
-      parentLabel: "Beta",
-    });
+    renderBoxes(api, open);
+    await act(async () => board?.step(row, "down", api.move));
+    expect(moves).toEqual([expected]);
   });
 
-  test("the ends of the list are the ends of the way", () => {
-    const rows = arrangeRowsOf(
-      new Map([
-        [
-          null,
-          [
-            { id: "a", title: "Alpha" },
-            { id: "b", title: "Beta" },
-          ],
-        ],
-        ["a", [{ id: "a1", title: "Bolt" }]],
-      ]),
-    );
-    expect(arrangeStep(rows, "a", "up")).toBeUndefined();
-    expect(arrangeStep(rows, "b", "down")).toBeUndefined();
-    expect(arrangeStep(rows, "a1", "up")).toBeUndefined();
-    expect(arrangeStep(rows, "b", "up")).toEqual({ parentId: null, beforeId: "a" });
+  const titled = (id: string) => ({ id, title: id });
+  const listed = arrangeRowsOf(
+    new Map([
+      [null, ["a", "b"].map(titled)],
+      ["a", [titled("a1")]],
+    ]),
+  );
+  test.each<[string, "up" | "down", ReturnType<typeof arrangeStep>]>([
+    ["a", "up", undefined],
+    ["b", "down", undefined],
+    ["a1", "up", undefined],
+    ["b", "up", { parentId: null, beforeId: "a" }],
+  ])("the ends of the list are the ends of the way: %s %s", (id, direction, target) => {
+    expect(arrangeStep(listed, id, direction)).toEqual(target);
   });
 });
 
@@ -294,57 +275,45 @@ describe("dragging at the handle", () => {
 
   test("shows the floating row and the gap, and stores the place it was dropped at", async () => {
     const { api, moves } = arrangeApi();
-    render(<Boxes api={api} />);
-    act(() => handleOf("a").onStart());
-    await waitFor(() => expect(screen.queryByTestId("arrange-float")).not.toBeNull());
+    renderBoxes(api);
+    await pickUp("a");
     expect(within(screen.getByTestId("arrange-float")).getByText("Alpha")).toBeDefined();
-    expect(screen.queryByTestId("arrange-gap")).not.toBeNull();
+    expect(shows("arrange-gap")).toEqual([true]);
 
-    act(() => handleOf("a").onMove(ROW_HEIGHT * 3));
-    await act(async () => handleOf("a").onEnd(false));
+    dragBy("a", 3);
+    await drop("a");
     await waitFor(() => expect(moves).toHaveLength(1));
-    expect(moves[0]?.from).toEqual({ parentId: null, beforeId: "b" });
-    expect(moves[0]?.to).toEqual({ parentId: null, beforeId: null });
-    await waitFor(() => expect(screen.queryByTestId("arrange-gap")).toBeNull());
+    expect(moves[0]).toMatchObject({ from: { beforeId: "b" }, to: { beforeId: null } });
+    await waitFor(() => expect(shows("arrange-gap")).toEqual([false]));
   });
 
   test("a sub-row over another row marks it and says where it goes", async () => {
-    setWindowWidth(TABLET_WIDTH);
+    setWindowSize(TABLET_WIDTH);
     const { api, moves } = arrangeApi();
-    render(<Boxes api={api} open={["a", "b"]} />);
-    act(() => handleOf("a1").onStart());
-    await waitFor(() => expect(screen.queryByTestId("arrange-float")).not.toBeNull());
-    expect(screen.queryByTestId("arrange-destination")).toBeNull();
+    renderBoxes(api, ["a", "b"]);
+    await pickUp("a1");
+    expect(shows("arrange-destination")).toEqual([false]);
 
     // Rows from the top: a, a1, a2, b, b1, c.
-    act(() => handleOf("a1").onMove(ROW_HEIGHT * 2));
-    await waitFor(() => expect(screen.queryByTestId("arrange-target-b")).not.toBeNull());
+    dragBy("a1", 2);
+    await waitFor(() => expect(shows("arrange-target-b")).toEqual([true]));
     expect(screen.getByTestId("arrange-destination").textContent).toContain("Beta");
-    await act(async () => handleOf("a1").onEnd(false));
+    await drop("a1");
     await waitFor(() => expect(moves).toHaveLength(1));
     expect(moves[0]).toMatchObject({ to: { parentId: "b", beforeId: "b1" }, parentLabel: "Beta" });
   });
 
-  test("a drag the system takes away stores nothing", async () => {
-    const { api, moves } = arrangeApi();
-    render(<Boxes api={api} />);
-    act(() => handleOf("a").onStart());
-    await waitFor(() => expect(screen.queryByTestId("arrange-float")).not.toBeNull());
-    act(() => handleOf("a").onMove(ROW_HEIGHT * 3));
-    await act(async () => handleOf("a").onEnd(true));
-    expect(screen.queryByTestId("arrange-float")).toBeNull();
-    expect(moves).toEqual([]);
-  });
-
-  test("when nothing was stored the row stands where it was", async () => {
+  test.each<[string, boolean, number]>([
+    ["a drag the system takes away stores nothing", true, 0],
+    ["when nothing was stored the row stands where it was", false, 1],
+  ])("%s", async (_name, cancelled, stored) => {
     const move = mock(async (_move: ArrangeMove) => false);
-    render(<Boxes api={{ hint: undefined, move }} />);
-    act(() => handleOf("a").onStart());
-    await waitFor(() => expect(screen.queryByTestId("arrange-float")).not.toBeNull());
-    act(() => handleOf("a").onMove(ROW_HEIGHT * 3));
-    await act(async () => handleOf("a").onEnd(false));
-    await waitFor(() => expect(screen.queryByTestId("arrange-gap")).toBeNull());
-    expect(move).toHaveBeenCalledTimes(1);
+    renderBoxes({ hint: undefined, move });
+    await pickUp("a");
+    dragBy("a", 3);
+    await drop("a", cancelled);
+    await waitFor(() => expect(shows("arrange-float", "arrange-gap")).toEqual([false, false]));
+    expect(move).toHaveBeenCalledTimes(stored);
     const order = screen.getAllByTestId(/^row-[abc]$/).map((node) => node.dataset["testid"]);
     expect(order).toEqual(["row-a", "row-b", "row-c"]);
   });
@@ -352,37 +321,22 @@ describe("dragging at the handle", () => {
 
 test("the page of a row has the handles on its sub-rows and the hint below them", () => {
   const { api } = arrangeApi();
-  render(
-    <SystemControlsContext value={{ DragHandle: FakeDragHandle }}>
-      <RowDetailView
-        onActionDone={() => {}}
-        detail={{
-          title: "Alpha",
-          row: rowOf("a", "Alpha", 2),
-          entries: [],
-          actions: [],
-          related: {
-            title: "Parts",
-            content: () => (
-              <ArrangeProvider api={api} parentId="a">
-                <NativeDataTable columns={columns} rows={parts["a"] ?? []} />
-              </ArrangeProvider>
-            ),
-            add: undefined,
-            nav: undefined,
-            openDetail: () => {},
-            arrange: api,
-          },
-        }}
-      />
-    </SystemControlsContext>,
+  const content = () => (
+    <ArrangeProvider api={api} parentId="a">
+      <NativeDataTable columns={columns} rows={parts["a"] ?? []} />
+    </ArrangeProvider>
   );
-  const card = within(screen.getByTestId("row-detail-related"));
-  expect(card.getByTestId("arrange-handle-a1")).toBeDefined();
-  expect(
-    screen
-      .getByTestId("row-detail-related")
-      .compareDocumentPosition(screen.getByTestId("arrange-hint")) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  const related = { title: "Parts", content, add: undefined, nav: undefined, arrange: api };
+  const detail = { title: "Alpha", row: rowOf("a", "Alpha", 2), entries: [], actions: [] };
+  renderNative(
+    <RowDetailView
+      onActionDone={() => {}}
+      detail={{ ...detail, related: { ...related, openDetail: () => {} } }}
+    />,
+    { controls },
+  );
+  const card = screen.getByTestId("row-detail-related");
+  expect(within(card).getByTestId("arrange-handle-a1")).toBeDefined();
+  const hint = screen.getByTestId("arrange-hint");
+  expect(card.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

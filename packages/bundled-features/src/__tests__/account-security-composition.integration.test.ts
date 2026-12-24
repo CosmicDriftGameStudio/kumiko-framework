@@ -1,207 +1,157 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
-import { buildAppSchema, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createLateBoundHolder,
-  createTestEnvelopeCipher,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { buildAppSchema } from "@cosmicdrift/kumiko-framework/engine";
+import { createLateBoundHolder } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   ACCOUNT_SECURITY_SCREEN_ID,
   accountSecurityMfaStatusVisibility,
   createAccountSecurityFeature,
 } from "../account-security/index.ts";
-import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
-import { AuthHandlers } from "../auth-email-password/web/constants.ts";
-import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
-import { base32Decode } from "../auth-mfa/base32.ts";
-import { AuthMfaHandlers, createAuthMfaFeature } from "../auth-mfa/index.ts";
-import { currentTotpCode } from "../auth-mfa/totp.ts";
-import { createConfigResolver } from "../config/resolver.ts";
-import { makeSessionHelpers } from "../sessions/__tests__/test-helpers.ts";
-import { createSessionsFeature } from "../sessions/index.ts";
+import {
+  confirmationOf,
+  mfaStackForSuite,
+  PASSWORD,
+  type TotpStart,
+} from "../auth-mfa/__tests__/mfa-stage.ts";
+import { AuthMfaHandlers } from "../auth-mfa/index.ts";
+import { makeSessionHelpers, TENANT } from "../sessions/__tests__/test-helpers.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../sessions/testing.ts";
-import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
-import { identityFeatures } from "./feature-bundles.ts";
 
-type PanelQueryRow = { readonly id: string; readonly current: boolean };
-
-let stack: TestStack;
-let h: ReturnType<typeof makeSessionHelpers>;
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
-const TENANT: TenantId = testTenantId(1);
-
-beforeAll(async () => {
-  const encryption = createTestEnvelopeCipher();
-  configureEntityFieldEncryption(encryption);
-  const bound = sessionCallbacksFromLateBound(callbacks);
-  stack = await setupTestStack({
-    features: [
-      ...identityFeatures(),
-      createAuthEmailPasswordFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createAuthMfaFeature(testAuthMfaOptions),
-      createAccountSecurityFeature(),
-    ],
-    extraContext: {
-      configResolver: createConfigResolver({ cipher: encryption }),
-      configEncryption: encryption,
-    },
-    authConfig: {
-      ...bound.asAuthConfig(),
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-    },
-  });
-  callbacks.set(createSessionCallbacks({ db: stack.db }));
-  h = makeSessionHelpers(stack, TENANT, bound.asAuthConfig().sessionCreator);
+const authConfig = sessionCallbacksFromLateBound(callbacks).asAuthConfig();
+const { stack } = mfaStackForSuite({
+  authConfig,
+  features: () => [createAccountSecurityFeature()],
 });
+beforeAll(() => callbacks.set(createSessionCallbacks({ db: stack.db })));
+const http = makeSessionHelpers(stack, TENANT, authConfig.sessionCreator);
 
-afterAll(async () => {
-  await stack.cleanup();
-  configureEntityFieldEncryption(undefined);
-});
-
-function accountSecurityScreenPanels() {
-  const app = buildAppSchema(stack.registry);
-  const screen = app.features
-    .find((f) => f.featureName === "account-security")
-    ?.screens.find((s) => s.id === ACCOUNT_SECURITY_SCREEN_ID);
-  if (screen?.type !== "dashboard") throw new Error("expected the account-security dashboard");
-  return screen.panels;
-}
-
-function embeddedScreen(qn: string) {
-  const [featureName, , screenId] = qn.split(":");
+function screenOf(qualifiedName: string) {
+  const [featureName, , screenId] = qualifiedName.split(":");
   const screen = buildAppSchema(stack.registry)
-    .features.find((f) => f.featureName === featureName)
-    ?.screens.find((s) => s.id === screenId);
-  if (screen === undefined) throw new Error(`embedded screen ${qn} missing from app schema`);
+    .features.find((feature) => feature.featureName === featureName)
+    ?.screens.find(({ id }) => id === screenId);
+  if (!screen) throw new Error(`screen ${qualifiedName} missing from the app schema`);
   return screen;
 }
 
+function dashboardPanels() {
+  const screen = screenOf(`account-security:screen:${ACCOUNT_SECURITY_SCREEN_ID}`);
+  if (screen.type !== "dashboard") throw new Error("expected the account-security dashboard");
+  return screen.panels;
+}
+
+function sessionList() {
+  const screen = screenOf("sessions:screen:my-sessions");
+  if (screen.type !== "projectionList") throw new Error("expected a projectionList");
+  return screen;
+}
+
+/** A new user with `sessions` sessions, seen from the last of them. */
+async function signedInUser(sessions = 1) {
+  const email = `dashboard-${crypto.randomUUID()}@example.com`;
+  await http.seedUser(email, PASSWORD);
+  const sids: string[] = [];
+  let current = { token: "", sid: "" };
+  for (let session = 0; session < sessions; session += 1) {
+    current = await http.login(email, PASSWORD);
+    sids.push(current.sid);
+  }
+  async function send<T>(path: string, type: string, payload: object): Promise<T> {
+    const response = await http.authedPost(path, current.token, { type, payload });
+    expect(response.status).toBe(200);
+    return (await response.json()).data;
+  }
+  const query = <T>(type: string, payload: object) => send<T>("/api/query", type, payload);
+  return {
+    email,
+    sids,
+    currentSid: current.sid,
+    write: <T>(type: string, payload: object) => send<T>("/api/write", type, payload),
+    async mfaEnabled(): Promise<unknown> {
+      const { field, query: type } = accountSecurityMfaStatusVisibility;
+      return (await query<Record<string, unknown>>(type, {}))[field];
+    },
+    async listedSessions(payload: object) {
+      const { query: type } = sessionList();
+      const { rows } = await query<{ rows: { id: string; current: boolean }[] }>(type, payload);
+      return rows;
+    },
+  };
+}
+
 describe("account-security dashboard on a real stack", () => {
-  test("ships its screen panels in the client app schema, each resolving to a wired screen", () => {
-    const panels = accountSecurityScreenPanels();
-    const targets = panels.flatMap((p) => (p.kind === "screen" ? [p.screen] : []));
+  test("its panels show wired screens that every signed-in user may open", () => {
+    const targets = dashboardPanels().flatMap((panel) =>
+      panel.kind === "screen" ? [panel.screen] : [],
+    );
+    const accessOf = (target: string) => [target, screenOf(target).access] as const;
+    expect(Object.fromEntries(targets.map(accessOf))).toEqual({
+      "auth-mfa:screen:auth-mfa-enable": {
+        openToAll: {
+          reason:
+            "each signed-in user may enroll their own account in MFA, mirroring the enable-start handler",
+        },
+      },
+      "auth-mfa:screen:auth-mfa-regenerate-recovery": {
+        openToAll: {
+          reason:
+            "each signed-in user may regenerate their own recovery codes, mirroring the regenerate-recovery handler",
+        },
+      },
+      "auth-mfa:screen:auth-mfa-disable": {
+        openToAll: {
+          reason: "each signed-in user may turn off their own MFA, mirroring the disable handler",
+        },
+      },
+      "sessions:screen:my-sessions": {
+        openToAll: {
+          reason:
+            "each signed-in user views and revokes only their own sessions, mirroring the mine/revoke handlers",
+        },
+      },
+    });
     expect(targets).toEqual([
       "auth-mfa:screen:auth-mfa-enable",
       "auth-mfa:screen:auth-mfa-regenerate-recovery",
       "auth-mfa:screen:auth-mfa-disable",
       "sessions:screen:my-sessions",
     ]);
-    const expectedReasons: ReadonlyArray<{ readonly qn: string; readonly reason: string }> = [
-      {
-        qn: "auth-mfa:screen:auth-mfa-enable",
-        reason:
-          "each signed-in user may enroll their own account in MFA, mirroring the enable-start handler",
-      },
-      {
-        qn: "auth-mfa:screen:auth-mfa-regenerate-recovery",
-        reason:
-          "each signed-in user may regenerate their own recovery codes, mirroring the regenerate-recovery handler",
-      },
-      {
-        qn: "auth-mfa:screen:auth-mfa-disable",
-        reason: "each signed-in user may turn off their own MFA, mirroring the disable handler",
-      },
-      {
-        qn: "sessions:screen:my-sessions",
-        reason:
-          "each signed-in user views and revokes only their own sessions, mirroring the mine/revoke handlers",
-      },
-    ];
-    for (const { qn, reason } of expectedReasons)
-      expect(embeddedScreen(qn).access).toEqual({ openToAll: { reason } });
   });
 
-  test("a plain User gets the flat visibleWhen record and their own sessions over HTTP", async () => {
-    await h.seedUser("dash@example.com", "pw-long-enough");
-    const other = await h.login("dash@example.com", "pw-long-enough");
-    const current = await h.login("dash@example.com", "pw-long-enough");
+  test("a plain user sees MFA as off and exactly their own sessions", async () => {
+    const user = await signedInUser(2);
 
-    const statusRes = await h.authedPost("/api/query", current.token, {
-      type: accountSecurityMfaStatusVisibility.query,
-      payload: {},
-    });
-    expect(statusRes.status).toBe(200);
-    const status = (await statusRes.json()) as { data: Record<string, unknown> };
-    expect(status.data[accountSecurityMfaStatusVisibility.field]).toBe(false);
-
-    const sessionsScreen = embeddedScreen("sessions:screen:my-sessions");
-    if (sessionsScreen.type !== "projectionList") throw new Error("expected a projectionList");
-    const listRes = await h.authedPost("/api/query", current.token, {
-      type: sessionsScreen.query,
-      payload: { limit: 50 },
-    });
-    expect(listRes.status).toBe(200);
-    const list = (await listRes.json()) as { data: { rows: PanelQueryRow[] } };
-    expect(list.data.rows.map((r) => r.id).sort()).toEqual([current.sid, other.sid].sort());
-    expect(list.data.rows.find((r) => r.current)?.id).toBe(current.sid);
+    expect(await user.mfaEnabled()).toBe(false);
+    const rows = await user.listedSessions({ limit: 50 });
+    expect(rows.map(({ id }) => id).sort()).toEqual([...user.sids].sort());
+    expect(rows.find(({ current }) => current)?.id).toBe(user.currentSid);
   });
 
-  test("the embedded list's revoke-all-others toolbar action leaves only the current session", async () => {
-    await h.seedUser("dash-revoke@example.com", "pw-long-enough");
-    await h.login("dash-revoke@example.com", "pw-long-enough");
-    const current = await h.login("dash-revoke@example.com", "pw-long-enough");
-
-    const sessionsScreen = embeddedScreen("sessions:screen:my-sessions");
-    if (sessionsScreen.type !== "projectionList") throw new Error("expected a projectionList");
-    const action = sessionsScreen.toolbarActions?.find((a) => a.id === "revoke-all-others");
+  test("the list's revoke-all-others action leaves only the current session", async () => {
+    const user = await signedInUser(2);
+    const action = sessionList().toolbarActions?.find(({ id }) => id === "revoke-all-others");
     if (action?.kind !== "writeHandler") throw new Error("expected a writeHandler toolbar action");
 
-    const revokeRes = await h.authedPost("/api/write", current.token, {
-      type: action.handler,
-      payload: action.payload ?? {},
-    });
-    expect(revokeRes.status).toBe(200);
+    await user.write(action.handler, action.payload ?? {});
 
-    const listRes = await h.authedPost("/api/query", current.token, {
-      type: sessionsScreen.query,
-      payload: {},
-    });
-    const list = (await listRes.json()) as { data: { rows: PanelQueryRow[] } };
-    expect(list.data.rows.map((r) => r.id)).toEqual([current.sid]);
+    expect((await user.listedSessions({})).map(({ id }) => id)).toEqual([user.currentSid]);
   });
-  test("enabling MFA through the embedded handlers flips the panel visibility query", async () => {
-    await h.seedUser("dash-mfa@example.com", "pw-long-enough");
-    const current = await h.login("dash-mfa@example.com", "pw-long-enough");
 
-    const startRes = await h.authedPost("/api/write", current.token, {
-      type: AuthMfaHandlers.enableStart,
-      payload: { accountLabel: "dash-mfa@example.com" },
-    });
-    expect(startRes.status).toBe(200);
-    const start = (await startRes.json()) as {
-      data: { setupToken: string; otpauthUri: string };
-    };
-    const secretParam =
-      new URLSearchParams(start.data.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const confirmRes = await h.authedPost("/api/write", current.token, {
-      type: AuthMfaHandlers.enableConfirm,
-      payload: {
-        setupToken: start.data.setupToken,
-        code: currentTotpCode(base32Decode(secretParam)),
-      },
-    });
-    expect(confirmRes.status).toBe(200);
+  test("enabling MFA through the embedded handlers flips which panels are visible", async () => {
+    const user = await signedInUser();
 
-    const statusRes = await h.authedPost("/api/query", current.token, {
-      type: accountSecurityMfaStatusVisibility.query,
-      payload: {},
-    });
-    const status = (await statusRes.json()) as { data: Record<string, unknown> };
-    expect(status.data[accountSecurityMfaStatusVisibility.field]).toBe(true);
-    const visibleAfterEnable = accountSecurityScreenPanels()
-      .filter(
-        (p) =>
-          p.kind === "screen" &&
-          (p.visibleWhen === undefined || ("eq" in p.visibleWhen && p.visibleWhen.eq === true)),
-      )
-      .map((p) => p.id);
-    expect(visibleAfterEnable).toEqual(["mfa-regenerate", "mfa-disable", "sessions"]);
+    const accountLabel = user.email;
+    const start = await user.write<TotpStart>(AuthMfaHandlers.enableStart, { accountLabel });
+    await user.write(AuthMfaHandlers.enableConfirm, confirmationOf(start));
+
+    expect(await user.mfaEnabled()).toBe(true);
+    const visible = dashboardPanels().filter(
+      (panel) =>
+        panel.kind === "screen" &&
+        (panel.visibleWhen === undefined ||
+          ("eq" in panel.visibleWhen && panel.visibleWhen.eq === true)),
+    );
+    expect(visible.map(({ id }) => id)).toEqual(["mfa-regenerate", "mfa-disable", "sessions"]);
   });
 });

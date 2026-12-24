@@ -159,7 +159,7 @@ async function reaches(user: SessionUser, campaignId: string, status: string): P
   let run: VisibleJob | undefined;
   await waitFor(async () => {
     const rows = await runsOf(user, campaignId);
-    expect(rows.map((row) => row.status)).toEqual([status]);
+    expect(rows.map((row) => row.status)).toStrictEqual([status]);
     run = rows[0];
   });
   if (!run) throw new Error(`campaign ${campaignId} has no run`);

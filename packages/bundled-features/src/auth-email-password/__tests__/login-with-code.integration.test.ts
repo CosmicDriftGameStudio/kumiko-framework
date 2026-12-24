@@ -1,220 +1,369 @@
-// Code login over the real stack: request-login-code mails a 6-digit code, login-with-code
-// answers with the same shapes as POST /auth/login.
+// Login code: six digits by mail sign in once. They prove the mailbox, so they also take an
+// account with an unconfirmed address away from whoever registered it.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { describe, expect, test } from "bun:test";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { type Account, PASSWORD } from "../../__tests__/account-stage.ts";
+import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import {
-  createTestEnvelopeCipher,
-  resetTestTables,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { seedTenantMembership } from "../../tenant/testing.ts";
-import { UserHandlers } from "../../user/index.ts";
+  confirmationOf,
+  MFA_OPTIONS,
+  requiredPolicy,
+  type TotpStart,
+  wrongCodeFor,
+} from "../../auth-mfa/__tests__/mfa-stage.ts";
+import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
+import { mfaStatusCheckerFromFeature } from "../../auth-mfa/feature-exports.ts";
+import { signMfaPreauthSetupToken } from "../../auth-mfa/mfa-preauth-setup-token.ts";
+import { userMfaTable } from "../../auth-mfa/schema/user-mfa.ts";
+import { AuthMfaHandlers } from "../../auth-mfa/web/constants.ts";
+import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
+import { userPasskeyTable } from "../../auth-passkey/schema/user-passkey.ts";
+import { createSoftAuthenticator } from "../../auth-passkey/testing.ts";
+import { AuthPasskeyHandlers } from "../../auth-passkey/web/constants.ts";
+import { ConfigHandlers } from "../../config/index.ts";
+import { createSessionsFeature } from "../../sessions/feature.ts";
+import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
+import { withMintedSession } from "../../sessions/testing.ts";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { userTable } from "../../user/schema/user.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
-import { AuthErrors, AuthHandlers, AuthQueries } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { updateUserViaEventStore } from "../../user/testing.ts";
+import { AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS } from "../email-rate-limits.ts";
+import { LOGIN_CODE_ATTACK_FAILURES, loginCodeStore } from "../login-code-store.ts";
+import { AuthErrors, AuthQueries } from "../web/constants.ts";
+import { answerOf, answersInTurn, authStackForSuite, SIGNUP, unusedEmail } from "./auth-stage.ts";
 
-const emailTransport = createInMemoryTransport();
-const systemAdmin = TestUsers.systemAdmin;
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PLATFORM_TITLE = "Plattform Status";
-const loginCodePage = "https://app.example.com/login";
+const LOGIN_CODE = { appUrl: "https://app.example.com/login" };
+const RP_ID = "example.test";
+const ORIGIN = "https://login.example.test";
+const WRONG_CODE = `422 ${AuthErrors.invalidLoginCode}`;
 
-// The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
-let mfaUserId: string | null = null;
+const mfaFeature = createAuthMfaFeature(MFA_OPTIONS);
+const mfaStatusChecker = mfaStatusCheckerFromFeature(mfaFeature);
+if (!mfaStatusChecker) throw new Error("auth-mfa feature exposes no status checker");
 
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  const resolver = createConfigResolver({ cipher: encryption });
-
-  return {
+const { stack, post, postFrom, login, sentMails, mailedCode, accountInNewTenant } =
+  authStackForSuite({
+    mails: true,
+    platformBrand: { title: PLATFORM_TITLE },
     features: [
-      ...identityFeatures(),
-      ...authMailRendererFeatures({ title: PLATFORM_TITLE }),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        loginMethods: ["password", "code"],
-        loginCode: { appUrl: loginCodePage },
-        mfaStatusChecker: async (_ctx, userId) =>
-          userId === mfaUserId
-            ? { required: true, challengeToken: "challenge-for-test" }
-            : { required: false },
-      }),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      mfaFeature,
+      createAuthPasskeyFeature({ rpId: RP_ID, rpName: "Kumiko Test", origins: [ORIGIN] }),
     ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: resolver,
-      configEncryption: encryption,
-    }),
+    auth: { loginMethods: ["password", "code"], loginCode: LOGIN_CODE, mfaStatusChecker },
     authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      loginErrorStatusMap: { [AuthErrors.invalidLoginCode]: 422 },
-      loginCode: {
-        requestHandler: AuthHandlers.requestLoginCode,
-        loginHandler: AuthHandlers.loginWithCode,
-      },
+      mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
+      mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
     },
-  };
-});
-
-beforeAll(async () => {
-  await seedAuthMailTemplates(stack);
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-  await stack.redis.flushNamespace();
-  emailTransport.sent.length = 0;
-  mfaUserId = null;
-});
-
-async function seedUser(email: string): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
-    { email, displayName: email.split("@")[0] ?? "user" },
-    systemAdmin,
-  );
-  await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TENANT_ID,
-    roles: ["User"],
-  });
-  return created.id;
-}
-
-type RequestAnswer = { isSuccess: boolean; requestId?: string };
-
-async function requestCode(email: string): Promise<{ status: number; body: RequestAnswer }> {
-  const res = await stack.http.raw("POST", "/api/auth/request-login-code", { email });
-  return { status: res.status, body: (await res.json()) as RequestAnswer };
-}
-
-async function loginWithCode(requestId: string, code: string): Promise<Response> {
-  return stack.http.raw("POST", "/api/auth/login-with-code", { requestId, code });
-}
-
-function codeFromSentMail(): string {
-  const sent = emailTransport.sent[0];
-  if (!sent) throw new Error("no email sent");
-  const match = /\b(\d{6})\b/.exec(sent.text ?? "");
-  if (!match?.[1]) throw new Error("no 6-digit code in the mail");
-  return match[1];
-}
-
-async function requestedId(email: string): Promise<string> {
-  const { body } = await requestCode(email);
-  if (body.requestId === undefined) throw new Error("no requestId");
-  return body.requestId;
-}
-
-describe("POST /auth/request-login-code + /auth/login-with-code", () => {
-  test("known address: the mail carries the code and a link, the code signs in", async () => {
-    const userId = await seedUser("alice@example.com");
-
-    const requestId = await requestedId("alice@example.com");
-
-    expect(emailTransport.sent).toHaveLength(1);
-    const sent = emailTransport.sent[0];
-    if (!sent) throw new Error("no email sent");
-    expect(sent.to).toBe("alice@example.com");
-    expect(sent.text).toContain(`${loginCodePage}?requestId=${requestId}#code=`);
-
-    const res = await loginWithCode(requestId, codeFromSentMail());
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      isSuccess: boolean;
-      token: string;
-      user: { id: string; tenantId: string };
-    };
-    expect(body.isSuccess).toBe(true);
-    expect(body.user.id).toBe(userId);
-    expect(body.user.tenantId).toBe(TENANT_ID);
-    expect(res.headers.get("set-cookie")).toContain("kumiko_auth");
   });
 
-  test("a code mail requested anonymously carries the platform brand in its header", async () => {
-    await seedUser("brand@example.com");
+type LoginCode = { readonly requestId: string; readonly code: string };
 
-    await requestedId("brand@example.com");
+const requestCode = (email: string) => post("request-login-code", { email });
+const loginWithCode = (loginCode: LoginCode) => post("login-with-code", loginCode);
 
-    expect(emailTransport.sent[0]?.text).toContain(PLATFORM_TITLE);
+async function mailedLoginCode({ email }: Pick<Account, "email">): Promise<LoginCode> {
+  sentMails.length = 0;
+  const { requestId } = await (await requestCode(email)).json();
+  return { requestId, code: mailedCode() };
+}
+
+const userRow = async ({ id }: Account) => (await selectMany(stack.db, userTable, { id }))[0];
+
+describe("a login code", () => {
+  test("is mailed with a link and the platform brand, and signs in", async () => {
+    const { id, tenantId, email } = await accountInNewTenant();
+
+    const loginCode = await mailedLoginCode({ email });
+
+    expect(sentMails.map(({ to }) => to)).toEqual([email]);
+    const link = `${LOGIN_CODE.appUrl}?requestId=${loginCode.requestId}#code=`;
+    expect(sentMails[0]?.text).toContain(link);
+    expect(sentMails[0]?.text).toContain(PLATFORM_TITLE);
+    const response = await loginWithCode(loginCode);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toContain("kumiko_auth");
+    expect(await response.json()).toMatchObject({ isSuccess: true, user: { id, tenantId } });
   });
 
-  test("a code works once", async () => {
-    await seedUser("once@example.com");
-    const requestId = await requestedId("once@example.com");
-    const code = codeFromSentMail();
-
-    expect((await loginWithCode(requestId, code)).status).toBe(200);
-    const replay = await loginWithCode(requestId, code);
-
-    expect(replay.status).toBe(422);
-    expect((await replay.json()).error?.details?.reason).toBe(AuthErrors.invalidLoginCode);
+  test("works once", async () => {
+    const loginCode = await mailedLoginCode(await accountInNewTenant());
+    const answers = await answersInTurn(2, () => loginWithCode(loginCode));
+    expect(answers).toEqual(["200", WRONG_CODE]);
   });
 
-  test("a wrong code fails with the generic error and does not consume the right one", async () => {
-    await seedUser("wrong@example.com");
-    const requestId = await requestedId("wrong@example.com");
-    const code = codeFromSentMail();
-    const wrong = code === "000000" ? "000001" : "000000";
-
-    const failed = await loginWithCode(requestId, wrong);
-
-    expect(failed.status).toBe(422);
-    expect((await failed.json()).error?.details?.reason).toBe(AuthErrors.invalidLoginCode);
-    expect((await loginWithCode(requestId, code)).status).toBe(200);
+  test("still works after a wrong one", async () => {
+    const { requestId, code } = await mailedLoginCode(await accountInNewTenant());
+    const wrong = await loginWithCode({ requestId, code: wrongCodeFor(code) });
+    expect(await answerOf(wrong)).toBe(WRONG_CODE);
+    expect((await loginWithCode({ requestId, code })).status).toBe(200);
   });
 
-  test("an unknown address gets the same answer shape and no mail", async () => {
-    await seedUser("known@example.com");
-    const known = await requestCode("known@example.com");
-    emailTransport.sent.length = 0;
-
-    const unknown = await requestCode("ghost@example.com");
+  test("requested for an unknown address gets the same answer and no mail", async () => {
+    const known = await requestCode((await accountInNewTenant()).email);
+    sentMails.length = 0;
+    const unknown = await requestCode(unusedEmail());
 
     expect(unknown.status).toBe(known.status);
-    expect(Object.keys(unknown.body).sort()).toEqual(Object.keys(known.body).sort());
-    expect(unknown.body.requestId).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(emailTransport.sent).toHaveLength(0);
-
-    const failed = await loginWithCode(unknown.body.requestId ?? "", "123456");
-    expect(failed.status).toBe(422);
+    const { requestId, ...rest } = await unknown.json();
+    const keys = Object.keys({ requestId, ...rest });
+    expect(keys.sort()).toEqual(Object.keys(await known.json()).sort());
+    expect(requestId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(sentMails).toHaveLength(0);
+    expect((await loginWithCode({ requestId, code: "123456" })).status).toBe(422);
   });
 
-  test("a user with a second factor gets an MFA challenge and no cookie", async () => {
-    mfaUserId = await seedUser("totp@example.com");
-    const requestId = await requestedId("totp@example.com");
-
-    const res = await loginWithCode(requestId, codeFromSentMail());
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toBeNull();
-    expect(await res.json()).toEqual({
-      isSuccess: true,
-      mfaRequired: true,
-      challengeToken: "challenge-for-test",
-    });
+  test("is one of two offered login methods", async () => {
+    const options = await stack.http.queryOk(AuthQueries.loginOptions, {}, TestUsers.systemAdmin);
+    expect(options).toMatchObject({ loginMethods: ["password", "code"] });
   });
+});
 
-  test("login-options reports the offered methods", async () => {
-    const options = await stack.http.queryOk<{ loginMethods: string[] }>(
-      AuthQueries.loginOptions,
-      {},
-      systemAdmin,
+// Without this exception strangers could lock out an owner who has no password.
+describe("a code requested after strangers used up the hourly limit of the address", () => {
+  const OWNER_IP = "10.90.0.1";
+
+  test.each([
+    ["is mailed to an address that signed in before", OWNER_IP, true],
+    ["is refused to one that never did", "10.92.0.1", false],
+  ])("%s", async (_title, ip, isMailed) => {
+    const { email } = await accountInNewTenant();
+    const first = await postFrom(OWNER_IP, "request-login-code", { email });
+    const { requestId } = await first.json();
+    const signIn = await postFrom(OWNER_IP, "login-with-code", { requestId, code: mailedCode() });
+    expect(signIn.status).toBe(200);
+    await answersInTurn(AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS + 2, (attempt) =>
+      postFrom(`10.91.0.${attempt + 1}`, "request-login-code", { email }),
     );
-    expect(options.loginMethods).toEqual(["password", "code"]);
+    sentMails.length = 0;
+
+    const response = await postFrom(ip, "request-login-code", { email });
+
+    expect(response.ok).toBe(isMailed);
+    expect(sentMails).toHaveLength(Number(isMailed));
+  });
+});
+
+describe("signing in with a code", () => {
+  const callbacks = () => createSessionCallbacks({ db: stack.db });
+  const openSession = (account: Account) => withMintedSession(callbacks().sessionCreator, account);
+  async function sessionState({ sid = "", id }: SessionUser): Promise<string> {
+    const result = await callbacks().sessionChecker(sid, id);
+    return typeof result === "string" ? result : result.status;
+  }
+
+  async function enrollTotp(user: SessionUser): Promise<void> {
+    const start = await stack.http.writeOk<TotpStart>(AuthMfaHandlers.enableStart, {}, user);
+    await stack.http.writeOk(AuthMfaHandlers.enableConfirm, confirmationOf(start), user);
+  }
+  async function enrollPasskey(user: SessionUser): Promise<void> {
+    const { registerOptions, registerVerify } = AuthPasskeyHandlers;
+    const start = await stack.http.writeOk<{ options: { challenge: string } }>(
+      registerOptions,
+      {},
+      user,
+    );
+    const response = createSoftAuthenticator(RP_ID).register(start.options, ORIGIN);
+    const payload = { response, name: "Laptop", currentPassword: PASSWORD };
+    await stack.http.writeOk(registerVerify, payload, user);
+  }
+  const factorsOf = async ({ id: userId }: Account) => ({
+    totp: (await selectMany(stack.db, userMfaTable, { userId })).length,
+    passkeys: (await selectMany(stack.db, userPasskeyTable, { userId })).length,
+  });
+
+  test("claims an unconfirmed account: whatever its earlier holder set up is gone", async () => {
+    // A passkey needs a confirmed address, so the account is unconfirmed only after enrolling.
+    const account = await accountInNewTenant();
+    const attacker = await openSession(account);
+    await enrollTotp(attacker);
+    await enrollPasskey(attacker);
+    await updateUserViaEventStore(stack.db, account.id, { emailVerified: false });
+    const attackerSession = await openSession(account);
+    expect(await factorsOf(account)).toEqual({ totp: 1, passkeys: 1 });
+
+    const response = await loginWithCode(await mailedLoginCode(account));
+
+    expect(response.status).toBe(200);
+    const { mfaRequired, token, user } = await response.json();
+    expect(mfaRequired).toBeUndefined();
+    expect(token).toBeTypeOf("string");
+    expect(user.id).toBe(account.id);
+    expect(await sessionState(attackerSession)).toBe("revoked");
+    expect(await factorsOf(account)).toEqual({ totp: 0, passkeys: 0 });
+    expect(await userRow(account)).toMatchObject({ emailVerified: true, passwordHash: null });
+    expect((await login(account.email)).status).toBe(401);
+  });
+
+  test("leaves a confirmed account alone and asks for its second factor", async () => {
+    const account = await accountInNewTenant();
+    await enrollTotp(await openSession(account));
+    const otherSession = await openSession(account);
+
+    const response = await loginWithCode(await mailedLoginCode(account));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    const { challengeToken, ...body } = await response.json();
+    expect(challengeToken).toBeTypeOf("string");
+    expect(body).toEqual({ isSuccess: true, mfaRequired: true });
+    expect(await factorsOf(account)).toEqual({ totp: 1, passkeys: 0 });
+    expect(await sessionState(otherSession)).toBe("live");
+    expect((await userRow(account))?.["passwordHash"]).toBeTypeOf("string");
+  });
+
+  test("marks the credentials as changed for the claimed account only", async () => {
+    const { redis } = stack.redis;
+    const claimed = await accountInNewTenant({ emailVerified: false });
+    const bystander = await accountInNewTenant();
+    const beforeClaim = Date.now() - 1;
+    expect((await loginWithCode(await mailedLoginCode(claimed))).status).toBe(200);
+
+    expect(await credentialsChangedSince(redis, claimed.id, beforeClaim)).toBe(true);
+    expect(await credentialsChangedSince(redis, claimed.id, Date.now() + 1_000)).toBe(false);
+    expect(await credentialsChangedSince(redis, bystander.id, beforeClaim)).toBe(false);
+  });
+});
+
+// The claim marks the credentials as changed once more after the commit, so its setup token
+// carries the id of the claim instead of relying on when it was issued.
+describe("a claim in a tenant that requires a second factor", () => {
+  async function claimingLogin() {
+    const account = await accountInNewTenant({ emailVerified: false });
+    const system = createSystemUser(account.tenantId);
+    expectSuccess(await stack.dispatcher.write(ConfigHandlers.set, requiredPolicy("all"), system));
+    const response = await loginWithCode(await mailedLoginCode(account));
+    expect(response.status).toBe(200);
+    const { preauthSetupToken } = await response.json();
+    expect(preauthSetupToken).toBeTypeOf("string");
+    return { account, preauthSetupToken };
+  }
+  const startSetup = (preauthSetupToken: string) =>
+    post("mfa/preauth-enable-start", { preauthSetupToken, accountLabel: "claimed@example.com" });
+
+  test("sets up the new factor in the same sign-in", async () => {
+    const { preauthSetupToken } = await claimingLogin();
+    const start = await startSetup(preauthSetupToken);
+    expect(start.status).toBe(200);
+    const confirmed = await post("mfa/preauth-confirm", confirmationOf(await start.json()));
+    expect(confirmed.status).toBe(200);
+    expect((await confirmed.json()).token).toBeTypeOf("string");
+  });
+
+  test("refuses the setup token of a login that began before it", async () => {
+    const beforeClaim = Temporal.Instant.fromEpochMilliseconds(Date.now() - 1);
+    const { account, preauthSetupToken } = await claimingLogin();
+    const { token } = signMfaPreauthSetupToken(
+      { userId: account.id, tenantId: account.tenantId },
+      15,
+      MFA_OPTIONS.challengeTokenSecret,
+      beforeClaim,
+    );
+    expect((await startSetup(token)).status).not.toBe(200);
+    expect((await startSetup(preauthSetupToken)).status).toBe(200);
+  });
+});
+
+describe("wrong codes for one account", () => {
+  const issueCode = ({ id }: Account) => loginCodeStore.issue(stack.redis.redis, id);
+  async function guess(account: Account): Promise<Response> {
+    const { requestId, code } = await issueCode(account);
+    return loginWithCode({ requestId, code: wrongCodeFor(code) });
+  }
+  async function accountUnderAttack(): Promise<Account> {
+    const account = await accountInNewTenant();
+    const answers = await answersInTurn(LOGIN_CODE_ATTACK_FAILURES, () => guess(account));
+    expect(answers).toEqual(Array(LOGIN_CODE_ATTACK_FAILURES).fill(WRONG_CODE));
+    return account;
+  }
+  /** Both codes for the same request. */
+  async function wrongThenRight(account: Account): Promise<string[]> {
+    const { requestId, code } = await issueCode(account);
+    const codes = [wrongCodeFor(code), code];
+    return answersInTurn(2, (attempt) => loginWithCode({ requestId, code: codes[attempt] ?? "" }));
+  }
+
+  test("never lock it: a fresh code works at the first try", async () => {
+    const account = await accountUnderAttack();
+    expect((await loginWithCode(await issueCode(account))).status).toBe(200);
+  });
+
+  test("leave one guess per request, even if the right code follows", async () => {
+    expect(await wrongThenRight(await accountUnderAttack())).toEqual([WRONG_CODE, WRONG_CODE]);
+  });
+
+  test("leave more than one guess as long as they are few", async () => {
+    expect(await wrongThenRight(await accountInNewTenant())).toEqual([WRONG_CODE, "200"]);
+  });
+
+  test("are forgotten after a successful login", async () => {
+    const account = await accountUnderAttack();
+    expect((await loginWithCode(await issueCode(account))).status).toBe(200);
+    expect(await wrongThenRight(account)).toEqual([WRONG_CODE, "200"]);
+  });
+});
+
+describe("an app that offers only the code", () => {
+  const codeOnly = authStackForSuite({
+    mails: true,
+    auth: { loginMethods: ["code"], signup: SIGNUP },
+    authConfig: { loginHandler: undefined },
+  });
+
+  test("signs up without a password, then the mailed code signs in", async () => {
+    const email = unusedEmail();
+    const token = await codeOnly.signupToken(email);
+    // There is no password to choose after the link, so the mail must not promise one.
+    const signupMail = codeOnly.sentMails.at(-1)?.text ?? "";
+    expect(signupMail).toContain("confirm your");
+    expect(signupMail.toLowerCase()).not.toContain("password");
+
+    const confirmed = await codeOnly.post("signup-confirm", { token });
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.headers.get("set-cookie")).toContain("kumiko_auth=");
+    const users = await selectMany(codeOnly.stack.db, userTable, { email });
+    expect(users).toEqual([expect.objectContaining({ emailVerified: true })]);
+    expect(users[0]?.["passwordHash"] ?? "").toBe("");
+
+    const { requestId } = await (await codeOnly.post("request-login-code", { email })).json();
+    // Without a page for a link the mail shows the code only in two groups.
+    const groups = /\b(\d{3}) (\d{3})\b/.exec(codeOnly.sentMails.at(-1)?.text ?? "");
+    const code = groups?.slice(1).join("");
+    const response = await codeOnly.post("login-with-code", { requestId, code });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toContain("kumiko_auth=");
+    const user = { id: String(users[0]?.["id"]) };
+    expect(await response.json()).toMatchObject({ isSuccess: true, user });
+  });
+
+  test("does not store a password sent with the confirmation", async () => {
+    const email = unusedEmail();
+    const token = await codeOnly.signupToken(email);
+    const confirmed = await codeOnly.post("signup-confirm", { token, password: PASSWORD });
+    expect(confirmed.status).toBe(200);
+    const [user] = await selectMany(codeOnly.stack.db, userTable, { email });
+    expect(user?.["passwordHash"] ?? "").toBe("");
+  });
+
+  test.each(["login", "request-password-reset"])("has no route %s", async (path) => {
+    const payload = { email: unusedEmail(), password: PASSWORD };
+    expect((await codeOnly.post(path, payload)).status).toBe(404);
+  });
+
+  test("names the code as its only login method", async () => {
+    const admin = TestUsers.systemAdmin;
+    expect(await codeOnly.stack.http.queryOk(AuthQueries.loginOptions, {}, admin)).toMatchObject({
+      loginMethods: ["code"],
+      passwordReset: false,
+      accountUnlock: false,
+      passkey: false,
+    });
   });
 });

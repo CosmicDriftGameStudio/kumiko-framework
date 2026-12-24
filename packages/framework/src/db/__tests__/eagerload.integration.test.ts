@@ -1,634 +1,313 @@
-// Server-side eager loading for reference fields.
-// Focus: tenant isolation — a cross-tenant reference must NEVER be resolved
-// (TenantDb filters it), or eager loading would leak foreign rows into _refs.
+// A list or detail hands on the rows behind its reference fields as `_refs`, and of those only what
+// the viewer could read on the target itself. An unreadable target looks like a missing one.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
-  seedRows,
+  seedRow,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
-import {
-  configurePiiSubjectKms,
-  encryptPiiFieldValues,
-  isPiiCiphertext,
-} from "../../crypto/index.ts";
+import { configurePiiSubjectKms } from "../../crypto/index.ts";
 import {
   createEntity,
   createLocatedTimestampField,
   createMoneyField,
   createTextField,
   defineFeature,
+  type EntityDefinition,
   from,
+  type SessionUser,
 } from "../../engine/index.ts";
-
-import { createTestUser, TestUsers, testTenantId } from "../../seeding/seed-users.ts";
-import { generateId } from "../../utils/index.ts";
+import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 import {
   collectReferenceFields,
   type EagerLoadViewer,
-  type EagerloadedRow,
   enrichRowWithReferences,
   enrichWithReferences,
 } from "../eagerload.ts";
 import {
-  collectEncryptedFieldNames,
   configureEntityFieldEncryption,
-  encryptEntityFieldValues,
   resetEntityFieldEncryptionCacheForTests,
 } from "../entity-field-encryption.ts";
-import {
-  runInRowLevelSecurityScope,
-  tenantRowLevelSecurityScope,
-} from "../row-level-security-scope.ts";
-import { buildEntityTable } from "../table-builder.ts";
-import { createTenantDb } from "../tenant-db.ts";
 import { CountingKmsAdapter } from "./counting-kms-adapter.ts";
+import {
+  dbStage,
+  encryptedText,
+  entityStore,
+  plainText,
+  requiredText,
+  tenantDbOf,
+} from "./db-stage.ts";
 
-const authorEntity = createEntity({
-  name: "author",
-  table: "el_authors",
-  fields: { name: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
-});
+const authorEntity = createEntity({ name: "author", fields: { name: requiredText } });
 const postEntity = createEntity({
   name: "post",
-  table: "el_posts",
   fields: {
-    title: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    author: { type: "reference", entity: "author" },
+    title: plainText,
+    author: { type: "reference", entity: "users:author" },
     tags: { type: "reference", entity: "author", multiple: true },
   },
 });
-const authorTable = buildEntityTable(authorEntity);
-
-// Eager-loaded _refs bypassed PII/entity-field decryption entirely —
-// a raw selectMany read the referenced row straight from the table, so
-// piiCiphertextResponseGuard 500'd on the leaked ciphertext.
-const contactEntity = createEntity({
-  name: "contact",
-  table: "el_contacts",
-  fields: {
-    name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    email: createTextField({ required: true, personal: "tenant", find: "none" }),
-    iban: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      encrypted: true,
-    }),
-  },
+const contactFields = {
+  ownerId: plainText,
+  email: createTextField({ required: true, personal: "tenant", find: "none" }),
+  // Multi-word names: a raw SELECT * would hand these on as snake_case, and the blind-index column
+  // (work_email_bidx) would leak next to them.
+  workEmail: createTextField({ personal: "tenant", find: "exact" }),
+  bankAccount: encryptedText,
+  salaryBand: createTextField({
+    personal: false,
+    reason: "test_fixture",
+    access: { read: ["SystemAdmin"] },
+  }),
+};
+const contactEntity = createEntity({ name: "contact", fields: contactFields });
+// An access.read map that narrows nobody must not count as a restriction.
+const openContactEntity = createEntity({
+  name: "openContact",
+  fields: contactFields,
+  access: { read: { Admin: "all", User: "all" } },
+});
+const ownedContactEntity = createEntity({
+  name: "ownedContact",
+  fields: contactFields,
+  access: { read: { User: from("user:id", "ownerId") } },
 });
 const leadEntity = createEntity({
   name: "lead",
-  table: "el_leads",
   fields: {
-    title: createTextField({ required: true, personal: false, reason: "test_fixture" }),
     contact: { type: "reference", entity: "contact" },
+    openContact: { type: "reference", entity: "openContact" },
     ownedContact: { type: "reference", entity: "ownedContact" },
-    unrestrictedContact: { type: "reference", entity: "unrestrictedContact" },
   },
 });
-const contactTable = buildEntityTable(contactEntity);
 
-// Ownership-scoped ref entity — eagerload has no SessionUser to
-// evaluate access.read against, so PII/encrypted fields must be stripped
-// entirely rather than decrypted (fail closed, not a same-tenant PII leak).
-const ownedContactEntity = createEntity({
-  name: "ownedContact",
-  table: "el_owned_contacts",
-  fields: {
-    ownerId: createTextField({ personal: false, reason: "technical_reference" }),
-    name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    email: createTextField({ required: true, personal: "tenant", find: "none" }),
-    iban: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      encrypted: true,
-    }),
-    // Multi-word names: a raw SELECT * would hand these on as snake_case, and
-    // the blind-index column (work_email_bidx) would leak next to them.
-    workEmail: createTextField({ personal: "tenant", find: "exact" }),
-    salaryBand: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      access: { read: ["Admin"] },
-    }),
-  },
-  access: { read: { admin: from("user:id", "ownerId") } },
-});
-const ownedContactTable = buildEntityTable(ownedContactEntity);
+const targets = [authorEntity, contactEntity, openContactEntity, ownedContactEntity];
+const resolveTarget = (name: string) => targets.find((target) => target.name === name);
+const stage = dbStage({ entities: targets });
+const authors = entityStore(stage, authorEntity);
+const contacts = entityStore(stage, contactEntity);
+const { admin, otherTenant: otherAdmin, user } = TestUsers;
 
-// access.read present but every role is "all" (unrestricted) — must NOT
-// trigger the strip path, or the decrypt would silently regress for
-// every entity that merely declares an access.read map without narrowing it.
-const unrestrictedContactEntity = createEntity({
-  name: "unrestrictedContact",
-  table: "el_unrestricted_contacts",
-  fields: {
-    name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    email: createTextField({ required: true, personal: "tenant", find: "none" }),
-  },
-  access: { read: { admin: "all", member: "all" } },
-});
-const unrestrictedContactTable = buildEntityTable(unrestrictedContactEntity);
-
-const resolve = (name: string): EntityDefinition | undefined => {
-  if (name === "author") return authorEntity;
-  if (name === "contact") return contactEntity;
-  if (name === "ownedContact") return ownedContactEntity;
-  if (name === "unrestrictedContact") return unrestrictedContactEntity;
-  return undefined;
-};
-
-const tenantA = testTenantId(91);
-const tenantB = testTenantId(92);
-
-const A1 = "11111111-1111-4111-8111-111111111111";
-const A2 = "22222222-2222-4222-8222-222222222222";
-const BX = "33333333-3333-4333-8333-333333333333";
-const NOPE = "55555555-5555-4555-8555-555555555555";
-
-// _refs keys are dynamic, so bracket access is required; the helpers encapsulate
-// the cast.
-const single = (r: EagerloadedRow | undefined, f: string) =>
-  r?._refs?.[f] as Record<string, unknown> | undefined;
-const many = (r: EagerloadedRow | undefined, f: string) =>
-  r?._refs?.[f] as ReadonlyArray<Record<string, unknown>> | undefined;
-
-const CX = "44444444-4444-4444-8444-444444444444";
-const OWNED = "66666666-6666-4666-8666-666666666666";
-const UNRESTRICTED = "88888888-8888-4888-8888-888888888888";
-const BROKEN = "77777777-7777-4777-8777-777777777777";
-const TEST_KEY = Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64");
-const cipher = createTestEnvelopeCipher(TEST_KEY);
 const kms = new CountingKmsAdapter();
-
-const ownerUser = createTestUser({ id: 71, roles: ["admin"], tenantId: tenantA });
-const otherUser = createTestUser({ id: 72, roles: ["admin"], tenantId: tenantA });
-const viewerFor = (user: typeof ownerUser): EagerLoadViewer => ({
-  user,
-  parentVisibility: { entities: new Map() },
-});
-const viewer = viewerFor(ownerUser);
-
-let stack: TestStack;
-let dbA: ReturnType<typeof createTenantDb>;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
-  await unsafeCreateEntityTable(stack.db, authorEntity);
-  await unsafeCreateEntityTable(stack.db, contactEntity);
-  await unsafeCreateEntityTable(stack.db, ownedContactEntity);
-  await unsafeCreateEntityTable(stack.db, unrestrictedContactEntity);
-  dbA = createTenantDb({ db: stack.db, tenantId: tenantA, mode: "tenant" });
-
-  await seedRows(
-    stack.db,
-    authorTable,
-    [
-      { id: A1, tenantId: tenantA, name: "Ada" },
-      { id: A2, tenantId: tenantA, name: "Linus" },
-      { id: BX, tenantId: tenantB, name: "Foreign" },
-    ],
-    { projectionOnly: "fixture plants a projection row without its event" },
-  );
-
-  configureEntityFieldEncryption(cipher);
+beforeAll(() => {
+  configureEntityFieldEncryption(createTestEnvelopeCipher());
   configurePiiSubjectKms(kms);
-  const plainContact = {
-    id: CX,
-    tenantId: tenantA,
-    name: "Grace",
-    email: "grace@acme.test",
-    iban: "DE12345",
-  };
-  const piiEncrypted = await encryptPiiFieldValues(
-    plainContact,
-    contactEntity,
-    ["email"],
-    kms,
-    { requestId: "test" },
-    { entityName: "contact" },
-  );
-  const encrypted = await encryptEntityFieldValues(
-    piiEncrypted,
-    collectEncryptedFieldNames(contactEntity),
-    cipher,
-  );
-  await seedRows(stack.db, contactTable, [encrypted], {
-    projectionOnly: "fixture plants a projection row without its event",
-  });
-
-  const plainOwned = {
-    id: OWNED,
-    tenantId: tenantA,
-    ownerId: ownerUser.id,
-    name: "Owned Grace",
-    email: "owned-grace@acme.test",
-    iban: "DE99999",
-    workEmail: "work@acme.test",
-    salaryBand: "B7",
-  };
-  const ownedPiiEncrypted = await encryptPiiFieldValues(
-    plainOwned,
-    ownedContactEntity,
-    ["email", "workEmail"],
-    kms,
-    { requestId: "test" },
-    { entityName: "owned-contact" },
-  );
-  const ownedEncrypted = await encryptEntityFieldValues(
-    ownedPiiEncrypted,
-    collectEncryptedFieldNames(ownedContactEntity),
-    cipher,
-  );
-  await seedRows(stack.db, ownedContactTable, [ownedEncrypted], {
-    projectionOnly: "fixture plants a projection row without its event",
-  });
-
-  // Legacy/backfilled row: iban never went through encryptEntityFieldValues,
-  // so decryptEntityFieldValues throws on it —
-  // a single row like this must not 500 the whole eagerload lookup.
-  await seedRows(
-    stack.db,
-    contactTable,
-    [
-      {
-        id: BROKEN,
-        tenantId: tenantA,
-        name: "Broken",
-        email: "broken@acme.test",
-        iban: "not-an-envelope",
-      },
-    ],
-    { projectionOnly: "fixture plants a projection row without its event" },
-  );
-
-  await seedRows(
-    stack.db,
-    unrestrictedContactTable,
-    [
-      {
-        id: UNRESTRICTED,
-        tenantId: tenantA,
-        name: "Unrestricted",
-        email: "unrestricted@acme.test",
-      },
-    ],
-    { projectionOnly: "fixture plants a projection row without its event" },
-  );
 });
-
-afterAll(async () => {
+afterAll(() => {
   resetEntityFieldEncryptionCacheForTests();
   resetPiiSubjectKmsForTests();
-  await stack.cleanup();
 });
 
-async function enrichA(row: Record<string, unknown>): Promise<EagerloadedRow | undefined> {
-  const [out] = (await enrichWithReferences(
-    [row],
-    postEntity,
-    resolve,
-    dbA,
-    viewer,
-  )) as EagerloadedRow[];
-  return out;
+const viewerOf = (viewer: SessionUser): EagerLoadViewer => ({
+  user: viewer,
+  parentVisibility: { entities: new Map() },
+});
+
+/** `_refs` of every row of `entity`, as `viewer` gets them. */
+async function refsOf(
+  entity: EntityDefinition,
+  rows: readonly Record<string, unknown>[],
+  viewer: SessionUser = user,
+  resolve: (name: string) => EntityDefinition | undefined = resolveTarget,
+) {
+  const db = tenantDbOf(stage.db, viewer);
+  const enriched = await enrichWithReferences(rows, entity, resolve, db, viewerOf(viewer));
+  return enriched.map(({ _refs }) => _refs);
 }
 
-describe("collectReferenceFields", () => {
-  test("extrahiert reference-Felder, parst cross-feature-Prefix, flaggt multiple", () => {
-    const e = createEntity({
-      name: "e",
-      table: "x",
-      fields: {
-        title: createTextField({ personal: false, reason: "test_fixture" }),
-        author: { type: "reference", entity: "users:user" },
-        tags: { type: "reference", entity: "tag", multiple: true },
-      },
-    });
-    expect(collectReferenceFields(e)).toEqual([
-      { fieldName: "author", refEntityName: "user", multiple: false },
-      { fieldName: "tags", refEntityName: "tag", multiple: true },
-    ]);
+test("reference fields are collected without their feature prefix", () => {
+  expect(collectReferenceFields(postEntity)).toEqual([
+    { fieldName: "author", refEntityName: "author", multiple: false },
+    { fieldName: "tags", refEntityName: "author", multiple: true },
+  ]);
+  expect(collectReferenceFields(authorEntity)).toEqual([]);
+});
+
+describe("which rows are attached", () => {
+  const ADA = "11111111-1111-4111-8111-111111111111";
+  const LINUS = "22222222-2222-4222-8222-222222222222";
+  const FOREIGN = "33333333-3333-4333-8333-333333333333";
+  const MISSING = "55555555-5555-4555-8555-555555555555";
+  beforeEach(async () => {
+    await authors.add({ id: ADA, name: "Ada" });
+    await authors.add({ id: LINUS, name: "Linus" });
+    await authors.add({ id: FOREIGN, name: "Foreign" }, otherAdmin);
   });
 
-  test("no reference fields → empty", () => {
-    expect(collectReferenceFields(authorEntity)).toEqual([]);
+  test.each([
+    ["one", { author: ADA }, { author: { name: "Ada" }, tags: [] }],
+    ["none", { author: null, tags: null }, { author: undefined, tags: [] }],
+    ["a missing row", { author: MISSING, tags: [MISSING] }, { author: undefined, tags: [] }],
+    ["a foreign tenant's", { author: FOREIGN, tags: [FOREIGN] }, { author: undefined, tags: [] }],
+    ["several, in order", { tags: [LINUS, ADA] }, { tags: [{ name: "Linus" }, { name: "Ada" }] }],
+    ["several, one foreign", { tags: [ADA, FOREIGN] }, { tags: [{ name: "Ada" }] }],
+    ["several, one malformed", { tags: [ADA, "not-a-uuid"] }, { tags: [{ name: "Ada" }] }],
+  ])("%s", async (_label, row, refs) => {
+    expect(await refsOf(postEntity, [row])).toMatchObject([refs]);
+  });
+
+  test("the foreign row is attached for its own tenant", async () => {
+    const refs = await refsOf(postEntity, [{ author: FOREIGN }], otherAdmin);
+    expect(refs).toMatchObject([{ author: { name: "Foreign" } }]);
+  });
+
+  test("an unknown target entity gives no row", async () => {
+    const refs = await refsOf(postEntity, [{ author: ADA }], user, () => undefined);
+    expect(refs).toEqual([{ author: undefined, tags: [] }]);
+  });
+
+  test("a detail row gets _refs too, a row without reference fields is copied as is", async () => {
+    const db = tenantDbOf(stage.db, user);
+    const viewer = viewerOf(user);
+    const post = { id: "p1", author: ADA };
+    const detail = await enrichRowWithReferences(post, postEntity, resolveTarget, db, viewer);
+    expect(detail).toMatchObject({ ...post, _refs: { author: { name: "Ada" } } });
+
+    const author = { id: "x1", name: "n" };
+    const copies = await enrichWithReferences([author], authorEntity, resolveTarget, db, viewer);
+    expect(copies).toEqual([author]);
   });
 });
 
-describe("enrichWithReferences", () => {
-  test("resolves single ref to a row", async () => {
-    const row = await enrichA({ id: "p1", author: A1 });
-    expect(single(row, "author")?.["name"]).toBe("Ada");
+describe("what a row carries", () => {
+  const values = {
+    ownerId: user.id,
+    email: "grace@acme.test",
+    workEmail: "work@acme.test",
+    bankAccount: "DE12345",
+  };
+
+  test.each([
+    ["without a read rule", "contact", contactEntity],
+    ["with a rule that narrows nobody", "openContact", openContactEntity],
+    ["read by its owner", "ownedContact", ownedContactEntity],
+  ])("a target %s is its decrypted detail row", async (_label, field, entity) => {
+    const target = entityStore(stage, entity);
+    const id = await target.add({ ...values, salaryBand: "B7" });
+    const { salaryBand, ...readable } = (await target.as(user).detail({ id })) ?? {};
+    expect(readable).toMatchObject(values);
+    expect(salaryBand).toBe("B7");
+
+    const [refs] = await refsOf(leadEntity, [{ [field]: id }]);
+
+    // The whole row: no column name, no blind index and no field the viewer may not read.
+    expect(refs).toEqual({ [field]: readable });
   });
 
-  test("resolves multiple ref to an array in order", async () => {
-    const row = await enrichA({ id: "p1", tags: [A2, A1] });
-    expect(many(row, "tags")?.map((t) => t["name"])).toEqual(["Linus", "Ada"]);
+  test("a target of another owner is not attached", async () => {
+    const id = await entityStore(stage, ownedContactEntity).add(values);
+    const colleague = createTestUser({ id: 72, roles: ["User"] });
+    expect(await refsOf(leadEntity, [{ ownedContact: id }], colleague)).toEqual([{}]);
   });
 
-  test("null/empty ref value → _refs[field] undefined", async () => {
-    const row = await enrichA({ id: "p1", author: null });
-    expect(single(row, "author")).toBeUndefined();
-  });
-
-  // Multiple-reference contract: ALWAYS an array (filtered), never undefined —
-  // unlike single references (above). A renderer can rely on .map() without a
-  // null check.
-  test("multiple-ref filters out cross-tenant refs, keeps the rest as an array", async () => {
-    const row = await enrichA({ id: "p1", tags: [A1, BX] });
-    expect(many(row, "tags")?.map((t) => t["name"])).toEqual(["Ada"]);
-  });
-
-  test("multiple-ref only cross-tenant → [] (empty array, NOT undefined)", async () => {
-    const row = await enrichA({ id: "p1", tags: [BX] });
-    expect(many(row, "tags")).toEqual([]);
-  });
-
-  test("multiple-ref null → [] (empty array, not undefined)", async () => {
-    const row = await enrichA({ id: "p1", tags: null });
-    expect(many(row, "tags")).toEqual([]);
-  });
-
-  test("TENANT-ISOLATION: cross-tenant-ref is NOT resolved", async () => {
-    // bx belongs to tenantB; dbA is scoped to tenantA, so the lookup filters it
-    // out and _refs remains undefined (the renderer falls back to the UUID).
-    const row = await enrichA({ id: "p1", author: BX });
-    expect(single(row, "author")).toBeUndefined();
-  });
-
-  test("dangling UUID (no row) → undefined, no crash", async () => {
-    const row = await enrichA({ id: "p1", author: NOPE });
-    expect(single(row, "author")).toBeUndefined();
-  });
-
-  test("unknown ref entity (resolve→undefined) → undefined, no crash", async () => {
-    const [row] = (await enrichWithReferences(
-      [{ id: "p1", author: A1 }],
-      postEntity,
-      () => undefined,
-      dbA,
-      viewer,
-    )) as EagerloadedRow[];
-    expect(single(row, "author")).toBeUndefined();
-  });
-
-  test("no reference fields → flat copy without lookup", async () => {
-    const out = await enrichWithReferences(
-      [{ id: "x1", name: "n" }],
-      authorEntity,
-      resolve,
-      dbA,
-      viewer,
+  test("a target that cannot be decrypted is dropped, its siblings stay", async () => {
+    const good = await contacts.add(values);
+    const broken = "77777777-7777-4777-8777-777777777777";
+    await seedRow(
+      stage.db,
+      contacts.table,
+      { ...values, id: broken, tenantId: user.tenantId, bankAccount: "not-an-envelope" },
+      { projectionOnly: "a row from before the field was encrypted" },
     );
-    expect(out).toEqual([{ id: "x1", name: "n" }]);
+
+    const [goodRefs, brokenRefs] = await refsOf(leadEntity, [
+      { contact: good },
+      { contact: broken },
+    ]);
+
+    expect(goodRefs).toMatchObject({ contact: values });
+    expect(brokenRefs).toEqual({});
   });
 
-  test("enrichRowWithReferences (single-row-Variante) stempelt _refs", async () => {
-    const row = (await enrichRowWithReferences(
-      { id: "p1", author: A1 },
-      postEntity,
-      resolve,
-      dbA,
-      viewer,
-    )) as EagerloadedRow;
-    expect(single(row, "author")?.["name"]).toBe("Ada");
-  });
+  test("targets of one subject share a key lookup; a lost lookup costs one row", async () => {
+    const emails = ["a@acme.test", "b@acme.test", "c@acme.test"];
+    const ids: string[] = [];
+    for (const email of emails) ids.push(await contacts.add({ email }));
+    const leads = ids.map((contact) => ({ contact }));
 
-  test("referenced PII-/encrypted fields are decrypted, no Ciphertext leaks", async () => {
-    const [row] = (await enrichWithReferences(
-      [{ id: "l1", contact: CX }],
-      leadEntity,
-      resolve,
-      dbA,
-      viewer,
-    )) as EagerloadedRow[];
-    const contact = single(row, "contact");
+    kms.keyLookups = 0;
+    expect(await refsOf(leadEntity, leads)).toMatchObject(
+      emails.map((email) => ({ contact: { email } })),
+    );
+    expect(kms.keyLookups).toBe(1);
 
-    expect(contact?.["email"]).toBe("grace@acme.test");
-    expect(contact?.["iban"]).toBe("DE12345");
-    expect(isPiiCiphertext(contact?.["email"])).toBe(false);
-  });
-
-  test('access.read map where every rule is "all" (unrestricted) does NOT trigger the strip path', async () => {
-    const [row] = (await enrichWithReferences(
-      [{ id: "l1", unrestrictedContact: UNRESTRICTED }],
-      leadEntity,
-      resolve,
-      dbA,
-      viewer,
-    )) as EagerloadedRow[];
-    const unrestricted = single(row, "unrestrictedContact");
-
-    expect(unrestricted).toBeDefined();
-    expect(unrestricted?.["name"]).toBe("Unrestricted");
-    expect(unrestricted?.["email"]).toBe("unrestricted@acme.test");
-  });
-
-  test("ownership-scoped ref entity: the owner sees PII/encrypted fields decrypted", async () => {
-    // The ownership path reads through the raw runner, which follows the dispatch scope a request would carry.
-    const [row] = (await runInRowLevelSecurityScope(tenantRowLevelSecurityScope(tenantA), () =>
-      enrichWithReferences(
-        [{ id: "l1", ownedContact: OWNED }],
-        leadEntity,
-        resolve,
-        dbA,
-        viewerFor(ownerUser),
-      ),
-    )) as EagerloadedRow[];
-    const owned = single(row, "ownedContact");
-
-    expect(owned?.["name"]).toBe("Owned Grace");
-    expect(owned?.["email"]).toBe("owned-grace@acme.test");
-    expect(owned?.["iban"]).toBe("DE99999");
-  });
-
-  test("ownership-scoped ref entity: multi-word fields come back camelCase, decrypted, without blind-index columns", async () => {
-    const [row] = (await runInRowLevelSecurityScope(tenantRowLevelSecurityScope(tenantA), () =>
-      enrichWithReferences(
-        [{ id: "l1", ownedContact: OWNED }],
-        leadEntity,
-        resolve,
-        dbA,
-        viewerFor(ownerUser),
-      ),
-    )) as EagerloadedRow[];
-    const owned = single(row, "ownedContact");
-
-    expect(owned?.["workEmail"]).toBe("work@acme.test");
-    expect(Object.keys(owned ?? {}).filter((key) => key.includes("_"))).toEqual([]);
-    expect(Object.keys(owned ?? {}).filter((key) => /bidx/i.test(key))).toEqual([]);
-  });
-
-  test("ownership-scoped ref entity: a non-owner gets no ref at all", async () => {
-    const [row] = (await enrichWithReferences(
-      [{ id: "l1", ownedContact: OWNED }],
-      leadEntity,
-      resolve,
-      dbA,
-      viewerFor(otherUser),
-    )) as EagerloadedRow[];
-
-    expect(single(row, "ownedContact")).toBeUndefined();
-  });
-
-  test("malformed ref value is ignored instead of failing the whole lookup", async () => {
-    const row = await enrichA({ id: "p1", tags: [A1, "not-a-uuid"] });
-    expect(many(row, "tags")?.map((t) => t["name"])).toEqual(["Ada"]);
-  });
-
-  test("a row with a broken envelope is dropped, a sibling row's good ref still resolves in the same batch", async () => {
-    const [goodRow, brokenRow] = (await enrichWithReferences(
-      [
-        { id: "l1", contact: CX },
-        { id: "l2", contact: BROKEN },
-      ],
-      leadEntity,
-      resolve,
-      dbA,
-      viewer,
-    )) as EagerloadedRow[];
-
-    expect(single(goodRow, "contact")?.["email"]).toBe("grace@acme.test");
-    expect(single(brokenRow, "contact")).toBeUndefined();
-  });
-
-  describe("referenced rows of the same subject", () => {
-    const ids = [generateId(), generateId(), generateId()];
-
-    beforeAll(async () => {
-      const rows = await Promise.all(
-        ids.map((id) =>
-          encryptPiiFieldValues(
-            { id, tenantId: tenantA, name: id, email: `${id}@acme.test` },
-            unrestrictedContactEntity,
-            ["email"],
-            kms,
-            { requestId: "test" },
-            { entityName: "unrestricted-contact" },
-          ),
-        ),
-      );
-      await seedRows(stack.db, unrestrictedContactTable, rows, {
-        projectionOnly: "fixture plants a projection row without its event",
-      });
-    });
-
-    async function referencedEmails(): Promise<unknown[]> {
-      const rows = (await enrichWithReferences(
-        ids.map((id) => ({ id, unrestrictedContact: id })),
-        leadEntity,
-        resolve,
-        dbA,
-        viewer,
-      )) as EagerloadedRow[];
-      return rows.map((row) => single(row, "unrestrictedContact")?.["email"]);
-    }
-
-    test("share one key lookup", async () => {
-      kms.keyLookups = 0;
-      expect(await referencedEmails()).toEqual(ids.map((id) => `${id}@acme.test`));
-      expect(kms.keyLookups).toBe(1);
-    });
-
-    test("a failed lookup drops one row, the next row asks again", async () => {
-      kms.keyLookups = 0;
-      kms.isNextLookupLost = true;
-      const emails = await referencedEmails();
-      expect(emails.filter((email) => email === undefined)).toHaveLength(1);
-      expect(kms.keyLookups).toBe(2);
-    });
+    kms.keyLookups = 0;
+    kms.isNextLookupLost = true;
+    const refs = await refsOf(leadEntity, leads);
+    expect(refs[0]).toEqual({});
+    expect(refs.slice(1)).toMatchObject(emails.slice(1).map((email) => ({ contact: { email } })));
+    expect(kms.keyLookups).toBe(2);
   });
 });
 
-describe("eager-loaded refs over HTTP: compound fields have the detail shape", () => {
-  const vehicleEntity = createEntity({
-    name: "vehicle",
-    table: "el_vehicles",
-    fields: {
-      label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      price: createMoneyField(),
-      listedAt: createLocatedTimestampField(),
-      purchasePrice: createMoneyField({ access: { read: ["SystemAdmin"] } }),
-    },
+describe("over HTTP", () => {
+  const vehicleFields = {
+    ownerId: plainText,
+    price: createMoneyField(),
+    listedAt: createLocatedTimestampField(),
+    purchasePrice: createMoneyField({ access: { read: ["SystemAdmin"] } }),
+  };
+  const vehicleEntity = createEntity({ name: "vehicle", fields: vehicleFields });
+  const ownedVehicleEntity = createEntity({
+    name: "ownedVehicle",
+    fields: vehicleFields,
+    access: { read: { Admin: from("user:id", "ownerId") } },
   });
   const inquiryEntity = createEntity({
     name: "inquiry",
-    table: "el_inquiries",
     fields: {
-      title: createTextField({ required: true, personal: false, reason: "test_fixture" }),
       vehicle: { type: "reference", entity: "vehicle" },
+      ownedVehicle: { type: "reference", entity: "ownedVehicle" },
     },
   });
-  const crudAccess = {
-    write: { access: { roles: ["Admin"] } },
-    read: { access: { roles: ["Admin"] } },
-  };
+  const access = { roles: ["Admin"] };
   const feature = defineFeature("el", (r) => {
-    r.crud(vehicleEntity, crudAccess);
-    r.crud(inquiryEntity, crudAccess);
+    for (const entity of [vehicleEntity, ownedVehicleEntity, inquiryEntity]) {
+      r.crud(entity, { write: { access }, read: { access } });
+    }
   });
-  const admin = TestUsers.admin;
+  const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-  const httpStack = setupTestStackForSuite(() => ({ features: [feature] }));
+  test("a vehicle in _refs is the vehicle's detail, amounts and times included", async () => {
+    type Row = Record<string, unknown>;
+    const price = { amount: 1_890_000, currency: "EUR" };
+    const values = {
+      ownerId: admin.id,
+      price,
+      listedAt: { at: "2026-01-02T03:04:05", tz: "Europe/Berlin" },
+      purchasePrice: { amount: 1_500_000, currency: "CHF" },
+    };
+    const addWithDetail = async (name: string) => {
+      const { id } = await stack.http.writeOk<{ id: string }>(
+        `el:write:${name}:create`,
+        values,
+        admin,
+      );
+      return stack.http.queryOk<Row>(`el:query:${name}:detail`, { id }, admin);
+    };
+    const vehicle = await addWithDetail("vehicle");
+    const ownedVehicle = await addWithDetail("owned-vehicle");
+    const inquiry = { vehicle: vehicle["id"], ownedVehicle: ownedVehicle["id"] };
+    await stack.http.writeOk("el:write:inquiry:create", inquiry, admin);
 
-  test("money and located timestamp in _refs equal the referenced detail, an unreadable money field is absent", async () => {
-    const { id: vehicleId } = await httpStack.http.writeOk<{ id: string }>(
-      "el:write:vehicle:create",
-      {
-        label: "Roadster",
-        price: { amount: 1_890_000, currency: "EUR" },
-        listedAt: { at: "2026-01-02T03:04:05", tz: "Europe/Berlin" },
-        purchasePrice: { amount: 1_500_000, currency: "CHF" },
-      },
-      admin,
-    );
-    await httpStack.http.writeOk(
-      "el:write:inquiry:create",
-      { title: "Test drive", vehicle: vehicleId },
-      admin,
-    );
+    const { rows } = await stack.http.queryOk<{ rows: Row[] }>("el:query:inquiry:list", {}, admin);
 
-    const detail = await httpStack.http.queryOk<Record<string, unknown>>(
-      "el:query:vehicle:detail",
-      { id: vehicleId },
-      admin,
-    );
-    const list = await httpStack.http.queryOk<{ rows: EagerloadedRow[] }>(
-      "el:query:inquiry:list",
-      { limit: 10 },
-      admin,
-    );
-    const vehicle = single(list.rows[0], "vehicle");
+    expect(rows.map(({ _refs }) => _refs)).toEqual([{ vehicle, ownedVehicle }]);
+    expect(vehicle["price"]).toEqual(price);
+    const hidden = ["priceCurrency", "purchasePrice", "purchasePriceCurrency"];
+    for (const key of hidden) expect(vehicle).not.toHaveProperty(key);
 
-    expect(detail["price"]).toEqual({ amount: 1_890_000, currency: "EUR" });
-    expect(vehicle?.["price"]).toEqual(detail["price"]);
-    expect(vehicle?.["listedAt"]).toEqual(detail["listedAt"]);
-    expect(Object.keys(vehicle ?? {}).sort()).toEqual(Object.keys(detail).sort());
-    expect(vehicle).not.toHaveProperty("priceCurrency");
-    expect(vehicle).not.toHaveProperty("purchasePrice");
-    expect(vehicle).not.toHaveProperty("purchasePriceCurrency");
-
-    // In-process, before any HTTP serializer: a handler result carrying _refs goes through JSON.stringify as is.
-    const [inProcess] = (await enrichWithReferences(
-      [{ id: "i1", vehicle: vehicleId }],
+    // A handler result carrying _refs goes through JSON.stringify as is, before any serializer.
+    const enriched = await enrichWithReferences(
+      [{ vehicle: vehicle["id"] }],
       inquiryEntity,
       (name) => (name === "vehicle" ? vehicleEntity : undefined),
-      createTenantDb({ db: httpStack.db, tenantId: admin.tenantId, mode: "tenant" }),
-      viewerFor(admin),
-    )) as EagerloadedRow[];
-    const inProcessVehicle = single(inProcess, "vehicle");
-    expect(inProcessVehicle?.["price"]).toEqual(detail["price"]);
-    expect(JSON.parse(JSON.stringify(inProcessVehicle))).toEqual(vehicle ?? {});
+      tenantDbOf(stack.db, admin),
+      viewerOf(admin),
+    );
+    expect(enriched).toMatchObject([{ _refs: { vehicle: { price } } }]);
+    expect(JSON.parse(JSON.stringify(enriched))).toMatchObject([{ _refs: { vehicle } }]);
   });
 });

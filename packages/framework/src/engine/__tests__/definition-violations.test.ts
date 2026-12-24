@@ -64,7 +64,7 @@ describe("collectDefinitionViolations", () => {
         r.nav(null as never);
       });
     });
-    expect(violations.map((v) => v.feature)).toEqual(["alpha"]);
+    expect(violations.map((v) => v.feature)).toStrictEqual(["alpha"]);
     expect(outcome.loaded).toBe(false);
     expect(!outcome.loaded && outcome.thrown).toBeInstanceOf(TypeError);
   });

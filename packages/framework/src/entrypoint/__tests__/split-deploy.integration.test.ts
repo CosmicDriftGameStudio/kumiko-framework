@@ -116,7 +116,7 @@ const fileJobFeature = defineFeature("fileJob", (r) => {
 const JWT = "split-deploy-test-secret-must-be-32-chars!!";
 
 // Per-test queue-name with a random suffix. Date.now() alone collided
-// in jobs.integration.ts when two tests landed in the same millisecond —
+// in the job runner tests when two tests landed in the same millisecond —
 // the random suffix pins each test's BullMQ queues even then.
 function uniquePrefix(label: string): string {
   return testRunQueueNamePrefix(label);

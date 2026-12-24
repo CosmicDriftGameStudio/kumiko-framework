@@ -1,381 +1,163 @@
-// Auth flows with active PII-KMS and blind index: user.email and
-// invitation.email are stored as ciphertext in the DB. Login and all three
-// invite-accept branches must continue to work through the generated
-// email_bidx column (equality lookup) and decryptStoredEmail
-// (comparison/reuse); KMS had silently broken each path.
+// Login and invitations with subject keys and a blind index: addresses are stored as ciphertext,
+// so each lookup goes through email_bidx and each comparison has to decrypt.
 
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { configureBlindIndexKey, isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
 import {
-  configureBlindIndexKey,
-  configurePiiSubjectKms,
-  decryptPiiFieldValues,
-  InMemoryKmsAdapter,
-  isPiiCiphertext,
-} from "@cosmicdrift/kumiko-framework/crypto";
-import { asRawClient, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+  asRawClient,
+  createTenantDb,
+  type EntityTableMeta,
+  selectMany,
+} from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import {
   resetBlindIndexKeyForTests,
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
-  setupTestStackForSuite,
+  subjectKeysForEachTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { decryptStoredPii, hashPassword } from "../../shared/index.ts";
+import { type Account, PASSWORD } from "../../__tests__/account-stage.ts";
+import { decryptStoredPii } from "../../shared/index.ts";
 import { TenantHandlers } from "../../tenant/index.ts";
 import { INVITATION_STATUS, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { userTable } from "../../user/schema/user.ts";
 import {
   tenantInvitationDeleteHook,
   tenantInvitationExportHook,
 } from "../../user-data-rights-defaults/index.ts";
-import { createAuthEmailPasswordFeature } from "../feature.ts";
-import { seedUser } from "../seeding.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
-import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+import { answerOf, authStackForSuite, INVITE, unusedEmail } from "./auth-stage.ts";
 
-const APP_ACCEPT_URL = "https://app.example.com/invite/accept";
-const BOB_EMAIL = "bob.kms@example.com";
-const BOB_PASSWORD = "bob-existing-pw-1234";
-const CAROL_EMAIL = "carol.kms@example.com";
-const CAROL_PASSWORD = "carol-new-pw-1234";
-const BIDX_KEY = Buffer.alloc(32, 7).toString("base64");
+const { stack, post, login, signIn, inviteToken, acceptInvitation, accountInNewTenant } =
+  authStackForSuite({ mails: true, auth: { invite: INVITE } });
 
-const emailTransport = createInMemoryTransport();
+subjectKeysForEachTest();
+beforeEach(() => configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64")));
+afterEach(() => resetBlindIndexKeyForTests());
 
-let kms: InMemoryKmsAdapter;
-let aliceId: string;
-let bobId: string;
-let TENANT_A_ID: TenantId;
-let TENANT_B_ID: TenantId;
-
-function extractTokenFromMail(text: string): string {
-  const match = text.match(/[?&]token=([^&"'<\s\]]+)/);
-  if (!match?.[1]) throw new Error(`No token in invite mail text: ${text.slice(0, 200)}`);
-  return decodeURIComponent(match[1]);
-}
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    ...identityFeatures(),
-    ...authMailRendererFeatures(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
-    }),
-    createAuthEmailPasswordFeature({
-      invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
-    }),
-  ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    configResolver: createConfigResolver(),
-  }),
-  authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
-    invite: {
-      acceptHandler: AuthHandlers.inviteAccept,
-      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-    },
-  },
-}));
-
-beforeAll(async () => {
-  await seedAuthMailTemplates(stack);
+const adminAndInvitee = async () => ({
+  admin: await accountInNewTenant({ roles: ["Admin"] }),
+  invitee: await accountInNewTenant(),
 });
+const invitationsTo = (email: string) => selectMany(stack.db, tenantInvitationsTable, { email });
 
-beforeEach(async () => {
-  // KMS + bidx key MUST be configured before seeding—seedUser runs through
-  // the executor, and the rows must represent encrypted production state.
-  kms = new InMemoryKmsAdapter();
-  configurePiiSubjectKms(kms);
-  configureBlindIndexKey(BIDX_KEY);
-
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantMembershipsTable,
-    tenantInvitationsTable,
-    tenantTable,
-    eventsTable,
-  ]);
-  emailTransport.sent.length = 0;
-  await stack.redis.flushNamespace();
-
-  TENANT_A_ID = crypto.randomUUID() as TenantId;
-  TENANT_B_ID = crypto.randomUUID() as TenantId;
-  await seedTenant(stack.db, {
-    id: TENANT_A_ID,
-    key: `kms-a-${TENANT_A_ID.slice(0, 8)}`,
-    name: "KMS Tenant A",
-  });
-  await seedTenant(stack.db, {
-    id: TENANT_B_ID,
-    key: `kms-b-${TENANT_B_ID.slice(0, 8)}`,
-    name: "KMS Tenant B",
-  });
-
-  ({ id: aliceId } = await seedUser(stack.db, {
-    email: "alice.kms@example.com",
-    displayName: "Alice",
-    passwordHash: await hashPassword("alice-pw-1234"),
-    emailVerified: true,
-  }));
-  await seedTenantMembership(stack.db, {
-    userId: aliceId,
-    tenantId: TENANT_A_ID,
-    roles: ["Admin"],
-  });
-
-  ({ id: bobId } = await seedUser(stack.db, {
-    email: BOB_EMAIL,
-    displayName: "Bob",
-    passwordHash: await hashPassword(BOB_PASSWORD),
-    emailVerified: true,
-  }));
-  await seedTenantMembership(stack.db, {
-    userId: bobId,
-    tenantId: TENANT_B_ID,
-    roles: ["User"],
-  });
-});
-
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
-  resetBlindIndexKeyForTests();
-});
-
-function aliceSession(): SessionUser {
-  return { id: aliceId, tenantId: TENANT_A_ID, roles: ["Admin"] };
-}
-
-function bobSession(): SessionUser {
-  return { id: bobId, tenantId: TENANT_B_ID, roles: ["User"] };
-}
-
-async function inviteEmail(email: string, role: string): Promise<string> {
-  await stack.http.writeOk(AuthHandlers.inviteCreate, { email, role }, aliceSession());
-  const sent = emailTransport.sent.at(-1);
-  if (!sent) throw new Error("invite-create didn't send a mail");
-  return extractTokenFromMail(sent.text ?? "");
-}
-
-async function rawUserRow(id: string): Promise<Record<string, unknown>> {
-  const rows = await asRawClient(stack.db).unsafe<Record<string, unknown>>(
-    `SELECT * FROM "${userTable.tableName}" WHERE id = $1`,
-    [id],
+async function storedRow(table: EntityTableMeta, column: "id" | "tenant_id", value: string) {
+  const [row] = await asRawClient(stack.db).unsafe<Record<string, unknown>>(
+    `SELECT * FROM "${table.tableName}" WHERE ${column} = $1`,
+    [value],
   );
-  const row = rows[0];
-  if (!row) throw new Error(`no user row for ${id}`);
+  if (!row) throw new Error(`no row in ${table.tableName} with ${column} ${value}`);
   return row;
 }
+const storedInvitationOf = ({ tenantId }: SessionUser) =>
+  storedRow(tenantInvitationsTable, "tenant_id", tenantId);
 
-describe("auth flows with active KMS + blind index", () => {
-  test("seeded user row: ciphertext email + populated bidx column", async () => {
-    const row = await rawUserRow(bobId);
+describe("with encrypted addresses", () => {
+  test("a user is stored as ciphertext with a blind index, and can sign in", async () => {
+    const user = await accountInNewTenant();
+    const row = await storedRow(userTable, "id", user.id);
     expect(isPiiCiphertext(row["email"])).toBe(true);
     expect(String(row["email_bidx"])).toStartWith("kumiko-bidx:v1:");
+    await signIn(user);
   });
 
-  test("login with plaintext email finds the encrypted row via bidx", async () => {
-    const res = await stack.http.raw("POST", "/api/auth/login", {
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
+  test("a signed-in user accepts: two ciphertexts of one address match", async () => {
+    const { admin, invitee } = await adminAndInvitee();
+    const token = await inviteToken(admin, invitee.email, "Editor");
+    expect(await invitationsTo(invitee.email)).toHaveLength(1);
+    expect(await stack.http.writeOk(AuthHandlers.inviteAccept, { token }, invitee)).toMatchObject({
+      tenantId: admin.tenantId,
+      alreadyMember: false,
     });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { isSuccess: boolean; token?: string };
-    expect(body.isSuccess).toBe(true);
-    expect(body.token).toBeTruthy();
   });
 
-  test("Branch 1: logged-in accept matches emails across two ciphertexts", async () => {
-    const token = await inviteEmail(BOB_EMAIL, "Editor");
-
-    const invitations = await selectMany(stack.db, tenantInvitationsTable, { email: BOB_EMAIL });
-    expect(invitations).toHaveLength(1);
-
-    const result = (await stack.http.writeOk(
-      AuthHandlers.inviteAccept,
-      { token },
-      bobSession(),
-    )) as {
-      tenantId: string;
-      alreadyMember: boolean;
-    };
-    expect(result.tenantId).toBe(TENANT_A_ID);
-    expect(result.alreadyMember).toBe(false);
+  test("an invitee accepts with a login", async () => {
+    const { admin, invitee } = await adminAndInvitee();
+    const { id: userId, email } = invitee;
+    const token = await inviteToken(admin, email, "Editor");
+    const response = await post("invite-accept-with-login", { token, email, password: PASSWORD });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ isSuccess: true, tenantId: admin.tenantId });
+    expect(await selectMany(stack.db, tenantMembershipsTable, { userId })).toHaveLength(2);
   });
 
-  test("Branch 2: invite-accept-with-login (anon + password)", async () => {
-    const token = await inviteEmail(BOB_EMAIL, "Editor");
+  test("a new user registers with the address decrypted from the invitation", async () => {
+    const { admin } = await adminAndInvitee();
+    const email = unusedEmail();
+    const token = await inviteToken(admin, email, "Admin");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { isSuccess: boolean; tenantId: string };
-    expect(body.isSuccess).toBe(true);
-    expect(body.tenantId).toBe(TENANT_A_ID);
+    const response = await post("invite-signup-complete", { token, password: PASSWORD });
 
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, { userId: bobId });
-    expect(memberships).toHaveLength(2);
-  });
-
-  test("removed member cannot rejoin via an invitation issued before removal", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-
-    await stack.http.writeOk(
-      TenantHandlers.removeMember,
-      { userId: bobId, tenantId: TENANT_A_ID },
-      { id: "system-admin", tenantId: TENANT_A_ID, roles: ["SystemAdmin"] },
-    );
-
-    const res = await stack.http.raw(
-      "POST",
-      "/api/auth/invite-accept",
-      { token },
-      { Authorization: `Bearer ${await stack.jwt.sign(bobSession())}` },
-    );
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
-    const [invitation] = await selectMany(stack.db, tenantInvitationsTable, { email: BOB_EMAIL });
-    expect(invitation?.["status"]).toBe(INVITATION_STATUS.cancelled);
-  });
-
-  test("Branch 3: invite-signup-complete creates the user from the DECRYPTED invitation email", async () => {
-    const token = await inviteEmail(CAROL_EMAIL, "Admin");
-
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: CAROL_PASSWORD,
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { isSuccess: boolean; user: { id: string } };
-    expect(body.isSuccess).toBe(true);
-
-    // The user receives a separate user-subject ciphertext rather than the
-    // invitation ciphertext, while displayName is derived from plaintext.
-    const row = await rawUserRow(body.user.id);
+    expect(response.status).toBe(200);
+    const { isSuccess, user } = await response.json();
+    expect(isSuccess).toBe(true);
+    // Encrypted for the user, not copied from the invitation; the name comes from the plain text.
+    const row = await storedRow(userTable, "id", user.id);
     expect(isPiiCiphertext(row["email"])).toBe(true);
-    expect(String(row["email"])).toContain(body.user.id);
-    const decrypted = await decryptPiiFieldValues(
-      { displayName: row["display_name"] },
-      ["displayName"],
-      kms,
-      { requestId: "test" },
-    );
-    expect(decrypted["displayName"]).toBe("carol.kms");
+    expect(String(row["email"])).toContain(user.id);
+    expect(isPiiCiphertext(row["display_name"])).toBe(true);
+    const displayName = await decryptStoredPii(String(row["display_name"]), "displayName", "test");
+    expect(displayName).toBe(email.replace("@example.com", ""));
+    expect(await answerOf(await login(email))).toBe("200");
+  });
 
-    const loginRes = await stack.http.raw("POST", "/api/auth/login", {
-      email: CAROL_EMAIL,
-      password: CAROL_PASSWORD,
+  test("a removed member cannot come back with an older invitation", async () => {
+    const { admin, invitee } = await adminAndInvitee();
+    const { tenantId } = admin;
+    const membership = { userId: invitee.id, tenantId };
+    await seedTenantMembership(stack.db, { ...membership, roles: ["Editor"] });
+    const token = await inviteToken(admin, invitee.email, "Admin");
+    const systemAdmin = { id: "system-admin", tenantId, roles: ["SystemAdmin"] };
+    await stack.http.writeOk(TenantHandlers.removeMember, membership, systemAdmin);
+
+    const answer = await answerOf(await acceptInvitation(invitee, token));
+    expect(answer).toBe(`422 ${AuthErrors.invalidInviteToken}`);
+    expect(await invitationsTo(invitee.email)).toEqual([
+      expect.objectContaining({ status: INVITATION_STATUS.cancelled }),
+    ]);
+  });
+
+  test("the list of invitations is readable", async () => {
+    const { admin } = await adminAndInvitee();
+    const email = unusedEmail();
+    await inviteToken(admin, email, "Editor");
+    expect(await stack.http.queryOk<object[]>("tenant:query:invitations", {}, admin)).toEqual([
+      expect.objectContaining({ email, invitedBy: admin.id }),
+    ]);
+  });
+});
+
+describe("data rights over encrypted invitations", () => {
+  const requestOf = ({ id: userId }: Account, { tenantId }: SessionUser) => ({
+    db: createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
+    registry: stack.registry,
+    tenantId,
+    userId,
+  });
+
+  test("the export of the invitee has the address in plain text", async () => {
+    const { admin, invitee } = await adminAndInvitee();
+    await inviteToken(admin, invitee.email, "Editor");
+    expect(isPiiCiphertext((await storedInvitationOf(admin))["email"])).toBe(true);
+
+    expect(await tenantInvitationExportHook(requestOf(invitee, admin))).toMatchObject({
+      entity: "tenant-invitation",
+      rows: [{ email: invitee.email }],
     });
-    expect(loginRes.status).toBe(200);
   });
 
-  test("tenant:query:invitations decrypts the invited email under active KMS", async () => {
-    await inviteEmail(CAROL_EMAIL, "Editor");
+  // invitedBy has no blind index: an equality filter on it finds nothing, so the hook decrypts.
+  test("forgetting the inviter anonymizes invitedBy and keeps the invitation", async () => {
+    const { admin } = await adminAndInvitee();
+    await inviteToken(admin, unusedEmail(), "Editor");
+    expect(isPiiCiphertext((await storedInvitationOf(admin))["invited_by"])).toBe(true);
 
-    const list = (await stack.http.queryOk(
-      "tenant:query:invitations",
-      {},
-      aliceSession(),
-    )) as Array<{ email: string; invitedBy: string; status: string }>;
+    await tenantInvitationDeleteHook(requestOf(admin, admin), "delete");
 
-    expect(list).toHaveLength(1);
-    expect(isPiiCiphertext(list[0]?.email)).toBe(false);
-    expect(list[0]?.email).toBe(CAROL_EMAIL);
-    expect(isPiiCiphertext(list[0]?.invitedBy)).toBe(false);
-    expect(list[0]?.invitedBy).toBe(aliceId);
-  });
-
-  // fw-review #8: the export hook returned the raw stored `email` column —
-  // under active KMS that's base64 ciphertext, not the address, so a GDPR
-  // export contained an unreadable blob instead of the invited email. The
-  // hook matches on the EXPORTING user's own (decrypted) email, i.e. the
-  // invitee side — Bob is the invitee here, Alice the inviter.
-  test("Art.15 export decrypts the invitation email under active KMS", async () => {
-    await inviteEmail(BOB_EMAIL, "Editor");
-
-    const [rawInvitation] = await asRawClient(stack.db).unsafe<Record<string, unknown>>(
-      `SELECT * FROM "${tenantInvitationsTable.tableName}" WHERE tenant_id = $1`,
-      [TENANT_A_ID],
-    );
-    if (!rawInvitation) throw new Error("no invitation row seeded");
-    expect(isPiiCiphertext(rawInvitation["email"])).toBe(true);
-
-    const result = await tenantInvitationExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: TENANT_A_ID, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: TENANT_A_ID,
-      userId: bobId,
-    });
-
-    expect(result?.entity).toBe("tenant-invitation");
-    expect(result?.rows).toHaveLength(1);
-    expect(result?.rows[0]?.["email"]).toBe(BOB_EMAIL);
-  });
-
-  // fw-review #7: the inviter-forget arm compared a plaintext userId against
-  // the encrypted `invitedBy` column via selectMany's equality filter — with
-  // no lookupable/blind-index column on `invitedBy`, that filter matched
-  // zero rows under active KMS, so Alice's Art.17 forget never anonymized
-  // rows for invitations she sent. Fixed by loading the tenant's invitations
-  // and decrypting `invitedBy` per row for comparison instead.
-  test("Art.17 forget anonymizes invitedBy for an invite the requester sent, even under active KMS", async () => {
-    await inviteEmail(CAROL_EMAIL, "Editor");
-
-    const [rawBefore] = await asRawClient(stack.db).unsafe<Record<string, unknown>>(
-      `SELECT * FROM "${tenantInvitationsTable.tableName}" WHERE tenant_id = $1`,
-      [TENANT_A_ID],
-    );
-    if (!rawBefore) throw new Error("no invitation row seeded");
-    expect(isPiiCiphertext(rawBefore["invited_by"])).toBe(true);
-
-    await tenantInvitationDeleteHook(
-      {
-        db: createTenantDb({ db: stack.db, tenantId: TENANT_A_ID, mode: "tenant" }),
-        registry: stack.registry,
-        tenantId: TENANT_A_ID,
-        userId: aliceId,
-      },
-      "delete",
-    );
-
-    const [rawAfter] = await asRawClient(stack.db).unsafe<Record<string, unknown>>(
-      `SELECT * FROM "${tenantInvitationsTable.tableName}" WHERE tenant_id = $1`,
-      [TENANT_A_ID],
-    );
-    if (!rawAfter)
-      throw new Error("invitation row disappeared — inviter-forget only severs the link");
-    // The invitee link is untouched — this row belongs to Carol, not Alice.
-    expect(isPiiCiphertext(rawAfter["email"])).toBe(true);
-    // invitedBy is re-encrypted on write, so assert on the decrypted value —
-    // the sentinel itself lives as INVITED_BY_ANONYMIZED in the hook file.
-    expect(isPiiCiphertext(rawAfter["invited_by"])).toBe(true);
-    const decryptedInvitedBy = await decryptStoredPii(
-      String(rawAfter["invited_by"]),
-      "invitedBy",
-      "test",
-    );
-    expect(decryptedInvitedBy).toBe("anonymized");
-    expect(decryptedInvitedBy).not.toBe(aliceId);
+    const row = await storedInvitationOf(admin);
+    expect(isPiiCiphertext(row["email"])).toBe(true);
+    expect(isPiiCiphertext(row["invited_by"])).toBe(true);
+    const invitedBy = await decryptStoredPii(String(row["invited_by"]), "invitedBy", "test");
+    expect(invitedBy).toBe("anonymized");
   });
 });

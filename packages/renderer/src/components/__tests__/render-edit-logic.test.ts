@@ -22,359 +22,148 @@ const error: DispatcherError = {
   message: "boom",
 };
 
-const success: SubmitResult<unknown> = { validationBlocked: false, isSuccess: true, data: {} };
-const writeFailure: SubmitResult<unknown> = { validationBlocked: false, isSuccess: false, error };
-const validationBlocked: SubmitResult<unknown> = { validationBlocked: true, isSuccess: false };
-
-describe("resolveExtensionEntityId", () => {
-  test("explicit id prop wins over vm.id", () => {
-    expect(resolveExtensionEntityId("entity-42", "row-7")).toBe("entity-42");
-  });
-
-  // The regression: mount fell back to vm.id but persist did not, so a
-  // custom-fields section mounted editable against the existing row yet saved
-  // to null → silent data loss. Both sites now resolve this same value.
-  test("undefined prop → vm.id fallback (update form carries the row id)", () => {
-    expect(resolveExtensionEntityId(undefined, "row-42")).toBe("row-42");
-  });
-
-  test("undefined prop + no vm.id (create mode) → null", () => {
-    expect(resolveExtensionEntityId(undefined, null)).toBeNull();
-  });
-
-  test("explicit null prop forces null even when vm.id is present", () => {
-    expect(resolveExtensionEntityId(null, "row-42")).toBeNull();
-  });
-});
-
-describe("shouldNotifyCaller", () => {
-  // The one case the fix changes: a successful entity write whose
-  // extension persist failed must NOT notify (caller would navigate away and
-  // unmount the extension-error banner → silent custom-field data loss). The
-  // pre-fix code notified unconditionally, so this row flips false↔true.
-  test("entity success + extension persist failed → suppress callback", () => {
-    expect(shouldNotifyCaller(success, false)).toBe(false);
-  });
-
-  test("entity success + extensions persisted → notify", () => {
-    expect(shouldNotifyCaller(success, true)).toBe(true);
-  });
-
-  test("entity write failure → notify (caller needs the error result)", () => {
-    expect(shouldNotifyCaller(writeFailure, true)).toBe(true);
-    // extensions never run on a failed entity write, but the flag must not
-    // swallow the failure callback regardless of its value.
-    expect(shouldNotifyCaller(writeFailure, false)).toBe(true);
-  });
-
-  test("validation blocked → notify", () => {
-    expect(shouldNotifyCaller(validationBlocked, true)).toBe(true);
-  });
-});
-
-const field = (readOnly: boolean): EditFieldViewModel => ({
-  field: "f",
-  label: "F",
+const editField = (field: string, state?: "readOnly" | "hidden"): EditFieldViewModel => ({
+  field,
+  label: field,
   type: "text",
   value: "",
-  visible: true,
-  readOnly,
+  visible: state !== "hidden",
+  readOnly: state === "readOnly",
   required: false,
 });
-const fieldsSection = (...readOnly: boolean[]): EditSectionViewModel => ({
-  kind: "fields",
+
+/** A fields section; a name is an editable field. */
+const section = (...fields: (string | EditFieldViewModel)[]) => ({
+  kind: "fields" as const,
   columns: 1,
   visible: true,
-  fields: readOnly.map(field),
+  fields: fields.map((field) => (typeof field === "string" ? editField(field) : field)),
 });
+
 const extensionSection: EditSectionViewModel = {
   kind: "extension",
   title: "Custom",
   component: {},
   contributesToFormSubmit: false,
 };
-const composedExtensionSection: EditSectionViewModel = {
-  ...extensionSection,
-  contributesToFormSubmit: true,
-};
 
-describe("hasEditableSection", () => {
-  // A read-only inspector detail (export-job/download-attempt) marks every field
-  // readOnly + has no create/delete — there is nothing to submit, so the Save
-  // button must not render at all (a disabled one reads as a broken control).
-  test("every field readOnly → false (no Save button)", () => {
-    expect(hasEditableSection([fieldsSection(true, true, true)])).toBe(false);
-  });
-
-  test("one editable field → true", () => {
-    expect(hasEditableSection([fieldsSection(true, false)])).toBe(true);
-  });
-
-  test("editable field in a later section → true", () => {
-    expect(hasEditableSection([fieldsSection(true), fieldsSection(false)])).toBe(true);
-  });
-
-  test("extension section without form-submit opt-in → false", () => {
-    expect(hasEditableSection([extensionSection])).toBe(false);
-  });
-
-  test("extension section with contributesToFormSubmit → true", () => {
-    expect(hasEditableSection([composedExtensionSection])).toBe(true);
-  });
-
-  test("no sections → false", () => {
-    expect(hasEditableSection([])).toBe(false);
-  });
-
-  // writeForm owns its own submit button (write-form-section-submit) —
-  // counting it here would additionally render the screen-level Save button
-  // (render-edit-submit) on a projectionDetail, which has no form submit to
-  // wire it to.
-  test("writeForm section → false (has its own submit, not the screen's)", () => {
-    const writeFormSection: EditSectionViewModel = {
-      kind: "writeForm",
-      columns: 1,
-      handler: "orders:write:add-note",
-      fields: [field(false)],
-    };
-    expect(hasEditableSection([writeFormSection])).toBe(false);
-  });
-
-  test("hidden section with editable field → false (user cannot see the field)", () => {
-    const hiddenSectionWithEditableField: EditSectionViewModel = {
-      kind: "fields",
-      columns: 1,
-      visible: false,
-      fields: [field(false)],
-    };
-    expect(hasEditableSection([hiddenSectionWithEditableField])).toBe(false);
-  });
-
-  test("visible section with only a field-hidden editable field → false", () => {
-    const section: EditSectionViewModel = {
-      kind: "fields",
-      columns: 1,
-      visible: true,
-      fields: [
-        {
-          field: "f",
-          label: "F",
-          type: "text",
-          value: "",
-          visible: false,
-          readOnly: false,
-          required: false,
-        },
-      ],
-    };
-    expect(hasEditableSection([section])).toBe(false);
-  });
-
-  // The regression: the section is visible because field A is visible
-  // (readOnly), but the only editable field B is hidden by its own
-  // FieldCondition. Old code checked section.visible + !readOnly only, so it
-  // saw B's !readOnly and returned true — Save appeared over zero editable
-  // visible fields.
-  test("visible section, visible readOnly field + hidden editable field → false", () => {
-    const section: EditSectionViewModel = {
-      kind: "fields",
-      columns: 1,
-      visible: true,
-      fields: [
-        {
-          field: "a",
-          label: "A",
-          type: "text",
-          value: "",
-          visible: true,
-          readOnly: true,
-          required: false,
-        },
-        {
-          field: "b",
-          label: "B",
-          type: "text",
-          value: "",
-          visible: false,
-          readOnly: false,
-          required: false,
-        },
-      ],
-    };
-    expect(hasEditableSection([section])).toBe(false);
-  });
+// Mount and save resolve the same id: a section mounted against the existing row but saved to null
+// lost its data silently.
+test.each([
+  ["the prop wins over the row id", "entity-42", "row-7", "entity-42"],
+  ["without a prop the row id counts", undefined, "row-42", "row-42"],
+  ["create mode has neither", undefined, null, null],
+  ["a null prop forces null", null, "row-42", null],
+])("resolveExtensionEntityId: %s", (_name, prop, rowId, expected) => {
+  expect(resolveExtensionEntityId(prop, rowId)).toBe(expected);
 });
 
-const namedField = (name: string): EditFieldViewModel => ({
-  field: name,
-  label: name,
-  type: "text",
-  value: "",
-  visible: true,
-  readOnly: false,
-  required: false,
+// Only a saved record whose extensions failed stays silent: the caller would navigate away and take
+// the extension error with it.
+test.each<[string, SubmitResult<unknown>, boolean, boolean]>([
+  [
+    "saved, extensions failed",
+    { validationBlocked: false, isSuccess: true, data: {} },
+    false,
+    false,
+  ],
+  ["saved with extensions", { validationBlocked: false, isSuccess: true, data: {} }, true, true],
+  ["write failed", { validationBlocked: false, isSuccess: false, error }, true, true],
+  ["write failed (flag off)", { validationBlocked: false, isSuccess: false, error }, false, true],
+  ["validation blocked", { validationBlocked: true, isSuccess: false }, true, true],
+])("shouldNotifyCaller: %s", (_name, result, extensionsPersisted, expected) => {
+  expect(shouldNotifyCaller(result, extensionsPersisted)).toBe(expected);
 });
-const namedFieldsSection = (...names: string[]): EditSectionViewModel => ({
-  kind: "fields",
-  columns: 1,
-  visible: true,
-  fields: names.map(namedField),
+
+// Without an editable field there is no Save button at all, a disabled one reads as broken.
+test.each<[string, EditSectionViewModel[], boolean]>([
+  [
+    "only read-only fields",
+    [section(editField("a", "readOnly"), editField("b", "readOnly"))],
+    false,
+  ],
+  ["one editable field", [section(editField("a", "readOnly"), "b")], true],
+  [
+    "an editable field in a later section",
+    [section(editField("a", "readOnly")), section("b")],
+    true,
+  ],
+  ["an extension", [extensionSection], false],
+  [
+    "an extension that joins the form submit",
+    [{ ...extensionSection, contributesToFormSubmit: true }],
+    true,
+  ],
+  ["no sections", [], false],
+  // It has a submit button of its own.
+  [
+    "a writeForm section",
+    [{ kind: "writeForm", columns: 1, handler: "orders:write:add", fields: [editField("a")] }],
+    false,
+  ],
+  ["a hidden section", [{ ...section("a"), visible: false }], false],
+  ["a hidden field", [section(editField("a", "hidden"))], false],
+  [
+    "a hidden editable field next to a read-only one",
+    [section(editField("a", "readOnly"), editField("b", "hidden"))],
+    false,
+  ],
+])("hasEditableSection: %s", (_name, sections, expected) => {
+  expect(hasEditableSection(sections)).toBe(expected);
 });
 
 describe("filterEditSections", () => {
-  test("fieldsFilter undefined → returns the same array reference (unchanged behavior)", () => {
-    const sections = [namedFieldsSection("a", "b")];
+  test("without a filter returns the same array", () => {
+    const sections = [section("a", "b")];
     expect(filterEditSections(sections, undefined)).toBe(sections);
   });
 
-  test("mixed section → only the filtered-in fields remain in section.fields", () => {
-    const sections = [namedFieldsSection("a", "b", "c")];
-    const result = filterEditSections(sections, ["a", "c"]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.kind).toBe("fields");
-    expect(result[0]?.kind === "fields" ? result[0].fields.map((f) => f.field) : []).toEqual([
-      "a",
-      "c",
-    ]);
-  });
-
-  test("section whose filtered field list becomes empty is dropped entirely, not rendered empty", () => {
-    const sections = [namedFieldsSection("a", "b"), namedFieldsSection("c")];
-    const result = filterEditSections(sections, ["c"]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.kind === "fields" ? result[0].fields.map((f) => f.field) : []).toEqual(["c"]);
-  });
-
-  test("extension section always survives the filter regardless of its content", () => {
-    const sections = [extensionSection, namedFieldsSection("a")];
-    const result = filterEditSections(sections, ["zzz"]);
-    expect(result).toEqual([extensionSection]);
+  test.each<[string, EditSectionViewModel[], string[], EditSectionViewModel[]]>([
+    ["keeps the named fields", [section("a", "b", "c")], ["a", "c"], [section("a", "c")]],
+    ["drops a section left empty", [section("a", "b"), section("c")], ["c"], [section("c")]],
+    ["keeps every extension", [extensionSection, section("a")], ["zzz"], [extensionSection]],
+  ])("%s", (_name, sections, filter, expected) => {
+    expect(filterEditSections(sections, filter)).toEqual(expected);
   });
 });
 
-describe("hasIssueWithoutRenderedField", () => {
-  test("issue path matches a rendered field → false", () => {
-    expect(hasIssueWithoutRenderedField(["title"], [namedFieldsSection("title", "body")])).toBe(
-      false,
-    );
-  });
-
-  // Root-level refine issues (`version`/`id`/`changes`) never match a rendered
-  // field name — the banner is the only place that can show them.
-  test("root-level refine path (version) → true", () => {
-    expect(hasIssueWithoutRenderedField(["version"], [namedFieldsSection("title")])).toBe(true);
-  });
-
-  test("an unrendered derived total next to a rendered-field issue → false", () => {
-    expect(
-      hasIssueWithoutRenderedField(
-        ["lines", "vatTotal"],
-        [namedFieldsSection("lines")],
-        new Set(["vatTotal"]),
-      ),
-    ).toBe(false);
-  });
-
-  test("an unrendered derived total alone keeps the banner", () => {
-    expect(
-      hasIssueWithoutRenderedField(
-        ["vatTotal"],
-        [namedFieldsSection("lines")],
-        new Set(["vatTotal"]),
-      ),
-    ).toBe(true);
-  });
-
-  test("(root) path → true", () => {
-    expect(hasIssueWithoutRenderedField(["(root)"], [namedFieldsSection("title")])).toBe(true);
-  });
-
-  test("path matches a field hidden by its own condition → true", () => {
-    const section: EditSectionViewModel = {
-      kind: "fields",
-      columns: 1,
-      visible: true,
-      fields: [
-        {
-          field: "a",
-          label: "A",
-          type: "text",
-          value: "",
-          visible: true,
-          readOnly: false,
-          required: false,
-        },
-        {
-          field: "b",
-          label: "B",
-          type: "text",
-          value: "",
-          visible: false,
-          readOnly: false,
-          required: false,
-        },
-      ],
-    };
-    expect(hasIssueWithoutRenderedField(["b"], [section])).toBe(true);
-  });
-
-  test("dotted path (tasks.2.title) matches on its first segment → false", () => {
-    expect(hasIssueWithoutRenderedField(["tasks.2.title"], [namedFieldsSection("tasks")])).toBe(
-      false,
-    );
-  });
-
-  test("mixed: one matched, one unmatched → true", () => {
-    expect(hasIssueWithoutRenderedField(["title", "version"], [namedFieldsSection("title")])).toBe(
-      true,
-    );
-  });
-
-  test("empty issue list → true (single-section path always shows the banner then)", () => {
-    expect(hasIssueWithoutRenderedField([], [namedFieldsSection("title")])).toBe(true);
-  });
+// The banner is the only place for an issue no field shows.
+test.each<[string, string[], EditSectionViewModel, string[] | undefined, boolean]>([
+  ["a rendered field", ["title"], section("title", "body"), undefined, false],
+  ["a nested path of a rendered field", ["tasks.2.title"], section("tasks"), undefined, false],
+  ["version", ["version"], section("title"), undefined, true],
+  ["(root)", ["(root)"], section("title"), undefined, true],
+  ["a hidden field", ["b"], section("a", editField("b", "hidden")), undefined, true],
+  ["one with and one without a field", ["title", "version"], section("title"), undefined, true],
+  ["no issue", [], section("title"), undefined, true],
+  ["a derived total next to a shown issue", ["lines", "vat"], section("lines"), ["vat"], false],
+  ["a derived total alone", ["vat"], section("lines"), ["vat"], true],
+])("hasIssueWithoutRenderedField: %s", (_name, paths, shown, derived, expected) => {
+  const derivedFields = derived && new Set(derived);
+  expect(hasIssueWithoutRenderedField(paths, [shown], derivedFields)).toBe(expected);
 });
 
-function fieldVm(name: string, visible: boolean): EditFieldViewModel {
-  return { ...field(false), field: name, visible };
-}
-
-function sectionOf(fields: readonly EditFieldViewModel[], visible = true): EditSectionViewModel {
-  return { kind: "fields", columns: 1, visible, fields };
-}
-
-describe("findFirstErroringSectionIndex", () => {
-  test("skips a tab whose only errored field is hidden and lands on the tab that renders the error", () => {
-    const sections = [sectionOf([fieldVm("b", false)]), sectionOf([fieldVm("count", true)])];
-    expect(findFirstErroringSectionIndex(sections, ["b", "count"])).toBe(1);
-  });
-
-  test("skips a hidden section", () => {
-    const sections = [sectionOf([fieldVm("a", true)], false), sectionOf([fieldVm("a", true)])];
-    expect(findFirstErroringSectionIndex(sections, ["a"])).toBe(1);
-  });
-
-  test("matches dotted embedded-list paths on the first segment", () => {
-    const sections = [sectionOf([fieldVm("tasks", true)])];
-    expect(findFirstErroringSectionIndex(sections, ["tasks.2.title"])).toBe(0);
-  });
-
-  test("undefined when no rendered field carries the error", () => {
-    expect(
-      findFirstErroringSectionIndex([sectionOf([fieldVm("b", false)])], ["b"]),
-    ).toBeUndefined();
-  });
+test.each<[string, EditSectionViewModel[], string[], number | undefined]>([
+  [
+    "skips a hidden field",
+    [section(editField("b", "hidden")), section("count")],
+    ["b", "count"],
+    1,
+  ],
+  ["skips a hidden section", [{ ...section("a"), visible: false }, section("a")], ["a"], 1],
+  ["finds a nested path by its first segment", [section("tasks")], ["tasks.2.title"], 0],
+  ["undefined without a shown error", [section(editField("b", "hidden"))], ["b"], undefined],
+])("findFirstErroringSectionIndex: %s", (_name, sections, paths, expected) => {
+  expect(findFirstErroringSectionIndex(sections, paths)).toBe(expected);
 });
 
-describe("isDispatcherRejection", () => {
-  test("accepts a DispatcherError", () => {
-    expect(isDispatcherRejection(error)).toBe(true);
-  });
-
-  test.each([[true], [{ isSuccess: true }], [null], [undefined], ["x"]])(
-    "rejects non-error return value %p",
-    (value) => {
-      expect(isDispatcherRejection(value)).toBe(false);
-    },
-  );
+test.each([
+  [error, true],
+  [true, false],
+  [{ isSuccess: true }, false],
+  [null, false],
+  [undefined, false],
+  ["x", false],
+])("isDispatcherRejection(%p) is %p", (value, expected) => {
+  expect(isDispatcherRejection(value)).toBe(expected);
 });

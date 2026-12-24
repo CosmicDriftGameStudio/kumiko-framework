@@ -436,6 +436,7 @@ describe("verifyAndParseStripeWebhook — no ambient Temporal global", () => {
 describe("verifyAndParseStripeWebhook — transient Stripe lookup failure", () => {
   test("checkout.sessions.retrieve answered 503 by Stripe → ExtraRouteRejection 503 subscription_provider_transient", async () => {
     const stripeApi = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch: () =>
         new Response(JSON.stringify({ error: { message: "unavailable" } }), { status: 503 }),

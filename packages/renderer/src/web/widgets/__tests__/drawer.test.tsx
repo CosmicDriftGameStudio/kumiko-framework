@@ -276,6 +276,14 @@ describe("Drawer", () => {
       expect(document.body.style.userSelect).toBe("");
     });
 
+    test("a drawer that closes during the drag restores text selection", () => {
+      const { unmount } = render(drawer({ side: "right", resize: sized(400) }));
+      fireEvent.pointerDown(screen.getByRole("separator"), { pointerId: 1, clientX: 100 });
+      expect(document.body.style.userSelect).toBe("none");
+      unmount();
+      expect(document.body.style.userSelect).toBe("");
+    });
+
     test.each<[string, Props]>([
       ["side='top' with resize set (vertical)", { side: "top", resize: { defaultWidthPx: 400 } }],
       ["resize prop omitted", { side: "right" }],

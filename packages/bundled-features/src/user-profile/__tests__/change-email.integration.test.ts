@@ -9,17 +9,21 @@ import {
   InMemoryKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import {
-  expectErrorIncludes,
+  outcomeOf,
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
-  resetTestTables,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  type Account,
+  type AccountOptions,
+  PASSWORD,
+  postAnonymously,
+  storedAccount,
+} from "../../__tests__/account-stage.ts";
 import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
@@ -32,20 +36,18 @@ import {
   LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import {
   consumePendingEmailChange,
-  hashPassword,
   markCredentialsChangedAndSettle,
   restoreConsumedEmailChange,
   storePendingEmailChange,
 } from "../../shared/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { UserErrors, UserHandlers, UserQueries } from "../../user/index.ts";
+import { UserErrors, UserQueries } from "../../user/index.ts";
 import { userTable } from "../../user/schema/user.ts";
+import { seedUser } from "../../user/seeding.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserProfileFeature } from "../feature.ts";
@@ -56,490 +58,390 @@ import {
   UserProfileQueries,
 } from "../web/constants.ts";
 
-const emailTransport = createInMemoryTransport();
-const PASSWORD = "correct-horse-1";
+const mails = createInMemoryTransport();
 
-const systemAdmin = TestUsers.systemAdmin;
-const TENANT: TenantId = "00000000-0000-4000-8000-000000000001" as TenantId; // @cast-boundary test-fixture
-
-const stack = setupTestStackForSuite(() => ({
-  now: new Date().toISOString(),
-  features: [
-    ...identityFeatures(),
-    ...authMailRendererFeatures(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
+function profileStack(options?: Parameters<typeof createUserProfileFeature>[0]) {
+  return setupTestStackForSuite(() => ({
+    now: new Date().toISOString(),
+    features: [
+      ...identityFeatures(),
+      ...authMailRendererFeatures(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: mails,
+        resolveEmail: async () => "unused@test.local",
+      }),
+      createAuthEmailPasswordFeature({
+        emailChange: { appUrl: "https://app.example.com/verify-email" },
+        loginLink: { appUrl: "https://app.example.com/login/link" },
+      }),
+      ...userDataRightsFeatures(),
+      createFilesFeature(),
+      createUserDataRightsDefaultsFeature(),
+      createUserProfileFeature(options),
+    ],
+    extraContext: (deps) => ({
+      ...createDeliveryTestContext(deps),
+      configResolver: createConfigResolver(),
     }),
-    createAuthEmailPasswordFeature({
-      emailChange: { appUrl: "https://app.example.com/verify-email" },
-      loginLink: { appUrl: "https://app.example.com/login/link" },
-    }),
-    ...userDataRightsFeatures(),
-    createFilesFeature(),
-    createUserDataRightsDefaultsFeature(),
-    createUserProfileFeature(),
-  ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    configResolver: createConfigResolver(),
-  }),
-  authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
-    loginErrorStatusMap: {
-      [AuthErrors.invalidCredentials]: 401,
-      [AuthErrors.noMembership]: 403,
-      [AuthErrors.invalidLoginLink]: 422,
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      loginErrorStatusMap: {
+        [AuthErrors.invalidCredentials]: 401,
+        [AuthErrors.noMembership]: 403,
+        [AuthErrors.invalidLoginLink]: 422,
+      },
+      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+      sessionExchangeHandlers: {
+        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+      },
     },
-    loginLink: { requestHandler: AuthHandlers.requestLoginLink },
-    sessionExchangeHandlers: {
-      [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
-    },
-  },
-}));
+  }));
+}
 
-beforeAll(async () => {
-  await seedAuthMailTemplates(stack);
+const stack = profileStack();
+beforeAll(() => seedAuthMailTemplates(stack));
+beforeEach(() => {
+  mails.sent.length = 0;
 });
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantMembershipsTable,
-    tenantComplianceProfileTable,
-    eventsTable,
-  ]);
-  await stack.redis.flushNamespace();
-  emailTransport.sent.length = 0;
-});
-
 afterEach(() => {
   resetPiiSubjectKmsForTests();
   resetBlindIndexKeyForTests();
 });
 
-async function seedLoginUser(opts: {
-  email: string;
-  password: string;
-}): Promise<{ id: string; tenantId: TenantId }> {
-  const hash = await hashPassword(opts.password);
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
-    {
-      email: opts.email,
-      passwordHash: hash,
-      displayName: opts.email.split("@")[0] ?? "user",
-    },
-    systemAdmin,
-  );
-  await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TENANT,
-    roles: ["User"],
-  });
-  return { id: created.id, tenantId: TENANT };
-}
-
 const nowInSeconds = (): number => Math.floor(Date.now() / 1000);
+const justSignedIn = <T extends object>(user: T) => ({ ...user, signedInAt: nowInSeconds() });
 
-function signedInNow(
-  seed: { id: string; tenantId: TenantId },
-  roles: readonly string[] = ["User"],
-): SessionUser {
-  return {
-    ...createTestUser({ id: seed.id, tenantId: seed.tenantId, roles }),
-    signedInAt: nowInSeconds(),
-  };
-}
+/** Signed in just now, with an address nobody has confirmed yet. */
+const newMember = async (options: AccountOptions = {}) =>
+  justSignedIn(await storedAccount(stack, { emailVerified: false, ...options }));
 
-async function storedUser(id: string) {
-  return (await fetchOne(stack.db, userTable, { id })) as {
-    email: string;
-    emailVerified: boolean | null;
-    passwordHash: string | null;
-  } | null; // @cast-boundary test-fixture
-}
+const storedUser = (id: string) =>
+  fetchOne<{ email: string; emailVerified: boolean | null }>(stack.db, userTable, { id });
+const storedAddress = async ({ id }: { id: string }) => (await storedUser(id))?.email;
 
-function mailsTo(address: string) {
-  return emailTransport.sent.filter((mail) => mail.to === address);
-}
-
+const mailsTo = (address: string) => mails.sent.filter((mail) => mail.to === address);
 function tokenMailedTo(address: string): string {
   const token = /[?&]token=([\w.-]+)/.exec(mailsTo(address).at(-1)?.text ?? "")?.[1];
   if (!token) throw new Error(`no link mailed to ${address}`);
   return token;
 }
 
-async function requestChange(signedIn: SessionUser, newEmail: string): Promise<void> {
-  await stack.http.writeOk(UserProfileHandlers.changeEmail, { newEmail }, signedIn);
+type SignedIn = Pick<Account, "id" | "tenantId" | "roles"> & { readonly signedInAt?: number };
+
+const changeOutcome = async (user: SignedIn, newEmail: string) =>
+  outcomeOf(await stack.http.write(UserProfileHandlers.changeEmail, { newEmail }, user));
+
+/** The token of the link mailed to `newEmail`. */
+async function requestChange(user: SignedIn, newEmail: string): Promise<string> {
+  expect(await changeOutcome(user, newEmail)).toBe("200");
+  return tokenMailedTo(newEmail.toLowerCase());
 }
 
-async function openLink(token: string, signedIn: { id: string; tenantId: TenantId }) {
-  const type = AuthHandlers.confirmEmailChange;
-  return (await stack.http.write(type, { token }, signedInNow(signedIn))).status;
+async function memberWithRequest() {
+  const member = await newMember();
+  const newEmail = `new-${member.email}`;
+  return { member, newEmail, token: await requestChange(member, newEmail) };
 }
+type PendingChange = Awaited<ReturnType<typeof memberWithRequest>>;
 
-async function loginStatus(email: string, password: string): Promise<number> {
-  return (await stack.http.raw("POST", "/api/auth/login", { email, password })).status;
-}
+const openLink = async (token: string, user: SignedIn) =>
+  outcomeOf(await stack.http.write(AuthHandlers.confirmEmailChange, { token }, user));
+
+const REFUSED_LINK = `422 ${AuthErrors.invalidVerificationToken}`;
+
+const signIn = async (email: string) =>
+  outcomeOf(await postAnonymously(stack, "/api/auth/login", { email, password: PASSWORD }));
+const WRONG_CREDENTIALS = `401 ${AuthErrors.invalidCredentials}`;
+
+const requestLoginLink = async (email: string) =>
+  outcomeOf(await postAnonymously(stack, "/api/auth/request-login-link", { email }));
+const signInWithLink = async (token: string) =>
+  outcomeOf(
+    await postAnonymously(stack, "/api/auth/session-exchange", {
+      method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
+      payload: { token },
+    }),
+  );
 
 describe("change-email moves the account only after the link is opened", () => {
   test("until the click the old address signs in, afterwards only the new one", async () => {
-    const seed = await seedLoginUser({ email: "old@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "New@Example.com");
+    const member = await newMember();
+    const { email } = member;
+    const newEmail = `new-${email}`;
+    const token = await requestChange(member, newEmail.replace("new-", "New-"));
 
-    expect(mailsTo("old@example.com")).toHaveLength(0);
-    expect((await storedUser(seed.id))?.email).toBe("old@example.com");
-    expect(await loginStatus("old@example.com", PASSWORD)).toBe(200);
-    expect(await loginStatus("new@example.com", PASSWORD)).toBe(401);
+    expect(mailsTo(email)).toHaveLength(0);
+    expect(await storedAddress(member)).toBe(email);
+    expect(await signIn(email)).toBe("200");
+    expect(await signIn(newEmail)).toBe(WRONG_CREDENTIALS);
 
-    expect(await openLink(tokenMailedTo("new@example.com"), seed)).toBe(200);
+    expect(await openLink(token, member)).toBe("200");
 
-    expect(await storedUser(seed.id)).toMatchObject({
-      email: "new@example.com",
-      emailVerified: true,
-    });
-    expect(await loginStatus("old@example.com", PASSWORD)).toBe(401);
-    expect(await loginStatus("new@example.com", PASSWORD)).toBe(200);
+    expect(await storedUser(member.id)).toMatchObject({ email: newEmail, emailVerified: true });
+    expect(await signIn(email)).toBe(WRONG_CREDENTIALS);
+    expect(await signIn(newEmail)).toBe("200");
 
-    const [notice, ...furtherMails] = mailsTo("old@example.com");
+    const [notice, ...furtherMails] = mailsTo(email);
     expect(furtherMails).toHaveLength(0);
     expect(notice?.subject).toBe("Your email address was changed");
-    expect(notice?.html).not.toContain("new@example.com");
+    expect(notice?.html).not.toContain(newEmail);
     expect(notice?.html).not.toContain("token=");
   });
 
   test("a mistyped address gives its owner no way in and leaves the password alone", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    const before = await storedUser(seed.id);
-    await requestChange(signedInNow(seed), "stranger@example.com");
-    emailTransport.sent.length = 0;
+    const member = await newMember();
+    const before = await storedUser(member.id);
+    const newEmail = `stranger-${member.email}`;
+    await requestChange(member, newEmail);
+    mails.sent.length = 0;
 
-    const link = await stack.http.raw("POST", "/api/auth/request-login-link", {
-      email: "stranger@example.com",
-    });
-    expect(link.status).toBe(200);
+    expect(await requestLoginLink(newEmail)).toBe("200");
 
-    expect(emailTransport.sent).toHaveLength(0);
-    expect(await storedUser(seed.id)).toEqual(before);
-    expect(await loginStatus("me@example.com", PASSWORD)).toBe(200);
+    expect(mails.sent).toHaveLength(0);
+    expect(await storedUser(member.id)).toEqual(before);
+    expect(await signIn(member.email)).toBe("200");
   });
 
   test("the confirmation link is no sign-in link", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "stranger@example.com");
-
-    const res = await stack.http.raw("POST", "/api/auth/session-exchange", {
-      method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
-      payload: { token: tokenMailedTo("stranger@example.com") },
-    });
-    expect(res.status).toBe(422);
+    const { token } = await memberWithRequest();
+    expect(await signInWithLink(token)).toBe(`422 ${AuthErrors.invalidLoginLink}`);
   });
 
   // Else somebody points their own account at a stranger's address, the stranger confirms it and
   // later signs in to an account whose password the other one still knows.
   test("the owner of the new mailbox cannot confirm it for somebody else's account", async () => {
-    const attacker = await seedLoginUser({ email: "attacker@example.com", password: PASSWORD });
-    const stranger = await seedLoginUser({ email: "stranger@example.com", password: PASSWORD });
-    await requestChange(signedInNow(attacker), "victim@example.com");
-    const token = tokenMailedTo("victim@example.com");
+    const { member: attacker, token } = await memberWithRequest();
+    const stranger = await newMember();
 
-    const signedOut = await stack.http.raw("POST", "/api/write", {
-      type: AuthHandlers.confirmEmailChange,
-      payload: { token },
-    });
+    const type = AuthHandlers.confirmEmailChange;
+    const signedOut = await stack.http.raw("POST", "/api/write", { type, payload: { token } });
     expect(signedOut.status).toBe(401);
-    expect(await openLink(token, stranger)).toBe(422);
-    expect((await storedUser(attacker.id))?.email).toBe("attacker@example.com");
-    expect((await storedUser(stranger.id))?.email).toBe("stranger@example.com");
+    expect(await openLink(token, stranger)).toBe(REFUSED_LINK);
+    expect(await storedAddress(attacker)).toBe(attacker.email);
+    expect(await storedAddress(stranger)).toBe(stranger.email);
 
-    expect(await openLink(token, attacker)).toBe(200);
+    expect(await openLink(token, attacker)).toBe("200");
   });
 
   test("a sign-in link mailed to the old address dies with the change", async () => {
-    const seed = await seedLoginUser({ email: "old@example.com", password: PASSWORD });
-    await stack.http.raw("POST", "/api/auth/request-login-link", { email: "old@example.com" });
-    const oldLink = tokenMailedTo("old@example.com");
-    await requestChange(signedInNow(seed), "new@example.com");
-    await openLink(tokenMailedTo("new@example.com"), seed);
+    const member = await newMember();
+    await requestLoginLink(member.email);
+    const oldLink = tokenMailedTo(member.email);
+    await openLink(await requestChange(member, `new-${member.email}`), member);
 
-    const res = await stack.http.raw("POST", "/api/auth/session-exchange", {
-      method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
-      payload: { token: oldLink },
-    });
-    expect(res.status).toBe(422);
+    expect(await signInWithLink(oldLink)).toBe(`422 ${AuthErrors.invalidLoginLink}`);
   });
 
   test("works with encrypted addresses", async () => {
     configurePiiSubjectKms(new InMemoryKmsAdapter());
     configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-    const seed = await seedLoginUser({ email: "old@example.com", password: PASSWORD });
-    expect((await storedUser(seed.id))?.email).not.toBe("old@example.com");
+    const { member, newEmail, token } = await memberWithRequest();
+    expect(await storedAddress(member)).not.toContain(member.email);
 
-    await requestChange(signedInNow(seed), "new@example.com");
-    expect(await openLink(tokenMailedTo("new@example.com"), seed)).toBe(200);
+    expect(await openLink(token, member)).toBe("200");
 
-    expect(await loginStatus("old@example.com", PASSWORD)).toBe(401);
-    expect(await loginStatus("new@example.com", PASSWORD)).toBe(200);
+    expect(await signIn(member.email)).toBe(WRONG_CREDENTIALS);
+    expect(await signIn(newEmail)).toBe("200");
   });
 });
 
 describe("a confirmation link that must not work", () => {
-  async function expectRefused(
-    seed: { id: string; tenantId: TenantId },
-    token: string,
-    address = "me@example.com",
-  ) {
-    expect(await openLink(token, seed)).toBe(422);
-    expect((await storedUser(seed.id))?.email).toBe(address);
-  }
+  test.each<[string, (change: PendingChange) => Promise<unknown>]>([
+    [
+      "used before",
+      async ({ token, member, newEmail }) => {
+        expect(await openLink(token, member)).toBe("200");
+        expect(await storedAddress(member)).toBe(newEmail);
+      },
+    ],
+    ["expired", async () => stack.clock?.advance({ hours: 25 })],
+    [
+      "the address was taken by somebody else in the meantime",
+      ({ newEmail }) => storedAccount(stack, { email: newEmail }),
+    ],
+    [
+      "the password was changed in the meantime",
+      ({ member }) =>
+        stack.http.writeOk(
+          AuthHandlers.changePassword,
+          { oldPassword: PASSWORD, newPassword: "another-secret-2" },
+          member,
+        ),
+    ],
+    [
+      "the address was changed another way in the meantime",
+      ({ member }) =>
+        updateUserViaEventStore(stack.db, member.id, { email: `admin-set-${member.email}` }),
+    ],
+    [
+      "the account waits for its deletion",
+      ({ member }) => stack.http.writeOk(UserDataRightsHandlers.requestDeletion, {}, member),
+    ],
+  ])("%s: opening it changes nothing", async (_label, meanwhile) => {
+    const change = await memberWithRequest();
+    await meanwhile(change);
+    const before = await storedUser(change.member.id);
 
-  test("used twice: the second click changes nothing", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "new@example.com");
-    const token = tokenMailedTo("new@example.com");
-    expect(await openLink(token, seed)).toBe(200);
-    await expectRefused(seed, token, "new@example.com");
+    expect(await openLink(change.token, justSignedIn(change.member))).toBe(REFUSED_LINK);
+    expect(await storedUser(change.member.id)).toEqual(before);
   });
 
-  test("replaced by a newer request", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "typo@example.com");
-    await requestChange(signedInNow(seed), "right@example.com");
-    await expectRefused(seed, tokenMailedTo("typo@example.com"));
-    expect(await openLink(tokenMailedTo("right@example.com"), seed)).toBe(200);
-    expect((await storedUser(seed.id))?.email).toBe("right@example.com");
+  test("replaced by a newer request, which still works", async () => {
+    const { member, token } = await memberWithRequest();
+    const right = `right-${member.email}`;
+    const newerToken = await requestChange(member, right);
+
+    expect(await openLink(token, member)).toBe(REFUSED_LINK);
+    expect(await storedAddress(member)).toBe(member.email);
+    expect(await openLink(newerToken, member)).toBe("200");
+    expect(await storedAddress(member)).toBe(right);
   });
 
   test("a guessed secret neither works nor voids the real link", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "new@example.com");
-    await expectRefused(seed, "email-change.wrong");
-    expect(await openLink(tokenMailedTo("new@example.com"), seed)).toBe(200);
-  });
-
-  test("expired", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "new@example.com");
-    if (!stack.clock) throw new Error("test stack has no manual clock");
-    stack.clock.advance({ hours: 25 });
-    await expectRefused(seed, tokenMailedTo("new@example.com"));
-  });
-
-  test("the address was taken by somebody else in the meantime", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "new@example.com");
-    await seedLoginUser({ email: "new@example.com", password: PASSWORD });
-    await expectRefused(seed, tokenMailedTo("new@example.com"));
-  });
-
-  test("the password was changed in the meantime", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    const signedIn = signedInNow(seed);
-    await requestChange(signedIn, "thief@example.com");
-    await stack.http.writeOk(
-      AuthHandlers.changePassword,
-      { oldPassword: PASSWORD, newPassword: "another-secret-2" },
-      signedIn,
-    );
-    await expectRefused(seed, tokenMailedTo("thief@example.com"));
-  });
-
-  test("the address was changed another way in the meantime", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed), "new@example.com");
-    await updateUserViaEventStore(stack.db, seed.id, { email: "admin-set@example.com" });
-    await expectRefused(seed, tokenMailedTo("new@example.com"), "admin-set@example.com");
-  });
-
-  test("the account waits for its deletion", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    const signedIn = signedInNow(seed);
-    await requestChange(signedIn, "new@example.com");
-    await stack.http.writeOk(UserDataRightsHandlers.requestDeletion, {}, signedIn);
-    await expectRefused(seed, tokenMailedTo("new@example.com"));
+    const { member, token } = await memberWithRequest();
+    expect(await openLink("email-change.wrong", member)).toBe(REFUSED_LINK);
+    expect(await storedAddress(member)).toBe(member.email);
+    expect(await openLink(token, member)).toBe("200");
   });
 });
 
 describe("a consumed confirmation link that is given back", () => {
-  const userId = "00000000-0000-4000-8000-0000000000c1";
-  const change = (expiresAtMs: number) => ({
-    userId,
-    newEmail: "new@example.com",
-    currentAddressDigest: "digest",
-    expiresAtMs,
-  });
+  async function consumedLink() {
+    const redis = stack.redis.redis;
+    const userId = crypto.randomUUID();
+    const request = () => {
+      const expiresAtMs = Date.now() + 60_000;
+      const change = { newEmail: "new@example.com", currentAddressDigest: "digest", expiresAtMs };
+      return storePendingEmailChange(redis, { userId, ...change }, 60);
+    };
+    const consume = (token: string) => consumePendingEmailChange(redis, userId, token, Date.now());
+
+    const token = await request();
+    const consumedAtMs = Date.now();
+    const consumed = await consume(token);
+    if (!consumed) throw new Error("link was not consumable");
+    expect(await consume(token)).toBeNull();
+    return {
+      userId,
+      change: consumed.change,
+      request,
+      consume,
+      consumeAgain: () => consume(token),
+      giveBack: (nowMs = Date.now()) =>
+        restoreConsumedEmailChange(redis, consumed, consumedAtMs, nowMs),
+    };
+  }
 
   test("works on the next click", async () => {
-    const redis = stack.redis.redis;
-    const token = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
-    const consumedAtMs = Date.now();
-    const consumed = await consumePendingEmailChange(redis, userId, token, Date.now());
-    if (!consumed) throw new Error("link was not consumable");
-    expect(await consumePendingEmailChange(redis, userId, token, Date.now())).toBeNull();
-
-    await restoreConsumedEmailChange(redis, consumed, consumedAtMs, Date.now());
-
-    expect((await consumePendingEmailChange(redis, userId, token, Date.now()))?.change).toEqual(
-      consumed.change,
-    );
+    const link = await consumedLink();
+    await link.giveBack();
+    expect((await link.consumeAgain())?.change).toEqual(link.change);
   });
 
   test("does not replace a newer request", async () => {
-    const redis = stack.redis.redis;
-    const oldToken = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
-    const consumedAtMs = Date.now();
-    const consumed = await consumePendingEmailChange(redis, userId, oldToken, Date.now());
-    if (!consumed) throw new Error("link was not consumable");
-    const newerToken = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
-
-    await restoreConsumedEmailChange(redis, consumed, consumedAtMs, Date.now());
-
-    expect(await consumePendingEmailChange(redis, userId, oldToken, Date.now())).toBeNull();
-    expect(await consumePendingEmailChange(redis, userId, newerToken, Date.now())).not.toBeNull();
+    const link = await consumedLink();
+    const newerToken = await link.request();
+    await link.giveBack();
+    expect(await link.consumeAgain()).toBeNull();
+    expect(await link.consume(newerToken)).not.toBeNull();
   });
 
   test("stays dead when the credentials changed meanwhile", async () => {
-    const redis = stack.redis.redis;
-    const token = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
-    const consumedAtMs = Date.now();
-    const consumed = await consumePendingEmailChange(redis, userId, token, Date.now());
-    if (!consumed) throw new Error("link was not consumable");
-    await markCredentialsChangedAndSettle(redis, userId);
-
-    await restoreConsumedEmailChange(redis, consumed, consumedAtMs, Date.now());
-
-    expect(await consumePendingEmailChange(redis, userId, token, Date.now())).toBeNull();
+    const link = await consumedLink();
+    await markCredentialsChangedAndSettle(stack.redis.redis, link.userId);
+    await link.giveBack();
+    expect(await link.consumeAgain()).toBeNull();
   });
 
   test("is gone once expired", async () => {
-    const redis = stack.redis.redis;
-    const token = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
-    const consumed = await consumePendingEmailChange(redis, userId, token, Date.now());
-    if (!consumed) throw new Error("link was not consumable");
-
-    await restoreConsumedEmailChange(redis, consumed, Date.now(), consumed.change.expiresAtMs + 1);
-
-    expect(await consumePendingEmailChange(redis, userId, token, Date.now())).toBeNull();
+    const link = await consumedLink();
+    await link.giveBack(link.change.expiresAtMs + 1);
+    expect(await link.consumeAgain()).toBeNull();
   });
 });
 
 describe("change-email access", () => {
   test("a user without a password can change their own email", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      UserHandlers.create,
-      { email: "passkey@example.com", displayName: "passkey" },
-      systemAdmin,
-    );
-    await seedTenantMembership(stack.db, { userId: created.id, tenantId: TENANT, roles: ["User"] });
+    const email = "passkey@example.com";
+    const { id } = await seedUser(stack.db, { email, displayName: "passkey" });
+    const user = justSignedIn(createTestUser({ id, roles: ["User"] }));
+    await seedTenantMembership(stack.db, { userId: id, tenantId: user.tenantId, roles: ["User"] });
 
-    const seed = { id: created.id, tenantId: TENANT };
-    await requestChange(signedInNow(seed), "pk-new@example.com");
-    expect(await openLink(tokenMailedTo("pk-new@example.com"), seed)).toBe(200);
-    expect((await storedUser(created.id))?.email).toBe("pk-new@example.com");
+    const token = await requestChange(user, "pk-new@example.com");
+    expect(await openLink(token, user)).toBe("200");
+    expect(await storedAddress(user)).toBe("pk-new@example.com");
   });
 
   test("a tenant member whose only role is TenantAdmin can change their own email", async () => {
-    const seed = await seedLoginUser({ email: "tadmin@example.com", password: PASSWORD });
-    await requestChange(signedInNow(seed, ["TenantAdmin"]), "tadmin-new@example.com");
-    expect(mailsTo("tadmin-new@example.com")).toHaveLength(1);
+    const admin = await newMember({ roles: ["TenantAdmin"] });
+    await requestChange(admin, `new-${admin.email}`);
+    expect(mailsTo(`new-${admin.email}`)).toHaveLength(1);
   });
 
   test("no session may have the link mailed for an account directly", async () => {
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    const error = await stack.http.writeErr(
-      AuthHandlers.requestEmailChange,
-      { userId: seed.id, newEmail: "new@example.com" },
-      signedInNow(seed),
-    );
-    expect(error.httpStatus).toBe(403);
-    expect(emailTransport.sent).toHaveLength(0);
+    const member = await newMember();
+    const payload = { userId: member.id, newEmail: `new-${member.email}` };
+    const response = await stack.http.write(AuthHandlers.requestEmailChange, payload, member);
+    expect(await outcomeOf(response)).toBe("403 access_denied");
+    expect(mails.sent).toHaveLength(0);
   });
 });
 
 describe("change-email guards", () => {
-  test("a sign-in older than five minutes is refused, email unchanged", async () => {
-    const seed = await seedLoginUser({ email: "guard@example.com", password: PASSWORD });
+  const FREE = "free@example.com";
+  const TAKEN = "taken@example.com";
+  beforeAll(() => storedAccount(stack, { email: TAKEN }));
 
-    const error = await stack.http.writeErr(
-      UserProfileHandlers.changeEmail,
-      { newEmail: "other@example.com" },
-      { ...signedInNow(seed), signedInAt: nowInSeconds() - 301 },
-    );
-    expectErrorIncludes(error, "fresh_sign_in_required");
+  test.each([
+    ["a sign-in older than five minutes", 301, FREE, "fresh_sign_in_required"],
+    [
+      "a stale sign-in, which learns nothing about taken addresses",
+      undefined,
+      TAKEN,
+      "fresh_sign_in_required",
+    ],
+    ["a taken address", 0, TAKEN, UserErrors.emailAlreadyExists],
+  ])("%s is refused, email unchanged", async (_label, signedInAgo, newEmail, reason) => {
+    const member = await newMember();
+    const signedInAt = signedInAgo === undefined ? undefined : nowInSeconds() - signedInAgo;
 
-    const row = (await fetchOne(stack.db, userTable, { id: seed.id })) as {
-      email: string;
-    } | null;
-    expect(row?.email).toBe("guard@example.com");
+    expect(await changeOutcome({ ...member, signedInAt }, newEmail)).toBe(`422 ${reason}`);
+    expect(await storedAddress(member)).toBe(member.email);
+    expect(mails.sent).toHaveLength(0);
   });
 
-  test("a stale sign-in learns nothing about taken addresses", async () => {
-    await seedLoginUser({ email: "taken@example.com", password: PASSWORD });
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-
-    const error = await stack.http.writeErr(
-      UserProfileHandlers.changeEmail,
-      { newEmail: "taken@example.com" },
-      { ...signedInNow(seed), signedInAt: undefined },
-    );
-    expectErrorIncludes(error, "fresh_sign_in_required");
-  });
-
-  test("Email bereits vergeben → email_already_exists", async () => {
-    await seedLoginUser({ email: "taken@example.com", password: PASSWORD });
-    const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
-    const signedIn = signedInNow(seed);
-
-    const error = await stack.http.writeErr(
-      UserProfileHandlers.changeEmail,
-      { newEmail: "taken@example.com" },
-      signedIn,
-    );
-    expectErrorIncludes(error, UserErrors.emailAlreadyExists);
-  });
-
-  test("gleiche Email → email_unchanged", async () => {
-    const seed = await seedLoginUser({ email: "same@example.com", password: PASSWORD });
-    const signedIn = signedInNow(seed);
-
-    const error = await stack.http.writeErr(
-      UserProfileHandlers.changeEmail,
-      { newEmail: "Same@example.com" },
-      signedIn,
-    );
-    expectErrorIncludes(error, UserProfileErrors.emailUnchanged);
+  test("the unchanged address in other letters is refused", async () => {
+    const member = await newMember();
+    const outcome = await changeOutcome(member, member.email.replace("member", "Member"));
+    expect(outcome).toBe(`422 ${UserProfileErrors.emailUnchanged}`);
   });
 });
 
-describe("QN-Drift-Pins (client-Konstanten vs. Feature-Originale)", () => {
-  test("UserProfileQueries.me spiegelt UserQueries.me", () => {
-    // The ProfileScreen must not import the user feature's runtime barrel
-    // (runtime isolation) and pins the QN locally—this comparison makes
-    // silent drift impossible.
+describe("names the ProfileScreen pins locally", () => {
+  test("UserProfileQueries.me equals UserQueries.me", () => {
+    // The screen must not import the user feature's runtime barrel (runtime isolation).
     expect(UserProfileQueries.me).toBe(UserQueries.me);
   });
+
+  test("request-deletion and cancel-deletion can be dispatched under the pinned names", async () => {
+    const member = await newMember();
+    const statusAfter = async (type: string) =>
+      (await stack.http.writeOk<{ status: string }>(type, {}, member)).status;
+    expect(await statusAfter(UserDataRightsHandlers.requestDeletion)).toBe("deletionRequested");
+    expect(await statusAfter(UserDataRightsHandlers.cancelDeletion)).toBe("active");
+  });
 });
 
-describe("danger-zone QN-Pin (ProfileScreen-Konstanten)", () => {
-  test("request-deletion + cancel-deletion can be dispatched under the pinned QNs", async () => {
-    const seed = await seedLoginUser({ email: "danger@example.com", password: PASSWORD });
-    const signedIn = signedInNow(seed);
+describe("with allowEmailChange: false", () => {
+  const closedStack = profileStack({ allowEmailChange: false });
 
-    const requested = await stack.http.writeOk<{ status: string }>(
-      UserDataRightsHandlers.requestDeletion,
-      {},
-      signedIn,
-    );
-    expect(requested.status).toBe("deletionRequested");
-
-    const cancelled = await stack.http.writeOk<{ status: string }>(
-      UserDataRightsHandlers.cancelDeletion,
-      {},
-      signedIn,
-    );
-    expect(cancelled.status).toBe("active");
+  test("change-email is not a registered handler: the write is rejected", async () => {
+    const type = UserProfileHandlers.changeEmail;
+    const user = justSignedIn(createTestUser({ roles: ["User"] }));
+    const response = await closedStack.http.write(type, { newEmail: "other@example.com" }, user);
+    expect(await outcomeOf(response)).toBe("404 handler_not_found");
+    expect(closedStack.registry.getWriteHandler(type)).toBeUndefined();
   });
 });

@@ -1,188 +1,131 @@
-// resource-upload, import-bundle, import-bundle-system and copy-locale move all storage I/O in front of the
-// transaction: the source is read and the binaries are written in the beforeTransaction phase, the
-// transaction only creates fileRef rows and links them, and the phase's release removes the
-// binaries when the transaction does not commit. Real stack, real HTTP calls.
+// Uploads, bundle imports and locale copies store their files before the transaction, which only
+// creates the rows; a write that does not commit removes the files again.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-
 import {
-  createEventStoreExecutor,
   executeRawQuery,
   table as pgTable,
   selectMany,
   uuid,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createSystemUser,
   defineFeature,
   defineWriteHandler,
   SYSTEM_TENANT_ID,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createFileRefFromBytes,
-  createFilesFeature,
   createInMemoryFileProvider,
-  fileRefEntity,
   fileRefsTable,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  buildMultipartBody,
-  patchFileInstanceofForBunTest,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { createTemplateResolverFeature } from "../feature.ts";
 import { templateResourcesTable } from "../table.ts";
-import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
-import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
-
-const TENANT_EDITABLE = tenantEditableTemplates(
-  ["mail", "document-pdf"],
-  [
-    "upload-no-tx",
-    "bundle-no-tx",
-    "copy-no-tx",
-    "copy-tenant-scope",
-    "copy-target-exists",
-    "svg-nothing",
-    "override-nothing",
-    "system-no-upload",
-    "bundle-bad-locale",
-    "bundle-bad-meta",
-    "bundle-attachment-on-document",
-    "bundle-second-resource-invalid",
-    "release-upload",
-    "release-attachment",
-    "release-bundle",
-    "copy-release",
-    "copy-source-changes",
-    "copy-pdf-link",
-    "copy-source-gone",
-    "copy-upload-fails",
-    "orchestrated-upload",
-    "orchestrated-bundle",
-    "switched-upload",
-    "switched-bundle",
-    "nested-upload",
-    "nested-bundle",
-  ],
-);
-
-const PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-const PNG_BYTES = Buffer.from(PNG_BASE64, "base64");
-const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
-const PDF_BASE64 = Buffer.from(PDF_BYTES).toString("base64");
+import { TemplateResolverHandlers } from "../web/qualified-names.ts";
+import {
+  bundle,
+  LOCKED,
+  mail,
+  PDF_FILE,
+  PNG_BASE64,
+  pdf,
+  templateSuite,
+} from "./template-stage.ts";
 
 const FIXTURE = "upload-fixture";
 const SWITCH_FIXTURE = "upload-switch-fixture";
-const SWITCH_UPLOAD = `${SWITCH_FIXTURE}:write:switch-upload`;
-const SWITCH_BUNDLE = `${SWITCH_FIXTURE}:write:switch-bundle`;
-const ORCHESTRATE_UPLOAD = `${FIXTURE}:write:orchestrate-upload`;
-const ORCHESTRATE_BUNDLE = `${FIXTURE}:write:orchestrate-bundle`;
-const NESTED_UPLOAD = `${FIXTURE}:write:nested-upload`;
-const NESTED_BUNDLE = `${FIXTURE}:write:nested-bundle`;
-const UPLOAD_IN_TRANSACTION = `${FIXTURE}:write:upload-in-transaction`;
+const switchedTo = userOfNewTenant();
 
-const tenantAAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"], tenantId: testTenantId(10) });
-const tenantBAdmin = createTestUser({ id: 3, roles: ["TenantAdmin"], tenantId: testTenantId(11) });
-const systemAdmin = TestUsers.systemAdmin;
+const storage = createInMemoryFileProvider();
+/** Open transactions at each storage call since the last reset. */
+let openTransactions: number[] = [];
+/** Runs once after the next file was written: between that phase and the transaction. */
+let afterNextWrite: (() => Promise<unknown>) | null = null;
+/** Writes that still succeed before one fails. */
+let writesBeforeFailure = Number.POSITIVE_INFINITY;
+let failTemplateSave = false;
+beforeEach(() => {
+  openTransactions = [];
+  afterNextWrite = null;
+  writesBeforeFailure = Number.POSITIVE_INFINITY;
+  failTemplateSave = false;
+});
 
-const baseProvider = createInMemoryFileProvider();
-// Storage calls observed while a connection sat in an open transaction.
-const idleInTransactionAtStorageCall: number[] = [];
-
-async function idleInTransactionCount(): Promise<number> {
-  const rows = await executeRawQuery<{ count: number }>(
+const countOpenTransactions = async () => {
+  const [row] = await executeRawQuery<{ count: number }>(
     stack.db,
     `SELECT count(*)::int AS count FROM pg_stat_activity
       WHERE datname = current_database() AND state LIKE 'idle in transaction%'`,
   );
-  return rows[0]?.count ?? -1;
-}
-
-// Runs once after the next binary was written, to change data between the before-transaction
-// phase and the transaction.
-let afterNextStorageWrite: (() => Promise<void>) | null = null;
-// 1-based number of the storage write that throws, counted from the next write.
-let failStorageWriteNumber: number | null = null;
-let storageWritesSeen = 0;
-
-const provider: InMemoryFileProvider = {
-  ...baseProvider,
+  openTransactions.push(row?.count ?? -1);
+};
+const storageProvider: InMemoryFileProvider = {
+  ...storage,
   async write(key, data, mimeType) {
-    idleInTransactionAtStorageCall.push(await idleInTransactionCount());
-    storageWritesSeen += 1;
-    if (storageWritesSeen === failStorageWriteNumber) throw new Error("storage write failed");
-    const written = await baseProvider.write(key, data, mimeType);
-    const hook = afterNextStorageWrite;
-    afterNextStorageWrite = null;
+    await countOpenTransactions();
+    if (writesBeforeFailure === 0) throw new Error("storage write failed");
+    writesBeforeFailure -= 1;
+    const written = await storage.write(key, data, mimeType);
+    const hook = afterNextWrite;
+    afterNextWrite = null;
     await hook?.();
     return written;
   },
   async read(key) {
-    idleInTransactionAtStorageCall.push(await idleInTransactionCount());
-    return baseProvider.read(key);
+    await countOpenTransactions();
+    return storage.read(key);
   },
 };
 
-let failTemplateSaveInTransaction = false;
-const failingProjectionTable = pgTable("upload_fixture_failing_projection", {
-  id: uuid("id").primaryKey(),
-});
-
-const sourcePayload = z.object({
+const access = { roles: ["TenantAdmin"] };
+const uploadSchema = z.object({
   sourceFileRefId: z.uuid(),
   templateId: z.string(),
   key: z.string(),
 });
-const bundlePayload = z.object({ bundle: z.unknown() });
-const access = { roles: ["TenantAdmin"] };
+const bundleSchema = z.object({ bundle: z.unknown() });
+const { resourceUpload, importBundle } = TemplateResolverHandlers;
 
-const forwardUpload = (name: string, transaction?: "perCommand") =>
-  defineWriteHandler({
-    name,
-    schema: sourcePayload,
-    access,
-    ...(transaction && { transaction }),
-    handler: (event, ctx) =>
-      ctx.dispatch.write(TemplateResolverHandlers.resourceUpload, event.payload),
-  });
-const forwardBundle = (name: string, transaction?: "perCommand") =>
-  defineWriteHandler({
-    name,
-    schema: bundlePayload,
-    access,
-    ...(transaction && { transaction }),
-    handler: (event, ctx) =>
-      ctx.dispatch.write(TemplateResolverHandlers.importBundle, { bundle: event.payload.bundle }),
-  });
-
-const fixtureFeature = defineFeature(FIXTURE, (r) => {
+const fixture = defineFeature(FIXTURE, (r) => {
   r.requires({ features: ["template-resolver"] });
-
   // An inline projection runs in the write transaction: failing it rolls back after the upload.
   const failInTransaction = async () => {
-    if (failTemplateSaveInTransaction) throw new Error("forced in-transaction failure");
+    if (failTemplateSave) throw new Error("forced in-transaction failure");
   };
   r.projection({
     name: "fail-template-save",
     source: "template-resource",
-    table: failingProjectionTable,
+    table: pgTable("upload_fixture_failing_projection", { id: uuid("id").primaryKey() }),
     apply: {
       "template-resource.created": failInTransaction,
       "template-resource.updated": failInTransaction,
     },
   });
-
-  r.writeHandler(forwardUpload("orchestrate-upload", "perCommand"));
-  r.writeHandler(forwardBundle("orchestrate-bundle", "perCommand"));
-  r.writeHandler(forwardUpload("nested-upload"));
-  r.writeHandler(forwardBundle("nested-bundle"));
-  // Control for the probe: storage I/O inside the transaction is observed as an open transaction.
+  for (const [prefix, options] of [
+    ["orchestrate", { transaction: "perCommand" }],
+    ["nested", {}],
+  ] as const) {
+    r.writeHandler(
+      defineWriteHandler({
+        name: `${prefix}-upload`,
+        schema: uploadSchema,
+        access,
+        ...options,
+        handler: (event, ctx) => ctx.dispatch.write(resourceUpload, event.payload),
+      }),
+    );
+    r.writeHandler(
+      defineWriteHandler({
+        name: `${prefix}-bundle`,
+        schema: bundleSchema,
+        access,
+        ...options,
+        handler: (event, ctx) => ctx.dispatch.write(importBundle, event.payload),
+      }),
+    );
+  }
   r.writeHandler(
     defineWriteHandler({
       name: "upload-in-transaction",
@@ -192,635 +135,355 @@ const fixtureFeature = defineFeature(FIXTURE, (r) => {
         createFileRefFromBytes(ctx, {
           fileName: "probe.pdf",
           mimeType: "application/pdf",
-          data: PDF_BYTES,
+          data: PDF_FILE,
         }),
     }),
   );
 });
 
-// writeAs needs an identity-switch grant; r.systemScope() on a separate feature keeps the grant
-// away from the handlers above.
-const switchFeature = defineFeature(SWITCH_FIXTURE, (r) => {
+// writeAs needs an identity-switch grant; a feature of its own keeps it away from the others.
+const switchFixture = defineFeature(SWITCH_FIXTURE, (r) => {
   r.requires({ features: ["template-resolver"] });
   r.systemScope();
-
+  const options = { access, transaction: "perCommand" } as const;
   r.writeHandler(
     defineWriteHandler({
       name: "switch-upload",
-      schema: sourcePayload,
-      access,
-      transaction: "perCommand",
-      handler: (event, ctx) =>
-        ctx.dispatch.writeAs(tenantBAdmin, TemplateResolverHandlers.resourceUpload, event.payload),
+      schema: uploadSchema,
+      ...options,
+      handler: (event, ctx) => ctx.dispatch.writeAs(switchedTo, resourceUpload, event.payload),
     }),
   );
   r.writeHandler(
     defineWriteHandler({
       name: "switch-bundle",
-      schema: bundlePayload,
-      access,
-      transaction: "perCommand",
-      handler: (event, ctx) =>
-        ctx.dispatch.writeAs(tenantBAdmin, TemplateResolverHandlers.importBundle, {
-          bundle: event.payload.bundle,
-        }),
+      schema: bundleSchema,
+      ...options,
+      handler: (event, ctx) => ctx.dispatch.writeAs(switchedTo, importBundle, event.payload),
     }),
   );
 });
 
-const stack = setupTestStackForSuite(() => {
-  patchFileInstanceofForBunTest();
+const { stack, as, system, inSystemTenant, storedRow, storedFile, forgetFile, freshSlug } =
+  templateSuite({ files: { storageProvider }, features: [fixture, switchFixture] });
 
-  return {
-    features: [
-      createFilesFeature(),
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-      fixtureFeature,
-      switchFeature,
-    ],
-    files: { storageProvider: provider },
-  };
+type Caller = ReturnType<typeof as>;
+type LinkedFile = { fileRefId: string };
+type SnapshotOf = { keys: string[]; fileRefs: number };
+
+const ATTACHMENT = { key: "offer", purpose: "attachment", fileName: "offer.pdf" };
+const logoFor = async (caller: Caller, templateId: string) => ({
+  templateId,
+  key: "logo",
+  sourceFileRefId: await caller.uploadImage(),
+});
+const offerFor = async (caller: Caller, templateId: string) => ({
+  templateId,
+  ...ATTACHMENT,
+  sourceFileRefId: await caller.uploadPdf(),
 });
 
-beforeEach(() => {
-  afterNextStorageWrite = null;
-  failStorageWriteNumber = null;
-  storageWritesSeen = 0;
-  failTemplateSaveInTransaction = false;
-  idleInTransactionAtStorageCall.length = 0;
+/** A delivered mail with a linked image and an attached PDF. */
+const deliveredWithFiles = async () => {
+  const slug = freshSlug();
+  const { id } = await inSystemTenant.saveSystem(mail(slug));
+  const uploaded = async (payload: object) =>
+    (await inSystemTenant.call<LinkedFile>("resourceUpload", payload)).fileRefId;
+  const image = await uploaded(await logoFor(inSystemTenant, id));
+  const attachment = await uploaded(await offerFor(inSystemTenant, id));
+  openTransactions = [];
+  return { slug, image, attachment };
+};
+const toEnglish = (slug: string) => ({ slug, kind: "mail", fromLocale: "de", toLocale: "en" });
+
+const LOGO = { fileName: "logo.png", contentType: "image/png", base64: PNG_BASE64 };
+const OFFER = {
+  fileName: "offer.pdf",
+  contentType: "application/pdf",
+  purpose: "attachment",
+  base64: PDF_FILE.toString("base64"),
+};
+const withFiles = (slug: string, more: object = {}) => ({
+  bundle: { ...bundle(slug, "Hallo"), resources: { logo: LOGO, offer: OFFER }, ...more },
 });
 
-type Actor = typeof tenantAAdmin;
-
-async function uploadSource(
-  as: Actor,
-  bytes: Uint8Array,
-  file: { name: string; type: string },
-): Promise<string> {
-  const token = await stack.jwt.sign(as);
-  const fd = new FormData();
-  fd.append("file", new File([Buffer.from(bytes)], file.name, { type: file.type }));
-  const { body, contentType } = await buildMultipartBody(fd);
-  const res = await stack.app.request("/api/files", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-    body,
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-const uploadPng = (as: Actor) =>
-  uploadSource(as, PNG_BYTES, { name: "logo.png", type: "image/png" });
-const uploadPdf = (as: Actor) =>
-  uploadSource(as, PDF_BYTES, { name: "offer.pdf", type: "application/pdf" });
-
-const mailTemplate = (slug: string) => ({
-  slug,
-  kind: "mail",
-  meta: { subject: "Hello" },
-  locale: "de",
-  content: "<p>Hello</p>",
-  contentFormat: "html",
-  variableSchema: {},
+const snapshot = async (): Promise<SnapshotOf> => ({
+  keys: [...storage.keys()].sort(),
+  fileRefs: (await selectMany(stack.db, fileRefsTable)).length,
 });
+const localesOf = async (tenantId: TenantId, slug: string) =>
+  (await selectMany(stack.db, templateResourcesTable, { tenantId, slug })).map((row) => row.locale);
 
-async function createTemplate(handler: string, template: object, as: Actor): Promise<string> {
-  return (await stack.http.writeOk<{ id: string }>(handler, template, as)).id;
-}
-const createMailTemplate = (as: Actor, slug: string) =>
-  createTemplate(TemplateResolverHandlers.upsertTenant, mailTemplate(slug), as);
-const createSystemTemplate = (template: object) =>
-  createTemplate(TemplateResolverHandlers.upsertSystem, template, systemAdmin);
-
-async function linkedResourcesOf(templateId: string, as: Actor): Promise<unknown> {
-  const found = await stack.http.queryOk<{ linkedResources: string } | null>(
-    TemplateResolverQueries.findById,
-    { id: templateId },
-    as,
-  );
-  return JSON.parse(found?.linkedResources ?? "{}");
-}
-
-const upload = (payload: object, as: Actor = tenantAAdmin, handler?: string) =>
-  stack.http.writeOk<{ fileRefId: string }>(
-    handler ?? TemplateResolverHandlers.resourceUpload,
-    payload,
-    as,
-  );
-const uploadErr = (payload: object) =>
-  stack.http.writeErr(TemplateResolverHandlers.resourceUpload, payload, tenantAAdmin);
-const importBundle = (bundle: object, handler: string = TemplateResolverHandlers.importBundle) =>
-  stack.http.writeOk(handler, { bundle }, tenantAAdmin);
-const importErr = (bundle: object, handler: string = TemplateResolverHandlers.importBundle) =>
-  stack.http.writeErr(handler, { bundle }, tenantAAdmin);
-
-type SystemTemplateFiles = {
-  readonly slug: string;
-  readonly imageFileRefId: string;
-  readonly attachmentFileRefId: string;
+/** What the refused call answers; it must leave no file and no file record behind. */
+const refusedWithoutTrace = async (caller: Caller, name: string, payload: object) => {
+  const before = await snapshot();
+  openTransactions = [];
+  const refusal = await caller.refusal(name, payload);
+  expect(await snapshot()).toEqual(before);
+  return refusal;
 };
 
-// A system-default mail template with a linked image and a file attachment; copy-locale has to
-// give the copying tenant its own files for both.
-async function createSystemTemplateWithFiles(slug: string): Promise<SystemTemplateFiles> {
-  const templateId = await createSystemTemplate(mailTemplate(slug));
-  const target = { templateId, tenantIdOverride: SYSTEM_TENANT_ID };
-  const image = await upload(
-    { ...target, sourceFileRefId: await uploadPng(systemAdmin), key: "logo" },
-    systemAdmin,
-  );
-  const attachment = await upload(
-    {
-      ...target,
-      sourceFileRefId: await uploadPdf(systemAdmin),
-      key: "offer",
-      purpose: "attachment",
-      fileName: "offer.pdf",
-    },
-    systemAdmin,
-  );
-  return { slug, imageFileRefId: image.fileRefId, attachmentFileRefId: attachment.fileRefId };
-}
-
-const copyLocalePayload = (slug: string) => ({
-  slug,
-  kind: "mail" as const,
-  fromLocale: "de",
-  toLocale: "en",
-});
-const copyLocale = (slug: string) =>
-  stack.http.writeOk<{ id: string }>(
-    TemplateResolverHandlers.copyLocale,
-    copyLocalePayload(slug),
-    tenantAAdmin,
-  );
-const copyErr = (slug: string) =>
-  stack.http.writeErr(TemplateResolverHandlers.copyLocale, copyLocalePayload(slug), tenantAAdmin);
-
-type StoredFile = { readonly tenantId: string; readonly storageKey: string };
-
-async function storedFileOf(fileRefId: string): Promise<StoredFile> {
-  const [row] = await selectMany<StoredFile>(stack.db, fileRefsTable, { id: fileRefId });
-  if (row === undefined) throw new Error(`fileRef ${fileRefId} not found`);
-  return row;
-}
-
-async function storedBytesOf(fileRefId: string): Promise<Buffer> {
-  return Buffer.from(await baseProvider.read((await storedFileOf(fileRefId)).storageKey));
-}
-
-const templateRows = (slug: string) =>
-  selectMany(stack.db, templateResourcesTable, { tenantId: tenantAAdmin.tenantId, slug });
-const inTenant = (as: Actor) => (key: string) => key.startsWith(`${as.tenantId}/`);
-
-function mailBundle(slug: string) {
-  return {
-    slug,
-    kind: "mail" as const,
-    contentFormat: "html" as const,
-    locales: { de: { body: "<p>Hallo</p>", meta: { subject: "Hallo" } } },
-    resources: {
-      logo: { fileName: "logo.png", contentType: "image/png", base64: PNG_BASE64 },
-      offer: {
-        fileName: "offer.pdf",
-        contentType: "application/pdf",
-        base64: PDF_BASE64,
-        purpose: "attachment" as const,
-      },
-    },
-  };
-}
-
-type Snapshot = { readonly keys: readonly string[]; readonly fileRefs: number };
-
-async function snapshot(): Promise<Snapshot> {
-  const fileRefs = (await selectMany(stack.db, fileRefsTable)).length;
-  return { keys: [...provider.keys()].sort(), fileRefs };
-}
-
-async function expectUnchanged(before: Snapshot): Promise<void> {
-  expect(await snapshot()).toEqual(before);
-}
-
-function expectNoTransactionOpenDuringStorageCalls(): void {
-  expect(idleInTransactionAtStorageCall.length).toBeGreaterThan(0);
-  expect(idleInTransactionAtStorageCall.every((count) => count === 0)).toBe(true);
-}
-
-async function whileTemplateSaveFails<T>(run: () => Promise<T>): Promise<T> {
-  failTemplateSaveInTransaction = true;
-  const result = await run();
-  failTemplateSaveInTransaction = false;
-  return result;
-}
-
-describe("storage I/O runs without an open transaction", () => {
+describe("storage is used while no transaction is open", () => {
   test("the probe sees an open transaction when a handler stores inside it", async () => {
-    await stack.http.writeOk(UPLOAD_IN_TRANSACTION, {}, tenantAAdmin);
-
-    expect(idleInTransactionAtStorageCall.some((count) => count > 0)).toBe(true);
+    await as().call(`${FIXTURE}:write:upload-in-transaction`);
+    expect(openTransactions.some((count) => count > 0)).toBe(true);
   });
 
-  test("resource-upload reads the source and writes the binary with no transaction open", async () => {
-    const templateId = await createMailTemplate(tenantAAdmin, "upload-no-tx");
-    const sourceFileRefId = await uploadPng(tenantAAdmin);
-    idleInTransactionAtStorageCall.length = 0;
-
-    await upload({ sourceFileRefId, templateId, key: "logo" });
-
-    expectNoTransactionOpenDuringStorageCalls();
+  test("by an upload, which reads the source and writes the copy", async () => {
+    const admin = as();
+    const payload = await logoFor(admin, (await admin.save(mail(freshSlug()))).id);
+    openTransactions = [];
+    await admin.call("resourceUpload", payload);
+    expect(openTransactions).toEqual([0, 0]);
   });
 
-  test("import-bundle writes every binary with no transaction open", async () => {
-    await importBundle(mailBundle("bundle-no-tx"));
-
-    expect(idleInTransactionAtStorageCall.length).toBe(2);
-    expectNoTransactionOpenDuringStorageCalls();
-  });
-});
-
-describe("copy-locale from the system default", () => {
-  test("reads the source files and writes the copies with no transaction open", async () => {
-    const files = await createSystemTemplateWithFiles("copy-no-tx");
-    idleInTransactionAtStorageCall.length = 0;
-
-    const copied = await copyLocale(files.slug);
-
-    expect(idleInTransactionAtStorageCall.length).toBe(4);
-    expectNoTransactionOpenDuringStorageCalls();
-
-    const linked = (await linkedResourcesOf(copied.id, tenantAAdmin)) as {
-      logo: string;
-      offer: { kind: string; fileRefId: string; fileName: string };
-    };
-    expect(linked.logo).not.toBe(files.imageFileRefId);
-    expect(linked.offer).toMatchObject({ kind: "file", fileName: "offer.pdf" });
-    expect(linked.offer.fileRefId).not.toBe(files.attachmentFileRefId);
-    const image = await storedBytesOf(files.imageFileRefId);
-    expect((await storedBytesOf(linked.logo)).equals(image)).toBe(true);
-    expect((await storedBytesOf(linked.offer.fileRefId)).equals(Buffer.from(PDF_BYTES))).toBe(true);
+  test("by a bundle import, which writes every file", async () => {
+    await as().call("importBundle", withFiles(freshSlug()));
+    expect(openTransactions).toEqual([0, 0]);
   });
 
-  test("the copies land in the copying tenant's storage and fileRef rows", async () => {
-    const files = await createSystemTemplateWithFiles("copy-tenant-scope");
-    const keysBefore = new Set(provider.keys());
-    const systemFileRefs = () =>
-      selectMany(stack.db, fileRefsTable, { tenantId: SYSTEM_TENANT_ID });
-    const systemFileRefsBefore = await systemFileRefs();
+  test("by a locale copy, whose files belong to the copying tenant", async () => {
+    const admin = as();
+    const { tenantId } = admin.user;
+    const { slug, image, attachment } = await deliveredWithFiles();
+    const keysBefore = new Set(storage.keys());
+    const systemFiles = () => selectMany(stack.db, fileRefsTable, { tenantId: SYSTEM_TENANT_ID });
+    const systemFilesBefore = await systemFiles();
 
-    const copied = await copyLocale(files.slug);
+    const copied = await admin.call("copyLocale", toEnglish(slug));
 
-    const linked = (await linkedResourcesOf(copied.id, tenantAAdmin)) as {
-      logo: string;
-      offer: { fileRefId: string };
-    };
-    for (const fileRefId of [linked.logo, linked.offer.fileRefId]) {
-      const stored = await storedFileOf(fileRefId);
-      expect(stored.tenantId).toBe(tenantAAdmin.tenantId);
-      expect(inTenant(tenantAAdmin)(stored.storageKey)).toBe(true);
-    }
-    const newKeys = provider.keys().filter((key) => !keysBefore.has(key));
+    expect(openTransactions).toEqual([0, 0, 0, 0]);
+    const own = await selectMany<{ id: string; storageKey: string; fileName: string }>(
+      stack.db,
+      fileRefsTable,
+      { tenantId },
+    );
+    const newKeys = storage.keys().filter((key) => !keysBefore.has(key));
     expect(newKeys).toHaveLength(2);
-    expect(newKeys.every(inTenant(tenantAAdmin))).toBe(true);
-    expect(await systemFileRefs()).toHaveLength(systemFileRefsBefore.length);
+    expect(newKeys.every((key) => key.startsWith(`${tenantId}/`))).toBe(true);
+    expect(own.map((file) => file.storageKey).sort()).toEqual(newKeys.sort());
+    expect(await systemFiles()).toHaveLength(systemFilesBefore.length);
+
+    const stored = await Promise.all(own.map(({ id }) => storedFile(id)));
+    /** The id of the tenant's own file with the same bytes. */
+    const copyOf = async (id: string) => {
+      const source = Buffer.from((await storedFile(id)).bytes);
+      const copy = own[stored.findIndex(({ bytes }) => source.equals(bytes))];
+      if (copy === undefined) throw new Error(`no copy has the bytes of ${id}`);
+      return copy.id;
+    };
+    expect(Buffer.from((await storedFile(attachment)).bytes)).toEqual(PDF_FILE);
+    expect(await admin.linked(copied.id)).toEqual({
+      logo: await copyOf(image),
+      offer: { kind: "file", fileRefId: await copyOf(attachment), fileName: "offer.pdf" },
+    });
   });
 });
 
-describe("a failure before the transaction stores nothing", () => {
-  test("copy-locale onto an existing locale without overwrite uploads nothing", async () => {
-    const files = await createSystemTemplateWithFiles("copy-target-exists");
-    await copyLocale(files.slug);
-    const before = await snapshot();
-
-    const err = await copyErr(files.slug);
-
-    expect(JSON.stringify(err.details)).toContain("target_exists");
-    await expectUnchanged(before);
-  });
-
-  test("an SVG source leaves no binary and no fileRef row", async () => {
-    const templateId = await createMailTemplate(tenantAAdmin, "svg-nothing");
-    const sourceFileRefId = await uploadSource(
-      tenantAAdmin,
-      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'),
-      { name: "logo.svg", type: "image/svg+xml" },
+describe("a refusal before the transaction stores nothing", () => {
+  test("a copy onto an existing locale without overwrite", async () => {
+    const admin = as();
+    const { slug } = await deliveredWithFiles();
+    await admin.call("copyLocale", toEnglish(slug));
+    expect(await refusedWithoutTrace(admin, "copyLocale", toEnglish(slug))).toBe(
+      "400 validation_error locale:target_exists",
     );
-    const before = await snapshot();
-
-    const err = await uploadErr({ sourceFileRefId, templateId, key: "logo" });
-
-    expect(JSON.stringify(err.details)).toContain("template_resource_unsupported_image");
-    await expectUnchanged(before);
   });
 
-  test("an unknown template is refused before the image is uploaded", async () => {
-    const sourceFileRefId = await uploadPng(tenantAAdmin);
-    const before = await snapshot();
-
-    const templateId = crypto.randomUUID();
-    const err = await uploadErr({ sourceFileRefId, templateId, key: "logo" });
-
-    expect(err.httpStatus).toBe(403);
-    await expectUnchanged(before);
-  });
-
-  test("a TenantAdmin with tenantIdOverride is refused and nothing lands in the target tenant", async () => {
-    const templateId = await createMailTemplate(tenantBAdmin, "override-nothing");
-    const sourceFileRefId = await uploadPng(tenantAAdmin);
-    const before = await snapshot();
-
-    const err = await uploadErr({
-      sourceFileRefId,
-      templateId,
-      key: "logo",
-      tenantIdOverride: tenantBAdmin.tenantId,
-    });
-
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(provider.keys().some(inTenant(tenantBAdmin))).toBe(false);
-    await expectUnchanged(before);
-  });
-
-  test("import-bundle-system with resources from a non-system tenant uploads nothing", async () => {
-    const before = await snapshot();
-
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundleSystem,
-      { bundle: mailBundle("system-no-upload") },
-      systemAdmin,
+  test("an SVG image", async () => {
+    const admin = as();
+    const { id: templateId } = await admin.save(mail(freshSlug()));
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+    const file = { name: "logo.svg", type: "image/svg+xml" };
+    const sourceFileRefId = await admin.upload(Buffer.from(svg), file);
+    const payload = { sourceFileRefId, templateId, key: "logo" };
+    expect(await refusedWithoutTrace(admin, "resourceUpload", payload)).toBe(
+      "422 unprocessable template_resource_unsupported_image",
     );
+  });
 
-    expect(JSON.stringify(err.details)).toContain("system_resources_need_system_tenant");
-    await expectUnchanged(before);
+  test("an image for an unknown template", async () => {
+    const admin = as();
+    const payload = await logoFor(admin, crypto.randomUUID());
+    expect(await refusedWithoutTrace(admin, "resourceUpload", payload)).toBe(LOCKED);
+  });
+
+  test("a TenantAdmin's image for another tenant", async () => {
+    const [admin, other] = [as(), as()];
+    const { tenantId } = other.user;
+    const payload = await logoFor(admin, (await other.save(mail(freshSlug()))).id);
+    const forOther = { ...payload, tenantIdOverride: tenantId };
+    expect(await refusedWithoutTrace(admin, "resourceUpload", forOther)).toBe(
+      "403 access_denied tenant_override_requires_system_admin",
+    );
+    expect(storage.keys().some((key) => key.startsWith(`${tenantId}/`))).toBe(false);
+  });
+
+  test("a system bundle with files imported from another tenant", async () => {
+    const payload = withFiles(freshSlug());
+    expect(await refusedWithoutTrace(system, "importBundleSystem", payload)).toBe(
+      "400 validation_error bundle.resources:system_resources_need_system_tenant",
+    );
   });
 
   test.each([
     [
-      "with an invalid locale",
-      "bundle-bad-locale",
-      { locales: { de_DE: { body: "<p>Hallo</p>", meta: { subject: "Hallo" } } } },
+      "an invalid locale",
+      { locales: { de_DE: { body: "<p>Hallo</p>", meta: { subject: "H" } } } },
+      "400 validation_error bundle.locales.de_DE:invalid_key",
     ],
     [
-      "whose template fails validation",
-      "bundle-bad-meta",
+      "a mail without a subject",
       { locales: { de: { body: "<p>Hallo</p>", meta: {} } } },
+      "400 validation_error locales.de.meta.subject:invalid_meta",
     ],
     [
-      "with attachments on a document template",
-      "bundle-attachment-on-document",
+      "an attachment on a document",
       { kind: "document-pdf", locales: { de: { body: "<p>Hallo</p>" } } },
+      "422 unprocessable template_attachment_invalid",
     ],
-  ])("a bundle %s uploads nothing", async (_case, slug, broken) => {
-    const before = await snapshot();
-
-    const err = await importErr({ ...mailBundle(slug), ...broken });
-
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    await expectUnchanged(before);
+  ])("a bundle with %s", async (_, broken, refusal) => {
+    const payload = withFiles(freshSlug(), broken);
+    expect(await refusedWithoutTrace(as(), "importBundle", payload)).toBe(refusal);
+    expect(openTransactions).toEqual([]);
   });
 });
 
-describe("a failure in the before-transaction phase after an upload releases it", () => {
-  test("a bundle whose second resource is invalid removes the already uploaded first one", async () => {
-    const before = await snapshot();
-    const bundle = mailBundle("bundle-second-resource-invalid");
-    const offer = {
-      fileName: "offer.html",
-      contentType: "text/html",
-      base64: Buffer.from("<html>").toString("base64"),
-      purpose: "attachment" as const,
-    };
-
-    const err = await importErr({ ...bundle, resources: { logo: bundle.resources.logo, offer } });
-
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(err.httpStatus).toBeLessThan(500);
-    // Exactly one storage write proves the logo was uploaded before the offer failed.
-    expect(idleInTransactionAtStorageCall.length).toBe(1);
-    await expectUnchanged(before);
+describe("a failure after an upload removes the files again", () => {
+  test("a bundle whose second file is invalid, after storing the first", async () => {
+    const base64 = Buffer.from("<html>").toString("base64");
+    const offer = { ...OFFER, fileName: "offer.html", contentType: "text/html", base64 };
+    const payload = withFiles(freshSlug(), { resources: { logo: LOGO, offer } });
+    expect(await refusedWithoutTrace(as(), "importBundle", payload)).toBe(
+      "422 unprocessable template_attachment_unsupported_type",
+    );
+    expect(openTransactions).toHaveLength(1);
   });
-});
 
-describe("a failure inside the transaction releases the uploaded binaries", () => {
+  test("a copy whose second file cannot be stored", async () => {
+    const admin = as();
+    const { slug } = await deliveredWithFiles();
+    writesBeforeFailure = 1;
+    expect(await refusedWithoutTrace(admin, "copyLocale", toEnglish(slug))).toBe(
+      "500 internal_error",
+    );
+    // Two reads and two writes, the second of which failed.
+    expect(openTransactions).toHaveLength(4);
+    expect(await localesOf(admin.user.tenantId, slug)).toEqual([]);
+  });
+
   test.each([
-    ["resource-upload", "release-upload", uploadPng, { key: "logo" }],
-    [
-      "resource-upload attachment",
-      "release-attachment",
-      uploadPdf,
-      { key: "offer", purpose: "attachment", fileName: "offer.pdf" },
-    ],
-  ])(
-    "%s: a failing link write leaves no binary and no fileRef row",
-    async (_case, slug, uploadFile, link) => {
-      const templateId = await createMailTemplate(tenantAAdmin, slug);
-      const sourceFileRefId = await uploadFile(tenantAAdmin);
-      const before = await snapshot();
+    ["an image", logoFor],
+    ["an attachment", offerFor],
+  ])("%s whose link cannot be saved", async (_, payloadFor) => {
+    const admin = as();
+    const { id } = await admin.save(mail(freshSlug()));
+    const payload = await payloadFor(admin, id);
+    failTemplateSave = true;
+    expect(await refusedWithoutTrace(admin, "resourceUpload", payload)).toBe("500 internal_error");
+    expect(openTransactions).toHaveLength(2);
+    expect(await admin.linked(id)).toEqual({});
+  });
 
-      const err = await whileTemplateSaveFails(() =>
-        uploadErr({ sourceFileRefId, templateId, ...link }),
-      );
+  test("a bundle whose template cannot be saved, with both files", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    failTemplateSave = true;
+    const refusal = await refusedWithoutTrace(admin, "importBundle", withFiles(slug));
+    expect(refusal).toBe("500 internal_error");
+    expect(openTransactions).toHaveLength(2);
+    expect(await localesOf(admin.user.tenantId, slug)).toEqual([]);
+  });
 
-      expect(err.httpStatus).toBe(500);
-      await expectUnchanged(before);
-      expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({});
-    },
-  );
+  test("a copy whose template cannot be saved", async () => {
+    const admin = as();
+    const { slug } = await deliveredWithFiles();
+    failTemplateSave = true;
+    const refusal = await refusedWithoutTrace(admin, "copyLocale", toEnglish(slug));
+    expect(refusal).toBe("500 internal_error");
+    expect(openTransactions).toHaveLength(4);
+    expect(await localesOf(admin.user.tenantId, slug)).toEqual([]);
+  });
 
-  test("import-bundle with two resources: a failing row write releases both binaries", async () => {
-    const before = await snapshot();
-
-    const err = await whileTemplateSaveFails(() => importErr(mailBundle("release-bundle")));
-
-    expect(err.httpStatus).toBe(500);
-    expect(idleInTransactionAtStorageCall.length).toBe(2);
-    await expectUnchanged(before);
-    expect(await templateRows("release-bundle")).toHaveLength(0);
+  test("a copy whose source the tenant replaced after the upload", async () => {
+    const admin = as();
+    const { slug } = await deliveredWithFiles();
+    afterNextWrite = () => admin.save(mail(slug, { status: "draft" }));
+    const refusal = await refusedWithoutTrace(admin, "copyLocale", toEnglish(slug));
+    expect(refusal).toBe("409 version_conflict");
+    expect(await localesOf(admin.user.tenantId, slug)).toEqual(["de"]);
   });
 });
 
-describe("a failure inside the transaction releases the copied binaries", () => {
-  test("copy-locale: a failing row write leaves no binary, no fileRef row and no template", async () => {
-    const files = await createSystemTemplateWithFiles("copy-release");
+describe("a locale copy", () => {
+  test("carries a PDF link over without using the storage", async () => {
+    const admin = as();
+    const [slug, templateSlug] = [freshSlug(), freshSlug()];
+    await system.saveSystem(pdf(templateSlug));
+    const { id: templateId } = await inSystemTenant.saveSystem(mail(slug));
+    const link = { templateSlug, fileName: "invoice.pdf" };
+    await inSystemTenant.call("resourceLinkPdf", { templateId, key: "invoice", ...link });
     const before = await snapshot();
+    const copied = await admin.call("copyLocale", toEnglish(slug));
+    expect(openTransactions).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+    expect(await admin.linked(copied.id)).toEqual({ invoice: { kind: "rendered-pdf", ...link } });
+  });
 
-    const err = await whileTemplateSaveFails(() => copyErr(files.slug));
-
-    expect(err.httpStatus).toBe(500);
-    await expectUnchanged(before);
-    expect(await templateRows(files.slug)).toHaveLength(0);
+  test("leaves out an entry whose file is gone", async () => {
+    const admin = as();
+    const { slug, attachment } = await deliveredWithFiles();
+    await forgetFile(attachment);
+    const copied = await admin.call("copyLocale", toEnglish(slug));
+    expect(Object.keys(await admin.linked(copied.id))).toEqual(["logo"]);
   });
 });
 
-describe("copy-locale link and missing-file handling", () => {
-  test("a rendered-pdf link is carried over without any upload", async () => {
-    const link = { templateSlug: "copy-pdf-link:doc:invoice", fileName: "invoice.pdf" };
-    await createSystemTemplate({
-      ...mailTemplate(link.templateSlug),
-      kind: "document-pdf",
-      content: "<p>Rechnung</p>",
-      meta: {},
+describe("called by another handler", () => {
+  test.each([
+    ["ctx.dispatch.write in the own tenant", `${FIXTURE}:write:orchestrate`, undefined],
+    ["writeAs in the switched-to tenant", `${SWITCH_FIXTURE}:write:switch`, switchedTo],
+  ])("a perCommand handler stores the files through %s", async (_, handler, target) => {
+    const caller = as();
+    const owner = as(target ?? caller.user);
+    const { tenantId } = owner.user;
+    const { id } = await owner.save(mail(freshSlug()));
+    const payload = await logoFor(owner, id);
+    const { fileRefId } = await caller.call<LinkedFile>(`${handler}-upload`, payload);
+    expect(await owner.linked(id)).toEqual({ logo: fileRefId });
+    const uploaded = await storedFile(fileRefId);
+    expect(uploaded.tenantId).toBe(tenantId);
+    expect(uploaded.storageKey).toStartWith(`${tenantId}/`);
+
+    const slug = freshSlug();
+    await caller.call(`${handler}-bundle`, withFiles(slug));
+    const imported = await storedRow({ slug });
+    expect(imported.tenantId).toBe(tenantId);
+    expect(await owner.linked(imported.id)).toEqual({
+      logo: expect.any(String),
+      offer: { kind: "file", fileRefId: expect.any(String), fileName: "offer.pdf" },
     });
-    const templateId = await createSystemTemplate(mailTemplate("copy-pdf-link"));
-    await stack.http.writeOk(
-      TemplateResolverHandlers.resourceLinkPdf,
-      { templateId, key: "invoice", ...link, tenantIdOverride: SYSTEM_TENANT_ID },
-      systemAdmin,
-    );
-    const before = await snapshot();
-    idleInTransactionAtStorageCall.length = 0;
-
-    const copied = await copyLocale("copy-pdf-link");
-
-    expect(idleInTransactionAtStorageCall).toEqual([]);
-    await expectUnchanged(before);
-    expect(await linkedResourcesOf(copied.id, tenantAAdmin)).toEqual({
-      invoice: { kind: "rendered-pdf", ...link },
-    });
-  });
-
-  test("an entry whose source file is gone is left out of the copy", async () => {
-    const files = await createSystemTemplateWithFiles("copy-source-gone");
-    const executor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
-      entityName: "fileRef",
-    });
-    const forgotten = await executor.forget(
-      { id: files.attachmentFileRefId },
-      createSystemUser(SYSTEM_TENANT_ID),
-      createTenantDb({
-        db: stack.db,
-        tenantId: SYSTEM_TENANT_ID,
-        mode: "system",
-        reason: "test seeds system-tenant templates",
-      }),
-    );
-    expect(forgotten.isSuccess).toBe(true);
-
-    const copied = await copyLocale(files.slug);
-
-    const linked = (await linkedResourcesOf(copied.id, tenantAAdmin)) as Record<string, unknown>;
-    expect(Object.keys(linked)).toEqual(["logo"]);
-  });
-
-  test("an upload failing on the second file releases the first copy", async () => {
-    const files = await createSystemTemplateWithFiles("copy-upload-fails");
-    const before = await snapshot();
-
-    storageWritesSeen = 0;
-    failStorageWriteNumber = 2;
-    const err = await copyErr(files.slug);
-
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(storageWritesSeen).toBe(2);
-    await expectUnchanged(before);
-    expect(await templateRows(files.slug)).toHaveLength(0);
-  });
-});
-
-describe("copy-locale when the source changes between the phases", () => {
-  test("a tenant row created after the upload fails the copy and releases the binaries", async () => {
-    const files = await createSystemTemplateWithFiles("copy-source-changes");
-    const before = await snapshot();
-
-    afterNextStorageWrite = async () => {
-      const own = {
-        ...mailTemplate(files.slug),
-        content: "<p>Eigene Fassung</p>",
-        meta: { subject: "Hallo" },
-        status: "draft",
-      };
-      await createTemplate(TemplateResolverHandlers.upsertTenant, own, tenantAAdmin);
-    };
-    const err = await copyErr(files.slug);
-
-    expect(err.code).toBe("version_conflict");
-    await expectUnchanged(before);
-    const rows = await templateRows(files.slug);
-    expect(rows.map((row) => row.locale)).toEqual(["de"]);
-  });
-});
-
-describe("callers", () => {
-  test("a perCommand handler orchestrates resource-upload through ctx.dispatch.write", async () => {
-    const templateId = await createMailTemplate(tenantAAdmin, "orchestrated-upload");
-    const sourceFileRefId = await uploadPng(tenantAAdmin);
-
-    const payload = { sourceFileRefId, templateId, key: "logo" };
-    const result = await upload(payload, tenantAAdmin, ORCHESTRATE_UPLOAD);
-
-    expect(await linkedResourcesOf(templateId, tenantAAdmin)).toEqual({ logo: result.fileRefId });
-    expect(provider.keys()).toContain((await storedFileOf(result.fileRefId)).storageKey);
-  });
-
-  test("a perCommand handler orchestrates import-bundle through ctx.dispatch.write", async () => {
-    await importBundle(mailBundle("orchestrated-bundle"), ORCHESTRATE_BUNDLE);
-
-    const exported = await stack.http.queryOk<{ resources: Record<string, { fileName: string }> }>(
-      TemplateResolverQueries.exportBundle,
-      { slug: "orchestrated-bundle", kind: "mail" },
-      tenantAAdmin,
-    );
-    expect(Object.keys(exported.resources).sort()).toEqual(["logo", "offer"]);
-    expect(exported.resources["offer"]?.fileName).toBe("offer.pdf");
-  });
-
-  test("writeAs resource-upload stores the file in the switched-to tenant", async () => {
-    const templateId = await createMailTemplate(tenantBAdmin, "switched-upload");
-    const sourceFileRefId = await uploadPng(tenantBAdmin);
-
-    const payload = { sourceFileRefId, templateId, key: "logo" };
-    const result = await upload(payload, tenantAAdmin, SWITCH_UPLOAD);
-
-    expect(await linkedResourcesOf(templateId, tenantBAdmin)).toEqual({ logo: result.fileRefId });
-    const stored = await storedFileOf(result.fileRefId);
-    expect(stored.tenantId).toBe(tenantBAdmin.tenantId);
-    expect(inTenant(tenantBAdmin)(stored.storageKey)).toBe(true);
-    expect(provider.keys()).toContain(stored.storageKey);
-  });
-
-  test("writeAs import-bundle stores the resource files in the switched-to tenant", async () => {
-    await importBundle(mailBundle("switched-bundle"), SWITCH_BUNDLE);
-
-    const [template] = await selectMany<{ id: string }>(stack.db, templateResourcesTable, {
-      tenantId: tenantBAdmin.tenantId,
-      slug: "switched-bundle",
-    });
-    const linked = (await linkedResourcesOf(template?.id ?? "", tenantBAdmin)) as Record<
-      string,
-      { fileRefId?: string } | string
-    >;
-    expect(Object.keys(linked).sort()).toEqual(["logo", "offer"]);
-    const fileRefs = await selectMany<StoredFile>(stack.db, fileRefsTable, {
-      tenantId: tenantBAdmin.tenantId,
-    });
-    expect(fileRefs.length).toBeGreaterThanOrEqual(2);
-    expect(fileRefs.map((ref) => ref.storageKey).every(inTenant(tenantBAdmin))).toBe(true);
-    expect(await templateRows("switched-bundle")).toHaveLength(0);
+    const files = await selectMany<{ storageKey: string }>(stack.db, fileRefsTable, { tenantId });
+    // The uploaded source, its copy and the two files of the bundle.
+    expect(files).toHaveLength(4);
+    expect(files.every((file) => file.storageKey.startsWith(`${tenantId}/`))).toBe(true);
   });
 
   test.each([
     [
-      "resource-upload",
-      async () => {
-        const templateId = await createMailTemplate(tenantAAdmin, "nested-upload");
-        const sourceFileRefId = await uploadPng(tenantAAdmin);
-        const payload = { sourceFileRefId, templateId, key: "logo" };
-        return () => stack.http.writeErr(NESTED_UPLOAD, payload, tenantAAdmin);
-      },
+      "an upload",
+      "nested-upload",
+      async (admin: Caller) => logoFor(admin, (await admin.save(mail(freshSlug()))).id),
     ],
-    ["import-bundle", async () => () => importErr(mailBundle("nested-bundle"), NESTED_BUNDLE)],
-  ])(
-    "a normal handler cannot call %s through a nested ctx.dispatch.write",
-    async (_handler, arrange) => {
-      const call = await arrange();
-      const before = await snapshot();
-
-      const err = await call();
-
-      expect(err.httpStatus).toBe(500);
-      expect(err.message).toContain("has a pre-transaction phase");
-      await expectUnchanged(before);
-    },
-  );
+    ["a bundle import", "nested-bundle", async () => withFiles(freshSlug())],
+  ])("a normal handler cannot nest %s", async (_, handler, payloadFor) => {
+    const admin = as();
+    const payload = await payloadFor(admin);
+    const before = await snapshot();
+    expect(await admin.error(`${FIXTURE}:write:${handler}`, payload)).toMatchObject({
+      httpStatus: 500,
+      message: expect.stringContaining("has a pre-transaction phase"),
+    });
+    expect(await snapshot()).toEqual(before);
+  });
 });

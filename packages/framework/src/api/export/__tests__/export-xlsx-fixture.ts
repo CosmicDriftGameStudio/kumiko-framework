@@ -11,7 +11,7 @@ import {
   createTimestampField,
 } from "../../../engine/factories.ts";
 
-export const customerEntity = createEntity({
+const customerEntity = createEntity({
   name: "customer",
   table: "xl_customers",
   fields: {
@@ -19,7 +19,7 @@ export const customerEntity = createEntity({
   },
 });
 
-export const itemEntity = createEntity({
+const itemEntity = createEntity({
   name: "item",
   table: "xl_items",
   fields: {
@@ -183,6 +183,27 @@ export const exportFeature = defineFeature("xl", (r) => {
       // An invalid zone falls back to the zone of the request.
       { field: "closedAt", renderer: { format: "timestamp", timeZone: "Not/AZone" } },
     ],
+    table: { export: { xlsx: true } },
+  });
+});
+
+// Boot validation would reject this screen; the check of the route is the second line of defence.
+export const dispatchOnlyExportFeature = defineFeature("xd", (r) => {
+  const row = z.object({ id: z.string() });
+  r.queryHandler({
+    name: "rows",
+    schema: z.object({}),
+    access: OPEN_TO_ALL,
+    dispatchOnly: true,
+    outputSchema: z.object({ rows: z.array(row), nextCursor: z.string().nullable() }),
+    handler: async () => ({ rows: [{ id: "row-1" }], nextCursor: null }),
+  });
+  r.translations({ keys: {} });
+  r.screen({
+    id: "rows",
+    type: "projectionList",
+    query: "xd:query:rows",
+    columns: ["id"],
     table: { export: { xlsx: true } },
   });
 });

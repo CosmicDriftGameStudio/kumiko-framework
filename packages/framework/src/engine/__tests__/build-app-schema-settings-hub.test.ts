@@ -1,81 +1,45 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { consoleCallsFromNamespace } from "@cosmicdrift/kumiko-testing/helpers";
+import type { AppSchema } from "../../ui-types/index.ts";
 import { findNonJsonSafePath } from "../app-schema-json-safety.ts";
-import { validateBoot } from "../boot-validator.ts";
-import { buildAppSchema } from "../build-app-schema.ts";
 import { SETTINGS_HUB_FEATURE, SETTINGS_HUB_WORKSPACE } from "../build-config-feature-schema.ts";
-import { access, createSystemConfig, createTenantConfig } from "../config-helpers.ts";
+import { createSystemConfig, createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createRegistry } from "../registry.ts";
+import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
+import { appSchemaOf, featureOf, idsOf, maskedBilling } from "./_schema-fixtures.ts";
+import { listScreen, rawBooting, screenOf, stubQuery, textEntity } from "./boot-fixtures.ts";
 
-// A feature that opts config keys into the Settings-Hub via `mask`. platformFee
-// is a system-home key with a human writer (SystemAdmin); stripeKey is tenant-
-// home but its admin write-set cascades it up to the Plattform screen too.
-const billing = defineFeature("billing", (r) => {
-  r.config({
-    keys: {
-      stripeKey: createTenantConfig("text", { mask: { title: "billing.stripe-key" } }),
-      platformFee: createSystemConfig("number", {
-        write: access.systemAdmin,
-        mask: { title: "billing.platform-fee" },
-      }),
-    },
-  });
-});
-
-// A config key WITHOUT mask — internal plumbing, must not surface a hub.
-const plain = defineFeature("plain", (r) => {
-  r.config({ keys: { secret: createSystemConfig("text", {}) } });
-});
-
-const plaintext = {
-  type: "text",
-  allowPlaintext: "test fixture value, not personal data",
-} as const;
-
-function configFeature(app: ReturnType<typeof buildAppSchema>) {
-  return app.features.filter((f) => f.featureName === SETTINGS_HUB_FEATURE);
-}
+const hubsOf = (app: AppSchema) =>
+  app.features.filter((feature) => feature.featureName === SETTINGS_HUB_FEATURE);
 
 // An app with its own workspace, optionally placing the generated audience parents inline by
 // referencing config:nav:audience-<scope>.
-function placingShell(...audienceScopes: string[]) {
-  return defineFeature("shell", (r) => {
-    r.entity({ name: "thing", fields: { label: plaintext } });
-    r.screen({ id: "home", type: "entityList", entity: "thing", columns: ["label"] });
-    r.nav({ id: "home", label: "Home", screen: "home" });
-    r.workspace({
-      id: "main",
-      label: "Main",
-      nav: ["shell:nav:home", ...audienceScopes.map((s) => `config:nav:audience-${s}`)],
-    });
+function placing(...audienceScopes: string[]) {
+  const shell = defineFeature("shell", (r) => {
+    r.nav({ id: "home", label: "Home" });
+    const audiences = audienceScopes.map((scope) => `config:nav:audience-${scope}`);
+    r.workspace({ id: "main", label: "Main", nav: ["shell:nav:home", ...audiences] });
   });
+  return [shell, maskedBilling];
 }
 
-const placing = (...audienceScopes: string[]) =>
-  createRegistry([placingShell(...audienceScopes), billing]);
-
-function workspaceNavs(app: ReturnType<typeof buildAppSchema>, id: string): readonly string[] {
-  const ws = app.workspaces?.find((w) => w.definition.id === id);
-  if (ws === undefined) throw new Error(`no workspace "${id}"`);
-  return ws.navMembers;
-}
+const membersByWorkspace = (app: AppSchema) =>
+  Object.fromEntries(
+    app.workspaces?.map(({ definition, navMembers }) => [definition.id, [...navMembers].sort()]) ??
+      [],
+  );
 
 describe("buildAppSchema — Settings-Hub wiring", () => {
   test("app WITHOUT workspaces: hub screens/navs appear, app stays in no-filter mode", () => {
-    const app = buildAppSchema(createRegistry([billing]));
+    const app = appSchemaOf([maskedBilling]);
 
     // A workspace-less app must NOT gain workspaces, else the renderer flips into filter mode.
     expect(app.workspaces).toBeUndefined();
-
-    const config = configFeature(app);
-    expect(config).toHaveLength(1); // exactly one FeatureSchema, no duplicate
-    // billing has a tenant + a system masked key: two configEdit screens, two audience parents
-    expect(config[0]?.screens.map((s) => s.id).sort()).toEqual([
-      "billing-system",
-      "billing-tenant",
-    ]);
-    expect(config[0]?.navs?.map((n) => n.id).sort()).toEqual([
+    expect(hubsOf(app)).toHaveLength(1);
+    // A tenant + a system masked key: two configEdit screens, two audience parents.
+    const { screens, navs } = featureOf(app, SETTINGS_HUB_FEATURE);
+    expect(idsOf(screens)).toEqual(["billing-system", "billing-tenant"]);
+    expect(idsOf(navs)?.sort()).toEqual([
       "audience-system",
       "audience-tenant",
       "billing-system",
@@ -83,131 +47,125 @@ describe("buildAppSchema — Settings-Hub wiring", () => {
     ]);
   });
 
-  test("app WITH workspaces: originals kept + synthetic settings workspace appended", () => {
-    const app = buildAppSchema(placing());
-
-    expect(app.workspaces).toBeDefined();
-    expect(app.workspaces?.map((w) => w.definition.id).sort()).toEqual([
-      "main",
-      SETTINGS_HUB_WORKSPACE,
-    ]);
-    const settings = workspaceNavs(app, SETTINGS_HUB_WORKSPACE);
-    expect(settings).toContain("config:nav:audience-tenant");
-    expect(settings).toContain("config:nav:billing-tenant");
-    expect(workspaceNavs(app, "main")).toEqual(["shell:nav:home"]);
-  });
-
   test("merges into an existing `config` feature instead of duplicating it", () => {
     // Stand-in for the config bundled feature, which already owns a screen and nav.
     const configBundled = defineFeature(SETTINGS_HUB_FEATURE, (r) => {
-      r.entity({ name: "config-value", fields: { value: plaintext } });
-      r.screen({ id: "existing", type: "entityList", entity: "config-value", columns: ["value"] });
+      r.entity(textEntity("config-value", ["value"]));
+      r.screen(listScreen("existing", "config-value", ["value"]));
       r.nav({ id: "existing", label: "Existing", screen: "existing" });
     });
+    const app = appSchemaOf([configBundled, maskedBilling]);
 
-    const config = configFeature(buildAppSchema(createRegistry([configBundled, billing])));
-
-    expect(config).toHaveLength(1);
-    const screenIds = config[0]?.screens.map((s) => s.id);
-    expect(screenIds).toContain("existing");
-    expect(screenIds).toContain("billing-tenant");
-    const navIds = config[0]?.navs?.map((n) => n.id);
-    expect(navIds).toContain("existing");
-    expect(navIds).toContain("audience-tenant");
+    expect(hubsOf(app)).toHaveLength(1);
+    const { screens, navs } = featureOf(app, SETTINGS_HUB_FEATURE);
+    expect(idsOf(screens)).toEqual(expect.arrayContaining(["existing", "billing-tenant"]));
+    expect(idsOf(navs)).toEqual(expect.arrayContaining(["existing", "audience-tenant"]));
   });
 
-  test("non-breaking: config keys WITHOUT mask leave the schema hub-free", () => {
-    const app = buildAppSchema(createRegistry([plain]));
+  test("config keys WITHOUT mask leave the schema hub-free", () => {
+    const plain = defineFeature("plain", (r) => {
+      r.config({ keys: { secret: createSystemConfig("text", {}) } });
+    });
+    const app = appSchemaOf([plain]);
     expect(app.workspaces).toBeUndefined();
     // "plain" is not named "config", so no config FeatureSchema is synthesized at all.
-    expect(configFeature(app)).toHaveLength(0);
-  });
-
-  test("generated hub output (with workspace) stays JSON-safe", () => {
-    expect(findNonJsonSafePath(buildAppSchema(placing()), "app")).toBeNull();
+    expect(hubsOf(app)).toHaveLength(0);
   });
 });
 
-describe("buildAppSchema — Settings-Hub inline placement", () => {
-  test("a referenced audience parent gets that audience's children expanded in", () => {
-    const main = workspaceNavs(buildAppSchema(placing("system")), "main");
-    expect(main).toContain("config:nav:audience-system");
-    expect(main).toContain("config:nav:billing-system");
-    expect(main).toContain("shell:nav:home");
-  });
+describe("buildAppSchema — Settings-Hub placement", () => {
+  const system = ["config:nav:audience-system", "config:nav:billing-system"];
+  const tenant = ["config:nav:audience-tenant", "config:nav:billing-tenant"];
 
-  test("placing every audience suppresses the standalone settings switcher", () => {
-    const app = buildAppSchema(placing("system", "tenant"));
-    expect(app.workspaces?.map((w) => w.definition.id).sort()).toEqual(["main"]);
-    const main = workspaceNavs(app, "main");
-    expect(main).toContain("config:nav:billing-system");
-    expect(main).toContain("config:nav:billing-tenant");
-  });
-
-  test("partial placement keeps un-placed audiences in the standalone tab", () => {
-    const settings = workspaceNavs(buildAppSchema(placing("system")), SETTINGS_HUB_WORKSPACE);
-    expect(settings).toContain("config:nav:audience-tenant");
-    expect(settings).toContain("config:nav:billing-tenant");
-    // the placed (system) audience is NOT duplicated into the standalone tab
-    expect(settings).not.toContain("config:nav:audience-system");
-    expect(settings).not.toContain("config:nav:billing-system");
-  });
-
-  test("an app that places NO audience keeps the standalone tab whole", () => {
-    const settings = workspaceNavs(buildAppSchema(placing()), SETTINGS_HUB_WORKSPACE);
-    expect(settings).toContain("config:nav:audience-system");
-    expect(settings).toContain("config:nav:audience-tenant");
+  // A placed audience brings its children along and leaves the standalone settings tab.
+  test.each<[string[], Record<string, string[]>]>([
+    [[], { main: [], [SETTINGS_HUB_WORKSPACE]: [...system, ...tenant].sort() }],
+    [["system"], { main: system, [SETTINGS_HUB_WORKSPACE]: tenant }],
+    [["system", "tenant"], { main: [...system, ...tenant].sort() }],
+  ])("placing the audiences %j", (scopes, { main = [], ...standalone }) => {
+    const app = appSchemaOf(placing(...scopes));
+    expect(membersByWorkspace(app)).toEqual({ main: [...main, "shell:nav:home"], ...standalone });
+    expect(findNonJsonSafePath(app, "app")).toBeNull();
   });
 
   test("boot validation exempts the generated audience nav QNs but still catches typos", () => {
-    const ok = defineFeature("ok", (r) => {
-      r.config({ keys: { fee: createSystemConfig("number", { mask: { title: "ok.fee" } }) } });
-      r.workspace({ id: "w", label: "W", nav: ["config:nav:audience-system"] });
-      // mask.title is required, so this raw boot needs its translation.
-      r.translations({ keys: { "ok.fee": { en: "Fee" } } });
-    });
-    expect(() => validateBoot([ok])).not.toThrow();
+    const bootingWith = (nav: string) =>
+      rawBooting("app", (r) => {
+        r.config({ keys: { fee: createSystemConfig("number", { mask: { title: "app.fee" } }) } });
+        r.workspace({ id: "w", label: "W", nav: [nav] });
+        // mask.title is required, so this raw boot needs its translation.
+        r.translations({ keys: { "app.fee": { en: "Fee" } } });
+      });
+    expect(bootingWith("config:nav:audience-system")).not.toThrow();
+    expect(bootingWith("config:nav:audience-systemm")).toThrow(
+      /references nav "config:nav:audience-systemm"/,
+    );
+  });
 
-    const typo = defineFeature("typo", (r) => {
-      r.config({ keys: { fee: createSystemConfig("number", { mask: { title: "t.fee" } }) } });
-      r.workspace({ id: "w", label: "W", nav: ["config:nav:audience-systemm"] });
-    });
-    expect(() => validateBoot([typo])).toThrow(/references nav "config:nav:audience-systemm"/);
+  // maskedBilling has only system+tenant keys, so audience-user is never generated: the reference
+  // still boots but renders invisibly, hence the development warning.
+  test.each<[string, string, { authoringWarnings?: boolean }, unknown[]]>([
+    [
+      "a never-generated audience warns",
+      "user",
+      { authoringWarnings: true },
+      [expect.stringMatching(/config:nav:audience-user.*nie generiert/)],
+    ],
+    ["a generated audience does not", "tenant", { authoringWarnings: true }, []],
+    ["authoring warnings are off by default", "user", {}, []],
+  ])("dangling reference: %s", (_name, scope, options, expected) => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      appSchemaOf(placing(scope), options);
+      const messages = consoleCallsFromNamespace(warn, "kumiko").map((call) => String(call[0]));
+      expect(messages.filter((message) => message.includes("nie generiert"))).toEqual(
+        expected as string[],
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
-// billing has only system+tenant keys, so audience-user is never generated: the reference still
-// boots but renders invisibly, hence the development warning.
-describe("buildAppSchema — development warning for a dangling audience reference", () => {
-  function warnsFor(scope: string): string[] {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      buildAppSchema(placing(scope), { authoringWarnings: true });
-      return warn.mock.calls.map((c) => String(c[0]));
-    } finally {
-      warn.mockRestore();
-    }
-  }
+describe("select config key with optionsQuery: key → client schema → role projection", () => {
+  const optionsQuery = "catalog:query:model-options";
+  const catalog = defineFeature("catalog", (r) => {
+    r.queryHandler(stubQuery("model-options"));
+  });
+  const aiProvider = (vendorGroup?: string) =>
+    defineFeature("ai-provider", (r) => {
+      r.config({
+        keys: {
+          modelVendor: createTenantConfig("text", {
+            default: "",
+            group: vendorGroup,
+            mask: { title: "ai-provider.model-vendor" },
+          }),
+          model: createTenantConfig("select", {
+            mask: { title: "ai-provider.model" },
+            optionsQuery,
+            optionsQueryPayload: { vendor: { field: "modelVendor" }, modality: "text" },
+          }),
+        },
+      });
+    });
 
-  test("referencing a never-generated audience warns (dangling-ref)", () => {
-    expect(
-      warnsFor("user").some(
-        (m) => m.includes("config:nav:audience-user") && m.includes("nie generiert"),
-      ),
-    ).toBe(true);
+  test("the hub field carries options:[], the query and a payload ref to the generated field id", () => {
+    const app = appSchemaOf([catalog, aiProvider()]);
+    for (const schema of [app, projectAppSchemaForRoles(app, ["TenantAdmin"])]) {
+      const { screens } = featureOf(schema, SETTINGS_HUB_FEATURE);
+      expect(screenOf(screens, "ai-provider-tenant", "configEdit").fields["model"]).toMatchObject({
+        type: "select",
+        options: [],
+        optionsQuery,
+        optionsQueryPayload: { vendor: { field: "model-vendor" }, modality: "text" },
+      });
+    }
   });
 
-  test("referencing a generated audience does NOT trigger the dangling warning", () => {
-    expect(warnsFor("tenant").some((m) => m.includes("nie generiert"))).toBe(false);
-  });
-
-  test("authoring warnings are off by default — tests/prod boot stay silent", () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      buildAppSchema(placing("system"));
-      expect(consoleCallsFromNamespace(warn, "kumiko")).toHaveLength(0);
-    } finally {
-      warn.mockRestore();
-    }
+  test("a referenced key on another generated screen throws a clear error", () => {
+    expect(() => appSchemaOf([catalog, aiProvider("other-group")])).toThrow(
+      /ai-provider:config:model" optionsQueryPayload "vendor" references key "modelVendor", which is not on the same generated settings screen/,
+    );
   });
 });

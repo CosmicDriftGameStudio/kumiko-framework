@@ -90,7 +90,7 @@ describe("mail transport settings for tenant admins", () => {
     });
     expect(
       form.layout.sections.map((section) => ("title" in section ? section.title : "")),
-    ).toEqual([
+    ).toStrictEqual([
       "mail-foundation.settings",
       "mail-transport-smtp.settings",
       "mail-transport-smtp.settings.secrets",

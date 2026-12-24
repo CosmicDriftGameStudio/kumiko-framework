@@ -7,11 +7,9 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
-  DELIVERY_MODES,
   FOLLOW_DEFAULT,
   type RequestedMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
-import * as z from "zod";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
@@ -20,24 +18,8 @@ import { modeOfPreference, preferenceFieldsOfMode } from "./effective-delivery-m
 import { catalogDeliveryMode, categoryPreferenceType } from "./notification-catalog.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
 import { notificationPreferencesTable } from "./tables.ts";
+import type { RestorePlan } from "./unsubscribe-restore-plan.ts";
 import { clearPreference, upsertPreference } from "./upsert-preference.ts";
-
-// Where one tenant stood before the link switched the topic off: enough to put it back, and
-// signed into the undo token so the undo form can never carry its own values.
-export const restoreRowSchema = z.object({
-  notificationType: z.string().min(1),
-  mode: z.enum(DELIVERY_MODES),
-});
-
-export const restorePlanSchema = z.object({
-  // What the topic did, for the words on the undo button.
-  mode: z.enum(DELIVERY_MODES),
-  // What the undo writes; "default" when the person had no choice of their own for the topic.
-  own: z.enum([...DELIVERY_MODES, FOLLOW_DEFAULT]),
-  rows: z.array(restoreRowSchema).max(50),
-});
-
-export type RestorePlan = z.infer<typeof restorePlanSchema>;
 
 // Every name the category's notifications are stored under, former names included.
 export function namesInCategory(registry: Registry, category: string): readonly string[] {

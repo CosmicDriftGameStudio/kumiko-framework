@@ -1,16 +1,17 @@
-// Integration-style spec for runProdApp's envSchema boot-stage.
-// Focus: the env-validation path BEFORE any DB/Redis connection.
-// We never reach `requireEnv("DATABASE_URL")` here — invalid env
-// throws (via bootErrorReporter override) and KUMIKO_DRY_RUN_ENV
-// returns the dry-run handle without booting.
+// The env stage of runProdApp, before any connection: invalid env ends the boot with all errors at
+// once, KUMIKO_DRY_RUN_ENV answers without booting.
 
-import { describe, expect, it } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { composeEnvSchema, KumikoBootError } from "@cosmicdrift/kumiko-framework/env";
-import { runProdApp } from "@cosmicdrift/kumiko-server-runtime/run-prod-app";
+import {
+  type RunProdAppOptions,
+  runProdApp,
+} from "@cosmicdrift/kumiko-server-runtime/run-prod-app";
 import * as z from "zod";
 import { frameworkCoreEnvSchema } from "../env-schema.ts";
 import * as devServerPublicApi from "../index.ts";
+import { consoleOutput } from "./dev-server-stage.ts";
 
 const secretsFeature = defineFeature("secrets", (r) => {
   r.envSchema(
@@ -24,200 +25,122 @@ const secretsFeature = defineFeature("secrets", (r) => {
 });
 
 const authFeature = defineFeature("auth-email-password", (r) => {
-  r.envSchema(
-    z.object({
-      JWT_SECRET: z.string().min(32).describe("JWT signing key"),
-    }),
+  r.envSchema(z.object({ JWT_SECRET: z.string().min(32).describe("JWT signing key") }));
+});
+
+const features = [secretsFeature, authFeature];
+const extend = z.object({ STUDIO_ADMIN_EMAIL: z.email() });
+const envSchema = composeEnvSchema({ features, extend });
+
+test("both package entries export the same frameworkCoreEnvSchema", async () => {
+  const subpath = await import("@cosmicdrift/kumiko-dev-server/env-schema");
+  expect(devServerPublicApi.frameworkCoreEnvSchema).toBe(frameworkCoreEnvSchema);
+  expect(subpath.frameworkCoreEnvSchema).toBe(frameworkCoreEnvSchema);
+});
+
+type Boot = Partial<RunProdAppOptions> & Pick<RunProdAppOptions, "envSource">;
+
+const boot = (options: Boot) =>
+  runProdApp({ features: [], envSchema, pulumiPrefix: "studio", ...options });
+
+/** What the error reporter of a boot gets; the boot itself must fail with the same error. */
+async function bootError(options: Boot): Promise<KumikoBootError> {
+  const reported: KumikoBootError[] = [];
+  const failure = await boot({
+    ...options,
+    bootErrorReporter: (error) => {
+      reported.push(error);
+      throw error;
+    },
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
   );
-});
-
-const composed = composeEnvSchema({
-  features: [secretsFeature, authFeature],
-  extend: z.object({
-    STUDIO_ADMIN_EMAIL: z.email(),
-  }),
-});
-
-describe("public-export smoke", () => {
-  it("re-exports frameworkCoreEnvSchema via dev-server's package entry", () => {
-    expect(devServerPublicApi.frameworkCoreEnvSchema).toBe(frameworkCoreEnvSchema);
-  });
-
-  it("re-exports frameworkCoreEnvSchema via the env-schema subpath", async () => {
-    const viaSubpath = await import("@cosmicdrift/kumiko-dev-server/env-schema");
-    expect(viaSubpath.frameworkCoreEnvSchema).toBe(frameworkCoreEnvSchema);
-  });
-});
-
-async function captureLogs(run: () => Promise<void>): Promise<string> {
-  const logs: string[] = [];
-  const realLog = console.log;
-  console.log = (...args: unknown[]) => {
-    logs.push(args.map(String).join(" "));
-  };
-  try {
-    await run();
-  } finally {
-    console.log = realLog;
-  }
-  return logs.join("\n");
+  if (!(failure instanceof KumikoBootError)) throw new Error("the boot did not fail on its env");
+  expect(reported).toEqual([failure]);
+  return failure;
 }
 
-// Runs a boot that must report its env errors; returns what the reporter received and the handle.
-async function failedBoot(
-  boot: (bootErrorReporter: (err: KumikoBootError) => never) => Promise<unknown>,
-) {
-  let captured: KumikoBootError | undefined;
-  let handle: unknown;
-  try {
-    handle = await boot((err) => {
-      captured = err;
-      throw err;
+describe("runProdApp with invalid env", () => {
+  test("reports all errors at once, with the command that sets a missing value", async () => {
+    const { errors } = await bootError({
+      envSource: { JWT_SECRET: "short", STUDIO_ADMIN_EMAIL: "not-an-email" },
     });
-  } catch (err) {
-    expect(err).toBeInstanceOf(KumikoBootError);
-  }
-  expect(captured).toBeDefined();
-  return { error: captured!, handle };
-}
-
-describe("runProdApp envSchema integration", () => {
-  it("aggregates all env-errors at boot, not first-fail", async () => {
-    const { error } = await failedBoot((bootErrorReporter) =>
-      runProdApp({
-        features: [],
-        envSchema: composed,
-        pulumiPrefix: "studio",
-        envSource: {
-          // KUMIKO_SECRETS_MASTER_KEY_V1 missing
-          JWT_SECRET: "short", // invalid (min 32)
-          STUDIO_ADMIN_EMAIL: "not-an-email", // invalid format
-        },
-        bootErrorReporter,
-      }),
-    );
-
-    expect(error.errors.length).toBe(3);
-    const names = error.errors.map((e) => e.name).sort();
-    expect(names).toEqual(["JWT_SECRET", "KUMIKO_SECRETS_MASTER_KEY_V1", "STUDIO_ADMIN_EMAIL"]);
-    const kek = error.errors.find((e) => e.name === "KUMIKO_SECRETS_MASTER_KEY_V1");
-    expect(kek?.kind).toBe("missing");
-    expect(kek?.suggestion).toBe(
-      'Set via: pulumi config set --secret studioKumikoSecretsMasterKeyV1 "$(openssl rand -base64 32)"',
-    );
+    expect(errors.toSorted((a, b) => a.name.localeCompare(b.name))).toMatchObject([
+      { name: "JWT_SECRET" },
+      {
+        name: "KUMIKO_SECRETS_MASTER_KEY_V1",
+        kind: "missing",
+        suggestion:
+          'Set via: pulumi config set --secret studioKumikoSecretsMasterKeyV1 "$(openssl rand -base64 32)"',
+      },
+      { name: "STUDIO_ADMIN_EMAIL" },
+    ]);
   });
 
-  it("KUMIKO_DRY_RUN_ENV=human prints inventory and returns a dry-run handle", async () => {
-    const out = await captureLogs(async () => {
-      const handle = await runProdApp({
-        features: [],
-        envSchema: composed,
-        envSource: { KUMIKO_DRY_RUN_ENV: "human" },
-      });
-      expect(handle).toBeDefined();
+  test("names the framework core as source of its own variables", async () => {
+    const error = await bootError({
+      envSchema: composeEnvSchema({ core: frameworkCoreEnvSchema, features, extend }),
+      envSource: { PORT: "invalid-port" },
     });
-
-    expect(out).toContain("Required env-vars:");
-    expect(out).toContain("KUMIKO_SECRETS_MASTER_KEY_V1");
-    expect(out).toContain("(secrets)");
-    expect(out).toContain("JWT_SECRET");
-    expect(out).toContain("(auth-email-password)");
-    expect(out).toContain("STUDIO_ADMIN_EMAIL");
-    expect(out).toContain("(app)");
+    const errorOf = (name: string) => error.errors.find((entry) => entry.name === name);
+    expect(errorOf("PORT")).toMatchObject({ source: "framework-core", kind: "invalid" });
+    expect(errorOf("DATABASE_URL")).toMatchObject({ source: "framework-core", kind: "missing" });
+    const message = error.format();
+    expect(message).toContain("✗ DATABASE_URL (framework-core, required, missing)");
+    expect(message).toContain("✗ REDIS_URL (framework-core, required, missing)");
   });
 
-  it("KUMIKO_DRY_RUN_ENV=pulumi emits `pulumi config set` lines with prefix", async () => {
-    const out = await captureLogs(async () => {
-      await runProdApp({
-        features: [],
-        envSchema: composed,
-        pulumiPrefix: "studio",
-        envSource: { KUMIKO_DRY_RUN_ENV: "pulumi" },
-      });
+  test("the boot dry run fails too instead of reporting success", async () => {
+    const { errors } = await bootError({
+      features,
+      envSource: {
+        KUMIKO_DRY_RUN_ENV: "boot",
+        JWT_SECRET: "short",
+        STUDIO_ADMIN_EMAIL: "not-an-email",
+      },
     });
-
-    expect(out).toContain(
-      'pulumi config set --secret studioKumikoSecretsMasterKeyV1 "$(openssl rand -base64 32)"',
-    );
-    expect(out).toContain('pulumi config set studioStudioAdminEmail "<set-me>"');
+    expect(errors.length).toBeGreaterThanOrEqual(3);
   });
+});
 
-  it("composes frameworkCoreEnvSchema with feature schemas; reports core-source on missing PORT/DATABASE_URL", async () => {
-    const composedWithCore = composeEnvSchema({
-      core: frameworkCoreEnvSchema,
-      features: [secretsFeature, authFeature],
-      extend: z.object({ STUDIO_ADMIN_EMAIL: z.email() }),
+describe("KUMIKO_DRY_RUN_ENV", () => {
+  const inventory = [
+    "Required env-vars:",
+    "KUMIKO_SECRETS_MASTER_KEY_V1",
+    "(secrets)",
+    "JWT_SECRET",
+    "(auth-email-password)",
+    "STUDIO_ADMIN_EMAIL",
+    "(app)",
+  ];
+  const pulumiCommands = [
+    'pulumi config set --secret studioKumikoSecretsMasterKeyV1 "$(openssl rand -base64 32)"',
+    'pulumi config set studioStudioAdminEmail "<set-me>"',
+  ];
+  // Nothing listens on port 1: a connection attempt would fail the boot.
+  const validBoot = {
+    features,
+    migrations: false,
+    envSource: {
+      KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32).toString("base64"),
+      JWT_SECRET: "a".repeat(32),
+      STUDIO_ADMIN_EMAIL: "ops@example.com",
+      DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
+      REDIS_URL: "redis://127.0.0.1:1",
+    },
+  } satisfies Boot;
+
+  test.each<[string, string[], Boot]>([
+    ["human", inventory, { envSource: {} }],
+    ["1", inventory, { envSource: {} }],
+    ["pulumi", pulumiCommands, { envSource: {} }],
+    ["boot", ["boot validation OK"], validBoot],
+  ])("%s prints its report and returns a handle", async (mode, report, options) => {
+    const output = await consoleOutput("log", async () => {
+      const envSource = { ...options.envSource, KUMIKO_DRY_RUN_ENV: mode };
+      expect(await boot({ ...options, envSource })).toBeDefined();
     });
-    const { error } = await failedBoot((bootErrorReporter) =>
-      runProdApp({
-        features: [],
-        envSchema: composedWithCore,
-        pulumiPrefix: "studio",
-        // Everything else (core, feature and app vars) is missing.
-        envSource: { PORT: "invalid-port" },
-        bootErrorReporter,
-      }),
-    );
-
-    const port = error.errors.find((e) => e.name === "PORT");
-    expect(port?.source).toBe("framework-core");
-    expect(port?.kind).toBe("invalid");
-    const db = error.errors.find((e) => e.name === "DATABASE_URL");
-    expect(db?.source).toBe("framework-core");
-    expect(db?.kind).toBe("missing");
-    const formatted = error.format();
-    expect(formatted).toContain("✗ DATABASE_URL (framework-core, required, missing)");
-    expect(formatted).toContain("✗ REDIS_URL (framework-core, required, missing)");
-  });
-
-  it("KUMIKO_DRY_RUN_ENV=1 aliases to human-mode", async () => {
-    const out = await captureLogs(async () => {
-      await runProdApp({
-        features: [],
-        envSchema: composed,
-        envSource: { KUMIKO_DRY_RUN_ENV: "1" },
-      });
-    });
-    expect(out).toContain("Required env-vars:");
-  });
-
-  it("KUMIKO_DRY_RUN_ENV=boot runs validators + exits before DB-connect", async () => {
-    const out = await captureLogs(async () => {
-      const handle = await runProdApp({
-        features: [secretsFeature, authFeature],
-        envSchema: composed,
-        envSource: {
-          KUMIKO_DRY_RUN_ENV: "boot",
-          KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32).toString("base64"),
-          JWT_SECRET: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          STUDIO_ADMIN_EMAIL: "ops@example.com",
-          DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-          REDIS_URL: "redis://127.0.0.1:1",
-        },
-        migrations: false,
-      });
-      expect(handle).toBeDefined();
-    });
-    expect(out).toContain("boot validation OK");
-  });
-
-  // The boot dry-run returns a handle early on valid env (see above); it must not report success on
-  // invalid env, which would mean boot-mode bails out before validation.
-  it("KUMIKO_DRY_RUN_ENV=boot does not skip env-validation (no success handle on invalid env)", async () => {
-    const { error, handle } = await failedBoot((bootErrorReporter) =>
-      runProdApp({
-        features: [secretsFeature, authFeature],
-        envSchema: composed,
-        envSource: {
-          KUMIKO_DRY_RUN_ENV: "boot",
-          JWT_SECRET: "short",
-          STUDIO_ADMIN_EMAIL: "not-an-email",
-        },
-        bootErrorReporter,
-      }),
-    );
-
-    expect(handle).toBeUndefined();
-    expect(error.errors.length).toBeGreaterThanOrEqual(3);
+    for (const part of report) expect(output).toContain(part);
   });
 });

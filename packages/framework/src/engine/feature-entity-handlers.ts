@@ -103,6 +103,15 @@ function tryMapEntity(state: FeatureBuilderState, name: string, handlerName: str
   }
 }
 
+/** Maps the handlers that were registered before their entity; without it they skip its hooks. */
+export function mapRemainingHandlersToEntities(state: FeatureBuilderState, name: string): void {
+  for (const handlerName of Object.keys({ ...state.writeHandlers, ...state.queryHandlers })) {
+    if (state.handlerEntityMappings[handlerName] === undefined) {
+      tryMapEntity(state, name, handlerName);
+    }
+  }
+}
+
 // Typed callers cannot omit `access`; untyped ones (JS, designer output) must not get a
 // handler that silently falls through to the boot-time default-deny.
 function assertHandlerHasAccess(

@@ -53,6 +53,9 @@ export function createSignatureFeature(opts: SignatureOptions): FeatureDefinitio
   if (unfinishedKeepFor !== undefined) {
     computeCutoff(unfinishedKeepFor, Temporal.Instant.fromEpochMilliseconds(0));
   }
+  if (opts.linkSecret.trim() === "") {
+    throw new Error("createSignatureFeature: `linkSecret` must not be empty.");
+  }
   const signedInAccess = opts.access ?? DEFAULT_SIGNATURE_ACCESS;
   const requestEntity = createSignatureRequestEntity(
     opts.retention,

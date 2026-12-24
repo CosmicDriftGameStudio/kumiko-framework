@@ -6,7 +6,10 @@ import { FEATURE_DEFINITION_RULES } from "./boot-validator/definition-feature-ru
 import { collectingRegistrar, runDefinitionStep } from "./definition-violations.ts";
 import { createInitialFeatureBuilderState } from "./feature-builder-state.ts";
 import { buildConfigEventsJobsMethods } from "./feature-config-events-jobs.ts";
-import { buildEntityHandlerMethods } from "./feature-entity-handlers.ts";
+import {
+  buildEntityHandlerMethods,
+  mapRemainingHandlersToEntities,
+} from "./feature-entity-handlers.ts";
 import { buildProbeMethods } from "./feature-probes.ts";
 import { buildUiExtensionsMethods } from "./feature-ui-extensions.ts";
 import { isObjectArgument, throwObjectArgumentRequired } from "./object-form.ts";
@@ -128,6 +131,7 @@ export function defineFeature<const TName extends string, TExports = undefined>(
 
   // Undefined only while collecting definition violations; those features never reach the runtime.
   const exports = runDefinitionStep(name, "defineFeature", () => setup(registrar)) as TExports; // @cast-boundary engine-bridge
+  mapRemainingHandlersToEntities(state, name);
 
   return {
     name,

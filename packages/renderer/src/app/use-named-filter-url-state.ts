@@ -12,7 +12,9 @@ type NamedFilterScreen = Pick<
 >;
 
 /** The URL named filter is the only one a reset can remove; the default comes back right after. */
-export function namedFilterResetOf(urlState: ListUrlStateApi): (() => void) | undefined {
+export function namedFilterResetOf(
+  urlState: Pick<ListUrlStateApi, "namedFilter" | "setNamedFilter">,
+): (() => void) | undefined {
   return urlState.namedFilter === undefined ? undefined : () => urlState.setNamedFilter(undefined);
 }
 

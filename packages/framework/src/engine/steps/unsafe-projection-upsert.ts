@@ -16,6 +16,7 @@ import { executeRawQuery } from "../../db/queries/raw-sql.ts";
 import { quoteIdent } from "../../db/sql-identifier.ts";
 import { columnSqlNameOf } from "../../db/table-introspection.ts";
 import { tenantDbWriteRunner } from "../../db/tenant-db-runner.ts";
+import { AccessDeniedError } from "../../errors/index.ts";
 import { defineStep } from "../define-step.ts";
 import type { PipelineCtx, StepInstance, StepResolver } from "../types/step.ts";
 import { assertProjectionStepTarget } from "./_projection-target.ts";
@@ -53,6 +54,12 @@ defineStep<UnsafeProjectionUpsertArgs, void>({
         throw new Error(
           `unsafeProjectionUpsert: table has a tenantId column, so "tenantId" must be part of the conflict key \`on\``,
         );
+      }
+      // A system-mode connection may write across tenants on purpose.
+      if (ctx.db.mode !== "system" && resolvedRow[TENANT_ID_COLUMN] !== ctx.db.tenantId) {
+        throw new AccessDeniedError({
+          message: "unsafeProjectionUpsert: row.tenantId differs from the tenant of the connection",
+        });
       }
     }
 

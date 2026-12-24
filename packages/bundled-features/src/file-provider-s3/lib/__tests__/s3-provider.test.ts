@@ -106,7 +106,7 @@ describe("collectPaginatedKeys", () => {
     });
 
     expect(keys).toEqual(["a", "b", "c", "d", "e"]);
-    expect(requestedStartAfters).toEqual([undefined, "b", "d"]);
+    expect(requestedStartAfters).toStrictEqual([undefined, "b", "d"]);
   });
 
   test("an empty page stops the loop even if isTruncated is (incorrectly) true", async () => {

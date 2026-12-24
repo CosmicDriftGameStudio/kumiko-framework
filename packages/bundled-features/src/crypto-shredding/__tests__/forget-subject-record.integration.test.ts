@@ -247,7 +247,7 @@ describe('forget-subject for fields that belong to the record itself (whenAbsent
       code: PII_ERASED_SENTINEL,
       note: "kept note",
     });
-    expect(await idsWith("slip", "code", "gone-code")).toEqual([]);
+    expect(await idsWith("slip", "code", "gone-code")).toStrictEqual([]);
     expect(await detail("slip", ownedId)).toMatchObject(owned);
     expect(await idsWith("slip", "code", "owned-code")).toEqual([ownedId]);
   });

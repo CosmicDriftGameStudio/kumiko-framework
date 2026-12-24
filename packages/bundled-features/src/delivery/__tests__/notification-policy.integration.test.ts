@@ -1,463 +1,456 @@
-// The team default for email: who may set it, which messages it can cover, how it combines with a
-// person's own choice (a locked default is a floor, never a ceiling), and what the send job does with it.
+// The team default for email: who may set it, for everyone or for one role, which messages it can
+// cover, how it combines with a person's own choice (a locked default is a floor, never a ceiling),
+// and what the send job does with it.
 
-import { afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
-  createSystemDbView,
   createTenantDataDestroyDb,
+  createTenantDb,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createSystemUser,
   defineFeature,
-  type JobContext,
-  type NotifyJobDispatcher,
-  type TenantDataHookCtx,
+  type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTestEnvelopeCipher,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { seedUser } from "../../user/seeding.ts";
-import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
-import { createDeliveryFeature } from "../feature.ts";
-import { deliverySendJob } from "../jobs.ts";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
+import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
+import { generateDeterministicId } from "@cosmicdrift/kumiko-framework/utils";
+import { colleagueOf, outcomeOf, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import type { NotificationSettingsResult } from "@cosmicdrift/kumiko-types/notification-settings";
+import { type Account, storedTenant } from "../../__tests__/account-stage.ts";
+import { createInMemoryTransport } from "../../channel-email/index.ts";
+import { selectPoliciesForMembers } from "../db/queries/policies.ts";
+import { deliveryModeNow, deliverySendJob } from "../jobs.ts";
+import { catalogEntryOf } from "../notification-catalog.ts";
 import { notificationPolicyTenantDestroyHook } from "../policy-tenant-destroy.ts";
-import { deliveryAttemptsTable, notificationPoliciesTable } from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
-import type { ChannelResult, DeliveryService } from "../types.ts";
-import { scopedForTest } from "./scoped-delivery-service.ts";
+import { notificationPoliciesTable } from "../tables.ts";
+import { upsertPolicy } from "../upsert-policy.ts";
+import { DeliveryErrors, DeliveryHandlers, DeliveryQueries } from "../web/public-names.ts";
+import {
+  adminOf,
+  categoryTexts,
+  chooseMode,
+  DEADLINE,
+  deliverySuite,
+  FIRE,
+  LOGIN,
+  leaveTenant,
+  notice,
+  operator,
+  setTeamDefault,
+} from "./delivery-stage.ts";
+import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
 
-const tenantId: TenantId = testTenantId(741);
-const otherTenantId: TenantId = testTenantId(742);
-const cipher = createTestEnvelopeCipher();
-const CHANNELS = ["inApp", "email", "push"] as const;
-
-const sentTo: string[] = [];
-const probeChannels = defineFeature("probe-channels", (r) => {
+const badges = defineFeature("badges", (r) => {
   r.requires({ features: ["delivery"] });
-  for (const name of CHANNELS) {
-    r.applyExtension({
-      name: DELIVERY_CHANNEL_EXTENSION,
-      entity: name,
-      mode: "queued",
-      resolve: async (userId: string) => `${userId}@${name}.test`,
-      render: async () => ({ html: "<p>x</p>", subject: "x" }),
-      send: async (address: string): Promise<ChannelResult> => {
-        sentTo.push(address);
-        return { status: "sent" };
-      },
-    });
+  r.translations(categoryTexts({ badges: ["Badges", "Only in the app."] }));
+  r.notification({
+    name: "badge",
+    catalog: notice("badges", 1, { kind: "alarm", channels: { inApp: "on" } }),
+  });
+});
+
+const { stack, member, notify, jobContext, attemptsOf, mailsTo } = deliverySuite({
+  features: [badges],
+});
+
+const WHEN_UNREAD = { category: "deadlines", mode: "when-unread" };
+const NEVER = { category: "deadlines", mode: "never" };
+const LOCKED = { ...WHEN_UNREAD, locked: true };
+const REFUSED_BY_LOCK = `422 ${DeliveryErrors.lockedByPolicy}`;
+
+type PolicyRow = {
+  readonly id: string;
+  readonly role: string;
+  readonly category: string;
+  readonly mode: string | null;
+  readonly locked: boolean;
+  readonly setByUserId: string | null;
+};
+const policiesOf = (tenantId: TenantId) =>
+  selectMany<PolicyRow>(stack.db, notificationPoliciesTable, { tenantId });
+
+const setDefault = async (person: Account, policy: Record<string, unknown>, setter?: SessionUser) =>
+  outcomeOf(await setTeamDefault(stack, person, policy, setter));
+const choose = async (person: Account, type: string, mode: "immediate" | "when-unread" | "never") =>
+  outcomeOf(await chooseMode(stack, person, type, mode));
+
+/** What becomes of a mail to the person: "waits" for the unread check, "sent", or why it is not. */
+async function fateOfMail(person: Account, type = DEADLINE): Promise<string> {
+  const [job] = await notify(person, undefined, { type });
+  if (!job) {
+    const skipped = (await attemptsOf(person, type)).find(({ status }) => status === "skipped");
+    return `skipped:${skipped?.error}`;
   }
-});
-
-const NOTICE = "cat:notify:notice-a";
-const SECURITY = "cat:notify:security-a";
-const ALARM = "cat:notify:alarm-a";
-const catalogFeature = defineFeature("cat", (r) => {
-  r.requires({ features: ["delivery"] });
-  r.notification({
-    name: "notice-a",
-    catalog: {
-      kind: "notice",
-      category: "updates",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-  r.notification({
-    name: "security-a",
-    catalog: {
-      kind: "security",
-      category: "account",
-      channels: { email: "on", inApp: "on" },
-      timeToLiveMinutes: 60,
-    },
-  });
-  r.notification({
-    name: "alarm-a",
-    catalog: {
-      kind: "alarm",
-      category: "alerts",
-      channels: { email: "on" },
-      timeToLiveMinutes: 60,
-    },
-  });
-  r.notification({
-    name: "inapp-only-a",
-    catalog: {
-      kind: "alarm",
-      category: "appalerts",
-      channels: { inApp: "on" },
-      timeToLiveMinutes: 60,
-    },
-  });
-  r.notification({
-    name: "marketing-a",
-    requiresOptIn: true,
-    unsubscribe: true,
-    catalog: {
-      kind: "marketing",
-      category: "promos",
-      channels: { email: "off" },
-      timeToLiveMinutes: 60,
-    },
-  });
-});
-
-type Dispatched = { name: string; payload: Record<string, unknown> };
-const dispatched: Dispatched[] = [];
-const runner: NotifyJobDispatcher = {
-  async dispatch(name, payload) {
-    dispatched.push({ name, payload });
-    return "stub-job-id";
-  },
-};
-
-let service: DeliveryService;
-let counter = 0;
-
-const silentLog: Logger = {
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  debug: () => {},
-  child: () => silentLog,
-};
-
-function jobContext(delays: number[]): JobContext {
-  return {
-    canDefer: true,
-    defer: (delayMs: number) => {
-      delays.push(delayMs);
-      return { kind: "job-deferral", delayMs } as const;
-    },
-    db: stack.db,
-    registry: stack.registry,
-    services: { extensions: {}, configEncryption: cipher },
-    lifecycle: {},
-    obs: { log: silentLog },
-    systemDb: createSystemDbView(
-      createTenantDb({
-        db: stack.db,
-        tenantId,
-        mode: "system",
-        reason: "test: job context mirrors the systemScope() grant",
-        grants: { unsafeRaw: { reason: "test: job context", grants: ["unsafeRaw"] } },
-      }),
-    ),
-  } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
+  let waits = false;
+  const onDefer = () => {
+    waits = true;
+  };
+  const sentBefore = mailsTo(person).length;
+  await deliverySendJob(job, jobContext(person.tenantId, { canDefer: true, onDefer }));
+  if (waits) return "waits";
+  return mailsTo(person).length > sentBefore ? "sent" : "lost";
 }
 
-const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures(), createDeliveryFeature(), probeChannels, catalogFeature],
-  extraContext: (deps) => {
-    const ctx = createDeliveryTestContext(deps, {
-      jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
-      addressCipher: cipher,
-    });
-    service = scopedForTest(ctx.deliveryService);
-    return ctx;
-  },
-}));
+describe("who may set a team default, and what it may cover", () => {
+  test("a member is refused; an admin stores one row that names the latest setter", async () => {
+    const person = await member();
+    const { tenantId } = person;
+    const [first, second] = [adminOf(person), adminOf(person)];
 
-beforeAll(async () => {
-  await unsafePushTables(stack.db, { inAppMessagesTable });
-});
+    expect(await setDefault(person, LOCKED, person)).toBe("403 access_denied");
+    expect(await policiesOf(tenantId)).toEqual([]);
 
-beforeEach(() => {
-  dispatched.length = 0;
-  sentTo.length = 0;
-});
-
-afterEach(() => setSystemTime());
-
-async function newMember(): Promise<string> {
-  counter += 1;
-  const { id } = await seedUser(stack.db, {
-    email: `policy-${counter}@example.com`,
-    displayName: `Policy ${counter}`,
-    passwordHash: "x",
-    emailVerified: true,
-  });
-  await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
-  await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
-  return id;
-}
-
-const owner = createTestUser({ id: 7001, tenantId, roles: ["TenantAdmin"] });
-
-type Mode = "immediate" | "when-unread" | "never";
-
-const setPolicy = (
-  category: string,
-  mode: Mode | null,
-  locked = false,
-  channel = "email",
-  caller = owner,
-) => stack.http.write("delivery:write:set-policy", { category, channel, mode, locked }, caller);
-
-const setOwnMode = (userId: string, notificationType: string, mode: Mode, channel = "email") =>
-  stack.http.write(
-    "delivery:write:set-preference",
-    { notificationType, channel, mode },
-    createTestUser({ id: userId, tenantId }),
-  );
-
-async function notifyUser(type: string, userId: string): Promise<void> {
-  dispatched.length = 0;
-  await service.notify(
-    type,
-    { to: userId, data: { title: "T", body: "B" } },
-    createSystemUser(tenantId),
-    tenantId,
-  );
-}
-
-type AttemptRow = {
-  readonly channel: string;
-  readonly status: string;
-  readonly error: string | null;
-};
-
-async function emailOutcome(type: string, userId: string): Promise<string | undefined> {
-  const rows = await selectMany<AttemptRow & { recipientId: string | null }>(
-    stack.db,
-    deliveryAttemptsTable,
-    { notificationType: type },
-  );
-  const row = rows.filter((r) => r.recipientId === userId && r.channel === "email").at(-1);
-  if (row === undefined) return undefined;
-  return row.error ? `${row.status}:${row.error}` : row.status;
-}
-
-// What the email send job does right after queueing: "waits" while it is parked for the unread
-// check, otherwise the mail goes out (or is skipped) at once.
-async function emailJobNow(): Promise<"waits" | "ran"> {
-  const job = dispatched.find(
-    (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
-  );
-  if (job === undefined) throw new Error("no email job was queued");
-  const delays: number[] = [];
-  await deliverySendJob(job.payload, jobContext(delays));
-  return delays.length > 0 ? "waits" : "ran";
-}
-
-describe("who may set a team default", () => {
-  test("a member is refused, an admin may", async () => {
-    const member = createTestUser({ id: await newMember(), tenantId, roles: ["Member"] });
-    expect((await setPolicy("updates", "when-unread", true, "email", member)).ok).toBe(false);
-    expect((await setPolicy("updates", "when-unread", true)).ok).toBe(true);
-  });
-
-  test("the row names the person who set it", async () => {
-    await setPolicy("updates", "immediate");
-    const rows = await selectMany<{
-      category: string;
-      channel: string;
-      mode: string;
-      locked: boolean;
-      setByUserId: string | null;
-    }>(stack.db, notificationPoliciesTable, { tenantId, category: "updates", channel: "email" });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      mode: "immediate",
-      locked: false,
-      setByUserId: String(owner.id),
-    });
-  });
-
-  test("setting it again changes the one row instead of adding another", async () => {
-    await setPolicy("updates", "immediate");
-    await setPolicy("updates", "when-unread", true);
-    const rows = await selectMany<{ mode: string; locked: boolean }>(
-      stack.db,
-      notificationPoliciesTable,
-      {
-        tenantId,
-        category: "updates",
-        channel: "email",
-      },
+    expect(await setDefault(person, { ...LOCKED, mode: "immediate", locked: false }, first)).toBe(
+      "200",
     );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ mode: "when-unread", locked: true });
-  });
-});
+    const row = { category: "deadlines", channel: "email", role: "" };
+    expect(await policiesOf(tenantId)).toEqual([
+      expect.objectContaining({ ...row, mode: "immediate", locked: false, setByUserId: first.id }),
+    ]);
 
-describe("what a team default may cover", () => {
+    expect(await setDefault(person, LOCKED, second)).toBe("200");
+    expect(await policiesOf(tenantId)).toEqual([
+      expect.objectContaining({
+        ...row,
+        mode: "when-unread",
+        locked: true,
+        setByUserId: second.id,
+      }),
+    ]);
+  });
+
   test.each([
-    ["security", "account", "email"],
-    ["marketing", "promos", "email"],
-    ["an unknown category", "nope", "email"],
-    ["a channel other than email", "updates", "push"],
-    ["a category that only exists in the app", "appalerts", "email"],
-  ])("%s is refused", async (_label, category, channel) => {
-    expect((await setPolicy(category, "immediate", true, channel)).ok).toBe(false);
+    ["security", "logins", "email", DeliveryErrors.policyKindNotAllowed],
+    ["marketing", "promos", "email", DeliveryErrors.policyKindNotAllowed],
+    ["an unknown category", "nope", "email", DeliveryErrors.unknownCategory],
+    ["push", "deadlines", "push", DeliveryErrors.policyChannelNotAllowed],
+    ["the list in the app", "deadlines", "inApp", DeliveryErrors.policyChannelNotAllowed],
+    ["a category only in the app", "badges", "email", DeliveryErrors.policyChannelNotAllowed],
+  ])("%s is refused", async (_what, category, channel, reason) => {
+    const person = await member();
+    const policy = { category, channel, mode: "immediate", locked: true };
+
+    expect(await setDefault(person, policy)).toBe(`422 ${reason}`);
+    expect(await policiesOf(person.tenantId)).toEqual([]);
   });
 
-  test("when-unread is refused for a category without an in-app message", async () => {
-    expect((await setPolicy("alerts", "when-unread")).ok).toBe(false);
-    expect((await setPolicy("alerts", "immediate", true)).ok).toBe(true);
-    await setPolicy("alerts", null);
-  });
-});
+  test("when-unread needs a message in the app", async () => {
+    const person = await member();
+    const fires = { category: "fires", locked: true };
 
-describe("a team default in the send gate", () => {
-  beforeEach(async () => {
-    await setPolicy("updates", null);
-  });
-
-  test("a locked when-unread default reaches everyone without an own choice", async () => {
-    await setPolicy("updates", "when-unread", true);
-    const userId = await newMember();
-    await notifyUser(NOTICE, userId);
-    expect(await emailOutcome(NOTICE, userId)).toBe("queued");
-    expect(await emailJobNow()).toBe("waits");
-  });
-
-  test("a person who chose immediate keeps it under a locked when-unread default", async () => {
-    const userId = await newMember();
-    expect((await setOwnMode(userId, NOTICE, "immediate")).ok).toBe(true);
-    await setPolicy("updates", "when-unread", true);
-    await notifyUser(NOTICE, userId);
-    expect(await emailJobNow()).toBe("ran");
-    expect(sentTo).toEqual([`${userId}@email.test`]);
-  });
-
-  test("a stored lower choice does not go below the lock, and applies again when the default is dropped", async () => {
-    const userId = await newMember();
-    expect((await setOwnMode(userId, NOTICE, "never")).ok).toBe(true);
-
-    await setPolicy("updates", "when-unread", true);
-    await notifyUser(NOTICE, userId);
-    expect(await emailOutcome(NOTICE, userId)).toBe("queued");
-    expect(await emailJobNow()).toBe("waits");
-
-    await setPolicy("updates", null);
-    await notifyUser(NOTICE, userId);
-    expect(await emailOutcome(NOTICE, userId)).toBe("skipped:preference_disabled");
-  });
-
-  test("an unlocked default only replaces the catalog, the own choice wins", async () => {
-    await setPolicy("updates", "when-unread", false);
-    const quiet = await newMember();
-    await setOwnMode(quiet, NOTICE, "never");
-    await notifyUser(NOTICE, quiet);
-    expect(await emailOutcome(NOTICE, quiet)).toBe("skipped:preference_disabled");
-
-    const untouched = await newMember();
-    await notifyUser(NOTICE, untouched);
-    expect(await emailJobNow()).toBe("waits");
-  });
-
-  test("a default of never keeps the mail off for people without an own choice", async () => {
-    await setPolicy("updates", "never", false);
-    const userId = await newMember();
-    await notifyUser(NOTICE, userId);
-    expect(await emailOutcome(NOTICE, userId)).toBe("skipped:preference_disabled");
-    await setOwnMode(userId, NOTICE, "immediate");
-    await notifyUser(NOTICE, userId);
-    expect(await emailOutcome(NOTICE, userId)).toBe("queued");
-  });
-
-  test("a wildcard row cannot undercut a locked default", async () => {
-    await setPolicy("updates", "when-unread", true);
-    const userId = await newMember();
-    // Stored before the lock as far as the gate can tell: the handler would refuse it now.
-    await stack.http.writeOk(
-      "delivery:write:unsubscribe-user",
-      { userId, notificationType: NOTICE, channel: "email" },
-      createTestUser({ id: 9, tenantId, roles: ["SystemAdmin"] }),
+    expect(await setDefault(person, { ...fires, mode: "when-unread" })).toBe(
+      `422 ${DeliveryErrors.whenUnreadNotPossible}`,
     );
-    await notifyUser(NOTICE, userId);
-    expect(await emailJobNow()).toBe("waits");
-  });
-
-  test("security and alarm ignore a default that does not belong to them", async () => {
-    await setPolicy("updates", "never", true);
-    const userId = await newMember();
-    await notifyUser(SECURITY, userId);
-    expect(await emailOutcome(SECURITY, userId)).toBe("queued");
-    await notifyUser(ALARM, userId);
-    expect(await emailOutcome(ALARM, userId)).toBe("queued");
-  });
-
-  test("a default of another tenant does not apply", async () => {
-    const stranger = createTestUser({ id: 7002, tenantId: otherTenantId, roles: ["TenantAdmin"] });
-    await setPolicy("updates", "never", true, "email", stranger);
-    const userId = await newMember();
-    await notifyUser(NOTICE, userId);
-    expect(await emailOutcome(NOTICE, userId)).toBe("queued");
+    expect(await setDefault(person, { ...fires, mode: "immediate" })).toBe("200");
   });
 });
 
-describe("own choice below and above a locked default", () => {
-  beforeEach(async () => {
-    await setPolicy("updates", "when-unread", true);
-  });
-  afterEach(async () => {
-    await setPolicy("updates", null);
+describe("a team default and the choice of a person", () => {
+  test.each([
+    { own: undefined, policy: LOCKED, fate: "waits" },
+    { own: "immediate", policy: LOCKED, fate: "sent" },
+    { own: "never", policy: LOCKED, fate: "waits" },
+    { own: undefined, policy: WHEN_UNREAD, fate: "waits" },
+    { own: "never", policy: WHEN_UNREAD, fate: "skipped:preference_disabled" },
+    { own: undefined, policy: NEVER, fate: "skipped:preference_disabled" },
+    { own: "immediate", policy: NEVER, fate: "sent" },
+  ] as const)("own choice $own under $policy: $fate", async ({ own, policy, fate }) => {
+    const person = await member(own);
+    expect(await setDefault(person, policy)).toBe("200");
+    expect(await fateOfMail(person)).toBe(fate);
   });
 
-  test("below the lock is refused with the person who set it named", async () => {
-    const userId = await newMember();
-    const refused = await setOwnMode(userId, NOTICE, "never");
-    expect(refused.ok).toBe(false);
-    expect(JSON.stringify(await refused.json())).toContain(String(owner.id));
-    expect((await setOwnMode(userId, "category:updates", "never")).ok).toBe(false);
+  test("a lower choice applies again when the default is dropped", async () => {
+    const person = await member("never");
+    await setDefault(person, LOCKED);
+    expect(await fateOfMail(person)).toBe("waits");
+
+    expect(await setDefault(person, { ...LOCKED, mode: null })).toBe("200");
+
+    expect(await fateOfMail(person)).toBe("skipped:preference_disabled");
+  });
+
+  test("an unsubscribe cannot undercut a locked default", async () => {
+    const person = await member();
+    await setDefault(person, LOCKED);
+
+    await stack.http.writeOk(
+      DeliveryHandlers.unsubscribeUser,
+      { userId: person.id, notificationType: DEADLINE, channel: "email" },
+      colleagueOf(person, ["SystemAdmin"]),
+    );
+
+    expect(await fateOfMail(person)).toBe("waits");
+  });
+
+  test("security, alarms and other tenants ignore a default that is not theirs", async () => {
+    const person = await member();
+    const stranger = await member();
+    await setDefault(person, { ...NEVER, locked: true });
+
+    expect(await fateOfMail(person)).toBe("skipped:preference_disabled");
+    expect(await fateOfMail(person, LOGIN)).toBe("sent");
+    expect(await fateOfMail(person, FIRE)).toBe("sent");
+    expect(await fateOfMail(stranger)).toBe("sent");
+  });
+
+  test("only a choice below the lock is refused, and it names who set the lock", async () => {
+    const person = await member();
+    const lead = adminOf(person);
+    await setDefault(person, LOCKED, lead);
+
+    const refused = await chooseMode(stack, person, DEADLINE, "never");
+    expect(await refused.clone().text()).toContain(lead.id);
+    expect(await outcomeOf(refused)).toBe(REFUSED_BY_LOCK);
+    expect(await choose(person, "category:deadlines", "never")).toBe(REFUSED_BY_LOCK);
+    const switchedOff = { notificationType: DEADLINE, channel: "email", enabled: false };
     expect(
-      (
-        await stack.http.write(
-          "delivery:write:set-preference",
-          { notificationType: NOTICE, channel: "email", enabled: false },
-          createTestUser({ id: userId, tenantId }),
-        )
-      ).ok,
-    ).toBe(false);
-  });
+      await outcomeOf(await stack.http.write(DeliveryHandlers.setPreference, switchedOff, person)),
+    ).toBe(REFUSED_BY_LOCK);
 
-  test("at the lock and above it is accepted", async () => {
-    const userId = await newMember();
-    expect((await setOwnMode(userId, NOTICE, "when-unread")).ok).toBe(true);
-    expect((await setOwnMode(userId, NOTICE, "immediate")).ok).toBe(true);
-  });
-
-  test("a lock on one category does not stop settings for another", async () => {
-    const userId = await newMember();
-    expect((await setOwnMode(userId, ALARM, "never")).ok).toBe(true);
+    expect(await choose(person, DEADLINE, "when-unread")).toBe("200");
+    expect(await choose(person, DEADLINE, "immediate")).toBe("200");
+    expect(await choose(person, FIRE, "never")).toBe("200");
   });
 });
 
-describe("tenant deletion", () => {
-  test("removes the team defaults of that tenant and keeps those of another", async () => {
-    await setPolicy("updates", "when-unread", true);
-    const stranger = createTestUser({ id: 7003, tenantId: otherTenantId, roles: ["TenantAdmin"] });
-    await setPolicy("updates", "immediate", false, "email", stranger);
+/** The modes of the team defaults that hold for each of `people`. */
+async function defaultsFor(...people: readonly Account[]) {
+  const tenantId = people[0]?.tenantId ?? operator.tenantId;
+  const db = createTenantDb({ db: stack.db, tenantId, mode: "tenant" });
+  const ids = people.map(({ id }) => id);
+  const read = await selectPoliciesForMembers(db, tenantId, ids);
+  return ids.map((id) => (read.get(id) ?? []).map(({ mode }) => mode));
+}
 
-    const ctx: TenantDataHookCtx = {
-      db: createTenantDataDestroyDb({
-        db: stack.db,
-        tenantId,
-        grants: {
-          unsafeRaw: { reason: "test: destroy hook of the team defaults", grants: ["unsafeRaw"] },
-        },
-      }),
-      registry: stack.registry,
+type TeamView = {
+  readonly role: string;
+  readonly roles: readonly { role: string; count: number; hasOwnDefault: boolean }[];
+  readonly categories: readonly {
+    category: string;
+    effectiveMode: string;
+    lockedForAll: boolean;
+    policy: { mode: string } | null;
+  }[];
+};
+/** The team screen of a role, or of everyone, with the row of the deadlines. */
+async function teamScreen(onStack: TestStack, person: Account, role = "") {
+  const { teamNotificationSettings } = DeliveryQueries;
+  const view = await onStack.http.queryOk<TeamView>(
+    teamNotificationSettings,
+    { role },
+    adminOf(person),
+  );
+  const deadlines = view.categories.find(({ category }) => category === "deadlines");
+  return {
+    role: view.role,
+    roles: view.roles,
+    policy: deadlines?.policy?.mode ?? null,
+    effective: deadlines?.effectiveMode,
+    lockedForAll: deadlines?.lockedForAll,
+  };
+}
+
+describe("a default for one role", () => {
+  const INTERN = "Praktikum";
+  const internsNever = { ...NEVER, role: INTERN };
+  const intern = (tenantId?: TenantId) =>
+    member(undefined, { roles: [INTERN], ...(tenantId && { tenantId }) });
+
+  test("only an admin of the tenant sets it, only for a role somebody holds there", async () => {
+    const person = await intern();
+    const stranger = await member();
+    const unknownRole = `422 ${DeliveryErrors.unknownRole}`;
+
+    expect(await setDefault(person, { ...NEVER, role: "Ghost" })).toBe(unknownRole);
+    expect(await setDefault(person, internsNever, person)).toBe("403 access_denied");
+    expect(await setDefault(stranger, internsNever)).toBe(unknownRole);
+    expect(await policiesOf(person.tenantId)).toEqual([]);
+    expect(await policiesOf(stranger.tenantId)).toEqual([]);
+
+    expect(await setDefault(person, internsNever)).toBe("200");
+  });
+
+  test("it holds for everyone with the role, also newcomers, and for nobody else", async () => {
+    const person = await intern();
+    const { tenantId } = person;
+    const clerk = await member(undefined, { roles: ["Sachbearbeitung"], tenantId });
+    await setDefault(person, internsNever);
+    const newcomer = await intern(tenantId);
+
+    expect(await defaultsFor(person, clerk, newcomer)).toEqual([["never"], [], ["never"]]);
+  });
+
+  test("the team screen counts occurring roles; a set default stays until removed", async () => {
+    const person = await intern();
+    const second = await intern(person.tenantId);
+    const clerk = await member(undefined, {
+      roles: ["Sachbearbeitung"],
+      tenantId: person.tenantId,
+    });
+    const rolesNow = async () => (await teamScreen(stack, person, INTERN)).roles;
+    expect(await rolesNow()).toEqual([
+      { role: INTERN, count: 2, hasOwnDefault: false },
+      { role: "Sachbearbeitung", count: 1, hasOwnDefault: false },
+    ]);
+
+    await setDefault(person, internsNever);
+    for (const leaver of [person, second, clerk]) await leaveTenant(stack, leaver);
+    expect(await teamScreen(stack, person, INTERN)).toMatchObject({
+      role: INTERN,
+      roles: [{ role: INTERN, count: 0, hasOwnDefault: true }],
+      policy: "never",
+    });
+
+    expect(await setDefault(person, { ...internsNever, mode: null })).toBe("200");
+    expect(await teamScreen(stack, person, INTERN)).toMatchObject({ role: "", roles: [] });
+  });
+
+  test("under a default fixed for all the screen shows what really applies", async () => {
+    const person = await intern();
+    await setDefault(person, { category: "deadlines", mode: "immediate", locked: true });
+    expect(await setDefault(person, internsNever)).toBe("200");
+
+    expect(await teamScreen(stack, person, INTERN)).toMatchObject({
+      lockedForAll: true,
+      policy: "never",
+      effective: "immediate",
+    });
+  });
+
+  test("it has its own row; the one for everybody stays as it was for all others", async () => {
+    const person = await intern();
+    const clerk = await member(undefined, { tenantId: person.tenantId });
+    await setDefault(person, LOCKED);
+    await setDefault(person, { ...internsNever, mode: "immediate", locked: true });
+
+    const rows = await policiesOf(person.tenantId);
+    const everybody = generateDeterministicId(
+      "delivery:notification-policy",
+      `${person.tenantId}|deadlines|email`,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.find(({ role }) => role === "")?.id).toBe(everybody);
+    expect(rows.find(({ role }) => role === INTERN)?.id).not.toBe(everybody);
+    expect(await defaultsFor(clerk)).toEqual([["when-unread"]]);
+  });
+
+  test("a rebuild from events written before roles existed gives the empty role", async () => {
+    const person = await member();
+    await setDefault(person, LOCKED);
+    const [created] = await storedEvents(stack.db, {
+      tenantId: person.tenantId,
+      aggregateType: "notification-policy",
+    });
+    if (!created) throw new Error("expected the policy create event");
+    const { role, ...payload } = created.payload;
+    expect(role).toBe("");
+    const tenantId = await storedTenant(stack);
+    await append(stack.db, {
+      aggregateId: crypto.randomUUID(),
+      aggregateType: "notification-policy",
       tenantId,
-    };
-    const result = await notificationPolicyTenantDestroyHook(ctx);
-    expect(result.done).toBe(true);
-    expect(await selectMany(stack.db, notificationPoliciesTable, { tenantId })).toHaveLength(0);
+      expectedVersion: 0,
+      type: created.type,
+      payload: { ...payload, ...("tenantId" in payload && { tenantId }) },
+      metadata: { userId: "system" },
+    });
+
+    await rebuildProjection("delivery:projection:notification-policy-entity", {
+      db: stack.db,
+      registry: stack.registry,
+    });
+
+    expect(await policiesOf(tenantId)).toEqual([
+      expect.objectContaining({ role: "", mode: "when-unread", locked: true }),
+    ]);
+  });
+});
+
+test("deleting a tenant removes its team defaults and keeps those of another", async () => {
+  const person = await member();
+  const stranger = await member();
+  await setDefault(person, LOCKED);
+  await setDefault(stranger, NEVER);
+
+  const { tenantId } = person;
+  const result = await notificationPolicyTenantDestroyHook({
+    db: createTenantDataDestroyDb({
+      db: stack.db,
+      tenantId,
+      grants: {
+        unsafeRaw: { reason: "test: destroy hook of the team defaults", grants: ["unsafeRaw"] },
+      },
+    }),
+    registry: stack.registry,
+    tenantId,
+  });
+
+  expect(result.done).toBe(true);
+  expect(await policiesOf(tenantId)).toEqual([]);
+  expect(await policiesOf(stranger.tenantId)).toHaveLength(1);
+});
+
+// The catalog allows the list in the app, but this app does not mount it: nothing is read there.
+describe("an app without the list in the app", () => {
+  const { stack: mailOnly, member: mailMember } = deliverySuite({
+    channels: [
+      createPlainFallbackEmailFeature({
+        transport: createInMemoryTransport(),
+        resolveEmail: async () => null,
+      }),
+    ],
+  });
+  const ownScreen = async (person: Account) => {
+    const { categories } = await mailOnly.http.queryOk<NotificationSettingsResult>(
+      DeliveryQueries.notificationSettings,
+      {},
+      person,
+    );
+    const deadlines = categories.find(({ category }) => category === "deadlines");
+    const email = deadlines?.perTenant[0]?.channels.find(({ channel }) => channel === "email");
+    return { whenUnreadChannels: deadlines?.whenUnreadChannels, email };
+  };
+
+  test("only if unread is neither offered nor accepted", async () => {
+    const person = await mailMember();
+    const refused = `422 ${DeliveryErrors.whenUnreadNotPossible}`;
+
+    expect((await ownScreen(person)).whenUnreadChannels).toEqual([]);
+    const own = await chooseMode(mailOnly, person, "category:deadlines", "when-unread");
+    expect(await outcomeOf(own)).toBe(refused);
+    expect(await outcomeOf(await setTeamDefault(mailOnly, person, WHEN_UNREAD))).toBe(refused);
+  });
+
+  test("a fixed default from before the refusal sends at once, as the screens say", async () => {
+    const person = await mailMember();
+    const { id, tenantId } = person;
+    const db = createTenantDb({ db: mailOnly.db, tenantId, mode: "tenant" });
+    const old = { ...LOCKED, mode: "when-unread", channel: "email" } as const;
+    const stored = await upsertPolicy(db, adminOf(person), { ...old, tenantId, setByUserId: null });
+    expect(stored.isSuccess).toBe(true);
+
+    const entry = catalogEntryOf(mailOnly.registry, DEADLINE);
+    if (entry === undefined) throw new Error("the notification has a catalog entry");
+    const message = {
+      notificationType: DEADLINE,
+      channelName: "email",
+      priority: "normal",
+    } as const;
     expect(
-      await selectMany(stack.db, notificationPoliciesTable, { tenantId: otherTenantId }),
-    ).toHaveLength(1);
+      await deliveryModeNow(message, mailOnly.db, mailOnly.registry, tenantId, id, entry),
+    ).toBe("immediate");
+    expect((await ownScreen(person)).email).toMatchObject({
+      effective: "immediate",
+      teamDefault: "immediate",
+      locked: true,
+    });
+    expect(await teamScreen(mailOnly, person)).toMatchObject({
+      policy: "immediate",
+      effective: "immediate",
+    });
   });
 });

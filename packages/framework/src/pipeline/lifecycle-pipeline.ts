@@ -63,6 +63,7 @@ export type LifecycleHooks = {
     result: SaveContext,
     context: HandlerContext,
     phase?: HookPhase,
+    source?: HookSource,
   ): Promise<void>;
 
   // Returns every child the onDelete cascade deleted, across all levels.
@@ -70,6 +71,7 @@ export type LifecycleHooks = {
     handlerName: string,
     payload: DeleteContext,
     context: HandlerContext,
+    source?: HookSource,
   ): Promise<readonly DeleteContext[]>;
 
   // Entity postDelete hooks only: cascaded children have no handler of their own.
@@ -84,6 +86,7 @@ export type LifecycleHooks = {
     payload: DeleteContext,
     context: HandlerContext,
     phase?: HookPhase,
+    source?: HookSource,
   ): Promise<void>;
 
   // Fire the batch-level system hooks once per dispatcher batch, after all
@@ -93,6 +96,9 @@ export type LifecycleHooks = {
   runPostDeleteBatch(payloads: readonly DeleteContext[], context: HandlerContext): Promise<void>;
   hasBatchHooks(): boolean;
 };
+
+/** "handler": without the hooks of the entity and the system, which ran for this result already. */
+export type HookSource = "all" | "handler";
 
 export type LifecycleOptions = {
   eventDedup?: EventDedup;
@@ -116,6 +122,7 @@ type HookSetOptions<TPayload> = {
     | undefined;
   phaseLabel: string;
   hookPhase: HookPhase;
+  source: HookSource;
 };
 
 type HookRun = {
@@ -156,7 +163,13 @@ export function createLifecycleHooks(
       return currentChanges;
     },
 
-    async runPostSave(handlerName, result, context, phase = HookPhases.afterCommit) {
+    async runPostSave(
+      handlerName,
+      result,
+      context,
+      phase = HookPhases.afterCommit,
+      source = "all",
+    ) {
       const eff = currentEffectiveFeatures(context);
       await runHookSet(scope, {
         handlerName,
@@ -168,18 +181,25 @@ export function createLifecycleHooks(
         systemHookDefs: systemHooks.postSave,
         phaseLabel: `postSave:${phase}`,
         hookPhase: phase,
+        source,
       });
     },
 
-    runPreDelete(handlerName, payload, context) {
-      return runPreDeleteHooks(scope, handlerName, payload, context);
+    runPreDelete(handlerName, payload, context, source = "all") {
+      return runPreDeleteHooks(scope, handlerName, payload, context, source);
     },
 
     runEntityPostDelete(payload, context, phase) {
       return runEntityPostDeleteHooks(scope, payload, context, phase);
     },
 
-    async runPostDelete(handlerName, payload, context, phase = HookPhases.afterCommit) {
+    async runPostDelete(
+      handlerName,
+      payload,
+      context,
+      phase = HookPhases.afterCommit,
+      source = "all",
+    ) {
       const eff = currentEffectiveFeatures(context);
       await runHookSet(scope, {
         handlerName,
@@ -191,6 +211,7 @@ export function createLifecycleHooks(
         systemHookDefs: systemHooks.postDelete,
         phaseLabel: `postDelete:${phase}`,
         hookPhase: phase,
+        source,
       });
     },
 
@@ -236,7 +257,7 @@ async function runHookSet<TPayload>(
   // skip: these hooks already ran for this write
   if (await isAlreadyProcessed(scope.eventDedup, opts)) return;
 
-  const { handlerName, payload, context, entityName, hookPhase } = opts;
+  const { handlerName, payload, context, hookPhase } = opts;
   const group: HookGroup = {
     tracer: context.obs.tracer,
     baseAttrs: {
@@ -257,6 +278,20 @@ async function runHookSet<TPayload>(
     })),
   );
 
+  if (opts.source === "all") await runEntityAndSystemHooks(group, opts);
+
+  if (group.errors.length > 0) {
+    const logError = createFallbackLogger("lifecycle", context.obs.log);
+    const msg = `${opts.phaseLabel} errors for ${handlerName}`;
+    logError.error(msg, { details: group.errors.map((e) => `${e.name}: ${e.error}`) });
+  }
+}
+
+async function runEntityAndSystemHooks<TPayload>(
+  group: HookGroup,
+  opts: HookSetOptions<TPayload>,
+): Promise<void> {
+  const { payload, context, entityName, hookPhase } = opts;
   // afterCommit side-effects are independent of each other; in-transaction hooks share
   // ctx.db, and each write must be observable to the next hook.
   const runByPhase = hookPhase === HookPhases.afterCommit ? runInParallel : runSequentially;
@@ -284,12 +319,6 @@ async function runHookSet<TPayload>(
         invoke: () => h.fn(payload, context),
       })),
     );
-  }
-
-  if (group.errors.length > 0) {
-    const logError = createFallbackLogger("lifecycle", context.obs.log);
-    const msg = `${opts.phaseLabel} errors for ${handlerName}`;
-    logError.error(msg, { details: group.errors.map((e) => `${e.name}: ${e.error}`) });
   }
 }
 
@@ -368,6 +397,7 @@ async function runEntityPostDeleteHooks(
     systemHookDefs: undefined,
     phaseLabel: `postDelete:${phase}`,
     hookPhase: phase,
+    source: "all",
   });
 }
 
@@ -376,6 +406,7 @@ async function runPreDeleteHooks(
   handlerName: string,
   payload: DeleteContext,
   context: HandlerContext,
+  source: HookSource,
 ): Promise<readonly DeleteContext[]> {
   const { registry, systemHooks } = scope;
   // preDelete hooks check invariants before the delete: they run in-transaction and throw.
@@ -383,6 +414,9 @@ async function runPreDeleteHooks(
   for (const hook of registry.getPreDeleteHooks(handlerName, HookPhases.inTransaction, eff)) {
     await hook(payload, context);
   }
+
+  // skip: the delete ran these and cascaded already
+  if (source === "handler") return [];
 
   const runEntityPreDelete = async (entityName: string, target: DeleteContext): Promise<void> => {
     const hooks = registry.getEntityPreDeleteHooks(entityName, HookPhases.inTransaction, eff);

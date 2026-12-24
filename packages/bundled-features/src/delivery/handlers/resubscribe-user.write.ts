@@ -5,7 +5,8 @@ import { activeMemberTenantIds } from "../../tenant/index.ts";
 import { catalogEntryOf } from "../notification-catalog.ts";
 import { currentNotificationType } from "../notification-type-aliases.ts";
 import { setPreferenceEnabled } from "../set-preference-enabled.ts";
-import { restoreCategory, restorePlanSchema } from "../unsubscribe-category.ts";
+import { restoreCategory } from "../unsubscribe-category.ts";
+import { restorePlanSchema } from "../unsubscribe-restore-plan.ts";
 
 export const resubscribeUserWrite = defineWriteHandler({
   name: "resubscribeUser",

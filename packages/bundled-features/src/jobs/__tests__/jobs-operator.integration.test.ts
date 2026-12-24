@@ -147,7 +147,7 @@ describe("list", () => {
     const jobName = "app:job:total-count-probe";
     for (let i = 0; i < 6; i++) await seedRun(stack.db, { jobName });
     const page = await operator.list({ jobName, limit: 2, totalCount: true });
-    expect([page.rows.length, page.total]).toEqual([2, 6]);
+    expect([page.rows.length, page.total]).toStrictEqual([2, 6]);
   });
 
   describe("cursor paging repeats and skips no run", () => {

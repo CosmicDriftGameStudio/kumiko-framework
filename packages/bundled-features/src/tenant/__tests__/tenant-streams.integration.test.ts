@@ -134,7 +134,7 @@ describe("a SystemAdmin acting from a foreign session tenant", () => {
     expect(await detailOf(id)).toEqual({ name, isEnabled: true, version: version + 3 });
 
     const streamTenants = (await streamOf(id)).map(([tenantId]) => tenantId);
-    expect([...new Set(streamTenants)]).toEqual([SYSTEM_TENANT_ID]);
+    expect([...new Set(streamTenants)]).toStrictEqual([SYSTEM_TENANT_ID]);
   });
 });
 
@@ -199,7 +199,7 @@ describe("seeds address the SYSTEM stream", () => {
     const person = { email: "gated@example.com", displayName: "Gated", roles: ["SystemAdmin"] };
     const { id } = await seedUser(stack.db, { ...person, ...gated });
     const streamTenants = (await streamOf(id)).map(([tenantId]) => tenantId);
-    expect([...new Set(streamTenants)]).toEqual([SYSTEM_TENANT_ID]);
+    expect([...new Set(streamTenants)]).toStrictEqual([SYSTEM_TENANT_ID]);
     expect(await rowsOf(userTable, { id })).toMatchObject([gated]);
   });
 });

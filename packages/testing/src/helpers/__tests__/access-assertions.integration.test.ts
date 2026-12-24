@@ -1,172 +1,115 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import * as z from "zod";
-import { setupTestStack, type TestStack } from "../../stack/test-stack.ts";
+import type { TestStack } from "../../stack/test-stack.ts";
 import { expectRoleRestrictedHandlersDenyForeignRole } from "../access-assertions.ts";
 import { setupTestStackForSuite } from "../test-stack-for-suite.ts";
 
 const HANDLER_ROLE = "contract-role";
+const access = { roles: [HANDLER_ROLE] };
+const schema = z.object({});
+const write = { schema, access, handler: async () => ({ isSuccess: true as const, data: {} }) };
+const query = { schema, handler: async () => [] };
 
 const contractFeature = defineFeature("contract", (r) => {
-  r.writeHandler({
-    name: "restricted-write",
-    schema: z.object({}),
-    access: { roles: [HANDLER_ROLE] },
-    handler: async () => ({ isSuccess: true as const, data: {} }),
-  });
-  r.writeHandler({
-    name: "internal-step",
-    schema: z.object({}),
-    access: { roles: [HANDLER_ROLE] },
-    dispatchOnly: true,
-    handler: async () => ({ isSuccess: true as const, data: {} }),
-  });
+  r.writeHandler({ ...write, name: "restricted-write" });
+  r.writeHandler({ ...write, name: "internal-step", dispatchOnly: true });
+  r.queryHandler({ ...query, name: "restricted-query", access });
   r.queryHandler({
-    name: "restricted-query",
-    schema: z.object({}),
-    access: { roles: [HANDLER_ROLE] },
-    handler: async () => [],
-  });
-  r.queryHandler({
+    ...query,
     name: "open-query",
-    schema: z.object({}),
     access: { openToAll: { reason: "fixture: must be skipped by the contract helper" } },
-    handler: async () => [],
   });
 });
-
 const RESTRICTED_WRITE = "contract:write:restricted-write";
 const DISPATCH_ONLY_WRITE = "contract:write:internal-step";
 
-function stackAnsweringWriteAs(
-  handlerName: string,
-  answeringHandlerName: string,
-): Pick<TestStack, "registry" | "http"> {
-  return {
-    registry: stack.registry,
-    http: {
-      ...stack.http,
-      write: (type: string, payload: unknown, user: SessionUser, requestId?: string) =>
-        stack.http.write(
-          type === handlerName ? answeringHandlerName : type,
-          payload,
-          user,
-          requestId,
-        ),
-    },
-  };
-}
+const gatedFeature = defineFeature("gated", (r) => {
+  r.toggleable({ default: false });
+  r.writeHandler({ ...write, name: "restricted-write" });
+  r.queryHandler({ ...query, name: "restricted-query", access });
+});
 
 const stack = setupTestStackForSuite(() => ({ features: [contractFeature] }));
 
 describe("expectRoleRestrictedHandlersDenyForeignRole", () => {
   test("default probe is denied everywhere and openToAll handlers are not counted", async () => {
-    const result = await expectRoleRestrictedHandlersDenyForeignRole(stack, {
-      minimumHandlerCount: 3,
-    });
-
-    expect(result).toEqual({
+    const options = { minimumHandlerCount: 3 };
+    expect(await expectRoleRestrictedHandlersDenyForeignRole(stack, options)).toEqual({
       checkedWriteHandlers: 2,
       checkedQueryHandlers: 1,
       featureDisabledHandlers: [],
     });
   });
 
-  test("throws when a dispatchOnly handler answers over HTTP", async () => {
-    await expect(
-      expectRoleRestrictedHandlersDenyForeignRole(
-        stackAnsweringWriteAs(DISPATCH_ONLY_WRITE, RESTRICTED_WRITE),
-      ),
-    ).rejects.toThrow(/internal-step: HTTP 403 access_denied/);
-  });
-
-  test("throws when a regular handler answers 404 not_found", async () => {
-    await expect(
-      expectRoleRestrictedHandlersDenyForeignRole(
-        stackAnsweringWriteAs(RESTRICTED_WRITE, DISPATCH_ONLY_WRITE),
-      ),
-    ).rejects.toThrow(/restricted-write: HTTP 404 not_found/);
+  test.each([
+    {
+      handler: "a dispatchOnly handler that answers over HTTP",
+      type: DISPATCH_ONLY_WRITE,
+      answeredBy: RESTRICTED_WRITE,
+      failure: /internal-step: HTTP 403 access_denied/,
+    },
+    {
+      handler: "a regular handler that answers 404 not_found",
+      type: RESTRICTED_WRITE,
+      answeredBy: DISPATCH_ONLY_WRITE,
+      failure: /restricted-write: HTTP 404 not_found/,
+    },
+  ])("throws for $handler", async ({ type, answeredBy, failure }) => {
+    const rewired: Pick<TestStack, "registry" | "http"> = {
+      registry: stack.registry,
+      http: {
+        ...stack.http,
+        write: (called, ...rest) =>
+          stack.http.write(called === type ? answeredBy : called, ...rest),
+      },
+    };
+    await expect(expectRoleRestrictedHandlersDenyForeignRole(rewired)).rejects.toThrow(failure);
   });
 
   test("throws naming every handler when the probe holds the handler role", async () => {
-    const insider = createTestUser({ roles: [HANDLER_ROLE] });
-
-    const failure = expectRoleRestrictedHandlersDenyForeignRole(stack, { probeUser: insider });
-
-    await expect(failure).rejects.toThrow(/restricted-write/);
-    await expect(failure).rejects.toThrow(/restricted-query/);
+    const probeUser = createTestUser({ roles: [HANDLER_ROLE] });
+    await expect(expectRoleRestrictedHandlersDenyForeignRole(stack, { probeUser })).rejects.toThrow(
+      /restricted-write.*restricted-query/s,
+    );
   });
 
   test("throws when fewer handlers were checked than the minimum", async () => {
-    await expect(
-      expectRoleRestrictedHandlersDenyForeignRole(stack, { minimumHandlerCount: 4 }),
-    ).rejects.toThrow(/at least 4/);
+    const options = { minimumHandlerCount: 4 };
+    await expect(expectRoleRestrictedHandlersDenyForeignRole(stack, options)).rejects.toThrow(
+      /at least 4/,
+    );
   });
 });
 
-describe("expectRoleRestrictedHandlersDenyForeignRole with a switched-off feature", () => {
-  const gatedFeature = defineFeature("gated", (r) => {
-    r.toggleable({ default: false });
-    r.writeHandler({
-      name: "restricted-write",
-      schema: z.object({}),
-      access: { roles: [HANDLER_ROLE] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
-    r.queryHandler({
-      name: "restricted-query",
-      schema: z.object({}),
-      access: { roles: [HANDLER_ROLE] },
-      handler: async () => [],
-    });
-  });
+describe("expectRoleRestrictedHandlersDenyForeignRole with a toggleable feature", () => {
+  const stackWith = (features: readonly FeatureDefinition[], enabled: readonly string[]) =>
+    setupTestStackForSuite(() => ({ features, effectiveFeatures: () => new Set(enabled) }));
+  const gatedOff = stackWith([contractFeature, gatedFeature], ["contract"]);
+  const everythingOff = stackWith([gatedFeature], []);
+  const everythingOn = stackWith([contractFeature, gatedFeature], ["contract", "gated"]);
 
   test("feature_disabled counts as denied and the handlers are listed as not role-checked", async () => {
-    const gatedStack = await setupTestStack({
-      features: [contractFeature, gatedFeature],
-      effectiveFeatures: () => new Set(["contract"]),
+    const result = await expectRoleRestrictedHandlersDenyForeignRole(gatedOff);
+    expect({ ...result, featureDisabledHandlers: result.featureDisabledHandlers.sort() }).toEqual({
+      checkedWriteHandlers: 2,
+      checkedQueryHandlers: 1,
+      featureDisabledHandlers: ["gated:query:restricted-query", "gated:write:restricted-write"],
     });
-    try {
-      const result = await expectRoleRestrictedHandlersDenyForeignRole(gatedStack);
-
-      expect(result.checkedWriteHandlers).toBe(2);
-      expect(result.checkedQueryHandlers).toBe(1);
-      expect(result.featureDisabledHandlers.sort()).toEqual([
-        "gated:query:restricted-query",
-        "gated:write:restricted-write",
-      ]);
-    } finally {
-      await gatedStack.cleanup();
-    }
   });
 
   test("a run where every handler is switched off fails the minimum instead of passing", async () => {
-    const offStack = await setupTestStack({
-      features: [gatedFeature],
-      effectiveFeatures: () => new Set<string>(),
-    });
-    try {
-      await expect(expectRoleRestrictedHandlersDenyForeignRole(offStack)).rejects.toThrow(
-        /at least 1 role-restricted handlers, checked 0/,
-      );
-    } finally {
-      await offStack.cleanup();
-    }
+    await expect(expectRoleRestrictedHandlersDenyForeignRole(everythingOff)).rejects.toThrow(
+      /at least 1 role-restricted handlers, checked 0/,
+    );
   });
 
   test("with the feature on for the tenant the role check runs and nothing is listed", async () => {
-    const openStack = await setupTestStack({
-      features: [contractFeature, gatedFeature],
-      effectiveFeatures: () => new Set(["contract", "gated"]),
+    expect(await expectRoleRestrictedHandlersDenyForeignRole(everythingOn)).toEqual({
+      checkedWriteHandlers: 3,
+      checkedQueryHandlers: 2,
+      featureDisabledHandlers: [],
     });
-    try {
-      const result = await expectRoleRestrictedHandlersDenyForeignRole(openStack);
-
-      expect(result.featureDisabledHandlers).toEqual([]);
-    } finally {
-      await openStack.cleanup();
-    }
   });
 });

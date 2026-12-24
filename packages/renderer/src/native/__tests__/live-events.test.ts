@@ -130,9 +130,9 @@ describe("createNativeLiveEvents", () => {
     const second = invoiceBlock("b");
     const cut = second.length - 10;
     xhr?.receive(first + second.slice(0, cut));
-    expect(received.map((e) => e.data.id)).toEqual([undefined, "a"]);
+    expect(received.map((e) => e.data.id)).toStrictEqual([undefined, "a"]);
     xhr?.receive(second.slice(cut));
-    expect(received.map((e) => e.data.id)).toEqual([undefined, "a", "b"]);
+    expect(received.map((e) => e.data.id)).toStrictEqual([undefined, "a", "b"]);
     xhr?.receive("event: ping\ndata: \n\n");
     expect(received).toHaveLength(3);
   });

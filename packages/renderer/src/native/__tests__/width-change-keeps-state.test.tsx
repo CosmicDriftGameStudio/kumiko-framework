@@ -1,23 +1,13 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import type {
-  ActionFormScreenDefinition,
-  ProjectionListScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
+// A new window width swaps stack and sidebar layout; pages, history and typed text survive.
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { act } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import { DashboardBodyProvider, UserRolesProvider } from "../../index.ts";
 import {
-  AppFeaturesProvider,
-  DispatcherProvider,
-  PrimitivesProvider,
-  UserRolesProvider,
-} from "../../index.ts";
-import {
-  cleanup,
   createMockDispatcher,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
@@ -33,326 +23,292 @@ import {
   routedNavigation,
 } from "../test-setup/routed-navigator-fake.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+import { renderNative, restoreWindowSizeAfterEach, setWindowSize } from "./native-test-utils.tsx";
 
-mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
-
-await import("../test-setup/react-native-web-alias.ts");
-const { StackActions } = await import("@react-navigation/native");
-let headerButtons: readonly unknown[] = [];
-const navigation = routedNavigation;
-
-function FakeStackScreen(): ReactNode {
-  return null;
-}
+mockSafeAreaContext();
 mockNativeStack();
+const { StackActions } = await import("@react-navigation/native");
+const { Alert } = await import("react-native");
+const { NativeShell } = await import("../native-shell.tsx");
+const { NativeNavigation } = await import("../navigation.tsx");
+const { GapBoardContext } = await import("../shell-shared.ts");
+const { createGapBoard } = await import("../gaps.ts");
+const { NativeDashboardBody } = await import("../dashboard-body.tsx");
+
+let headerButtons: ReturnType<
+  NonNullable<NativeStackNavigationOptions["unstable_headerRightItems"]>
+> = [];
+
 beforeAll(() => {
   observeRoutedTopOptions((options) => {
     headerButtons =
       options.unstable_headerRightItems?.({ tintColor: undefined, canGoBack: true }) ?? [];
   });
-  activateNativeStack({ Navigator: RoutedNavigator, Screen: FakeStackScreen });
+  activateNativeStack({ Navigator: RoutedNavigator, Screen: () => null });
 });
 afterAll(() => {
   observeRoutedTopOptions(undefined);
   deactivateNativeStack();
 });
-
-const { Alert } = await import("react-native");
-const { NativeShell } = await import("../native-shell.tsx");
-const { GapBoardContext } = await import("../shell-shared.ts");
-const { createGapBoard } = await import("../gaps.ts");
-const { createNativePrimitives } = await import("../primitives.tsx");
-const { NativeDashboardBody } = await import("../dashboard-body.tsx");
-const { DashboardBodyProvider } = await import("../../index.ts");
-
-const NARROW = 400;
-const WIDE = 1024;
-
-const originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
-function setWindowWidth(width: number): void {
-  Object.defineProperty(window, "visualViewport", {
-    configurable: true,
-    value: { width, height: 800, scale: 1 },
-  });
-  act(() => {
-    window.dispatchEvent(new Event("resize"));
-  });
-}
-
+restoreWindowSizeAfterEach();
 afterEach(() => {
-  cleanup();
+  mock.restore();
   forgetRoutedNavigation();
   headerButtons = [];
-  written.length = 0;
-  if (originalVisualViewport === undefined) {
-    Reflect.deleteProperty(window, "visualViewport");
-  } else {
-    Object.defineProperty(window, "visualViewport", originalVisualViewport);
-  }
 });
 
-const tickets: ProjectionListScreenDefinition = {
-  id: "tickets",
+const listOf = (id: string): ProjectionListScreenDefinition => ({
+  id,
   type: "projectionList",
-  query: "ops:query:tickets",
+  query: `ops:query:${id}`,
   columns: ["title"],
-};
-const notes: ProjectionListScreenDefinition = {
-  id: "notes",
-  type: "projectionList",
-  query: "ops:query:notes",
-  columns: ["title"],
-};
+});
+const text = { type: "text", allowPlaintext: "is_business_data" } as const;
 const NOTE_LABEL = "Note for the manager";
-const quickNote: ActionFormScreenDefinition = {
-  id: "quick-note",
-  type: "actionForm",
-  handler: "ops:write:note",
-  fields: { note: { type: "text" } },
-  fieldLabels: { note: NOTE_LABEL },
-  layout: { sections: [{ columns: 1, fields: ["note"] }] },
-};
 
 const feature: FeatureSchema = {
   featureName: "ops",
-  entities: {},
-  screens: [tickets, notes, quickNote],
+  entities: { ticket: { name: "ticket", fields: { title: text, summary: text, owner: text } } },
+  screens: [
+    listOf("tickets"),
+    listOf("notes"),
+    {
+      id: "quick-note",
+      type: "actionForm",
+      handler: "ops:write:note",
+      fields: { note: { type: "text" } },
+      fieldLabels: { note: NOTE_LABEL },
+      layout: { sections: [{ columns: 1, fields: ["note"] }] },
+    },
+    {
+      id: "ticket-edit",
+      type: "entityEdit",
+      entity: "ticket",
+      layout: { sections: [{ columns: 1, fields: ["title", "summary", "owner"] }] },
+    },
+  ],
   navs: [
     { id: "tickets", label: "Tickets", screen: "tickets", order: 1 },
     { id: "notes", label: "Notes", screen: "notes", order: 2 },
   ],
 };
 
-const written: string[] = [];
-const dispatcher = createMockDispatcher({
-  write: async (type: string) => {
-    written.push(type);
-    return { isSuccess: true, data: {} };
+const ANSWERS: Readonly<Record<string, unknown>> = {
+  "ops:query:tickets": { rows: [{ id: "t1", title: "Ticket one" }], nextCursor: null, total: 1 },
+  "ops:query:notes": { rows: [{ id: "n1", title: "Note one" }], nextCursor: null, total: 1 },
+  "ops:query:ticket:detail": {
+    id: "t1",
+    version: 3,
+    title: "Server title",
+    summary: "Server summary",
+    owner: "Server owner",
   },
-  query: async (qn: string) => ({
-    isSuccess: true,
-    data: {
-      rows:
-        qn === "ops:query:tickets"
-          ? [{ id: "t1", title: "Ticket one" }]
-          : [{ id: "n1", title: "Note one" }],
-      nextCursor: null,
-      total: 1,
+};
+
+/** The app on a phone or in the wide layout; returns what it writes to the server. */
+function openApp(layout: "narrow" | "wide") {
+  const dispatcher = createMockDispatcher({
+    query: async (type) => {
+      // The record arrives after the form page is on screen, as over a real network.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      return { isSuccess: true, data: ANSWERS[type] ?? {} };
     },
-  }),
-});
-
-function shell(): ReactElement {
-  return (
-    <LocaleProvider resolver={createStaticLocaleResolver()}>
-      <PrimitivesProvider value={createNativePrimitives()}>
-        <AppFeaturesProvider features={[feature]}>
-          <DispatcherProvider dispatcher={dispatcher}>
-            <UserRolesProvider roles={["admin"]}>
-              <GapBoardContext value={createGapBoard()}>
-                <DashboardBodyProvider value={NativeDashboardBody}>
-                  <NativeShell
-                    app={{ features: [feature] }}
-                    user={{
-                      id: "u-1",
-                      roles: ["admin"],
-                      displayName: "Ada",
-                      email: "a@example.test",
-                    }}
-                    showGaps={false}
-                    appName="Ops"
-                    onSignOut={() => {}}
-                  />
-                </DashboardBodyProvider>
-              </GapBoardContext>
-            </UserRolesProvider>
-          </DispatcherProvider>
-        </AppFeaturesProvider>
-      </PrimitivesProvider>
-    </LocaleProvider>
+  });
+  setWindowSize(layout === "narrow" ? 400 : 1024);
+  renderNative(
+    <UserRolesProvider roles={["admin"]}>
+      <GapBoardContext value={createGapBoard()}>
+        <DashboardBodyProvider value={NativeDashboardBody}>
+          <NativeShell
+            app={{ features: [feature] }}
+            user={{ id: "u-1", roles: ["admin"], displayName: "Ada", email: "a@example.test" }}
+            showGaps={false}
+            appName="Ops"
+            onSignOut={() => {}}
+          />
+        </DashboardBodyProvider>
+      </GapBoardContext>
+    </UserRolesProvider>,
+    { nativePrimitives: true, appFeatures: [feature], dispatcher },
   );
+  return dispatcher.sent;
 }
 
-function pushScreen(screenId: string): void {
-  act(() => {
-    navigation().dispatch(StackActions.push("screen", { screenId }));
-  });
+async function widen(): Promise<void> {
+  setWindowSize(1024);
+  await screen.findByTestId("split-drawn");
 }
 
-function pressHeaderButton(label: string): void {
-  const button = headerButtons.find(
-    (item) => typeof item === "object" && item !== null && "label" in item && item.label === label,
-  );
-  if (typeof button !== "object" || button === null || !("onPress" in button)) {
-    throw new Error(`no header button ${label}`);
-  }
-  const { onPress } = button;
-  if (typeof onPress !== "function") throw new Error(`header button ${label} cannot be pressed`);
-  act(() => {
-    onPress();
-  });
+async function narrow(): Promise<void> {
+  setWindowSize(400);
+  await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
 }
 
-function goBack(): void {
-  act(() => {
-    navigation().goBack();
-  });
-}
+const push = (params: { readonly screenId: string; readonly entityId?: string }) =>
+  act(() => routedNavigation().dispatch(StackActions.push("screen", params)));
+const goBack = () => act(() => routedNavigation().goBack());
 
-function stackScreenIds(): readonly string[] {
-  return navigation()
+const stackScreenIds = (): readonly string[] =>
+  routedNavigation()
     .getState()
-    .routes.map((route) => {
-      const params: unknown = route.params;
-      return typeof params === "object" && params !== null && "screenId" in params
-        ? String(params.screenId)
-        : route.name;
-    });
-}
+    .routes.map(({ name, params }) =>
+      params !== undefined && "screenId" in params ? String(params.screenId) : name,
+    );
 
-const isSelected = (testId: string): boolean =>
-  screen.getByTestId(testId).getAttribute("aria-selected") === "true";
-
-function noteInput(): HTMLInputElement {
-  const input = document.querySelector("input[type='text'], input:not([type]), textarea");
-  if (!(input instanceof HTMLInputElement)) throw new Error("no text input on the page");
-  return input;
-}
+const expectMenuEntrySelected = (id: string) =>
+  expect(screen.getByTestId(`nav-ops:nav:${id}`).getAttribute("aria-selected")).toBe("true");
 
 describe("narrow to wide", () => {
-  test("keeps the page on top, marks its menu entry and walks back through the history", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    pushScreen("tickets");
-    pushScreen("notes");
-    await waitFor(() => screen.getByText("Note one"));
-
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    await waitFor(() => screen.getByText("Note one"));
-    expect(isSelected("nav-ops:nav:notes")).toBe(true);
+  test("keeps the page on top, marks its menu entry and keeps the history", async () => {
+    openApp("narrow");
+    push({ screenId: "tickets" });
+    push({ screenId: "notes" });
+    await screen.findByText("Note one");
+    await widen();
+    await screen.findByText("Note one");
+    expectMenuEntrySelected("notes");
     expect(stackScreenIds()).toEqual(["tickets", "notes"]);
 
     goBack();
-    await waitFor(() => screen.getByText("Ticket one"));
-    expect(isSelected("nav-ops:nav:tickets")).toBe(true);
+    await screen.findByText("Ticket one");
+    expectMenuEntrySelected("tickets");
   });
 
   test("a start page alone keeps the start entry", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    expect(isSelected("nav-ops:nav:tickets")).toBe(true);
+    openApp("narrow");
+    await widen();
+    expectMenuEntrySelected("tickets");
     expect(stackScreenIds()).toEqual(["tickets"]);
   });
 });
 
 describe("wide to narrow", () => {
   test("puts the start page under the detail stack, so back ends on it", async () => {
-    setWindowWidth(WIDE);
-    render(shell());
-    await waitFor(() => screen.getByText("Ticket one"));
-    pushScreen("notes");
-    await waitFor(() => screen.getByText("Note one"));
-
-    setWindowWidth(NARROW);
-    await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
-    await waitFor(() => screen.getByText("Note one"));
+    openApp("wide");
+    await screen.findByText("Ticket one");
+    push({ screenId: "notes" });
+    await screen.findByText("Note one");
+    await narrow();
+    await screen.findByText("Note one");
     expect(stackScreenIds()).toEqual(["__home", "tickets", "notes"]);
 
     goBack();
-    await waitFor(() => screen.getByText("Ticket one"));
+    await screen.findByText("Ticket one");
     goBack();
-    await waitFor(() => screen.getByTestId("nav-list"));
+    await screen.findByTestId("nav-list");
   });
 
   test("without any pick the default entry is the page under the start page", async () => {
-    setWindowWidth(WIDE);
-    render(shell());
-    setWindowWidth(NARROW);
-    await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
+    openApp("wide");
+    await narrow();
     expect(stackScreenIds()).toEqual(["__home", "tickets"]);
   });
 });
 
 describe("unsaved input", () => {
-  // The leave guard asks before a dirty form is left; the answer is what the user taps.
-  function leaveAnswering(answer: "discard" | "keep"): number {
-    const asked = spyOn(Alert, "alert").mockImplementation((_title, _message, buttons) => {
-      const button = buttons?.find((candidate) =>
-        answer === "discard" ? candidate.style === "destructive" : candidate.style === "cancel",
-      );
-      button?.onPress?.();
-    });
-    goBack();
-    const calls = asked.mock.calls.length;
-    asked.mockRestore();
-    return calls;
+  const inputs = () => [...document.querySelectorAll<HTMLInputElement>("input, textarea")];
+  const expectInputs = (...values: string[]) =>
+    waitFor(() => expect(inputs().map((input) => input.value)).toEqual(values));
+  /** Replaces the text of the page's first input. */
+  const type = (value: string) =>
+    fireEvent.change(inputs()[0] as HTMLElement, { target: { value } });
+
+  async function openNote(typed: string) {
+    const sent = openApp("narrow");
+    push({ screenId: "quick-note" });
+    await screen.findAllByText(NOTE_LABEL);
+    type(typed);
+    await expectInputs(typed);
+    return sent;
   }
 
-  async function typeNote(value: string): Promise<void> {
-    await waitFor(() => screen.getAllByText(NOTE_LABEL));
-    fireEvent.change(noteInput(), { target: { value } });
-    await waitFor(() => expect(noteInput().value).toBe(value));
+  /** Goes back and gives the leave guard, which must ask once, the user's answer. */
+  function leaveAnswering(style: "destructive" | "cancel"): void {
+    const asked = spyOn(Alert, "alert").mockImplementation((_title, _message, buttons) =>
+      buttons?.find((button) => button.style === style)?.onPress?.(),
+    );
+    goBack();
+    expect(asked).toHaveBeenCalledTimes(1);
   }
 
   test("survives a switch to the other layout and back, still unsaved", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    pushScreen("quick-note");
-    await typeNote("remember me");
-
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    await waitFor(() => expect(noteInput().value).toBe("remember me"));
-
-    setWindowWidth(NARROW);
-    await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
-    await waitFor(() => expect(noteInput().value).toBe("remember me"));
-    expect(leaveAnswering("keep")).toBe(1);
-    expect(noteInput().value).toBe("remember me");
+    await openNote("remember me");
+    await widen();
+    await expectInputs("remember me");
+    await narrow();
+    await expectInputs("remember me");
+    leaveAnswering("cancel");
+    await expectInputs("remember me");
   });
 
   test("a page that was left starts empty when opened again", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    pushScreen("quick-note");
-    await typeNote("gone after back");
-    expect(leaveAnswering("discard")).toBe(1);
-    await waitFor(() => screen.getByTestId("nav-list"));
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    setWindowWidth(NARROW);
-    await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
-    pushScreen("quick-note");
-    await waitFor(() => screen.getAllByText(NOTE_LABEL));
-    expect(noteInput().value).toBe("");
+    await openNote("gone after back");
+    leaveAnswering("destructive");
+    await screen.findByTestId("nav-list");
+    await widen();
+    await narrow();
+    push({ screenId: "quick-note" });
+    await screen.findAllByText(NOTE_LABEL);
+    expect(inputs().map((input) => input.value)).toEqual([""]);
   });
 
   test("an input cleared again leaves no draft for the next switch", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    pushScreen("quick-note");
-    await typeNote("typed");
-    fireEvent.change(noteInput(), { target: { value: "" } });
-    await waitFor(() => expect(noteInput().value).toBe(""));
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    await waitFor(() => screen.getAllByText(NOTE_LABEL));
-    expect(noteInput().value).toBe("");
+    await openNote("typed");
+    type("");
+    await expectInputs("");
+    await widen();
+    await screen.findAllByText(NOTE_LABEL);
+    expect(inputs().map((input) => input.value)).toEqual([""]);
   });
 
   test("a saved form leaves no draft behind: the other layout opens it empty", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    pushScreen("quick-note");
-    await typeNote("saved text");
-    pressHeaderButton("kumiko.actions.save");
-    await waitFor(() => expect(written).toEqual(["ops:write:note"]));
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    await waitFor(() => screen.getAllByText(NOTE_LABEL));
-    expect(noteInput().value).toBe("");
+    const sent = await openNote("saved text");
+    const save = headerButtons.find((item) => item.type === "button" && item.label === "Save");
+    if (save?.type !== "button") throw new Error("the bar has no Save button");
+    act(() => save.onPress());
+    await waitFor(() =>
+      expect(sent).toEqual([{ type: "ops:write:note", payload: { note: "saved text" } }]),
+    );
+    await widen();
+    await screen.findAllByText(NOTE_LABEL);
+    expect(inputs().map((input) => input.value)).toEqual([""]);
   });
+
+  test("a loaded record keeps its values and the one change, and submits just that", async () => {
+    const sent = openApp("narrow");
+    push({ screenId: "ticket-edit", entityId: "t1" });
+    await expectInputs("Server title", "Server summary", "Server owner");
+    type("Edited title");
+    const edited = ["Edited title", "Server summary", "Server owner"];
+    await expectInputs(...edited);
+    await widen();
+    await expectInputs(...edited);
+    await narrow();
+    await expectInputs(...edited);
+
+    fireEvent.click(screen.getByTestId("render-edit-submit"));
+    const payload = { id: "t1", version: 3, changes: { title: "Edited title" } };
+    await waitFor(() => expect(sent).toEqual([{ type: "ops:write:ticket:update", payload }]));
+  });
+});
+
+test("the navigation reports the top screen and the stack on every change", async () => {
+  const topScreens: string[] = [];
+  const stackSizes: number[] = [];
+  renderNative(
+    <NativeNavigation
+      initialRoute={{ screenId: "tickets" }}
+      features={[feature]}
+      renderScreen={(route) => route.screenId}
+      titleFor={(route) => route.screenId}
+      onStackChange={(stack) => stackSizes.push(stack.length)}
+      onTopScreenChange={(screenId) => topScreens.push(screenId)}
+    />,
+    { nativePrimitives: true },
+  );
+  push({ screenId: "ticket-edit" });
+  await waitFor(() => expect(topScreens.at(-1)).toBe("ticket-edit"));
+  goBack();
+  await waitFor(() => expect(topScreens.at(-1)).toBe("tickets"));
+  expect(stackSizes.slice(-2)).toEqual([2, 1]);
 });

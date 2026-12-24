@@ -434,7 +434,7 @@ describe("buildStaticFallback resolvePageHead", () => {
       });
       await handler(get("/", forwardedFor), "10.0.0.1");
 
-      expect(seen.map((entry) => entry.ip)).toEqual(["10.0.0.1"]);
+      expect(seen.map((entry) => entry.ip)).toStrictEqual(["10.0.0.1"]);
     });
 
     test("hostDispatch's systemQuery uses the same anonymous identity and client IP", async () => {

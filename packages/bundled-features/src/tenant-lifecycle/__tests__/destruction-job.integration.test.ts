@@ -415,7 +415,7 @@ describe("destroyHeld keeps what the held rows need", () => {
     expect(await provider.exists(loose.storageKey)).toBe(false);
 
     await runCleanupPastKeepFor();
-    expect(await fileRefIds()).toEqual([]);
+    expect(await fileRefIds()).toStrictEqual([]);
     expect(await provider.exists(receipt.storageKey)).toBe(false);
     expect(await statusOf()).toBe("destroying");
     expect((await sweepUntilRest()).at(-1)).toBe("destroyed");
@@ -435,7 +435,7 @@ describe("destroyHeld keeps what the held rows need", () => {
     });
     expect(result.skipped).toEqual([]);
     expect(await ofAcme(ledgerTable)).toEqual([]);
-    expect(await fileRefIds()).toEqual([]);
+    expect(await fileRefIds()).toStrictEqual([]);
     expect(await provider.exists(receipt.storageKey)).toBe(true);
   });
 

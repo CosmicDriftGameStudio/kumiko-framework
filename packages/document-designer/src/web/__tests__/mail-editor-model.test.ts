@@ -152,14 +152,14 @@ describe("buildMailModel leaving a language", () => {
     const { model, log, dialogs } = harness({ dirty: true });
     model.leave({ kind: "locale", locale: "en" });
     expect(log).toEqual([]);
-    expect(dialogs).toEqual([]);
+    expect(dialogs).toStrictEqual([]);
   });
 
   test("switches directly when nothing is unsaved", () => {
     const { model, log, dialogs } = harness({ dirty: false });
     model.leave({ kind: "locale", locale: "de" });
     expect(log).toEqual(["locale:de"]);
-    expect(dialogs).toEqual([]);
+    expect(dialogs).toStrictEqual([]);
   });
 
   test("asks first when there are unsaved edits", () => {
@@ -208,7 +208,7 @@ describe("buildMailModel resources", () => {
     const { model, removed } = harness({ row: { ...tenantRow, scope: "system" } });
     expect(model.uploadTemplateId).toBeNull();
     await model.removeResource("logo");
-    expect(removed).toEqual([]);
+    expect(removed).toStrictEqual([]);
   });
 
   test("sending a test mail uses the draft, schema and picked options", () => {

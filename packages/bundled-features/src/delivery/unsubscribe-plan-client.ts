@@ -2,7 +2,7 @@ import type { SignatureExtraRouteDeps } from "@cosmicdrift/kumiko-framework/api"
 import { parseTenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
-import { restorePlanSchema } from "./unsubscribe-category.ts";
+import { restorePlanSchema } from "./unsubscribe-restore-plan.ts";
 import type { TenantRestore, VerifiedUnsubscribe } from "./unsubscribe-tokens.ts";
 import { DeliveryHandlers, DeliveryQueries } from "./web/public-names.ts";
 import type { UnsubscribePlan } from "./web/settings-types.ts";

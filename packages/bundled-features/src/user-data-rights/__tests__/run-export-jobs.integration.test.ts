@@ -1,913 +1,453 @@
-// runExportJobs worker integration test.
-//
-// Exercises the worker pipeline end to end with the in-memory storage provider:
-//
-//   1. Happy path: pending job → worker claims → bundle built → ZIP written to
-//      storage → job=done with downloadStorageKey, expiresAt, and bytesWritten
-//   2. ZIP is extractable with Info-ZIP and contains the bundle
-//   3. Stale detection: running job past its TTL → failed
-//   4. Worker throw: failing hook → job=failed with errorMessage
-//   5. Storage cleanup: done job past expiresAt+grace → downloadStorageKey is
-//      nulled and the storage key is deleted
-//   6. Idempotency: two runs do not reprocess done/failed jobs
-
-import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+// One pass of the export worker: from a pending job to a ZIP with its token and mail, what it does
+// about jobs that crashed or failed, and how it cleans up expired bundles.
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createInMemoryFileProvider,
   type FileStorageProvider,
 } from "@cosmicdrift/kumiko-framework/files";
-import type { MetricsHandle } from "@cosmicdrift/kumiko-framework/observability";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import {
-  resetTestTables,
-  seedRow,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-  updateRowViaEventStore,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { localeDe } from "@cosmicdrift/kumiko-locale-de";
+import { seedRow, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { Account } from "../../__tests__/account-stage.ts";
+import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import {
   EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
   EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC,
 } from "../export-storage-cleanup.ts";
-import { type RunExportJobsArgs, runExportJobs } from "../run-export-jobs.ts";
+import type { RunExportJobsArgs } from "../run-export-jobs.ts";
 import { exportDownloadTokensTable } from "../schema/download-token.ts";
 import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { hashDownloadToken } from "../token-helpers.ts";
-import { changeExportJob } from "./export-job-writes.ts";
+import {
+  aMinuteAgo,
+  dataRightsSuite,
+  inDays,
+  type MemberOptions,
+  newTenantId,
+  tokenOf,
+} from "./data-rights-stage.ts";
 
-let providerPerTenant: Map<string, ReturnType<typeof createInMemoryFileProvider>>;
+const { Pending, Running, Done, Failed } = EXPORT_JOB_STATUS;
+const DOWNLOAD_PAGE = "https://app.example.com/user-export/by-token";
+const HOUR = 1 / 24;
+const YEAR = 365;
 
-const tenantA = testTenantId(1);
-const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
+const store = createInMemoryFileProvider();
+const { stack, member, storedFile, requestExport, runExports, jobOf, tokensOf, changeJob } =
+  dataRightsSuite({ fileStore: store });
+beforeEach(() => store.clear());
 
-const stack = setupTestStackForSuite(() => ({
-  features: [createUserFeature(), ...userDataRightsFeatures()],
-}));
+const zipKey = (tenantId: TenantId, jobId: string) => `exports/${tenantId}/${jobId}.zip`;
 
-beforeAll(async () => {
-  // runUserExport iterates the user's memberships across tenants.
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
+async function pendingJob(fields: MemberOptions = {}) {
+  const user = await member({ tenants: [newTenantId()], ...fields });
+  const jobId = await requestExport(user);
+  return { user, jobId, key: zipKey(user.tenantId, jobId) };
+}
+
+/** A job with a ZIP in the store that looks as if an earlier pass had left it. */
+async function jobWithZip(changes: Readonly<Record<string, unknown>>) {
+  const job = await pendingJob();
+  await store.write(job.key, new Uint8Array([1, 2, 3]));
+  await changeJob(job.jobId, { downloadStorageKey: job.key, ...changes });
+  return job;
+}
+const doneJob = (expiredForDays: number) => {
+  const at = inDays(-expiredForDays);
+  return jobWithZip({ status: Done, startedAt: at, completedAt: at, expiresAt: at });
+};
+
+const failingDelete = async (): Promise<FileStorageProvider> => ({
+  ...store,
+  delete: async () => {
+    throw new Error("storage delete failure");
+  },
 });
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    exportDownloadTokensTable,
-    exportJobsTable,
-    userTable,
-    eventsTable,
-    tenantComplianceProfileTable,
-    tenantMembershipsTable,
-  ]);
-  providerPerTenant = new Map();
-
-  // The worker notification callback reads the email through lookupUserEmail.
-  await seedUser(aliceUser, "alice@example.com", "Alice");
-});
-
-async function seedUser(user: typeof aliceUser, email: string, displayName: string) {
-  await seedRowViaEventStore(stack.db, userTable, {
-    id: String(user.id),
-    email,
-    passwordHash: "hashed",
-    displayName,
-    locale: "de",
-    emailVerified: true,
-    roles: '["Member"]',
-    status: USER_STATUS.Active,
-  });
-}
-
-// request-export allows one open job per user, so a second job needs a second user.
-async function seedBob(id: number, email = "bob@example.com") {
-  const bobUser = createTestUser({ id, tenantId: tenantA, roles: ["Member"] });
-  await seedUser(bobUser, email, "Bob");
-  return bobUser;
-}
-
-const NOW = () => getTemporal().Now.instant();
-const HOUR = 60 * 60 * 1000;
-const YEAR = 365 * 24 * HOUR;
-const ago = (ms: number) => getTemporal().Instant.fromEpochMilliseconds(Date.now() - ms);
-const zipKey = (jobId: string) => `exports/${tenantA}/${jobId}.zip`;
-
-// An empty email makes lookupUserEmail return null.
-async function clearAliceEmail(): Promise<void> {
-  await updateRowViaEventStore(
-    stack.db,
-    { table: userTable, entity: userEntity, entityName: "user" },
-    { id: String(aliceUser.id) },
-    { email: "" },
-  );
-}
-
-function buildProvider(tenantId: string): Promise<FileStorageProvider> {
-  let p = providerPerTenant.get(tenantId);
-  if (!p) {
-    p = createInMemoryFileProvider();
-    providerPerTenant.set(tenantId, p);
-  }
-  return Promise.resolve(p);
-}
-
-function runPass(overrides: Partial<RunExportJobsArgs> = {}) {
-  return runExportJobs({
-    db: stack.db,
-    registry: stack.registry,
-    buildStorageProvider: buildProvider,
-    now: NOW(),
-    ...overrides,
-  });
-}
-
-// Typed fake for the ctx.meter-backed MetricsHandle: records `set()` calls without a registry.
-function createRecordingMetricsHandle(): MetricsHandle & { readonly values: Map<string, number> } {
+function recordedMetrics() {
   const values = new Map<string, number>();
-  return {
-    values,
-    inc: () => {},
-    observe: () => {},
-    set: (name, value) => {
-      values.set(name, value);
-    },
+  const metrics: RunExportJobsArgs["metrics"] = {
+    inc() {},
+    observe() {},
+    set: (name, value) => void values.set(name, value),
   };
+  return { values, metrics };
 }
 
-// Goes through the real handler: a direct INSERT has no event stream, so the worker's
-// claim would fail with a version conflict.
-async function seedPendingJob(user = aliceUser, target: TestStack = stack): Promise<string> {
-  const result = await target.http.writeOk<{ jobId: string }>(
-    "user-data-rights:write:request-export",
-    {},
-    user,
-  );
-  return result.jobId;
-}
-
-// A token row without event stream: the worker's in-place rotation finds no aggregate
-// and fails, which deterministically flips the job to failed.
-async function seedTokenThatBreaksRotation(jobId: string): Promise<void> {
-  const issuedAt = NOW();
+/** A token row without events makes the token rotation fail, and with it the job. */
+async function brokenJob(fields?: MemberOptions) {
+  const job = await pendingJob(fields);
+  const { tenantId } = job.user;
+  const row = { tenantId, jobId: job.jobId, tokenHash: "existing-hash", version: 1 };
   await seedRow(
     stack.db,
     exportDownloadTokensTable,
-    {
-      tenantId: tenantA,
-      jobId,
-      tokenHash: "existing-hash",
-      issuedAt,
-      expiresAt: issuedAt.add({ hours: 7 * 24 }),
-      version: 1,
-    },
+    { ...row, issuedAt: Temporal.Now.instant(), expiresAt: inDays(7) },
     { projectionOnly: "token row without events makes the worker's token rotation fail" },
   );
+  return job;
 }
 
-// Writes the ZIP and points the job at it, as a claimed job that already wrote its bundle.
-async function seedJobWithZip(changes: Readonly<Record<string, unknown>>) {
-  const jobId = await seedPendingJob();
-  const storageKey = zipKey(jobId);
-  const provider = await buildProvider(tenantA);
-  await provider.write(storageKey, new Uint8Array([1, 2, 3]));
-  await changeExportJob(stack.db, jobId, { downloadStorageKey: storageKey, ...changes }, tenantA);
-  return { jobId, storageKey, provider };
-}
-
-function seedDoneJob(expiredSinceMs: number) {
-  const at = ago(expiredSinceMs);
-  return seedJobWithZip({
-    status: EXPORT_JOB_STATUS.Done,
-    startedAt: at,
-    completedAt: at,
-    expiresAt: at,
-  });
-}
-
-function providerWithFailingDelete(provider: FileStorageProvider) {
-  return async (): Promise<FileStorageProvider> => ({
-    ...provider,
-    delete: async () => {
-      throw new Error("synthetic storage delete failure");
-    },
-  });
-}
-
-async function jobRow(jobId: string, db = stack.db) {
-  const [row] = await selectMany<{
-    status: string;
-    downloadStorageKey: string | null;
-    expiresAt: { toString(): string } | null;
-    bytesWritten: number | null;
-    errorMessage: string | null;
-  }>(db, exportJobsTable, { id: jobId });
-  return row;
-}
-
-function tokenRowsOf(jobId: string) {
-  return selectMany<{
-    id: string;
-    tokenHash: string;
-    expiresAt: { toString(): string };
-    lastUsedAt: { toString(): string } | null;
-    useCount: number | null;
-  }>(stack.db, exportDownloadTokensTable, { jobId });
-}
-
-async function eventTypes(query: string): Promise<string[]> {
-  const events = (await asRawClient(stack.db).unsafe(query)) as unknown as ReadonlyArray<{
-    type: string;
-  }>;
-  return events.map((e) => e.type);
-}
-
-// Real decoder roundtrip: extracts the job's ZIP with Info-ZIP unzip.
-async function withUnzippedExport(jobId: string, check: (root: string) => Promise<void>) {
-  const zipBytes = await (await buildProvider(tenantA)).read(zipKey(jobId));
-  const dir = await mkdtemp(join(tmpdir(), "kumiko-export-test-"));
+/** Opened by a foreign unzip tool, so that everybody can read their export. */
+async function withUnzipped(key: string, check: (root: string) => Promise<void>) {
+  const directory = await mkdtemp(join(tmpdir(), "kumiko-export-test-"));
   try {
-    const zipPath = join(dir, "out.zip");
-    const root = join(dir, "out");
-    await writeFile(zipPath, zipBytes);
+    const zip = join(directory, "out.zip");
+    const root = join(directory, "out");
+    await writeFile(zip, await store.read(key));
     await new Promise<void>((resolve, reject) => {
-      const proc = spawn("unzip", ["-d", root, zipPath]);
-      proc.on("close", (code) =>
+      const unzip = spawn("unzip", ["-d", root, zip]);
+      unzip.on("close", (code) =>
         code === 0 ? resolve() : reject(new Error(`unzip exit ${code}`)),
       );
-      proc.on("error", reject);
+      unzip.on("error", reject);
     });
     await check(root);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 }
-
-const readBundle = async (root: string) =>
+const bundleIn = async (root: string) =>
   JSON.parse(await readFile(join(root, "bundle.json"), "utf8"));
 
-describe("runExportJobs :: happy path", () => {
-  test("pending job → worker claims → done with downloadStorageKey + bytesWritten", async () => {
-    const jobId = await seedPendingJob();
-
-    const result = await runPass();
-
-    expect(result.completedJobIds).toContain(jobId);
-    expect(result.errors).toEqual([]);
-    const row = await jobRow(jobId);
-    expect(row?.status).toBe(EXPORT_JOB_STATUS.Done);
-    expect(row?.downloadStorageKey).toBe(`exports/${tenantA}/${jobId}.zip`);
-    expect(row?.expiresAt).not.toBeNull();
-    expect(row?.bytesWritten).toBeGreaterThan(0);
-    const provider = await buildProvider(tenantA);
-    expect(await provider.exists(zipKey(jobId))).toBe(true);
-  });
-
-  test("ZIP is actually extractable via Info-ZIP + contains bundle.json", async () => {
-    const jobId = await seedPendingJob();
-
-    await runPass();
-
-    await withUnzippedExport(jobId, async (root) => {
-      const bundle = await readBundle(root);
-      expect(bundle.userId).toBe(aliceUser.id);
-      expect(bundle.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+describe("a pending job", () => {
+  test("becomes a ZIP that any unzip tool opens, and a second pass leaves it alone", async () => {
+    const { user, jobId, key } = await pendingJob();
+    expect(await runExports()).toMatchObject({ completedJobIds: [jobId], errors: [] });
+    const { bytesWritten, ...job } = await jobOf(jobId);
+    expect(job).toMatchObject({
+      status: Done,
+      downloadStorageKey: key,
+      expiresAt: expect.any(Temporal.Instant),
     });
-  });
-});
-
-describe("runExportJobs :: per-run tenant cache", () => {
-  test("two pending jobs of one tenant build the storage provider once per run", async () => {
-    const bobUser = await seedBob(43);
-    const jobA = await seedPendingJob();
-    const jobB = await seedPendingJob(bobUser);
-
-    let providerBuilds = 0;
-    const result = await runPass({
-      buildStorageProvider: (tenantId) => {
-        providerBuilds++;
-        return buildProvider(tenantId);
-      },
+    expect(bytesWritten).toBeGreaterThan(0);
+    await withUnzipped(key, async (root) => {
+      const { userId, generatedAt } = await bundleIn(root);
+      expect(userId).toBe(user.id);
+      expect(generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     });
 
-    expect(result.completedJobIds).toContain(jobA);
-    expect(result.completedJobIds).toContain(jobB);
-    expect(result.errors).toEqual([]);
-    expect(providerBuilds).toBe(1);
-  });
-});
-
-describe("runExportJobs :: a failing pre-claim check", () => {
-  test("a job whose erased check throws is skipped; the next job and the cleanup pass still run", async () => {
-    const bobUser = await seedBob(43);
-    const brokenJob = await seedPendingJob();
-    const healthyJob = await seedPendingJob(bobUser);
-    // A user id that is no uuid makes the user-table lookup of the erased check fail in Postgres.
-    await changeExportJob(stack.db, brokenJob, { userId: "not-a-uuid" }, tenantA);
-    const metrics = createRecordingMetricsHandle();
-
-    const result = await runPass({ metrics });
-
-    expect(result.completedJobIds).toEqual([healthyJob]);
-    expect(result.failedJobIds).toEqual([]);
-    expect(metrics.values.has(EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC)).toBe(true);
-    expect((await jobRow(brokenJob))?.status).toBe(EXPORT_JOB_STATUS.Pending);
-  });
-});
-
-describe("runExportJobs :: stale-detection", () => {
-  // 45min: the profile default exportStaleTimeoutMinutes = 30 applies without a coarse
-  // one-hour pre-filter.
-  test.each<[string, number]>([
-    ["2h, above the stale timeout", 2 * HOUR],
-    ["45min, above the profile default 30min", 45 * 60 * 1000],
-  ])("running job started %s ago → failed", async (_age, ageMs) => {
-    const jobId = await seedPendingJob();
-    await changeExportJob(
-      stack.db,
-      jobId,
-      { status: EXPORT_JOB_STATUS.Running, startedAt: ago(ageMs) },
-      tenantA,
-    );
-
-    const result = await runPass();
-
-    expect(result.staleFailedJobIds).toContain(jobId);
-    const row = await jobRow(jobId);
-    expect(row?.status).toBe(EXPORT_JOB_STATUS.Failed);
-    expect(row?.errorMessage).toMatch(/stale: worker crashed/i);
+    const { completedJobIds, failedJobIds, tokenByJobId } = await runExports();
+    expect([completedJobIds, failedJobIds, tokenByJobId.size]).toEqual([[], [], 0]);
+    expect(await tokensOf(jobId)).toHaveLength(1);
   });
 
-  test("running job with startedAt BELOW stale cutoff (1min) remains running", async () => {
-    const jobId = await seedPendingJob();
-    await changeExportJob(
-      stack.db,
-      jobId,
-      { status: EXPORT_JOB_STATUS.Running, startedAt: ago(60 * 1000) },
-      tenantA,
-    );
-
-    const result = await runPass();
-
-    expect(result.staleFailedJobIds).not.toContain(jobId);
-    expect((await jobRow(jobId))?.status).toBe(EXPORT_JOB_STATUS.Running);
-  });
-
-  test("stale job with downloadStorageKey → ZIP cleanup in same pass", async () => {
-    // The worker crashed after claim and ZIP write, without marking the job done.
-    const { jobId, storageKey, provider } = await seedJobWithZip({
-      status: EXPORT_JOB_STATUS.Running,
-      startedAt: ago(2 * HOUR),
-    });
-
-    const result = await runPass();
-
-    expect(result.staleFailedJobIds).toContain(jobId);
-    expect(result.cleanedJobIds).toContain(jobId);
-    expect(await provider.exists(storageKey)).toBe(false);
-    const row = await jobRow(jobId);
-    expect(row?.status).toBe(EXPORT_JOB_STATUS.Failed);
-    expect(row?.downloadStorageKey).toBeNull();
-  });
-});
-
-describe("runExportJobs :: storage-cleanup", () => {
-  test("done job with expiresAt+grace in the past → downloadStorageKey null + file deleted", async () => {
-    const { jobId, storageKey, provider } = await seedDoneJob(YEAR);
-
-    const result = await runPass();
-
-    expect(result.cleanedJobIds).toContain(jobId);
-    expect(await provider.exists(storageKey)).toBe(false);
-    const row = await jobRow(jobId);
-    expect(row?.status).toBe(EXPORT_JOB_STATUS.Done);
-    expect(row?.downloadStorageKey).toBeNull();
-  });
-
-  test("done job with fresh expiresAt (1h ago, within grace) remains — buffer zone", async () => {
-    const { jobId, storageKey, provider } = await seedDoneJob(HOUR);
-
-    const result = await runPass();
-
-    expect(result.cleanedJobIds).not.toContain(jobId);
-    expect(await provider.exists(storageKey)).toBe(true);
-  });
-
-  test("storage-delete throw → job remains uncleaned (retry next pass)", async () => {
-    const { jobId, storageKey, provider } = await seedDoneJob(YEAR);
-
-    const result = await runPass({ buildStorageProvider: providerWithFailingDelete(provider) });
-
-    expect(result.cleanedJobIds).not.toContain(jobId);
-    expect(await provider.exists(storageKey)).toBe(true);
-    expect((await jobRow(jobId))?.downloadStorageKey).toBe(storageKey);
-  });
-});
-
-describe("runExportJobs :: export-cleanup backlog metric", () => {
-  test.each<[string, () => ReturnType<typeof seedJobWithZip>]>([
-    ["done job with expired TTL", () => seedDoneJob(YEAR)],
-    [
-      "failed job with orphan ZIP",
-      () =>
-        seedJobWithZip({
-          status: EXPORT_JOB_STATUS.Failed,
-          startedAt: ago(YEAR),
-          completedAt: ago(YEAR),
-        }),
-    ],
-  ])("%s and failing delete → metric > 0", async (_case, seed) => {
-    const { provider } = await seed();
-    const metrics = createRecordingMetricsHandle();
-
-    await runPass({ buildStorageProvider: providerWithFailingDelete(provider), metrics });
-
-    expect(metrics.values.get(EXPORT_CLEANUP_BACKLOG_AGE_METRIC)).toBeGreaterThan(0);
-  });
-
-  test("done job successfully cleaned → metric is 0", async () => {
-    const { jobId } = await seedDoneJob(YEAR);
-    const passTime = NOW();
-    const metrics = createRecordingMetricsHandle();
-
-    const result = await runPass({ now: passTime, metrics });
-
-    expect(result.cleanedJobIds).toContain(jobId);
-    expect(metrics.values.get(EXPORT_CLEANUP_BACKLOG_AGE_METRIC)).toBe(0);
-    expect(metrics.values.get(EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC)).toBe(
-      passTime.epochMilliseconds / 1000,
-    );
-  });
-});
-
-describe("runExportJobs :: idempotency", () => {
-  test("second run after done is a no-op for the same job", async () => {
-    const jobId = await seedPendingJob();
-
-    const first = await runPass();
-    expect(first.completedJobIds).toContain(jobId);
-
-    const second = await runPass();
-    expect(second.completedJobIds).toEqual([]);
-    expect(second.failedJobIds).toEqual([]);
-  });
-});
-
-describe("runExportJobs :: concurrency", () => {
-  test("two parallel runners with 1 pending job → exactly one done, one skipped", async () => {
-    // Optimistic locking lets exactly one replica claim the job; the other silently skips it.
-    const jobId = await seedPendingJob();
-
-    const [resultA, resultB] = await Promise.all([runPass(), runPass()]);
-
-    const completedAcrossBoth = [...resultA.completedJobIds, ...resultB.completedJobIds];
-    expect(completedAcrossBoth.filter((id) => id === jobId)).toHaveLength(1);
-    expect([...resultA.failedJobIds, ...resultB.failedJobIds]).toEqual([]);
-    const rows = await selectMany<{ status: string; downloadStorageKey: string | null }>(
-      stack.db,
-      exportJobsTable,
-      { id: jobId },
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.status).toBe(EXPORT_JOB_STATUS.Done);
-    expect(rows[0]?.downloadStorageKey).toBe(`exports/${tenantA}/${jobId}.zip`);
-    const provider = await buildProvider(tenantA);
-    expect(await provider.exists(zipKey(jobId))).toBe(true);
-  });
-});
-
-describe("runExportJobs :: Atom 4a download-tokens", () => {
-  test("Worker generates token + hash in DB after done-flip", async () => {
-    const jobId = await seedPendingJob();
-
-    const result = await runPass();
-
-    expect(result.completedJobIds).toContain(jobId);
-    const plainToken = result.tokenByJobId.get(jobId);
-    expect(plainToken).toBeDefined();
-    expect(plainToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const tokenRows = await tokenRowsOf(jobId);
-    expect(tokenRows).toHaveLength(1);
-    expect(tokenRows[0]?.tokenHash).toBe(await hashDownloadToken(plainToken as string));
-    expect(tokenRows[0]?.lastUsedAt).toBeNull();
-    // Initialized to 0 so incrementing it requires no COALESCE.
-    expect(tokenRows[0]?.useCount).toBe(0);
-    // Denormalized: the token expires with its job.
-    const job = await jobRow(jobId);
-    expect(tokenRows[0]?.expiresAt.toString()).toBe(job?.expiresAt?.toString());
-  });
-
-  test("ES via crud.create — Token-Created-Event in kumiko_events", async () => {
-    // Event sourcing instead of a direct INSERT, so notification hooks see the event.
-    await seedPendingJob();
-    await runPass();
-
-    const types = await eventTypes(
-      `SELECT type FROM kumiko_events WHERE type LIKE 'export-download-token.%'`,
-    );
-    expect(types).toContain("export-download-token.created");
-  });
-
-  test("Worker idempotency: 2× run done job → no second token (UNIQUE jobId)", async () => {
-    const jobId = await seedPendingJob();
-    await runPass();
-
-    const second = await runPass();
-
-    expect(second.completedJobIds).toEqual([]);
-    expect(second.tokenByJobId.size).toBe(0);
-    expect(await tokenRowsOf(jobId)).toHaveLength(1);
-  });
-
-  test("Re-Run: job returned to pending → token rotated in place, no second created event", async () => {
-    const jobId = await seedPendingJob();
-    const first = await runPass();
-    const firstPlain = first.tokenByJobId.get(jobId);
-    expect(firstPlain).toBeDefined();
-    const [tokenBefore] = await tokenRowsOf(jobId);
-
-    // Operator recovery after an email failure flips only the job back to pending; a second
-    // token aggregate would make projection rebuilds collide with the one_per_job index.
-    await changeExportJob(stack.db, jobId, { status: EXPORT_JOB_STATUS.Pending }, tenantA);
-    const second = await runPass();
-
-    expect(second.completedJobIds).toContain(jobId);
-    const secondPlain = second.tokenByJobId.get(jobId);
-    expect(secondPlain).toBeDefined();
-    expect(secondPlain).not.toBe(firstPlain);
-    const tokenRows = await tokenRowsOf(jobId);
-    expect(tokenRows).toHaveLength(1);
-    expect(tokenRows[0]?.id).toBe(tokenBefore?.id as string);
-    expect(tokenRows[0]?.tokenHash).toBe(await hashDownloadToken(secondPlain as string));
-    expect(tokenRows[0]?.useCount).toBe(0);
-    expect(tokenRows[0]?.lastUsedAt).toBeNull();
-    const types = await eventTypes(
-      `SELECT type FROM kumiko_events WHERE aggregate_type = 'export-download-token'`,
-    );
-    expect(types.filter((type) => type === "export-download-token.created")).toHaveLength(1);
-    expect(types).toContain("export-download-token.updated");
-  });
-
-  test("no pending job: no token is generated", async () => {
-    const result = await runPass();
-
-    expect(result.completedJobIds).toEqual([]);
-    expect(result.tokenByJobId.size).toBe(0);
-    expect(await selectMany(stack.db, exportDownloadTokensTable)).toHaveLength(0);
-  });
-
-  test("failed token rotation → job=failed (not done) — sequencing pin", async () => {
-    // The token is rotated before the job is marked done, so a failed rotation never
-    // commits done first and reverts it later.
-    const jobId = await seedPendingJob();
-    await seedTokenThatBreaksRotation(jobId);
-
-    const result = await runPass();
-
-    expect(result.completedJobIds).not.toContain(jobId);
-    expect(result.failedJobIds).toContain(jobId);
-    const row = await jobRow(jobId);
-    expect(row?.status).toBe(EXPORT_JOB_STATUS.Failed);
-    expect(row?.errorMessage).toMatch(/Token-Creation failed/);
-  });
-
-  test("failed job: sendExportFailedEmail is called with errorMessage + userEmail", async () => {
-    const jobId = await seedPendingJob();
-    await seedTokenThatBreaksRotation(jobId);
-    const sentEmails: object[] = [];
-
-    const result = await runPass({
-      sendExportFailedEmail: async (args) => {
-        sentEmails.push(args);
-      },
-    });
-
-    expect(result.failedJobIds).toContain(jobId);
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0]).toMatchObject({
-      userId: String(aliceUser.id),
-      userEmail: "alice@example.com",
-      jobId,
-      errorMessage: expect.stringMatching(/Token-Creation failed/),
-    });
-  });
-
-  test("failed job without callback: no email, worker run succeeded", async () => {
-    const jobId = await seedPendingJob();
-    await seedTokenThatBreaksRotation(jobId);
-
-    const result = await runPass();
-
-    expect(result.failedJobIds).toContain(jobId);
-  });
-
-  test("failed job, sendExportFailedEmail throw is caught (best-effort, no batch abort)", async () => {
-    const bobUser = await seedBob(8, "bob-failed@example.com");
-    const jobAId = await seedPendingJob();
-    const jobBId = await seedPendingJob(bobUser);
-    for (const jobId of [jobAId, jobBId]) {
-      await seedTokenThatBreaksRotation(jobId);
-    }
-    const calls: string[] = [];
-    // The warn is pinned: a fully silent swallow would pass every other assertion.
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-
-    const result = await runPass({
-      sendExportFailedEmail: async (args) => {
-        calls.push(args.jobId);
-        if (args.jobId === jobAId) {
-          throw new Error("synthetic email transport failure for job A");
-        }
-      },
-    });
-
-    expect(result.failedJobIds).toEqual(expect.arrayContaining([jobAId, jobBId]));
-    expect(calls.sort()).toEqual([jobAId, jobBId].sort());
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
-  });
-
-  test("failed job, user without email → sendExportFailedEmail skipped (no throw)", async () => {
-    await clearAliceEmail();
-    const jobId = await seedPendingJob();
-    await seedTokenThatBreaksRotation(jobId);
-    let callbackInvoked = false;
-
-    const result = await runPass({
-      sendExportFailedEmail: async () => {
-        callbackInvoked = true;
-      },
-    });
-
-    expect(result.failedJobIds).toContain(jobId);
-    expect(callbackInvoked).toBe(false);
-  });
-
-  test("failed job with downloadStorageKey → ZIP is removed during the cleanup pass (orphan fix)", async () => {
-    // Failed jobs keep the key set during the claim; cleanup deletes without a grace period.
-    const { jobId, storageKey, provider } = await seedJobWithZip({
-      status: EXPORT_JOB_STATUS.Failed,
-      errorMessage: "synthetic crash mid-run",
-    });
-
-    const result = await runPass();
-
-    expect(result.cleanedJobIds).toContain(jobId);
-    expect(await provider.exists(storageKey)).toBe(false);
-    expect((await jobRow(jobId))?.downloadStorageKey).toBeNull();
-  });
-});
-
-describe("runExportJobs :: Atom 3c file-binaries", () => {
-  let providerCallsByTenant: Map<string, number>;
-  let localStack: TestStack;
-  // Mutable so the malicious-filename test can vary the name without rebuilding the stack.
-  let currentTestFileName = "report.pdf";
-
-  function spiedBuildProvider(tenantId: string): Promise<FileStorageProvider> {
-    providerCallsByTenant.set(tenantId, (providerCallsByTenant.get(tenantId) ?? 0) + 1);
-    return buildProvider(tenantId);
-  }
-
-  // The fixture returns fileRefs from a user-data export hook, avoiding the defaults
-  // feature and its file-foundation/files dependencies.
-  beforeAll(async () => {
-    const { defineFeature, EXT_USER_DATA } = await import("@cosmicdrift/kumiko-framework/engine");
-    const testFileExporter = defineFeature("test-file-exporter", (r) => {
-      r.applyExtension({
-        name: EXT_USER_DATA,
-        entity: "test-file",
-        export: async (ctx: { tenantId: string; userId: string }) => ({
-          entity: "test-file",
-          rows: [{ id: "f1", name: currentTestFileName }],
-          fileRefs: [
-            {
-              fileRefId: "f1",
-              storageKey: `${ctx.tenantId}/test-file/f1.pdf`,
-              fileName: currentTestFileName,
-            },
-          ],
-        }),
-        // Required no-op: the V2 boot gate rejects export-without-erase.
-        delete: async () => {},
+  test("gets a token stored only as its hash; done again, the token is replaced", async () => {
+    const { jobId } = await pendingJob();
+    const tokenAfterPass = async () => {
+      const token = (await runExports()).tokenByJobId.get(jobId) ?? "";
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const [row, ...others] = await tokensOf(jobId);
+      expect(others).toEqual([]);
+      expect(row).toMatchObject({
+        tokenHash: await hashDownloadToken(token),
+        lastUsedAt: null,
+        useCount: 0,
       });
-    });
+      expect(row?.expiresAt.toString()).toBe((await jobOf(jobId)).expiresAt?.toString() ?? "");
+      return { token, id: row?.id };
+    };
+    const tokenEvents = async () =>
+      (await storedEvents(stack.db, { aggregateType: "export-download-token" })).map(
+        ({ type }) => type,
+      );
+    const first = await tokenAfterPass();
+    expect(await tokenEvents()).toEqual(["export-download-token.created"]);
 
-    localStack = await setupTestStack({
-      features: [createUserFeature(), ...userDataRightsFeatures(), testFileExporter],
-    });
-    await unsafeCreateEntityTable(localStack.db, tenantMembershipEntity);
+    await changeJob(jobId, { status: Pending });
+    const second = await tokenAfterPass();
+    expect(second.token).not.toBe(first.token);
+    expect(second.id).toBe(first.id);
+    const [created, ...updates] = await tokenEvents();
+    expect(created).toBe("export-download-token.created");
+    expect(new Set(updates)).toEqual(new Set(["export-download-token.updated"]));
   });
 
-  afterAll(async () => {
-    if (localStack) await localStack.cleanup();
+  test("is done once by two workers at the same time", async () => {
+    const { jobId, key } = await pendingJob();
+    const passes = await Promise.all([runExports(), runExports()]);
+    expect(passes.flatMap(({ completedJobIds }) => completedJobIds)).toEqual([jobId]);
+    expect(passes.flatMap(({ failedJobIds }) => failedJobIds)).toEqual([]);
+    expect(await jobOf(jobId)).toMatchObject({ status: Done, downloadStorageKey: key });
+    expect(await store.exists(key)).toBe(true);
   });
 
-  beforeEach(async () => {
-    providerCallsByTenant = new Map();
-    if (!localStack) return;
-    await resetTestTables(localStack.db, [
-      exportDownloadTokensTable,
-      exportJobsTable,
-      eventsTable,
-      tenantComplianceProfileTable,
-      tenantMembershipsTable,
-    ]);
-    currentTestFileName = "report.pdf";
-  });
-
-  async function seedMembership(tenantId: string) {
-    await seedRowViaEventStore(localStack.db, tenantMembershipsTable, {
-      tenantId,
-      userId: String(aliceUser.id),
-      roles: "[]",
+  test("that cannot even be checked is left; the next one and the cleanup still run", async () => {
+    const broken = await pendingJob();
+    const healthy = await pendingJob();
+    await changeJob(broken.jobId, { userId: "not-a-uuid" });
+    const { values, metrics } = recordedMetrics();
+    expect(await runExports({ metrics })).toMatchObject({
+      completedJobIds: [healthy.jobId],
+      failedJobIds: [],
     });
-  }
-
-  async function seedFileBytes(tenantId: string, bytes: number[]) {
-    const provider = await buildProvider(tenantId);
-    await provider.write(`${tenantId}/test-file/f1.pdf`, new Uint8Array(bytes));
-  }
-
-  function runLocalPass() {
-    return runPass({
-      db: localStack.db,
-      registry: localStack.registry,
-      buildStorageProvider: spiedBuildProvider,
-    });
-  }
-
-  test("happy: 1 fileRef in 1 Tenant → ZIP enthaelt file-bytes unter zipPath", async () => {
-    await seedMembership(tenantA);
-    await seedFileBytes(tenantA, [1, 2, 3, 4, 5]);
-    const jobId = await seedPendingJob(aliceUser, localStack);
-
-    const result = await runLocalPass();
-
-    expect(result.completedJobIds).toContain(jobId);
-    expect(result.errors).toEqual([]);
-    await withUnzippedExport(jobId, async (root) => {
-      const bundle = await readBundle(root);
-      expect(bundle.fileRefs).toHaveLength(1);
-      const expectedZipPath = `files/${tenantA}/f1-report.pdf`;
-      expect(bundle.fileRefs[0].zipPath).toBe(expectedZipPath);
-      const fileBytes = await readFile(join(root, expectedZipPath));
-      expect(Array.from(fileBytes)).toEqual([1, 2, 3, 4, 5]);
-    });
+    expect(values.has(EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC)).toBe(true);
+    expect((await jobOf(broken.jobId)).status).toBe(Pending);
   });
 
-  test("multi-tenant: fileRefs from 2 tenants → 2 separate Provider builds (cache-invariant)", async () => {
-    const tenantB = testTenantId(2);
-    await seedMembership(tenantA);
-    await seedMembership(tenantB);
-    await seedFileBytes(tenantA, [10]);
-    await seedFileBytes(tenantB, [20]);
-    const jobId = await seedPendingJob(aliceUser, localStack);
-
-    const result = await runLocalPass();
-
-    expect(result.completedJobIds).toContain(jobId);
-    // tenantA's provider serves the output write and its fileRef read, both from the cache.
-    expect(providerCallsByTenant.get(tenantA)).toBe(1);
-    expect(providerCallsByTenant.get(tenantB)).toBe(1);
-  });
-
-  test("missing file: storage key does not exist → job=failed with clear error", async () => {
-    // No seedFileBytes: readStream throws on the first chunk pull.
-    await seedMembership(tenantA);
-    const jobId = await seedPendingJob(aliceUser, localStack);
-
-    const result = await runLocalPass();
-
-    expect(result.completedJobIds).not.toContain(jobId);
-    expect(result.failedJobIds).toContain(jobId);
-    expect(result.errors[0]?.message).toMatch(/in-memory file not found/);
-    const row = await jobRow(jobId, localStack.db);
-    expect(row?.status).toBe(EXPORT_JOB_STATUS.Failed);
-    expect(row?.errorMessage).toMatch(/in-memory file not found/);
-  });
-
-  test("malicious filename: '../../etc/passwd' remains in the ZIP root (defense-in-depth e2e)", async () => {
-    currentTestFileName = "../../etc/passwd";
-    await seedMembership(tenantA);
-    await seedFileBytes(tenantA, [0xde, 0xad, 0xbe, 0xef]);
-    const jobId = await seedPendingJob(aliceUser, localStack);
-
-    const result = await runLocalPass();
-
-    expect(result.completedJobIds).toContain(jobId);
-    await withUnzippedExport(jobId, async (root) => {
-      const bundle = await readBundle(root);
-      expect(bundle.fileRefs[0].zipPath).not.toContain("..");
-      expect(bundle.fileRefs[0].zipPath).toMatch(/^files\//);
-      // unzip only warns about a traversing entry, so check outside the extraction dir.
-      const escapedFile = join(root, "..", "..", "etc", "passwd");
-      const { access } = await import("node:fs/promises");
-      await expect(access(escapedFile)).rejects.toThrow();
-      const fileBytes = await readFile(join(root, bundle.fileRefs[0].zipPath));
-      expect(Array.from(fileBytes)).toEqual([0xde, 0xad, 0xbe, 0xef]);
-    });
+  test("without any, there is no token either", async () => {
+    const { completedJobIds, tokenByJobId } = await runExports();
+    expect([completedJobIds, tokenByJobId.size]).toEqual([[], 0]);
+    expect(await selectMany(stack.db, exportDownloadTokensTable)).toEqual([]);
   });
 });
 
-describe("runExportJobs :: Atom 5 notification-callbacks", () => {
-  const downloadUrlBase = "https://app.example.com/user-export/by-token";
+describe("the files of the person", () => {
+  test("are in the ZIP, from the store of each tenant, which is built once per pass", async () => {
+    const tenants = [newTenantId(), newTenantId()] as const;
+    const [tenantA, tenantB] = tenants;
+    const alice = await pendingJob({ tenants });
+    const bob = await pendingJob({ tenants: [tenantA] });
+    const inA = await storedFile(alice.user, tenantA, "report.pdf");
+    const inB = await storedFile(alice.user, tenantB, "report.pdf");
+    const storeOfB = createInMemoryFileProvider();
+    await storeOfB.write(inB.storageKey, new Uint8Array([20, 21]));
+    await store.delete(inB.storageKey);
+    const built: TenantId[] = [];
+    const buildStorageProvider = async (tenantId: TenantId) => {
+      built.push(tenantId);
+      return tenantId === tenantB ? storeOfB : store;
+    };
 
-  test("done job: sendExportReadyEmail is called with downloadUrl + userEmail", async () => {
-    const jobId = await seedPendingJob();
-    const sentEmails: { downloadUrl: string }[] = [];
+    const { completedJobIds, errors } = await runExports({ buildStorageProvider });
+    expect(errors).toEqual([]);
+    expect([...completedJobIds].sort()).toEqual([alice.jobId, bob.jobId].sort());
+    expect(built.sort()).toEqual([...tenants].sort());
+    await withUnzipped(alice.key, async (root) => {
+      const { fileRefs } = await bundleIn(root);
+      const bytesOf = async (path: string) => [...(await readFile(join(root, path)))];
+      const [pathA, pathB] = [
+        `files/${tenantA}/${inA.id}-report.pdf`,
+        `files/${tenantB}/${inB.id}-report.pdf`,
+      ];
+      expect(fileRefs.map(({ zipPath }: { zipPath: string }) => zipPath).sort()).toEqual(
+        [pathA, pathB].sort(),
+      );
+      expect(await bytesOf(pathA)).toEqual([1, 2, 3, 4]);
+      expect(await bytesOf(pathB)).toEqual([20, 21]);
+    });
+  });
 
-    const result = await runPass({
-      sendExportReadyEmail: async (args) => {
-        sentEmails.push(args);
+  test("stay inside the ZIP whatever their name is", async () => {
+    const { user, key } = await pendingJob();
+    await storedFile(user, user.tenantId, "../../etc/passwd");
+    expect((await runExports()).errors).toEqual([]);
+    await withUnzipped(key, async (root) => {
+      const [{ zipPath }] = (await bundleIn(root)).fileRefs;
+      expect(zipPath).toStartWith("files/");
+      expect(zipPath).not.toContain("..");
+      await expect(access(join(root, "..", "..", "etc", "passwd"))).rejects.toThrow();
+      expect([...(await readFile(join(root, zipPath)))]).toEqual([1, 2, 3, 4]);
+    });
+  });
+
+  test("fail the job with a clear message when one is missing in the store", async () => {
+    const { user, jobId } = await pendingJob();
+    await store.delete((await storedFile(user)).storageKey);
+    const message = expect.stringContaining("in-memory file not found");
+    expect(await runExports()).toMatchObject({
+      completedJobIds: [],
+      failedJobIds: [jobId],
+      errors: [{ message }],
+    });
+    expect(await jobOf(jobId)).toMatchObject({ status: Failed, errorMessage: message });
+  });
+});
+
+describe("a running job", () => {
+  const runningFor = (minutes: number) => ({
+    status: Running,
+    startedAt: inDays((-minutes / 60) * HOUR),
+  });
+
+  test.each([[45], [120]])("of %d minutes has crashed and fails", async (minutes) => {
+    const { jobId } = await pendingJob();
+    await changeJob(jobId, runningFor(minutes));
+    expect((await runExports()).staleFailedJobIds).toEqual([jobId]);
+    const { status, errorMessage } = await jobOf(jobId);
+    expect(status).toBe(Failed);
+    expect(errorMessage).toMatch(/stale: worker crashed/i);
+  });
+
+  test("of a minute goes on", async () => {
+    const { jobId } = await pendingJob();
+    await changeJob(jobId, { status: Running, startedAt: aMinuteAgo() });
+    expect((await runExports()).staleFailedJobIds).toEqual([]);
+    expect((await jobOf(jobId)).status).toBe(Running);
+  });
+
+  test("that crashed after writing its ZIP loses the ZIP in the same pass", async () => {
+    const { jobId, key } = await jobWithZip(runningFor(120));
+    expect(await runExports()).toMatchObject({
+      staleFailedJobIds: [jobId],
+      cleanedJobIds: [jobId],
+    });
+    expect(await store.exists(key)).toBe(false);
+    expect(await jobOf(jobId)).toMatchObject({ status: Failed, downloadStorageKey: null });
+  });
+});
+
+describe("the cleanup", () => {
+  const failedJob = () =>
+    jobWithZip({ status: Failed, startedAt: inDays(-YEAR), completedAt: inDays(-YEAR) });
+
+  test.each([
+    ["an expired", Done, () => doneJob(YEAR)],
+    ["a failed", Failed, failedJob],
+  ] as const)(
+    "removes the ZIP of %s job; a failing store is retried",
+    async (_job, status, job) => {
+      const { jobId, key } = await job();
+      const failing = recordedMetrics();
+      const { metrics } = failing;
+      const failed = await runExports({ buildStorageProvider: failingDelete, metrics });
+      expect(failed.cleanedJobIds).toEqual([]);
+      expect(await store.exists(key)).toBe(true);
+      expect((await jobOf(jobId)).downloadStorageKey).toBe(key);
+      expect(failing.values.get(EXPORT_CLEANUP_BACKLOG_AGE_METRIC)).toBeGreaterThan(0);
+
+      const now = Temporal.Now.instant();
+      const working = recordedMetrics();
+      const cleaned = await runExports({ now, metrics: working.metrics });
+      expect(cleaned.cleanedJobIds).toEqual([jobId]);
+      expect(await store.exists(key)).toBe(false);
+      expect(await jobOf(jobId)).toMatchObject({ status, downloadStorageKey: null });
+      expect(Object.fromEntries(working.values)).toMatchObject({
+        [EXPORT_CLEANUP_BACKLOG_AGE_METRIC]: 0,
+        [EXPORT_CLEANUP_LAST_RUN_TIMESTAMP_METRIC]: now.epochMilliseconds / 1000,
+      });
+    },
+  );
+
+  test("keeps a ZIP that expired an hour ago, for downloads under way", async () => {
+    const { key } = await doneJob(HOUR);
+    expect((await runExports()).cleanedJobIds).toEqual([]);
+    expect(await store.exists(key)).toBe(true);
+  });
+});
+
+describe("the mail to the person", () => {
+  type Mail = { readonly jobId: string; readonly downloadUrl?: string };
+  /** `failFor` is the job whose mail cannot be sent. */
+  function mailbox(failFor?: string) {
+    const mails: Mail[] = [];
+    const send = async (mail: Mail) => {
+      mails.push(mail);
+      if (mail.jobId === failFor) throw new Error("mail server down");
+    };
+    return {
+      mails,
+      callbacks: {
+        sendExportReadyEmail: send,
+        sendExportFailedEmail: send,
+        appExportDownloadUrl: DOWNLOAD_PAGE,
       },
-      appExportDownloadUrl: downloadUrlBase,
-    });
+    };
+  }
+  const recipient = ({ user, jobId }: { user: Account; jobId: string }) => ({
+    userId: user.id,
+    userEmail: user.email,
+    jobId,
+  });
 
-    expect(result.completedJobIds).toContain(jobId);
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0]).toMatchObject({
-      userId: String(aliceUser.id),
-      userEmail: "alice@example.com",
-      jobId,
-    });
-    expect(sentEmails[0]?.downloadUrl).toMatch(
-      /^https:\/\/app\.example\.com\/user-export\/by-token#token=[A-Za-z0-9_%-]+$/,
+  test("has the download link with the token", async () => {
+    const job = await pendingJob();
+    const { mails, callbacks } = mailbox();
+    const { tokenByJobId } = await runExports(callbacks);
+    expect(mails).toMatchObject([recipient(job)]);
+    expect(tokenOf(mails[0]?.downloadUrl, DOWNLOAD_PAGE)).toBe(
+      tokenByJobId.get(job.jobId) ?? "no token",
     );
-    const plainFromResult = result.tokenByJobId.get(jobId);
-    expect(plainFromResult).toBeDefined();
-    expect(sentEmails[0]?.downloadUrl).toContain(encodeURIComponent(plainFromResult ?? ""));
   });
 
-  test("done job without callback: no email, worker run succeeded", async () => {
-    const jobId = await seedPendingJob();
-
-    const result = await runPass();
-
-    expect(result.completedJobIds).toContain(jobId);
+  test("has the reason when the job failed, as it does without a token", async () => {
+    const job = await brokenJob();
+    const { mails, callbacks } = mailbox();
+    expect(await runExports(callbacks)).toMatchObject({
+      completedJobIds: [],
+      failedJobIds: [job.jobId],
+    });
+    const errorMessage = expect.stringContaining("Token-Creation failed");
+    expect(mails).toMatchObject([{ ...recipient(job), errorMessage }]);
+    expect(await jobOf(job.jobId)).toMatchObject({ status: Failed, errorMessage });
   });
 
-  test("done job with callback but without appExportDownloadUrl → throw bubbles to r.job", async () => {
-    await seedPendingJob();
+  describe.each([
+    ["done", pendingJob, Done],
+    ["failed", brokenJob, Failed],
+  ] as const)("about a %s job", (_outcome, job, status) => {
+    test("is optional, and left out for an account without an address", async () => {
+      const { jobId } = await job();
+      await runExports();
+      expect((await jobOf(jobId)).status).toBe(status);
 
-    await expect(runPass({ sendExportReadyEmail: async () => {} })).rejects.toThrow(
-      /appExportDownloadUrl is missing/,
+      const withoutAddress = await job({ email: "" });
+      const { mails, callbacks } = mailbox();
+      await runExports(callbacks);
+      expect((await jobOf(withoutAddress.jobId)).status).toBe(status);
+      expect(mails).toEqual([]);
+    });
+
+    test("that cannot be sent is a warning; the next job is still handled", async () => {
+      const jobIds = [(await job()).jobId, (await job()).jobId];
+      const { mails, callbacks } = mailbox(jobIds[0]);
+      const warnings = spyOn(console, "warn").mockImplementation(() => {});
+      await runExports(callbacks);
+      expect(warnings).toHaveBeenCalledWith(expect.stringContaining("err=mail server down"));
+      warnings.mockRestore();
+      expect(mails.map(({ jobId }) => jobId).sort()).toEqual([...jobIds].sort());
+      const jobs = await selectMany<{ status: string }>(stack.db, exportJobsTable);
+      expect(jobs.map((row) => row.status)).toEqual([status, status]);
+    });
+  });
+
+  test("cannot be sent at all while the app gives no download page", async () => {
+    await pendingJob();
+    const { sendExportReadyEmail } = mailbox().callbacks;
+    await expect(runExports({ sendExportReadyEmail })).rejects.toThrow(
+      "appExportDownloadUrl is missing",
     );
   });
+});
 
-  test("user without email → callback skipped + console.warn (no throw)", async () => {
-    await clearAliceEmail();
-    const jobId = await seedPendingJob();
-    let callbackInvoked = false;
-
-    await runPass({
-      sendExportReadyEmail: async () => {
-        callbackInvoked = true;
-      },
-      appExportDownloadUrl: "https://app/user-export/by-token",
-    });
-
-    expect(callbackInvoked).toBe(false);
-    // Notification is best-effort, so the job stays done.
-    expect((await jobRow(jobId))?.status).toBe("done");
+describe("the registered job", () => {
+  const email = "alice@example.com";
+  const production = dataRightsSuite({
+    fileStore: store,
+    delivery: { resolveEmail: async () => email },
+    rights: { appExportDownloadUrl: DOWNLOAD_PAGE, mailDefaults: { appName: "Acme" } },
+    features: [localeDe()],
   });
 
-  test("best-effort: callback throws for Job A does NOT kill batch — Job B still processed", async () => {
-    // Job A is already committed as done, so without continuation B's mail would be lost silently.
-    const bobUser = await seedBob(7);
-    const jobAId = await seedPendingJob();
-    const jobBId = await seedPendingJob(bobUser);
-    const calls: string[] = [];
+  test("mails the link in the person's language and leaves no trace of the token", async () => {
+    const alice = await production.member({ email, locale: "de", tenants: [newTenantId()] });
+    const jobId = await production.requestExport(alice);
+    const before = (await storedEvents(production.stack.db, {})).length;
+    await production.runExportJob();
+    const { bytesWritten, ...job } = await production.jobOf(jobId);
+    expect(job).toMatchObject({ status: Done, errorMessage: null });
+    expect(bytesWritten).toBeGreaterThan(0);
 
-    const result = await runPass({
-      sendExportReadyEmail: async (sentArgs) => {
-        calls.push(sentArgs.jobId);
-        if (sentArgs.jobId === jobAId) {
-          throw new Error("synthetic email transport failure for job A");
-        }
-      },
-      appExportDownloadUrl: downloadUrlBase,
-    });
-
-    expect(result.completedJobIds).toContain(jobAId);
-    expect(result.completedJobIds).toContain(jobBId);
-    expect(calls.sort()).toEqual([jobAId, jobBId].sort());
-    const rows = await selectMany<{ id: string; status: string }>(stack.db, exportJobsTable, {});
-    const filteredRows = rows.filter((r) => r.id === jobAId || r.id === jobBId);
-    expect(filteredRows).toHaveLength(2);
-    expect(filteredRows.every((r) => r.status === "done")).toBe(true);
+    const [mail, ...others] = production.sent;
+    expect(others).toEqual([]);
+    expect(mail?.to).toBe(email);
+    expect(mail?.subject).toContain("Dein Datenexport ist bereit");
+    expect(mail?.html).toContain(DOWNLOAD_PAGE);
+    const token = /#token(?:=|&#x3D;)([^&"'\s<]+)/.exec(mail?.html ?? "")?.[1] ?? "";
+    expect(token).toHaveLength(43);
+    const events = (await storedEvents(production.stack.db, {})).slice(before);
+    const attempts = await selectMany(production.stack.db, deliveryAttemptsTable);
+    expect(attempts).toHaveLength(1);
+    const traces = JSON.stringify([events, attempts], (_key, value) =>
+      typeof value === "bigint" ? value.toString() : value,
+    );
+    expect(traces).not.toContain(token);
+    expect(traces).not.toContain(email);
   });
 });

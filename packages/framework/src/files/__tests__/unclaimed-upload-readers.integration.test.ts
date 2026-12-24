@@ -1,236 +1,120 @@
-// unclaimedUploadReaders: declarative read access to uploads without a target field. Real
-// stack, real HTTP calls.
+// unclaimedUploadReaders: roles that may read uploads without a target field, as in an inbox.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  buildMultipartBody,
-  patchFileInstanceofForBunTest,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { selectMany } from "../../db/query.ts";
-import {
-  createEntity,
-  createFileField,
-  createTextField,
-  defineEntityCreateHandler,
-  defineEntityDetailHandler,
-  defineFeature,
-} from "../../engine/index.ts";
+import { createEntity, createFileField, defineFeature } from "../../engine/index.ts";
 import { createSystemUser, SYSTEM_ROLE } from "../../engine/system-user.ts";
-import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
 import { createFileRefFromBytes } from "../create-file-ref-from-bytes.ts";
-import { createFilesFeature, type FilesFeatureOptions } from "../feature.ts";
-import { fileRefsTable } from "../file-ref-table.ts";
-import { createLocalProvider } from "../local-provider.ts";
+import { filesStage, PDF_TEXT, pdfFile, requiredText, textBytes } from "./files-stage.ts";
 
-const noteEntity = createEntity({
-  name: "note",
-  table: "unclaimed_notes",
-  fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    attachment: createFileField(),
-  },
-});
-
-const noteFeature = defineFeature("unclaimed-notes", (r) => {
-  r.entity(noteEntity);
-  // Clerk may create notes but not read other people's: the record rule must not leak files.
-  r.writeHandler(
-    defineEntityCreateHandler("note", noteEntity, {
-      access: { roles: ["Admin", "User", "Clerk", "SystemAdmin"] },
+const inboxFeature = defineFeature("inbox", (r) => {
+  const readers = ["Admin", "User", "SystemAdmin"];
+  // A Clerk creates notes but does not read other people's: their files must not leak to the role.
+  r.crud(
+    createEntity({
+      name: "note",
+      table: "unclaimed_notes",
+      fields: { title: requiredText, attachment: createFileField() },
     }),
+    { write: { access: { roles: [...readers, "Clerk"] } }, read: { access: { roles: readers } } },
   );
-  r.queryHandler(
-    defineEntityDetailHandler("note", noteEntity, {
-      access: { roles: ["Admin", "User", "SystemAdmin"] },
-    }),
-  );
-});
-
-// A system-generated document without attachTo, like a rendered letter: unclaimed, but not an inbox upload.
-const systemDocFeature = defineFeature("unclaimed-sysdoc", (r) => {
+  // Like a rendered letter: it has no target field either, but nobody uploaded it.
   r.writeHandler({
     name: "render",
     schema: z.object({}),
+    access: { roles: [SYSTEM_ROLE] },
     handler: (_event, ctx) =>
       createFileRefFromBytes(ctx, {
         fileName: "rendered.pdf",
         mimeType: "application/pdf",
-        data: new TextEncoder().encode("%PDF-1.4 rendered"),
+        data: textBytes(PDF_TEXT),
       }),
-    access: { roles: [SYSTEM_ROLE] },
   });
 });
 
-const NOTE_CREATE = "unclaimed-notes:write:note:create";
-
-const tenant = testTenantId(1);
-const uploader = createTestUser({ id: 1, tenantId: tenant, roles: ["User"] });
-const clerk = createTestUser({ id: 2, tenantId: tenant, roles: ["Clerk"] });
-const outsider = createTestUser({ id: 3, tenantId: tenant, roles: ["User"] });
-const otherTenantClerk = createTestUser({ id: 4, tenantId: testTenantId(2), roles: ["Clerk"] });
-
-const PDF_BYTES = new TextEncoder().encode("%PDF-1.4 minimal");
-
-let storagePath: string;
-const stacks: TestStack[] = [];
-
-async function startStack(options: FilesFeatureOptions): Promise<TestStack> {
-  const stack = await setupTestStack({
-    features: [createFilesFeature(options), noteFeature, systemDocFeature],
-    files: {
-      storageProvider: {
-        ...createLocalProvider(storagePath),
-        getSignedUrl: async (storageKey) => `https://files.example.test/${storageKey}`,
-      },
-    },
-  });
-  stacks.push(stack);
-  return stack;
-}
-
-beforeAll(async () => {
-  patchFileInstanceofForBunTest();
-  storagePath = await mkdtemp(join(tmpdir(), "kumiko-unclaimed-readers-"));
+const NOTE_FIELD = { entityType: "note", fieldName: "attachment" };
+const withReaders = filesStage({
+  features: [inboxFeature],
+  routes: { unclaimedUploadReaders: ["Clerk"] },
+  provider: (storage) => ({
+    ...storage,
+    getSignedUrl: async (key) => `https://files.example.test/${key}`,
+  }),
 });
+const withoutReaders = filesStage({ features: [inboxFeature] });
+const notes = withReaders.records("inbox", "note");
 
-afterAll(async () => {
-  for (const stack of stacks) await stack.cleanup();
-  await rm(storagePath, { recursive: true, force: true });
-});
-
-async function upload(
-  stack: TestStack,
-  as: typeof uploader,
-  fields: { entityType?: string; fieldName?: string } = {},
-): Promise<string> {
-  const token = await stack.jwt.sign(as);
-  const fd = new FormData();
-  for (const [key, value] of Object.entries(fields)) fd.append(key, value);
-  fd.append("file", new File([Buffer.from(PDF_BYTES)], "doc.pdf", { type: "application/pdf" }));
-  const { body, contentType } = await buildMultipartBody(fd);
-  const res = await stack.app.request("/api/files", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-    body,
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-async function request(
-  stack: TestStack,
-  as: typeof uploader,
-  fileRefId: string,
-  suffix = "",
-  method = "GET",
-): Promise<number> {
-  const token = await stack.jwt.sign(as);
-  const res = await stack.app.request(`/api/files/${fileRefId}${suffix}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.status;
+/** An uploader, a clerk of the same tenant and one of another. */
+function people() {
+  const uploader = userOfNewTenant(["User"]);
+  return {
+    uploader,
+    clerk: colleagueOf(uploader, ["Clerk"]),
+    foreignClerk: userOfNewTenant(["Clerk"]),
+  };
 }
 
 describe("unclaimedUploadReaders", () => {
-  let stack: TestStack;
-  beforeAll(async () => {
-    stack = await startStack({ unclaimedUploadReaders: ["Clerk"] });
+  test("the role reads an upload without a target, nobody else does", async () => {
+    const { uploader, clerk, foreignClerk } = people();
+    const id = await withReaders.upload(uploader, pdfFile());
+    const readers = [uploader, clerk, colleagueOf(uploader, ["User"]), foreignClerk];
+
+    for (const path of [id, `${id}/meta`, `${id}/download-url`]) {
+      expect(await withReaders.statuses(path, ...readers)).toEqual([200, 200, 404, 404]);
+    }
+    const hidden = await withReaders.request(foreignClerk, id);
+    expect((await hidden.json()).error).toBe("not_found");
   });
 
-  test("a reader role reads an unclaimed upload and its meta, but cannot delete it", async () => {
-    const fileRefId = await upload(stack, uploader);
+  test("the role cannot delete it", async () => {
+    const { uploader, clerk } = people();
+    const id = await withReaders.upload(uploader, pdfFile());
+    const before = await withReaders.stored(uploader);
 
-    expect(await request(stack, clerk, fileRefId)).toBe(200);
-    expect(await request(stack, clerk, fileRefId, "/meta")).toBe(200);
-    expect(await request(stack, clerk, fileRefId, "", "DELETE")).toBe(404);
-    expect(await request(stack, uploader, fileRefId)).toBe(200);
+    expect((await withReaders.request(clerk, id, { method: "DELETE" })).status).toBe(404);
+
+    expect(await withReaders.statuses(id, uploader)).toEqual([200]);
+    expect(await withReaders.fileRow(id)).toMatchObject({ isDeleted: false });
+    expect(await withReaders.stored(uploader)).toEqual(before);
   });
 
-  test("download-url and meta follow the same rule: reader role 200, other tenant 404", async () => {
-    const fileRefId = await upload(stack, uploader);
+  test("an upload for a field stays private, before and after its record is saved", async () => {
+    const { uploader, clerk } = people();
+    const attachment = await withReaders.upload(uploader, pdfFile(), NOTE_FIELD);
+    expect(await withReaders.statuses(attachment, clerk, uploader)).toEqual([404, 200]);
 
-    expect(await request(stack, clerk, fileRefId, "/download-url")).toBe(200);
-    expect(await request(stack, clerk, fileRefId, "/meta")).toBe(200);
-    expect(await request(stack, otherTenantClerk, fileRefId, "/download-url")).toBe(404);
-    expect(await request(stack, otherTenantClerk, fileRefId, "/meta")).toBe(404);
+    await notes.create(uploader, { title: "Private", attachment });
+    expect(await withReaders.statuses(attachment, clerk, uploader)).toEqual([404, 200]);
   });
 
-  test("a bound file follows its record's rule, not the role", async () => {
-    const fileRefId = await upload(stack, uploader, {
-      entityType: "note",
-      fieldName: "attachment",
-    });
-    await stack.http.writeOk(NOTE_CREATE, { title: "Private", attachment: fileRefId }, uploader);
+  test("the role cannot attach the upload to a record of its own", async () => {
+    const { uploader, clerk } = people();
+    const attachment = await withReaders.upload(uploader, pdfFile());
 
-    expect(await request(stack, clerk, fileRefId)).toBe(404);
-    expect(await request(stack, uploader, fileRefId)).toBe(200);
+    const refused = await notes.createErr(clerk, { title: "Clerk note", attachment });
+
+    expect(refused.code).toBe("validation_error");
+    expect(await withReaders.fileRow(attachment)).toMatchObject({ entityId: null });
+    expect(await withReaders.statuses(attachment, uploader)).toEqual([200]);
   });
 
-  test("a reference from another user's record is rejected and leaves the unclaimed upload alone", async () => {
-    const fileRefId = await upload(stack, uploader);
-    const err = await stack.http.writeErr(
-      NOTE_CREATE,
-      { title: "Clerk note", attachment: fileRefId },
-      clerk,
-    );
-    expect(err.code).toBe("validation_error");
+  test("a document the system generated is no inbox upload", async () => {
+    const { uploader, clerk } = people();
+    const system = createSystemUser(uploader.tenantId);
+    const rendered = await withReaders.stack.dispatcher.write("inbox:write:render", {}, system);
+    expect(rendered.isSuccess).toBe(true);
+    const [id = ""] = (await withReaders.stored(uploader)).rowIds;
+    const admin = colleagueOf(uploader, ["Admin"]);
 
-    const [row] = await selectMany(stack.db, fileRefsTable, { id: fileRefId });
-    expect(row?.["entityId"]).toBeNull();
-    expect(await request(stack, uploader, fileRefId)).toBe(200);
-  });
-
-  test("a delete by a reader role is refused and the file stays readable for its uploader", async () => {
-    const fileRefId = await upload(stack, uploader);
-
-    expect(await request(stack, clerk, fileRefId, "", "DELETE")).toBe(404);
-    expect(await request(stack, uploader, fileRefId)).toBe(200);
-  });
-
-  test("users without the role and other tenants get 404", async () => {
-    const fileRefId = await upload(stack, uploader);
-
-    expect(await request(stack, outsider, fileRefId)).toBe(404);
-    expect(await request(stack, otherTenantClerk, fileRefId)).toBe(404);
-  });
-
-  test("a system-generated document without a target stays out of reach of the reader role", async () => {
-    const rendered = await stack.dispatcher.write(
-      "unclaimed-sysdoc:write:render",
-      {},
-      createSystemUser(tenant),
-    );
-    if (!rendered.isSuccess) throw new Error("system document fixture failed to render");
-    const { id: fileRefId } = z.object({ id: z.string() }).parse(rendered.data);
-    const admin = createTestUser({ id: 5, tenantId: tenant, roles: ["Admin"] });
-
-    expect(await request(stack, clerk, fileRefId)).toBe(404);
-    expect(await request(stack, clerk, fileRefId, "/meta")).toBe(404);
-    expect(await request(stack, admin, fileRefId)).toBe(200);
-  });
-
-  test("a pending upload for a target field stays private to its uploader", async () => {
-    const fileRefId = await upload(stack, uploader, {
-      entityType: "note",
-      fieldName: "attachment",
-    });
-
-    expect(await request(stack, clerk, fileRefId)).toBe(404);
-    expect(await request(stack, uploader, fileRefId)).toBe(200);
+    expect(await withReaders.statuses(id, clerk, admin)).toEqual([404, 200]);
+    expect(await withReaders.statuses(`${id}/meta`, clerk, admin)).toEqual([404, 200]);
   });
 });
 
-describe("without unclaimedUploadReaders", () => {
-  test("a clerk cannot read someone else's unclaimed upload", async () => {
-    const stack = await startStack({});
-    const fileRefId = await upload(stack, uploader);
-
-    expect(await request(stack, clerk, fileRefId)).toBe(404);
-  });
+test("without the option a clerk cannot read someone else's unclaimed upload", async () => {
+  const { uploader, clerk } = people();
+  const id = await withoutReaders.upload(uploader, pdfFile());
+  expect(await withoutReaders.statuses(id, clerk, uploader)).toEqual([404, 200]);
 });

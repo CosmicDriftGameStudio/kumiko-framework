@@ -1,79 +1,50 @@
 import { describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createTemplateResolverApi, TemplateNotFoundError } from "../api.ts";
-import { createTemplateResolverFeature } from "../feature.ts";
+import { TemplateNotFoundError } from "../api.ts";
 import {
   assertConsumerHandlesMissingResourceKeys,
   assertConsumerHandlesNotFound,
   runTemplateConsumerConformance,
   type TemplateConsumer,
 } from "../testing.ts";
+import { templateSuite } from "./template-stage.ts";
 
-const TENANT_A = "11111111-1111-4111-8111-111111111111";
-const feature = createTemplateResolverFeature();
+const { stack, resolverApi } = templateSuite({ openSlugs: "none" });
+const world = {
+  getDb: () => stack.db,
+  tenantId: "11111111-1111-4111-8111-111111111111",
+};
+const resolve: TemplateConsumer["resolve"] = (args) => resolverApi().resolveTemplate(args);
 
-const stack = setupTestStackForSuite(() => ({ features: [feature] }));
-describe("template-resolver :: conformance harness", () => {
-  const conformantConsumer: TemplateConsumer = {
-    resolve: (args) => createTemplateResolverApi(stack.db, stack.registry).resolveTemplate(args),
-    resolveResources: async (template) => {
-      const resolved: Record<string, string> = {};
-      for (const key of Object.keys(template.linkedResources)) {
-        resolved[key] = `placeholder:${key}`;
-      }
-      return resolved;
-    },
+describe("a consumer of the plain API", () => {
+  const resolveResources: TemplateConsumer["resolveResources"] = async ({ linkedResources }) =>
+    Object.fromEntries(Object.keys(linkedResources).map((key) => [key, `placeholder:${key}`]));
+  runTemplateConsumerConformance(test, { resolve, resolveResources }, world);
+
+  test("passes TemplateNotFoundError on", async () => {
+    const slug = "conformance-not-found-slug";
+    await expect(
+      resolve({ tenantId: world.tenantId, slug, kind: "mail", locale: "de" }),
+    ).rejects.toBeInstanceOf(TemplateNotFoundError);
+  });
+});
+
+describe("the harness reports a consumer", () => {
+  const failing = (message: string) => async () => {
+    throw new Error(message);
   };
 
-  describe("positive control — direct API consumer", () => {
-    runTemplateConsumerConformance(test, conformantConsumer, {
-      getDb: () => stack.db,
-      tenantId: TENANT_A,
-    });
+  test("that fails with another error than TemplateNotFoundError", async () => {
+    const consumer = { resolve: failing("generic failure instead of TemplateNotFoundError") };
+    await expect(assertConsumerHandlesNotFound(consumer, world)).rejects.toThrow(
+      "expected TemplateNotFoundError, received Error",
+    );
   });
 
-  test("harness detects non-conformant not-found handling", async () => {
-    const badConsumer: TemplateConsumer = {
-      resolve: async () => {
-        throw new Error("generic failure instead of TemplateNotFoundError");
-      },
-    };
-
+  // An error that is no TypeError once fell through the catch, so the assertion checked nothing.
+  test("that throws a non-TypeError on missing resource keys", async () => {
+    const resolveResources = failing("blew up on a missing key instead of degrading");
     await expect(
-      assertConsumerHandlesNotFound(badConsumer, { getDb: () => stack.db, tenantId: TENANT_A }),
-    ).rejects.toThrow("expected TemplateNotFoundError, received Error");
-  });
-
-  // 446#1: a consumer whose resolveResources throws a non-TypeError used to
-  // fall through the catch and pass — the assertion was effectively a no-op.
-  test("harness detects a consumer that throws (non-TypeError) on missing resource keys", async () => {
-    const badConsumer: TemplateConsumer = {
-      resolve: (args) => createTemplateResolverApi(stack.db, stack.registry).resolveTemplate(args),
-      resolveResources: async () => {
-        throw new Error("blew up on a missing key instead of degrading");
-      },
-    };
-
-    await expect(
-      assertConsumerHandlesMissingResourceKeys(badConsumer, {
-        getDb: () => stack.db,
-        tenantId: TENANT_A,
-      }),
+      assertConsumerHandlesMissingResourceKeys({ resolve, resolveResources }, world),
     ).rejects.toThrow("threw unexpectedly");
-  });
-
-  test("conformant consumer propagates TemplateNotFoundError", async () => {
-    const apiConsumer: TemplateConsumer = {
-      resolve: (args) => createTemplateResolverApi(stack.db, stack.registry).resolveTemplate(args),
-    };
-
-    await expect(
-      apiConsumer.resolve({
-        tenantId: TENANT_A,
-        slug: "conformance-not-found-slug",
-        kind: "mail",
-        locale: "de",
-      }),
-    ).rejects.toBeInstanceOf(TemplateNotFoundError);
   });
 });

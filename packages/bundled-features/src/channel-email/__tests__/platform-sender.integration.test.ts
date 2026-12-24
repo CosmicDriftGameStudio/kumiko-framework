@@ -1,18 +1,7 @@
 // A notification whose catalog says sender "platform" wears the operator's look in the mail, whatever
 // brand the recipient's administration has stored; an ordinary notification of the same tenant keeps its own.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { BRANDING_QN, createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
-import {
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "@cosmicdrift/kumiko-bundled-features/config";
-import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
-import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import { createTenantSettingsFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-settings";
-import { setupAppTestStack } from "@cosmicdrift/kumiko-dev-server/testing";
+import { beforeAll, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -20,131 +9,108 @@ import {
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import * as z from "zod";
+import { setupTestStackForSuite, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { BRANDING_QN, createBrandingFeature } from "../../branding/index.ts";
+import {
+  createConfigAccessorFactory,
+  createConfigFeature,
+  createConfigResolver,
+} from "../../config/index.ts";
+import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createTemplateMailRenderer, isPlatformNotification } from "../../delivery/index.ts";
+import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/feature.ts";
+import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
+import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
+import { createTenantSettingsFeature } from "../../tenant-settings/index.ts";
 
-const PLATFORM_TITLE = "Plattform Status";
-const PLATFORM_ACCENT = "#7a3cff";
-const OWN_TITLE = "Hausverwaltung Berger";
-const OWN_ACCENT = "#0a7d4f";
+const PLATFORM = { title: "Plattform Status", accentColor: "#7a3cff" };
+const OWN = { title: "Hausverwaltung Berger", accentColor: "#0a7d4f" };
 const OWN_LOGO = "https://berger.example/logo.png";
-const PLATFORM_SLUG = "sender-demo:notify:operator-news";
-const TENANT_SLUG = "sender-demo:notify:own-news";
-
-const catalog = (sender?: "platform") => ({
-  kind: "notice" as const,
-  category: "operator-news",
-  channels: { email: "on" as const },
-  timeToLiveMinutes: 60,
-  ...(sender !== undefined && { sender }),
-});
 
 const senderDemo = defineFeature("sender-demo", (r) => {
-  r.writeHandler({
-    name: "create",
-    schema: z.object({}),
-    access: { roles: ["TenantAdmin"] },
-    handler: async () => ({ isSuccess: true as const, data: {} }),
-  });
-  for (const [name, sender] of [
-    ["operator-news", "platform"],
-    ["own-news", undefined],
-  ] as const) {
-    r.notification({
-      name,
-      catalog: catalog(sender),
-      templates: undefined,
-      template: { de: { body: "<p>Hinweis</p>" } },
-      meta: { de: { subject: "Hinweis" } },
-    });
-  }
+  const news = {
+    template: { de: { body: "<p>Hinweis</p>" } },
+    meta: { de: { subject: "Hinweis" } },
+  };
+  const catalog = {
+    kind: "notice",
+    category: "operator-news",
+    channels: { email: "on" },
+    timeToLiveMinutes: 60,
+  } as const;
+  r.notification({ ...news, name: "operator-news", catalog: { ...catalog, sender: "platform" } });
+  r.notification({ ...news, name: "own-news", catalog });
 });
 
-const ownTenant: TenantId = testTenantId(71);
-const ownAdmin = createTestUser({ id: 72, roles: ["TenantAdmin"], tenantId: ownTenant });
-const resolver = createConfigResolver();
-let stack: TestStack;
+const admin = userOfNewTenant();
+const configResolver = createConfigResolver();
+
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantSettingsFeature(),
+    createBrandingFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature({ platformBrand: PLATFORM }),
+    senderDemo,
+  ],
+  extraContext: ({ registry }) => ({
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
+  }),
+}));
 
 beforeAll(async () => {
-  stack = await setupAppTestStack(
-    [
-      createConfigFeature(),
-      createTenantSettingsFeature(),
-      createBrandingFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature({
-        platformBrand: { title: PLATFORM_TITLE, accentColor: PLATFORM_ACCENT },
-      }),
-      senderDemo,
-    ],
-    {
-      includeBundled: false,
-      extraContext: ({ registry }) => ({
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      }),
-    },
-  );
   await seedNotificationTemplates(stack.db, stack.registry);
   for (const [key, value] of [
-    [BRANDING_QN.title, OWN_TITLE],
-    [BRANDING_QN.accentColor, OWN_ACCENT],
+    [BRANDING_QN.title, OWN.title],
+    [BRANDING_QN.accentColor, OWN.accentColor],
     [BRANDING_QN.logoUrl, OWN_LOGO],
-  ] as const) {
-    await stack.http.writeOk("config:write:set", { key, value, scope: "tenant" }, ownAdmin);
+  ]) {
+    await stack.http.writeOk(ConfigHandlers.set, { key, value, scope: "tenant" }, admin);
   }
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-function configOf(tenantId: TenantId) {
-  const systemUser = createSystemUser(tenantId);
-  return createConfigAccessorFactory(
-    stack.registry,
-    resolver,
-  )({
-    user: { id: systemUser.id, tenantId },
-    db: createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
-  });
-}
-
-async function renderFor(slug: string): Promise<string> {
+async function htmlOf(slug: string): Promise<string> {
+  const { db, registry } = stack;
+  const configOf = (tenantId: TenantId) =>
+    createConfigAccessorFactory(
+      registry,
+      configResolver,
+    )({
+      user: { id: createSystemUser(tenantId).id, tenantId },
+      db: createTenantDb({ db, tenantId }),
+    });
   const render = createTemplateMailRenderer(
-    stack.db,
-    stack.registry,
-    ownTenant,
-    configOf(ownTenant),
+    db,
+    registry,
+    admin.tenantId,
+    configOf(admin.tenantId),
     configOf(SYSTEM_TENANT_ID),
   );
   return (await render({ slug, locale: "de", variables: {} })).html;
 }
 
-describe("mail sender of a notification", () => {
-  test("the helper tells which types come from the platform", () => {
-    expect(isPlatformNotification(stack.registry, PLATFORM_SLUG)).toBe(true);
-    expect(isPlatformNotification(stack.registry, TENANT_SLUG)).toBe(false);
-  });
-
-  test("a platform notification wears the platform look and nothing of the administration", async () => {
-    const html = await renderFor(PLATFORM_SLUG);
-    expect(html).toContain(PLATFORM_TITLE);
-    expect(html).toContain(PLATFORM_ACCENT);
-    expect(html).not.toContain(OWN_TITLE);
-    expect(html).not.toContain(OWN_ACCENT);
-    expect(html).not.toContain(OWN_LOGO);
-  });
-
-  test("an ordinary notification of the same administration keeps its own look", async () => {
-    const html = await renderFor(TENANT_SLUG);
-    expect(html).toContain(OWN_TITLE);
-    expect(html).toContain(OWN_ACCENT);
-    expect(html).not.toContain(PLATFORM_TITLE);
-    expect(html).not.toContain(PLATFORM_ACCENT);
-  });
+test.each([
+  {
+    title: "a platform notification wears the platform look and nothing of the administration",
+    slug: "sender-demo:notify:operator-news",
+    fromPlatform: true,
+    shown: [PLATFORM.title, PLATFORM.accentColor],
+    absent: [OWN.title, OWN.accentColor, OWN_LOGO],
+  },
+  {
+    title: "an ordinary notification of the same administration keeps its own look",
+    slug: "sender-demo:notify:own-news",
+    fromPlatform: false,
+    shown: [OWN.title, OWN.accentColor],
+    absent: [PLATFORM.title, PLATFORM.accentColor],
+  },
+])("$title", async ({ slug, fromPlatform, shown, absent }) => {
+  expect(isPlatformNotification(stack.registry, slug)).toBe(fromPlatform);
+  const html = await htmlOf(slug);
+  for (const text of shown) expect(html).toContain(text);
+  for (const text of absent) expect(html).not.toContain(text);
 });

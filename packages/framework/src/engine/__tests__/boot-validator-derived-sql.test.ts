@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { DerivedFieldDef, EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { validateSqlDerivedFields } from "../boot-validator/derived-sql-fields.ts";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import {
   createBigIntField,
@@ -13,14 +11,16 @@ import {
   createNumberField,
   createTextField,
 } from "../factories.ts";
-import { listScreen } from "./boot-fixtures.ts";
+import { booting, listScreen } from "./boot-fixtures.ts";
+import { plaintextText } from "./plaintext-fields.ts";
 
-const text = () => createTextField({ personal: false, reason: "test_fixture" });
+type RelatedSql = Extract<Extract<DerivedFieldDef, { sql: unknown }>["sql"], { kind: "related" }>;
+type ValueType = "number" | "text" | "date" | "money";
 
 const childFields = {
   unitId: { type: "reference", entity: "unit" },
-  status: text(),
-  title: text(),
+  status: plaintextText,
+  title: plaintextText,
   amount: createMoneyField(),
   secret: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
   startsOn: createDateField(),
@@ -31,35 +31,20 @@ const childFields = {
   plainRef: { type: "reference", entity: "unit" },
 } as const;
 
-function validateWith(
-  derivedFields: Record<string, DerivedFieldDef>,
-  childIndexes: EntityDefinition["indexes"] = [],
-): void {
-  const unit: EntityDefinition = createEntity({
-    name: "unit",
-    table: "units",
-    fields: { name: text(), nickname: text(), floor: createNumberField() },
-    derivedFields,
-  });
-  const child: EntityDefinition = createEntity({
-    name: "child",
-    table: "children",
-    fields: childFields,
-    indexes: childIndexes,
-  });
-  const feature = defineFeature("demo", (r) => {
-    r.entity(unit);
-    r.entity(child);
-  });
-  validateSqlDerivedFields([feature]);
-}
+/** Validates an entity `unit` with one derived field `n` next to its related entity `child`. */
+const deriving =
+  (n: DerivedFieldDef, indexes: EntityDefinition["indexes"] = [], sortable?: true) =>
+  () => {
+    const fields = { name: plaintextText, nickname: plaintextText, floor: createNumberField() };
+    const derivedFields = { n: sortable ? { ...n, sortable } : n };
+    const feature = defineFeature("demo", (r) => {
+      r.entity(createEntity({ name: "unit", table: "units", fields, derivedFields }));
+      r.entity(createEntity({ name: "child", table: "children", fields: childFields, indexes }));
+    });
+    validateSqlDerivedFields([feature]);
+  };
 
-type RelatedSql = Extract<Extract<DerivedFieldDef, { sql: unknown }>["sql"], { kind: "related" }>;
-
-const related = (
-  overrides: Partial<Omit<RelatedSql, "kind">> = {},
-  valueType: "number" | "text" | "date" | "money" = "number",
-): DerivedFieldDef =>
+const related = (sql: Partial<Omit<RelatedSql, "kind">> = {}, valueType: ValueType = "number") =>
   createDerivedField({
     valueType,
     sql: {
@@ -67,187 +52,84 @@ const related = (
       entity: "child",
       on: { field: "unitId" },
       measure: { kind: "count" },
-      ...overrides,
+      ...sql,
     },
   });
-
-const first = (field: string, label?: true) =>
-  ({
-    kind: "first",
-    field,
-    orderBy: "rank",
-    direction: "asc",
-    ...(label && { label }),
-  }) as const;
-const firstAmount = { ...first("amount"), direction: "desc" } as const;
-
-const coalesce = (fields: string[], valueType: "text" | "number" | "money" = "text") =>
+const first = (field: string, valueType: ValueType, label?: true) =>
+  related(
+    {
+      measure: { kind: "first", field, orderBy: "rank", direction: "asc", ...(label && { label }) },
+    },
+    valueType,
+  );
+const distinct = (field: string) => related({ measure: { kind: "countDistinct", field } });
+const coalesce = (fields: string[], valueType: ValueType = "text") =>
   createDerivedField({ valueType, sql: { kind: "coalesce", fields } });
 
 describe("validateSqlDerivedFields", () => {
-  test("accepts well-formed related and coalesce definitions", () => {
-    expect(() =>
-      validateWith({
-        children: related(),
-        latestStatus: related({ measure: { ...first("status"), direction: "desc" } }, "text"),
-        assignee: related({ measure: first("assigneeId", true) }, "text"),
-        shown: createDerivedField({
-          valueType: "text",
-          sortable: true,
-          sql: { kind: "coalesce", fields: ["nickname", "name"] },
-        }),
-      }),
-    ).not.toThrow();
+  test.each<[string, () => void]>([
+    // A count needs no join index while it is not sortable.
+    ["count of related rows", deriving(related())],
+    ["first text value", deriving(first("status", "text"))],
+    ["first money value", deriving(first("amount", "money"))],
+    ["label of a reference with labelField", deriving(first("assigneeId", "text", true))],
+    ["entity deriving from itself", deriving(related({ entity: "unit", on: { field: "floor" } }))],
+    ["sortable coalesce", deriving(coalesce(["nickname", "name"]), [], true)],
+  ])("accepts a %s", (_name, validate) => {
+    expect(validate).not.toThrow();
   });
 
-  test.each<[string, DerivedFieldDef]>([
+  test.each<[RegExp, DerivedFieldDef]>([
+    [/derived field "n".*related entity "ghost" is not registered/, related({ entity: "ghost" })],
+    [/on\.field "nope" is not a field/, related({ on: { field: "nope" } })],
+    [/on\.outer "nope" is not a field/, related({ on: { field: "unitId", outer: "nope" } })],
     [
-      "related first on a money field with valueType money",
-      related({ measure: firstAmount }, "money"),
-    ],
-    ["an entity deriving from itself", related({ entity: "unit", on: { field: "floor" } })],
-    // No join index needed: the column is not sortable.
-    ["a non-sortable count without an index", related()],
-  ])("accepts %s", (_name, derived) => {
-    expect(() => validateWith({ n: derived })).not.toThrow();
-  });
-
-  const jsWithSortable = {
-    ...createDerivedField({ valueType: "text", derive: () => "x" }),
-    sortable: true,
-  };
-
-  test.each<[string, DerivedFieldDef, RegExp]>([
-    [
-      "an unregistered related entity",
-      related({ entity: "ghost" }),
-      /derived field "n".*related entity "ghost" is not registered/,
-    ],
-    ["an unknown on.field", related({ on: { field: "nope" } }), /on\.field "nope" is not a field/],
-    [
-      "an unknown on.outer",
-      related({ on: { field: "unitId", outer: "nope" } }),
-      /on\.outer "nope" is not a field/,
-    ],
-    [
-      "a money field anywhere in the definition",
-      related({ measure: { kind: "countDistinct", field: "amount" } }),
-      /measure field "amount".*money/,
-    ],
-    // A number valueType would round a bigInt above 2^53.
-    [
-      "a bigInt field",
-      related({ measure: { kind: "countDistinct", field: "counter" } }),
-      /measure field "counter" has type "bigInt"/,
-    ],
-    [
-      "a money field with another valueType",
-      related({ measure: firstAmount }, "number"),
-      /valueType must be "money", got "number"/,
-    ],
-    [
-      "valueType money on a text measure",
-      related({ measure: first("title") }, "money"),
-      /valueType must be "text", got "money"/,
-    ],
-    ["valueType money on a count", related({}, "money"), /valueType must be "number", got "money"/],
-    [
-      "label on a money field",
-      related({ measure: { ...firstAmount, label: true } }, "money"),
-      /label: true needs a reference field, not money/,
-    ],
-    [
-      "money valueType in coalesce",
-      coalesce(["name"], "money"),
-      /valueType must be "text", got "money"/,
-    ],
-    [
-      "valueType money on a JS derive",
-      createDerivedField({ valueType: "money", derive: () => 1 }),
-      /needs a sql derived field/,
-    ],
-    [
-      "an encrypted field",
-      related({ measure: first("secret") }, "text"),
-      /"secret" is encrypted or secret/,
-    ],
-    [
-      "label on a reference without labelField",
-      related({ measure: first("plainRef", true) }, "text"),
-      /label: true needs a reference field with a labelField/,
-    ],
-    [
-      "label on a plain field",
-      related({ measure: first("status", true) }, "text"),
-      /label: true needs a reference field/,
-    ],
-    ["a text valueType on a count", related({}, "text"), /valueType must be "number"/],
-    [
-      "a text valueType on a date measure",
-      related({ measure: first("startsOn") }, "text"),
-      /valueType must be "date"/,
-    ],
-    [
-      "activeOn on non-date fields",
-      related({ where: [{ activeOn: { from: "rank", to: "endsOn" } }] }),
       /activeOn field "rank" must be a date field/,
+      related({ where: [{ activeOn: { from: "rank", to: "endsOn" } }] }),
     ],
-    [
-      "coalesce over an unknown field",
-      coalesce(["name", "nope"]),
-      /coalesce field "nope" is not a field/,
-    ],
-    ["coalesce over mixed types", coalesce(["name", "floor"]), /same type/],
-    [
-      "coalesce with a wrong valueType",
-      coalesce(["name", "nickname"], "number"),
-      /valueType must be "text"/,
-    ],
-    ["sortable on a JS derive", jsWithSortable, /sortable needs a sql derived field/],
-  ])("rejects %s", (_name, derived, error) => {
-    expect(() => validateWith({ n: derived })).toThrow(error);
+    [/measure field "amount".*money/, distinct("amount")],
+    // A number valueType would round a bigInt above 2^53.
+    [/measure field "counter" has type "bigInt"/, distinct("counter")],
+    [/"secret" is encrypted or secret/, first("secret", "text")],
+    [/valueType must be "money", got "number"/, first("amount", "number")],
+    [/valueType must be "text", got "money"/, first("title", "money")],
+    [/valueType must be "date"/, first("startsOn", "text")],
+    [/valueType must be "number", got "money"/, related({}, "money")],
+    [/valueType must be "number"/, related({}, "text")],
+    [/label: true needs a reference field, not money/, first("amount", "money", true)],
+    [/label: true needs a reference field with a labelField/, first("plainRef", "text", true)],
+    [/label: true needs a reference field/, first("status", "text", true)],
+    [/coalesce field "nope" is not a field/, coalesce(["name", "nope"])],
+    [/same type/, coalesce(["name", "floor"])],
+    [/valueType must be "text", got "money"/, coalesce(["name"], "money")],
+    [/valueType must be "text"/, coalesce(["name", "nickname"], "number")],
+  ])("%p: rejects %j", (message, derived) => {
+    expect(deriving(derived)).toThrow(message);
   });
 
-  describe("sortable join index", () => {
-    const sortableCount = (): Record<string, DerivedFieldDef> => ({
-      n: createDerivedField({
-        valueType: "number",
-        sortable: true,
-        sql: {
-          kind: "related",
-          entity: "child",
-          on: { field: "unitId" },
-          measure: { kind: "count" },
-        },
-      }),
-    });
+  test("money and sortable need SQL, not a JS derive", () => {
+    const money = createDerivedField({ valueType: "money", derive: () => 1 });
+    const text = createDerivedField({ valueType: "text", derive: () => "x" });
+    expect(deriving(money)).toThrow(/needs a sql derived field/);
+    expect(deriving(text, [], true)).toThrow(/sortable needs a sql derived field/);
+  });
 
-    test("rejects sortable without an index on the join column", () => {
-      expect(() => validateWith(sortableCount())).toThrow(
-        /sortable needs an index on the related table's "unitId"/,
-      );
-      expect(() => validateWith(sortableCount(), [{ columns: ["status"] }])).toThrow(
-        /needs an index/,
-      );
-    });
-
-    test.each<[string, [string, ...string[]]]>([
-      ["the join column", ["unitId", "status"]],
-      ["tenantId then the join column", ["tenantId", "unitId"]],
-    ])("accepts an index that starts with %s", (_name, columns) => {
-      expect(() => validateWith(sortableCount(), [{ columns }])).not.toThrow();
-    });
+  test("a sortable count needs an index that starts with the join column", () => {
+    const missing = /sortable needs an index on the related table's "unitId"/;
+    expect(deriving(related(), [], true)).toThrow(missing);
+    expect(deriving(related(), [{ columns: ["status"] }], true)).toThrow(missing);
+    expect(deriving(related(), [{ columns: ["unitId", "status"] }], true)).not.toThrow();
+    expect(deriving(related(), [{ columns: ["tenantId", "unitId"] }], true)).not.toThrow();
   });
 });
 
-describe("entityList defaultSort over derived fields", () => {
-  const bootSortingBy = (field: string) => () => {
-    const feature = defineFeature("demo", (r) => {
+test("an entityList may sort by a sortable SQL derived field, not by a JS derived one", () => {
+  const sortingBy = (field: string) =>
+    booting("demo", (r) => {
       r.entity(
         createEntity({
           name: "item",
-          table: "Items",
-          fields: { name: text(), nickname: text() },
+          fields: { name: plaintextText, nickname: plaintextText },
           derivedFields: {
             shown: createDerivedField({
               valueType: "text",
@@ -258,28 +140,9 @@ describe("entityList defaultSort over derived fields", () => {
           },
         }),
       );
-      r.screen(
-        listScreen("item-list", "item", ["name", "shown", "plain"], {
-          defaultSort: { field, dir: "asc" },
-        }),
-      );
-      r.translations({
-        keys: {
-          "screen:item-list.title": { de: "Liste", en: "List" },
-          "demo:entity:item:field:name": { de: "Name", en: "Name" },
-          "demo:entity:item:field:shown": { de: "Anzeige", en: "Shown" },
-          "demo:entity:item:field:plain": { de: "Plain", en: "Plain" },
-        },
-      });
+      const defaultSort = { field, dir: "asc" } as const;
+      r.screen(listScreen("item-list", "item", ["name", "shown", "plain"], { defaultSort }));
     });
-    validateBootRaw(withBootValidatorFixture([feature]));
-  };
-
-  test("a sortable SQL derived field is accepted as defaultSort", () => {
-    expect(bootSortingBy("shown")).not.toThrow();
-  });
-
-  test("a JS derived field is rejected as defaultSort", () => {
-    expect(bootSortingBy("plain")).toThrow(/defaultSort/);
-  });
+  expect(sortingBy("shown")).not.toThrow();
+  expect(sortingBy("plain")).toThrow(/defaultSort/);
 });

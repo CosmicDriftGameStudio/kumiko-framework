@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-10-09
-evidence: "packages/types/src/fields.ts (TextFieldDef.writeOnly); packages/framework/src/engine/field-access.ts (maskWriteOnlyFields); packages/framework/src/engine/boot-validator/pii-retention.ts; packages/framework/src/pipeline/__tests__/write-only-field.integration.test.ts; packages/framework/src/pipeline/__tests__/undecryptable-encrypted-field.integration.test.ts; packages/bundled-features/src/user-data-rights/__tests__/export-encrypted-fields.integration.test.ts; packages/renderer/src/components/render-field.tsx"
+evidence: "packages/types/src/fields.ts (TextFieldDef.writeOnly); packages/framework/src/engine/field-access.ts (maskWriteOnlyFields); packages/framework/src/engine/boot-validator/pii-retention.ts; packages/framework/src/pipeline/__tests__/response-content.integration.test.ts; packages/bundled-features/src/user-data-rights/__tests__/export-encrypted-fields.integration.test.ts; packages/renderer/src/components/render-field.tsx"
 ---
 
 # writeOnly fields: secrets that are never returned

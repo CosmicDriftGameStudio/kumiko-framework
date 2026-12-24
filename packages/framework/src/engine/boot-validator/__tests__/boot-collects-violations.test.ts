@@ -1,29 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { listScreen, stubWrite, textEntity } from "../../__tests__/boot-fixtures.ts";
+import { listScreen, stubWrite, textEntity, violationsOf } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity } from "../../factories.ts";
-import { BootValidationError, type BootViolation } from "../boot-rule.ts";
 import { validateNavBootSubset } from "../index.ts";
-
-function violationsOf(fn: () => void): readonly BootViolation[] {
-  try {
-    fn();
-  } catch (e) {
-    if (e instanceof BootValidationError) return e.violations;
-    throw e;
-  }
-  throw new Error("expected BootValidationError");
-}
-
-function messageOf(fn: () => void): string {
-  try {
-    fn();
-  } catch (e) {
-    if (e instanceof Error) return e.message;
-  }
-  throw new Error("expected function to throw");
-}
 
 const danglingNav = (featureName: string) =>
   defineFeature(featureName, (r) => {
@@ -37,40 +17,39 @@ const failingBootCheck = (featureName: string, text: string) =>
     });
   });
 
-const fileFeature = defineFeature("docs", (r) => {
-  r.entity(createEntity({ name: "doc", table: "Docs", fields: { contract: { type: "file" } } }));
-});
-
-const ENV_WITHOUT_FILE_PROVIDER = {};
+const exposingSharedApi = (featureName: string) =>
+  defineFeature(featureName, (r) => r.exposesApi("shared.api"));
 
 describe("validateBoot collects violations", () => {
   test("violations of phases 2, 3 and 4 arrive as one error", () => {
+    const fields = { contract: { type: "file" } } as const;
     const features = [
       danglingNav("alpha"),
       danglingNav("beta"),
       failingBootCheck("gamma", "gamma invariant broken"),
-      fileFeature,
+      defineFeature("docs", (r) => {
+        r.entity(createEntity({ name: "doc", table: "Docs", fields }));
+      }),
     ];
-    const run = () => validateBoot(features, { env: ENV_WITHOUT_FILE_PROVIDER });
-    const violations = violationsOf(run);
-    expect(violations.map((v) => [v.check, v.feature])).toEqual([
-      ["validateNavs", "alpha"],
-      ["validateNavs", "beta"],
-      ["runFeatureBootCheck", "gamma"],
-      ["fileStorageProvider", undefined],
+    const envWithoutFileProvider = {};
+    const boot = () => validateBoot(features, { env: envWithoutFileProvider });
+
+    const violations = violationsOf(boot);
+    expect(violations.map((v) => [v.check, v.feature, v.ruleId])).toEqual([
+      ["validateNavs", "alpha", "nav/screen-unregistered"],
+      ["validateNavs", "beta", "nav/screen-unregistered"],
+      ["runFeatureBootCheck", "gamma", "boot-check/failed"],
+      ["fileStorageProvider", undefined, "file-storage/provider-env-missing"],
     ]);
-    expect(violations.map((v) => v.ruleId)).toEqual([
-      "nav/screen-unregistered",
-      "nav/screen-unregistered",
-      "boot-check/failed",
-      "file-storage/provider-env-missing",
-    ]);
-    const message = messageOf(run);
-    expect(message).toContain("Boot validation failed: 4 violations");
-    for (const v of violations) expect(message).toContain(v.message);
-    expect(message).toContain("alpha:screen:missing");
-    expect(message).toContain("[Feature gamma] r.bootCheck failed: gamma invariant broken");
-    expect(message).toContain("FILE_STORAGE_PROVIDER");
+    for (const part of [
+      ...violations.map((v) => v.message),
+      "Boot validation failed: 4 violations",
+      "alpha:screen:missing",
+      "[Feature gamma] r.bootCheck failed: gamma invariant broken",
+      "FILE_STORAGE_PROVIDER",
+    ]) {
+      expect(boot).toThrow(part);
+    }
   });
 
   test("a preSave wiring violation is reported once, not again by the registry build", () => {
@@ -82,39 +61,27 @@ describe("validateBoot collects violations", () => {
       r.entity(textEntity("credit", ["name"], "Credits"));
       r.applyExtension({ name: "credit-cap", entity: "credit" });
     });
-    const violations = violationsOf(() => validateBoot([ext, consumer]));
-    expect(
-      violations.filter((v) => /no write handler is entity-mapped/i.test(v.message)),
-    ).toHaveLength(1);
+    const messages = violationsOf(() => validateBoot([ext, consumer])).map((v) => v.message);
+    expect(messages.filter((m) => /no write handler is entity-mapped/i.test(m))).toHaveLength(1);
   });
 
   test("a single violation still carries the header", () => {
-    const message = messageOf(() => validateBoot([danglingNav("alpha")]));
-    expect(message).toStartWith("Boot validation failed: 1 violation\n- [nav/screen-unregistered]");
+    expect(() => validateBoot([danglingNav("alpha")])).toThrow(
+      /^Boot validation failed: 1 violation\n- \[nav\/screen-unregistered\]/,
+    );
   });
 
   test("two failing bootChecks in two features are both reported with their prefix", () => {
-    const violations = violationsOf(() =>
-      validateBoot([
-        failingBootCheck("one", "first broke"),
-        failingBootCheck("two", "second broke"),
-      ]),
-    );
-    expect(violations.map((v) => v.message)).toEqual([
-      "[Feature one] r.bootCheck failed: first broke",
-      "[Feature two] r.bootCheck failed: second broke",
+    const features = [failingBootCheck("one", "first"), failingBootCheck("two", "second")];
+    expect(violationsOf(() => validateBoot(features)).map((v) => [v.feature, v.message])).toEqual([
+      ["one", "[Feature one] r.bootCheck failed: first"],
+      ["two", "[Feature two] r.bootCheck failed: second"],
     ]);
-    expect(violations.map((v) => v.feature)).toEqual(["one", "two"]);
   });
 
   test("a structural violation aborts before later phases", () => {
-    const exposesA = defineFeature("one", (r) => {
-      r.exposesApi("shared.api");
-    });
-    const exposesB = defineFeature("two", (r) => {
-      r.exposesApi("shared.api");
-    });
-    const violations = violationsOf(() => validateBoot([exposesA, exposesB, danglingNav("alpha")]));
+    const features = [exposingSharedApi("one"), exposingSharedApi("two"), danglingNav("alpha")];
+    const violations = violationsOf(() => validateBoot(features));
     expect(violations.map((v) => v.check)).toEqual(["collectExposedApis"]);
     expect(violations[0]?.message).toContain('Cross-feature API "shared.api"');
   });
@@ -122,36 +89,28 @@ describe("validateBoot collects violations", () => {
   test("a wiring violation suppresses validateScreens for the same feature only", () => {
     const wired = defineFeature("shop", (r) => {
       r.entity(textEntity("product", ["name"]));
-      r.screen(
-        listScreen("product-list", "product", ["nonexistent"], {
-          rowActions: [
-            {
-              kind: "writeHandler",
-              id: "sync",
-              label: "actions.sync",
-              handler: "shop:write:sync",
-              payload: Object.assign(() => ({}), { pick: ["name"] }),
-            },
-          ],
-        }),
-      );
+      const sync = {
+        kind: "writeHandler",
+        id: "sync",
+        label: "actions.sync",
+        handler: "shop:write:sync",
+        payload: Object.assign(() => ({}), { pick: ["name"] }),
+      } as const;
+      r.screen(listScreen("product-list", "product", ["nonexistent"], { rowActions: [sync] }));
       r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
     });
-    const violations = violationsOf(() => validateBoot([wired]));
-    const checks = violations.filter((v) => v.feature === "shop").map((v) => v.check);
+    const checks = violationsOf(() => validateBoot([wired]))
+      .filter((v) => v.feature === "shop")
+      .map((v) => v.check);
     expect(checks).toContain("validateActionWiring");
     expect(checks).not.toContain("validateScreens");
   });
 });
 
-describe("validateNavBootSubset collects violations", () => {
-  test("nav errors in two features are both reported", () => {
-    const violations = violationsOf(() =>
-      validateNavBootSubset([danglingNav("alpha"), danglingNav("beta")]),
-    );
-    expect(violations.map((v) => [v.check, v.feature])).toEqual([
-      ["validateNavs", "alpha"],
-      ["validateNavs", "beta"],
-    ]);
-  });
+test("validateNavBootSubset reports the nav errors of two features", () => {
+  const boot = () => validateNavBootSubset([danglingNav("alpha"), danglingNav("beta")]);
+  expect(violationsOf(boot).map((v) => [v.check, v.feature])).toEqual([
+    ["validateNavs", "alpha"],
+    ["validateNavs", "beta"],
+  ]);
 });

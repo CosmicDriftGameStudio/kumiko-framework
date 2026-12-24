@@ -43,10 +43,9 @@ describe("createTargetsOf", () => {
 
   test("placement header takes every navigate action; allowCreate false drops the create screen", () => {
     const header = { ...list, allowCreate: false, toolbarActionsPlacement: "header" } as const;
-    expect(createTargetsOf(header, feature, [feature], undefined).map((t) => t.label)).toEqual([
-      "Open",
-      "Other",
-    ]);
+    expect(
+      createTargetsOf(header, feature, [feature], undefined).map((t) => t.label),
+    ).toStrictEqual(["Open", "Other"]);
   });
 });
 
@@ -83,9 +82,9 @@ describe("createTargetsOf gated actions", () => {
         { kind: "navigate", id: "plain", label: "Plain", screen: "open-form", style: "primary" },
       ],
     };
-    expect(createTargetsOf(gated, feature, [feature], undefined).map((t) => t.label)).toEqual([
-      "Plain",
-    ]);
+    expect(createTargetsOf(gated, feature, [feature], undefined).map((t) => t.label)).toStrictEqual(
+      ["Plain"],
+    );
   });
 });
 

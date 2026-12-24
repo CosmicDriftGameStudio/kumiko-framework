@@ -1,1001 +1,497 @@
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { createDateField, createEntity } from "@cosmicdrift/kumiko-framework/engine";
-import type { EntityEditScreenDefinition, RowAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import { act, fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
-import type { ComponentProps, ComponentType, ReactNode } from "react";
-import { AppFeaturesProvider } from "../../app/app-features-context.tsx";
-import type { FeatureSchema } from "../../app/feature-schema.ts";
-import { type NavApi, NavProvider, type NavTarget } from "../../app/nav.tsx";
-import { resetDrawerActionWarningsForTests } from "../../app/row-actions.ts";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import { UserRolesProvider } from "../../context/user-roles-context.tsx";
-import type { Dispatcher, EditRelatedListSectionViewModel } from "../../headless/index.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
+// The frame around a related list, its row, toolbar and empty-state actions, and the edit column.
+
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import { createEntity, createSelectField } from "@cosmicdrift/kumiko-framework/engine";
+import { act, screen, within } from "@testing-library/react";
 import {
-  type CorePrimitives,
-  type DataTableProps,
-  type FillContainerProps,
-  type InputProps,
-  PrimitivesProvider,
-  type SectionProps,
-} from "../../primitives.tsx";
-import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
-import { RelatedListSection } from "../related-list-section.tsx";
+  DroppedToolbarActionContext,
+  type DroppedToolbarActionKind,
+} from "../../app/dropped-toolbar-actions.ts";
+import type { FeatureSchema } from "../../app/feature-schema.ts";
+import { resetDrawerActionWarningsForTests } from "../../app/row-actions.ts";
+import { TextFileSaverProvider } from "../../app/text-file-saver-context.tsx";
+import { mapServerError } from "../../live/error-mapping.ts";
+import {
+  clickToolbar,
+  type RelatedListSetup,
+  type SectionOverrides,
+  settle,
+  showRelatedList,
+  textOf,
+} from "./_related-list-stage.tsx";
 
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
-const noop = () => {};
+const tabs = { props: { hideTitle: true } };
+const framed = { props: { framedCard: true } };
 
-const testSection: ComponentType<SectionProps> = ({ testId, children }) => (
-  <div data-testid={testId}>{children}</div>
-);
-
-const testButton = ({
-  children,
-  testId,
-  onClick,
-  icon,
-}: {
-  readonly children?: ReactNode;
-  readonly testId?: string;
-  readonly onClick?: () => void;
-  readonly icon?: string;
-}) => (
-  <button type="button" data-testid={testId} data-icon={icon} onClick={() => onClick?.()}>
-    {children}
-  </button>
-);
-
-// Every props object the table stub was rendered with.
-const tableRenders: DataTableProps[] = [];
-const lastTableProps = (): DataTableProps | undefined => tableRenders.at(-1);
-
-// A minimal DataTable stub: renders one button per row per row-action,
-// wired straight to the action's onTrigger — enough to prove
-// RelatedListSection wires rowActions through to a real dispatch, without
-// needing the production DataTable's sorting/paging/kebab-menu chrome.
-// The isVisible filter mirrors the production DataTable's own row-action
-// filter (renderer/web primitives/index.tsx); the production filter itself is
-// covered in renderer/web's primitives.test.tsx, and the isVisible contract
-// RelatedListSection hands to it is asserted directly below.
-const testDataTable: ComponentType<DataTableProps> = (props) => {
-  tableRenders.push(props);
-  const { rows, rowActions, toolbarEnd } = props;
-  return (
-    <>
-      {toolbarEnd}
-      <table>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} data-testid={`row-${row.id}`}>
-              <td>
-                {(rowActions ?? [])
-                  .filter((action) => action.isVisible === undefined || action.isVisible(row))
-                  .map((action) => (
-                    <button
-                      key={action.id}
-                      type="button"
-                      data-testid={`action-${action.id}-${row.id}`}
-                      onClick={() => void action.onTrigger(row)}
-                    >
-                      {action.label}
-                    </button>
-                  ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-};
-
-const testInput = (props: InputProps) =>
-  props.kind === "text" ? (
-    <input
-      data-testid={props.id}
-      value={props.value}
-      onChange={(e) => props.onChange(e.target.value)}
-    />
-  ) : null;
-
-const testBanner = ({ children, testId }: { children?: ReactNode; testId?: string }) => (
-  <div data-testid={testId}>{children}</div>
-);
-
-function testPrimitives(): CorePrimitives {
-  return createStubPrimitives({
-    Banner: testBanner,
-    Button: testButton,
-    Field: passChildren,
-    Input: testInput,
-    DataTable: testDataTable,
-    Section: testSection,
-    Card: passChildren,
-    Grid: passChildren,
-    GridCell: passChildren,
+describe("frame", () => {
+  test("a stacked section frames a table without its own padding", async () => {
+    const { table } = await showRelatedList();
+    screen.getByTestId("related-list-History");
+    expect(table()).toMatchObject({ screenPadding: false });
+    expect(table().chromeless).toBeUndefined();
+    expect(table().scrollBody).toBeUndefined();
   });
-}
 
-function stubDispatcher(
-  rows: readonly Record<string, unknown>[] = [{ id: "r1", name: "Alice" }],
-  nextCursor: string | null = null,
-  envelope: { readonly total?: number; readonly omitCursor?: boolean } = {},
-): {
-  dispatcher: Dispatcher;
-  writes: Array<{ type: string; payload: unknown }>;
-  queryCount: () => number;
-} {
-  const writes: Array<{ type: string; payload: unknown }> = [];
-  let queryCalls = 0;
-  const dispatcher: Dispatcher = createMockDispatcher({
-    write: async (type, payload) => {
-      writes.push({ type, payload });
-      return { isSuccess: true, data: null };
-    },
-    query: async () => {
-      queryCalls += 1;
-      return {
-        isSuccess: true,
-        data: {
-          rows,
-          ...(envelope.omitCursor !== true && { nextCursor }),
-          ...(envelope.total !== undefined && { total: envelope.total }),
-        },
-      };
-    },
-    batch: async () => ({ isSuccess: true, results: [] }),
+  // The tab card frames the list, so the table drops its own frame and scrolls.
+  test("in a tab the table is chromeless and scrolls inside a container that does not grow", async () => {
+    const { table } = await showRelatedList({}, tabs);
+    const card = screen.getByTestId("related-list-card");
+    expect(card.contains(screen.getByRole("table"))).toBe(true);
+    expect(card.getAttribute("data-grow")).toBe("false");
+    expect(table()).toMatchObject({ chromeless: true, scrollBody: true });
+    expect(screen.queryByTestId("related-list-History")).toBeNull();
   });
-  return { dispatcher, writes, queryCount: () => queryCalls };
-}
 
-function stubNav(): {
-  nav: NavApi;
-  navigations: NavTarget[];
-  searchParams: Array<Record<string, string | null>>;
-} {
-  const navigations: NavTarget[] = [];
-  const searchParams: Array<Record<string, string | null>> = [];
-  const nav = createStubNav({
-    navigate: (target) => {
-      navigations.push(target);
-    },
-    replace: noop,
-    hrefFor: () => "#",
-    setSearchParams: (params) => {
-      searchParams.push(params);
-    },
+  test.each<[string, RelatedListSetup]>([
+    ["stacked", {}],
+    ["in a tab", tabs],
+    ["in a framed card", framed],
+  ])("a declared testId replaces the derived one, %s", async (_name, setup) => {
+    await showRelatedList({ testId: "history-list" }, setup);
+    screen.getByTestId("history-list");
+    expect(screen.queryByTestId("related-list-History")).toBeNull();
+    expect(screen.queryByTestId("related-list-card")).toBeNull();
   });
-  return { nav, navigations, searchParams };
-}
 
-const rowActions: readonly RowAction[] = [
-  {
-    id: "resend",
-    label: "actions.resend",
-    handler: "orders:write:resend",
-    payload: { pick: ["id"] },
-  },
-];
+  test.each<[string, SectionOverrides, string]>([
+    ["a photo grid card is padded", { photoGrid: { imageField: "image" } }, "true"],
+    ["a table card stays edge to edge", {}, "false"],
+  ])("%s", async (_name, overrides, padded) => {
+    await showRelatedList(overrides, framed);
+    const card = screen.getByTestId("related-list-History");
+    expect(card.getAttribute("data-padded")).toBe(padded);
+  });
 
-const historySection: EditRelatedListSectionViewModel = {
-  kind: "relatedList",
-  title: "History",
-  query: "orders:query:notifications:list",
-  columns: [{ field: "name" }],
-  rowActions,
-};
+  test("a column with valueType money reaches the table as a money column", async () => {
+    const columns = [{ field: "name" }, { field: "betrag", valueType: "money" as const }];
+    const { table } = await showRelatedList({ columns });
+    expect(table().columns.map(({ field, type }) => [field, type])).toEqual([
+      ["name", "text"],
+      ["betrag", "money"],
+    ]);
+  });
 
-type MountOptions = {
-  readonly dispatcher?: Dispatcher;
-  readonly nav?: NavApi;
-  readonly primitives?: Partial<CorePrimitives>;
-  readonly features?: readonly FeatureSchema[];
-  readonly userRoles?: readonly string[];
-  readonly props?: Partial<ComponentProps<typeof RelatedListSection>>;
-};
+  test("the footnote stands under the list", async () => {
+    await showRelatedList({ footnote: "Shown to the customer." });
+    expect(textOf("related-list-footnote")).toBe("Shown to the customer.");
+  });
 
-function mount(
-  section: EditRelatedListSectionViewModel = historySection,
-  options: MountOptions = {},
-) {
-  const content = (
-    <PrimitivesProvider value={{ ...testPrimitives(), ...options.primitives }}>
-      <NavProvider value={options.nav ?? stubNav().nav}>
-        <RelatedListSection
-          section={section}
-          parentId="order-1"
-          record={{ id: "order-1" }}
-          featureName="orders"
-          {...options.props}
-        />
-      </NavProvider>
-    </PrimitivesProvider>
-  );
-  return render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={options.dispatcher ?? stubDispatcher().dispatcher}>
-        {options.features === undefined ? (
-          content
-        ) : (
-          <AppFeaturesProvider features={options.features}>
-            <UserRolesProvider roles={options.userRoles ?? []}>{content}</UserRolesProvider>
-          </AppFeaturesProvider>
-        )}
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-}
-
-const waitForRow = (id: string) => waitFor(() => rtlScreen.getByTestId(`row-${id}`));
-
-function positions(
-  overrides: Partial<EditRelatedListSectionViewModel> = {},
-): EditRelatedListSectionViewModel {
-  return {
-    kind: "relatedList",
-    title: "Positions",
-    query: "lease:query:items:list",
-    columns: [{ field: "name" }],
-    ...overrides,
-  };
-}
-
-async function clickCreateAndAwaitNavigation(navigations: NavTarget[]): Promise<void> {
-  await waitForRow("r1");
-  rtlScreen.getByTestId("render-list-toolbar-action-create").click();
-  await waitFor(() => expect(navigations).toHaveLength(1));
-}
-
-beforeEach(() => {
-  tableRenders.length = 0;
+  test("headerProgress counts the rows whose field equals the value", async () => {
+    const rows = [true, false, true].map((done, index) => ({ id: `r${index}`, done }));
+    const headerProgress = { field: "done", equals: true };
+    await showRelatedList({ headerProgress }, { rows, props: { embedded: true } });
+    expect(textOf("related-list-header-progress")).toBe("2 of 3");
+  });
 });
 
-describe("RelatedListSection column value type", () => {
-  test("a column declaring valueType money reaches the table as a money column", async () => {
-    mount({
-      ...historySection,
-      columns: [{ field: "name" }, { field: "betrag", valueType: "money" }],
+describe("truncation banner", () => {
+  test("a next cursor shows how many entries are visible", async () => {
+    await showRelatedList({}, { envelope: { nextCursor: "cursor-abc" } });
+    expect(textOf("related-list-truncated")).toContain("Showing the first 1 entries.");
+  });
+
+  test("it stays with an active sort: a sorted truncated list misleads just as much", async () => {
+    const defaultSort = { field: "name", dir: "asc" } as const;
+    const columns = [{ field: "name", sortable: true }];
+    const setup = { envelope: { nextCursor: "cursor-abc" } };
+    await showRelatedList({ columns, defaultSort }, setup);
+    screen.getByTestId("related-list-truncated");
+  });
+
+  test.each<[string, object]>([
+    ["nextCursor is null", { nextCursor: null }],
+    ["the handler sends no nextCursor", {}],
+    ["the rows already cover the total", { nextCursor: "cursor-abc", total: 1 }],
+  ])("no banner when %s", async (_name, envelope) => {
+    await showRelatedList({}, { envelope });
+    expect(screen.queryByTestId("related-list-truncated")).toBeNull();
+  });
+});
+
+describe("row actions", () => {
+  const rentRows = [{ id: "item-7", name: "Rent 2024", amount: 1200 }];
+  const params = { map: { itemId: "id", currentAmount: "amount" } };
+  const resend = { id: "resend", label: "Resend", handler: "orders:write:resend" };
+
+  test("a write action sends the picked payload, then the list reloads", async () => {
+    const rowActions = [{ ...resend, payload: { pick: ["id"] } }];
+    const { runAction, writes, listCalls } = await showRelatedList({ rowActions });
+    await runAction("resend", "r1");
+    expect(writes).toEqual([{ type: "orders:write:resend", payload: { id: "r1" } }]);
+    expect(listCalls()).toHaveLength(2);
+  });
+
+  test("a navigate action opens its screen with the values of the row", async () => {
+    const adjust = {
+      id: "adjust",
+      label: "Adjust",
+      screen: "adjust-form",
+      params,
+    };
+    const rowActions = [{ kind: "navigate" as const, ...adjust }];
+    const shown = await showRelatedList({ rowActions }, { rows: rentRows });
+    await shown.runAction("adjust", "item-7");
+    expect(shown.navigations).toEqual([{ screenId: "adjust-form" }]);
+    expect(shown.searchParams).toEqual([{ itemId: "item-7", currentAmount: "1200" }]);
+  });
+
+  test("`visible` becomes a predicate per row, an action without it has none", async () => {
+    const visible = { field: "status", eq: "active" };
+    const rowActions = [
+      { ...resend, visible },
+      { ...resend, id: "always" },
+    ];
+    const rows = [
+      { id: "running", status: "active" },
+      { id: "closed", status: "ended" },
+    ];
+    const { actionsOn, table } = await showRelatedList({ rowActions }, { rows });
+    expect(actionsOn("running").map((action) => action.id)).toEqual(["resend", "always"]);
+    expect(actionsOn("closed").map((action) => action.id)).toEqual(["always"]);
+    expect(table().rowActions?.at(-1)?.isVisible).toBeUndefined();
+  });
+
+  describe("while rowActionsWhen does not hold", () => {
+    const rowActionsWhen = { field: "status", eq: "open" } as const;
+    const locked = {
+      props: { record: { id: "order-1", status: "closed" }, onOpenDrawer: () => {} },
+    };
+    const rowClick = { id: "open", label: "Open", screen: "detail", rowClick: true } as const;
+
+    test("a drawer row click is never passed, so rows do not look like links", async () => {
+      const rowActions = [{ kind: "drawer", ...rowClick }] as const;
+      const { tables } = await showRelatedList({ rowActionsWhen, rowActions }, locked);
+      expect(tables.length).toBeGreaterThan(0);
+      expect(tables.every((props) => props.onRowClick === undefined)).toBe(true);
     });
 
-    await waitForRow("r1");
-    const types = Object.fromEntries(
-      (lastTableProps()?.columns ?? []).map((c) => [c.field, c.type]),
-    );
-    expect(types["betrag"]).toBe("money");
-    expect(types["name"]).toBe("text");
+    test("a navigate row click stays", async () => {
+      const rowActions = [{ kind: "navigate", ...rowClick }] as const;
+      const shown = await showRelatedList(
+        { rowActionsWhen, rowActions },
+        { ...locked, rows: rentRows },
+      );
+      const row = shown.table().rows.find(({ id }) => id === "item-7");
+      if (row === undefined) throw new Error("the row is not listed");
+      act(() => shown.table().onRowClick?.(row));
+      expect(shown.navigations).toEqual([{ screenId: "detail" }]);
+    });
+  });
+
+  // The section only calls onOpenDrawer; the drawer itself belongs to its host.
+  describe("of kind drawer", () => {
+    let warn: Mock<typeof console.warn>;
+    beforeEach(() => {
+      resetDrawerActionWarningsForTests();
+      warn = spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const adjust = {
+      kind: "drawer",
+      id: "adjust-rent",
+      label: "Adjust",
+      screen: "adjust-form",
+      params,
+    } as const;
+
+    test("hands the action and the row's values to onOpenDrawer without a warning", async () => {
+      const opened: unknown[] = [];
+      const { runAction } = await showRelatedList(
+        { rowActions: [adjust] },
+        {
+          rows: rentRows,
+          props: { onOpenDrawer: ({ id }, values) => opened.push({ id, values }) },
+        },
+      );
+      await runAction("adjust-rent", "item-7");
+      const values = { itemId: "item-7", currentAmount: 1200 };
+      expect(opened).toEqual([{ id: "adjust-rent", values }]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("without onOpenDrawer it is dropped with one warning that names it", async () => {
+      const { actionsOn } = await showRelatedList({ rowActions: [adjust] }, { rows: rentRows });
+      expect(actionsOn("item-7")).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain("adjust-rent");
+    });
   });
 });
 
-describe("RelatedListSection — tabs-mode card chrome", () => {
-  // The tab card frames the list, so the table drops its own frame and scrolls.
-  test("hideTitle (tabs mode): no Section wrapper, chromeless table with scrollBody", async () => {
-    mount(historySection, { props: { hideTitle: true } });
+describe("default edit action from rowClick.entity", () => {
+  const leases = (roles?: readonly string[]): RelatedListSetup => ({
+    features: [
+      {
+        featureName: "orders",
+        entities: {},
+        screens: [
+          {
+            id: "orders:screen:item-edit",
+            type: "entityEdit",
+            entity: "item",
+            layout: { sections: [{ columns: 1, fields: ["name"] }] },
+            ...(roles !== undefined && { access: { roles } }),
+          },
+        ],
+      },
+    ],
+  });
+  const rowClick = { entity: "item" };
 
-    await waitForRow("r1");
-    expect(rtlScreen.queryByTestId(`related-list-${historySection.title}`)).toBeNull();
-    expect(lastTableProps()?.chromeless).toBe(true);
-    expect(lastTableProps()?.scrollBody).toBe(true);
+  test("opens the entityEdit screen of the entity", async () => {
+    const { actionsOn, runAction, navigations } = await showRelatedList({ rowClick }, leases());
+    expect(actionsOn("r1").map((action) => action.label)).toEqual(["Edit"]);
+    await runAction("edit", "r1");
+    expect(navigations).toEqual([{ screenId: "item-edit", entityId: "r1" }]);
   });
 
-  test("stacked mode: keeps its Section wrapper and an un-chromeless, unbounded table", async () => {
-    mount();
-
-    await waitForRow("r1");
-    rtlScreen.getByTestId(`related-list-${historySection.title}`);
-    expect(lastTableProps()?.chromeless).toBeUndefined();
-    expect(lastTableProps()?.scrollBody).toBeUndefined();
-    expect(lastTableProps()?.screenPadding).toBe(false);
-  });
-});
-
-const fillContainer: ComponentType<FillContainerProps> = ({ children, grow }) => (
-  <div data-testid="fill-container" data-grow={grow === true ? "1" : "0"}>
-    {children}
-  </div>
-);
-
-describe("RelatedListSection — hideTitle FillContainer", () => {
-  const primitives = { FillContainer: fillContainer };
-
-  test("with a FillContainer primitive the list lands inside it", async () => {
-    mount(historySection, { primitives, props: { hideTitle: true } });
-
-    const container = await rtlScreen.findByTestId("fill-container");
-    await waitForRow("r1");
-    expect(container.contains(rtlScreen.getByTestId("row-r1"))).toBe(true);
-    expect(container.getAttribute("data-grow")).toBe("0");
-  });
-
-  test("without a FillContainer primitive the list renders directly", async () => {
-    mount(historySection, { props: { hideTitle: true } });
-
-    await waitForRow("r1");
-    expect(rtlScreen.queryByTestId("fill-container")).toBeNull();
+  const custom = { kind: "navigate", id: "edit", label: "Custom", screen: "item-edit" } as const;
+  test.each<[string, SectionOverrides, RelatedListSetup, string[]]>([
+    ["a declared action `edit` wins", { rowClick, rowActions: [custom] }, leases(), ["Custom"]],
+    ["none without rowClick.entity", {}, leases(), []],
+    ["none without access to the screen", { rowClick }, leases(["admin"]), []],
+  ])("%s", async (_name, overrides, setup, labels) => {
+    const { actionsOn } = await showRelatedList(overrides, setup);
+    expect(actionsOn("r1").map((action) => action.label)).toEqual(labels);
   });
 });
 
-describe("RelatedListSection — list-screen toolbar in tabs mode", () => {
-  const addPosition = {
+describe("toolbar actions", () => {
+  const create = {
     kind: "navigate",
     id: "create",
-    label: "Add position",
-    screen: "position-create",
+    label: "Add item",
+    screen: "item-create",
   } as const;
 
-  test("hideTitle (tabs mode) still surfaces search, facets and a toolbarActions button", async () => {
-    mount(
-      {
-        ...historySection,
-        searchable: true,
-        facets: [
-          {
-            field: "name",
-            type: "select",
-            label: "Name",
-            options: [{ value: "Alice", label: "Alice" }],
-          },
-        ],
-        toolbarActions: [
-          {
-            kind: "navigate",
-            id: "create",
-            label: "New notification",
-            screen: "notification-create",
-          },
-        ],
-      },
-      { props: { hideTitle: true } },
-    );
-
-    await waitForRow("r1");
-    expect(lastTableProps()?.filterFacets?.length).toBe(1);
-    rtlScreen.getByTestId("render-list-toolbar-action-create");
+  // The implicit prefill would be `{ id }`: the third row proves that `params` replaces it.
+  test.each<[string, SectionOverrides, Record<string, string>]>([
+    ["parentParam", { parentParam: "orderId" }, { orderId: "order-1" }],
+    ["parentFilter.field", { parentFilter: { field: "parentId" } }, { parentId: "order-1" }],
+    [
+      "params, which replace the implicit prefill",
+      { toolbarActions: [{ ...create, params: { map: { orderId: "id" } } }] },
+      { orderId: "order-1" },
+    ],
+  ])("prefills the new record under %s", async (_name, overrides, prefill) => {
+    const shown = await showRelatedList({ toolbarActions: [create], ...overrides });
+    await clickToolbar("create");
+    expect(shown.navigations).toEqual([{ screenId: "item-create" }]);
+    expect(shown.searchParams).toEqual([prefill]);
   });
 
-  test("a declared toolbarAction icon reaches the button even when the id derives none", async () => {
-    mount(
-      {
-        ...historySection,
-        toolbarActions: [
-          {
-            kind: "navigate",
-            id: "notify",
-            label: "Notify",
-            screen: "notification-create",
-            icon: "plus",
-            style: "primary",
-          },
-        ],
-      },
-      { props: { hideTitle: true } },
+  test.each([
+    ["closed", false],
+    ["active", true],
+  ])("`visible` reads the parent record: status %s shows it: %s", async (status, isShown) => {
+    await showRelatedList(
+      { toolbarActions: [{ ...create, visible: { field: "status", eq: "active" } }] },
+      { props: { record: { id: "order-1", status } } },
     );
+    const button = screen.queryByTestId("render-list-toolbar-action-create");
+    expect(button !== null).toBe(isShown);
+  });
 
-    await waitForRow("r1");
-    const button = rtlScreen.getByTestId("render-list-toolbar-action-notify");
+  test("a tab keeps them, and a declared icon counts where the id derives none", async () => {
+    const notify = { ...create, id: "notify", icon: "plus" } as const;
+    await showRelatedList({ toolbarActions: [create, notify] }, tabs);
+    screen.getByTestId("render-list-toolbar-action-create");
+    const button = screen.getByTestId("render-list-toolbar-action-notify");
     expect(button.getAttribute("data-icon")).toBe("plus");
   });
 
-  const leaseProps = { parentId: "lease-9", record: { id: "lease-9" }, featureName: "leases" };
+  describe("download", () => {
+    const ZIP_QUERY = "orders:query:items:zip";
+    const zip = { kind: "download", id: "zip", label: "All as ZIP", query: ZIP_QUERY } as const;
+    const file = { fileName: "all.zip", url: "https://files.example/all.zip" };
 
-  // With the default parentParam the prefill would be `{ id: "lease-9" }`, so the
-  // second row proves that `params` replaces it rather than merging with it.
-  test.each<[string, Partial<EditRelatedListSectionViewModel>]>([
-    [
-      "prefills the parent id under parentParam",
-      { parentParam: "leaseId", toolbarActions: [addPosition] },
-    ],
-    [
-      "maps the parent record through params, replacing the implicit prefill",
-      { toolbarActions: [{ ...addPosition, params: { map: { leaseId: "id" } } }] },
-    ],
-  ])("clicking a toolbarAction navigates to its screen and %s", async (_name, overrides) => {
-    const { nav, navigations, searchParams } = stubNav();
-    mount({ ...historySection, ...overrides }, { nav, props: leaseProps });
-
-    await clickCreateAndAwaitNavigation(navigations);
-
-    expect(navigations[0]).toEqual({ screenId: "position-create" });
-    expect(searchParams).toEqual([{ leaseId: "lease-9" }]);
-  });
-
-  test.each<[string, number]>([
-    ["closed", 0],
-    ["active", 1],
-  ])("visible condition, parent record status %s → %d toolbar button", async (status, count) => {
-    mount(
-      {
-        ...historySection,
-        parentParam: "leaseId",
-        toolbarActions: [{ ...addPosition, visible: { field: "status", eq: "active" } }],
-      },
-      { props: { ...leaseProps, record: { id: "lease-9", status } } },
-    );
-
-    await waitForRow("r1");
-    expect(rtlScreen.queryAllByTestId("render-list-toolbar-action-create")).toHaveLength(count);
-  });
-
-  test("a reference facet loads options from the referenced entity and selecting one sends an id filter", async () => {
-    const calls: Array<{ type: string; payload: unknown }> = [];
-    const dispatcher = createMockDispatcher({
-      query: async (type: string, payload: unknown) => {
-        calls.push({ type, payload });
-        const row =
-          type === "orders:query:tenant:list"
-            ? { id: "t1", name: "Acme" }
-            : { id: "r1", name: "Alice" };
-        return { isSuccess: true, data: { rows: [row], nextCursor: null } };
-      },
+    test("queries with the parent id and no paging, then hands the url to the platform", async () => {
+      const downloads: unknown[] = [];
+      const { queries } = await showRelatedList(
+        { toolbarActions: [zip], pageSize: 20 },
+        {
+          answer: ({ type }) => (type === ZIP_QUERY ? file : undefined),
+          frame: (view) => (
+            <TextFileSaverProvider
+              saver={() => {}}
+              urlDownloader={(fileName, url) => downloads.push({ fileName, url })}
+            >
+              {view}
+            </TextFileSaverProvider>
+          ),
+        },
+      );
+      await clickToolbar("zip");
+      expect(queries.at(-1)).toEqual({ type: ZIP_QUERY, payload: { id: "order-1" } });
+      expect(downloads).toEqual([file]);
     });
-    mount(
-      {
-        ...historySection,
-        facets: [
-          {
-            field: "name",
-            type: "reference",
-            label: "Tenant",
-            entity: "tenant",
-            labelField: "name",
-          },
-        ],
-      },
-      { dispatcher, props: { hideTitle: true } },
-    );
 
-    await waitForRow("r1");
-    await waitFor(() => expect(lastTableProps()?.filterFacets?.[0]?.options).toHaveLength(1));
-    expect(lastTableProps()?.filterFacets).toEqual([
-      {
-        field: "name",
-        label: "Tenant",
-        options: [{ value: "t1", label: "Acme" }],
-        onSearchChange: expect.any(Function),
-        searching: false,
-      },
-    ]);
-
-    const countBeforeSelect = calls.length;
-    await act(async () => {
-      lastTableProps()?.onFilterChange?.("name", ["t1"]);
-    });
-    await waitFor(() => expect(calls.length).toBeGreaterThan(countBeforeSelect));
-    const lastListCall = calls.findLast((c) => c.type === "orders:query:notifications:list");
-    expect(lastListCall?.payload).toMatchObject({
-      filters: [{ field: "name", op: "in", value: ["t1"] }],
+    test("without a downloader it is hidden and reported; a related list never offers CSV", async () => {
+      const dropped: DroppedToolbarActionKind[] = [];
+      const csv = { kind: "exportCsv", id: "csv", label: "CSV", query: ZIP_QUERY } as const;
+      const { queries, listCalls } = await showRelatedList(
+        { toolbarActions: [csv, zip] },
+        {
+          frame: (view) => (
+            <DroppedToolbarActionContext value={(kind) => dropped.push(kind)}>
+              {view}
+            </DroppedToolbarActionContext>
+          ),
+        },
+      );
+      expect(dropped).toEqual(["download"]);
+      expect(screen.queryByTestId("render-list-toolbar-action-zip")).toBeNull();
+      expect(queries).toHaveLength(1);
+      expect(listCalls()).toHaveLength(1);
     });
   });
 });
 
-const rentRows = [{ id: "item-7", name: "Rent 2024", amount: 1200 }];
-const amountParams = { map: { itemId: "id", currentAmount: "amount" } };
+describe("empty state", () => {
+  const texts = { title: "No notifications yet", description: "New ones show up here." };
+  const sent = { rows: [], props: { record: { id: "order-1", status: "sent" } } };
+  const draft = { when: { field: "status", eq: "draft" }, title: "Send the order first" };
+  const returned = { when: { field: "status", eq: "sent" }, title: "Nothing was sent back" };
+  const shownText = () => document.body.textContent;
 
-describe("RelatedListSection — rowActions", () => {
-  test("a row action dispatches the write-handler with the extracted payload, then refetches", async () => {
-    const { dispatcher, writes, queryCount } = stubDispatcher();
-    mount(historySection, { dispatcher });
-
-    await waitForRow("r1");
-    rtlScreen.getByTestId("action-resend-r1").click();
-
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]).toEqual({ type: "orders:write:resend", payload: { id: "r1" } });
-    await waitFor(() => expect(queryCount()).toBe(2));
+  test("none declared: the table shows its own", async () => {
+    const { table } = await showRelatedList({}, { rows: [] });
+    expect(table().emptyState).toBeUndefined();
   });
 
-  test("a navigate row action targets its screen and carries the row's values as search params", async () => {
-    const { nav, navigations, searchParams } = stubNav();
-    const adjust = {
-      kind: "navigate",
-      id: "adjust-rent",
-      label: "actions.adjustRent",
-      screen: "adjust-rent-form",
-      params: amountParams,
-    } as const;
-    mount(positions({ rowActions: [adjust] }), {
-      dispatcher: stubDispatcher(rentRows).dispatcher,
-      nav,
-    });
-
-    await waitForRow("item-7");
-    rtlScreen.getByTestId("action-adjust-rent-item-7").click();
-
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(navigations[0]).toEqual({ screenId: "adjust-rent-form" });
-    expect(searchParams).toEqual([{ itemId: "item-7", currentAmount: "1200" }]);
-  });
-
-  const endItem = {
-    id: "end-item",
-    label: "actions.endItem",
-    handler: "lease:write:end-item",
-    payload: { pick: ["id"] },
-    visible: { field: "status", eq: "active" },
-  } as const;
-
-  test("a row action with a visible condition renders only on the rows that satisfy it", async () => {
-    const { dispatcher } = stubDispatcher([
-      { id: "active-1", name: "Running", status: "active" },
-      { id: "ended-1", name: "Closed", status: "ended" },
-    ]);
-    mount(positions({ rowActions: [endItem] }), { dispatcher });
-
-    await waitForRow("ended-1");
-    rtlScreen.getByTestId("action-end-item-active-1");
-    expect(rtlScreen.queryByTestId("action-end-item-ended-1")).toBeNull();
-  });
-
-  test("the row action handed to the table carries an isVisible predicate derived from visible", async () => {
-    const always = {
-      id: "always",
-      label: "actions.always",
-      handler: "lease:write:always",
+  test("shows its texts, its action gets the parent record", async () => {
+    const action = {
+      kind: "writeHandler",
+      id: "seed",
+      label: "Seed",
+      handler: "orders:write:seed",
       payload: { pick: ["id"] },
     } as const;
-    mount(positions({ rowActions: [endItem, always] }));
+    const { writes } = await showRelatedList({ emptyState: { ...texts, action } }, { rows: [] });
+    screen.getByText(texts.title);
+    screen.getByText(texts.description);
+    await act(async () => screen.getByTestId("render-edit-action-seed").click());
+    await settle();
+    expect(writes).toEqual([{ type: "orders:write:seed", payload: { id: "order-1" } }]);
+  });
 
-    await waitFor(() => expect(lastTableProps()?.rowActions).toBeDefined());
-    const gated = lastTableProps()?.rowActions?.find((a) => a.id === "end-item");
-    const ungated = lastTableProps()?.rowActions?.find((a) => a.id === "always");
-    expect(gated?.isVisible?.({ id: "a", values: { status: "active" } })).toBe(true);
-    expect(gated?.isVisible?.({ id: "b", values: { status: "ended" } })).toBe(false);
-    expect(ungated?.isVisible).toBeUndefined();
+  test("a variant that holds for the parent record replaces title and description", async () => {
+    await showRelatedList({ emptyState: { ...texts, variants: [draft, returned] } }, sent);
+    expect(shownText()).toBe("Nothing was sent back");
+  });
+
+  test("without a matching variant the default text stays", async () => {
+    await showRelatedList({ emptyState: { title: texts.title, variants: [draft] } }, sent);
+    expect(shownText()).toBe(texts.title);
   });
 });
 
-// RelatedListSection never renders the Drawer itself (require-cycle with
-// kumiko-screen.tsx, which owns the shared Drawer state) — it only forwards
-// a drawer-kind rowAction to the injected `onOpenDrawer` callback. This
-// pins that hand-off, not the Drawer UI itself (covered by kumiko-screen's
-// own tests).
-describe("RelatedListSection — rowActions drawer-kind", () => {
-  beforeEach(() => {
-    resetDrawerActionWarningsForTests();
+describe('display "textBlocks"', () => {
+  const display = "textBlocks";
+  const block = (id: string) => screen.getByTestId(`related-text-blocks-block-${id}`);
+
+  test("draws title, meta and value per row instead of the table", async () => {
+    const rows = [{ id: "a", name: "Hint 1", kind: "Text", body: "Look behind the door" }];
+    const fields = { titleField: "name", metaField: "kind", valueField: "body" };
+    await showRelatedList({ display, ...fields }, { rows });
+    expect(textOf("related-text-blocks-value-a")).toBe("Look behind the door");
+    expect(block("a").textContent).toContain("Hint 1");
+    expect(block("a").textContent).toContain("Text");
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
-  function mountDrawerAction(id: string, onOpenDrawer?: MountOptions["props"]) {
-    const action = {
-      kind: "drawer",
-      id,
-      label: "actions.adjustRent",
-      screen: "adjust-rent-form",
-      params: amountParams,
-    } as const;
-    mount(positions({ rowActions: [action] }), {
-      dispatcher: stubDispatcher(rentRows).dispatcher,
-      ...(onOpenDrawer && { props: onOpenDrawer }),
-    });
-  }
-
-  test("clicking it calls onOpenDrawer with the action and the row's extracted values", async () => {
-    const openDrawerCalls: unknown[][] = [];
-    mountDrawerAction("adjust-rent", {
-      onOpenDrawer: (action, initialValues) => openDrawerCalls.push([action, initialValues]),
-    });
-
-    await waitForRow("item-7");
-    rtlScreen.getByTestId("action-adjust-rent-item-7").click();
-
-    await waitFor(() => expect(openDrawerCalls).toHaveLength(1));
-    expect(openDrawerCalls[0]).toEqual([
-      expect.objectContaining({ id: "adjust-rent" }),
-      { itemId: "item-7", currentAmount: 1200 },
-    ]);
-  });
-
-  test("it is dropped (not rendered) when no onOpenDrawer is wired", async () => {
-    mountDrawerAction("adjust-rent");
-
-    await waitForRow("item-7");
-    expect(rtlScreen.queryByTestId("action-adjust-rent-item-7")).toBeNull();
-  });
-
-  test("dropping it without onOpenDrawer logs a dev warning naming the action id", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      mountDrawerAction("adjust-rent-warn-only-2733");
-
-      await waitForRow("item-7");
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy.mock.calls[0]?.[0]).toContain("adjust-rent-warn-only-2733");
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  test("with onOpenDrawer wired it renders without a dev warning", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      mountDrawerAction("adjust-rent-warn-wired-2733", { onOpenDrawer: noop });
-
-      await waitForRow("item-7");
-      rtlScreen.getByTestId("action-adjust-rent-warn-wired-2733-item-7");
-      expect(warnSpy).not.toHaveBeenCalled();
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-});
-
-describe("RelatedListSection — truncation banner", () => {
-  const oneRow = [{ id: "r1", name: "Alice" }];
-
-  test("nextCursor !== null renders a truncation banner", async () => {
-    mount(historySection, { dispatcher: stubDispatcher(oneRow, "cursor-abc").dispatcher });
-
-    await waitForRow("r1");
-    const banner = rtlScreen.getByTestId("related-list-truncated");
-    expect(banner).toBeTruthy();
-    // Proves {count} actually interpolates (single-brace, the renderer's own
-    // i18n.tsx interpolate() syntax) rather than rendering as literal braces.
-    expect(banner.textContent).toContain("Showing the first 1 entries.");
-  });
-
-  test.each<[string, string | null, { total?: number; omitCursor?: boolean }]>([
-    ["nextCursor === null", null, {}],
-    ["a handler that omits nextCursor, even at exactly one row", null, { omitCursor: true }],
-    ["a cursor with a total the rows already cover", "cursor-abc", { total: 1 }],
-  ])("%s renders no truncation banner", async (_name, cursor, envelope) => {
-    mount(historySection, { dispatcher: stubDispatcher(oneRow, cursor, envelope).dispatcher });
-
-    await waitForRow("r1");
-    expect(rtlScreen.queryByTestId("related-list-truncated")).toBeNull();
-  });
-
-  test("the banner shows despite an active sort — a sorted truncated list is equally misleading", async () => {
-    const rows = [
-      { id: "r1", name: "Charlie", amount: 300 },
-      { id: "r2", name: "Alice", amount: 100 },
-    ];
-    mount(
-      positions({
-        columns: [{ field: "amount", sortable: true }],
-        defaultSort: { field: "amount", dir: "asc" },
-      }),
-      { dispatcher: stubDispatcher(rows, "cursor-abc").dispatcher },
+  test("the row actions of a block run for its row and replace the copy button", async () => {
+    const copy = { id: "copy", label: "Copy text", handler: "orders:write:copy" };
+    const rows = ["a", "b"].map((id) => ({ id, name: `Hint ${id}`, body: `Text ${id}` }));
+    const { writes } = await showRelatedList(
+      {
+        display,
+        titleField: "name",
+        valueField: "body",
+        rowActions: [{ ...copy, payload: { pick: ["id"] } }],
+      },
+      { rows },
     );
-
-    await waitForRow("r1");
-    rtlScreen.getByTestId("related-list-truncated");
+    const inBlock = within(block("b"));
+    await act(async () => inBlock.getByRole("button", { name: "Copy text" }).click());
+    await settle();
+    expect(writes).toEqual([{ type: "orders:write:copy", payload: { id: "b" } }]);
+    expect(inBlock.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 });
 
-// A DataTable stub that renders the toolbarStart slot (carries the search
-// Input) and filterFacets as one button per option, wired straight to
-// onFilterChange/onFilterReset — enough to prove RelatedListSection resolves
-// facets and wires search through RenderList, without the production
-// DataTable's own facet-dropdown chrome.
-const searchFacetDataTable: ComponentType<DataTableProps> = ({
-  rows,
-  toolbarStart,
-  filterFacets,
-  onFilterChange,
-  onFilterReset,
-}) => (
-  <div>
-    {toolbarStart}
-    {(filterFacets ?? []).map((facet) => (
-      <div key={facet.field}>
-        {facet.options.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            data-testid={`facet-${facet.field}-${opt.value}`}
-            onClick={() => onFilterChange?.(facet.field, [opt.value])}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-    ))}
-    {onFilterReset !== undefined && (
-      <button type="button" data-testid="filter-reset" onClick={onFilterReset}>
-        Reset
-      </button>
-    )}
-    <table>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id} data-testid={`row-${row.id}`} />
-        ))}
-      </tbody>
-    </table>
-  </div>
-);
-
-// A dispatcher stub that genuinely filters a fixed row set by `payload.filter`
-// (single eq clause), `payload.search` (substring on `name`) and
-// `payload.filters` (facet membership) together, instead of returning canned
-// rows: a test can tell a real payload from a stale one, and parentFilter is
-// shown to compose with search and facets. Every payload is recorded.
-function filteringDispatcher(rows: readonly Record<string, unknown>[]): {
-  dispatcher: Dispatcher;
-  payloads: Record<string, unknown>[];
-} {
-  const payloads: Record<string, unknown>[] = [];
-  const dispatcher: Dispatcher = createMockDispatcher({
-    query: async (_type: string, payload: unknown) => {
-      const p = payload as {
-        filter?: { field: string; op: "eq"; value: unknown };
-        search?: string;
-        filters?: readonly { field: string; op: "in"; value: readonly unknown[] }[];
-      };
-      payloads.push(p);
-      let result = rows;
-      if (p.filter !== undefined) {
-        const { field, value } = p.filter;
-        result = result.filter((r) => r[field] === value);
-      }
-      if (p.search !== undefined && p.search !== "") {
-        const term = p.search.toLowerCase();
-        result = result.filter((r) =>
-          String(r["name"] ?? "")
-            .toLowerCase()
-            .includes(term),
-        );
-      }
-      for (const f of p.filters ?? []) {
-        result = result.filter((r) => f.value.includes(r[f.field]));
-      }
-      return { isSuccess: true, data: { rows: result, nextCursor: null } };
-    },
-  });
-  return { dispatcher, payloads };
-}
-
-function mountFiltering(
-  section: EditRelatedListSectionViewModel,
-  rows: readonly Record<string, unknown>[],
-  options: MountOptions = {},
-) {
-  const { dispatcher, payloads } = filteringDispatcher(rows);
-  mount(section, { dispatcher, primitives: { DataTable: searchFacetDataTable }, ...options });
-  return payloads;
-}
-
-async function searchForAli(payloads: readonly Record<string, unknown>[]): Promise<void> {
-  fireEvent.change(rtlScreen.getByTestId("render-list-search"), { target: { value: "ali" } });
-  await waitFor(() => expect(payloads.at(-1)?.["search"]).toBe("ali"), { timeout: 2000 });
-}
-
-const statusFacet = {
-  field: "status",
-  type: "select",
-  label: "Status",
-  options: [
-    { value: "active", label: "Active" },
-    { value: "ended", label: "Ended" },
-  ],
-} as const;
-
-describe("RelatedListSection — search + facets", () => {
-  const nameRows = [
-    { id: "r1", name: "Alice" },
-    { id: "r2", name: "Bob" },
-  ];
-  const contacts = positions({ title: "Contacts", query: "lease:query:contacts:list" });
-
-  test.each<[string, boolean]>([
-    ["stacked mode", false],
-    ["tabs mode (hideTitle)", true],
-  ])("searchable, %s: typing sends payload.search and narrows the rows", async (_name, hide) => {
-    const payloads = mountFiltering({ ...contacts, searchable: true }, nameRows, {
-      ...(hide && { props: { hideTitle: true } }),
-    });
-
-    await waitForRow("r1");
-    rtlScreen.getByTestId("row-r2");
-    await searchForAli(payloads);
-
-    await waitFor(() => expect(rtlScreen.queryByTestId("row-r2")).toBeNull());
-    rtlScreen.getByTestId("row-r1");
-  });
-
-  test("without searchable there is no search input and no payload carries a search key", async () => {
-    const payloads = mountFiltering(contacts, nameRows);
-
-    await waitForRow("r1");
-    expect(rtlScreen.queryByTestId("render-list-search")).toBeNull();
-    for (const p of payloads) {
-      expect("search" in p).toBe(false);
-    }
-  });
-
-  test("select facet: clicking an option filters payload and rows, resetting clears both", async () => {
-    const payloads = mountFiltering(
-      positions({ columns: [{ field: "name" }, { field: "status" }], facets: [statusFacet] }),
-      [
-        { id: "active-1", name: "Running", status: "active" },
-        { id: "ended-1", name: "Closed", status: "ended" },
-      ],
-    );
-
-    await waitForRow("active-1");
-    rtlScreen.getByTestId("row-ended-1");
-    fireEvent.click(rtlScreen.getByTestId("facet-status-active"));
-
-    await waitFor(() => expect(rtlScreen.queryByTestId("row-ended-1")).toBeNull());
-    rtlScreen.getByTestId("row-active-1");
-    expect(payloads.at(-1)?.["filters"]).toEqual([
-      { field: "status", op: "in", value: ["active"] },
-    ]);
-
-    fireEvent.click(rtlScreen.getByTestId("filter-reset"));
-
-    await waitForRow("ended-1");
-    rtlScreen.getByTestId("row-active-1");
-    expect(payloads.at(-1)?.["filters"]).toBeUndefined();
-  });
-
-  test("boolean facet: selecting a value sends a real boolean and narrows the rows", async () => {
-    const payloads = mountFiltering(
-      positions({
-        title: "Invoices",
-        query: "lease:query:invoices:list",
-        columns: [{ field: "name" }, { field: "paid" }],
-        facets: [
-          { field: "paid", type: "boolean", label: "Paid", trueLabel: "Yes", falseLabel: "No" },
-        ],
-      }),
-      [
-        { id: "paid-1", name: "Invoice A", paid: true },
-        { id: "unpaid-1", name: "Invoice B", paid: false },
-      ],
-    );
-
-    await waitForRow("paid-1");
-    rtlScreen.getByTestId("row-unpaid-1");
-    fireEvent.click(rtlScreen.getByTestId("facet-paid-true"));
-
-    await waitFor(() => expect(rtlScreen.queryByTestId("row-unpaid-1")).toBeNull());
-    rtlScreen.getByTestId("row-paid-1");
-    expect(payloads.at(-1)?.["filters"]).toEqual([{ field: "paid", op: "in", value: [true] }]);
-  });
-});
-
-describe("RelatedListSection — parentFilter", () => {
+describe("edit column", () => {
+  const status = createSelectField({ options: ["open", "done"] as const });
+  const orders: FeatureSchema = {
+    featureName: "orders",
+    entities: { item: createEntity({ name: "item", fields: { status } }) },
+    screens: [],
+  };
+  const handler = "orders:write:item:update";
+  const when = { field: "locked", eq: false };
   const rows = [
-    { id: "r1", parentId: "order-1", name: "Alice", status: "active" },
-    { id: "r2", parentId: "order-1", name: "Bob", status: "ended" },
-    { id: "r3", parentId: "order-2", name: "Carol", status: "active" },
+    { id: "r1", status: "open", locked: false },
+    { id: "r2", status: "open", locked: true },
   ];
-  const section = positions({
-    query: "orders:query:items:list",
-    columns: [{ field: "name" }, { field: "status" }],
-    parentFilter: { field: "parentId" },
-    pageSize: 25,
-    searchable: true,
-    facets: [statusFacet],
-  });
-  const ownOrder = { field: "parentId", op: "eq", value: "order-1" };
 
-  test("sends payload.filter eq parentId (no top-level parent key) and renders only its rows", async () => {
-    const payloads = mountFiltering(section, rows);
-
-    await waitForRow("r1");
-    rtlScreen.getByTestId("row-r2");
-    expect(rtlScreen.queryByTestId("row-r3")).toBeNull();
-
-    expect(payloads[0]).toEqual({ filter: ownOrder, limit: 25 });
-    expect(payloads[0]?.["id"]).toBeUndefined();
-    expect(payloads[0]?.["parentId"]).toBeUndefined();
-  });
-
-  test("typing a search term keeps payload.filter and narrows via payload.search together", async () => {
-    const payloads = mountFiltering(section, rows);
-
-    await waitForRow("r1");
-    await searchForAli(payloads);
-
-    expect(payloads.at(-1)?.["filter"]).toEqual(ownOrder);
-    await waitFor(() => expect(rtlScreen.queryByTestId("row-r2")).toBeNull());
-    rtlScreen.getByTestId("row-r1");
-  });
-
-  test("selecting a facet leaves payload.filter unchanged and adds payload.filters", async () => {
-    const payloads = mountFiltering(section, rows);
-
-    await waitForRow("r1");
-    fireEvent.click(rtlScreen.getByTestId("facet-status-active"));
-
-    await waitFor(() => expect(rtlScreen.queryByTestId("row-r2")).toBeNull());
-    rtlScreen.getByTestId("row-r1");
-    expect(payloads.at(-1)?.["filter"]).toEqual(ownOrder);
-    expect(payloads.at(-1)?.["filters"]).toEqual([
-      { field: "status", op: "in", value: ["active"] },
-    ]);
-  });
-
-  test("a toolbarAction without params prefills the parent id under parentFilter.field", async () => {
-    const { nav, navigations, searchParams } = stubNav();
-    const create = {
-      kind: "navigate",
-      id: "create",
-      label: "Add position",
-      screen: "item-create",
-    } as const;
-    mount(
-      { ...section, toolbarActions: [create] },
-      { dispatcher: filteringDispatcher(rows).dispatcher, nav },
-    );
-
-    await clickCreateAndAwaitNavigation(navigations);
-
-    expect(searchParams).toEqual([{ parentId: "order-1" }]);
-  });
-});
-
-// Same findEditScreenFor/buildDefaultEditRowAction resolution as
-// entityList/projectionList, driven by rowClick.entity and rowClick.idColumn.
-describe("RelatedListSection — default edit row action", () => {
-  function leaseSchema(roles?: readonly string[]): FeatureSchema {
-    const editScreen: EntityEditScreenDefinition = {
-      id: "lease:screen:item-edit",
-      type: "entityEdit",
-      entity: "item",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      ...(roles !== undefined && { access: { roles } }),
+  /** Shows the list and picks `done` in the row r1. */
+  async function pickDone(setup: RelatedListSetup = {}, hostReloadsList?: boolean) {
+    let hostReloads = 0;
+    const onAfterWrite = async () => {
+      hostReloads += 1;
+      await Promise.resolve();
+      return hostReloadsList;
     };
-    return { featureName: "lease", entities: {}, screens: [editScreen] };
+    const shown = await showRelatedList(
+      { entity: "item", columns: [{ field: "status", edit: { handler, when } }] },
+      { rows, features: [orders], props: { onAfterWrite }, ...setup },
+    );
+    expect(shown.listCalls()).toHaveLength(1);
+    await shown.change((table) => table.cellEditor?.(shown.row("r1"), "status")?.onChange("done"));
+    expect(shown.writes).toEqual([{ type: handler, payload: { id: "r1", status: "done" } }]);
+    return { hostReloads, listLoads: shown.listCalls().length, editor: shown };
   }
 
-  const withRowClick = positions({ rowClick: { entity: "item" } });
-
-  test("adds a default edit action when rowClick.entity resolves an entityEdit screen", async () => {
-    const { nav, navigations } = stubNav();
-    mount(withRowClick, { features: [leaseSchema()], nav });
-
-    await waitForRow("r1");
-    const editButton = rtlScreen.getByTestId("action-edit-r1");
-    expect(editButton.textContent).toBe("Edit");
-
-    fireEvent.click(editButton);
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(navigations[0]).toEqual({ screenId: "item-edit", entityId: "r1" });
-  });
-
-  test("a declared rowAction with id 'edit' wins — no doubling", async () => {
-    const custom = {
-      kind: "navigate",
-      id: "edit",
-      label: "custom-edit",
-      screen: "item-edit",
-    } as const;
-    mount({ ...withRowClick, rowActions: [custom] }, { features: [leaseSchema()] });
-
-    await waitForRow("r1");
-    expect(rtlScreen.queryAllByTestId("action-edit-r1")).toHaveLength(1);
-    expect(rtlScreen.getByTestId("action-edit-r1").textContent).toBe("custom-edit");
-  });
-
-  test.each<[string, EditRelatedListSectionViewModel, FeatureSchema]>([
-    ["no rowClick.entity", { ...withRowClick, rowClick: undefined }, leaseSchema()],
-    ["access denied to the entityEdit screen", withRowClick, leaseSchema(["admin"])],
-  ])("%s → no default edit action", async (_name, section, schema) => {
-    mount(section, { features: [schema] });
-
-    await waitForRow("r1");
-    expect(rtlScreen.queryByTestId("action-edit-r1")).toBeNull();
-  });
-});
-
-describe("RelatedListSection — sortable column over a declared entity", () => {
-  test("a sortable column keeps its flag on a source field that omits the sortable key", async () => {
-    const item = createEntity({
-      name: "item",
-      table: "Items",
-      fields: { dueDate: createDateField() },
+  test("offers the options only where `when` holds", async () => {
+    const { editor } = await pickDone();
+    const cell = editor.table().cellEditor;
+    expect(cell?.(editor.row("r1"), "status")).toMatchObject({
+      value: "open",
+      options: [{ value: "open" }, { value: "done" }],
     });
-    mount(positions({ entity: "lease:item", columns: [{ field: "dueDate", sortable: true }] }), {
-      features: [{ featureName: "lease", entities: { item }, screens: [] }],
-    });
+    expect(cell?.(editor.row("r2"), "status")).toBeUndefined();
+  });
 
-    await waitForRow("r1");
-    const sortable = (lastTableProps()?.columns ?? []).map((c) => [c.field, c.sortable]);
-    expect(Object.fromEntries(sortable)).toEqual({ dueDate: true });
+  test.each([
+    ["list and host reload once", undefined, 2],
+    ["a host that reloads the list itself spares the second query", true, 1],
+  ])("after the write %s", async (_name, hostReloadsList, listLoads) => {
+    expect(await pickDone({}, hostReloadsList)).toMatchObject({ hostReloads: 1, listLoads });
+  });
+
+  test("a failed write shows its error and reloads nothing", async () => {
+    const error = mapServerError({
+      code: "access_denied",
+      httpStatus: 403,
+      i18nKey: "errors.access.denied",
+      message: "You don't have permission to do this.",
+    });
+    const result = await pickDone({ write: () => ({ isSuccess: false, error }) });
+    expect(result).toMatchObject({ hostReloads: 0, listLoads: 1 });
+    expect(textOf("related-list-cell-edit-error")).toContain(error.message);
+  });
+
+  test("edit.field puts the dropdown of another select field into the cell", async () => {
+    const edit = { field: "status", handler, required: true } as const;
+    const columns = [{ field: "outcome", edit }];
+    const { table, row, change, writes } = await showRelatedList(
+      { entity: "item", columns },
+      { rows, features: [orders] },
+    );
+    const editor = () => table().cellEditor?.(row("r1"), "outcome");
+    expect(editor()).toMatchObject({ value: "open", required: true });
+    await change(() => editor()?.onChange("done"));
+    expect(writes).toEqual([{ type: handler, payload: { id: "r1", status: "done" } }]);
   });
 });

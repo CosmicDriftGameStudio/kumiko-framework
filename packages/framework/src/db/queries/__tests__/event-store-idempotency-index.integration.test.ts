@@ -1,78 +1,49 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type BunTestDb, createTestDb } from "../../__tests__/query/bun-test-db.ts";
+import { expect, test } from "bun:test";
+import { createTestDb } from "@cosmicdrift/kumiko-testing/stack";
+import { dbStage } from "../../__tests__/db-stage.ts";
 import { asRawClient } from "../../query.ts";
 import { ensureIdempotencyKeyIndex } from "../event-store-indexes.ts";
 
-let testDb: BunTestDb;
+// The superuser, because one test edits the catalog.
+const stage = dbStage({ applicationRole: false });
+const sql = <T>(statement: string) => asRawClient(stage.unscopedDb).unsafe<T>(statement);
+const indexIsValid = async () =>
+  (
+    await sql<{ indisvalid: boolean }>(
+      "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('events_idempotency_uq')",
+    )
+  )[0]?.indisvalid;
 
-beforeAll(async () => {
-  testDb = await createTestDb();
+test("repeated calls stay idempotent: the index ends up valid, no throw", async () => {
+  await ensureIdempotencyKeyIndex(stage.unscopedDb);
+  await ensureIdempotencyKeyIndex(stage.unscopedDb);
+  expect(await indexIsValid()).toBe(true);
 });
 
-afterAll(async () => {
-  await testDb.cleanup();
+// Two pods booting against one database both build the index. A CONCURRENTLY build can raise a
+// duplicate-relation error for the loser, which must not crash-loop its pod.
+test("two racing boots don't throw", async () => {
+  // Without the drop both calls would only take the IF NOT EXISTS path and never contend.
+  await sql(`DROP INDEX CONCURRENTLY IF EXISTS "events_idempotency_uq"`);
+  expect(await indexIsValid()).toBeUndefined();
+  // A pool of its own, because a shared one could serialize both calls. A persistent database is
+  // not dropped by cleanup(), which only closes this pool.
+  const secondPod = await createTestDb({ dbName: stage.testDb.dbName, persistent: true });
+  try {
+    await Promise.all([stage.unscopedDb, secondPod.db].map((db) => ensureIdempotencyKeyIndex(db)));
+    expect(await indexIsValid()).toBe(true);
+  } finally {
+    await secondPod.cleanup();
+  }
 });
 
-async function indexValidity(): Promise<boolean | undefined> {
-  const rows = (await asRawClient(testDb.db).unsafe(
-    `SELECT i.indisvalid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid ` +
-      `WHERE c.relname = 'events_idempotency_uq'`,
-  )) as ReadonlyArray<{ indisvalid: boolean }>;
-  return rows[0]?.indisvalid;
-}
-
-describe("ensureIdempotencyKeyIndex", () => {
-  test("repeated calls stay idempotent — index ends up valid, no throw", async () => {
-    await ensureIdempotencyKeyIndex(testDb.db);
-    await ensureIdempotencyKeyIndex(testDb.db);
-    expect(await indexValidity()).toBe(true);
-  });
-
-  // Regression for the rolling-deploy race: two pods booting concurrently
-  // against the same DB both try to build the same CONCURRENTLY index.
-  // A plain CREATE INDEX IF NOT EXISTS no-ops the loser; a CONCURRENTLY
-  // build can instead raise a duplicate-relation error mid-build — that
-  // must be swallowed the same way createEventsTable already tolerates a
-  // racing CREATE TABLE, not crash-loop the booting pod.
-  test("concurrent calls from two racing boots don't throw", async () => {
-    // The prior test already built the index — without dropping it here,
-    // both calls below would just hit the IF NOT EXISTS no-op path (indeed
-    // what the original single-connection version of this test silently
-    // did) and never actually contend on a real CONCURRENTLY build.
-    await asRawClient(testDb.db).unsafe(
-      `DROP INDEX CONCURRENTLY IF EXISTS "events_idempotency_uq"`,
-    );
-
-    // Two independent connections against the SAME database, mirroring two
-    // pods — a single shared `testDb.db` pool would serialize both calls
-    // and never pin the race.
-    const secondPodDb = await createTestDb({ dbName: testDb.dbName, persistent: true });
-    try {
-      await Promise.all([
-        ensureIdempotencyKeyIndex(testDb.db),
-        ensureIdempotencyKeyIndex(secondPodDb.db),
-      ]);
-      expect(await indexValidity()).toBe(true);
-    } finally {
-      // persistent: true → cleanup() only closes this pool, doesn't drop the
-      // shared DB (testDb's afterAll still owns that).
-      await secondPodDb.cleanup();
-    }
-  });
-
-  test("an INVALID leftover from a killed CONCURRENTLY build gets dropped and rebuilt", async () => {
-    // Simulates a build interrupted mid-flight (crash, deploy restart): the
-    // catalog entry exists but never finished — pg_index.indisvalid=false.
-    // Postgres has no direct DDL to force this state, so flip it straight
-    // in the catalog, matching what a real killed CONCURRENTLY build leaves
-    // behind.
-    await asRawClient(testDb.db).unsafe(
-      `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'events_idempotency_uq'::regclass`,
-    );
-    expect(await indexValidity()).toBe(false);
-
-    await ensureIdempotencyKeyIndex(testDb.db);
-
-    expect(await indexValidity()).toBe(true);
-  });
+test("an INVALID leftover from a killed CONCURRENTLY build gets dropped and rebuilt", async () => {
+  await ensureIdempotencyKeyIndex(stage.unscopedDb);
+  // No DDL leads to this state, so it is set in the catalog like a killed build leaves it.
+  await sql(
+    "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'events_idempotency_uq'::regclass",
+  );
+  expect(await indexIsValid()).toBe(false);
+  await ensureIdempotencyKeyIndex(stage.unscopedDb);
+  expect(await indexIsValid()).toBe(true);
 });

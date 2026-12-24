@@ -215,13 +215,21 @@ function renderActionErrorBanner<TValues extends FormValues, TCtx>({
 export function renderErrorBanners<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
-  const banners = Children.toArray([
-    renderFormErrorBanner(model),
-    renderRootIssueBanners(model),
-    renderExtensionErrorBanner(model),
-    renderActionErrorBanner(model),
-  ]);
-  return banners.length === 0 ? undefined : banners;
+  const formError = renderFormErrorBanner(model);
+  const rootIssues = renderRootIssueBanners(model);
+  const extensionError = renderExtensionErrorBanner(model);
+  const actionError = renderActionErrorBanner(model);
+  if (Children.toArray([formError, rootIssues, extensionError, actionError]).length === 0) {
+    return undefined;
+  }
+  return (
+    <>
+      {formError}
+      {rootIssues}
+      {extensionError}
+      {actionError}
+    </>
+  );
 }
 
 // A rejected delete (e.g. a preDelete hook) carries its reason in

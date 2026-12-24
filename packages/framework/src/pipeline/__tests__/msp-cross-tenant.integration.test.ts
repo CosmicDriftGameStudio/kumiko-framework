@@ -1,103 +1,92 @@
-// r.multiStreamProjection with crossTenant: events of every tenant land as rows of one target tenant,
-// a rebuild yields the same rows, and a tenant-handover reassigns the moved aggregate.
+// r.multiStreamProjection with crossTenant: events of every tenant land as rows of one target
+// tenant, a rebuild yields the same rows, and a tenant-handover reassigns the moved aggregate.
 
-import { afterEach, describe, expect, test } from "bun:test";
-import { deleteRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { deleteRows, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
-import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
-import { selectMany, updateMany, upsertByPk } from "../../db/query.ts";
+import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
+import { updateMany, upsertByPk } from "../../db/query.ts";
 import { defineFeature, typedPayload } from "../../engine/index.ts";
-import { archiveStream } from "../../event-store/archive.ts";
-import { append } from "../../event-store/event-store.ts";
 import {
   AGGREGATE_TRANSFERRED_EVENT_TYPE,
-  eventsTable,
+  archiveStream,
   transferAggregateStreams,
 } from "../../event-store/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
-import { getConsumerState } from "../event-dispatcher-admin.ts";
-import { rebuildMultiStreamProjection } from "../index.ts";
+import { passes, pipelineStage } from "./pipeline-stage.ts";
 
 const HOUSE_TENANT = testTenantId(900);
 const tenantA = testTenantId(1);
 const tenantB = testTenantId(2);
-const REASON = "operator figures: how many things each tenant registered";
+const crossTenant = {
+  targetTenant: () => HOUSE_TENANT,
+  reason: "operator figures: how many things each tenant registered",
+};
 const REBUILD_PARITY_CLEAR =
   "the parity check starts from an empty read table so a rebuild that writes nothing fails";
 
-// One row per thing, owned by its current tenant: a handover reassigns the owner, and a rebuild that
-// reads the moved event under its new tenant ends on the same row.
-const thingOwnerTable = pgTable("read_xtmsp_thing_owner", {
-  thingId: pgUuid("thing_id").primaryKey(),
-  ownerTenantId: pgUuid("owner_tenant_id").notNull(),
-  tenantId: pgUuid("tenant_id").notNull(),
+const ownerTable = pgTable("read_things_owner", {
+  thingId: uuid("thing_id").primaryKey(),
+  ownerTenantId: uuid("owner_tenant_id").notNull(),
+  tenantId: uuid("tenant_id").notNull(),
+});
+const loadedTable = pgTable("read_things_loaded", {
+  thingId: uuid("thing_id").primaryKey(),
+  loadedEvents: integer("loaded_events").notNull(),
+  tenantId: uuid("tenant_id").notNull(),
 });
 
-// The apply loads `loadStreamId ?? event.aggregateId`, including streams of other tenants. loadAggregate
-// stays bound to the tenant of the event, so a stream of another tenant loads as empty, live and in a rebuild.
-const thingLoadedTable = pgTable("read_xtmsp_thing_loaded", {
-  thingId: pgUuid("thing_id").primaryKey(),
-  loadedEvents: pgInteger("loaded_events").notNull(),
-  tenantId: pgUuid("tenant_id").notNull(),
-});
+const REGISTERED = "things:event:registered";
+const TOUCHED = "things:event:touched";
+const NOTED = "things:event:noted";
 
-let thingRegisteredName = "";
-let thingTouchedName = "";
-let thingNotedName = "";
-
-const feature = defineFeature("xtmsp", (r) => {
-  const thingRegistered = r.defineEvent(
-    "thing-registered",
-    z.object({ label: z.string(), loadStreamId: z.string().optional() }),
+const feature = defineFeature("things", (r) => {
+  const registered = r.defineEvent(
+    "registered",
+    z.object({ loadStreamId: z.string().optional() }),
     {
       piiFields: "none",
     },
   );
-  thingRegisteredName = thingRegistered.name;
-  const thingTouched = r.defineEvent("thing-touched", z.object({}), { piiFields: "none" });
-  const thingNoted = r.defineEvent("thing-noted", z.object({}), { piiFields: "none" });
-  thingTouchedName = thingTouched.name;
-  thingNotedName = thingNoted.name;
+  r.defineEvent("touched", z.object({}), { piiFields: "none" });
+  r.defineEvent("noted", z.object({}), { piiFields: "none" });
 
-  // Table-less on purpose: appends from a crossTenant apply must still see the stream's archive row.
+  // Table-less on purpose: appends from the apply must still see the stream's archive row.
   r.multiStreamProjection({
-    name: "thing-noter",
-    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    name: "noter",
+    crossTenant,
     apply: {
-      [thingTouched.name]: async (event, _tx, ctx) => {
+      [TOUCHED]: async ({ aggregateId }, _tx, ctx) => {
         await ctx.unsafeAppendEvent({
-          aggregateId: event.aggregateId,
-          aggregateType: "xtmsp-thing",
-          type: thingNoted.name,
+          aggregateId,
+          aggregateType: "things",
+          type: NOTED,
           payload: {},
           blindAppendReason: "test follow-up on a stream the apply does not read",
         });
       },
     },
   });
-
   r.multiStreamProjection({
-    name: "thing-poison",
-    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    name: "poison",
+    crossTenant,
     apply: {
-      [thingTouched.name]: async () => {
+      [TOUCHED]: async () => {
         throw new Error("poison apply");
       },
     },
   });
-
   r.multiStreamProjection({
-    name: "thing-loaded",
-    table: thingLoadedTable,
-    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    name: "loaded",
+    table: loadedTable,
+    crossTenant,
     apply: {
-      [thingRegistered.name]: async (event, tx, ctx) => {
-        const { loadStreamId } = typedPayload(event, thingRegistered);
+      [REGISTERED]: async (event, tx, ctx) => {
+        const { loadStreamId } = typedPayload(event, registered);
         const stream = await ctx.loadAggregate(loadStreamId ?? event.aggregateId);
-        await upsertByPk(tx, thingLoadedTable, {
+        await upsertByPk(tx, loadedTable, {
           thingId: event.aggregateId,
           loadedEvents: stream.length,
           tenantId: HOUSE_TENANT,
@@ -105,249 +94,168 @@ const feature = defineFeature("xtmsp", (r) => {
       },
     },
   });
-
   r.multiStreamProjection({
-    name: "thing-owners",
-    table: thingOwnerTable,
-    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    name: "owners",
+    table: ownerTable,
+    crossTenant,
     apply: {
-      [thingRegistered.name]: async (event, tx) => {
-        await upsertByPk(tx, thingOwnerTable, {
-          thingId: event.aggregateId,
-          ownerTenantId: event.tenantId,
-          tenantId: HOUSE_TENANT,
-        });
+      [REGISTERED]: async ({ aggregateId: thingId, tenantId: ownerTenantId }, tx) => {
+        await upsertByPk(tx, ownerTable, { thingId, ownerTenantId, tenantId: HOUSE_TENANT });
       },
       [AGGREGATE_TRANSFERRED_EVENT_TYPE]: async (event, tx) => {
-        const moved = event.payload as { aggregateId: string; destinationTenantId: string };
-        await updateMany(
-          tx,
-          thingOwnerTable,
-          { ownerTenantId: moved.destinationTenantId },
-          { thingId: moved.aggregateId },
-        );
+        const moved = z
+          .object({ aggregateId: z.string(), destinationTenantId: z.string() })
+          .parse(event.payload);
+        const owner = { ownerTenantId: moved.destinationTenantId };
+        await updateMany(tx, ownerTable, owner, { thingId: moved.aggregateId });
       },
     },
   });
 });
 
-const MSP_NAME = "xtmsp:projection:thing-owners";
-const auditEvents: EscapeHatchUseEvent[] = [];
+const OWNERS = "things:projection:owners";
+const LOADED = "things:projection:loaded";
+const NOTER = "things:projection:noter";
+const POISON = "things:projection:poison";
 
-const stack = setupTestStackForSuite(() => ({
-  features: [feature],
-  systemHooks: [],
-  extraContext: {
-    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
-      auditEvents.push(event);
+function auditLog() {
+  const events: EscapeHatchUseEvent[] = [];
+  return {
+    sink: async (event: EscapeHatchUseEvent) => {
+      events.push(event);
     },
-  },
-}));
+    readsOf: (handler: string) =>
+      events.filter((event) => event.kind === "cross-tenant-read" && event.handler === handler),
+  };
+}
+// Never emptied: live delivery reports a projection once per window, not once per test.
+const liveAudit = auditLog();
 
-afterEach(async () => {
-  await resetEventStore(stack, ["read_xtmsp_thing_owner", "read_xtmsp_thing_loaded"]);
+const stage = pipelineStage({
+  features: [feature],
+  extraContext: { _escapeHatchAuditSink: liveAudit.sink },
 });
 
-async function register(tenantId: string, loadStreamId?: string): Promise<string> {
-  const aggregateId = crypto.randomUUID();
-  await append(stack.db, {
-    aggregateId,
-    aggregateType: "xtmsp-thing",
-    tenantId,
-    expectedVersion: 0,
-    type: thingRegisteredName,
-    payload: { label: "thing", ...(loadStreamId !== undefined && { loadStreamId }) },
-    metadata: { userId: "xtmsp-test" },
-  });
-  return aggregateId;
+const register = async (tenantId: string, loadStreamId?: string): Promise<string> =>
+  (await stage.append(REGISTERED, { tenantId, payload: loadStreamId ? { loadStreamId } : {} }))
+    .aggregateId;
+
+// Thing id → what `field` holds; every row has to belong to the target tenant.
+async function heldByHouse(table: typeof ownerTable | typeof loadedTable, field: string) {
+  const rows = await stage.rows(table);
+  expect(rows.filter((row) => row["tenantId"] !== HOUSE_TENANT)).toEqual([]);
+  return Object.fromEntries(rows.map((row) => [String(row["thingId"]), row[field]]));
+}
+const owners = () => heldByHouse(ownerTable, "ownerTenantId");
+const loadedEvents = () => heldByHouse(loadedTable, "loadedEvents");
+
+async function rebuiltFromEmpty(name: string, table: typeof ownerTable | typeof loadedTable) {
+  await deleteRows(stage.db, table, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
+  expect(await stage.rows(table)).toEqual([]);
+  return stage.rebuild(name);
 }
 
-async function ownersByThing(): Promise<readonly string[]> {
-  const rows = await selectMany<{ thingId: string; ownerTenantId: string; tenantId: string }>(
-    stack.db,
-    thingOwnerTable,
-  );
-  return rows.map((row) => `${row.thingId}|${row.ownerTenantId}|${row.tenantId}`).sort();
-}
+describe("rows of a crossTenant projection", () => {
+  test("of every tenant are held by the target tenant, live and after a rebuild", async () => {
+    const expected = {
+      [await register(tenantA)]: tenantA,
+      [await register(tenantA)]: tenantA,
+      [await register(tenantB)]: tenantB,
+    };
+    await passes(stage.dispatcher, 1);
+    expect(await owners()).toEqual(expected);
 
-describe("r.multiStreamProjection crossTenant", () => {
-  test("rows of every tenant are held by the target tenant, a rebuild yields the same rows", async () => {
-    const [a1, a2, b1] = [
-      await register(tenantA),
-      await register(tenantA),
-      await register(tenantB),
-    ];
-    await stack.eventDispatcher?.runOnce();
-
-    const live = await ownersByThing();
-    expect(live).toEqual(
-      [
-        `${a1}|${tenantA}|${HOUSE_TENANT}`,
-        `${a2}|${tenantA}|${HOUSE_TENANT}`,
-        `${b1}|${tenantB}|${HOUSE_TENANT}`,
-      ].sort(),
-    );
-
-    await deleteRows(stack.db, thingOwnerTable, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
-    expect(await ownersByThing()).toEqual([]);
-
-    const result = await rebuildMultiStreamProjection(MSP_NAME, {
-      db: stack.db,
-      registry: stack.registry,
-    });
-    expect(result.eventsProcessed).toBe(3);
-    expect(await ownersByThing()).toEqual(live);
+    expect((await rebuiltFromEmpty(OWNERS, ownerTable)).eventsProcessed).toBe(3);
+    expect(await owners()).toEqual(expected);
   });
 
-  test("a tenant-handover reassigns the thing, live and after a rebuild", async () => {
+  test("follow a tenant-handover, live and after a rebuild", async () => {
     const moved = await register(tenantA);
     const stays = await register(tenantA);
-    await stack.eventDispatcher?.runOnce();
+    await passes(stage.dispatcher, 1);
+    expect(await owners()).toEqual({ [moved]: tenantA, [stays]: tenantA });
 
-    await stack.db.begin(async (tx) => {
-      await transferAggregateStreams(tx, {
+    await stage.db.begin((tx) =>
+      transferAggregateStreams(tx, {
         sourceTenantId: tenantA,
         destinationTenantId: tenantB,
-        aggregateType: "xtmsp-thing",
+        aggregateType: "things",
         aggregateIds: [moved],
-        transferredBy: "xtmsp-test",
-      });
-    });
-    await stack.eventDispatcher?.runOnce();
-
-    const expected = [
-      `${moved}|${tenantB}|${HOUSE_TENANT}`,
-      `${stays}|${tenantA}|${HOUSE_TENANT}`,
-    ].sort();
-    expect(await ownersByThing()).toEqual(expected);
-
-    await deleteRows(stack.db, thingOwnerTable, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
-    expect(await ownersByThing()).toEqual([]);
-
-    await rebuildMultiStreamProjection(MSP_NAME, { db: stack.db, registry: stack.registry });
-    expect(await ownersByThing()).toEqual(expected);
-  });
-
-  test("foreign events are audited as cross-tenant-read with projection name and reason", async () => {
-    await register(tenantA);
-    await stack.eventDispatcher?.runOnce();
-
-    const reads = auditEvents.filter(
-      (event) => event.kind === "cross-tenant-read" && event.handler === MSP_NAME,
+        transferredBy: "test",
+      }),
     );
-    expect(reads.length).toBeGreaterThanOrEqual(1);
-    expect(reads[0]?.reason).toBe(REASON);
-    expect(reads[0]?.tenantId).toBe(HOUSE_TENANT);
+    await passes(stage.dispatcher, 1);
+    expect(await owners()).toEqual({ [moved]: tenantB, [stays]: tenantA });
+
+    await rebuiltFromEmpty(OWNERS, ownerTable);
+    expect(await owners()).toEqual({ [moved]: tenantB, [stays]: tenantA });
   });
 
-  async function touchThing(archive: boolean): Promise<string> {
-    const aggregateId = await register(tenantA);
-    await append(stack.db, {
-      aggregateId,
-      aggregateType: "xtmsp-thing",
+  // loadAggregate stays bound to the tenant of the event: a foreign stream loads as empty.
+  test("are built from streams of the event's own tenant only, live and in a rebuild", async () => {
+    const [inA, inB] = [await register(tenantA), await register(tenantB)];
+    const [inSystem, inHouse] = [await register(SYSTEM_TENANT_ID), await register(HOUSE_TENANT)];
+    const expected = {
+      [inA]: 1,
+      [inB]: 1,
+      [inSystem]: 1,
+      [inHouse]: 1,
+      [await register(tenantA, inSystem)]: 0,
+      [await register(tenantA, inB)]: 0,
+      [await register(SYSTEM_TENANT_ID, inHouse)]: 0,
+    };
+    await passes(stage.dispatcher, 1);
+    expect(await loadedEvents()).toEqual(expected);
+
+    await rebuiltFromEmpty(LOADED, loadedTable);
+    expect(await loadedEvents()).toEqual(expected);
+  });
+});
+
+describe("the audit log", () => {
+  const crossTenantRead = { reason: crossTenant.reason, tenantId: HOUSE_TENANT };
+
+  test("names projection and reason of a foreign read, live and in a rebuild", async () => {
+    await register(tenantA);
+    await passes(stage.dispatcher, 1);
+    expect(liveAudit.readsOf(OWNERS)).toMatchObject([crossTenantRead]);
+
+    const rebuildAudit = auditLog();
+    await stage.rebuild(OWNERS, { escapeHatchAuditSink: rebuildAudit.sink });
+    expect(rebuildAudit.readsOf(OWNERS)).toMatchObject([crossTenantRead]);
+  });
+
+  test("does not call it a read when the apply throws", async () => {
+    await stage.append(TOUCHED, { tenantId: tenantA });
+    await passes(stage.dispatcher, 1);
+
+    expect((await stage.stateOf({ name: POISON }))?.lastError).toContain("poison apply");
+    expect(liveAudit.readsOf(NOTER)).toHaveLength(1);
+    expect(liveAudit.readsOf(POISON)).toEqual([]);
+  });
+});
+
+describe("an append from the apply", () => {
+  const typesOf = async (aggregateId: string) =>
+    (await storedEvents(stage.db, { aggregateId })).map(({ type }) => type);
+
+  test("reaches a live stream of the source tenant", async () => {
+    const { aggregateId } = await stage.append(TOUCHED, { tenantId: tenantA });
+    await passes(stage.dispatcher, 1);
+    expect(await typesOf(aggregateId)).toEqual([TOUCHED, NOTED]);
+  });
+
+  test("is refused on an archived stream of the source tenant", async () => {
+    const { aggregateId } = await stage.append(TOUCHED, { tenantId: tenantA });
+    await archiveStream(stage.db, {
       tenantId: tenantA,
-      expectedVersion: 1,
-      type: thingTouchedName,
-      payload: {},
-      metadata: { userId: "xtmsp-test" },
+      aggregateId,
+      aggregateType: "things",
+      archivedBy: "test",
     });
-    if (archive) {
-      await archiveStream(stack.db, {
-        tenantId: tenantA,
-        aggregateId,
-        aggregateType: "xtmsp-thing",
-        archivedBy: "xtmsp-test",
-      });
-    }
-    await stack.eventDispatcher?.runOnce();
-    return aggregateId;
-  }
+    await passes(stage.dispatcher, 1);
 
-  const eventTypesOf = async (aggregateId: string) =>
-    (await selectMany<{ type: string }>(stack.db, eventsTable, { aggregateId })).map(
-      (event) => event.type,
-    );
-
-  test("loadAggregate in the apply sees the stream of the event's tenant, live and in a rebuild", async () => {
-    const fromSource = await register(tenantA);
-    const fromSystem = await register(SYSTEM_TENANT_ID);
-    await stack.eventDispatcher?.runOnce();
-    const loadedEvents = async () =>
-      (await selectMany<{ thingId: string; loadedEvents: number }>(stack.db, thingLoadedTable))
-        .map((row) => `${row.thingId}|${row.loadedEvents}`)
-        .sort();
-
-    // events that ask for the stream of another tenant: a source tenant asks for a system-tenant stream and
-    // for a stream of another source tenant, the system tenant asks for a stream of the target tenant
-    const pointsAtSystem = await register(tenantA, fromSystem);
-    const fromOther = await register(tenantB);
-    const pointsAtOther = await register(tenantA, fromOther);
-    const fromHouse = await register(HOUSE_TENANT);
-    const systemPointsAtHouse = await register(SYSTEM_TENANT_ID, fromHouse);
-    await stack.eventDispatcher?.runOnce();
-
-    const live = await loadedEvents();
-    expect(live).toEqual(
-      [
-        `${fromSource}|1`,
-        `${fromSystem}|1`,
-        `${fromOther}|1`,
-        `${pointsAtSystem}|0`,
-        `${pointsAtOther}|0`,
-        `${fromHouse}|1`,
-        `${systemPointsAtHouse}|0`,
-      ].sort(),
-    );
-
-    await deleteRows(stack.db, thingLoadedTable, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
-    expect(await loadedEvents()).toEqual([]);
-
-    await rebuildMultiStreamProjection("xtmsp:projection:thing-loaded", {
-      db: stack.db,
-      registry: stack.registry,
-    });
-    expect(await loadedEvents()).toEqual(live);
-  });
-
-  test("an append from the apply on a live stream of the source tenant succeeds", async () => {
-    const aggregateId = await touchThing(false);
-    expect(await eventTypesOf(aggregateId)).toContain(thingNotedName);
-  });
-
-  test("an append from the apply on an archived stream of the source tenant is refused by the archive guard", async () => {
-    const aggregateId = await touchThing(true);
-    expect(await eventTypesOf(aggregateId)).not.toContain(thingNotedName);
-    const state = await getConsumerState(stack.db, "xtmsp:projection:thing-noter");
-    expect(state?.lastError).toContain("is archived");
-  });
-
-  test("a foreign event whose apply throws is not reported as a cross-tenant read", async () => {
-    await touchThing(false);
-    const state = await getConsumerState(stack.db, "xtmsp:projection:thing-poison");
-    expect(state?.lastError).toContain("poison apply");
-    expect(
-      auditEvents.filter(
-        (event) =>
-          event.kind === "cross-tenant-read" && event.handler === "xtmsp:projection:thing-poison",
-      ),
-    ).toHaveLength(0);
-  });
-
-  test("a rebuild reports foreign events like live delivery", async () => {
-    await register(tenantA);
-    await stack.eventDispatcher?.runOnce();
-    auditEvents.length = 0;
-    await rebuildMultiStreamProjection(MSP_NAME, {
-      db: stack.db,
-      registry: stack.registry,
-      escapeHatchAuditSink: async (event) => {
-        auditEvents.push(event);
-      },
-    });
-    expect(
-      auditEvents.filter(
-        (event) => event.kind === "cross-tenant-read" && event.handler === MSP_NAME,
-      ),
-    ).toHaveLength(1);
+    expect(await typesOf(aggregateId)).toEqual([TOUCHED]);
+    expect((await stage.stateOf({ name: NOTER }))?.lastError).toContain("is archived");
   });
 });

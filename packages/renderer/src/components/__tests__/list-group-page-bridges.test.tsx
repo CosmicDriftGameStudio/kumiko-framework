@@ -1,51 +1,34 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import type { Dispatcher } from "../../headless/index.ts";
-import type { ListGroupPageResult } from "../../hooks/list-group-pages.ts";
-import { createMockDispatcher, type MockQueryHandler } from "../../testing.ts";
+import { createMockDispatcher } from "../../testing.ts";
 import { ListGroupPageBridges } from "../list-group-page-bridges.tsx";
 
-type QueryFn = MockQueryHandler;
-
-function dispatcherAnsweringOnly(answered: string): Dispatcher {
-  const query = (async (_type: string, payload: { readonly filter: string }) => {
-    if (payload.filter !== answered) return new Promise(() => {});
-    return {
-      isSuccess: true,
-      data: { rows: [{ id: answered }], nextCursor: `cursor-${answered}` },
-    };
-  }) as unknown as QueryFn;
-  return createMockDispatcher({
-    write: async () => ({ isSuccess: true, data: {} }),
-    query,
-    batch: async () => ({ isSuccess: true, results: [] }),
+test("after a reset the rows of the previous filter are not reported for the same page", async () => {
+  const reportedUnder: string[] = [];
+  const oldRows = { rows: [{ id: "old" }], nextCursor: "cursor-old" };
+  // Only the old filter is ever answered.
+  const dispatcher = createMockDispatcher({
+    query: (_type, payload) =>
+      JSON.stringify(payload) === '{"filter":"old"}'
+        ? { isSuccess: true, data: oldRows }
+        : new Promise(() => {}),
   });
-}
+  const bridges = (filter: string) => (
+    <DispatcherProvider dispatcher={dispatcher}>
+      <ListGroupPageBridges
+        queryType="f:query:x:list"
+        requests={[{ pageKey: "open#0", payload: { filter } }]}
+        onResult={() => reportedUnder.push(filter)}
+        refreshNonce={0}
+        resetKey={filter}
+      />
+    </DispatcherProvider>
+  );
 
-describe("ListGroupPageBridges", () => {
-  test("after a reset the previous filter's rows are not reported for the same page", async () => {
-    const reported: { resetKey: string; result: ListGroupPageResult }[] = [];
-    const bridges = (resetKey: string, filter: string) => (
-      <DispatcherProvider dispatcher={dispatcherAnsweringOnly("old")}>
-        <ListGroupPageBridges
-          queryType="f:query:x:list"
-          requests={[{ pageKey: "open#0", payload: { filter } }]}
-          onResult={(_pageKey, result) => reported.push({ resetKey, result })}
-          refreshNonce={0}
-          resetKey={resetKey}
-        />
-      </DispatcherProvider>
-    );
-
-    const view = render(bridges("old", "old"));
-    await act(async () => {});
-    expect(reported.some((entry) => entry.resetKey === "old")).toBe(true);
-
-    await act(async () => {
-      view.rerender(bridges("new", "new"));
-    });
-
-    expect(reported.filter((entry) => entry.resetKey === "new")).toEqual([]);
-  });
+  const view = render(bridges("old"));
+  await act(async () => {});
+  expect(reportedUnder).toContain("old");
+  await act(async () => view.rerender(bridges("new")));
+  expect(reportedUnder).not.toContain("new");
 });

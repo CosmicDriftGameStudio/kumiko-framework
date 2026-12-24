@@ -343,6 +343,31 @@ export async function runWorkerApp(rawOptions: RunWorkerAppOptions): Promise<Wor
   try {
     metricsServer = await backfillThenStartMetrics(boot, options);
     await entrypoint.start();
+    await recordAppStartedOnBoot({ db, envSource });
+    startPiiEventBackfillOnBoot({
+      db,
+      registry,
+      lifecycle: entrypoint.lifecycle,
+      envSource,
+    });
+    startEntityRowRepairsOnBoot({ db, registry, lifecycle: entrypoint.lifecycle });
+    startSearchReindexOnBoot({
+      db,
+      registry,
+      extraContext: boot.extraContext,
+      lifecycle: entrypoint.lifecycle,
+      envSource,
+    });
+
+    await runWireComponents(options, boot);
+
+    if (heartbeatFile) {
+      await startWorkerHeartbeat({
+        file: heartbeatFile,
+        intervalMs: DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS,
+        lifecycle: entrypoint.lifecycle,
+      });
+    }
   } catch (error) {
     // The boot failure is the actionable error; a close failure on a
     // half-started worker must not replace it.
@@ -362,32 +387,6 @@ export async function runWorkerApp(rawOptions: RunWorkerAppOptions): Promise<Wor
     },
     ...(metricsServer && { metricsServer }),
   };
-  await recordAppStartedOnBoot({ db, envSource });
-  startPiiEventBackfillOnBoot({
-    db,
-    registry,
-    lifecycle: entrypoint.lifecycle,
-    envSource,
-  });
-  startEntityRowRepairsOnBoot({ db, registry, lifecycle: entrypoint.lifecycle });
-  startSearchReindexOnBoot({
-    db,
-    registry,
-    extraContext: boot.extraContext,
-    lifecycle: entrypoint.lifecycle,
-    envSource,
-  });
-
-  await runWireComponents(options, boot);
-
-  if (heartbeatFile) {
-    await startWorkerHeartbeat({
-      file: heartbeatFile,
-      intervalMs: DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS,
-      lifecycle: entrypoint.lifecycle,
-    });
-  }
-
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     // skip: shutdown already in progress, avoid double-drain

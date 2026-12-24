@@ -1,167 +1,167 @@
-import { afterAll, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityListScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactElement, ReactNode } from "react";
-import { type ColumnRendererProps, ColumnRenderersProvider, RenderList } from "../../index.ts";
-import { render, screen } from "./test-utils.tsx";
+// What a list cell shows: values by field type, the format specs of a column and registered
+// column renderers. Projection and related lists hand RenderList text-typed pseudo fields and the
+// same columns, so the format cases here hold for them too.
 
-// Tests for the JSX renderer form of ListColumn columns:
-// `{ react: { __component: "Name" } }` is resolved to a real React component
-// via ColumnRenderersProvider. The function and default paths are covered in
-// render-list.test.tsx; these tests cover the three cases involving provider
-// lookup.
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import { type ColumnRendererProps, ColumnRenderersProvider } from "../../index.ts";
+import { cellOf, type ListOptions, mountList } from "./_render-list-stage.tsx";
+import { screen } from "./test-utils.tsx";
 
-const taskEntity = {
-  fields: {
-    title: { type: "text" },
-    color: { type: "text" },
-  },
-} as unknown as EntityDefinition;
+type Column = Exclude<ListOptions["columns"], undefined>[number];
+type Renderer = Extract<Column, { readonly field: string }>["renderer"];
 
-const baseScreen: EntityListScreenDefinition = {
-  id: "tasks:screen:task-list",
-  type: "entityList",
-  entity: "task",
-  columns: ["title", "color"],
-};
-
-function ColorSwatch({ value, row, column }: ColumnRendererProps): ReactNode {
-  return (
-    <span data-testid="swatch">
-      <span data-testid="swatch-value">{String(value)}</span>
-      <span data-testid="swatch-field">{column.field}</span>
-      <span data-testid="swatch-row-title">{String(row["title"] ?? "")}</span>
-    </span>
-  );
+/** The cell of a one-column list with one record. */
+function mountCell(type: string, value: unknown, renderer?: Renderer, options?: ListOptions) {
+  mountList({
+    fields: { value: { type } },
+    columns: [renderer === undefined ? "value" : { field: "value", renderer }],
+    rows: [{ id: "r1", value }],
+    ...options,
+  });
+  return cellOf("r1", "value");
 }
 
-function withRenderers(ui: ReactNode, map: Record<string, typeof ColorSwatch>): ReactElement {
-  return <ColumnRenderersProvider value={map}>{ui}</ColumnRenderersProvider>;
-}
-
-describe("RenderList — column-renderer registry", () => {
-  // Install the spy locally and restore the global afterward so the mock
-  // implementation does not leak into other test files (a file-level console
-  // spy would affect the entire Vitest worker).
-  let warnSpy: Mock<typeof console.warn>;
-  beforeEach(() => {
-    warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+test("every record gets a row with formatted values", () => {
+  mountList({
+    fields: {
+      title: { type: "text" },
+      isUrgent: { type: "boolean" },
+      priority: { type: "number" },
+    },
+    columns: [
+      "title",
+      "isUrgent",
+      { field: "priority", renderer: { format: "priority", prefix: "P" } },
+    ],
+    rows: [
+      { id: "r1", title: "Alpha", isUrgent: true, priority: 3 },
+      { id: "r2", title: "Beta", isUrgent: false, priority: 1 },
+    ],
   });
-  afterAll(() => {
-    warnSpy.mockRestore();
+  expect(cellOf("r1", "title").textContent).toBe("Alpha");
+  expect(cellOf("r1", "isUrgent").textContent).toBe("Yes");
+  expect(cellOf("r1", "priority").textContent).toBe("P3");
+  // The dash is what everybody sees, the No is for screen readers.
+  expect(cellOf("r2", "isUrgent").textContent).toBe("—No");
+  expect(cellOf("r2", "priority").textContent).toBe("P1");
+});
+
+test("an empty plain cell and an empty reference cell are both blank", () => {
+  mountList({
+    fields: { name: { type: "text" }, owner: { type: "reference", entity: "owner" } },
+    rows: [{ id: "r1", name: null, owner: null }],
+  });
+  expect(cellOf("r1", "name").textContent).toBe("");
+  expect(cellOf("r1", "owner").textContent).toBe("");
+});
+
+test("a multiSelect value gets one pill per picked option, like a select value", () => {
+  mountList({
+    fields: {
+      role: { type: "select", options: ["admin", "viewer"] },
+      labels: { type: "multiSelect", options: ["hot-lead", "vip"] },
+    },
+    rows: [{ id: "r1", role: "admin", labels: ["hot-lead", "vip"] }],
+  });
+  const pillsOf = (field: string) =>
+    Array.from(cellOf("r1", field).querySelectorAll("[data-slot='badge']"));
+  expect(pillsOf("role")).toHaveLength(1);
+  expect(pillsOf("labels").map((pill) => pill.textContent)).toEqual(["Hot lead", "Vip"]);
+});
+
+describe("format boolean", () => {
+  const boolean = { format: "boolean" } as const;
+  const labelled = { ...boolean, trueLabel: "Active", falseLabel: "Off" } as const;
+
+  test.each([
+    ["text", true, boolean, "Yes"],
+    ["text", false, boolean, "—No"],
+    ["text", null, boolean, ""],
+    ["boolean", true, undefined, "Yes"],
+    ["boolean", false, undefined, "—No"],
+  ] as const)("a %s column with %p, renderer %p: %p", (type, value, renderer, shown) => {
+    expect(mountCell(type, value, renderer).textContent).toBe(shown);
   });
 
-  test("FormatSpec-renderer: currency formatiert Wert + Symbol", () => {
-    const screenWithFmt: EntityListScreenDefinition = {
-      ...baseScreen,
-      columns: [
-        "title",
-        { field: "color", renderer: { format: "currency", currency: "EUR", locale: "de-DE" } },
-      ],
-    };
-    render(
-      <RenderList
-        screen={screenWithFmt}
-        entity={taskEntity}
-        rows={[{ id: "r1", title: "Alpha", color: "4200" }]}
-        featureName="tasks"
-      />,
-    );
-    expect(screen.getByTestId("cell-r1-color").textContent).toBe("42,00\u00a0€");
-  });
-
-  test("__component-renderer with Provider → Component is mounted, value+row+column are passed in", () => {
-    const screenWithComp: EntityListScreenDefinition = {
-      ...baseScreen,
-      columns: ["title", { field: "color", renderer: { react: { __component: "ColorSwatch" } } }],
-    };
-    render(
-      withRenderers(
-        <RenderList
-          screen={screenWithComp}
-          entity={taskEntity}
-          rows={[{ id: "r1", title: "Alpha", color: "#abcdef" }]}
-          featureName="tasks"
-        />,
-        { ColorSwatch },
-      ),
-    );
-    screen.getByTestId("swatch");
-    expect(screen.getByTestId("swatch-value").textContent).toBe("#abcdef");
-    expect(screen.getByTestId("swatch-field").textContent).toBe("color");
-    expect(screen.getByTestId("swatch-row-title").textContent).toBe("Alpha");
-  });
-
-  test("__component-renderer without registry entry → console.warn + default fallback", () => {
-    const screenWithUnknown: EntityListScreenDefinition = {
-      ...baseScreen,
-      columns: [
-        "title",
-        { field: "color", renderer: { react: { __component: "MissingRenderer" } } },
-      ],
-    };
-    render(
-      withRenderers(
-        <RenderList
-          screen={screenWithUnknown}
-          entity={taskEntity}
-          rows={[{ id: "r1", title: "Alpha", color: "#abc" }]}
-          featureName="tasks"
-        />,
-        {},
-      ),
-    );
-    // Default renderer for type=text → raw value
-    expect(screen.getByTestId("cell-r1-color").textContent).toBe("#abc");
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('columnRenderer "MissingRenderer" not registered'),
-    );
+  test.each([
+    ["with tones a status pill", { ...labelled, trueTone: "ok", falseTone: "bad" }, true],
+    ["without tones plain text", labelled, false],
+  ] as const)("an own label is %s", (_name, renderer, isPill) => {
+    const cell = mountCell("boolean", true, renderer);
+    expect(cell.textContent).toContain("Active");
+    expect(cell.querySelector('[class*="status-ok"]') !== null).toBe(isPill);
   });
 });
 
-describe("RenderList boolean format tones", () => {
-  const entity = {
-    fields: { title: { type: "text" }, active: { type: "boolean" } },
-  } as unknown as EntityDefinition;
-  const rows = [{ id: "r1", title: "A", active: true }];
-  const screenWith = (renderer: Record<string, unknown>): EntityListScreenDefinition => ({
-    id: "tasks:screen:task-list",
-    type: "entityList",
-    entity: "task",
-    columns: ["title", { field: "active", renderer }],
+describe("formats follow the app locale", () => {
+  const m2 = { format: "unit", unit: "m2" } as const;
+  const optionalLocale: string | undefined = undefined;
+
+  test.each([
+    ["a unit", "de-DE", 72.5, m2, "72,5 m²"],
+    ["a unit", "en-US", 72.5, m2, "72.5 m²"],
+    ["the locale of the column first", "de-DE", 72.5, { ...m2, locale: "en-US" }, "72.5 m²"],
+    ["an undefined column locale", "de-DE", 72.5, { ...m2, locale: optionalLocale }, "72,5 m²"],
+    ["a plain number", "de-DE", 1234.5, undefined, "1.234,5"],
+    ["a plain number", "en-US", 1234.5, undefined, "1,234.5"],
+  ])("%s in %s", (_name, locale, value, renderer, shown) => {
+    expect(mountCell("number", value, renderer, { locale }).textContent).toBe(shown);
   });
 
-  test("trueTone with trueLabel draws a status pill", () => {
-    render(
-      <RenderList
-        screen={screenWith({
-          format: "boolean",
-          trueLabel: "Active",
-          falseLabel: "Off",
-          trueTone: "ok",
-          falseTone: "bad",
-        })}
-        entity={entity}
-        rows={rows}
-        featureName="tasks"
-      />,
-    );
-    const cell = screen.getByTestId("cell-r1-active");
-    expect(cell.textContent).toContain("Active");
-    expect(cell.querySelector('[class*="status-ok"]')).not.toBeNull();
+  const keyPrefix = "contact:entity:contact:field:status:option:";
+  const texts = {
+    de: { [`${keyPrefix}active`]: "Aktiv" },
+    en: { [`${keyPrefix}active`]: "Active" },
+  };
+
+  test.each([
+    ["de", "active", "Aktiv"],
+    ["en", "active", "Active"],
+    ["de", "archived", "archived"],
+  ])("an enum option in %s: %s shows %s", (locale, value, shown) => {
+    const cell = mountCell("text", value, { format: "enumOption", keyPrefix }, { locale, texts });
+    expect(cell.textContent).toBe(shown);
+  });
+});
+
+test("format currency shows the amount with its symbol", () => {
+  const euro = { format: "currency", currency: "EUR", locale: "de-DE" } as const;
+  expect(mountCell("text", "4200", euro).textContent).toBe("42,00\u00a0€");
+});
+
+const ColorSwatch = ({ value, row, column }: ColumnRendererProps) => (
+  <span data-testid="swatch">{`${column.field}=${value} of ${row["title"]}`}</span>
+);
+
+describe("a registered column renderer", () => {
+  let warn: Mock<typeof console.warn>;
+  beforeEach(() => {
+    warn = spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
   });
 
-  test("without tones the label is plain text", () => {
-    render(
-      <RenderList
-        screen={screenWith({ format: "boolean", trueLabel: "Active", falseLabel: "Off" })}
-        entity={entity}
-        rows={rows}
-        featureName="tasks"
-      />,
+  const mountColor = (component: string) =>
+    mountList({
+      fields: { title: { type: "text" }, color: { type: "text" } },
+      columns: ["title", { field: "color", renderer: { react: { __component: component } } }],
+      rows: [{ id: "r1", title: "Alpha", color: "#abcdef" }],
+      around: (list) => (
+        <ColumnRenderersProvider value={{ ColorSwatch }}>{list}</ColumnRenderersProvider>
+      ),
+    });
+
+  test("is mounted with value, row and column", () => {
+    mountColor("ColorSwatch");
+    expect(screen.getByTestId("swatch").textContent).toBe("color=#abcdef of Alpha");
+  });
+
+  test("without a registration the raw value shows and the console names the renderer", () => {
+    mountColor("MissingRenderer");
+    expect(cellOf("r1", "color").textContent).toBe("#abcdef");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('columnRenderer "MissingRenderer" not registered'),
     );
-    expect(screen.getByTestId("cell-r1-active").querySelector('[class*="status-ok"]')).toBeNull();
   });
 });

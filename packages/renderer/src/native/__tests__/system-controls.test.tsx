@@ -1,168 +1,102 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import type { ReactElement, ReactNode } from "react";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
-import type {
-  NativeSystemControls,
-  SystemMenuAction,
-  SystemSwipeAction,
-} from "../system-controls.ts";
+import { describe, expect, mock, test } from "bun:test";
+import { act, fireEvent, screen } from "../../web/__tests__/test-utils.tsx";
+import { renderNative, StandInMenu, StandInSwipeRow } from "./native-test-utils.tsx";
 
-await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeField } = await import("../field.tsx");
 const { NativeInput } = await import("../input.tsx");
 const { NativeToastHost, useNativeToast } = await import("../toast.tsx");
-const { SystemControlsContext } = await import("../system-controls.ts");
 const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
-afterEach(cleanup);
-
 const noop = (): void => {};
-const menus: SystemMenuAction[][] = [];
-const swipes: SystemSwipeAction[][] = [];
+const oneRow = { columns: LEASE_COLUMNS, rows: LEASE_ROWS.slice(0, 1) };
 
-function StandInMenu({
-  actions,
-  onPick,
-  children,
-}: {
-  readonly actions: readonly SystemMenuAction[];
-  readonly onPick: (id: string) => void;
-  readonly children: ReactNode;
-}): ReactNode {
-  menus.push([...actions]);
-  return (
-    <button type="button" data-testid="menu" onClick={() => onPick("b")}>
-      {children}
-    </button>
-  );
-}
-
-function StandInSwipeRow({
-  actions,
-  children,
-}: {
-  readonly actions: readonly SystemSwipeAction[];
-  readonly children: ReactNode;
-}): ReactNode {
-  swipes.push([...actions]);
-  return children;
-}
-
-function StandInSymbol({ name }: { readonly name: string }): ReactNode {
+function StandInSymbol({ name }: { readonly name: string }) {
   return <span data-testid="symbol">{name}</span>;
 }
 
-const hapticCalls: string[] = [];
-const standInHaptic = (kind: string): void => {
-  hapticCalls.push(kind);
-};
-
-function ToastButtons(): ReactNode {
+function ToastButtons() {
   const notify = useNativeToast();
-  return (
-    <>
-      <button
-        type="button"
-        data-testid="ok"
-        onClick={() => notify({ intent: "success", title: "Ok" })}
-      />
-      <button
-        type="button"
-        data-testid="bad"
-        onClick={() => notify({ intent: "error", title: "Bad" })}
-      />
-    </>
-  );
-}
-
-function withControls(controls: NativeSystemControls, children: ReactNode): ReactElement {
-  return <SystemControlsContext value={controls}>{children}</SystemControlsContext>;
+  return (["success", "error"] as const).map((intent) => (
+    <button
+      key={intent}
+      type="button"
+      data-testid={intent}
+      onClick={() => notify({ intent, title: intent })}
+    />
+  ));
 }
 
 describe("system controls", () => {
-  test("a select hands its options to the system menu and reports the pick", async () => {
-    menus.length = 0;
+  test("a select hands its options to the system menu and reports the pick", () => {
+    const menu = mock(StandInMenu);
     const onChange = mock((_value: string) => {});
-    render(
-      withControls(
-        { Menu: StandInMenu },
-        <NativeField id="s" label="Status">
-          <NativeInput
-            kind="select"
-            id="s"
-            name="s"
-            value="a"
-            options={[
-              { value: "a", label: "Alpha" },
-              { value: "b", label: "Beta" },
-            ]}
-            onChange={onChange}
-          />
-        </NativeField>,
-      ),
+    const options = [
+      { value: "a", label: "Alpha" },
+      { value: "b", label: "Beta" },
+    ];
+    renderNative(
+      <NativeField id="s" label="Status">
+        <NativeInput
+          kind="select"
+          id="s"
+          name="s"
+          value="a"
+          options={options}
+          onChange={onChange}
+        />
+      </NativeField>,
+      { controls: { Menu: menu } },
     );
-    expect(menus[0]?.map((action) => [action.id, action.checked])).toEqual([
+    expect(menu.mock.calls[0]?.[0].actions.map(({ id, checked }) => [id, checked])).toEqual([
       ["a", true],
       ["b", false],
     ]);
-    await userEvent.setup().click(screen.getByTestId("menu"));
+    fireEvent.click(screen.getByTestId("menu-b"));
     expect(onChange).toHaveBeenCalledWith("b");
   });
 
   test("a row with actions is wrapped in the swipe row with those actions", () => {
-    swipes.length = 0;
-    render(
-      withControls(
-        { SwipeRow: StandInSwipeRow },
-        <NativeDataTable
-          columns={LEASE_COLUMNS}
-          rows={LEASE_ROWS.slice(0, 1)}
-          rowActions={[
-            { id: "print", label: "Drucken", onTrigger: noop },
-            { id: "delete", label: "Löschen", style: "danger", onTrigger: noop },
-          ]}
-        />,
-      ),
-    );
-    expect(swipes[0]?.map((action) => [action.id, action.fill])).toEqual([
+    const swipeRow = mock(StandInSwipeRow);
+    const rowActions = [
+      { id: "print", label: "Drucken", onTrigger: noop },
+      { id: "delete", label: "Löschen", style: "danger", onTrigger: noop },
+    ] as const;
+    renderNative(<NativeDataTable {...oneRow} rowActions={rowActions} />, {
+      controls: { SwipeRow: swipeRow },
+    });
+    expect(swipeRow.mock.calls[0]?.[0].actions.map(({ id, fill }) => [id, fill])).toEqual([
       ["print", COLORS.primary],
       ["delete", COLORS.destructive],
     ]);
   });
 
   test("the symbol entry draws the chevron, without it the text glyph stays", () => {
-    const table = (
-      <NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 1)} onRowClick={noop} />
-    );
-    const plain = render(table);
+    const table = <NativeDataTable {...oneRow} onRowClick={noop} />;
+    const plain = renderNative(table);
     expect(plain.container.textContent).toContain("›");
     plain.unmount();
-    render(withControls({ Symbol: StandInSymbol }, table));
+    renderNative(table, { controls: { Symbol: StandInSymbol } });
     expect(screen.getByTestId("symbol").textContent).toBe("chevron-right");
   });
 
   test("a success toast gives the haptic feedback, an error does not", () => {
-    hapticCalls.length = 0;
-    render(
-      withControls(
-        { haptic: standInHaptic },
-        <NativeToastHost>
-          <ToastButtons />
-        </NativeToastHost>,
-      ),
+    const haptic = mock((_kind: string) => {});
+    const toasts = (
+      <NativeToastHost>
+        <ToastButtons />
+      </NativeToastHost>
     );
-    act(() => screen.getByTestId("bad").click());
-    expect(hapticCalls).toEqual([]);
-    act(() => screen.getByTestId("ok").click());
-    expect(hapticCalls).toEqual(["success"]);
+    renderNative(toasts, { controls: { haptic } });
+    act(() => screen.getByTestId("error").click());
+    expect(haptic).not.toHaveBeenCalled();
+    act(() => screen.getByTestId("success").click());
+    expect(haptic.mock.calls).toEqual([["success"]]);
   });
 
   test("a locked line reads as one 'Name: value' sentence", () => {
-    render(
+    renderNative(
       <NativeField id="t" label="Titel" required>
         <NativeInput kind="text" id="t" name="t" value="Sluggish" onChange={noop} disabled />
       </NativeField>,

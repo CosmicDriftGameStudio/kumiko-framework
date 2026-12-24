@@ -29,61 +29,52 @@ const registry = createRegistry([
         fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
       }),
     );
-    r.queryHandler({
-      name: "page",
-      schema: z.object({}),
-      access: { roles: ["anonymous"] },
-      rateLimit: { per: "ip", limit: 60, windowSeconds: 60 },
-      liveEntities: ["notice"],
-      sharedAnswer: true,
-      handler: async () => ({}),
-    });
-    r.queryHandler({
-      name: "other",
+    const anonymousQuery = {
       schema: z.object({}),
       access: { roles: ["anonymous"] },
       rateLimit: { per: "ip", limit: 60, windowSeconds: 60 },
       liveEntities: ["notice"],
       handler: async () => ({}),
-    });
+    } as const;
+    r.queryHandler({ ...anonymousQuery, name: "page", sharedAnswer: true });
+    r.queryHandler({ ...anonymousQuery, name: "other" });
   }),
 ]);
 
-type Deferred = { readonly resolve: (value: unknown) => void; readonly reject: (e: Error) => void };
+type Run = PromiseWithResolvers<unknown> & { readonly user: SessionUser };
 
 function createHarness(overrides: { maxBytes?: number } = {}) {
   let time = 1_000_000;
-  const timers: { at: number; fn: () => void; cancelled: boolean }[] = [];
+  const timers = new Set<{ readonly at: number; readonly fn: () => void }>();
   const broker = createSseBroker();
-  const runs: { user: SessionUser; deferred: Deferred }[] = [];
+  const runs: Run[] = [];
   const runStarts: number[] = [];
   const answers = createSharedAnswers({
     registry,
     broker,
     now: () => time,
     schedule: (fn, ms) => {
-      const timer = { at: time + ms, fn, cancelled: false };
-      timers.push(timer);
-      return () => {
-        timer.cancelled = true;
-      };
+      const timer = { at: time + ms, fn };
+      timers.add(timer);
+      return () => timers.delete(timer);
     },
-    query: (_type, _payload, user) =>
-      new Promise((resolve, reject) => {
-        runStarts.push(time);
-        runs.push({ user, deferred: { resolve, reject } });
-      }),
+    query: (_type, _payload, user) => {
+      const run = { ...Promise.withResolvers<unknown>(), user };
+      runStarts.push(time);
+      runs.push(run);
+      return run.promise;
+    },
     ...overrides,
   });
-  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const flush = () => Bun.sleep(0);
   const advance = async (ms: number) => {
     const target = time + ms;
     for (;;) {
-      const due = timers
-        .filter((timer) => !timer.cancelled && timer.at <= target)
-        .sort((a, b) => a.at - b.at)[0];
+      const [due] = [...timers]
+        .filter((timer) => timer.at <= target)
+        .sort((left, right) => left.at - right.at);
       if (due === undefined) break;
-      due.cancelled = true;
+      timers.delete(due);
       time = Math.max(time, due.at);
       due.fn();
       await flush();
@@ -91,104 +82,93 @@ function createHarness(overrides: { maxBytes?: number } = {}) {
     time = target;
     await flush();
   };
-  const signal = (tenantId: TenantId = TENANT_A, aggregateType = "notice") =>
-    broker.pushToChannel(tenantChannel(tenantId), {
-      type: `${aggregateType}.created`,
-      data: { aggregateType },
-    });
+  const signal = (tenantId = TENANT_A, aggregateType = "notice", type = "notice.created") =>
+    broker.pushToChannel(tenantChannel(tenantId), { type, data: { aggregateType } });
   const finishRun = async (index: number, value: unknown) => {
-    runs[index]?.deferred.resolve(value);
+    runs[index]?.resolve(value);
     await flush();
   };
-  const received: { name: string; body: string }[] = [];
-  const attach = (tenantId: TenantId = TENANT_A) =>
-    answers.attach(tenantId, [QUERY], (name, body) => received.push({ name, body }));
-  return { answers, broker, runs, runStarts, received, advance, signal, finishRun, attach };
+  const failRun = async (index: number) => {
+    runs[index]?.reject(new Error("query failed"));
+    await flush();
+  };
+  /** One connection: the frames it received, and how to leave. */
+  const connect = () => {
+    const frames: { name: string; body: string }[] = [];
+    const detach = answers.attach(TENANT_A, [QUERY], (name, body) => frames.push({ name, body }));
+    return { frames, detach };
+  };
+  /** A signal and enough time for its run to start. */
+  const signalAndRun = async () => {
+    signal();
+    await advance(SHARED_ANSWER_MIN_INTERVAL_MS);
+  };
+  const harness = { answers, broker, runs, runStarts, advance, signal, finishRun, failRun };
+  return { ...harness, connect, signalAndRun };
 }
 
-describe("shared answer computation", () => {
-  test("a burst of signals is answered by one run, computed as the anonymous user of the tenant", async () => {
-    const h = createHarness();
-    h.attach();
+const frame = (data?: unknown) => ({
+  name: `answer:${QUERY}`,
+  body: JSON.stringify({ query: QUERY, data }),
+});
 
+describe("shared answer computation", () => {
+  test("a burst of signals is one run, computed as the anonymous user of the tenant", async () => {
+    const h = createHarness();
+    const { frames } = h.connect();
     h.signal();
     h.signal();
     h.signal();
     await h.advance(SHARED_ANSWER_COALESCE_MS);
 
-    expect(h.runs).toHaveLength(1);
-    expect(h.runs[0]?.user).toEqual({ id: "anonymous", tenantId: TENANT_A, roles: ["anonymous"] });
-    await h.finishRun(0, { titles: ["a"] });
-    expect(h.received).toEqual([
-      { name: `answer:${QUERY}`, body: JSON.stringify({ query: QUERY, data: { titles: ["a"] } }) },
+    expect(h.runs.map((run) => run.user)).toEqual([
+      { id: "anonymous", tenantId: TENANT_A, roles: ["anonymous"] },
     ]);
+    await h.finishRun(0, { titles: ["a"] });
+    expect(frames).toEqual([frame({ titles: ["a"] })]);
   });
 
-  test("a search index update computes nothing", async () => {
+  test("many connections share one run and each gets the same body", async () => {
     const h = createHarness();
-    h.attach();
+    const connections = Array.from({ length: 20 }, () => h.connect());
+    await h.signalAndRun();
+    await h.finishRun(0, { n: 1 });
 
-    h.broker.pushToChannel(tenantChannel(TENANT_A), {
-      type: SEARCH_INDEXED_EVENT_TYPE,
-      data: { aggregateType: "notice" },
-    });
+    expect(h.runs).toHaveLength(1);
+    expect(connections.flatMap(({ frames }) => frames)).toEqual(Array(20).fill(frame({ n: 1 })));
+  });
+
+  test("a search index update, another entity and another tenant start nothing", async () => {
+    const h = createHarness();
+    h.connect();
+    h.signal(TENANT_A, "notice", SEARCH_INDEXED_EVENT_TYPE);
+    h.signal(TENANT_A, "unrelated", "unrelated.created");
+    h.signal(TENANT_B);
     await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
-
     expect(h.runs).toHaveLength(0);
   });
 
-  test("an unchanged answer goes only to the connection that joined since the last frame", async () => {
+  test("an unchanged answer goes only to the connection that joined since", async () => {
     const h = createHarness();
-    const early: string[] = [];
-    const late: string[] = [];
-    h.answers.attach(TENANT_A, [QUERY], (_name, body) => early.push(body));
-    h.signal();
-    await h.advance(SHARED_ANSWER_COALESCE_MS);
+    const early = h.connect();
+    await h.signalAndRun();
     await h.finishRun(0, { n: 1 });
 
-    h.answers.attach(TENANT_A, [QUERY], (_name, body) => late.push(body));
-    h.signal();
-    await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
+    const late = h.connect();
+    await h.signalAndRun();
     await h.finishRun(1, { n: 1 });
+    expect(early.frames).toEqual([frame({ n: 1 })]);
+    expect(late.frames).toEqual([frame({ n: 1 })]);
 
-    expect(early).toHaveLength(1);
-    expect(late).toEqual(early);
-  });
-
-  test("a second failure in a row asks the browsers to load again", async () => {
-    const h = createHarness();
-    h.attach();
-    for (const index of [0, 1]) {
-      h.signal();
-      await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
-      h.runs[index]?.deferred.reject(new Error("query failed"));
-      await h.advance(0);
-    }
-    expect(h.received.map((frame) => frame.body)).toEqual([
-      JSON.stringify({ query: QUERY }),
-      JSON.stringify({ query: QUERY }),
-    ]);
-  });
-
-  test("many connections share one run and each gets the same serialised body", async () => {
-    const h = createHarness();
-    const bodies: string[] = [];
-    for (let i = 0; i < 20; i += 1) {
-      h.answers.attach(TENANT_A, [QUERY], (_name, body) => bodies.push(body));
-    }
-
-    h.signal();
-    await h.advance(SHARED_ANSWER_COALESCE_MS);
-    await h.finishRun(0, { n: 1 });
-
-    expect(h.runs).toHaveLength(1);
-    expect(bodies).toHaveLength(20);
-    expect(new Set(bodies).size).toBe(1);
+    await h.signalAndRun();
+    await h.finishRun(2, { n: 2 });
+    expect(h.runs).toHaveLength(3);
+    expect(early.frames).toEqual([frame({ n: 1 }), frame({ n: 2 })]);
   });
 
   test("a signal during a run causes exactly one follow-up run, never two at once", async () => {
     const h = createHarness();
-    h.attach();
+    h.connect();
     h.signal();
     await h.advance(SHARED_ANSWER_COALESCE_MS);
 
@@ -207,95 +187,60 @@ describe("shared answer computation", () => {
 
   test("under a sustained stream runs start at least a second apart", async () => {
     const h = createHarness();
-    h.attach();
-
-    for (let i = 0; i < 6; i += 1) {
+    h.connect();
+    for (let round = 0; round < 6; round += 1) {
       h.signal();
       await h.advance(SHARED_ANSWER_COALESCE_MS);
       await h.advance(400);
-      const last = h.runs.length - 1;
-      if (last >= 0) await h.finishRun(last, { n: i });
+      await h.finishRun(h.runs.length - 1, { n: round });
     }
     await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
 
-    const gaps = h.runStarts.slice(1).map((start, i) => start - (h.runStarts[i] ?? 0));
-    expect(h.runStarts.length).toBeGreaterThan(1);
-    expect(gaps.every((gap) => gap >= SHARED_ANSWER_MIN_INTERVAL_MS)).toBe(true);
+    const gaps = h.runStarts.slice(1).map((start, index) => start - (h.runStarts[index] ?? 0));
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(SHARED_ANSWER_MIN_INTERVAL_MS);
+  });
+});
+
+describe("a frame without data asks the browser to load again", () => {
+  test("after a failing run, and again after the next one", async () => {
+    const h = createHarness();
+    const { frames } = h.connect();
+    await h.signalAndRun();
+    await h.failRun(0);
+    expect(frames).toEqual([frame()]);
+    await h.signalAndRun();
+    await h.failRun(1);
+    expect(frames).toEqual([frame(), frame()]);
   });
 
-  test("an answer identical to the last one sent is not sent again", async () => {
+  test("after a run slower than the timeout", async () => {
     const h = createHarness();
-    h.attach();
-
-    h.signal();
-    await h.advance(SHARED_ANSWER_COALESCE_MS);
-    await h.finishRun(0, { titles: ["a"] });
-    h.signal();
-    await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
-    await h.finishRun(1, { titles: ["a"] });
-    h.signal();
-    await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
-    await h.finishRun(2, { titles: ["a", "b"] });
-
-    expect(h.runs).toHaveLength(3);
-    expect(h.received).toHaveLength(2);
-  });
-
-  test("signals of other entities and other tenants start nothing", async () => {
-    const h = createHarness();
-    h.attach();
-
-    h.signal(TENANT_A, "unrelated");
-    h.signal(TENANT_B, "notice");
-    await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
-
-    expect(h.runs).toHaveLength(0);
-  });
-
-  test("a failing run sends the frame without data", async () => {
-    const h = createHarness();
-    h.attach();
-
-    h.signal();
-    await h.advance(SHARED_ANSWER_COALESCE_MS);
-    h.runs[0]?.deferred.reject(new Error("boom"));
-    await h.advance(0);
-
-    expect(h.received.map((frame) => frame.body)).toEqual([JSON.stringify({ query: QUERY })]);
-  });
-
-  test("a run slower than the timeout sends the frame without data", async () => {
-    const h = createHarness();
-    h.attach();
-
+    const { frames } = h.connect();
     h.signal();
     await h.advance(SHARED_ANSWER_COALESCE_MS);
     await h.advance(SHARED_ANSWER_TIMEOUT_MS);
-
-    expect(h.received.map((frame) => frame.body)).toEqual([JSON.stringify({ query: QUERY })]);
+    expect(frames).toEqual([frame()]);
   });
 
-  test("an answer larger than the limit is sent without data", async () => {
+  test("for an answer larger than the limit", async () => {
     const h = createHarness({ maxBytes: 20 });
-    h.attach();
-
-    h.signal();
-    await h.advance(SHARED_ANSWER_COALESCE_MS);
+    const { frames } = h.connect();
+    await h.signalAndRun();
     await h.finishRun(0, { titles: ["a long title that exceeds the limit"] });
-
-    expect(h.received.map((frame) => frame.body)).toEqual([JSON.stringify({ query: QUERY })]);
+    expect(frames).toEqual([frame()]);
   });
+});
 
+describe("leaving connections", () => {
   test("state is dropped when the last asking connection is gone", async () => {
     const h = createHarness();
-    const detachFirst = h.attach();
-    const detachSecond = h.attach();
+    const [first, second] = [h.connect(), h.connect()];
     expect(h.answers.watchedKeyCount()).toBe(1);
-
-    detachFirst();
+    first.detach();
     expect(h.answers.watchedKeyCount()).toBe(1);
     h.signal();
-    detachSecond();
+    second.detach();
     await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
 
     expect(h.answers.watchedKeyCount()).toBe(0);
@@ -305,44 +250,36 @@ describe("shared answer computation", () => {
 
   test("a run that finishes after the last connection left sends nothing", async () => {
     const h = createHarness();
-    const detach = h.attach();
-    h.signal();
-    await h.advance(SHARED_ANSWER_COALESCE_MS);
-
+    const { frames, detach } = h.connect();
+    await h.signalAndRun();
     detach();
     await h.finishRun(0, { n: 1 });
-
-    expect(h.received).toHaveLength(0);
+    expect(h.runs).toHaveLength(1);
+    expect(frames).toHaveLength(0);
   });
 });
 
 describe("parseSharedAnswerRequest", () => {
-  const h = createHarness();
+  const { answers } = createHarness();
+  const tooMany = Array.from(
+    { length: SSE_MAX_SHARED_ANSWERS_PER_CONNECTION + 1 },
+    (_, index) => `q${index}`,
+  );
 
-  test("no parameter asks for nothing", () => {
-    expect(parseSharedAnswerRequest(undefined, h.answers)).toEqual({ ok: true, queries: [] });
+  test("accepts a shared query, collapses duplicates, asks for nothing without parameter", () => {
+    const parsed = parseSharedAnswerRequest(`${QUERY},${QUERY}`, answers);
+    expect(parsed).toEqual({ ok: true, queries: [QUERY] });
+    expect(parseSharedAnswerRequest(undefined, answers)).toEqual({ ok: true, queries: [] });
   });
 
-  test("a shared query is accepted, duplicates collapse", () => {
-    expect(parseSharedAnswerRequest(`${QUERY},${QUERY}`, h.answers)).toEqual({
-      ok: true,
-      queries: [QUERY],
-    });
-  });
-
-  test("unknown, not shared, empty and without a route are refused", () => {
-    expect(parseSharedAnswerRequest("demo:query:other", h.answers).ok).toBe(false);
-    expect(parseSharedAnswerRequest("demo:query:missing", h.answers).ok).toBe(false);
-    expect(parseSharedAnswerRequest("", h.answers).ok).toBe(false);
-    expect(parseSharedAnswerRequest(`${QUERY},`, h.answers).ok).toBe(false);
-    expect(parseSharedAnswerRequest(QUERY, undefined).ok).toBe(false);
-  });
-
-  test("more than the maximum is refused", () => {
-    const names = Array.from(
-      { length: SSE_MAX_SHARED_ANSWERS_PER_CONNECTION + 1 },
-      (_, i) => `q${i}`,
-    );
-    expect(parseSharedAnswerRequest(names.join(","), h.answers).ok).toBe(false);
+  test.each([
+    ["a query that is not shared", "demo:query:other", answers],
+    ["an unknown query", "demo:query:missing", answers],
+    ["an empty parameter", "", answers],
+    ["an empty name", `${QUERY},`, answers],
+    ["a route without shared answers", QUERY, undefined],
+    ["more than the maximum", tooMany.join(","), answers],
+  ])("refuses %s", (_label, parameter, shared) => {
+    expect(parseSharedAnswerRequest(parameter, shared).ok).toBe(false);
   });
 });

@@ -40,8 +40,8 @@ describe("repeatTableContent", () => {
     const [header, repeat] = table.content ?? [];
     expect(table.type).toBe("table");
     expect(header?.attrs).toBeUndefined();
-    expect(header?.content?.map((cell) => cell.type)).toEqual(["tableHeader", "tableHeader"]);
+    expect(header?.content?.map((cell) => cell.type)).toStrictEqual(["tableHeader", "tableHeader"]);
     expect(repeat?.attrs).toEqual({ each: "items" });
-    expect(repeat?.content?.map((cell) => cell.type)).toEqual(["tableCell", "tableCell"]);
+    expect(repeat?.content?.map((cell) => cell.type)).toStrictEqual(["tableCell", "tableCell"]);
   });
 });

@@ -5,38 +5,20 @@
 // always take the app transport. A provider that reads a tenant secret must get that
 // tenant's secret, inline and in jobs.
 
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-
-import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import {
-  createSystemUser,
-  defineFeature,
-  type TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
-import { createJobRunner } from "@cosmicdrift/kumiko-framework/jobs";
-import {
-  createEnvMasterKeyProvider,
-  type SecretsContext,
-} from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTestEnvelopeCipher,
-  runInRowLevelSecurityScope,
-  setupTestStackForSuite,
-  tenantRowLevelSecurityScope,
-  waitFor,
+  probeWriteHandler,
+  storedEvents,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
+import * as z from "zod";
 import { ConfigHandlers } from "../../config/web/constants.ts";
+import { deliverySuite } from "../../delivery/__tests__/delivery-stage.ts";
 import { createPlainFallbackEmailFeature } from "../../delivery/__tests__/plain-email-channel.ts";
-import { collectChannels, createDeliveryService } from "../../delivery/delivery-service.ts";
-import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { deliveryAttemptsTable } from "../../delivery/tables.ts";
-import { createDeliveryTestContext } from "../../delivery/testing.ts";
-import type { DeliveryService } from "../../delivery/types.ts";
+import { DELIVERY_ATTEMPT_AGGREGATE_TYPE } from "../../delivery/constants.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/feature.ts";
 import {
   MAIL_TRANSPORT_EXTENSION,
@@ -44,18 +26,20 @@ import {
   tenantMailTransport,
 } from "../../mail-foundation/index.ts";
 import {
-  clearInbox,
   createMailTransportInMemoryFeature,
   getInbox,
 } from "../../mail-transport-inmemory/index.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { createInMemoryTransport } from "../types.ts";
 
-const appTransport = createInMemoryTransport();
+const NEWS = "app:notify:tenant-news";
+const PASSWORD_RESET = "app:notify:password-reset";
 
-const brokenProviderFeature = defineFeature("mail-transport-broken", (r) => {
+const appTransport = createInMemoryTransport();
+const keyedMails: { to: string; secret: string }[] = [];
+
+const brokenProvider = defineFeature("mail-transport-broken", (r) => {
   r.requires({ features: ["mail-foundation"] });
   const plugin: MailTransportPlugin = {
     build: async () => {
@@ -65,299 +49,167 @@ const brokenProviderFeature = defineFeature("mail-transport-broken", (r) => {
   r.applyExtension({ name: MAIL_TRANSPORT_EXTENSION, entity: "broken", ...plugin });
 });
 
-// Stands in for an SMTP password: the transport a tenant gets is the one its secret selects.
-const transportsBySecret = new Map<string, ReturnType<typeof createInMemoryTransport>>();
-function transportForSecret(secret: string) {
-  const existing = transportsBySecret.get(secret);
-  if (existing) return existing;
-  const created = createInMemoryTransport();
-  transportsBySecret.set(secret, created);
-  return created;
-}
-
-const keyedProviderFeature = defineFeature("mail-transport-keyed", (r) => {
-  r.requires({ features: ["mail-foundation"] });
-  r.requires({ features: ["secrets"] });
+// Stands in for an SMTP password: every mail is noted with the secret its transport was built from.
+const keyedProvider = defineFeature("mail-transport-keyed", (r) => {
+  r.requires({ features: ["mail-foundation", "secrets"] });
   const apiKey = r.secret({ name: "api.key", label: { en: "API key" }, scope: "tenant" });
   const plugin: MailTransportPlugin = {
-    build: async (ctx, tenantId) => {
-      if (!ctx.secrets) throw new Error("keyed provider: no secrets context");
-      const secret = await ctx.secrets.get(tenantId, apiKey);
-      if (secret === undefined) throw new Error("keyed provider: api key not set");
-      return transportForSecret(secret.reveal());
+    build: async ({ secrets }, tenantId) => {
+      const secret = (await secrets?.get(tenantId, apiKey))?.reveal() ?? "none";
+      return {
+        send: async ({ to }) => {
+          keyedMails.push({ to, secret });
+        },
+      };
     },
   };
   r.applyExtension({ name: MAIL_TRANSPORT_EXTENSION, entity: "keyed", ...plugin });
   return { apiKey };
 });
 
-const TENANT_ROUTED_NOTIFICATIONS = [
-  "tenant-a",
-  "tenant-b",
-  "tenant-c",
-  "tenant-broken",
-  "tenant-b-job",
-  "keyed-e",
-  "keyed-f",
-  "keyed-e-job",
-  "keyed-f-job",
-] as const;
-
-const appNotificationsFeature = defineFeature("app", (r) => {
-  for (const name of TENANT_ROUTED_NOTIFICATIONS) r.notification({ name, tenantTransport: true });
+const appNotifications = defineFeature("app", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.notification({ name: "tenant-news", tenantTransport: true });
   r.notification({ name: "password-reset" });
-  r.notification({ name: "guest-placeholder" });
-});
-
-const tenantA: TenantId = testTenantId(601);
-const tenantB: TenantId = testTenantId(602);
-const tenantWithoutProvider: TenantId = testTenantId(603);
-const tenantBrokenProvider: TenantId = testTenantId(604);
-const tenantKeyedE: TenantId = testTenantId(605);
-const tenantKeyedF: TenantId = testTenantId(606);
-const SECRET_E = "secret-of-tenant-e";
-const SECRET_F = "secret-of-tenant-f";
-
-function adminOf(tenantId: TenantId, id: number) {
-  return createTestUser({ id, tenantId, roles: ["TenantAdmin"] });
-}
-
-let deliveryService: DeliveryService;
-let accessorFactory: ReturnType<typeof createConfigAccessorFactory>;
-let secrets: SecretsContext;
-
-function configFor(tenantId: TenantId) {
-  const systemUser = createSystemUser(tenantId);
-  return accessorFactory({
-    user: { id: systemUser.id, tenantId },
-    db: createTenantDb({ db: stack.db, tenantId }),
-  });
-}
-
-const stack = setupTestStackForSuite(() => {
-  const resolver = createConfigResolver();
-  const masterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-
-  return {
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createSecretsFeature(),
-      createDeliveryFeature(),
-      createMailFoundationFeature(),
-      createMailTransportInMemoryFeature(),
-      brokenProviderFeature,
-      keyedProviderFeature,
-      appNotificationsFeature,
-      createPlainFallbackEmailFeature({
-        transport: appTransport,
-        tenantTransport: tenantMailTransport,
-        resolveEmail: async () => null,
-      }),
-    ],
-    masterKeyProvider,
-    extraContext: (deps) => {
-      accessorFactory = createConfigAccessorFactory(deps.registry, resolver);
-      secrets = createSecretsContext({ db: deps.db, masterKeyProvider, registry: deps.registry });
-      const ctx = createDeliveryTestContext(deps, {
-        secrets,
-        tenantConfigFor: (tenantId) => configFor(tenantId),
-      });
-      deliveryService = ctx.deliveryService;
-      return { ...ctx, secrets, configResolver: resolver, configAccessorFactory: accessorFactory };
-    },
-  };
-});
-
-beforeAll(async () => {
-  for (const [tenantId, userId] of [
-    [tenantA, 1],
-    [tenantB, 2],
-    [tenantBrokenProvider, 4],
-  ] as const) {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      {
-        key: "mail-foundation:config:provider",
-        value: tenantId === tenantBrokenProvider ? "broken" : "inmemory",
-      },
-      adminOf(tenantId, userId),
-    );
-  }
-  for (const [tenantId, userId, secret] of [
-    [tenantKeyedE, 5, SECRET_E],
-    [tenantKeyedF, 6, SECRET_F],
-  ] as const) {
-    const admin = adminOf(tenantId, userId);
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "mail-foundation:config:provider", value: "keyed" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "secrets:write:set",
-      { key: keyedProviderFeature.exports.apiKey.name, value: secret },
-      admin,
-    );
-  }
-});
-
-// Inline sends read tenant secrets through the raw pool, so outside a dispatch they need a scope.
-async function notifyInline(tenantId: TenantId, to: string, type: string) {
-  await runInRowLevelSecurityScope(tenantRowLevelSecurityScope(tenantId), () =>
-    deliveryService.notify(
-      type,
-      { route: { email: to }, data: { title: "Hello", body: "Body" }, immediate: true },
-      createSystemUser(tenantId),
-      tenantId,
-    ),
+  const mail = z.object({ type: z.string(), to: z.string(), immediate: z.boolean() });
+  r.writeHandler(
+    probeWriteHandler("send", mail, async (ctx, { type, to, immediate }) => {
+      const data = { title: "Hello", body: "Body" };
+      await ctx.notify?.(type, { route: { email: to }, data, immediate });
+    }),
   );
+});
+
+const masterKeyProvider = createEnvMasterKeyProvider({
+  env: {
+    KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
+    KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
+  },
+});
+
+const { stack, logOf } = deliverySuite({
+  features: [
+    createSecretsFeature(),
+    createMailFoundationFeature(),
+    createMailTransportInMemoryFeature(),
+    brokenProvider,
+    keyedProvider,
+    appNotifications,
+  ],
+  mailChannel: createPlainFallbackEmailFeature({
+    transport: appTransport,
+    tenantTransport: tenantMailTransport,
+    resolveEmail: async () => null,
+  }),
+  jobs: "worker",
+  service: ({ db, registry }) => ({
+    secrets: createSecretsContext({ db, masterKeyProvider, registry }),
+  }),
+});
+
+beforeEach(() => {
+  appTransport.sent.length = 0;
+  keyedMails.length = 0;
+});
+
+async function adminWithProvider(provider: "inmemory" | "broken" | "keyed"): Promise<SessionUser> {
+  const admin = userOfNewTenant();
+  const setting = { key: "mail-foundation:config:provider", value: provider };
+  await stack.http.writeOk(ConfigHandlers.set, setting, admin);
+  return admin;
 }
 
-async function attemptStatuses(type: string): Promise<string[]> {
-  const rows = await selectMany<{ status: string }>(stack.db, deliveryAttemptsTable, {
-    notificationType: type,
+async function adminWithKey(value: string): Promise<SessionUser> {
+  const admin = await adminWithProvider("keyed");
+  const secret = { key: keyedProvider.exports.apiKey.name, value };
+  await stack.http.writeOk("secrets:write:set", secret, admin);
+  return admin;
+}
+
+const sendInline = (admin: SessionUser, to: string, type = NEWS) =>
+  stack.http.writeOk("app:write:send", { type, to, immediate: true }, admin);
+
+async function sendThroughJobs(admin: SessionUser, to: string) {
+  await stack.http.writeOk("app:write:send", { type: NEWS, to, immediate: false }, admin);
+  await stack.drainJobs();
+  const attempts = await storedEvents(stack.db, {
+    tenantId: admin.tenantId,
+    aggregateType: DELIVERY_ATTEMPT_AGGREGATE_TYPE,
   });
-  return rows.map((row) => row.status);
+  expect(attempts.slice(-2).map(({ payload }) => payload["status"])).toEqual(["queued", "sent"]);
 }
 
-const cipher = createTestEnvelopeCipher();
-
-async function notifyThroughJobs(tenantId: TenantId, to: string, type: string) {
-  const redisUrl = process.env["REDIS_URL"];
-  if (!redisUrl) throw new Error("REDIS_URL required for the async delivery test");
-  const jobRunner = createJobRunner({
-    registry: stack.registry,
-    context: {
-      db: stack.db,
-      secrets,
-      configAccessorFactory: accessorFactory,
-      configEncryption: cipher,
-    },
-    redisUrl,
-    consumerLane: "worker",
-    queueNamePrefix: testRunQueueNamePrefix("kumiko-email-tenant-transport"),
-  });
-  await jobRunner.start();
-  try {
-    const queuedService = createDeliveryService({
-      db: stack.db,
-      registry: stack.registry,
-      channels: collectChannels(stack.registry),
-      jobRunner,
-      addressCipher: cipher,
-      tenantConfigFor: (id) => configFor(id),
-    });
-    await queuedService.notify(
-      type,
-      { route: { email: to }, data: { title: "Hello", body: "Body" } },
-      createSystemUser(tenantId),
-      tenantId,
-    );
-    await waitFor(
-      async () => {
-        expect(await attemptStatuses(type)).toContain("sent");
-      },
-      { delays: Array(24).fill(250) },
-    );
-  } finally {
-    await jobRunner.stop();
-  }
-}
+const inboxOf = ({ tenantId }: SessionUser) => getInbox(tenantId).map((mail) => mail.to);
+const sentByApp = () => appTransport.sent.map((mail) => mail.to);
 
 describe("channel-email resolves the transport per tenant", () => {
   test("two tenants with a provider each send through their own transport", async () => {
-    clearInbox(tenantA);
-    clearInbox(tenantB);
-    appTransport.sent.length = 0;
+    const adminA = await adminWithProvider("inmemory");
+    const adminB = await adminWithProvider("inmemory");
+    await sendInline(adminA, "a@test.local");
+    await sendInline(adminB, "b@test.local");
 
-    await notifyInline(tenantA, "a@test.local", "app:notify:tenant-a");
-    await notifyInline(tenantB, "b@test.local", "app:notify:tenant-b");
-
-    expect(getInbox(tenantA).map((m) => m.to)).toEqual(["a@test.local"]);
-    expect(getInbox(tenantB).map((m) => m.to)).toEqual(["b@test.local"]);
-    expect(appTransport.sent).toHaveLength(0);
+    expect(inboxOf(adminA)).toEqual(["a@test.local"]);
+    expect(inboxOf(adminB)).toEqual(["b@test.local"]);
+    expect(sentByApp()).toEqual([]);
   });
 
-  test("a mail to a .invalid placeholder address is logged as skipped and never sent", async () => {
-    appTransport.sent.length = 0;
-    const type = "app:notify:guest-placeholder";
-    await notifyInline(tenantWithoutProvider, "guest-1@guests.invalid", type);
+  test("a mail to a .invalid placeholder address is logged as skipped, never sent", async () => {
+    const admin = userOfNewTenant();
+    await sendInline(admin, "guest-1@guests.invalid", PASSWORD_RESET);
 
-    expect(appTransport.sent).toHaveLength(0);
-    const attempts = await selectMany<{ status: string; error: string | null }>(
-      stack.db,
-      deliveryAttemptsTable,
-      {
-        notificationType: type,
-      },
-    );
-    expect(attempts.map(({ status, error }) => ({ status, error }))).toEqual([
-      { status: "skipped", error: "no_address" },
-    ]);
+    expect(sentByApp()).toEqual([]);
+    expect(await logOf(admin.tenantId)).toEqual(["email skipped:no_address"]);
   });
 
   test("a tenant without a provider falls back to the app transport", async () => {
-    appTransport.sent.length = 0;
-    await notifyInline(tenantWithoutProvider, "c@test.local", "app:notify:tenant-c");
+    const admin = userOfNewTenant();
+    await sendInline(admin, "c@test.local");
 
-    expect(appTransport.sent.map((m) => m.to)).toEqual(["c@test.local"]);
-    expect(getInbox(tenantWithoutProvider)).toHaveLength(0);
+    expect(sentByApp()).toEqual(["c@test.local"]);
+    expect(inboxOf(admin)).toEqual([]);
   });
 
   test("a configured but unusable provider fails the send and never falls back", async () => {
-    appTransport.sent.length = 0;
-    const type = "app:notify:tenant-broken";
-    await notifyInline(tenantBrokenProvider, "d@test.local", type);
+    const admin = await adminWithProvider("broken");
+    await sendInline(admin, "d@test.local");
 
-    expect(appTransport.sent).toHaveLength(0);
-    expect(await attemptStatuses(type)).toEqual(["failed"]);
+    expect(sentByApp()).toEqual([]);
+    expect(await logOf(admin.tenantId)).toEqual(["email failed:send_failed"]);
   });
 
-  test("an unflagged notification takes the app transport even where the tenant provider is broken", async () => {
-    clearInbox(tenantA);
-    appTransport.sent.length = 0;
-    await notifyInline(tenantBrokenProvider, "reset-d@test.local", "app:notify:password-reset");
-    await notifyInline(tenantA, "reset-a@test.local", "app:notify:password-reset");
+  test("an unflagged notification always takes the app transport", async () => {
+    const withBrokenProvider = await adminWithProvider("broken");
+    const withProvider = await adminWithProvider("inmemory");
+    await sendInline(withBrokenProvider, "reset-d@test.local", PASSWORD_RESET);
+    await sendInline(withProvider, "reset-a@test.local", PASSWORD_RESET);
 
-    expect(appTransport.sent.map((m) => m.to)).toEqual([
-      "reset-d@test.local",
-      "reset-a@test.local",
-    ]);
-    expect(getInbox(tenantA)).toHaveLength(0);
+    expect(sentByApp()).toEqual(["reset-d@test.local", "reset-a@test.local"]);
+    expect(inboxOf(withProvider)).toEqual([]);
   });
 
   test("the render and send jobs resolve the transport from the job's tenant config", async () => {
-    clearInbox(tenantB);
-    appTransport.sent.length = 0;
-    await notifyThroughJobs(tenantB, "job@test.local", "app:notify:tenant-b-job");
+    const admin = await adminWithProvider("inmemory");
+    await sendThroughJobs(admin, "job@test.local");
 
-    expect(getInbox(tenantB).map((m) => m.to)).toEqual(["job@test.local"]);
-    expect(appTransport.sent).toHaveLength(0);
+    expect(inboxOf(admin)).toEqual(["job@test.local"]);
+    expect(sentByApp()).toEqual([]);
   });
 
-  test("a provider reading a tenant secret gets the sending tenant's secret, inline and in jobs", async () => {
-    transportsBySecret.clear();
-    appTransport.sent.length = 0;
+  test("a provider gets the secret of the sending tenant, inline and in jobs", async () => {
+    const adminE = await adminWithKey("secret-of-tenant-e");
+    const adminF = await adminWithKey("secret-of-tenant-f");
+    await sendInline(adminE, "e@test.local");
+    await sendInline(adminF, "f@test.local");
+    await sendThroughJobs(adminF, "f-job@test.local");
+    await sendThroughJobs(adminE, "e-job@test.local");
 
-    await notifyInline(tenantKeyedE, "e@test.local", "app:notify:keyed-e");
-    await notifyInline(tenantKeyedF, "f@test.local", "app:notify:keyed-f");
-    await notifyThroughJobs(tenantKeyedF, "f-job@test.local", "app:notify:keyed-f-job");
-    await notifyThroughJobs(tenantKeyedE, "e-job@test.local", "app:notify:keyed-e-job");
-
-    expect(transportForSecret(SECRET_E).sent.map((m) => m.to)).toEqual([
-      "e@test.local",
-      "e-job@test.local",
+    expect(keyedMails).toEqual([
+      { to: "e@test.local", secret: "secret-of-tenant-e" },
+      { to: "f@test.local", secret: "secret-of-tenant-f" },
+      { to: "f-job@test.local", secret: "secret-of-tenant-f" },
+      { to: "e-job@test.local", secret: "secret-of-tenant-e" },
     ]);
-    expect(transportForSecret(SECRET_F).sent.map((m) => m.to)).toEqual([
-      "f@test.local",
-      "f-job@test.local",
-    ]);
-    expect(appTransport.sent).toHaveLength(0);
+    expect(sentByApp()).toEqual([]);
   });
 });

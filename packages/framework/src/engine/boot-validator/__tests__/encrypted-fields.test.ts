@@ -4,107 +4,94 @@ import {
   withBootValidatorFixture,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { validateBoot } from "../../__tests__/boot-fixtures.ts";
+import { plaintextLongText, plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity } from "../../factories.ts";
 
-type EntitySpec = Parameters<typeof createEntity>[0];
 type Env = Parameters<typeof withEnv>[0];
 
-const encrypted = <const TExtra extends object>(
-  extra: TExtra,
-  type: "text" | "longText" = "text",
-) =>
-  ({
-    type,
-    allowPlaintext: "test fixture value, not personal data",
-    encrypted: true,
-    ...extra,
-  }) as const;
+const secretWith = (
+  apiKey: EntityDefinition["fields"][string],
+  spec: Partial<EntityDefinition> = {},
+) => [
+  defineFeature("a", (r) => {
+    r.entity(createEntity({ fields: { apiKey }, ...spec, name: "secret" }));
+  }),
+];
 
-function features(fields: EntitySpec["fields"], spec: Partial<EntitySpec> = {}) {
-  return [
-    defineFeature("a", (r) => {
-      r.entity(createEntity({ name: "secret", table: "Secrets", fields, ...spec }));
-    }),
-  ];
-}
+const encryptedText = { ...plaintextText, encrypted: true };
+const secret = secretWith(encryptedText);
+const uniqueApiKey: Partial<EntityDefinition> = {
+  indexes: [{ columns: ["apiKey"], unique: true }],
+};
 
-const MASTER_KEY = Buffer.from("0123456789abcdef0123456789abcdef").toString("base64");
+const KEY_BYTES = "k".repeat(32);
+const masterKey = (bytes: string): Env => ({
+  KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.from(bytes).toString("base64"),
+});
 const NO_MASTER_KEY: Env = { KUMIKO_SECRETS_MASTER_KEY_V1: undefined };
 
-test.each([
-  [
-    "searchable",
-    features({ apiKey: encrypted({ searchable: true }) }),
-    /apiKey.*cannot be both encrypted and searchable/i,
-  ],
-  [
-    "sortable",
-    features({ token: encrypted({ sortable: true }) }),
-    /token.*cannot be both encrypted and sortable/i,
-  ],
-])("rejects encrypted + %s field", (_name, app, message) => {
-  expect(() => validateBoot(app)).toThrow(message);
-});
-
-test("allows encrypted field when a master key keyring is available", async () => {
-  await withEnv({ KUMIKO_SECRETS_MASTER_KEY_V1: MASTER_KEY }, () => {
-    expect(() => validateBoot(features({ apiKey: encrypted({}) }))).not.toThrow();
+test("an encrypted field boots when a master key is available", async () => {
+  await withEnv(masterKey(KEY_BYTES), () => {
+    expect(() => validateBoot(secret)).not.toThrow();
   });
 });
 
-test.each<[string, Env, ReturnType<typeof features>, RegExp]>([
-  [
-    "the master key is malformed (not 32 bytes)",
-    { KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.from("too-short").toString("base64") },
-    features({ apiKey: encrypted({}) }),
-    /master key/i,
-  ],
-  [
-    "a text field is encrypted but no master key is available",
-    NO_MASTER_KEY,
-    features({ apiKey: encrypted({}) }),
-    /master key/i,
-  ],
+test.each<[string, Env, ReturnType<typeof secretWith>, RegExp]>([
+  ["a malformed master key (not 32 bytes)", masterKey("too-short"), secret, /master key/i],
+  ["an encrypted text without a master key", NO_MASTER_KEY, secret, /master key/i],
   // Encrypted longText must not slip past the key check: encryption would fail silently.
   [
-    "a longText field is encrypted but no master key is available",
+    "an encrypted longText without a master key",
     NO_MASTER_KEY,
-    features({ body: encrypted({}, "longText") }),
+    secretWith({ ...plaintextLongText, encrypted: true }),
     /master key/i,
+  ],
+  [
+    "encrypted and searchable",
+    {},
+    secretWith({ ...encryptedText, searchable: true }),
+    /apiKey.*cannot be both encrypted and searchable/i,
+  ],
+  [
+    "encrypted and sortable",
+    {},
+    secretWith({ ...encryptedText, sortable: true }),
+    /apiKey.*cannot be both encrypted and sortable/i,
   ],
   // AES-GCM ciphertext is non-deterministic: an equality filter would never match and a
   // unique index could never detect a duplicate plaintext.
   [
-    "an encrypted field is also filterable",
-    { ENCRYPTION_KEY: "test-key" },
-    features({ secret: encrypted({ filterable: true }) }),
-    /secret.*encrypted and filterable/i,
+    "encrypted and filterable",
+    {},
+    secretWith({ ...encryptedText, filterable: true }),
+    /apiKey.*encrypted and filterable/i,
   ],
   [
-    "a unique index covers an encrypted column",
-    { ENCRYPTION_KEY: "test-key" },
-    features({ secret: encrypted({}) }, { indexes: [{ columns: ["secret"], unique: true }] }),
-    /secret.*encrypted.*unique index/i,
+    "a unique index over an encrypted column",
+    {},
+    secretWith(encryptedText, uniqueApiKey),
+    /apiKey.*encrypted.*unique index/i,
   ],
-])("throws at boot when %s", async (_name, env, app, message) => {
+])("rejects %s", async (_name, env, app, message) => {
   await withEnv(env, () => {
     expect(() => validateBoot(app)).toThrow(message);
   });
 });
 
 describe("entityFieldCipher option", () => {
-  const app = () => withBootValidatorFixture(features({ apiKey: encrypted({}) }));
+  const app = withBootValidatorFixture(secret);
 
   test("a runner-provided cipher satisfies encrypted fields without any env KEK", () => {
-    const cipher = createTestEnvelopeCipher(Buffer.alloc(32, 7).toString("base64"));
-    expect(() => validateBootRaw(app(), { env: {}, entityFieldCipher: cipher })).not.toThrow();
+    const entityFieldCipher = createTestEnvelopeCipher(Buffer.alloc(32, 7).toString("base64"));
+    expect(() => validateBootRaw(app, { env: {}, entityFieldCipher })).not.toThrow();
   });
 
   test("without the cipher and without an env KEK the error names both ways out", () => {
-    expect(() => validateBootRaw(app(), { env: {} })).toThrow(
+    expect(() => validateBootRaw(app, { env: {} })).toThrow(
       /KUMIKO_SECRETS_MASTER_KEY_V1.*masterKey/s,
     );
   });

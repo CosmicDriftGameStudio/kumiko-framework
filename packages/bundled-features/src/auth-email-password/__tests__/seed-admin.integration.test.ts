@@ -1,225 +1,270 @@
-// Tests for the seedAdmin convenience API from auth-email-password/testing.
-//
-// Scope: seedAdmin orchestrates seedTenant × N + seedUserWithPassword +
-// seedTenantMembership × N. The individual helpers have their own tests
-// (tenant/seed-testing, user/seed-testing). These tests cover only what
-// SEEDADMIN itself guarantees:
-//   1. The order is correct — tenants before the user before memberships.
-//   2. The password is hashed with argon2 and is valid via verifyPassword(plain, hash).
-//   3. Re-running is idempotent (for persistent-DB mode in the dev server).
-//   4. Roles are assigned correctly per tenant (different role lists per
-//      membership).
+// seedAdmin and seedAdminGuarded: tenants, one account and its memberships, repeatable at every
+// boot. The guarded variant also finds an account whose blind index is missing.
 
-import { beforeEach, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable, type StoredEvent } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  configureBlindIndexKey,
+  configurePiiSubjectKms,
+  InMemoryKmsAdapter,
+} from "@cosmicdrift/kumiko-framework/crypto";
+import {
+  asRawClient,
+  createEventStoreExecutor,
+  fetchOne,
+  selectMany,
+} from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemUser,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import {
+  emptyStackBeforeEachTest,
+  resetBlindIndexKeyForTests,
+  storedEvents,
+  subjectKeysForEachTest,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { verifyPassword } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { userTable } from "../../user/schema/user.ts";
-import { seedAdmin } from "../testing.ts";
+import { userEntity, userTable } from "../../user/schema/user.ts";
+import { seedUser } from "../../user/seeding.ts";
+import { seedAdmin, seedAdminGuarded, seedUserWithPassword } from "../seeding.ts";
+import { authStackForSuite } from "./auth-stage.ts";
 
-const TENANT_DEV: TenantId = "00000000-0000-4000-8000-000000000d11" as TenantId;
-const TENANT_BETA: TenantId = "00000000-0000-4000-8000-000000000be1" as TenantId;
+const EMAIL = "sysadmin@example.com";
+const PASSWORD = "sysadmin-pw-114";
+const FIRST: TenantId = crypto.randomUUID();
+const SECOND: TenantId = crypto.randomUUID();
 
-const stack = setupTestStackForSuite(() => {
-  const resolver = createConfigResolver();
-
-  return {
-    features: identityFeatures(),
-    extraContext: { configResolver: resolver },
-  };
+const membership = (tenantId: TenantId, role: string) => ({
+  tenantId,
+  tenantKey: `tenant-${tenantId}`,
+  tenantName: "Demo",
+  roles: [role],
 });
+const withoutPassword = {
+  email: EMAIL,
+  displayName: "Sysadmin",
+  globalRoles: ["SystemAdmin"],
+  memberships: [membership(FIRST, "TenantAdmin")],
+};
+const admin = { ...withoutPassword, password: PASSWORD };
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [tenantMembershipsTable, tenantTable, userTable, eventsTable]);
-});
+const { stack } = authStackForSuite();
+emptyStackBeforeEachTest(stack);
+
+const userRow = async (id: string) => fetchOne(stack.db, userTable, { id });
+const userIds = async () => (await selectMany(stack.db, userTable)).map((row) => row["id"]);
+const memberIds = async () =>
+  (await selectMany(stack.db, tenantMembershipsTable)).map((row) => row["userId"]);
+const isPasswordOf = async (id: string, password: string) =>
+  verifyPassword(String((await userRow(id))?.["passwordHash"]), password);
 
 describe("seedAdmin", () => {
-  test("stores the locale on the user row, with and without a password", async () => {
-    const memberships = [
-      { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
-    ];
-    await seedAdmin(stack.db, {
-      email: "mit-passwort@example.com",
-      password: "secret-pw",
-      displayName: "Mit",
-      locale: "de",
-      memberships,
-    });
-    await seedAdmin(stack.db, {
-      email: "ohne-passwort@example.com",
-      displayName: "Ohne",
-      locale: "fr",
-      memberships,
-    });
+  test("creates the tenants, the user with a hashed password and the memberships", async () => {
+    const memberships = [membership(FIRST, "Admin"), membership(SECOND, "User")];
+    const { id } = await seedAdmin(stack.db, { ...admin, memberships });
 
-    const [withPassword] = await selectMany(stack.db, userTable, {
-      email: "mit-passwort@example.com",
-    });
-    const [withoutPassword] = await selectMany(stack.db, userTable, {
-      email: "ohne-passwort@example.com",
-    });
-    expect(withPassword?.["locale"]).toBe("de");
-    expect(withoutPassword?.["locale"]).toBe("fr");
-  });
-
-  test("creates tenants, a user with a hashed password, and memberships — the login roundtrip works", async () => {
-    const { id: userId } = await seedAdmin(stack.db, {
-      email: "admin@example.com",
-      password: "secret-pw",
-      displayName: "Admin",
-      memberships: [
-        {
-          tenantId: TENANT_DEV,
-          tenantKey: "dev",
-          tenantName: "Dev",
-          roles: ["Admin"],
-        },
-        {
-          tenantId: TENANT_BETA,
-          tenantKey: "beta",
-          tenantName: "Beta",
-          roles: ["User"],
-        },
-      ],
-    });
-
-    // Tenants angelegt
     const tenants = await selectMany(stack.db, tenantTable);
-    expect(tenants.map((t) => t["id"]).sort()).toEqual([TENANT_DEV, TENANT_BETA].sort());
-
-    // User created with a hash (NOT the plain password)
-    const [user] = await selectMany(stack.db, userTable, { email: "admin@example.com" });
-    expect(user?.["id"]).toBe(userId);
-    expect(user?.["passwordHash"]).not.toBe("secret-pw");
-    expect(user?.["passwordHash"]).toMatch(/^\$argon2/);
-
-    // verifyPassword(hash, plain) — the login path would succeed.
-    const valid = await verifyPassword(user?.["passwordHash"] as string, "secret-pw");
-    expect(valid).toBe(true);
-    const invalid = await verifyPassword(user?.["passwordHash"] as string, "wrong-pw");
-    expect(invalid).toBe(false);
-
-    // Memberships per tenant with different roles
-    const devMembership = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: userId,
-      tenantId: TENANT_DEV,
-    });
-    expect(devMembership[0]?.["roles"]).toBe(JSON.stringify(["Admin"]));
-
-    const betaMembership = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: userId,
-      tenantId: TENANT_BETA,
-    });
-    expect(betaMembership[0]?.["roles"]).toBe(JSON.stringify(["User"]));
+    expect(tenants.map((tenant) => tenant["id"]).sort()).toEqual([FIRST, SECOND].sort());
+    expect(await selectMany(stack.db, userTable, { email: EMAIL })).toMatchObject([{ id }]);
+    expect((await userRow(id))?.["passwordHash"]).toMatch(/^\$argon2/);
+    expect(await isPasswordOf(id, PASSWORD)).toBe(true);
+    expect(await isPasswordOf(id, "wrong-pw")).toBe(false);
+    const rolesIn = async (tenantId: TenantId) =>
+      (await fetchOne(stack.db, tenantMembershipsTable, { userId: id, tenantId }))?.["roles"];
+    expect(await rolesIn(FIRST)).toBe('["Admin"]');
+    expect(await rolesIn(SECOND)).toBe('["User"]');
   });
 
-  test("emailVerified: true is passed through to seedUserWithPassword", async () => {
-    await seedAdmin(stack.db, {
-      email: "verified@example.com",
-      password: "secret-pw",
-      displayName: "Verified Admin",
-      emailVerified: true,
-      memberships: [
-        { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
-      ],
-    });
-    const [user] = await selectMany(stack.db, userTable, { email: "verified@example.com" });
-    expect(user?.["emailVerified"]).toBe(true);
+  test.each([
+    ["the locale", { ...admin, locale: "de" }, { locale: "de" }],
+    ["the locale without a password", { ...withoutPassword, locale: "fr" }, { locale: "fr" }],
+    ["a verified address", { ...admin, emailVerified: true }, { emailVerified: true }],
+    ["an unverified address by default", admin, { emailVerified: false }],
+    ["no hash without a password", withoutPassword, { passwordHash: null }],
+  ])("stores %s", async (_title, options, stored) => {
+    const { id } = await seedAdmin(stack.db, options);
+    expect(await userRow(id)).toMatchObject(stored);
   });
 
-  test("emailVerified: without the flag, the user remains unverified (default)", async () => {
-    await seedAdmin(stack.db, {
-      email: "unverified@example.com",
-      password: "secret-pw",
-      displayName: "Unverified Admin",
-      memberships: [
-        { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
-      ],
-    });
-    const [user] = await selectMany(stack.db, userTable, { email: "unverified@example.com" });
-    expect(user?.["emailVerified"]).toBe(false);
-  });
+  test.each([
+    ["another password", { ...admin, password: "another-pw" }],
+    ["no password", withoutPassword],
+  ])("run again with %s changes nothing", async (_title, again) => {
+    const { id } = await seedAdmin(stack.db, admin);
 
-  test("idempotent: the second call is a no-op (no crash, state remains unchanged)", async () => {
-    // Erstaufruf
-    const { id: userId1 } = await seedAdmin(stack.db, {
-      email: "admin@example.com",
-      password: "pw1",
-      displayName: "Admin",
-      memberships: [
-        { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
-      ],
-    });
-    // Second call — same email, different password (would theoretically
-    // create and write a new hash, but the idempotency check
-    // runs BEFORE the insert).
-    const { id: userId2 } = await seedAdmin(stack.db, {
-      email: "admin@example.com",
-      password: "pw2",
-      displayName: "Admin",
-      memberships: [
-        { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
-      ],
-    });
-    expect(userId2).toBe(userId1);
+    expect((await seedAdmin(stack.db, again)).id).toBe(id);
 
-    // Exactly one user row, with the original hash (matches pw1, not pw2).
-    const users = await selectMany(stack.db, userTable);
-    expect(users).toHaveLength(1);
-    const valid = await verifyPassword(users[0]?.["passwordHash"] as string, "pw1");
-    expect(valid).toBe(true);
-    const invalid = await verifyPassword(users[0]?.["passwordHash"] as string, "pw2");
-    expect(invalid).toBe(false);
-
-    // Exactly one membership row.
-    const memberships = await selectMany(stack.db, tenantMembershipsTable);
-    expect(memberships).toHaveLength(1);
-
-    // Exactly one .created event per aggregate type.
-    const events = await selectMany<StoredEvent>(stack.db, eventsTable);
-    const createdByType = events
-      .filter((e) => e.type.endsWith(".created"))
-      .reduce<Record<string, number>>((acc, e) => {
-        acc[e.aggregateType] = (acc[e.aggregateType] ?? 0) + 1;
-        return acc;
-      }, {});
-    expect(createdByType).toEqual({
-      tenant: 1,
-      user: 1,
-      "tenant-membership": 1,
-    });
+    expect(await userIds()).toEqual([id]);
+    expect(await isPasswordOf(id, PASSWORD)).toBe(true);
+    expect(await isPasswordOf(id, "another-pw")).toBe(false);
+    expect(await memberIds()).toEqual([id]);
+    const created = (await storedEvents(stack.db, {}))
+      .map(({ type }) => type)
+      .filter((type) => type.endsWith(".created"));
+    expect(created.sort()).toEqual(["tenant-membership.created", "tenant.created", "user.created"]);
   });
 });
 
-describe("seedAdmin without a password", () => {
-  const memberships = [
-    { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
-  ];
+/** Emails are stored encrypted, so only the blind index can find an account by its email. */
+function encryptedEmails() {
+  subjectKeysForEachTest();
+  beforeEach(() => configureBlindIndexKey(Buffer.alloc(32, 14).toString("base64")));
+  afterEach(resetBlindIndexKeyForTests);
+}
 
-  test("creates the user without a password hash", async () => {
-    await seedAdmin(stack.db, { email: "nopw@example.com", displayName: "No Pw", memberships });
+describe.each([
+  ["encrypted", encryptedEmails],
+  ["plain", () => {}],
+])("seedAdminGuarded with %s emails", (_mode, setUp) => {
+  setUp();
 
-    const [user] = await selectMany(stack.db, userTable, { email: "nopw@example.com" });
-    expect(user?.["passwordHash"] ?? null).toBeNull();
+  test("run again creates no second account", async () => {
+    const { id } = await seedAdminGuarded(stack.db, admin);
+    expect((await seedAdminGuarded(stack.db, admin)).id).toBe(id);
+    expect(await userIds()).toEqual([id]);
+    expect(await memberIds()).toEqual([id]);
   });
 
-  test("an existing account keeps its password hash", async () => {
-    await seedAdmin(stack.db, {
-      email: "keep@example.com",
-      password: "secret-pw",
-      displayName: "Keep",
-      memberships,
+  test("gives a stranger who registered with the email neither membership nor proof", async () => {
+    const password = "attacker-chosen-password";
+    const stranger = { email: EMAIL, password, displayName: "Squatter" };
+    const { id } = await seedUserWithPassword(stack.db, stranger);
+
+    expect((await seedAdminGuarded(stack.db, { ...admin, emailVerified: true })).id).toBe(id);
+
+    expect(await memberIds()).toEqual([]);
+    expect(await userRow(id)).toMatchObject({ emailVerified: false });
+  });
+
+  test("verifies an earlier seed account that has the same password", async () => {
+    const { id } = await seedAdmin(stack.db, admin);
+    expect(await userRow(id)).toMatchObject({ emailVerified: false });
+
+    expect((await seedAdminGuarded(stack.db, { ...admin, emailVerified: true })).id).toBe(id);
+
+    expect(await userRow(id)).toMatchObject({ emailVerified: true });
+    expect(await memberIds()).toEqual([id]);
+  });
+});
+
+describe("an account with encrypted email", () => {
+  encryptedEmails();
+
+  /** As for rows from before there was a blind index key, or after the subject key was erased. */
+  const blankBlindIndex = () =>
+    asRawClient(stack.db).unsafe(`UPDATE "${userTable.tableName}" SET email_bidx = NULL`);
+  const idByEmail = async () => (await fetchOne(stack.db, userTable, { email: EMAIL }))?.["id"];
+
+  test.each([
+    ["is found and gets its index back", {}, false],
+    ["is also verified when the seed says so", { emailVerified: true }, true],
+  ])("without a blind index %s", async (_title, options, emailVerified) => {
+    const { id } = await seedAdminGuarded(stack.db, admin);
+    await blankBlindIndex();
+    expect(await idByEmail()).toBeUndefined();
+
+    expect((await seedAdminGuarded(stack.db, { ...admin, ...options })).id).toBe(id);
+
+    expect(await idByEmail()).toBe(id);
+    expect(await userRow(id)).toMatchObject({ emailVerified });
+    expect(await userIds()).toEqual([id]);
+    expect(await memberIds()).toEqual([id]);
+  });
+
+  // seedUser looks at the blind index only, and no unique index can catch the second row: one is
+  // on random ciphertext, the other skips empty blind indexes. If this ever fails, seedAdmin finds
+  // the account itself and the guard can be revisited.
+  test("without a blind index is duplicated by the unguarded seedAdmin", async () => {
+    const { id } = await seedAdmin(stack.db, admin);
+    await blankBlindIndex();
+    expect((await seedAdmin(stack.db, admin)).id).not.toBe(id);
+    expect(await userIds()).toHaveLength(2);
+  });
+
+  test("that exists twice already is reused in its oldest row", async () => {
+    const oldest = await seedAdmin(stack.db, admin);
+    await blankBlindIndex();
+    const duplicate = await seedAdmin(stack.db, admin);
+    // The order must come from the dates, not from ids that happen to sort the same way.
+    const insertedAt = async (id: string) => {
+      const row = await fetchOne<{ insertedAt: { epochNanoseconds: bigint } }>(
+        stack.db,
+        userTable,
+        { id },
+      );
+      return row?.insertedAt.epochNanoseconds;
+    };
+    const newer = await insertedAt(duplicate.id);
+    expect(typeof newer).toBe("bigint");
+    expect(await insertedAt(oldest.id)).toBeLessThan(newer ?? 0n);
+
+    expect((await seedAdminGuarded(stack.db, admin)).id).toBe(oldest.id);
+    expect((await userIds()).sort()).toEqual([oldest.id, duplicate.id].sort());
+  });
+
+  /** As written before emails were lowercased; seedUser no longer does that. */
+  async function storedAsTyped(email: string): Promise<string> {
+    const by = createSystemUser(SYSTEM_TENANT_ID);
+    const tenantDb = createTenantDb({
+      db: stack.db,
+      tenantId: by.tenantId,
+      mode: "system",
+      reason: "User is tenant-agnostic, the legacy row is written through a system-mode handle",
     });
+    const executor = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
+    const result = await executor.create({ email, displayName: "Legacy" }, by, tenantDb);
+    if (!result.isSuccess) throw new Error(`legacy user insert failed: ${result.error.code}`);
+    return String(result.data["id"]);
+  }
 
-    await seedAdmin(stack.db, { email: "keep@example.com", displayName: "Keep", memberships });
+  test("stored with upper case is reused and repaired", async () => {
+    const id = await storedAsTyped("SysAdmin@Example.com");
+    expect(await idByEmail()).toBeUndefined();
+    expect((await seedAdminGuarded(stack.db, admin)).id).toBe(id);
+    expect(await userIds()).toEqual([id]);
+    expect(await idByEmail()).toBe(id);
+  });
 
-    const [user] = await selectMany(stack.db, userTable, { email: "keep@example.com" });
-    expect(await verifyPassword(user?.["passwordHash"] as string, "secret-pw")).toBe(true);
+  test("is reused when the seed writes the email in upper case", async () => {
+    const { id } = await seedAdminGuarded(stack.db, admin);
+    const again = await seedAdminGuarded(stack.db, { ...admin, email: EMAIL.toUpperCase() });
+    expect(again.id).toBe(id);
+    expect(await userIds()).toEqual([id]);
+  });
+
+  test("of somebody else stays as it is", async () => {
+    const other = await seedUser(stack.db, { email: "dealer@example.com", displayName: "Dealer" });
+    const { id } = await seedAdminGuarded(stack.db, admin);
+    await blankBlindIndex();
+    await seedAdminGuarded(stack.db, admin);
+    expect((await userIds()).sort()).toEqual([other.id, id].sort());
+  });
+
+  test("of somebody else that cannot be decrypted does not stop the seed", async () => {
+    await seedUser(stack.db, { email: "foreign@example.com", displayName: "Foreign" });
+    // A new key store: the subject key of the foreign row is gone.
+    configurePiiSubjectKms(new InMemoryKmsAdapter());
+    const { id } = await seedAdminGuarded(stack.db, admin);
+    expect(await userIds()).toContain(id);
+  });
+
+  test("is not seeded blindly when the blind index key is missing", async () => {
+    await seedAdminGuarded(stack.db, admin);
+    resetBlindIndexKeyForTests();
+    await expect(seedAdminGuarded(stack.db, admin)).rejects.toThrow(/blind-index key/);
+    expect(await userIds()).toHaveLength(1);
+  });
+
+  test("gets no further event from repeated seeds", async () => {
+    await seedAdminGuarded(stack.db, admin);
+    const { length } = await selectMany(stack.db, eventsTable);
+    await seedAdminGuarded(stack.db, admin);
+    await seedAdminGuarded(stack.db, admin);
+    expect(await selectMany(stack.db, eventsTable)).toHaveLength(length);
   });
 });

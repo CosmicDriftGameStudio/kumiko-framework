@@ -119,6 +119,8 @@ export function SidebarPanel({
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      // A panel that closes during the drag never sees the pointerup.
+      onUp();
     };
   }, [minWidth, maxWidth]);
 

@@ -1,10 +1,8 @@
-// Unit tests for the single client-IP resolver shared by requestIdMiddleware,
-// rate-limit/middleware.ts (L1/L2) and auth-routes.ts.
-// No Hono/HTTP plumbing here — see request-id-middleware.test.ts,
-// auth-routes-trusted-proxy.test.ts and rate-limit/__tests__/
-// middleware.integration.test.ts for the end-to-end behavior.
+// The client-IP resolver shared by requestIdMiddleware, the rate limits and the auth routes.
+// End to end: request-id-middleware.test.ts, auth-routes-mfa.test.ts and
+// rate-limit/__tests__/middleware.integration.test.ts.
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   consoleCallsFromNamespace,
   consoleCallsMentioning,
@@ -20,182 +18,107 @@ import {
 } from "../client-ip.ts";
 
 describe("extractSocketAddress", () => {
-  test("accepts the bare string shape", () => {
-    expect(extractSocketAddress("10.0.0.1")).toBe("10.0.0.1");
-  });
-
-  test("accepts the object shape used by WebSocket-upgrade requests", () => {
-    expect(extractSocketAddress({ socketAddress: "10.0.0.2", server: {} })).toBe("10.0.0.2");
-  });
-
-  test("returns undefined for empty, missing or wrongly typed values", () => {
-    expect(extractSocketAddress("")).toBeUndefined();
-    expect(extractSocketAddress({ socketAddress: "" })).toBeUndefined();
-    expect(extractSocketAddress({ socketAddress: 42 })).toBeUndefined();
-    expect(extractSocketAddress({})).toBeUndefined();
-    expect(extractSocketAddress(undefined)).toBeUndefined();
-    expect(extractSocketAddress(null)).toBeUndefined();
+  test.each<[string, unknown, string | undefined]>([
+    ["the bare string shape", "10.0.0.1", "10.0.0.1"],
+    ["the shape of WebSocket upgrades", { socketAddress: "10.0.0.2", server: {} }, "10.0.0.2"],
+    ["an empty string", "", undefined],
+    ["an empty address", { socketAddress: "" }, undefined],
+    ["an address of the wrong type", { socketAddress: 42 }, undefined],
+    ["an object without address", {}, undefined],
+    ["undefined", undefined, undefined],
+    ["null", null, undefined],
+  ])("%s", (_case, value, address) => {
+    expect(extractSocketAddress(value)).toBe(address);
   });
 });
 
-function sourceOf(headers: Record<string, string>, socketAddress?: string): ClientIpHeaderSource {
-  return {
-    header: (name) => headers[name],
-    ...(socketAddress !== undefined ? { socketAddress } : {}),
-  };
-}
+type Source = { xff?: string; realIp?: string; socket?: string };
+
+const sourceOf = ({ xff, realIp, socket }: Source): ClientIpHeaderSource => ({
+  header: (name) => ({ "x-forwarded-for": xff, "x-real-ip": realIp })[name],
+  ...(socket !== undefined && { socketAddress: socket }),
+});
 
 describe("createClientIpResolver", () => {
-  describe("hops = 0 (default): trust no proxy header", () => {
-    test("ignores x-forwarded-for and falls back to the socket address", () => {
-      const resolver = createClientIpResolver(0);
-      const ip = resolver.resolve(sourceOf({ "x-forwarded-for": "203.0.113.7" }, "10.1.1.1"));
-      expect(ip).toBe("10.1.1.1");
-    });
+  // 0 hops trust nothing but the socket; n hops take the n-th entry from the right, which the
+  // trusted proxy wrote, and never one the client sent. x-real-ip is never trusted.
+  test.each<[string, number, Source, string]>([
+    ["0 hops: ignores XFF", 0, { xff: "203.0.113.7", socket: "10.1.1.1" }, "10.1.1.1"],
+    ["0 hops: XFF without a socket address", 0, { xff: "203.0.113.7" }, "unknown"],
+    ["0 hops: ignores x-real-ip", 0, { realIp: "203.0.113.7", socket: "10.1.1.1" }, "10.1.1.1"],
+    ["1 hop: last entry behind a spoofed name", 1, { xff: "attacker-claim, 9.9.9.9" }, "9.9.9.9"],
+    ["1 hop: last entry behind a spoofed address", 1, { xff: "1.2.3.4, 9.9.9.9" }, "9.9.9.9"],
+    ["1 hop: another spoofed address, same result", 1, { xff: "5.6.7.8, 9.9.9.9" }, "9.9.9.9"],
+    ["1 hop: a single entry", 1, { xff: "9.9.9.9" }, "9.9.9.9"],
+    ["1 hop: ignores x-real-ip", 1, { realIp: "203.0.113.10", socket: "10.2.2.2" }, "10.2.2.2"],
+    ["1 hop: x-real-ip only", 1, { realIp: "203.0.113.10" }, "unknown"],
+    ["1 hop: socket address only", 1, { socket: "10.2.2.2" }, "10.2.2.2"],
+    ["1 hop: nothing at all", 1, {}, "unknown"],
+    ["1 hop: a blank XFF counts as absent", 1, { xff: "   ", socket: "10.3.3.3" }, "10.3.3.3"],
+    [
+      "2 hops: a chain that is too short falls back to the socket",
+      2,
+      { xff: "9.9.9.9", realIp: "203.0.113.11", socket: "10.4.4.4" },
+      "10.4.4.4",
+    ],
+    ["2 hops: the first of two entries", 2, { xff: "6.6.6.6, 7.7.7.7" }, "6.6.6.6"],
+  ])("%s", (_case, hops, source, ip) => {
+    using _warn = spyOn(console, "warn").mockImplementation(() => {});
 
-    test("falls back to 'unknown' when there's no socket address either", () => {
-      const resolver = createClientIpResolver(0);
-      expect(resolver.resolve(sourceOf({ "x-forwarded-for": "203.0.113.7" }))).toBe("unknown");
-    });
-
-    test("ignores x-real-ip too — hops=0 trusts nothing but the socket", () => {
-      const resolver = createClientIpResolver(0);
-      expect(resolver.resolve(sourceOf({ "x-real-ip": "203.0.113.7" }, "10.1.1.1"))).toBe(
-        "10.1.1.1",
-      );
-    });
-
-    describe("warns exactly once per resolver instance when XFF arrives", () => {
-      let warnSpy: ReturnType<typeof spyOn>;
-
-      afterEach(() => {
-        warnSpy?.mockRestore();
-      });
-
-      test("logs a single console.warn across repeated requests with XFF", () => {
-        warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-        const resolver = createClientIpResolver(0);
-        resolver.resolve(sourceOf({ "x-forwarded-for": "203.0.113.7" }));
-        resolver.resolve(sourceOf({ "x-forwarded-for": "203.0.113.8" }));
-        resolver.resolve(sourceOf({ "x-forwarded-for": "203.0.113.9" }));
-        expect(consoleCallsMentioning(warnSpy, "received X-Forwarded-For")).toHaveLength(1);
-      });
-
-      test("a fresh resolver instance warns again — the flag isn't a module singleton", () => {
-        warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-        createClientIpResolver(0).resolve(sourceOf({ "x-forwarded-for": "203.0.113.7" }));
-        createClientIpResolver(0).resolve(sourceOf({ "x-forwarded-for": "203.0.113.7" }));
-        expect(consoleCallsMentioning(warnSpy, "received X-Forwarded-For")).toHaveLength(2);
-      });
-
-      test("no warning when XFF is absent or blank", () => {
-        warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-        const resolver = createClientIpResolver(0);
-        resolver.resolve(sourceOf({}));
-        resolver.resolve(sourceOf({ "x-forwarded-for": "   " }));
-        expect(consoleCallsFromNamespace(warnSpy, "kumiko")).toHaveLength(0);
-      });
-    });
+    expect(createClientIpResolver(hops).resolve(sourceOf(source))).toBe(ip);
   });
 
-  describe("hops = 1: last XFF entry is the real client", () => {
-    test("picks the last entry, ignoring a spoofed leading entry", () => {
-      const resolver = createClientIpResolver(1);
-      const ip = resolver.resolve(sourceOf({ "x-forwarded-for": "attacker-claim, 9.9.9.9" }));
-      expect(ip).toBe("9.9.9.9");
-    });
+  test("0 hops warn once per resolver when XFF arrives, not once per process", () => {
+    using warn = spyOn(console, "warn").mockImplementation(() => {});
+    const resolver = createClientIpResolver(0);
 
-    test("a different spoofed leading entry doesn't change the resolved IP", () => {
-      const resolver = createClientIpResolver(1);
-      const first = resolver.resolve(sourceOf({ "x-forwarded-for": "1.2.3.4, 9.9.9.9" }));
-      const second = resolver.resolve(sourceOf({ "x-forwarded-for": "5.6.7.8, 9.9.9.9" }));
-      expect(first).toBe("9.9.9.9");
-      expect(second).toBe("9.9.9.9");
-    });
+    for (const xff of ["203.0.113.7", "203.0.113.8", "203.0.113.9"]) {
+      resolver.resolve(sourceOf({ xff }));
+    }
+    expect(consoleCallsMentioning(warn, "received X-Forwarded-For")).toHaveLength(1);
 
-    test("a single-entry chain resolves to that entry directly", () => {
-      const resolver = createClientIpResolver(1);
-      expect(resolver.resolve(sourceOf({ "x-forwarded-for": "9.9.9.9" }))).toBe("9.9.9.9");
-    });
-
-    test("no XFF: ignores x-real-ip and uses the socket address", () => {
-      const resolver = createClientIpResolver(1);
-      expect(resolver.resolve(sourceOf({ "x-real-ip": "203.0.113.10" }, "10.2.2.2"))).toBe(
-        "10.2.2.2",
-      );
-    });
-
-    test("no XFF, x-real-ip only, no socket address: 'unknown'", () => {
-      const resolver = createClientIpResolver(1);
-      expect(resolver.resolve(sourceOf({ "x-real-ip": "203.0.113.10" }))).toBe("unknown");
-    });
-
-    test("no XFF: falls back to the socket address", () => {
-      const resolver = createClientIpResolver(1);
-      expect(resolver.resolve(sourceOf({}, "10.2.2.2"))).toBe("10.2.2.2");
-    });
-
-    test("no XFF, no socket address: falls back to 'unknown', never skips", () => {
-      const resolver = createClientIpResolver(1);
-      expect(resolver.resolve(sourceOf({}))).toBe("unknown");
-    });
-
-    test("empty/whitespace-only XFF is treated as absent, not as a blank entry", () => {
-      const resolver = createClientIpResolver(1);
-      expect(resolver.resolve(sourceOf({ "x-forwarded-for": "   " }, "10.3.3.3"))).toBe("10.3.3.3");
-    });
+    createClientIpResolver(0).resolve(sourceOf({ xff: "203.0.113.7" }));
+    expect(consoleCallsMentioning(warn, "received X-Forwarded-For")).toHaveLength(2);
   });
 
-  describe("hops = 2: chain shorter than configured hops falls back", () => {
-    test("a single-entry chain (shorter than 2 hops) falls back to the socket address, not x-real-ip", () => {
-      const resolver = createClientIpResolver(2);
-      expect(
-        resolver.resolve(
-          sourceOf({ "x-forwarded-for": "9.9.9.9", "x-real-ip": "203.0.113.11" }, "10.4.4.4"),
-        ),
-      ).toBe("10.4.4.4");
-    });
+  test("0 hops do not warn when XFF is absent or blank", () => {
+    using warn = spyOn(console, "warn").mockImplementation(() => {});
+    const resolver = createClientIpResolver(0);
 
-    test("a two-entry chain resolves to the leftmost (first) trusted-hop entry", () => {
-      const resolver = createClientIpResolver(2);
-      expect(resolver.resolve(sourceOf({ "x-forwarded-for": "6.6.6.6, 7.7.7.7" }))).toBe("6.6.6.6");
-    });
-  });
+    resolver.resolve(sourceOf({}));
+    resolver.resolve(sourceOf({ xff: "   " }));
 
-  test("assertValidTrustedProxyHops rejects negative and non-integer values", () => {
-    expect(() => assertValidTrustedProxyHops(-1, "test")).toThrow(/non-negative integer/);
-    expect(() => assertValidTrustedProxyHops(1.5, "test")).toThrow(/non-negative integer/);
-    expect(() => assertValidTrustedProxyHops(0, "test")).not.toThrow();
-    expect(() => assertValidTrustedProxyHops(undefined, "test")).not.toThrow();
-  });
-
-  test("createClientIpResolver fails loud on an invalid trustedProxyHops instead of silently degrading", () => {
-    expect(() => createClientIpResolver(-1, "test")).toThrow(/non-negative integer/);
+    expect(consoleCallsFromNamespace(warn, "kumiko")).toHaveLength(0);
   });
 });
 
-describe("parseTrustedProxyHopsEnv", () => {
-  test("undefined -> undefined (no env set)", () => {
-    expect(parseTrustedProxyHopsEnv(undefined, "test")).toBeUndefined();
+describe("trusted proxy hops", () => {
+  test.each<[string, () => unknown]>([
+    ["a negative number", () => assertValidTrustedProxyHops(-1, "test")],
+    ["a fraction", () => assertValidTrustedProxyHops(1.5, "test")],
+    ["a negative number at the resolver", () => createClientIpResolver(-1, "test")],
+    ["hex notation", () => parseTrustedProxyHopsEnv("0x10", "test")],
+    ["exponent notation", () => parseTrustedProxyHopsEnv("1e3", "test")],
+    ["a negative string", () => parseTrustedProxyHopsEnv("-1", "test")],
+  ])("%s is rejected", (_case, configure) => {
+    expect(configure).toThrow(/non-negative integer/);
   });
 
-  test("empty string -> undefined (same as unset)", () => {
-    expect(parseTrustedProxyHopsEnv("", "test")).toBeUndefined();
+  test.each([0, undefined])("%p is a valid number of hops", (hops) => {
+    expect(() => assertValidTrustedProxyHops(hops, "test")).not.toThrow();
   });
 
-  test("valid digits-only string -> parsed integer", () => {
-    expect(parseTrustedProxyHopsEnv("1", "test")).toBe(1);
-    expect(parseTrustedProxyHopsEnv("0", "test")).toBe(0);
-    expect(parseTrustedProxyHopsEnv("42", "test")).toBe(42);
+  test.each<[string | undefined, number | undefined]>([
+    [undefined, undefined],
+    ["", undefined],
+    ["1", 1],
+    ["0", 0],
+    ["42", 42],
+  ])("the variable %p parses to %p", (raw, hops) => {
+    expect(parseTrustedProxyHopsEnv(raw, "test")).toBe(hops);
   });
 
-  test("hex/exponent/negative notation throws instead of silently coercing", () => {
-    expect(() => parseTrustedProxyHopsEnv("0x10", "test")).toThrow(/non-negative integer/);
-    expect(() => parseTrustedProxyHopsEnv("1e3", "test")).toThrow(/non-negative integer/);
-    expect(() => parseTrustedProxyHopsEnv("-1", "test")).toThrow(/non-negative integer/);
-  });
-
-  test("error message carries the context prefix and the raw value", () => {
+  test("the error message carries the context prefix and the raw value", () => {
     expect(() => parseTrustedProxyHopsEnv("x", "runProdApp")).toThrow(
       'runProdApp: KUMIKO_TRUSTED_PROXY_HOPS must be a non-negative integer, got "x".',
     );
@@ -203,38 +126,20 @@ describe("parseTrustedProxyHopsEnv", () => {
 });
 
 describe("rateLimitKeyOfClientIp", () => {
-  test("addresses in the same /64 share a key, another /64 differs", () => {
-    expect(rateLimitKeyOfClientIp("2001:db8:1:2::1")).toBe(
-      rateLimitKeyOfClientIp("2001:db8:1:2:ffff:ffff:ffff:ffff"),
-    );
-    expect(rateLimitKeyOfClientIp("2001:db8:1:2::1")).not.toBe(
-      rateLimitKeyOfClientIp("2001:db8:1:3::1"),
-    );
-  });
-
-  test("compact and fully written forms of an address agree", () => {
-    expect(rateLimitKeyOfClientIp("2001:db8::1")).toBe(
-      rateLimitKeyOfClientIp("2001:0DB8:0000:0000:0000:0000:0000:0001"),
-    );
-    expect(rateLimitKeyOfClientIp("2001:db8:1:2::1")).toBe("2001:db8:1:2::/64");
-  });
-
-  test("an IPv4-mapped address becomes the plain IPv4 in dotted and hex form", () => {
-    expect(rateLimitKeyOfClientIp("::ffff:1.2.3.4")).toBe("1.2.3.4");
-    expect(rateLimitKeyOfClientIp("::ffff:102:304")).toBe("1.2.3.4");
-  });
-
-  test("IPv4 and non-IP values stay unchanged", () => {
-    expect(rateLimitKeyOfClientIp("203.0.113.9")).toBe("203.0.113.9");
-    expect(rateLimitKeyOfClientIp(UNKNOWN_CLIENT_IP)).toBe(UNKNOWN_CLIENT_IP);
-  });
-
-  test("a zone id is dropped before taking the prefix", () => {
-    expect(rateLimitKeyOfClientIp("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
-  });
-
-  test("loopback and the unspecified address map to the all-zero prefix", () => {
-    expect(rateLimitKeyOfClientIp("::1")).toBe("0:0:0:0::/64");
-    expect(rateLimitKeyOfClientIp("::")).toBe("0:0:0:0::/64");
+  test.each([
+    ["an IPv6 address is keyed by its /64", "2001:db8:1:2::1", "2001:db8:1:2::/64"],
+    ["the last address of that /64", "2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:db8:1:2::/64"],
+    ["another /64", "2001:db8:1:3::1", "2001:db8:1:3::/64"],
+    ["a compact address", "2001:db8::1", "2001:db8:0:0::/64"],
+    ["it fully written", "2001:0DB8:0000:0000:0000:0000:0000:0001", "2001:db8:0:0::/64"],
+    ["an IPv4-mapped address, dotted", "::ffff:1.2.3.4", "1.2.3.4"],
+    ["an IPv4-mapped address, hex", "::ffff:102:304", "1.2.3.4"],
+    ["IPv4", "203.0.113.9", "203.0.113.9"],
+    ["no IP at all", UNKNOWN_CLIENT_IP, UNKNOWN_CLIENT_IP],
+    ["a zone id is dropped", "fe80::1%eth0", "fe80:0:0:0::/64"],
+    ["loopback", "::1", "0:0:0:0::/64"],
+    ["the unspecified address", "::", "0:0:0:0::/64"],
+  ])("%s", (_case, ip, key) => {
+    expect(rateLimitKeyOfClientIp(ip)).toBe(key);
   });
 });

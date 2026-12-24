@@ -1,10 +1,14 @@
+// seedReferenceData runs at every boot: it adds what is missing, updates what changed and leaves
+// the rest alone.
+
 import { describe, expect, test } from "bun:test";
-import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
-import { createEventStoreExecutor } from "../db/event-store-executor.ts";
-import { selectMany } from "../db/query.ts";
+import {
+  emptyStackBeforeEachTest,
+  seedRow,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { entityStore, written } from "../db/__tests__/db-stage.ts";
 import { seedReferenceData } from "../db/reference-data.ts";
-import { buildEntityTable } from "../db/table-builder.ts";
 import { createTenantDb } from "../db/tenant-db.ts";
 import {
   createEntity,
@@ -19,251 +23,179 @@ import {
 } from "../engine/index.ts";
 import { createSystemUser } from "../engine/system-user.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
-
 import { rebuildProjection } from "../pipeline/index.ts";
 
 const refField = { personal: false, reason: "is_reference_data" } as const;
-
+const refText = createTextField({ ...refField, required: true });
 const countryEntity = createEntity({
   name: "country",
   table: "ref_countries",
-  fields: {
-    code: createTextField({ ...refField, required: true }),
-    name: createTextField({ ...refField, required: true }),
-    region: createTextField(refField),
-  },
+  fields: { code: refText, name: refText, region: createTextField(refField) },
 });
 const statusEntity = createEntity({
   name: "status",
   table: "ref_statuses",
-  fields: {
-    slug: createTextField({ ...refField, required: true }),
-    label: createTextField({ ...refField, required: true }),
-    sortOrder: createNumberField(refField),
-  },
+  fields: { slug: refText, label: refText, sortOrder: createNumberField(refField) },
 });
 const tagEntity = createEntity({
   name: "tag",
   table: "ref_tags",
-  fields: { slug: createTextField({ ...refField, required: true }) },
+  fields: { slug: refText },
   softDelete: true,
 });
 const layoutEntity = createEntity({
   name: "layout",
   table: "ref_layouts",
-  fields: {
-    slug: createTextField({ ...refField, required: true }),
-    settings: createJsonbField(refField),
-  },
+  fields: { slug: refText, settings: createJsonbField(refField) },
 });
 const offerEntity = createEntity({
   name: "offer",
   table: "ref_offers",
   fields: {
-    slug: createTextField({ ...refField, required: true }),
+    slug: refText,
     price: createMoneyField(),
     pickup: createLocatedTimestampField(refField),
     validFrom: createTimestampField(refField),
   },
 });
-const offerTable = buildEntityTable(offerEntity);
-const tagTable = buildEntityTable(tagEntity);
-const countryTable = buildEntityTable(countryEntity);
-const statusTable = buildEntityTable(statusEntity);
-
 const feature = defineFeature("refdata", (r) => {
-  r.entity(countryEntity);
-  r.entity(statusEntity);
-  r.entity(tagEntity);
-  r.entity(layoutEntity);
-  r.entity(offerEntity);
+  for (const entity of [countryEntity, statusEntity, tagEntity, layoutEntity, offerEntity]) {
+    r.entity(entity);
+  }
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+emptyStackBeforeEachTest(stack);
+const countries = entityStore(stack, countryEntity);
+const statuses = entityStore(stack, statusEntity);
+const tags = entityStore(stack, tagEntity);
+const stores = { layout: entityStore(stack, layoutEntity), offer: entityStore(stack, offerEntity) };
 
-async function readCountries() {
-  const rows = await selectMany(stack.db, countryTable);
-  return rows.toSorted((a, b) => String(a["code"]).localeCompare(String(b["code"])));
+/** Answers with [inserted, updated]. */
+async function seed(entityName: string, data: ReferenceDataDef["data"], upsertKey?: string) {
+  const counts = await seedReferenceData(
+    [{ entityName, data, upsertKey }],
+    stack.registry,
+    stack.db,
+  );
+  expect(Object.keys(counts).sort()).toEqual(["inserted", "updated"]);
+  return [counts.inserted, counts.updated];
 }
-
-async function readStatuses() {
-  const rows = await selectMany(stack.db, statusTable);
-  return rows.toSorted((a, b) => Number(a["sortOrder"] ?? 0) - Number(b["sortOrder"] ?? 0));
-}
-
-const seed = (entityName: string, data: ReferenceDataDef["data"], upsertKey?: string) =>
-  seedReferenceData([{ entityName, data, upsertKey }], stack.registry, stack.db);
-
-const seedStatuses = (...data: ReferenceDataDef["data"]) => seed("status", data, "slug");
-
 const rebuild = (entityName: string) =>
   rebuildProjection(`refdata:projection:${entityName}-entity`, {
     db: stack.db,
     registry: stack.registry,
   });
+const readCountries = async () =>
+  (await countries.rows()).toSorted((left, right) =>
+    String(left["code"]).localeCompare(String(right["code"])),
+  );
 
-const DE = { code: "DE", name: "Deutschland", region: "Europe" };
 const AT = { code: "AT", name: "Oesterreich", region: "Europe" };
+const CH = { code: "CH", name: "Schweiz", region: "Europe" };
+const DE = { code: "DE", name: "Deutschland", region: "Europe" };
 const JP = { code: "JP", name: "Japan", region: "Asia" };
-const GERMANY = { ...DE, name: "Germany" };
 
-describe("seedReferenceData", () => {
-  test("inserts initial reference data", async () => {
-    expect(await seed("country", [DE, AT, JP])).toEqual({ inserted: 3, updated: 0 });
+test("each boot adds the missing rows and updates the changed ones", async () => {
+  expect(await seed("country", [DE, AT, JP])).toEqual([3, 0]);
+  const inserted = await readCountries();
+  const stamp = { tenantId: SYSTEM_TENANT_ID, version: 1 };
+  expect(inserted).toMatchObject([
+    { ...AT, ...stamp },
+    { ...DE, ...stamp },
+    { ...JP, ...stamp },
+  ]);
 
-    const rows = await readCountries();
-    expect(rows).toHaveLength(3);
-    expect(rows).toMatchObject([AT, DE, JP]);
+  expect(await seed("country", [DE, AT, JP])).toEqual([0, 0]);
+  expect(await readCountries()).toEqual(inserted);
+
+  const germany = { ...DE, name: "Germany" };
+  const japan = { ...JP, region: "East Asia" };
+  expect(await seed("country", [germany, AT, japan])).toEqual([0, 2]);
+  expect(await readCountries()).toMatchObject([AT, germany, japan]);
+
+  // Rows no longer in the list stay.
+  expect(await seed("country", [germany, CH])).toEqual([1, 0]);
+  expect(await readCountries()).toMatchObject([AT, CH, germany, japan]);
+
+  await rebuild("country");
+  expect(await readCountries()).toMatchObject([AT, CH, germany, japan]);
+});
+
+test("upsertKey names the field rows are matched by, instead of the first one", async () => {
+  const draft = { label: "Draft", slug: "draft", sortOrder: 1 };
+  const active = { label: "Active", slug: "active", sortOrder: 2 };
+  expect(await seed("status", [draft, active], "slug")).toEqual([2, 0]);
+  const relabelled = { ...draft, label: "Entwurf" };
+  expect(await seed("status", [relabelled, active], "slug")).toEqual([0, 1]);
+  expect(await statuses.rows({ slug: "draft" })).toMatchObject([relabelled]);
+  expect(await statuses.rows({ slug: "active" })).toMatchObject([active]);
+  expect(await statuses.rows()).toHaveLength(2);
+});
+
+test("an unknown entity and an empty list are skipped", async () => {
+  expect(await seed("nonexistent", [{ code: "X", name: "Unknown" }])).toEqual([0, 0]);
+  expect(await seed("country", [])).toEqual([0, 0]);
+  expect(await countries.rows()).toEqual([]);
+});
+
+test("a deleted row is created anew instead of failing the boot", async () => {
+  expect(await seed("tag", [{ slug: "hot" }])).toEqual([1, 0]);
+  const [row] = await tags.rows();
+  const db = createTenantDb({
+    db: stack.db,
+    tenantId: SYSTEM_TENANT_ID,
+    mode: "system",
+    reason: "test reads system-tenant reference data",
   });
+  await written(
+    tags.as(createSystemUser(SYSTEM_TENANT_ID), db).delete({ id: String(row?.["id"]) }),
+  );
+  expect(await tags.rows({ isDeleted: false })).toEqual([]);
 
-  test("is idempotent — no-op when data unchanged", async () => {
-    expect(await seed("country", [DE, AT, JP])).toEqual({ inserted: 0, updated: 0 });
-    expect(await readCountries()).toHaveLength(3);
+  expect(await seed("tag", [{ slug: "hot" }])).toEqual([1, 0]);
+  expect(await tags.rows({ isDeleted: false })).toMatchObject([
+    { slug: "hot", tenantId: SYSTEM_TENANT_ID },
+  ]);
+});
+
+test("a row without events is adopted under its id and survives a rebuild", async () => {
+  const id = "00000000-0000-4000-8000-0000000000a1";
+  const legacy = { slug: "legacy", label: "Old label", sortOrder: 42 };
+  await seedRow(
+    stack.db,
+    statuses.table,
+    { id, tenantId: SYSTEM_TENANT_ID, version: 1, ...legacy },
+    { projectionOnly: "fixture plants a projection row without its event" },
+  );
+  const seedLabel = (label: string) => seed("status", [{ ...legacy, label }], "slug");
+  expect(await seedLabel("New label")).toEqual([1, 0]);
+  // From here on it has events like any other row.
+  expect(await seedLabel("New label")).toEqual([0, 0]);
+  expect(await seedLabel("Newest label")).toEqual([0, 1]);
+  await rebuild("status");
+  expect(await statuses.rows()).toMatchObject([{ id, ...legacy, label: "Newest label" }]);
+});
+
+describe("values are compared by content, not by how they are stored", () => {
+  const layout = (columns: number) => ({
+    slug: "main",
+    settings: { columns, tags: ["a", "b"] },
   });
-
-  test("updates changed fields without duplicating rows", async () => {
-    const eastAsianJapan = { ...JP, region: "East Asia" };
-    const result = await seed("country", [GERMANY, AT, eastAsianJapan]);
-
-    expect(result).toEqual({ inserted: 0, updated: 2 });
-    const rows = await readCountries();
-    expect(rows).toHaveLength(3); // no duplicates
-    expect(rows[1]).toMatchObject(GERMANY);
-    expect(rows[2]).toMatchObject(eastAsianJapan);
+  const offer = (amount: number) => ({
+    slug: "spring",
+    price: { amount, currency: "EUR" },
+    pickup: { at: "2026-04-15T09:00:00", tz: "Europe/Berlin" },
+    validFrom: "2026-04-15T11:00:00.000+02:00",
   });
-
-  test("inserts new rows alongside existing ones", async () => {
-    const CH = { code: "CH", name: "Schweiz", region: "Europe" };
-    expect(await seed("country", [GERMANY, CH])).toEqual({ inserted: 1, updated: 0 });
-
-    const rows = await readCountries();
-    expect(rows).toHaveLength(4);
-    expect(rows.find((r) => r["code"] === "CH")).toMatchObject(CH);
-  });
-
-  test("custom upsertKey — matches on specified field instead of first", async () => {
-    const draft = { slug: "draft", label: "Draft", sortOrder: 1 };
-    const active = { slug: "active", label: "Active", sortOrder: 2 };
-    const archived = { slug: "archived", label: "Archived", sortOrder: 3 };
-    expect(await seedStatuses(draft, active, archived)).toEqual({ inserted: 3, updated: 0 });
-
-    const updateResult = await seedStatuses({ ...draft, label: "Entwurf" }, active);
-    expect(updateResult).toEqual({ inserted: 0, updated: 1 });
-
-    const rows = await readStatuses();
-    for (const [slug, label] of [
-      ["draft", "Entwurf"],
-      ["active", "Active"],
-      ["archived", "Archived"],
-    ]) {
-      expect(rows.find((r) => r["slug"] === slug)).toMatchObject({ label });
-    }
-  });
-
-  test("skips unknown entity names gracefully", async () => {
-    const result = await seed("nonexistent", [{ code: "X", name: "Unknown" }]);
-    expect(result).toEqual({ inserted: 0, updated: 0 });
-  });
-
-  test("stamps the system tenant and version 1 on insert, and the rows survive a rebuild", async () => {
-    const result = await seedStatuses({ slug: "pending", label: "Pending", sortOrder: 9 });
-    expect(result).toEqual({ inserted: 1, updated: 0 });
-
-    const before = (await readStatuses()).filter((r) => r["slug"] === "pending");
-    expect(before).toHaveLength(1);
-    expect(before[0]).toMatchObject({ tenantId: SYSTEM_TENANT_ID, version: 1, label: "Pending" });
-
-    await rebuild("status");
-    await rebuild("country");
-
-    const after = await readStatuses();
-    expect(after.filter((r) => r["slug"] === "pending")).toHaveLength(1);
-    expect(after.find((r) => r["slug"] === "draft")).toMatchObject({ label: "Entwurf" });
-    const countries = await readCountries();
-    expect(countries.find((r) => r["code"] === "DE")).toMatchObject({ name: "Germany" });
-    expect(countries.find((r) => r["code"] === "CH")).toMatchObject({ name: "Schweiz" });
-  });
-
-  test("re-creates a soft-deleted row instead of failing the boot", async () => {
-    const seedTag = () => seed("tag", [{ slug: "hot" }]);
-    expect(await seedTag()).toEqual({ inserted: 1, updated: 0 });
-
-    const [row] = await selectMany(stack.db, tagTable);
-    const executor = createEventStoreExecutor(tagTable, tagEntity, { entityName: "tag" });
-    const deleted = await executor.delete(
-      { id: String(row?.["id"]) as EntityId },
-      createSystemUser(SYSTEM_TENANT_ID),
-      createTenantDb({
-        db: stack.db,
-        tenantId: SYSTEM_TENANT_ID,
-        mode: "system",
-        reason: "test reads system-tenant reference data",
-      }),
-    );
-    expect(deleted.isSuccess).toBe(true);
-
-    expect(await seedTag()).toEqual({ inserted: 1, updated: 0 });
-    const live = (await selectMany(stack.db, tagTable)).filter((r) => r["isDeleted"] === false);
-    expect(live).toHaveLength(1);
-    expect(live[0]).toMatchObject({ slug: "hot", tenantId: SYSTEM_TENANT_ID });
-  });
-
-  test("adopts a row seeded without events, applies the changed value and keeps it through a rebuild", async () => {
-    const legacyId = "00000000-0000-4000-8000-0000000000a1";
-    const legacy = { slug: "legacy", label: "Old label", sortOrder: 42 };
-    await seedRow(
-      stack.db,
-      statusTable,
-      { id: legacyId, tenantId: SYSTEM_TENANT_ID, version: 1, ...legacy },
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-
-    const relabelled = { ...legacy, label: "New label" };
-    expect(await seedStatuses(relabelled)).toEqual({ inserted: 1, updated: 0 });
-    // Second boot: the row now has a stream, so it is a plain no-op.
-    expect(await seedStatuses(relabelled)).toEqual({ inserted: 0, updated: 0 });
-
-    const result = await seedStatuses({ ...legacy, label: "Newest label" });
-    expect(result).toEqual({ inserted: 0, updated: 1 });
-
-    await rebuild("status");
-    const rows = (await readStatuses()).filter((r) => r["slug"] === "legacy");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: legacyId, label: "Newest label" });
-  });
-
-  test("writes a JSON value only when its content differs", async () => {
-    const seedLayout = (columns: number) =>
-      seed("layout", [{ slug: "main", settings: { columns, tags: ["a", "b"] } }]);
-    expect(await seedLayout(2)).toEqual({ inserted: 1, updated: 0 });
-
-    expect(await seedLayout(2)).toEqual({ inserted: 0, updated: 0 });
-    const [unchanged] = await selectMany(stack.db, buildEntityTable(layoutEntity));
-    expect(unchanged?.["version"]).toBe(1);
-
-    expect(await seedLayout(3)).toEqual({ inserted: 0, updated: 1 });
-  });
-
-  test("compares money and timestamp values by content, not by stored shape", async () => {
-    const seedOffer = (amount: number) =>
-      seed("offer", [
-        {
-          slug: "spring",
-          price: { amount, currency: "EUR" },
-          pickup: { at: "2026-04-15T09:00:00", tz: "Europe/Berlin" },
-          validFrom: "2026-04-15T11:00:00.000+02:00",
-        },
-      ]);
-    expect(await seedOffer(1000)).toEqual({ inserted: 1, updated: 0 });
-
-    expect(await seedOffer(1000)).toEqual({ inserted: 0, updated: 0 });
-    const [unchanged] = await selectMany(stack.db, offerTable);
-    expect(unchanged?.["version"]).toBe(1);
-
-    expect(await seedOffer(1200)).toEqual({ inserted: 0, updated: 1 });
-  });
-
-  test("skips empty data arrays", async () => {
-    expect(await seed("country", [])).toEqual({ inserted: 0, updated: 0 });
+  test.each([
+    { what: "JSON", entity: "layout" as const, before: layout(2), after: layout(3) },
+    { what: "money and times", entity: "offer" as const, before: offer(1000), after: offer(1200) },
+  ])("$what", async ({ entity, before, after }) => {
+    expect(await seed(entity, [before])).toEqual([1, 0]);
+    expect(await seed(entity, [before])).toEqual([0, 0]);
+    expect(await stores[entity].rows()).toMatchObject([{ version: 1 }]);
+    expect(await seed(entity, [after])).toEqual([0, 1]);
+    expect(await stores[entity].rows()).toMatchObject([{ version: 2 }]);
   });
 });

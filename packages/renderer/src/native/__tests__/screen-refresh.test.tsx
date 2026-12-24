@@ -1,63 +1,61 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { act } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
-import { cleanup, render } from "../../web/__tests__/test-utils.tsx";
+import { render } from "../../web/__tests__/test-utils.tsx";
+import { ScreenReturnContext, useReloadOnReturn } from "../screen-return.ts";
+import { fakeFocus } from "./native-test-utils.tsx";
 
-await import("../test-setup/react-native-web-alias.ts");
 const { useScreenRefresh } = await import("../screen-refresh.tsx");
 
-afterEach(cleanup);
-
 type Handle = ReturnType<typeof useScreenRefresh>;
+type Refetch = () => Promise<void>;
 
-function Harness({
-  refetches,
-  onHandle,
-}: {
-  readonly refetches: readonly (() => Promise<void>)[];
-  readonly onHandle: (handle: Handle) => void;
-}): ReactNode {
-  const handle = useScreenRefresh(false);
-  onHandle(handle);
+let handle: Handle | undefined;
+function Pulled({ refetches }: { readonly refetches: readonly Refetch[] }): ReactNode {
+  const made = useScreenRefresh(false);
+  handle = made;
   useEffect(() => {
-    const leave = refetches.map((refetch) => handle.registry.register(refetch));
+    const leave = refetches.map((refetch) => made.registry.register(refetch));
     return () => {
       for (const unregister of leave) unregister();
     };
-  }, [handle.registry, refetches]);
+  }, [made.registry, refetches]);
   return null;
 }
 
-describe("pulling a screen down", () => {
-  test("a refetch that rejects neither stops the others nor ends the spinner early, and is reported", async () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    let finishSlow = (): void => {};
-    const slow = new Promise<void>((resolve) => {
-      finishSlow = resolve;
-    });
-    const refetches = [
-      async (): Promise<void> => {
-        throw new Error("offline");
-      },
-      (): Promise<void> => slow,
-    ];
-    let handle: Handle | undefined;
-    render(<Harness refetches={refetches} onHandle={(made) => (handle = made)} />);
-    const refreshing = (): boolean | undefined => handle?.pullToRefresh.props.refreshing;
-    let pulled: Promise<void> | undefined;
-    act(() => {
-      pulled = Promise.resolve(handle?.pullToRefresh.props.onRefresh?.());
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(refreshing()).toBe(true);
-    await act(async () => {
-      finishSlow();
-      await pulled;
-    });
-    expect(refreshing()).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
-  });
+test("a failing refetch stops no other, keeps the spinner to the end and is reported", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const slow = Promise.withResolvers<void>();
+  render(<Pulled refetches={[() => Promise.reject(new Error("offline")), () => slow.promise]} />);
+  const refreshing = () => handle?.pullToRefresh.props.refreshing;
+  await act(async () => void handle?.pullToRefresh.props.onRefresh?.());
+  expect(refreshing()).toBe(true);
+  await act(async () => slow.resolve());
+  expect(refreshing()).toBe(false);
+  expect(warn).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
+});
+
+function ReloadOnReturn({ reload }: { readonly reload: Refetch }): null {
+  useReloadOnReturn(reload);
+  return null;
+}
+
+test("the first focus only arrives; a return reloads with the newest reload", () => {
+  const { onReturn, emit } = fakeFocus();
+  const first = mock(async () => {});
+  const second = mock(async () => {});
+  const covered = (reload: Refetch) => (
+    <ScreenReturnContext value={onReturn}>
+      <ReloadOnReturn reload={reload} />
+    </ScreenReturnContext>
+  );
+  const view = render(covered(first));
+  emit("focus");
+  expect(first).not.toHaveBeenCalled();
+  emit("blur");
+  view.rerender(covered(second));
+  emit("focus");
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledTimes(1);
 });

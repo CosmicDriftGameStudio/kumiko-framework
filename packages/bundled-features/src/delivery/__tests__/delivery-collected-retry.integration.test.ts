@@ -1,299 +1,134 @@
-// A send job that runs twice for the same notification (a retry after a crash, or after the
-// collection already took the item) leaves exactly one waiting item and never a second mail.
+// Aborted, repeated and failed runs: an item is never lost and never mailed twice.
 
-import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  defineFeature,
-  type JobContext,
-  type TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTestEnvelopeCipher,
-  deleteRows,
-  resetBlindIndexKeyForTests,
-  updateRows,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createInMemoryTransport } from "../../channel-email/types.ts";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { USER_STATUS, userTable } from "../../user/schema/user.ts";
-import { seedUser } from "../../user/seeding.ts";
-import { collectedMailJob } from "../collected-mail.ts";
-import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
+import { deleteRows, updateRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { Account } from "../../__tests__/account-stage.ts";
+import { queueCollectedItem } from "../collected-items.ts";
+import { COLLECTED_MAIL_NOTIFICATION } from "../constants.ts";
 import { deliverySendJob } from "../jobs.ts";
 import { deliveryAttemptsTable, deliveryCollectedItemsTable } from "../tables.ts";
-import type { DeliveryService } from "../types.ts";
 import {
-  type CollectedMailStack,
-  collectedMailJobContext,
-  DEADLINES_CATEGORY_TEXTS,
-  setupCollectedMailStack,
-} from "./collected-mail-harness.ts";
-import type { DispatchedJob } from "./delivery-job-context.ts";
+  chooseMode,
+  DEADLINE,
+  deliverySuite,
+  holdDelivery,
+  LATER_THAT_MORNING,
+  leaveTenant,
+  markRead,
+  NEXT_COLLECTION,
+  QUEUED_AT,
+  releaseHold,
+} from "./delivery-stage.ts";
 
-const tenantId: TenantId = testTenantId(941);
-const cipher = createTestEnvelopeCipher();
-const transport = createInMemoryTransport();
-const queued: DispatchedJob[] = [];
+const suite = deliverySuite();
+const { stack, cipher, transport, settings, jobContext, runSendJobs, takeSendJobs } = suite;
+const { notify, member, memberWithItem, queueItem, startCollection, collect } = suite;
+const { mailsTo, waiting, attemptsOf, fateOf } = suite;
 
-const PLAIN = "retry-probe:notify:plain";
-const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
-const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
+const ONE_ITEM = "1 new notification in Acme";
+const WAITING = { mails: [], waiting: 1, log: ["queued:collected"] };
+const IN_ONE_MAIL = { mails: [ONE_ITEM], waiting: 0, log: ["skipped:collected_into"] };
+const later = { at: LATER_THAT_MORNING };
 
-const catalog = {
-  kind: "notice",
-  category: "deadlines",
-  channels: { inApp: "on", email: "on" },
-  timeToLiveMinutes: 24 * 60,
-} as const;
-
-const probe = defineFeature("retry-probe", (r) => {
-  r.systemScope();
-  r.requires({ features: ["delivery"] });
-  r.translations({
-    keys: {
-      ...DEADLINES_CATEGORY_TEXTS,
-    },
-  });
-  r.notification({ name: "plain", catalog });
-});
-
-let stack: TestStack;
-let service: DeliveryService;
-let configFor: CollectedMailStack["configFor"];
-let counter = 0;
-
-beforeAll(async () => {
-  ({ stack, service, configFor } = await setupCollectedMailStack({
-    probe,
-    transport,
-    queued,
-    delivery: { addressCipher: cipher },
-  }));
-  await seedTenant(stack.db, { id: tenantId, key: "acme-retry", name: "Acme" });
-});
-
-afterAll(async () => {
-  resetBlindIndexKeyForTests();
-  await stack.cleanup();
-});
-
-afterEach(() => setSystemTime());
-
-const jobContext = (jobCipher: EnvelopeCipher = cipher): JobContext =>
-  collectedMailJobContext({ stack, service, configFor }, { tenantId, cipher: jobCipher });
-
-async function member(mode: "collected" | "immediate" = "collected"): Promise<string> {
-  counter += 1;
-  const { id } = await seedUser(stack.db, {
-    email: `retry-${counter}@example.com`,
-    displayName: `Retry ${counter}`,
-    passwordHash: "x",
-    emailVerified: true,
-  });
-  await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
-  if (mode === "collected") await chooseCollected(id);
-  return id;
-}
-
-const chooseCollected = (userId: string) =>
-  stack.http.writeOk(
-    "delivery:write:set-preference",
-    { notificationType: PLAIN, channel: "email", mode: "collected" },
-    createTestUser({ id: userId, tenantId }),
+const removeWaiting = ({ id }: Account) =>
+  deleteRows(
+    stack.db,
+    deliveryCollectedItemsTable,
+    { recipientId: id },
+    { projectionOnly: "test takes the waiting item away without its event" },
+  );
+const changeWaiting = ({ id }: Account, values: Record<string, unknown>) =>
+  updateRows(
+    stack.db,
+    deliveryCollectedItemsTable,
+    values,
+    { recipientId: id },
+    { projectionOnly: "test puts the waiting item into a state only an aborted run leaves" },
+  );
+const changeAttempts = (person: Account, type: string, values: Record<string, unknown>) =>
+  updateRows(
+    stack.db,
+    deliveryAttemptsTable,
+    values,
+    { recipientId: person.id, notificationType: type, channel: "email" },
+    { projectionOnly: "test gives the log row the state of a verdict or of a lost job" },
   );
 
-async function queueItem(userId: string, data: Record<string, unknown>) {
-  setSystemTime(QUEUED_AT);
-  queued.length = 0;
-  await service.notify(PLAIN, { to: userId, data }, createSystemUser(tenantId), tenantId);
-  const jobs = queued.filter(
-    (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
-  );
-  for (const job of jobs) await deliverySendJob(job.payload, jobContext());
-  return jobs;
-}
-
-async function collect(at = AFTER_NINE, jobCipher: EnvelopeCipher = cipher): Promise<void> {
-  setSystemTime(at);
-  queued.length = 0;
-  await collectedMailJob(jobContext(jobCipher), DEFAULT_COLLECTED_MAIL_HOURS);
-  for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
-    await deliverySendJob(job.payload, jobContext());
+/** Every one of the jobs fails; without `context` the runner would still retry them. */
+async function failSendJobs(
+  { tenantId }: Account,
+  jobs: ReturnType<typeof takeSendJobs>,
+  context: { readonly finalAttempt?: boolean } = {},
+): Promise<void> {
+  expect(jobs).toHaveLength(1);
+  for (const job of jobs) {
+    transport.failNext = { message: "smtp down" };
+    await expect(deliverySendJob(job, { ...jobContext(tenantId), ...context })).rejects.toThrow();
   }
 }
 
-const waiting = (userId: string) =>
-  selectMany(stack.db, deliveryCollectedItemsTable, { recipientId: userId });
-const mailsTo = (userId: string) => transport.sent.filter((m) => m.to === `${userId}@mail.test`);
-const attemptOf = async (userId: string) =>
-  (
-    await selectMany<{ status: string; error: string | null }>(stack.db, deliveryAttemptsTable, {
-      recipientId: userId,
-      notificationType: PLAIN,
-      channel: "email",
-    })
-  )[0];
-
 describe("a send job that runs twice", () => {
-  test("after the collection took the item: no new waiting item, no second mail, status unchanged", async () => {
-    const userId = await member();
-    const jobs = await queueItem(userId, { title: "Once" });
-    transport.sent.length = 0;
-    await collect();
-    expect(mailsTo(userId)).toHaveLength(1);
-    expect(await waiting(userId)).toHaveLength(0);
-    const before = await attemptOf(userId);
-    expect(before).toMatchObject({ status: "skipped", error: "collected_into" });
-
-    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
-    await collect();
-
-    expect(await waiting(userId)).toHaveLength(0);
-    expect(mailsTo(userId)).toHaveLength(1);
-    expect(await attemptOf(userId)).toEqual(before);
+  test("after the collection took the item: no new waiting item, no second mail, row unchanged", async () => {
+    const person = await member("collected");
+    const jobs = await queueItem(person);
+    await collect(person);
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
+    const before = await attemptsOf(person);
+    await runSendJobs(person.tenantId, jobs);
+    await collect(person);
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
+    expect(await attemptsOf(person)).toEqual(before);
   });
 
-  test("after the item was lost between the event and the insert: the retry creates it, and one mail goes out", async () => {
-    const userId = await member();
-    const jobs = await queueItem(userId, { title: "Not lost" });
-    await deleteRows(
-      stack.db,
-      deliveryCollectedItemsTable,
-      { recipientId: userId },
-      { projectionOnly: "test cuts the run off after the waiting event, before the item" },
-    );
-    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "collected" });
-
-    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
-    expect(await waiting(userId)).toHaveLength(1);
-
-    transport.sent.length = 0;
-    await collect();
-    expect(mailsTo(userId)).toHaveLength(1);
-    expect(await waiting(userId)).toHaveLength(0);
+  test("after the item was lost between the event and the insert: the retry creates it, one mail goes out", async () => {
+    const person = await member("collected");
+    const jobs = await queueItem(person);
+    await removeWaiting(person);
+    expect(await fateOf(person)).toEqual({ ...WAITING, waiting: 0 });
+    await runSendJobs(person.tenantId, jobs);
+    expect(await fateOf(person)).toEqual(WAITING);
+    await collect(person);
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
   });
 
-  test("whose first send threw and who then switched to collected: one waiting item and one collected mail", async () => {
-    const userId = await member("immediate");
-    setSystemTime(QUEUED_AT);
-    queued.length = 0;
-    await service.notify(
-      PLAIN,
-      { to: userId, data: { title: "Switched" } },
-      createSystemUser(tenantId),
-      tenantId,
-    );
-    const jobs = queued.filter(
-      (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
-    );
-    transport.failNext = { message: "smtp down" };
-    for (const job of jobs)
-      await expect(deliverySendJob(job.payload, jobContext())).rejects.toThrow();
+  test("whose first send threw and who then switched to collected: one waiting item, one collected mail", async () => {
+    const person = await member("immediate");
+    const jobs = await notify(person);
+    await failSendJobs(person, jobs);
     // The runner still retries: on its way with the reason, not failed.
-    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "send_failed" });
-
-    await chooseCollected(userId);
-    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
-    expect(await waiting(userId)).toHaveLength(1);
-    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "collected" });
-
-    transport.sent.length = 0;
-    await collect();
-    expect(mailsTo(userId)).toHaveLength(1);
-    expect(await waiting(userId)).toHaveLength(0);
+    expect(await fateOf(person)).toEqual({ mails: [], waiting: 0, log: ["queued:send_failed"] });
+    await chooseMode(stack, person, DEADLINE, "collected");
+    await runSendJobs(person.tenantId, jobs);
+    expect(await fateOf(person)).toEqual(WAITING);
+    await collect(person);
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
   });
 
   test.each(["undeliverable", "mailbox_full", "marked_as_spam"])(
     "after the provider's verdict %s: no waiting item, the row stays failed",
     async (verdict) => {
-      const userId = await member();
-      const jobs = await queueItem(userId, { title: "Bounced" });
-      await deleteRows(
-        stack.db,
-        deliveryCollectedItemsTable,
-        { recipientId: userId },
-        { projectionOnly: "test takes the item away as the collection would" },
-      );
-      await updateRows(
-        stack.db,
-        deliveryAttemptsTable,
-        { status: "failed", error: verdict },
-        { recipientId: userId, notificationType: PLAIN, channel: "email" },
-        { projectionOnly: "test records the provider's verdict like the feedback does" },
-      );
-      for (const job of jobs) await deliverySendJob(job.payload, jobContext());
-      expect(await waiting(userId)).toHaveLength(0);
-      expect(await attemptOf(userId)).toMatchObject({ status: "failed", error: verdict });
+      const person = await member("collected");
+      const jobs = await queueItem(person);
+      await removeWaiting(person);
+      await changeAttempts(person, DEADLINE, { status: "failed", error: verdict });
+      await runSendJobs(person.tenantId, jobs);
+      expect(await fateOf(person)).toEqual({ mails: [], waiting: 0, log: [`failed:${verdict}`] });
     },
   );
 
   test("twice before the collection: still one waiting item", async () => {
-    const userId = await member();
-    const jobs = await queueItem(userId, { title: "Twice" });
-    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
-    expect(await waiting(userId)).toHaveLength(1);
-  });
-});
-
-async function deletePerson(userId: string): Promise<void> {
-  await updateRows(
-    stack.db,
-    userTable,
-    { status: USER_STATUS.Deleted },
-    { id: userId },
-    { projectionOnly: "test marks the person as deleted" },
-  );
-}
-
-describe("a person deleted while the item waits", () => {
-  test("it ends without an address and without a mail", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Gone" });
-    await deletePerson(userId);
-    transport.sent.length = 0;
-    await collect();
-    expect(mailsTo(userId)).toHaveLength(0);
-    expect(await waiting(userId)).toHaveLength(0);
-    expect(await attemptOf(userId)).toMatchObject({
-      status: "skipped",
-      error: "recipient_deleted",
-      recipientAddress: null,
-    });
-  });
-
-  test("an item that expired meanwhile brings no address back either", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Gone and late" });
-    await deletePerson(userId);
-    transport.sent.length = 0;
-    await collect(new Date("2026-06-12T07:30:00Z"));
-    expect(mailsTo(userId)).toHaveLength(0);
-    expect(await attemptOf(userId)).toMatchObject({
-      status: "skipped",
-      error: "expired",
-      recipientAddress: null,
-    });
+    const person = await member("collected");
+    await runSendJobs(person.tenantId, await queueItem(person));
+    expect(await fateOf(person)).toEqual(WAITING);
   });
 });
 
 describe("an item whose content cannot be opened", () => {
-  const waitingAttempts = async (userId: string, status: string) =>
-    selectMany<{ error: string | null }>(stack.db, deliveryAttemptsTable, {
-      recipientId: userId,
-      notificationType: PLAIN,
-      channel: "email",
-      status,
-    });
-
   test("a key service that is briefly away loses nothing: the item waits and the next run sends it", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "First" });
-    await queueItem(userId, { title: "Second" });
+    const person = await memberWithItem({ title: "First" });
+    await queueItem(person, { title: "Second" });
     let calls = 0;
     const unreachableOnce: EnvelopeCipher = {
       ...cipher,
@@ -303,73 +138,186 @@ describe("an item whose content cannot be opened", () => {
         return cipher.decrypt(stored, scope);
       },
     };
-    transport.sent.length = 0;
-    await collect(AFTER_NINE, unreachableOnce);
-    expect(mailsTo(userId)).toHaveLength(1);
-    expect(await waiting(userId)).toHaveLength(1);
-    expect(await waitingAttempts(userId, "failed")).toHaveLength(0);
-
-    await collect(new Date("2026-06-10T07:45:00Z"));
-    expect(mailsTo(userId)).toHaveLength(2);
-    expect(await waiting(userId)).toHaveLength(0);
-    expect(await waitingAttempts(userId, "failed")).toHaveLength(0);
+    await collect(person, { cipher: unreachableOnce });
+    expect(await fateOf(person)).toEqual({
+      mails: [ONE_ITEM],
+      waiting: 1,
+      log: ["queued:collected", "skipped:collected_into"],
+    });
+    await collect(person, later);
+    expect(await fateOf(person)).toEqual({
+      mails: [ONE_ITEM, ONE_ITEM],
+      waiting: 0,
+      log: ["skipped:collected_into", "skipped:collected_into"],
+    });
   });
 
-  test.each([
+  test.each<[string, (person: Account) => Promise<string>]>([
     ["is no sealed text at all", async () => "not an envelope"],
     [
       "was sealed as something else",
-      async () => cipher.encrypt('{"purpose":"other"}', { tenantId }),
+      ({ tenantId }) => cipher.encrypt('{"purpose":"other"}', { tenantId }),
     ],
-  ])(
-    "content that %s ends as failed, and the person's other items still go out",
-    async (_name, broken) => {
-      const userId = await member();
-      await queueItem(userId, { title: "Broken" });
-      await updateRows(
-        stack.db,
-        deliveryCollectedItemsTable,
-        { content: await broken() },
-        { recipientId: userId },
-        { projectionOnly: "test damages the sealed content of the waiting item" },
-      );
-      await queueItem(userId, { title: "Fine" });
-      transport.sent.length = 0;
-      await collect();
-      expect(mailsTo(userId)).toHaveLength(1);
-      expect(await waiting(userId)).toHaveLength(0);
-      expect(await waitingAttempts(userId, "failed")).toEqual([
-        expect.objectContaining({ error: "send_failed" }),
-      ]);
-    },
-  );
+  ])("content that %s ends as failed, the person's other items still go out", async (_, broken) => {
+    const person = await memberWithItem({ title: "Broken" });
+    await changeWaiting(person, { content: await broken(person) });
+    await queueItem(person, { title: "Fine" });
+    await collect(person);
+    expect(await fateOf(person)).toEqual({
+      mails: [ONE_ITEM],
+      waiting: 0,
+      log: ["failed:send_failed", "skipped:collected_into"],
+    });
+    expect(mailsTo(person)[0]?.html).toContain("Fine");
+  });
 });
 
-describe("an item with an address that is no URL", () => {
-  test.each(["https://", "https://exa mple.com/x"])(
-    "%s loses its link, the mail goes out",
-    async (url) => {
-      const userId = await member();
-      await queueItem(userId, { title: "Broken link", url });
-      await queueItem(userId, { title: "Good link", url: "https://app.test/good" });
-      transport.sent.length = 0;
-      await collect();
-      expect(mailsTo(userId)).toHaveLength(1);
-      const html = mailsTo(userId)[0]?.html ?? "";
-      expect(html).toContain("Broken link");
-      expect(html).toContain("Good link");
-      expect(html).toContain("https://app.test/good");
-      expect(await waiting(userId)).toHaveLength(0);
-    },
-  );
+describe("a run that stopped halfway", () => {
+  type Waiting = Awaited<ReturnType<typeof waiting>>[number];
+
+  // Puts a waiting item back, as if the removal after the mail had never happened.
+  async function requeue(person: Account, item: Waiting | undefined): Promise<void> {
+    if (item === undefined) throw new Error("no waiting item");
+    await queueCollectedItem(stack.db, {
+      tenantId: person.tenantId,
+      recipientId: person.id,
+      deliveryAttemptId: item.deliveryAttemptId,
+      notificationType: DEADLINE,
+      priority: "normal",
+      notifyCallId: undefined,
+      subjectKey: undefined,
+      queuedAtEpochMs: QUEUED_AT.getTime(),
+      sealedContent: item.content,
+    });
+  }
+
+  test("running the job again after it finished sends nothing more", async () => {
+    const person = await memberWithItem();
+    await collect(person);
+    expect(await collect(person, later)).toBe(0);
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
+  });
+
+  test("a crash after the mail was queued but before the items were removed repeats nothing", async () => {
+    const person = await memberWithItem();
+    const [item] = await waiting(person);
+    await collect(person);
+    await requeue(person, item);
+    await collect(person, later);
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
+  });
+
+  test("the second run closes the leftover against the mail that exists, without a second mail", async () => {
+    const person = await memberWithItem({ title: "First" });
+    await queueItem(person, { title: "Second" });
+    const [leftover] = await waiting(person);
+    await collect(person);
+    const [mail] = await attemptsOf(person, COLLECTED_MAIL_NOTIFICATION);
+    expect(mail?.idempotencyKey).toEqual(expect.any(String));
+    await requeue(person, leftover);
+    await changeWaiting(person, { mailKey: mail?.idempotencyKey });
+    await collect(person, later);
+    expect(await fateOf(person)).toEqual({
+      mails: ["2 new notifications in Acme"],
+      waiting: 0,
+      log: ["skipped:collected_into", "skipped:collected_into"],
+    });
+  });
+
+  test.each<[string, (person: Account) => Promise<unknown>, Awaited<ReturnType<typeof fateOf>>]>([
+    [
+      "read in the app meanwhile: checked again, not in the mail",
+      (person) => markRead(stack, person),
+      { mails: [], waiting: 0, log: ["skipped:already_read"] },
+    ],
+    [
+      "no longer a member meanwhile: checked again, not in the mail",
+      (person) => leaveTenant(stack, person),
+      { mails: [], waiting: 0, log: ["skipped:not_a_member"] },
+    ],
+    ["still wanted: goes out under a new key in the same run", async () => {}, IN_ONE_MAIL],
+  ])("a key without a mail behind it, %s", async (_name, meanwhile, fate) => {
+    const person = await memberWithItem();
+    await changeWaiting(person, { mailKey: "collected-mail:orphan-key" });
+    await meanwhile(person);
+    await collect(person);
+    expect(await fateOf(person)).toEqual(fate);
+  });
+
+  test("an item the mail could not take yet loses its key and is judged again by the next run", async () => {
+    const person = await memberWithItem();
+    settings.mailStopped = true;
+    await collect(person);
+    expect((await waiting(person)).map((item) => item.mailKey ?? null)).toEqual([null]);
+    settings.mailStopped = false;
+    setSystemTime(new Date("2026-06-10T07:40:00Z"));
+    await holdDelivery(stack, { heldTenantId: person.tenantId, notificationType: DEADLINE });
+    await collect(person, later);
+    expect(await fateOf(person)).toMatchObject({ mails: [], waiting: 1 });
+  });
 });
 
-describe("an item without a title of its own", () => {
-  test("an empty title counts as none", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "", body: "Details here" });
-    transport.sent.length = 0;
-    await collect();
-    expect(mailsTo(userId)[0]?.html ?? "").toMatch(/<strong>\s*Deadlines\s*<\/strong>/);
+describe("between queueing and sending the collected mail", () => {
+  const mailLog = async (person: Account) =>
+    (await fateOf(person, COLLECTED_MAIL_NOTIFICATION)).log;
+
+  async function memberWithQueuedMail(): Promise<Account> {
+    const person = await memberWithItem({ title: "On its way" });
+    await startCollection(person);
+    expect(await waiting(person)).toHaveLength(1);
+    return person;
+  }
+
+  test("a hold meeting the queued mail ends it as held, and a release does not bring it back", async () => {
+    const person = await memberWithQueuedMail();
+    const { id } = await holdDelivery(stack, { heldTenantId: person.tenantId, channel: "email" });
+    await runSendJobs(person.tenantId);
+    expect(mailsTo(person)).toEqual([]);
+    expect(await mailLog(person)).toEqual(["skipped:held"]);
+
+    await releaseHold(stack, id, "send");
+    await collect(person, later);
+    expect(await fateOf(person)).toMatchObject({ mails: [], waiting: 0 });
+    const [mail] = await attemptsOf(person, COLLECTED_MAIL_NOTIFICATION);
+    expect(await attemptsOf(person)).toEqual([
+      expect.objectContaining({ status: "skipped", collectedIntoAttemptId: mail?.id }),
+    ]);
+  });
+
+  test("a mail that finally failed leaves the notices for the next collected mail", async () => {
+    const person = await memberWithQueuedMail();
+    await failSendJobs(person, takeSendJobs(), { finalAttempt: true });
+    expect(await mailLog(person)).toEqual(["failed:send_failed"]);
+    expect(await waiting(person)).toHaveLength(1);
+    await collect(person, { at: NEXT_COLLECTION });
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
+    expect(mailsTo(person)[0]?.html).toContain("On its way");
+  });
+
+  test("a mail that bounced before the items were closed is not sent a second time", async () => {
+    const person = await memberWithQueuedMail();
+    const bounce = { status: "failed", error: "mailbox_full" };
+    await changeAttempts(person, COLLECTED_MAIL_NOTIFICATION, bounce);
+    await collect(person, { at: NEXT_COLLECTION });
+    expect(await fateOf(person)).toMatchObject({ mails: [], waiting: 0 });
+  });
+
+  test("a mail whose job got lost is failed after a day and sent again", async () => {
+    const person = await memberWithQueuedMail();
+    await changeAttempts(person, COLLECTED_MAIL_NOTIFICATION, {
+      createdAt: Temporal.Instant.from("2026-06-09T04:00:00Z"),
+    });
+    await collect(person, { at: NEXT_COLLECTION });
+    expect(await fateOf(person)).toEqual(IN_ONE_MAIL);
+    expect((await mailLog(person))[0]).toBe("failed:channel_error");
+    expect(await mailLog(person)).toHaveLength(2);
+  });
+
+  test("a person who left meanwhile gets nothing", async () => {
+    const person = await memberWithQueuedMail();
+    await leaveTenant(stack, person);
+    await runSendJobs(person.tenantId);
+    expect(mailsTo(person)).toEqual([]);
+    expect(await mailLog(person)).toEqual(["skipped:not_a_member"]);
   });
 });

@@ -1,273 +1,146 @@
-// A row action in a relatedList section can change the host record (a handler
-// setting a field the header actions' visibility depends on), so RenderEdit
-// reloads the host after the write, unless the form holds unsaved input.
-// Either way the list itself queries exactly once per row write.
+// A row action of a related list can change the host record, so RenderEdit reloads the host after
+// the write unless the form holds unsaved input. Either way the list queries once per write.
 
-import { describe, expect, test } from "bun:test";
-import type {
-  EntityDefinition,
-  EntityEditScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { act, fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
-import { type ComponentType, type ReactNode, useState } from "react";
+import { expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
+import { stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
 import { NavProvider } from "../../app/nav.tsx";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
-import { type DataTableProps, type InputProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
-import { RenderEdit } from "../render-edit.tsx";
+import type { CorePrimitives } from "../../primitives.tsx";
+import { createStubNav } from "../../testing.ts";
+import { RenderEdit, type RenderEditProps } from "../render-edit.tsx";
+import {
+  input,
+  itemEntity,
+  itemScreen,
+  settle,
+  showEdit,
+  TestButton,
+} from "./_render-edit-stage.tsx";
 
-const noop = (): ReactNode => null;
-const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
+const UNDO = "items:write:undo";
 
-const entity: EntityDefinition = {
-  name: "entity",
-  fields: {
-    name: {
-      type: "text",
-      allowPlaintext: "test fixture value, not personal data",
-      maxLength: 200,
-      required: false,
-      searchable: false,
-      sortable: false,
+const RowTable: CorePrimitives["DataTable"] = ({ rows, rowActions = [], rowStruck }) =>
+  rows.map((row) => (
+    <div key={row.id} data-testid={`row-${row.id}`} data-struck={rowStruck?.(row) === true}>
+      {rowActions.map((action) => (
+        <TestButton
+          key={action.id}
+          testId={`${action.id}-${row.id}`}
+          onClick={() => void action.onTrigger(row)}
+        >
+          {action.label}
+        </TestButton>
+      ))}
+    </div>
+  ));
+
+const screenWithPositions = itemScreen([
+  { title: "Main", fields: ["name"] },
+  {
+    kind: "relatedList",
+    title: "Positions",
+    query: "items:query:positions:list",
+    columns: [{ field: "name" }],
+    struckWhen: { field: "name", eq: "Lost position" },
+    rowActions: [{ id: "undo", label: "undo", handler: UNDO, payload: { pick: ["id"] } }],
+  },
+]);
+
+/** Reloads like projectionDetail: a changed record bumps the refreshToken the lists watch. */
+function Host({ onReload }: { readonly onReload: () => boolean }): ReactNode {
+  const [refreshToken, setRefreshToken] = useState(0);
+  const props: RenderEditProps<Record<string, unknown>> = {
+    screen: screenWithPositions,
+    entity: itemEntity,
+    featureName: "items",
+    entityId: "item-1",
+    initial: { name: "" },
+    refreshToken,
+    onReload: () => {
+      if (onReload()) setRefreshToken((token) => token + 1);
     },
-  },
-};
-
-const rowActionTable: ComponentType<DataTableProps> = ({ rows, rowActions, rowStruck }) => (
-  <div>
-    {rows.map((row) => (
-      <div
-        key={row.id}
-        data-testid={`row-${row.id}`}
-        data-struck={String(rowStruck?.(row) === true)}
-      >
-        {(rowActions ?? []).map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            data-testid={`action-${action.id}-${row.id}`}
-            onClick={() => void action.onTrigger(row)}
-          >
-            {action.label}
-          </button>
-        ))}
-      </div>
-    ))}
-  </div>
-);
-
-const textInput = (props: InputProps): ReactNode =>
-  props.kind === "text" ? (
-    <input
-      data-testid={props.id}
-      value={props.value}
-      onChange={(e) => props.onChange(e.target.value)}
-    />
-  ) : null;
-
-const nav = createStubNav({ hrefFor: () => "#" });
-
-const screen: EntityEditScreenDefinition = {
-  id: "widget-edit",
-  type: "entityEdit",
-  entity: "widget",
-  layout: {
-    sections: [
-      { title: "Basics", fields: ["name"] },
-      {
-        kind: "relatedList",
-        title: "Positions",
-        query: "widgets:query:positions:list",
-        columns: [{ field: "name" }],
-        struckWhen: { field: "name", eq: "Lost position" },
-        rowActions: [
-          {
-            id: "undo",
-            label: "actions.undo",
-            handler: "widgets:write:undo",
-            payload: { pick: ["id"] },
-          },
-        ],
-      },
-    ],
-  },
-};
-
-// Mirrors projectionDetail: a host reload bumps the refreshToken the lists watch.
-// `reloadChangesToken: false` is a host whose reload failed or changed nothing: the token stays.
-function Host({
-  onReload,
-  reloadChangesToken,
-}: {
-  readonly onReload: () => void;
-  readonly reloadChangesToken: boolean;
-}): ReactNode {
-  const [nonce, setNonce] = useState(0);
-  return (
-    <RenderEdit
-      screen={screen}
-      entity={entity}
-      featureName="widgets"
-      entityId="widget-1"
-      initial={{ name: "" }}
-      refreshToken={nonce}
-      onReload={() => {
-        onReload();
-        if (reloadChangesToken) setNonce((n) => n + 1);
-      }}
-    />
-  );
+  };
+  return <RenderEdit {...props} />;
 }
 
-function setup(
-  options: { readonly reloadChangesToken?: boolean; readonly holdWrites?: boolean } = {},
-) {
-  const writes: string[] = [];
-  let releaseWrite: () => void = () => {};
-  const writeGate =
-    options.holdWrites === true
-      ? new Promise<void>((resolve) => {
-          releaseWrite = resolve;
-        })
-      : Promise.resolve();
+/** Mounts the host with two positions; `writeDone` holds every row write back. */
+async function showHost(setup: { reloadChanges?: boolean; writeDone?: Promise<void> } = {}) {
   let listQueries = 0;
   let reloads = 0;
-  const dispatcher = createMockDispatcher({
-    write: async (type) => {
-      writes.push(type);
-      await writeGate;
+  const { dispatcher, writes } = stubDispatcher({
+    write: async () => {
+      await setup.writeDone;
       return { isSuccess: true, data: null };
     },
-    query: async () => {
+    query: () => {
       listQueries += 1;
-      return {
-        isSuccess: true,
-        data: {
-          rows: [
-            { id: "r1", name: "Position" },
-            { id: "r2", name: "Lost position" },
-          ],
-          nextCursor: null,
-        },
-      };
+      const rows = [
+        { id: "r1", name: "Position" },
+        { id: "r2", name: "Lost position" },
+      ];
+      return { isSuccess: true, data: { rows, nextCursor: null } };
     },
-    batch: async () => ({ isSuccess: true, results: [] }),
   });
-  const primitives = createStubPrimitives({
-    Button: noop,
-    Banner: noop,
-    Field: passChildren,
-    Input: textInput,
-    DataTable: rowActionTable,
-    Form: passChildren,
-    Section: passChildren,
-    Card: passChildren,
-    Grid: passChildren,
-    GridCell: passChildren,
-    Text: passChildren,
-    Heading: noop,
-    Dialog: noop,
-    Modal: noop,
-    Lightbox: noop,
-    ConfigSourceBadge: noop,
-    ConfigCascadeView: noop,
-    Link: noop,
+  const onReload = () => {
+    reloads += 1;
+    return setup.reloadChanges ?? true;
+  };
+  showEdit({
+    dispatcher,
+    primitives: { DataTable: RowTable },
+    frame: () => (
+      <NavProvider value={createStubNav()}>
+        <Host onReload={onReload} />
+      </NavProvider>
+    ),
   });
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en-US" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={dispatcher}>
-        <PrimitivesProvider value={primitives}>
-          <NavProvider value={nav}>
-            <Host
-              reloadChangesToken={options.reloadChangesToken ?? true}
-              onReload={() => {
-                reloads += 1;
-              }}
-            />
-          </NavProvider>
-        </PrimitivesProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-  return { writes, listQueries: () => listQueries, reloads: () => reloads, releaseWrite };
+  await settle();
+  expect(listQueries).toBe(1);
+  return {
+    undo: async () => {
+      await settle(() => fireEvent.click(screen.getByTestId("undo-r1")));
+      expect(writes.map((write) => write.type)).toEqual([UNDO]);
+    },
+    counts: () => ({ listQueries, reloads }),
+  };
 }
 
-describe("RenderEdit relatedList row actions", () => {
-  test("a writeHandler row action reloads the host once and queries the list once", async () => {
-    const run = setup();
-    await waitFor(() => rtlScreen.getByTestId("action-undo-r1"));
-    expect(run.listQueries()).toBe(1);
+const typeName = (value: string) => fireEvent.change(input("name"), { target: { value } });
 
-    rtlScreen.getByTestId("action-undo-r1").click();
-
-    await waitFor(() => expect(run.writes).toEqual(["widgets:write:undo"]));
-    await waitFor(() => expect(run.reloads()).toBe(1));
-    await settle();
-    expect(run.listQueries()).toBe(2);
-    expect(run.reloads()).toBe(1);
-  });
-
-  test("with unsaved input the host is not reloaded, the input stays and the list still queries once", async () => {
-    const run = setup();
-    await waitFor(() => rtlScreen.getByTestId("action-undo-r1"));
-    const input = rtlScreen.getByTestId("kumiko-edit-name");
-    fireEvent.change(input, { target: { value: "draft" } });
-
-    rtlScreen.getByTestId("action-undo-r1").click();
-
-    await waitFor(() => expect(run.writes).toEqual(["widgets:write:undo"]));
-    await settle();
-    expect(run.listQueries()).toBe(2);
-    expect(run.reloads()).toBe(0);
-    expect((rtlScreen.getByTestId("kumiko-edit-name") as HTMLInputElement).value).toBe("draft");
-  });
-
-  test("a host reload that leaves the token unchanged still refetches the list", async () => {
-    const run = setup({ reloadChangesToken: false });
-    await waitFor(() => rtlScreen.getByTestId("action-undo-r1"));
-
-    rtlScreen.getByTestId("action-undo-r1").click();
-
-    await waitFor(() => expect(run.reloads()).toBe(1));
-    await settle();
-    expect(run.listQueries()).toBe(2);
-  });
-
-  test("input typed while the row write runs is kept: no host reload", async () => {
-    const run = setup({ holdWrites: true });
-    await waitFor(() => rtlScreen.getByTestId("action-undo-r1"));
-
-    rtlScreen.getByTestId("action-undo-r1").click();
-    await waitFor(() => expect(run.writes).toEqual(["widgets:write:undo"]));
-    fireEvent.change(rtlScreen.getByTestId("kumiko-edit-name"), { target: { value: "typed" } });
-    await act(async () => {
-      run.releaseWrite();
-    });
-    await settle();
-
-    expect(run.reloads()).toBe(0);
-    expect((rtlScreen.getByTestId("kumiko-edit-name") as HTMLInputElement).value).toBe("typed");
-    expect(run.listQueries()).toBe(2);
-  });
-
-  test("struckWhen reaches the table and strikes only the matching rows", async () => {
-    setup();
-    await waitFor(() => rtlScreen.getByTestId("row-r2"));
-    expect(rtlScreen.getByTestId("row-r2").getAttribute("data-struck")).toBe("true");
-    expect(rtlScreen.getByTestId("row-r1").getAttribute("data-struck")).toBe("false");
-  });
+// A token that stays is a host whose reload failed or changed nothing.
+test.each([
+  ["reloads the host once", true],
+  ["refetches the list even when the reload leaves the token", false],
+])("a row write %s", async (_name, reloadChanges) => {
+  const host = await showHost({ reloadChanges });
+  await host.undo();
+  expect(host.counts()).toEqual({ listQueries: 2, reloads: 1 });
 });
 
-// Lets the refetches a write triggers (host reload, token change, list query) run to the end.
-async function settle(): Promise<void> {
-  for (let turn = 0; turn < 10; turn += 1) {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  }
-}
+test("unsaved input is kept: the host is not reloaded", async () => {
+  const host = await showHost();
+  typeName("draft");
+  await host.undo();
+  expect(host.counts()).toEqual({ listQueries: 2, reloads: 0 });
+  expect(input("name").value).toBe("draft");
+});
+
+test("input typed while the row write runs is kept as well", async () => {
+  let finishWrite = () => {};
+  const writeDone = new Promise<void>((resolve) => {
+    finishWrite = resolve;
+  });
+  const host = await showHost({ writeDone });
+  await host.undo();
+  typeName("typed");
+  await settle(finishWrite);
+  expect(host.counts()).toEqual({ listQueries: 2, reloads: 0 });
+  expect(input("name").value).toBe("typed");
+});
+
+test("struckWhen strikes only the matching rows", async () => {
+  await showHost();
+  expect(screen.getByTestId("row-r2").dataset["struck"]).toBe("true");
+  expect(screen.getByTestId("row-r1").dataset["struck"]).toBe("false");
+});

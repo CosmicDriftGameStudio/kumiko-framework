@@ -1,173 +1,70 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { stubQuery } from "../../__tests__/boot-fixtures.ts";
-import { validateBoot } from "../../boot-validator.ts";
-import { defineFeature } from "../../define-feature.ts";
-import type { TimelineScreenDefinition } from "../../types/screen.ts";
+import { booting } from "../../__tests__/boot-fixtures.ts";
+import { type Loose, registerQueries, screenFrom } from "./_screen-fixtures.ts";
 
-type Lane = { id: string; label: string; query: string };
-
-function makeFeature(
-  lanes: readonly Lane[],
-  filter?: { payloadKey: string; label: string; options: { value: string; label: string }[] },
-  extra: Partial<Pick<TimelineScreenDefinition, "panels" | "actions" | "actionsRecordQuery">> = {},
-) {
-  return defineFeature("plan", (r) => {
-    r.queryHandler(stubQuery("seasons", { access: { roles: ["User"] }, result: { rows: [] } }));
-    r.screen({
-      id: "schedule",
-      type: "timeline",
-      lanes: [...lanes],
-      ...(filter !== undefined && { filter }),
-      ...extra,
-    });
-  });
-}
-
-const goodLane: Lane = { id: "seasons", label: "Seasons", query: "plan:query:seasons" };
-const boot = (feature: ReturnType<typeof makeFeature>) => () =>
-  validateBoot(withBootValidatorFixture([feature]));
-
-describe("timeline screen boot validation", () => {
-  test("a valid definition boots", () => {
-    expect(boot(makeFeature([goodLane]))).not.toThrow();
+const query = "plan:query:seasons";
+const missing = "plan:query:missing";
+const lane = { id: "seasons", label: "Seasons", query };
+const timeline = (rest: Loose) =>
+  booting("plan", (r) => {
+    registerQueries(r, "seasons");
+    r.screen(screenFrom({ id: "schedule", type: "timeline", lanes: [lane], ...rest }));
   });
 
-  test("empty lanes are rejected", () => {
-    expect(boot(makeFeature([]))).toThrow(/\(timeline\)/);
+const de = { value: "de", label: "DE" };
+const filter = (options: Loose[], payloadKey = "market") =>
+  timeline({ filter: { payloadKey, label: "m", options } });
+const statGroup = (...stats: Loose[]) =>
+  timeline({ panels: [{ kind: "stat-group", id: "kpis", stats }] });
+const gaps = { kind: "stat", id: "gaps", label: "Gaps", query, valueField: "count" };
+const go = { kind: "clientAction", id: "go", icon: "check", label: "Go", action: "plan:go" };
+const action = (rest: Loose) => timeline({ actions: [{ id: "go", label: "Go", ...rest }] });
+
+describe("timeline screen", () => {
+  test.each<[string, () => void]>([
+    ["a lane with a registered query", timeline({})],
+    ["a filter with distinct values", filter([de, { value: "at", label: "AT" }])],
+    ["a panel with a registered query", statGroup(gaps)],
+  ])("accepts %s", (_name, boot) => {
+    expect(boot).not.toThrow();
   });
 
-  test("duplicate lane ids are rejected", () => {
-    expect(boot(makeFeature([goodLane, goodLane]))).toThrow(/lane/i);
-  });
-
-  test("a lane query that is not registered is rejected", () => {
-    expect(boot(makeFeature([{ ...goodLane, query: "plan:query:missing" }]))).toThrow(
+  test.each<[RegExp, () => void]>([
+    [/\(timeline\) has an empty lanes list/, timeline({ lanes: [] })],
+    [/lane id "seasons" is empty or used twice/, timeline({ lanes: [lane, lane] })],
+    [
       /lane "seasons" query "plan:query:missing" is not a registered query-handler/,
-    );
-  });
-
-  test("a filter without options is rejected", () => {
-    expect(
-      boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options: [] })),
-    ).toThrow(/filter/i);
-  });
-
-  test("a filter option with an empty value is rejected, as it would collide with the All chip", () => {
-    const options = [
-      { value: "de", label: "DE" },
-      { value: "", label: "None" },
-    ];
-    expect(boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options }))).toThrow(
+      timeline({ lanes: [{ ...lane, query: missing }] }),
+    ],
+    [/filter needs a non-empty payloadKey and at least one option/, filter([])],
+    // An empty value would collide with the "All" chip.
+    [
       /\(timeline\) filter option "None" has an empty value/,
-    );
+      filter([de, { value: "", label: "None" }]),
+    ],
+    [
+      /filter option "Germany" has the duplicate value "de"/,
+      filter([de, { ...de, label: "Germany" }]),
+    ],
+    [/reserved for the visible window/, filter([de], "from")],
+    [/reserved for the visible window/, filter([de], "to")],
+    // Shared with the dashboard, but the message names the timeline.
+    [/Screen "schedule" \(timeline\) stat-group "kpis" has an empty stats list/, statGroup()],
+    [
+      /\(timeline\) stat-group "kpis" child "gaps".*plan:query:missing/,
+      statGroup({ ...gaps, query: missing }),
+    ],
+    [
+      /actionsRecordQuery.*plan:query:missing/,
+      timeline({ actions: [go], actionsRecordQuery: missing }),
+    ],
+    [/actionsRecordQuery without actions/, timeline({ actionsRecordQuery: query })],
+    [/nowhere/, action({ kind: "navigate", icon: false, screen: "plan:screen:nowhere" })],
+    [
+      /no drawer host/,
+      action({ kind: "drawer", icon: "calendar", screen: "plan:screen:schedule" }),
+    ],
+  ])("rejects %p", (message, boot) => {
+    expect(boot).toThrow(message);
   });
-
-  test("a filter option with a duplicate value is rejected, distinct values boot", () => {
-    const dup = [
-      { value: "de", label: "DE" },
-      { value: "de", label: "Germany" },
-    ];
-    expect(
-      boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options: dup })),
-    ).toThrow(/filter option "Germany" has the duplicate value "de"/);
-    const distinct = [
-      { value: "de", label: "DE" },
-      { value: "at", label: "AT" },
-    ];
-    expect(
-      boot(makeFeature([goodLane], { payloadKey: "market", label: "m", options: distinct })),
-    ).not.toThrow();
-  });
-
-  test("a stat-group error names the timeline, not a dashboard", () => {
-    const emptyGroup = { kind: "stat-group", id: "kpis", stats: [] } as const;
-    expect(boot(makeFeature([goodLane], undefined, { panels: [emptyGroup] }))).toThrow(
-      /Screen "schedule" \(timeline\) stat-group "kpis" has an empty stats list/,
-    );
-  });
-
-  const statPanel = (query: string) =>
-    ({
-      kind: "stat-group",
-      id: "kpis",
-      stats: [{ kind: "stat", id: "gaps", label: "Gaps", query, valueField: "count" }],
-    }) as const;
-
-  test("a panel with a registered query boots", () => {
-    expect(
-      boot(makeFeature([goodLane], undefined, { panels: [statPanel("plan:query:seasons")] })),
-    ).not.toThrow();
-  });
-
-  test("a panel stat query that is not registered is rejected", () => {
-    expect(
-      boot(makeFeature([goodLane], undefined, { panels: [statPanel("plan:query:missing")] })),
-    ).toThrow(/\(timeline\) stat-group "kpis" child "gaps".*plan:query:missing/);
-  });
-
-  const someAction = {
-    kind: "clientAction",
-    id: "go",
-    icon: "check",
-    label: "Go",
-    action: "plan:go",
-  } as const;
-
-  test("an actionsRecordQuery that is not registered is rejected", () => {
-    expect(
-      boot(
-        makeFeature([goodLane], undefined, {
-          actions: [someAction],
-          actionsRecordQuery: "plan:query:missing",
-        }),
-      ),
-    ).toThrow(/actionsRecordQuery.*plan:query:missing/);
-  });
-
-  test("an actionsRecordQuery without actions is rejected", () => {
-    expect(
-      boot(makeFeature([goodLane], undefined, { actionsRecordQuery: "plan:query:seasons" })),
-    ).toThrow(/actionsRecordQuery without actions/);
-  });
-
-  test("a navigate action to an unknown screen is rejected", () => {
-    expect(
-      boot(
-        makeFeature([goodLane], undefined, {
-          actions: [
-            { kind: "navigate", id: "go", icon: false, label: "Go", screen: "plan:screen:nowhere" },
-          ],
-        }),
-      ),
-    ).toThrow(/nowhere/);
-  });
-
-  test("a drawer action is rejected", () => {
-    expect(
-      boot(
-        makeFeature([goodLane], undefined, {
-          actions: [
-            {
-              kind: "drawer",
-              id: "d",
-              icon: "calendar",
-              label: "D",
-              screen: "plan:screen:schedule",
-            },
-          ],
-        }),
-      ),
-    ).toThrow(/no drawer host/);
-  });
-
-  test.each(["from", "to"])(
-    "a filter payloadKey of %s is reserved for the window",
-    (payloadKey) => {
-      const options = [{ value: "de", label: "DE" }];
-      expect(boot(makeFeature([goodLane], { payloadKey, label: "m", options }))).toThrow(
-        /reserved for the visible window/,
-      );
-    },
-  );
 });

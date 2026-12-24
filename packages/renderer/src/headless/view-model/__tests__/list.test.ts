@@ -305,7 +305,7 @@ describe("computeListViewModel — month text fields", () => {
       }),
       featureName: "hausgeld",
     });
-    expect(vm.columns.map((c) => c.renderer)).toEqual([
+    expect(vm.columns.map((c) => c.renderer)).toStrictEqual([
       { format: "month" },
       { format: "date" },
       undefined,

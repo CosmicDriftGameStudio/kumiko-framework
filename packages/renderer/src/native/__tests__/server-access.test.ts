@@ -226,7 +226,7 @@ describe("loadNativeAppSchema", () => {
       controller.abort();
       aborted.elapse();
       await flush();
-      expect(shown).toEqual([]);
+      expect(shown).toStrictEqual([]);
     });
   });
 });

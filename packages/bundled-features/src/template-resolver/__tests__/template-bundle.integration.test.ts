@@ -1,215 +1,178 @@
 import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  createFilesFeature,
-  createInMemoryFileProvider,
-  fileRefsTable,
-} from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createTemplateResolverFeature } from "../feature.ts";
+import { createInMemoryFileProvider, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { seedSystemTemplateBundle } from "../seeding.ts";
 import { templateResourcesTable } from "../table.ts";
-import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
-import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
+import type { TemplateBundle } from "../template-bundle.ts";
+import { mail, PNG_BASE64, templateSuite } from "./template-stage.ts";
 
-const TENANT_EDITABLE = tenantEditableTemplates(
-  ["mail", "document-pdf"],
-  [
-    "bundle-doc",
-    "too-many-locales",
-    "html",
-    "bundle-system-doc",
-    "bundle-system-export",
-    "bundle-publish-gate",
-    "bundle-denied",
-  ],
-);
-
-const tenantA = createTestUser({ id: 2, roles: ["TenantAdmin"], tenantId: testTenantId(10) });
-const tenantB = createTestUser({ id: 3, roles: ["TenantAdmin"], tenantId: testTenantId(11) });
-const systemTenantAdmin = createTestUser({
-  id: 4,
-  roles: ["SystemAdmin"],
-  tenantId: SYSTEM_TENANT_ID,
+const { stack, as, system, inSystemTenant, storedRow, freshSlug } = templateSuite({
+  files: { storageProvider: createInMemoryFileProvider() },
 });
 
-const PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const LOGO = { fileName: "logo.png", contentType: "image/png", base64: PNG_BASE64 };
+const needsSystemTenant = (field: string) =>
+  `400 validation_error ${field}:system_resources_need_system_tenant`;
 
-const bundle = {
-  slug: "bundle-doc",
-  kind: "document-pdf" as const,
-  contentFormat: "html" as const,
+const documentBundle = (overrides: object = {}) => ({
+  slug: freshSlug(),
+  kind: "document-pdf",
+  contentFormat: "html",
   locales: {
     de: { body: '<p>Hallo</p><img data-resource="logo" alt="Logo">' },
     en: { body: '<p>Hello</p><img data-resource="logo" alt="Logo">' },
   },
-  resources: { logo: { fileName: "logo.png", contentType: "image/png", base64: PNG_BASE64 } },
-};
+  resources: { logo: LOGO },
+  ...overrides,
+});
+type ExportedBundle = Pick<TemplateBundle, "locales" | "resources">;
 
-type ExportedBundle = {
-  locales: Record<string, { body: string }>;
-  resources: typeof bundle.resources;
-};
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    createFilesFeature(),
-    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-  ],
-  files: { storageProvider: createInMemoryFileProvider() },
-}));
-
-const exportQuery = { slug: bundle.slug, kind: bundle.kind };
-
-describe("template-resolver :: bundle", () => {
-  test("import then export round-trips locales and resources, also across tenants", async () => {
-    await stack.http.writeOk(TemplateResolverHandlers.importBundle, { bundle }, tenantA);
-    const first = await stack.http.queryOk<ExportedBundle>(
-      TemplateResolverQueries.exportBundle,
-      exportQuery,
-      tenantA,
-    );
-    expect(first.locales["de"]?.body).toBe(bundle.locales.de.body);
-    expect(first.locales["en"]?.body).toBe(bundle.locales.en.body);
+describe("import and export", () => {
+  test("round-trip locales and resources, also across tenants", async () => {
+    const [admin, other] = [as(), as()];
+    const bundle = documentBundle();
+    const target = { slug: bundle.slug, kind: bundle.kind };
+    await admin.call("importBundle", { bundle });
+    const first = await admin.call<ExportedBundle>("exportBundle", target);
     // Imported images are re-encoded, so only name and type survive byte for byte.
-    expect(first.resources["logo"]).toMatchObject({
-      fileName: "logo.png",
-      contentType: "image/png",
-    });
-    expect(
-      Buffer.from(first.resources["logo"]?.base64 ?? "", "base64")
-        .subarray(1, 4)
-        .toString(),
-    ).toBe("PNG");
+    const { base64: _, ...logo } = LOGO;
+    expect(first).toMatchObject({ locales: bundle.locales, resources: { logo } });
+    const bytes = Buffer.from(first.resources["logo"]?.base64 ?? "", "base64");
+    expect(bytes.subarray(1, 4).toString()).toBe("PNG");
 
-    await stack.http.writeOk(TemplateResolverHandlers.importBundle, { bundle: first }, tenantB);
-    const second = await stack.http.queryOk<ExportedBundle>(
-      TemplateResolverQueries.exportBundle,
-      exportQuery,
-      tenantB,
-    );
-    expect(second).toEqual(first);
-  });
-
-  test("a bundle with more than 50 locales is rejected before anything is written", async () => {
-    const letters = "abcdefghijklmnopqrstuvwxyz";
-    const locales = Object.fromEntries(
-      [...letters].flatMap((first) =>
-        [...letters.slice(0, 2)].map((second) => [`${first}${second}`, { body: "<p>x</p>" }]),
-      ),
-    );
-    expect(Object.keys(locales)).toHaveLength(52);
-
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      {
-        bundle: { slug: "too-many-locales", kind: "document-pdf", contentFormat: "html", locales },
-      },
-      tenantA,
-    );
-
-    expect(err.code).toBe("validation_error");
-    expect(JSON.stringify(err.details)).toContain("bundle.locales");
+    await other.call("importBundle", { bundle: first });
+    expect(await other.call<ExportedBundle>("exportBundle", target)).toEqual(first);
   });
 
   test("an existing locale blocks a second import unless overwrite is set", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle },
-      tenantA,
+    const admin = as();
+    const bundle = documentBundle();
+    await admin.call("importBundle", { bundle });
+    expect(await admin.refusal("importBundle", { bundle })).toBe(
+      "400 validation_error locale:target_exists locale:target_exists",
     );
-    const codes = (err.details as { fields: Array<{ code: string }> }).fields.map((f) => f.code);
-    expect(codes).toContain("target_exists");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.importBundle,
-      { bundle, overwrite: true },
-      tenantA,
+    await admin.call("importBundle", { bundle, overwrite: true });
+  });
+
+  test("more than 50 locales are refused", async () => {
+    const letters = [..."abcdefghijklmnopqrstuvwxyz"];
+    const codes = letters.flatMap((letter) => [`${letter}a`, `${letter}b`]);
+    expect(codes).toHaveLength(52);
+    const locales = Object.fromEntries(codes.map((code) => [code, { body: "<p>x</p>" }]));
+    const bundle = documentBundle({ locales, resources: {} });
+    expect(await as().refusal("importBundle", { bundle })).toBe(
+      "400 validation_error bundle.locales:custom",
+    );
+    const { slug } = bundle;
+    expect(await selectMany(stack.db, templateResourcesTable, { slug })).toEqual([]);
+  });
+
+  test("locales with different variables do not export", async () => {
+    const admin = as();
+    const slug = freshSlug();
+    await admin.save(mail(slug));
+    await admin.save(mail(slug, { locale: "en", variableSchema: { name: { type: "string" } } }));
+    expect(await admin.refusal("exportBundle", { slug, kind: "mail" })).toBe(
+      "400 validation_error slug:bundle_locales_differ",
     );
   });
 
-  test("a system import with resources needs a system-tenant caller", async () => {
-    const systemBundle = { ...bundle, slug: "bundle-system-doc" };
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundleSystem,
-      { bundle: systemBundle },
-      TestUsers.systemAdmin,
+  test("system images are imported and exported in the system tenant only", async () => {
+    const bundle = documentBundle();
+    expect(await system.refusal("importBundleSystem", { bundle })).toBe(
+      needsSystemTenant("bundle.resources"),
     );
-    const codes = (err.details as { fields: Array<{ code: string }> }).fields.map((f) => f.code);
-    expect(codes).toContain("system_resources_need_system_tenant");
-    await stack.http.writeOk(
-      TemplateResolverHandlers.importBundleSystem,
-      { bundle: systemBundle },
-      systemTenantAdmin,
-    );
+    await inSystemTenant.call("importBundleSystem", { bundle });
+    const target = { slug: bundle.slug, kind: bundle.kind, scope: "system" };
+    expect(await as().refusal("exportBundle", target)).toBe(needsSystemTenant("scope"));
+    await inSystemTenant.call("exportBundle", target);
   });
 
-  test("exporting a system template with resources needs a system-tenant caller", async () => {
-    const systemBundle = { ...bundle, slug: "bundle-system-export" };
-    await stack.http.writeOk(
-      TemplateResolverHandlers.importBundleSystem,
-      { bundle: systemBundle },
-      systemTenantAdmin,
-    );
-    const err = await stack.http.queryErr(
-      TemplateResolverQueries.exportBundle,
-      { slug: systemBundle.slug, kind: systemBundle.kind, scope: "system" },
-      tenantA,
-    );
-    const codes = (err.details as { fields: Array<{ code: string }> }).fields.map((f) => f.code);
-    expect(codes).toContain("system_resources_need_system_tenant");
-    await stack.http.queryOk(
-      TemplateResolverQueries.exportBundle,
-      { slug: systemBundle.slug, kind: systemBundle.kind, scope: "system" },
-      systemTenantAdmin,
-    );
-  });
-
-  test("an active system import with a publish issue in a later locale writes nothing and stores no file", async () => {
-    const slug = "bundle-publish-gate";
-    const gated = {
-      ...bundle,
-      slug,
+  test("a publish issue in a later locale writes no row and stores no file", async () => {
+    const bundle = documentBundle({
       variableSchema: { name: { type: "text", required: true } },
       locales: {
         de: { body: '<p>Hallo <span data-variable="name"></span></p>' },
         en: { body: "<p>Hello</p>" },
       },
-    };
-    const fileRefsBefore = (await selectMany(stack.db, fileRefsTable)).length;
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundleSystem,
-      { bundle: gated },
-      systemTenantAdmin,
-    );
-    const fields = (err.details as { fields: Array<{ code: string; path: string }> }).fields;
-    expect(fields.map((f) => f.code)).toEqual(["missing_required_placeholder"]);
-    expect(fields[0]?.path).toBe("locales.en.content");
-
-    const rows = await selectMany(stack.db, templateResourcesTable, {
-      tenantId: SYSTEM_TENANT_ID,
-      slug,
     });
-    expect(rows).toHaveLength(0);
-    expect(await selectMany(stack.db, fileRefsTable)).toHaveLength(fileRefsBefore);
+    const filesBefore = await selectMany(stack.db, fileRefsTable);
+    expect(await inSystemTenant.refusal("importBundleSystem", { bundle })).toBe(
+      "400 validation_error locales.en.content:missing_required_placeholder",
+    );
+    const { slug } = bundle;
+    expect(await selectMany(stack.db, templateResourcesTable, { slug })).toEqual([]);
+    expect(await selectMany(stack.db, fileRefsTable)).toHaveLength(filesBefore.length);
   });
 
-  test("import-bundle is refused for a user without TenantAdmin", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundle,
-      { bundle: { ...bundle, slug: "bundle-denied" } },
-      createTestUser({ id: 5 }),
+  test("need TenantAdmin, for the system SystemAdmin", async () => {
+    const bundle = documentBundle();
+    const member = as(userOfNewTenant(["User"]));
+    expect(await member.refusal("importBundle", { bundle })).toBe("403 access_denied");
+    expect(await as().refusal("importBundleSystem", { bundle })).toBe("403 access_denied");
+  });
+});
+
+describe("seedSystemTemplateBundle", () => {
+  const body =
+    '<div data-header><img data-resource="logo"></div><div data-content></div>' +
+    "<div data-signature><p>Gruss</p></div><div data-footer><p>Impressum</p></div>";
+  const layoutBundle = (overrides: Partial<TemplateBundle> = {}): TemplateBundle => ({
+    slug: freshSlug(),
+    kind: "mail-layout",
+    contentFormat: "html",
+    locales: { de: { body }, en: { body } },
+    resources: { logo: { fileName: "logo.png", contentType: "image/png", base64: PNG_BASE64 } },
+    pdfAttachments: {},
+    ...overrides,
+  });
+  const seed = (bundle: TemplateBundle) =>
+    seedSystemTemplateBundle(stack.db, bundle, { dispatcher: stack.dispatcher });
+  const systemFiles = () => selectMany(stack.db, fileRefsTable, { tenantId: SYSTEM_TENANT_ID });
+  const systemRow = (slug: string, locale: string) =>
+    storedRow({ tenantId: SYSTEM_TENANT_ID, slug, kind: "mail-layout", locale });
+
+  test("images need the dispatcher, the error names it", async () => {
+    await expect(seedSystemTemplateBundle(stack.db, layoutBundle())).rejects.toThrow(
+      "pass opts.dispatcher",
     );
-    expect(err.code).toBe("access_denied");
   });
 
-  test("import-bundle-system is refused for a TenantAdmin", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.importBundleSystem,
-      { bundle: { ...bundle, slug: "bundle-denied" } },
-      tenantA,
-    );
-    expect(err.code).toBe("access_denied");
+  test("stores the layout with its logo, a second run writes nothing", async () => {
+    const bundle = layoutBundle();
+    const { slug } = bundle;
+    const first = await seed(bundle);
+    expect(Object.keys(first.ids).sort()).toEqual(["de", "en"]);
+    const rows = [await systemRow(slug, "de"), await systemRow(slug, "en")];
+    expect(rows[0]?.scope).toBe("system");
+    const files = await systemFiles();
+    const { logo } = JSON.parse(rows[0]?.linkedResources ?? "{}");
+    expect(files.map((file) => file["id"])).toContain(logo);
+
+    expect((await seed(bundle)).ids).toEqual(first.ids);
+    expect([await systemRow(slug, "de"), await systemRow(slug, "en")]).toEqual(rows);
+    expect(await systemFiles()).toHaveLength(files.length);
+  });
+
+  test("a locale added later is stored, the existing row stays untouched", async () => {
+    const bundle = layoutBundle({ locales: { de: { body } } });
+    const first = await seed(bundle);
+    const before = await systemRow(bundle.slug, "de");
+    const second = await seed({ ...bundle, locales: { de: { body }, en: { body } } });
+    expect(second.ids).toEqual({ de: first.ids["de"] ?? "", en: expect.any(String) });
+    expect(await systemRow(bundle.slug, "de")).toEqual(before);
+  });
+
+  test("a title lands on the row of its locale and follows the next seed", async () => {
+    const titled = (title: string) => ({ de: { body, title }, en: { body } });
+    const bundle = layoutBundle({ resources: {}, locales: titled("Standardlayout") });
+    await seedSystemTemplateBundle(stack.db, bundle);
+    expect((await systemRow(bundle.slug, "de")).title).toBe("Standardlayout");
+    expect((await systemRow(bundle.slug, "en")).title).toBeNull();
+    const renamed = { ...bundle, locales: titled("Neues Layout") };
+    await seedSystemTemplateBundle(stack.db, renamed, { ifExists: "update" });
+    expect((await systemRow(bundle.slug, "de")).title).toBe("Neues Layout");
   });
 });

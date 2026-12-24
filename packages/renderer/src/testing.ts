@@ -55,6 +55,8 @@ export type MockDispatcherOptions = {
 
 export type MockDispatcher = Dispatcher & {
   readonly statusStore: WritableStore<DispatcherStatus>;
+  /** Everything the screen sent, in order: a single write, or each command of a batch. */
+  readonly sent: { readonly type: string; readonly payload: unknown }[];
 };
 
 function mockQueryBatch(handler: MockQueryBatchHandler): NonNullable<Dispatcher["queryBatch"]> {
@@ -69,12 +71,15 @@ export function createMockDispatcher(options: MockDispatcherOptions = {}): MockD
   // TData/TChunk exist only at the type level: the handler decides the payload, the
   // test asserts on it. The overload states the generic contract without a cast.
   // The implementations forward arguments unchanged so a spy handler records exactly the caller's arguments.
+  const sent: { type: string; payload: unknown }[] = [];
+
   function write<TData = unknown>(
     type: string,
     payload: unknown,
     opts?: WriteOpts,
   ): Promise<WriteResult<TData>>;
   async function write(...args: Parameters<MockWriteHandler>): Promise<WriteResult<unknown>> {
+    sent.push({ type: args[0], payload: args[1] });
     return writeHandler(...args);
   }
 
@@ -101,8 +106,11 @@ export function createMockDispatcher(options: MockDispatcherOptions = {}): MockD
   return {
     write,
     query,
-    batch: async (...args: Parameters<MockBatchHandler>) =>
-      options.batch ? options.batch(...args) : { isSuccess: true, results: [] },
+    sent,
+    batch: async (...args: Parameters<MockBatchHandler>) => {
+      sent.push(...args[0]);
+      return options.batch ? options.batch(...args) : { isSuccess: true, results: [] };
+    },
     ...(options.queryBatch !== undefined && { queryBatch: mockQueryBatch(options.queryBatch) }),
     stream,
     statusStore: createStore<DispatcherStatus>(options.initialStatus ?? "online"),

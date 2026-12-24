@@ -14,6 +14,7 @@ export {
   redactErrorText,
   redactUrls,
 } from "@cosmicdrift/kumiko-framework/logging";
+export { ACCOUNT_MAIL_EN } from "./account-mail-strings.ts";
 export { acknowledgedSystemDb, requireSystemDb } from "./acknowledged-system-db.ts";
 export {
   type ArchiveAndDeleteOutcome,

@@ -1,416 +1,99 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  createTestEnvelopeCipher,
-  expectErrorIncludes,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { createConfigFeature } from "../../config/index.ts";
-import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTierEngineFeature } from "../feature.ts";
-import { TierEngineHandlers, TierEngineQueries } from "../web/constants.ts";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { colleagueOf, outcomeOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { TierEngineQueries } from "../web/constants.ts";
+import { operator, tierStage } from "./tier-engine-stage.ts";
 
-// --- Setup ---
-//
-// Test isolation: each test uses its own tenant via
-// `createTestUser({ id: N, tenantId: testTenantId(N) })`. This prevents the
-// tests from sharing state, so one failure does not affect the others.
-// It also guarantees that the list test sees exactly 1 row because no other
-// test activity runs in its tenant.
+const {
+  stack,
+  create,
+  createRefusal,
+  update,
+  updateRefusal,
+  grant,
+  grantRefusal,
+  grantOf,
+  activeTier,
+  listedTiers,
+} = tierStage();
 
-let resolver: ConfigResolver;
+const ACCESS_DENIED = { code: "access_denied" };
+const newSystemAdmin = () => userOfNewTenant(["SystemAdmin"]);
+const eventTypesOf = async (tenantId: string) =>
+  (await selectMany<{ type: string }>(stack.db, eventsTable, { tenantId })).map(({ type }) => type);
 
-const configFeature = createConfigFeature();
-const tenantFeature = createTenantFeature();
-const testEncryptionKey = randomBytes(32).toString("base64");
+test("a system admin assigns a tier to its tenant and changes it", async () => {
+  const admin = newSystemAdmin();
+  expect(await activeTier(admin)).toBeNull();
 
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(testEncryptionKey);
-  resolver = createConfigResolver({ cipher: encryption });
+  const created = await create(admin, "pro");
+  expect(created).toMatchObject({ isNew: true, data: { tier: "pro" } });
+  expect(await activeTier(admin)).toBe("pro");
 
-  return {
-    features: [configFeature, tenantFeature, createTierEngineFeature()],
-    extraContext: { configResolver: resolver, configEncryption: encryption },
-  };
+  const updated = await update(admin, created.data.id, "business");
+  expect(updated).toMatchObject({ isNew: false, data: { tier: "business" } });
+  expect(await activeTier(admin)).toBe("business");
+  expect(await listedTiers(admin)).toEqual(["business"]);
 });
 
-// Per-test admin-user factory — fresh tenant per scenario.
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
-}
-
-// --- Scenario 1: create ---
-
-describe("scenario 1: create", () => {
-  test("admin creates a tier-assignment for the calling tenant", async () => {
-    const admin = adminFor(101);
-
-    const result = await stack.http.writeOk(TierEngineHandlers.create, { tier: "pro" }, admin);
-
-    const data = result!["data"] as Record<string, unknown>;
-    expect(data["tier"]).toBe("pro");
-    expect(typeof data["id"]).toBe("string");
-    expect(result!["isNew"]).toBe(true);
-  });
+test("two tenants see only their own tier", async () => {
+  const [first, second] = [newSystemAdmin(), newSystemAdmin()];
+  await create(first, "pro");
+  await create(second, "business");
+  expect([await activeTier(first), await listedTiers(first)]).toEqual(["pro", ["pro"]]);
+  expect([await activeTier(second), await listedTiers(second)]).toEqual(["business", ["business"]]);
 });
 
-// --- Scenario 2: update ---
+// A tenant admin who could write a tier would grant itself a free upgrade.
+test.each([
+  ["TenantAdmin", "200"],
+  ["User", "403 access_denied"],
+])("a %s changes no tier; reading its own ends in %s", async (role, readOutcome) => {
+  const user = userOfNewTenant([role]);
+  expect(await createRefusal(user, "pro")).toMatchObject(ACCESS_DENIED);
+  expect(await grantRefusal(user.tenantId, "pro", user)).toMatchObject(ACCESS_DENIED);
+  expect(await grantOf(user.tenantId)).toBeNull();
 
-describe("scenario 2: update", () => {
-  test("admin updates the tier value via {id, version, changes}", async () => {
-    const admin = adminFor(102);
+  const systemAdmin = colleagueOf(user, ["SystemAdmin"]);
+  const { data } = await create(systemAdmin, "free");
+  expect(await updateRefusal(user, data.id, "agency")).toMatchObject(ACCESS_DENIED);
+  expect(await activeTier(systemAdmin)).toBe("free");
 
-    const created = await stack.http.writeOk(TierEngineHandlers.create, { tier: "pro" }, admin);
-    const id = (created!["data"] as Record<string, unknown>)["id"] as string;
-
-    const updated = await stack.http.writeOk(
-      TierEngineHandlers.update,
-      { id, version: 1, changes: { tier: "business" } },
-      admin,
-    );
-
-    const data = updated!["data"] as Record<string, unknown>;
-    expect(data["tier"]).toBe("business");
-    expect(updated!["isNew"]).toBe(false);
-  });
+  const { getActiveTier, list, getTenantTier } = TierEngineQueries;
+  const read = async (query: string, payload: object = {}) =>
+    outcomeOf(await stack.http.query(query, payload, user));
+  expect(await read(getActiveTier)).toBe(readOutcome);
+  expect(await read(list)).toBe(readOutcome);
+  expect(await read(getTenantTier, { tenantId: user.tenantId })).toBe("403 access_denied");
 });
 
-// --- Scenario 3: get-active-tier ---
+describe("granting a tier to another tenant", () => {
+  test("writes to that tenant, marked as granted by hand", async () => {
+    const target = userOfNewTenant();
+    const { tenantId } = target;
+    expect(await grant(tenantId, "pro")).toEqual({ tenantId, tier: "pro", isNew: true });
+    expect(await activeTier(target)).toBe("pro");
+    expect(await grantOf(tenantId)).toMatchObject({ tier: "pro", source: "manual" });
+    expect(await eventTypesOf(tenantId)).toEqual(["tier-assignment.created"]);
 
-describe("scenario 3: get-active-tier", () => {
-  test("returns the current tier for the calling tenant", async () => {
-    const admin = adminFor(103);
-    await stack.http.writeOk(TierEngineHandlers.create, { tier: "starter" }, admin);
-
-    const result = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getActiveTier,
-      {},
-      admin,
-    );
-
-    expect(result).not.toBeNull();
-    expect(result!["tier"]).toBe("starter");
+    expect(await activeTier(operator)).toBeNull();
+    expect(await eventTypesOf(operator.tenantId)).toEqual([]);
   });
 
-  test("returns null when no tier is set for the calling tenant", async () => {
-    const adminWithoutTier = adminFor(104);
-
-    const result = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getActiveTier,
-      {},
-      adminWithoutTier,
-    );
-
-    expect(result).toBeNull();
-  });
-});
-
-// --- Scenario 4: list (auto tenant-scoped) ---
-
-describe("scenario 4: list", () => {
-  test("returns the tier-assignment(s) for the calling tenant only", async () => {
-    const admin = adminFor(105);
-    await stack.http.writeOk(TierEngineHandlers.create, { tier: "team" }, admin);
-
-    const result = await stack.http.queryOk<{
-      rows: Record<string, unknown>[];
-      nextCursor: string | null;
-    }>(TierEngineQueries.list, {}, admin);
-
-    expect(Array.isArray(result.rows)).toBe(true);
-    expect(result.rows.length).toBe(1);
-    expect(result.rows[0]!["tier"]).toBe("team");
-  });
-});
-
-// --- Scenario 5: tenant isolation (Kern-Versprechen) ---
-
-describe("scenario 5: tenant isolation", () => {
-  test("two tenants have independent tier-assignments — no cross-bleed", async () => {
-    const adminA = adminFor(201);
-    const adminB = adminFor(202);
-
-    await stack.http.writeOk(TierEngineHandlers.create, { tier: "pro" }, adminA);
-    await stack.http.writeOk(TierEngineHandlers.create, { tier: "business" }, adminB);
-
-    const tierA = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getActiveTier,
-      {},
-      adminA,
-    );
-    const tierB = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getActiveTier,
-      {},
-      adminB,
-    );
-
-    expect(tierA!["tier"]).toBe("pro");
-    expect(tierB!["tier"]).toBe("business");
-
-    // List as A returns only A's row, never B's.
-    const listA = await stack.http.queryOk<{
-      rows: Record<string, unknown>[];
-      nextCursor: string | null;
-    }>(TierEngineQueries.list, {}, adminA);
-    expect(listA.rows.length).toBe(1);
-    expect(listA.rows[0]!["tier"]).toBe("pro");
-
-    const listB = await stack.http.queryOk<{
-      rows: Record<string, unknown>[];
-      nextCursor: string | null;
-    }>(TierEngineQueries.list, {}, adminB);
-    expect(listB.rows.length).toBe(1);
-    expect(listB.rows[0]!["tier"]).toBe("business");
-  });
-});
-
-// --- Scenario 6: access control (negative tests) ---
-
-describe("scenario 6: access control", () => {
-  test("normal User (no admin role) cannot create a tier-assignment", async () => {
-    const normalUser = TestUsers.user; // tenant 1, role: User
-
-    const error = await stack.http.writeErr(TierEngineHandlers.create, { tier: "pro" }, normalUser);
-
-    expectErrorIncludes(error, "access_denied");
+  test("a second time changes the same assignment", async () => {
+    const target = userOfNewTenant();
+    await grant(target.tenantId, "pro");
+    const again = await grant(target.tenantId, "business");
+    expect(again).toMatchObject({ isNew: false, tier: "business" });
+    expect(await grantOf(target.tenantId)).toMatchObject({ tier: "business" });
+    expect(await listedTiers(target)).toEqual(["business"]);
   });
 
-  test("normal User cannot update a tier-assignment", async () => {
-    const admin = adminFor(301);
-    const created = await stack.http.writeOk(TierEngineHandlers.create, { tier: "pro" }, admin);
-    const id = (created!["data"] as Record<string, unknown>)["id"] as string;
-
-    // Same tenant as admin (tenant 301), but a User role instead of admin.
-    const normalUserSameTenant = createTestUser({
-      id: 302,
-      tenantId: testTenantId(301),
-      roles: ["User"],
-    });
-
-    const error = await stack.http.writeErr(
-      TierEngineHandlers.update,
-      { id, version: 1, changes: { tier: "business" } },
-      normalUserSameTenant,
-    );
-
-    expectErrorIncludes(error, "access_denied");
-  });
-
-  test("TenantAdmin (without SystemAdmin) cannot create a tier-assignment — self-upgrade protection", async () => {
-    // Changing the tier is controlled by platform billing: a TenantAdmin must
-    // not set its own tier, or it could grant itself a free upgrade.
-    const tenantAdmin = createTestUser({
-      id: 310,
-      tenantId: testTenantId(310),
-      roles: ["TenantAdmin"],
-    });
-
-    const error = await stack.http.writeErr(
-      TierEngineHandlers.create,
-      { tier: "pro" },
-      tenantAdmin,
-    );
-
-    expectErrorIncludes(error, "access_denied");
-  });
-
-  test("TenantAdmin cannot update a tier-assignment", async () => {
-    const sysadmin = createTestUser({
-      id: 311,
-      tenantId: testTenantId(311),
-      roles: ["SystemAdmin"],
-    });
-    const created = await stack.http.writeOk(TierEngineHandlers.create, { tier: "free" }, sysadmin);
-    const id = (created!["data"] as Record<string, unknown>)["id"] as string;
-
-    // Same tenant, but only a TenantAdmin, so the user must not change the tier.
-    const tenantAdmin = createTestUser({
-      id: 312,
-      tenantId: testTenantId(311),
-      roles: ["TenantAdmin"],
-    });
-
-    const error = await stack.http.writeErr(
-      TierEngineHandlers.update,
-      { id, version: 1, changes: { tier: "agency" } },
-      tenantAdmin,
-    );
-
-    expectErrorIncludes(error, "access_denied");
-  });
-
-  test("SystemAdmin (without TenantAdmin) CAN create a tier-assignment", async () => {
-    const sysadmin = createTestUser({
-      id: 313,
-      tenantId: testTenantId(313),
-      roles: ["SystemAdmin"],
-    });
-
-    const result = await stack.http.writeOk(TierEngineHandlers.create, { tier: "team" }, sysadmin);
-
-    expect((result!["data"] as Record<string, unknown>)["tier"]).toBe("team");
-  });
-
-  test("query handlers carry the admin-only access rule (config-level check)", () => {
-    // (see Scenario 7 for the set-tenant-tier/get-tenant-tier reads)
-    // Read-access is enforced by the same role-rule set on the query handler.
-    // We assert the rule is registered correctly — covers regression when
-    // someone changes adminAccess to openToAll without noticing.
-    const listRule = stack.registry.getQueryHandler(TierEngineQueries.list)?.access;
-    const activeTierRule = stack.registry.getQueryHandler(TierEngineQueries.getActiveTier)?.access;
-
-    expect(listRule).toBeDefined();
-    expect(activeTierRule).toBeDefined();
-    // Roles array contains TenantAdmin + SystemAdmin (no anonymous, no User).
-    expect(JSON.stringify(listRule)).toMatch(/TenantAdmin/);
-    expect(JSON.stringify(listRule)).toMatch(/SystemAdmin/);
-    expect(JSON.stringify(activeTierRule)).toMatch(/TenantAdmin/);
-    expect(JSON.stringify(activeTierRule)).toMatch(/SystemAdmin/);
-  });
-});
-
-// --- Scenario 7: manual cross-tenant tier grant (set-tenant-tier) ---
-//
-// A key security boundary: a SystemAdmin in their own tenant can set the
-// tier of a FOREIGN tenant without a billing purchase.
-// The event must be written to the target tenant's stream, not the admin's,
-// carry `source: "manual"`, and be accessible only to SystemAdmin.
-
-type SetTenantTierResult = { tenantId: string; tier: string; isNew: boolean };
-
-describe("scenario 7: cross-tenant manual grant", () => {
-  test("SystemAdmin sets a FOREIGN tenant's tier — lands in the target stream, source=manual", async () => {
-    const adminTenant = testTenantId(401);
-    const targetTenant = testTenantId(402);
-    const sysadmin = createTestUser({ id: 401, tenantId: adminTenant, roles: ["SystemAdmin"] });
-
-    const result = await stack.http.writeOk<SetTenantTierResult>(
-      TierEngineHandlers.setTenantTier,
-      { tenantId: targetTenant, tier: "pro" },
-      sysadmin,
-    );
-    expect(result.tenantId).toBe(targetTenant);
-    expect(result.tier).toBe("pro");
-    expect(result.isNew).toBe(true);
-
-    // This proves that the event is in the target stream: an admin IN the target
-    // tenant reads its own get-active-tier (own-tenant-scoped) and sees "pro".
-    const targetAdmin = createTestUser({ id: 402, tenantId: targetTenant, roles: ["TenantAdmin"] });
-    const seenByTarget = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getActiveTier,
-      {},
-      targetAdmin,
-    );
-    expect(seenByTarget!["tier"]).toBe("pro");
-
-    // get-tenant-tier (cross-tenant Read, SystemAdmin) returns source=manual.
-    const grant = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getTenantTier,
-      { tenantId: targetTenant },
-      sysadmin,
-    );
-    expect(grant!["tier"]).toBe("pro");
-    expect(grant!["source"]).toBe("manual");
-
-    // The admin's own tenant remains unchanged; no tier is leaked there.
-    const seenByAdmin = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getActiveTier,
-      {},
-      sysadmin,
-    );
-    expect(seenByAdmin).toBeNull();
-  });
-
-  test("upsert is idempotent — second set updates the same aggregate (isNew:false)", async () => {
-    const sysadmin = createTestUser({
-      id: 410,
-      tenantId: testTenantId(410),
-      roles: ["SystemAdmin"],
-    });
-    const target = testTenantId(411);
-
-    const first = await stack.http.writeOk<SetTenantTierResult>(
-      TierEngineHandlers.setTenantTier,
-      { tenantId: target, tier: "pro" },
-      sysadmin,
-    );
-    expect(first.isNew).toBe(true);
-
-    const second = await stack.http.writeOk<SetTenantTierResult>(
-      TierEngineHandlers.setTenantTier,
-      { tenantId: target, tier: "business" },
-      sysadmin,
-    );
-    expect(second.isNew).toBe(false);
-    expect(second.tier).toBe("business");
-
-    const grant = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getTenantTier,
-      { tenantId: target },
-      sysadmin,
-    );
-    expect(grant!["tier"]).toBe("business");
-  });
-
-  test("source default is rejected — a manual grant can only be manual or billing", async () => {
-    const sysadmin = createTestUser({
-      id: 415,
-      tenantId: testTenantId(415),
-      roles: ["SystemAdmin"],
-    });
-    const target = testTenantId(416);
-
-    const error = await stack.http.writeErr(
-      TierEngineHandlers.setTenantTier,
-      { tenantId: target, tier: "pro", source: "default" },
-      sysadmin,
-    );
-    expectErrorIncludes(error, "validation");
-
-    const grant = await stack.http.queryOk<Record<string, unknown> | null>(
-      TierEngineQueries.getTenantTier,
-      { tenantId: target },
-      sysadmin,
-    );
-    expect(grant).toBeNull();
-  });
-
-  test("TenantAdmin cannot set a foreign tenant's tier — fail-closed", async () => {
-    const tenantAdmin = createTestUser({
-      id: 420,
-      tenantId: testTenantId(420),
-      roles: ["TenantAdmin"],
-    });
-
-    const error = await stack.http.writeErr(
-      TierEngineHandlers.setTenantTier,
-      { tenantId: testTenantId(421), tier: "pro" },
-      tenantAdmin,
-    );
-    expectErrorIncludes(error, "access_denied");
-  });
-
-  test("normal User cannot set a tier and cannot read get-tenant-tier", async () => {
-    const normalUser = TestUsers.user;
-
-    const writeError = await stack.http.writeErr(
-      TierEngineHandlers.setTenantTier,
-      { tenantId: testTenantId(431), tier: "pro" },
-      normalUser,
-    );
-    expectErrorIncludes(writeError, "access_denied");
-
-    const res = await stack.http.query(
-      TierEngineQueries.getTenantTier,
-      { tenantId: testTenantId(431) },
-      normalUser,
-    );
-    expect(res.status).toBe(403);
+  test("cannot pass itself off as the default of a new tenant", async () => {
+    const { tenantId } = userOfNewTenant();
+    const refusal = await grantRefusal(tenantId, "pro", operator, "default");
+    expect(refusal).toMatchObject({ code: "validation_error" });
+    expect(await grantOf(tenantId)).toBeNull();
   });
 });
