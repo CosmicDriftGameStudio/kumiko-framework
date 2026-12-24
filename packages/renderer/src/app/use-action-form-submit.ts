@@ -117,11 +117,10 @@ export function useActionFormSubmit({
           .then(show)
           .catch(() => show(formatSummaryParams(values, locale)));
       };
-      const showSuccessBox = (text: string): void => {
+      const showSuccessBox = (text: string | undefined): void => {
         if (successSequence.current !== sequence) return;
         const { data } = result;
-        setSuccess({
-          text,
+        const content = {
           links: resolveSuccessLinks(
             screen.successLinks,
             data,
@@ -140,11 +139,19 @@ export function useActionFormSubmit({
             translate,
           ),
           downloads: parseActionFormDownloads(data),
-        });
+        };
+        const hasContent = Object.values(content).some((entries) => entries.length > 0);
+        if (text !== undefined || hasContent) setSuccess({ text, ...content });
       };
-      // A redirect or a closing drawer leaves the form, so the success box would never be seen: toast the message.
-      if (redirect !== undefined || onSuccess !== undefined) {
-        const undo = undoActionOf(screen.undo, result.data);
+      const undo = undoActionOf(screen.undo, result.data);
+      // A redirect or a closing drawer leaves the form, so the success box would never be seen, and
+      // the box has no undo button: both cases toast the message.
+      const toastsMessage =
+        screen.successMessage !== undefined &&
+        (redirect !== undefined ||
+          onSuccess !== undefined ||
+          (undo !== undefined && notify !== undefined));
+      if (toastsMessage) {
         resolveMessage((text) =>
           notify?.({ tone: "success", text, ...(undo !== undefined && { action: undo }) }),
         );
@@ -163,7 +170,9 @@ export function useActionFormSubmit({
       // Without a redirect the form stays put; returnTo only replaces an existing
       // navigation, and never one to a record screen (see redirectTargetsRecord).
       if (redirect === undefined) {
-        if (screen.successMessage !== undefined) {
+        if (toastsMessage) {
+          showSuccessBox(undefined);
+        } else if (screen.successMessage !== undefined) {
           resolveMessage(showSuccessBox);
         } else if (showsDefaultSuccess(screen, result.data)) {
           showSuccessBox(translate("kumiko.actionForm.success"));

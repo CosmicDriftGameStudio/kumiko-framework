@@ -540,6 +540,19 @@ describe("NotificationSettingsScreen", () => {
     expect(actionTrigger().textContent).not.toContain("Never");
   });
 
+  test("a failed save reads the server state again", async () => {
+    let reads = 0;
+    const server = fakeServer({ failWrites: true });
+    const user = mount(server, undefined, async () => {
+      reads += 1;
+    });
+    await screen.findByText("Action needed");
+    const before = reads;
+    await pick(user, "notification-action-email", "never");
+    await screen.findByText("Could not save");
+    expect(reads).toBeGreaterThan(before);
+  });
+
   test("with one workspace there is no scope card and the write stays in the current workspace", async () => {
     const { server, user } = await open();
     expect(screen.queryByText("Applies to")).toBeNull();

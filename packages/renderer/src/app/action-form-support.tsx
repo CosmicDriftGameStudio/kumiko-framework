@@ -227,7 +227,8 @@ export type ResolvedSuccessItem = {
 };
 
 export type ActionFormSuccessState = {
-  readonly text: string;
+  /** Undefined where a toast already says it. */
+  readonly text: string | undefined;
   readonly links: readonly ResolvedSuccessLink[];
   readonly facts: readonly ResolvedSuccessFact[];
   /** Per-entry hints; while any is shown they replace `text`. */
@@ -486,7 +487,9 @@ export function ActionFormSuccessBanner({
   const banner = (
     <Banner variant="info" testId="action-form-success">
       <Grid columns={1}>
-        {items.length === 0 && <Text testId="action-form-success-text">{success.text}</Text>}
+        {items.length === 0 && success.text !== undefined && (
+          <Text testId="action-form-success-text">{success.text}</Text>
+        )}
         <ActionFormFacts facts={success.facts} />
         {downloads.map((download, position) => (
           <Button

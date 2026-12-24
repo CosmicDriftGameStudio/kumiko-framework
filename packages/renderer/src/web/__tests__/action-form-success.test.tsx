@@ -1,9 +1,12 @@
 // What an actionForm shows after a submit: message, facts, items, links, downloads or a redirect.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { TextFileSaverProvider } from "../../index.ts";
+import { ToastActionNotifier } from "../app/toast-action-notifier.tsx";
 import { saveCsvTextAsFile, saveTextAsFile } from "../lib/save-text-file.ts";
+import { ToastProvider } from "../primitives/toast.tsx";
 import {
   type FormSetup,
   type FormSpec,
@@ -90,6 +93,41 @@ describe("message box", () => {
       },
     );
     await waitFor(() => expect(part("")?.textContent).toBe(`Assigned: ${label} / Ada`));
+  });
+});
+
+describe("undo on a form that stays", () => {
+  const undoable: Partial<FormSpec> = {
+    successMessage: "demo.saved",
+    undo: { handler: "demo:write:undo", payloadField: "token" },
+  };
+
+  const toasts: FormSetup = {
+    frame: (view) => (
+      <ToastProvider>
+        <ToastActionNotifier>{view}</ToastActionNotifier>
+      </ToastProvider>
+    ),
+  };
+
+  test("the message is a toast with undo, not a box", async () => {
+    const { dispatcher } = await submitted(undoable, { token: { id: "p1" } }, toasts);
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    await waitFor(() =>
+      expect(dispatcher.sent.at(-1)).toEqual({ type: "demo:write:undo", payload: { id: "p1" } }),
+    );
+    expect(part("")).toBeNull();
+  });
+
+  test("links stay in the box, the message is only in the toast", async () => {
+    await submitted(
+      { ...undoable, successLinks: [{ screen: "pair-list", label: "demo.list" }] },
+      { token: { id: "p1" } },
+      toasts,
+    );
+    await screen.findByRole("button", { name: /undo/i });
+    expect((await findPart("")).textContent).toContain("Back to list");
+    expect(part("-text")).toBeNull();
   });
 });
 

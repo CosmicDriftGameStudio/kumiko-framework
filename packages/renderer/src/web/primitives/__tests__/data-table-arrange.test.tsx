@@ -164,6 +164,41 @@ describe("DataTable arranging rows", () => {
     });
   });
 
+  test.each([
+    ["ArrowDown", "s2", { parentId: "r2", beforeId: null }],
+    ["ArrowUp", "s3", { parentId: "r1", beforeId: null }],
+  ])("%s leads a sub-row across the edge of its group", (key, id, target) => {
+    const move = mock<ArrangeApi["move"]>(async () => true);
+    const api = { hint: undefined, move };
+    const subRows: Readonly<Record<string, readonly string[]>> = {
+      r1: ["s1", "s2"],
+      r2: ["s3"],
+    };
+    render(
+      <ArrangeProvider api={api}>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          testId="t"
+          expandedRowIds={new Set(key === "ArrowDown" ? ["r1"] : ["r1", "r2"])}
+          onToggleRowExpanded={() => {}}
+          renderExpandedRow={(row) => (
+            <ArrangeProvider api={api} parentId={row.id}>
+              <DataTable
+                columns={columns}
+                rows={(subRows[row.id] ?? []).map((sub) => ({ id: sub, values: { name: sub } }))}
+              />
+            </ArrangeProvider>
+          )}
+        />
+      </ArrangeProvider>,
+    );
+    layOutRows(key === "ArrowDown" ? ["r1", "s1", "s2", "r2"] : ["r1", "s1", "s2", "r2", "s3"]);
+
+    fireEvent.keyDown(gripOf(id), { key });
+    expect(move.mock.calls[0]?.[0].to).toEqual(target);
+  });
+
   test("the toolbar unfolds every row at once", () => {
     const onExpandedRowsChange = mock();
     renderArranged({

@@ -541,7 +541,7 @@ function EntityListBody({
     ]);
   }, [refreshFacetCounts, refreshListAfterWrite, refetchCreateCap, screen.createCap]);
   // Bumped after a write that ran outside the sub-list (drawer submit, title-row
-  // action, an action of the outer row) so open sub-lists remount and reload.
+  // action, an action of the outer row) so open sub-lists reload.
   const [expansionEpoch] = useState(createExpansionEpoch);
   const refreshAfterRowAction = useCallback(async () => {
     expansionEpoch.bump();
@@ -737,6 +737,8 @@ function EntityListBody({
 
   const narrowed =
     activeNamedFilter !== undefined || isListNarrowed(urlState.q, urlState.filters, defaultFilters);
+  // A default filter hides rows too, although the user narrowed nothing.
+  const hidesRows = activeNamedFilter !== undefined || isListNarrowed(urlState.q, urlState.filters);
   const storedOrderShown = showsStoredOrder({
     infinite: useInfinite,
     hasMore: listRows.infinite?.hasMore,
@@ -745,7 +747,7 @@ function EntityListBody({
     limit,
     trashActive,
     grouped: listTable.groupField !== undefined,
-    narrowed,
+    narrowed: hidesRows,
     sort: urlState.sort,
   });
   const arrangeApi = useArrangeApi(

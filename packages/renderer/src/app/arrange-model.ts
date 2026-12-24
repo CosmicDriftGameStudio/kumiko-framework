@@ -86,3 +86,41 @@ export function arrangePositionOf(
 export function isSameArrangePosition(a: ArrangePosition, b: ArrangePosition): boolean {
   return a.parentId === b.parentId && a.beforeId === b.beforeId;
 }
+
+const JUST_BELOW_MIDDLE = 0.75;
+const LAST_OF_ROW = 0.99;
+
+/** One place up or down for people who cannot drag; undefined at the end of the way.
+ *  `rows` come in display order, each of height one. */
+export function arrangeStep(
+  rows: readonly ArrangeRow[],
+  movedId: string,
+  direction: "up" | "down",
+): ArrangePosition | undefined {
+  const moved = rows.find((row) => row.id === movedId);
+  if (moved === undefined) return undefined;
+  const step = direction === "up" ? -1 : 1;
+  if (moved.parentId === null) {
+    const groups = rows.filter((row) => row.parentId === null);
+    const neighbour = groups[groups.indexOf(moved) + step];
+    if (neighbour === undefined) return undefined;
+    const lastOfBlock =
+      rows.filter((row) => row.id === neighbour.id || row.parentId === neighbour.id).at(-1) ??
+      neighbour;
+    const y = direction === "up" ? neighbour.top : lastOfBlock.top + LAST_OF_ROW;
+    return arrangeTargetAt(rows, movedId, y);
+  }
+  const index = rows.indexOf(moved);
+  const neighbour = rows[index + step];
+  if (neighbour === undefined) return undefined;
+  if (direction === "down") {
+    const y = neighbour.parentId === null ? neighbour.top : neighbour.top + JUST_BELOW_MIDDLE;
+    return arrangeTargetAt(rows, movedId, y);
+  }
+  if (neighbour.parentId !== null) return arrangeTargetAt(rows, movedId, neighbour.top);
+  // Above the first sub-row stands its own parent, so the step leads to the end of the group before.
+  const endOfGroupBefore = rows[index - 2];
+  return endOfGroupBefore === undefined
+    ? undefined
+    : arrangeTargetAt(rows, movedId, endOfGroupBefore.top + JUST_BELOW_MIDDLE);
+}

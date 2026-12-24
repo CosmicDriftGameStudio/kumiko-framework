@@ -35,7 +35,6 @@ export function usePreferenceSave({
   tenants,
   selected,
   refetch,
-  refetchAfterFailure,
   names,
   savedTitle,
   notify,
@@ -46,7 +45,6 @@ export function usePreferenceSave({
   /** The administrations a choice applies to; marketing always applies to all `tenants`. */
   readonly selected: readonly TenantRef[];
   readonly refetch: () => Promise<void>;
-  readonly refetchAfterFailure: boolean;
   readonly names: (list: readonly string[]) => string;
   readonly savedTitle: (affected: readonly TenantRef[], wholeAccount: boolean) => string;
   readonly notify: (notice: PreferenceNotice) => void;
@@ -128,7 +126,7 @@ export function usePreferenceSave({
       mode,
       wholeAccount ? null : affected.map((tenant) => tenant.tenantId),
     );
-    if (result.isSuccess || refetchAfterFailure) await refetch();
+    await refetch();
     setPending(({ [key]: _done, ...rest }) => rest);
     if (!result.isSuccess) {
       notify({

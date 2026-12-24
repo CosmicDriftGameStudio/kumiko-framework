@@ -14,6 +14,7 @@ import {
   type ArrangePosition,
   type ArrangeRow,
   arrangePositionOf,
+  arrangeStep,
   arrangeTargetAt,
   isSameArrangePosition,
 } from "../../../app/arrange-model.ts";
@@ -274,22 +275,6 @@ export const ARRANGE_ROW_CLASS = cn(
   "data-[arrange-line=bottom]:shadow-[inset_0_-2px_0_var(--color-primary)] data-[arrange-line=bottom]:[&>td]:shadow-[inset_0_-2px_0_var(--color-primary)]",
 );
 
-function neighbourPosition(
-  rows: readonly ArrangeRow[],
-  id: string,
-  step: -1 | 1,
-): ArrangePosition | undefined {
-  const parentId = rows.find((row) => row.id === id)?.parentId;
-  if (parentId === undefined) return undefined;
-  const siblings = rows
-    .filter((row) => row.parentId === parentId)
-    .toSorted((a, b) => a.top - b.top);
-  const index = siblings.findIndex((row) => row.id === id);
-  if (siblings[index + step] === undefined) return undefined;
-  // Moving down means standing before the sibling after the next one.
-  return { parentId, beforeId: siblings[step === -1 ? index - 1 : index + 2]?.id ?? null };
-}
-
 export function RowArrangeGrip({
   rowId,
   label,
@@ -353,7 +338,11 @@ export function RowArrangeGrip({
     if (board === null) return;
     const rows = board.rows();
     const from = arrangePositionOf(rows, rowId);
-    const to = neighbourPosition(rows, rowId, event.key === "ArrowUp" ? -1 : 1);
+    // arrangeStep counts in rows of height one, whatever their height on screen.
+    const ordered = rows
+      .toSorted((a, b) => a.top - b.top)
+      .map((row, index) => ({ ...row, top: index, height: 1 }));
+    const to = arrangeStep(ordered, rowId, event.key === "ArrowUp" ? "up" : "down");
     if (from === undefined || to === undefined) return;
     board.focusId.current = rowId;
     move(from, to);

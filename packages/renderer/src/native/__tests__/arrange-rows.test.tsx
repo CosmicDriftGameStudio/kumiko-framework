@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import type { ArrangeApi, ArrangeMove } from "../../app/arrange-context.tsx";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 import { act, fireEvent, screen, waitFor, within } from "../../web/__tests__/test-utils.tsx";
@@ -14,7 +14,8 @@ import {
 const { ArrangeProvider } = await import("../../app/arrange-context.tsx");
 const { useArrangeBoard } = await import("../arrange-board.tsx");
 const { stepAccessibilityProps } = await import("../arrange-rows.tsx");
-const { arrangeRowsOf, arrangeStep } = await import("../arrange-step.ts");
+const { arrangeStep } = await import("../../app/arrange-model.ts");
+const { arrangeRowsOf } = await import("../arrange-step.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { RowDetailView } = await import("../row-detail.tsx");
@@ -153,6 +154,11 @@ beforeEach(() => {
   handles.clear();
 });
 
+function MountProbe({ onMount }: { readonly onMount: () => void }): ReactNode {
+  useEffect(() => onMount(), [onMount]);
+  return <span />;
+}
+
 describe("a list whose rows can be arranged", () => {
   test("only then a row has a handle, and the hint stands above the list", () => {
     const { bar, arrange } = renderBoxes(undefined);
@@ -162,6 +168,22 @@ describe("a list whose rows can be arranged", () => {
     arrange(arrangeApi().api);
     expect(screen.getByTestId("arrange-handle-a").getAttribute("aria-label")).toContain("Alpha");
     expect(screen.getByTestId("arrange-hint").textContent).toBe("Hold the handle to sort");
+  });
+
+  test("starting to arrange keeps the list mounted", () => {
+    const onMount = mock();
+    const list = (api: ArrangeApi | undefined) => (
+      <ArrangeProvider api={api}>
+        <NativeDataTable
+          columns={columns}
+          rows={boxes}
+          headerSlot={<MountProbe onMount={onMount} />}
+        />
+      </ArrangeProvider>
+    );
+    const view = renderNative(list(undefined), { controls });
+    view.update(list(arrangeApi().api));
+    expect(onMount).toHaveBeenCalledTimes(1);
   });
 
   test("the count stands beside the title, a row without sub-rows has nothing to open", () => {

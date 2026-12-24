@@ -18,7 +18,8 @@ export type ArrangeMove = {
 
 export type ArrangeApi = {
   readonly hint: string | undefined;
-  /** Resolves once the lists show the new order; false: nothing was stored. */
+  /** Resolves once the outer list shows the new order, open sub-lists reload on their own;
+   *  false: nothing was stored. */
   readonly move: (move: ArrangeMove) => Promise<boolean>;
 };
 
