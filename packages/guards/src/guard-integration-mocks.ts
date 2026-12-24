@@ -32,12 +32,8 @@ export const MOCK_EXEMPTION_REASONS: Readonly<Record<string, string>> = {
     "pass-through spy on the rebuild read query to assert the batch size and the advancing keyset cursor, which leave no trace in the rebuilt rows; the rebuild, the events and the projection table are real.",
   "samples/recipes/auth-claims/src/__tests__/feature.integration.test.ts":
     "spies the logger to assert a drift-warning side-channel; the stack itself is real (setupTestStack).",
-  "packages/dev-server/src/__tests__/schema-apply.integration.test.ts":
-    "spies console.warn to assert the 522/3 unmatched-rebuild-table warning fires; the schema apply + DB migration are real.",
   "packages/bundled-features/src/user-data-rights/__tests__/run-export-jobs.integration.test.ts":
     "spies console.warn to assert a cleanup-failure warning fires; the job run + DB state are real (setupTestStack).",
-  "packages/dev-server/src/__tests__/run-dev-app.integration.test.ts":
-    "spies console.warn to assert the missing-sessionStore boot warning fires (#2027); runDevApp itself boots for real (server, DB).",
 };
 
 const SCAN: ScanSpec = {

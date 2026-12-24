@@ -74,7 +74,10 @@ describe("observabilityMiddleware route label", () => {
 
     expect(statuses).toEqual([404, 404]);
     expect(spans.map((span) => span.name)).toEqual(["GET unmatched", "GET unmatched"]);
-    expect(spans.map((span) => span.attributes["http.route"])).toStrictEqual(["unmatched", "unmatched"]);
+    expect(spans.map((span) => span.attributes["http.route"])).toStrictEqual([
+      "unmatched",
+      "unmatched",
+    ]);
     expect(metricRoutes).toStrictEqual(["unmatched"]);
     expect(emitted).not.toMatch(/qqq|zzz/);
   });
