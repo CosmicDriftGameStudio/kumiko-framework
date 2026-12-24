@@ -12,6 +12,7 @@ import {
   search,
   shown,
   toggle,
+  withSearch,
 } from "./_nav-tree-stage.tsx";
 import { renderWithSidebar, screen } from "./test-utils.tsx";
 
@@ -76,7 +77,7 @@ describe("NavTree collapse state", () => {
   });
 
   test("the search opens everything temporarily, clearing it restores the state", () => {
-    mountTree(twoContainers);
+    mountTree(withSearch(twoContainers));
     toggle("AList");
     search("AChild");
     expect(shown("AChild")).toEqual(["AChild"]);
@@ -150,7 +151,7 @@ describe.each(["plain", "default"] as const)("NavTree collapsible group, %s shel
   });
 
   test("the search shows a match inside the closed group", () => {
-    mountTree(schema, outside);
+    mountTree(withSearch(schema), outside);
     toggle("Area");
     search("CompanyEntry");
     expect(isGroupOpen()).toBe(true);

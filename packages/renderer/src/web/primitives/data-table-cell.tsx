@@ -12,6 +12,7 @@ import {
   isEmptyCellValue,
   NUMERIC_COLUMN_TYPES,
 } from "../../headless/cell-text.ts";
+import { dueLabel } from "../../headless/format/day-label.ts";
 import { isHttpOrSameOriginFileUrl } from "../../headless/format/escape.ts";
 import type {
   CellLink,
@@ -477,8 +478,24 @@ function pillList(
 function renderDisplayCell(cell: DataTableCellProps): ReactNode | undefined {
   const { display, value, row, badgeToneField, badgeDot, emptyPlaceholder, link } = cell;
   // A column renderer skips the generic empty-cell path, so a pill or button would otherwise wrap nothing.
-  if ((display === "badge" || display === "button") && isEmptyCellValue(value)) {
+  if (display !== undefined && isEmptyCellValue(value)) {
     return <EmptyCell placeholder={emptyPlaceholder} />;
+  }
+  if (display === "due") {
+    const due = dueLabel(
+      value,
+      serverNowMs(),
+      cell.locale ?? "en",
+      cell.translate ?? ((key) => key),
+    );
+    if (due === undefined) return undefined;
+    return due.tone === undefined ? (
+      due.text
+    ) : (
+      <StatusBadge tone={due.tone} dot={false}>
+        {due.text}
+      </StatusBadge>
+    );
   }
   if (display === "badge") {
     return (

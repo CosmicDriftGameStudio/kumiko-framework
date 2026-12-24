@@ -1,9 +1,10 @@
 import type { DashboardListPanel } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useContext, useMemo } from "react";
-import { DrawerHost, type DrawerLikeAction, useDrawerAction } from "../../app/action-form-body.tsx";
+import { type DrawerLikeAction, useDrawerAction } from "../../app/action-form-body.tsx";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import { renderDetailInDrawer } from "../../app/projection-detail-body.tsx";
+import { renderProjectionDrawerHost } from "../../app/projection-drawer-host.tsx";
 import { lastSegment } from "../../app/qn.ts";
 import type { CellLink, Translate } from "../../headless/index.ts";
 import { useAppFeatures, useUserRoles } from "../../index.ts";
@@ -11,14 +12,15 @@ import { DashboardQueryContext } from "./dashboard-shared.tsx";
 
 type RowLinkResolver = (row: Readonly<Record<string, unknown>>) => CellLink | undefined;
 
-/** Rows of a `presentation: "popup"` rowLink open their record in a popup; href stays the page for new tab and copy. */
-export function useRowLinkPopup(input: {
+/** The drawer of a list panel: drawer rowActions, and the popup of a `presentation: "popup"` rowLink (href stays the page for new tab and copy). */
+export function useListPanelDrawer(input: {
   readonly panel: DashboardListPanel;
   readonly label: string;
   readonly featureName: string;
   readonly translate: Translate;
 }): {
   readonly withPopup: (resolve: RowLinkResolver) => RowLinkResolver;
+  readonly openDrawer: ReturnType<typeof useDrawerAction>["openDrawer"];
   readonly popupHost: ReactNode;
 } {
   const { panel, label, featureName, translate } = input;
@@ -34,8 +36,8 @@ export function useRowLinkPopup(input: {
       },
     [appFeatures, featureName],
   );
-  const { drawerAction, drawerScreen, drawerRecordId, openDrawer, closeDrawer } =
-    useDrawerAction(schema);
+  const drawer = useDrawerAction(schema);
+  const { openDrawer } = drawer;
   const { rowLink } = panel;
   const popupScreen = rowLink?.presentation === "popup" ? rowLink.screen : undefined;
   const popupParamField = rowLink?.presentation === "popup" ? rowLink.paramField : undefined;
@@ -59,22 +61,17 @@ export function useRowLinkPopup(input: {
       },
     [action, popupParamField, openDrawer],
   );
+  const hasDrawerAction = panel.rowActions?.some((entry) => entry.kind === "drawer") === true;
   const popupHost =
-    action === undefined ? null : (
-      <DrawerHost
-        schema={schema}
-        drawerAction={drawerAction}
-        drawerScreen={drawerScreen}
-        {...(drawerRecordId !== undefined && { drawerRecordId })}
-        renderDetail={renderDetailInDrawer}
-        userRoles={userRoles}
-        translate={translate}
-        onClose={closeDrawer}
-        onSuccess={() => {
-          closeDrawer();
-          void refetchAll();
-        }}
-      />
-    );
-  return { withPopup, popupHost };
+    action === undefined && !hasDrawerAction
+      ? null
+      : renderProjectionDrawerHost({
+          schema,
+          translate,
+          userRoles,
+          drawer,
+          refreshRows: refetchAll,
+          renderDetail: renderDetailInDrawer,
+        });
+  return { withPopup, openDrawer: drawer.openDrawer, popupHost };
 }

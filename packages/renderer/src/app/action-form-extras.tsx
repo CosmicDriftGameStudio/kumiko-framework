@@ -10,6 +10,8 @@ import {
   useReferenceLookup,
 } from "../hooks/use-reference-lookup.ts";
 import { usePrimitives } from "../primitives.tsx";
+import { useNav } from "./nav.tsx";
+import { lastSegment } from "./qn.ts";
 
 type FormValueMap = Readonly<Record<string, unknown>>;
 
@@ -276,4 +278,25 @@ export function useActionFormConfirmAndLabels(
       )
     : undefined;
   return { confirmBlocked, resetConfirmation, labelledValues, extras };
+}
+
+/** The line under a form that leads to another screen. */
+export function ActionFormLink({
+  link,
+  translate,
+}: {
+  readonly link: NonNullable<ActionFormScreenDefinition["formLink"]>;
+  readonly translate: Translate;
+}): ReactNode {
+  const { Grid, Link, Text } = usePrimitives();
+  const nav = useNav();
+  const target = { screenId: lastSegment(link.screen) };
+  return (
+    <Grid columns="auto" tight testId="action-form-link">
+      {link.prompt !== undefined && <Text variant="small">{translate(link.prompt)}</Text>}
+      <Link href={nav.hrefFor(target)} onPress={() => nav.navigate(target)}>
+        {translate(link.label)}
+      </Link>
+    </Grid>
+  );
 }

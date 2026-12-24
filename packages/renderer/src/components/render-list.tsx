@@ -45,6 +45,7 @@ import {
 import type { RenderListProps } from "./render-list-types.ts";
 import { useRenderListColumns } from "./use-render-list-columns.ts";
 import { useRenderListSearch } from "./use-render-list-search.ts";
+import { useSearchNeeded } from "./use-search-needed.ts";
 
 export type { ToolbarActionButton };
 
@@ -181,9 +182,25 @@ export function RenderList(props: RenderListProps): ReactNode {
   };
   const { effectiveCreateLabel, effectiveSearchPlaceholder } = resolveToolbarLabels(labelInput);
   const itemNoun = resolveItemNoun(labelInput);
-  const toolbarStart = searchable
-    ? renderSearchInput(Input, localQ, setLocalQ, effectiveSearchPlaceholder)
-    : undefined;
+  const searchNeeded = useSearchNeeded({
+    query: localQ !== "" ? localQ : (searchValue ?? ""),
+    narrowed,
+    rowCount: rows.length,
+    total: pager?.total,
+    hasMore: hasMore === true,
+  });
+  // One two-line column explains itself. A longer sortable list keeps its header: the sort sits there.
+  const [onlyColumn, ...otherColumns] = enrichedVm.columns;
+  const menuRows =
+    otherColumns.length === 0 &&
+    onlyColumn?.hint !== undefined &&
+    (rowActions === undefined || rowActions.length === 0) &&
+    bulk === undefined &&
+    (onlyColumn.sortable !== true || !searchNeeded);
+  const toolbarStart =
+    searchable && searchNeeded
+      ? renderSearchInput(Input, localQ, setLocalQ, effectiveSearchPlaceholder)
+      : undefined;
 
   // Toolbar-end slot: an optional header slot (for example, a cap counter,
   // at the left of the right-hand cluster), toolbar actions from the schema,
@@ -316,10 +333,10 @@ export function RenderList(props: RenderListProps): ReactNode {
           chromeless,
           headerTone,
           scrollBody,
-          hideCountFooter,
+          hideCountFooter: hideCountFooter ?? (menuRows && !searchNeeded ? true : undefined),
           isStandIn,
           plainPhoneCards,
-          showHeader,
+          showHeader: showHeader ?? (menuRows ? false : undefined),
           bodyOverride,
           screenPadding,
           expandedRowIds,

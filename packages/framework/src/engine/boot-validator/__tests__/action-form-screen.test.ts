@@ -407,3 +407,40 @@ describe("actionForm undo and grouped multiSelect", () => {
     expect(boot).toThrow(message);
   });
 });
+
+describe("actionForm fillOnChange, mailto and formLink", () => {
+  const fields = { to: { type: "text" }, note: { type: "text" }, priority: NUMBER };
+  const layout = { sections: [{ title: "Message", fields: ["to", "note", "priority"] }] };
+  const boot = (screen: Loose) => form({ fields, layout, ...screen });
+  const mailto = { to: "to", subject: "note", body: "note" };
+  const fillOnChange = {
+    query: "shop:query:suggest-note",
+    params: { pick: ["priority"] },
+    fields: { note: "text" },
+  };
+
+  test("accepts all three together", () => {
+    expect(
+      boot({ mailto, fillOnChange, formLink: { label: "shop:list", screen: "overview" } }),
+    ).not.toThrow();
+  });
+
+  test.each<[RegExp, Loose]>([
+    [/mailto: no text field: \[priority\]/, { mailto: { ...mailto, to: "priority" } }],
+    [
+      /confirmFields missing in the layout: \[ghost\]/,
+      { mailto: { ...mailto, confirmFields: ["ghost"] } },
+    ],
+    [
+      /targets that are no text field: \[priority\]/,
+      { fillOnChange: { ...fillOnChange, fields: { priority: "n" } } },
+    ],
+    [
+      /Unknown params: \[ghost\]/,
+      { fillOnChange: { ...fillOnChange, params: { pick: ["ghost"] } } },
+    ],
+    [/nowhere/, { formLink: { label: "shop:list", screen: "nowhere" } }],
+  ])("rejects %s", (message, screen) => {
+    expect(boot(screen)).toThrow(message);
+  });
+});

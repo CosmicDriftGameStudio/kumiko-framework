@@ -69,6 +69,8 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
     `metricsPlacement.wide: "after-guidance"`, banner `layout: "stacked"` with a `busy` notice (from
     `answerOrderDetail`), `header.secondaryStatusFormat`, and the download-invoice
     action with a `{ key, params }` label plus `disabledReason` (shown under the label in the overflow menu)
+- `order-facts` opens with a `nextStep` box (step, due date, contact with a dialable number and one action)
+  and ends with a `relatedList` as `display: "history"` (dated feed)
 - not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`), `recordSections.omitFirstTitle` and `stepList.titleField` (this page has no `stepList` section)
   (a renderer prop, not reachable from a screen declaration)
 - boot-validator catching two common author mistakes: a `metrics` entry

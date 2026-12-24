@@ -28,7 +28,7 @@ export function FlushTable({
 // descendant selectors would make its header sticky and re-pad its cells.
 export const FILL_TABLE_CLASS = cn(
   "[&>thead>tr>th]:sticky [&>thead>tr>th]:top-0 [&>thead>tr>th]:z-20 [&>thead>tr>th]:h-[37px] [&>thead>tr>th]:bg-background [&>thead>tr>th]:px-3 [&>thead>tr>th]:text-[13.5px]",
-  "[&>thead>tr>th]:shadow-[inset_0_-1.5px_0_var(--color-border-row)] [&>thead>tr>th_button]:text-[13.5px] [&>tbody>tr>td]:px-3 [&>tbody>tr>td]:py-0",
+  "[&>thead>tr>th]:shadow-[inset_0_-1px_0_var(--color-border-row)] [&>thead>tr>th_button]:text-[13.5px] [&>tbody>tr>td]:px-3 [&>tbody>tr>td]:py-0",
   "[&>*>tr>:first-child]:pl-6 [&>*>tr>:last-child]:pr-[34px]",
 );
 

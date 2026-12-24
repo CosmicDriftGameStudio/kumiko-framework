@@ -26,6 +26,8 @@ function mountSearch(searchValue: string, sibling?: ReactNode) {
   const sent: string[] = [];
   const { update } = mountList({
     searchable: true,
+    // Short lists draw no search field.
+    rows: Array.from({ length: 6 }, (_, i) => ({ id: `r${i}`, title: "Foo" })),
     searchValue,
     onSearchChange: (value) => {
       sent.push(value);

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useDraftStorage } from "../context/draft-storage-context.tsx";
 import type { FormValues } from "../headless/index.ts";
 import { useUnsavedInputSource } from "../leave-guard.ts";
 import type { RenderEditCore } from "./render-edit-render-model.ts";
@@ -21,10 +22,16 @@ export function useRenderEditControlledSync<TValues extends FormValues, TCtx>({
 
   // Draft wizards keep their input server-side, but a running upload is not in the form value yet.
   const persistsDraft = state.isWizard && props.screen.layout.draft === true;
+  const draftStorage = useDraftStorage();
   useUnsavedInputSource(
     () =>
       state.pendingUploadsRef.current > 0 ||
       (!persistsDraft && (controller.getSnapshot().isDirty || state.extensionDirtyRef.current)),
+    {
+      onDiscard: () => {
+        if (props.mailtoDraftKey !== undefined) draftStorage.clearDraftId(props.mailtoDraftKey);
+      },
+    },
   );
 
   useWizardFormDraftRestore<TValues>({

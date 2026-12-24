@@ -88,6 +88,7 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Data Protection Officer",
   },
   "tenant:entity:__action-form__:field:roles:option:Editor": { en: "Editor" },
+  "tenant:entity:__action-form__:field:roles:option:SystemAdmin": { en: "Administration" },
   "tenant:entity:tenant:field:key": { en: "Key" },
   "tenant:entity:tenant:field:name": { en: "Name" },
   "tenant:entity:tenant:field:isEnabled": { en: "Enabled" },

@@ -74,6 +74,7 @@ import {
 import { PageSection } from "../primitives/layout.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { ChartPanelBody } from "./dashboard-chart-panel.tsx";
+import { DashboardEmptyStartGate } from "./dashboard-empty-start.tsx";
 import {
   buildScopeBadge,
   type DashboardHeaderModel,
@@ -302,7 +303,7 @@ export function WebDashboardBody({
   const nav = useNav();
   const headerSlotAvailable = usePageHeaderSlotAvailable();
   const headerCompactContext = usePageHeaderCompact();
-  const { formatLongDate } = useDashboardFormats();
+  const { formatLongDate, formatWeekdayDate } = useDashboardFormats();
   const belowSm = useIsBelowSmViewport();
 
   const params = useDashboardScreenParams(screen, effectiveTranslate, nav);
@@ -328,7 +329,8 @@ export function WebDashboardBody({
     );
   }
 
-  const usesPageHeaderSlot = headerSlotAvailable;
+  const screenTitle = screen.showTitle === true ? t(screenTitleKey(screen.id)) : undefined;
+  const usesPageHeaderSlot = headerSlotAvailable && screenTitle === undefined;
   // Below sm the compact header has no room for a segmented switch beside the actions.
   const rangeInHeader = screen.timeRange?.placement === "header" && usesPageHeaderSlot && !belowSm;
   const model: DashboardHeaderModel = {
@@ -340,14 +342,16 @@ export function WebDashboardBody({
     headerActions,
     setActionError,
     headerCompactContext,
+    headerSlotAvailable,
     usesPageHeaderSlot,
     recordTitle: recordTitleText(recordRow, params.recordBinding?.titleField),
-    screenTitle: screen.showTitle === true ? t(screenTitleKey(screen.id)) : undefined,
+    screenTitle,
     scopeBadge,
     picker: params.picker,
     rangeControl: rangeInHeader ? null : params.rangeControl,
     loadedAtMs: params.loadedAtMs,
     formatLongDate,
+    formatWeekdayDate,
     belowSm,
   };
   const recordActionsBar = renderHeaderActionsBar(model);
@@ -361,6 +365,8 @@ export function WebDashboardBody({
         {rangeInHeader && params.rangeControl}
         {screen.headerNavigation !== undefined && (
           <DashboardHeaderNavigation
+            featureName={featureName}
+            refetchAll={record.queryRuntime.refetchAll}
             screenId={screen.id}
             actions={screen.headerNavigation}
             translate={effectiveTranslate}
@@ -379,38 +385,50 @@ export function WebDashboardBody({
     );
   // The shell header owns the title; the badge and the actions sit in it there.
   const badgeInHeader = scopeBadge !== null && usesPageHeaderSlot;
+  const content = (
+    <>
+      {renderPageHeaderSlot(model, headerActionsBar, badgeInHeader)}
+      {renderHeaderActionReasons(model)}
+      {renderTitleRow(model, headerActionsBar, badgeInHeader)}
+      {renderActionErrorBanner(primitives, actionError)}
+      {renderRecordError(model, recordQuery.error, recordRow, refetchRecord)}
+      {renderDescriptionAndNotice(model, description)}
+      <VisibilityQueryContext.Provider value={visibility.gateResultsWithPending}>
+        <VisibilityGateQueries
+          gates={visibility.visibilityGates}
+          onResult={visibility.gateResults.report}
+          onForget={visibility.gateResults.forget}
+        />
+        <DashboardPanelGrid
+          layout={screen.layout}
+          sideWidth={screen.sideWidth}
+          panels={panelsInNarrowOrder(screen.panels, belowSm)}
+          belowSm={belowSm}
+          renderPanel={(panel) =>
+            renderDashboardPanel(panel, featureName, screen.id, screenParams, effectiveTranslate)
+          }
+        />
+      </VisibilityQueryContext.Provider>
+    </>
+  );
   return (
     <PanelLoadedContext.Provider value={params.reportLoaded}>
       <DashboardQueryContext.Provider value={record.queryRuntime}>
         <PageSection className="flex flex-col gap-4" testId={`dashboard-${screen.id}`}>
-          {renderPageHeaderSlot(model, headerActionsBar, badgeInHeader)}
-          {renderHeaderActionReasons(model)}
-          {renderTitleRow(model, headerActionsBar, badgeInHeader)}
-          {renderActionErrorBanner(primitives, actionError)}
-          {renderRecordError(model, recordQuery.error, recordRow, refetchRecord)}
-          {renderDescriptionAndNotice(model, description)}
-          <VisibilityQueryContext.Provider value={visibility.gateResultsWithPending}>
-            <VisibilityGateQueries
-              gates={visibility.visibilityGates}
-              onResult={visibility.gateResults.report}
-              onForget={visibility.gateResults.forget}
-            />
-            <DashboardPanelGrid
-              layout={screen.layout}
-              sideWidth={screen.sideWidth}
-              panels={panelsInNarrowOrder(screen.panels, belowSm)}
-              belowSm={belowSm}
-              renderPanel={(panel) =>
-                renderDashboardPanel(
-                  panel,
-                  featureName,
-                  screen.id,
-                  screenParams,
-                  effectiveTranslate,
-                )
-              }
-            />
-          </VisibilityQueryContext.Provider>
+          {screen.emptyStart === undefined ? (
+            content
+          ) : (
+            <DashboardEmptyStartGate
+              emptyStart={screen.emptyStart}
+              featureName={featureName}
+              screenId={screen.id}
+              screenTitle={screenTitle}
+              headerSlotAvailable={headerSlotAvailable}
+              translate={effectiveTranslate}
+            >
+              {content}
+            </DashboardEmptyStartGate>
+          )}
         </PageSection>
       </DashboardQueryContext.Provider>
     </PanelLoadedContext.Provider>

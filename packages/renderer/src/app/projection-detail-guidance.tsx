@@ -9,9 +9,11 @@ import { Fragment, type ReactNode } from "react";
 import { cardTitleOptions } from "../components/card-title-options.ts";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
+import { dueLabel } from "../headless/format/day-label.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import type { BannerProps } from "../primitives.tsx";
+import { serverNowMs } from "../server-clock.ts";
 import { InsetContainer } from "./inset-container.tsx";
 import {
   isRecordProgressArray,
@@ -384,9 +386,93 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
   return cards.length === 0 ? undefined : cards;
 }
 
+function filledText(value: unknown): string | undefined {
+  if (typeof value === "number") return String(value);
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function nextSide(
+  model: DetailGuidanceModel,
+  spec: NonNullable<DetailGuidanceModel["screen"]["nextStep"]>,
+) {
+  const headline = filledText(model.record[spec.field]);
+  if (headline === undefined) return undefined;
+  const t = model.effectiveTranslate;
+  const due =
+    spec.dueField === undefined
+      ? undefined
+      : dueLabel(model.record[spec.dueField], serverNowMs(), model.locale, t);
+  const note = spec.noteField === undefined ? undefined : filledText(model.record[spec.noteField]);
+  return {
+    title: t(spec.title ?? "kumiko.detail.next.title"),
+    headline,
+    ...(due !== undefined && { due }),
+    ...(note !== undefined && { note }),
+  };
+}
+
+function contactSide(
+  model: DetailGuidanceModel,
+  contact: NonNullable<DetailGuidanceModel["screen"]["nextStep"]>["contact"],
+) {
+  if (contact === undefined) return undefined;
+  const title = contact.fields.flatMap((field) => filledText(model.record[field]) ?? []).join(", ");
+  const phone =
+    contact.phoneField === undefined ? undefined : filledText(model.record[contact.phoneField]);
+  const specs = contact.action === undefined ? undefined : [contact.action];
+  const links = resolveItemActions(model, specs, model.record).map((resolved) => ({
+    ...resolved,
+    display: "link" as const,
+  }));
+  const action = links.length === 0 ? undefined : renderActionButtons(model, links, specs);
+  if (title === "" && phone === undefined && action === undefined) return undefined;
+  return {
+    ...(title !== "" && { title }),
+    ...(phone !== undefined && { phone }),
+    ...(action !== undefined && { action }),
+  };
+}
+
+function renderNextStep(model: DetailGuidanceModel): ReactNode {
+  const spec = model.screen.nextStep;
+  if (spec === undefined) return undefined;
+  const next = nextSide(model, spec);
+  const contact = contactSide(model, spec.contact);
+  if (next === undefined && contact === undefined) return undefined;
+  const { RecordNextStep, FillContainer, Text, Link } = model.primitives;
+  const testId = "kumiko-screen-projection-detail-next-step";
+  if (RecordNextStep !== undefined) {
+    return (
+      <RecordNextStep
+        {...(next !== undefined && { next })}
+        {...(contact !== undefined && { contact })}
+        testId={testId}
+      />
+    );
+  }
+  return (
+    <FillContainer testId={testId} className="gap-2 px-4 py-2">
+      {next !== undefined && (
+        <>
+          <Text variant="muted">{next.title}</Text>
+          <Text>
+            {next.due === undefined ? next.headline : `${next.headline} · ${next.due.text}`}
+          </Text>
+          {next.note !== undefined && <Text>{next.note}</Text>}
+        </>
+      )}
+      {contact?.title !== undefined && <Text variant="muted">{contact.title}</Text>}
+      {contact?.phone !== undefined && (
+        <Link href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}>{contact.phone}</Link>
+      )}
+      {contact?.action}
+    </FillContainer>
+  );
+}
+
 const PROGRESS_INSET = "flex min-w-0 flex-col gap-4 py-2";
 
-/** Summary, banner, progress and steps in reading order; blocks whose record field holds nothing drop out. */
+/** Next step, banner, progress and steps in reading order; blocks whose record field holds nothing drop out. */
 export function renderDetailGuidance(model: DetailGuidanceModel, bannerClassName = ""): ReactNode {
   const { progress, steps } = model.screen;
   const beside = progress?.placement === "beside-steps" && steps !== undefined;
@@ -423,6 +509,7 @@ export function renderDetailGuidance(model: DetailGuidanceModel, bannerClassName
   );
   return (
     <>
+      {renderNextStep(model)}
       {renderBanner(model, bannerClassName)}
       {model.screen.metricsPlacement?.narrow === "before-steps"
         ? wrapLayout(model.primitives, "max-md:order-2", lower)

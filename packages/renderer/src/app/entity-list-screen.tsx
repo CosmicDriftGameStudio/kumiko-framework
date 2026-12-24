@@ -74,6 +74,7 @@ import {
   runDrawerRowAction,
 } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
+import { rowClickReachesEdit } from "./screen-lookup.ts";
 import {
   entityQueryCommand,
   entityWriteCommand,
@@ -659,12 +660,19 @@ function EntityListBody({
   const runNavigate = useRowNavigateRunner({ schema, entityName: screen.entity });
 
   const downloadUrl = useUrlDownloader();
+  // A "..." column holding nothing but what a tap on the row does is noise.
+  const editOnlyRepeatsRowClick =
+    !hasRowActions &&
+    defaultEditScreen !== undefined &&
+    rowClickReachesEdit(onRowClick, appFeatures, screen.entity, defaultEditScreen.id);
   const rowActions = useMemo(
     () =>
       buildRowActions({
         rowActions: screen.rowActions,
         defaultEditRowAction:
-          screen.allowEdit === false ? undefined : buildDefaultEditRowAction(defaultEditScreen),
+          screen.allowEdit === false || editOnlyRepeatsRowClick
+            ? undefined
+            : buildDefaultEditRowAction(defaultEditScreen),
         translate: effectiveTranslate,
         dispatcher,
         clientActions,
@@ -675,6 +683,7 @@ function EntityListBody({
       }),
     [
       screen,
+      editOnlyRepeatsRowClick,
       downloadUrl,
       defaultEditScreen,
       effectiveTranslate,

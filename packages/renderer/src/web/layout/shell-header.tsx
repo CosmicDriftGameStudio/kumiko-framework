@@ -17,7 +17,7 @@ import {
   useTranslation,
 } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { SidebarTrigger } from "../ui/sidebar.tsx";
+import { SidebarTrigger, useSidebar } from "../ui/sidebar.tsx";
 import { collectPinnedHeaderActions } from "./header-action-pinned.tsx";
 import { HeaderScreenTypeContext } from "./header-overflow-menu.ts";
 import { NotificationBell } from "./notification-bell.tsx";
@@ -84,6 +84,8 @@ export function ShellHeader({
         plainNav && "h-[58px] md:gap-2.5 md:px-5",
         (compact || bellInOverflow) && "relative",
         focused && "max-md:hidden",
+        // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
+        breadcrumb.bodyTitle && !breadcrumb.crumbs?.length && "lg:border-transparent",
       )}
     >
       {/* A size container: what the actions leave over decides whether the parent crumb still fits. */}
@@ -197,10 +199,17 @@ function ShellSidebarTrigger({
   readonly plainNav: boolean;
 }): ReactNode {
   const t = useTranslation();
+  const { state, isMobile } = useSidebar();
   if (focused && !plainNav) return null;
   return (
     <SidebarTrigger
       label={t("kumiko.sidebar.toggle")}
+      // With room for the open sidebar the button only shows on keyboard focus; rail and Cmd/Ctrl+B stay.
+      {...(state === "expanded" &&
+        !isMobile && {
+          className:
+            "lg:pointer-events-none lg:absolute lg:opacity-0 lg:focus-visible:pointer-events-auto lg:focus-visible:static lg:focus-visible:opacity-100",
+        })}
       {...(plainNav && { icon: "panel-all-widths" as const })}
     />
   );

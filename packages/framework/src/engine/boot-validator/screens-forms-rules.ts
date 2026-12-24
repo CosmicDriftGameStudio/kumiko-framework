@@ -54,6 +54,17 @@ export const FORM_FIELD_RULES = {
     summary: "A { field } prefix or suffix names another field of the same form.",
     fix: "Name a field of the same form.",
   },
+  fillOnChange: {
+    id: "form/fill-on-change",
+    summary: "fillOnChange reads fields of the same form and fills its text fields.",
+    fix: "Name fields of the same form in params and fields; fill only text or longText fields.",
+  },
+  mailtoFields: {
+    id: "form/mailto-fields",
+    summary:
+      "mailto names text fields of the form for to, subject and body, and layout fields in confirmFields, without footerActions.",
+    fix: "Name fields of the same form, and drop footerActions from a mailto form.",
+  },
   fillActionUnknownField: {
     id: "form/fill-action-unknown-field",
     summary: "fillAction.params and fillAction.visible read fields of the same form.",

@@ -1,0 +1,127 @@
+// An actionForm that fills its text from a query and sends through the mail program.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { act } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
+import { requestLeave } from "../../leave-guard.ts";
+import { LeaveGuardDialog } from "../../leave-guard-dialog.tsx";
+import { clearMailtoDrafts, createBrowserDraftStorage } from "../app/draft-storage.ts";
+import { type FormSpec, rejected, showForm } from "./_action-form-stage.tsx";
+import { click, fireEvent, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
+
+const text = { type: "text" } as const;
+const invite: FormSpec = {
+  fields: { template: text, to: text, subject: text, body: { type: "longText" } },
+  fillOnChange: {
+    query: "demo:query:template",
+    params: { pick: ["template"] },
+    fields: { subject: "subject", body: "body" },
+  },
+  mailto: { to: "to", subject: "subject", body: "body" },
+  formLink: { prompt: "Have a list?", label: "Import it", screen: "import" },
+  layout: { sections: [{ fields: ["template", "to", "subject", "body"] }] },
+};
+const answers = {
+  "demo:query:template": (payload: Readonly<Record<string, unknown>>) => {
+    const name = String(payload["template"]);
+    return { subject: `Subject ${name}`, body: `Body ${name}` };
+  },
+};
+
+// happy-dom would load the mailto address as a page and leave this document.
+const keepPage = (event: Event) => {
+  if (event.target instanceof Element && event.target.closest('a[href^="mailto:"]') !== null)
+    event.preventDefault();
+};
+beforeAll(() => window.addEventListener("click", keepPage));
+afterAll(() => window.removeEventListener("click", keepPage));
+
+describe("actionForm mailto", () => {
+  test("fills from the template, keeps typed text, saves only after the confirmation", async () => {
+    const { sent } = showForm(invite, { answers });
+    typeInto("to", "a@example.org");
+    typeInto("template", "one");
+    await waitFor(() => expect(inputOf("subject").value).toBe("Subject one"));
+
+    typeInto("subject", "Mine");
+    typeInto("template", "two");
+    await screen.findByTestId("render-edit-fill-held");
+    expect(inputOf("subject").value).toBe("Mine");
+
+    await click(screen.getByTestId("render-edit-mailto-open"));
+    expect(sent()).toEqual([]);
+    await click(await screen.findByTestId("render-edit-mailto-confirm-confirm"));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+  });
+
+  test("shows the line below the form that leads to another screen", () => {
+    showForm(invite, { answers });
+    expect(screen.getByTestId("action-form-link").textContent).toBe("Have a list?Import it");
+  });
+});
+
+describe("actionForm mailto draft", () => {
+  afterEach(() => sessionStorage.clear());
+  const signedIn = (id: string) => ({
+    user: { id, email: `${id}@example.org`, displayName: id },
+    frame: (view: ReactNode) => (
+      <DraftStorageProvider value={createBrowserDraftStorage()}>{view}</DraftStorageProvider>
+    ),
+  });
+  const writeAndOpen = async () => {
+    typeInto("to", "a@example.org");
+    typeInto("subject", "Hello");
+    const body = screen.getByTestId("field-body").querySelector("textarea");
+    if (body === null) throw new Error("expected a <textarea> inside field-body");
+    fireEvent.change(body, { target: { value: "x".repeat(2500) } });
+    await click(screen.getByTestId("render-edit-mailto-open"));
+  };
+
+  test("a reload brings the text and the open question back, only to the same person", async () => {
+    const first = showForm(invite, { answers, ...signedIn("u1") });
+    await writeAndOpen();
+    await screen.findByTestId("render-edit-mailto-long");
+    first.unmount();
+
+    const other = showForm(invite, { answers, ...signedIn("u2") });
+    expect(inputOf("subject").value).toBe("");
+    other.unmount();
+
+    showForm(invite, { answers, ...signedIn("u1") });
+    await waitFor(() => expect(inputOf("subject").value).toBe("Hello"));
+    await screen.findByTestId("render-edit-mailto-confirm-confirm");
+  });
+
+  test("discarding in the leave dialog drops it", async () => {
+    const view = showForm(invite, {
+      answers,
+      ...signedIn("u1"),
+      frame: (form: ReactNode) => (
+        <DraftStorageProvider value={createBrowserDraftStorage()}>
+          {form}
+          <LeaveGuardDialog />
+        </DraftStorageProvider>
+      ),
+    });
+    await writeAndOpen();
+    act(() => requestLeave(() => view.unmount()));
+    await click(await screen.findByTestId("leave-guard-dialog-confirm"));
+    await waitFor(() => expect(sessionStorage.length).toBe(0));
+  });
+
+  test("signing out drops it", async () => {
+    const first = showForm(invite, { answers, ...signedIn("u1") });
+    await writeAndOpen();
+    first.unmount();
+    clearMailtoDrafts();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  test("a refused save stays in the dialog with its error", async () => {
+    showForm(invite, { answers, result: rejected, ...signedIn("u1") });
+    await writeAndOpen();
+    await click(await screen.findByTestId("render-edit-mailto-confirm-confirm"));
+    const dialog = await screen.findByTestId("render-edit-mailto-confirm");
+    await waitFor(() => expect(dialog.textContent).toContain("Something went wrong"));
+  });
+});

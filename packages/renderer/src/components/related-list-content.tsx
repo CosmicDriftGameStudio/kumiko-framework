@@ -10,6 +10,7 @@ import { useTranslation } from "../i18n.tsx";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { ListGroupPageBridges } from "./list-group-page-bridges.tsx";
+import { RelatedHistory } from "./related-history.tsx";
 import type { useRelatedListActions } from "./related-list-actions.ts";
 import type { useRelatedListQuery } from "./related-list-query.ts";
 import type { RelatedListSectionProps } from "./related-list-section.tsx";
@@ -71,7 +72,9 @@ function renderTilesOrBlocks({
   rowActions,
   onActionError,
   insetBlocks,
+  optionLabel,
 }: {
+  readonly optionLabel: (value: string) => string;
   readonly section: EditRelatedListSectionViewModel;
   readonly rows: readonly Readonly<Record<string, unknown>>[];
   readonly emptyStateContent: ReactNode;
@@ -94,6 +97,29 @@ function renderTilesOrBlocks({
           onActionError={onActionError}
           testId="related-text-blocks"
           inset={insetBlocks}
+        />
+      ),
+    };
+  }
+  if (
+    section.display === "history" &&
+    section.titleField !== undefined &&
+    section.valueField !== undefined
+  ) {
+    if (rows.length === 0) return { node: emptyStateContent };
+    const fields = {
+      titleField: section.titleField,
+      valueField: section.valueField,
+      ...definedProps(section, ["metaField", "iconByValue", "textFieldByValue"]),
+    };
+    return {
+      node: (
+        <RelatedHistory
+          rows={rows}
+          fields={fields}
+          optionLabel={optionLabel}
+          rowActions={rowActions}
+          onActionError={onActionError}
         />
       ),
     };
@@ -180,6 +206,11 @@ export function RelatedListContent({
     rowActions: actions.rowActions,
     onActionError,
     insetBlocks: framedCard !== true,
+    optionLabel: (value) => {
+      const key = `${table.listFeatureName ?? featureName}:entity:${table.listScreen.entity}:field:${section.titleField}:option:${value}`;
+      const label = translate(key);
+      return label === key ? value : label;
+    },
   });
   // Without facets the blocks stand alone; with facets they go under the list's toolbar.
   const standalone = query.filterFacets.length === 0 ? tilesOrBlocks?.node : undefined;

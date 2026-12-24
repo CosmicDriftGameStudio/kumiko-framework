@@ -143,6 +143,7 @@ function applyTokensToCssVars(_tokens: Tokens): void; // Historically wrote toke
 function buildFileUploadFormData(input: FileUploadFormDataInput): FormData;
 function buildNavRegistrySlice(schema: FeatureSchema, allowedNavQns?: ReadonlySet<string>): NavRegistrySlice;
 function buildNavRegistrySliceForApp(app: AppSchema, allowedNavQns?: ReadonlySet<string>): NavRegistrySlice;
+function clearMailtoDrafts(): void; // Unsent messages end with the session.
 function clearNavCollapseState(): void; // Forgets the collapsed containers and the revealed screen; logout calls it so the next user starts expanded.
 function clearRememberedListState(): void; // Forgets all remembered list state and the identity marker.
 function cn(...inputs: ClassValue[]): string; // Standard shadcn helper: `clsx` combines conditional classes, while `tailwind-merge` resolves conflicts (for example, `px-2 px-4` → `px-4`).
@@ -425,6 +426,9 @@ type CorePrimitives = {
   StepList: ComponentType<StepListProps>;
   Chart?: ComponentType<ChartProps>; // Optional: a platform without a chart implementation renders no chart sections.
   RecordSteps: ComponentType<RecordStepsProps>;
+  RecordNextStep?: ComponentType<RecordNextStepProps>; // Optional: without it the app layer draws the box as stacked text.
+  HistoryList?: ComponentType<HistoryListProps>; // Optional: without it history entries are stacked text.
+  Disclosure?: ComponentType<DisclosureProps>; // Optional: without it `collapsed` sections stand open.
   ActionOverflowMenu: ComponentType<ActionOverflowMenuProps>;
   SecretReveal: ComponentType<SecretRevealProps>;
   StickyActionBar: ComponentType<StickyActionBarProps>;
@@ -562,6 +566,7 @@ type DefaultAppShellProps = {
   navBadges?: ReadonlyMap<string, ReactNode>; // Runtime badges per navigation item (bare nav-id → ReactNode), passed through to NavTree.
   headerActions?: ReactNode; // Right-aligned slot in the topbar (next to the breadcrumb) — for ThemeToggle, global actions, and similar controls.
   sidebarFooter?: ReactNode; // Footer slot at the bottom of the sidebar — profile row, help link, or plan banner.
+  settingsScreenId?: string; // Screen id of the app's own settings page, one that also offers sign-out.
   focusRailNavQns?: string[]; // Nav QNs (any depth) the focus rail shows as tiles, in this order; unlisted top-level entries sit behind a "More" tile that opens the full sidebar.
   fill?: boolean; // Viewport-fit shell.
   children: ReactNode; // Screen content rendered inside SidebarInset.
@@ -1527,6 +1532,9 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   submitWithoutChanges?: boolean; // Set by submitPrefilled screens: defined shows the submit button even when no field is editable (all hidden or read-only); `true` also enables it while the form is unchanged.
   submitVariant?: "primary" | "secondary" | "danger"; // Visual style of the submit button (actionForm `submitStyle`).
   footerActions?: ActionFormFooterAction[]; // Extra footer buttons (actionForm `footerActions`): each sets its `patch` on the form values, then submits through the normal validate + write path.
+  fillOnChange?: ActionFormFillOnChange;
+  mailto?: ActionFormMailto;
+  mailtoDraftKey?: string; // Where a `mailto` form keeps its unsent message across a reload.
   summary?: {
     title: string;
     subtitle?: string;
@@ -2083,6 +2091,7 @@ type WorkspaceShellProps = {
   topbarActions?: ReactNode; // Optional topbar end-slot — TenantSwitcher / ThemeToggle / UserMenu.
   user?: WorkspaceShellUser; // Current user.
   sidebarFooter?: ReactNode; // Footer slot at the bottom of the sidebar — profile row, help link, build information.
+  settingsScreenId?: string; // Same as DefaultAppShell.settingsScreenId: one "Settings" entry instead of `sidebarFooter`.
   focusRailNavQns?: string[]; // Nav QNs (any depth) the focus rail shows as tiles, in this order; unlisted top-level entries sit behind a "More" tile that opens the full sidebar.
   navBadges?: ReadonlyMap<string, ReactNode>; // Runtime badge slot per nav leaf (bare nav id), same as DefaultAppShell.
   fill?: boolean; // Viewport-fit shell.

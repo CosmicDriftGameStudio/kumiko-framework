@@ -17,6 +17,7 @@ import {
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken, setActiveTenant } from "@cosmicdrift/kumiko-renderer/live";
 import {
+  clearMailtoDrafts,
   clearNavCollapseState,
   clearRememberedListState,
   type NotificationTenantSwitch,
@@ -393,6 +394,7 @@ async function signOutAndLeave(
   // The reload below would hide the identity change from the list-state boot.
   clearRememberedListState();
   clearNavCollapseState();
+  clearMailtoDrafts();
   if (typeof window === "undefined") {
     setState(UNAUTHENTICATED);
     return;

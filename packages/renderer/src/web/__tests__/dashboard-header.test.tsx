@@ -1,6 +1,9 @@
 // The board around its panels: record binding, header, columns, refresh and clock.
 import { afterEach, beforeEach, describe, expect, jest, setSystemTime, test } from "bun:test";
-import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  DashboardScreenDefinition,
+  ScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { TextFileSaverProvider } from "../../app/text-file-saver-context.tsx";
 import { DispatcherProvider } from "../../index.ts";
 import { noteServerClock, resetServerClock } from "../../server-clock.ts";
@@ -310,5 +313,65 @@ describe("CSV action", () => {
     );
     expect(screen.queryByRole("button", { name: "Hidden" })).toBeNull();
     expect(button("Locked").hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("heading row", () => {
+  const texts = { "screen:board.title": "Today" };
+  const callDrawer = {
+    id: "log-call",
+    type: "actionForm",
+    handler: "demo:write:log-call",
+    fields: {},
+    layout: { sections: [] },
+  } as ScreenDefinition;
+  const headerNavigation = [
+    { kind: "drawer", id: "call", label: "Log call", screen: "log-call" },
+  ] as const;
+
+  test("with showTitle the weekday date and the actions stand in the body next to it", async () => {
+    showDashboard(
+      stat("main"),
+      { main: { value: "ok" } },
+      {
+        board: { showTitle: true, headerNavigation },
+        screens: [callDrawer],
+        texts,
+        shell: true,
+        locale: "en",
+      },
+    );
+    await screen.findByText("ok");
+    const heading = screen.getByTestId("dashboard-board-title");
+    const stamp = screen.getByTestId("dashboard-board-updated-at");
+    expect(stamp.textContent).toMatch(/^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}$/);
+    expect(precedes(heading, stamp)).toBe(true);
+    screen.getByRole("button", { name: "Log call" });
+  });
+
+  const emptyStart = {
+    query: "demo:query:all",
+    title: "demo:empty",
+    actions: [{ kind: "drawer", id: "first", label: "First call", screen: "log-call" }],
+  } as const;
+
+  test.each([
+    [[], true],
+    [[{ id: "1" }], false],
+  ])("records %j: the empty start replaces panels and header actions: %p", async (rows, empty) => {
+    showDashboard(
+      stat("main"),
+      { main: { value: "ok" }, all: { rows } },
+      {
+        board: { showTitle: true, headerNavigation, emptyStart },
+        screens: [callDrawer],
+        texts: { ...texts, "demo:empty": "No customers yet" },
+        locale: "en",
+      },
+    );
+    await screen.findByText(empty ? "No customers yet" : "ok");
+    expect(screen.queryByText("ok") === null).toBe(empty);
+    expect(screen.queryByRole("button", { name: "Log call" }) === null).toBe(empty);
+    expect(screen.queryByRole("button", { name: "First call" }) !== null).toBe(empty);
   });
 });

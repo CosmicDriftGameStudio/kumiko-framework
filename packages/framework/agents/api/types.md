@@ -2655,7 +2655,7 @@ type EmbeddedListCellViewModel = {
   refOptionsQuery?: string;
   scale?: number; // Only for `type: "decimal"`.
 };
-type ListColumnCellDisplay = "badge" | "button";
+type ListColumnCellDisplay = "badge" | "button" | "due";
 type ListColumnFileDisplay = // How a list cell shows a FileRef value (id or id array).
   | {
     kind: "image";
@@ -2864,7 +2864,7 @@ type DrawerProps = { // Side panel hosting a self-contained form or detail witho
   onDiscard?: () => void; // Closes without the question `onOpenChange` may ask: the native sheet asks about unsaved input itself.
   title?: string;
   subtitle?: string; // Muted line under the title.
-  width?: "wide" | "popup"; // `"wide"` asks for a broad panel (1280px, capped at 85vw); `"popup"` fills the viewport minus a 24px margin on the web; default is the standard panel width.
+  width?: "wide" | "popup" | "dialog"; // `"wide"` asks for a broad panel (1280px, capped at 85vw); `"popup"` fills the viewport minus a 24px margin on the web; `"dialog"` is a centered dialog (bottom sheet on narrow viewports); default is the standard panel width.
   headerless?: true; // No visible title bar: the title stays for assistive tech and the close cross floats top right, because the hosted content brings its own header.
   onEscapeKey?: () => boolean; // Escape pressed while open: return true to consume it, so the drawer stays open.
   back?: true; // Header shows a back arrow left of the title instead of the close cross; it only closes this drawer.
@@ -2883,6 +2883,8 @@ type LinkProps = { // Navigation link.
   rel?: string;
   download?: string; // Saves the target as a file under this name instead of navigating (empty = name chosen by the browser) and then also allows `blob:` and `data:image/` hrefs.
   onPress?: () => void; // Plain left-click handler (SPA navigation); `href` stays set for modifier/middle clicks, which the browser handles itself.
+  onFollow?: (copied: boolean) => void; // Called when the link is followed; unlike `onPress` the target still opens.
+  copyOnFollow?: string; // Text put on the clipboard while following the link.
   opensFile?: {
     name: string;
     mimeType: string;
@@ -2907,6 +2909,17 @@ type ChartProps = { // Chart of a record screen: `data` is the value the chart k
   }; // Only for chart "timeseries": dashed horizontal line at `value` (same unit as the points), captioned with the already translated `label`.
   testId?: string;
 };
+type DisclosureProps = { // Content that starts closed behind its title and opens by click or keyboard.
+  title: string;
+  children: ReactNode;
+  testId?: string;
+};
+type HistoryListProps = { // Feed of past entries, newest as given; long texts fold behind `moreLabel`.
+  items: { id: string; icon?: NavIconKey; title: string; text: string; date?: string; actions?: ReactNode; }[];
+  moreLabel: string;
+  lessLabel: string;
+  testId?: string;
+};
 type PhotoGridProps = { // Grid of image tiles; each tile shows a stored file and its own action buttons underneath.
   tiles: { id: string; imageId?: string; imageUrl?: string; caption?: string; title?: string; meta?: string; text?: string; badge?: string; leadsOnNarrow?: true; actions?: ReactNode; }[];
   testId?: string;
@@ -2914,6 +2927,23 @@ type PhotoGridProps = { // Grid of image tiles; each tile shows a stored file an
 type RecordBreadcrumbProps = { // Path above a record header; an item with a `link` is a link, the last item without one names the current record.
   items: { label: string; link?: CellLink; }[];
   ariaLabel: string;
+  testId?: string;
+};
+type RecordNextStepProps = { // Emphasized "what next" box of a record: the headline side and a contact side; a missing value drops only itself.
+  next?: {
+    title: string;
+    headline: string;
+    due?: {
+      text: string;
+      tone?: "bad" | "warn";
+    };
+    note?: string;
+  };
+  contact?: {
+    title?: string;
+    phone?: string;
+    action?: ReactNode;
+  };
   testId?: string;
 };
 type RecordStepsProps = { // "Next steps" panel; an item's `reason` sits behind a toggle labelled `reasonLabel`.
@@ -5863,7 +5893,7 @@ type DrawerTarget = {
   title?: string; // Drawer heading (i18n key) instead of `label`.
   subtitle?: string; // Line under the heading (i18n key or a bare `{name}` template), resolved like `title`.
   headingFields?: string[]; // Record fields that only feed `{name}` placeholders; never prefilled into the form or sent.
-  width?: "wide" | "popup"; // `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin.
+  width?: "wide" | "popup" | "dialog"; // `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin; both stay a full-screen drawer on narrow viewports.
 };
 type EntityListFacetExtraOption = { // An extra choice on a facet next to the field's own options: a named bundle of values ("Running" = several statuses) or "no filter" (`values: []`, e.g. "All").
   id: string;
@@ -5875,7 +5905,7 @@ type EntityListFacetExtraOption = { // An extra choice on a facet next to the fi
 type EntityListTrash = Readonly<Record<string, never>>;
 const LIST_BADGE_TONES: ["positive", "warn", "negative", "neutral", "info", "violet"]; // `info` is blue and `violet` is violet; both come from the theme's status tokens.
 type ListBadgeTone = (typeof LIST_BADGE_TONES)[number];
-type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
+type ListColumnDisplay = "bar" | "badge" | "datetime" | "button" | "due";
 type ListHeaderAction = ActionFace & { // An action above a list.
   label: string;
   visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).

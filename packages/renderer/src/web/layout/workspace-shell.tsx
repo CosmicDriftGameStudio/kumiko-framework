@@ -80,6 +80,7 @@ import {
 } from "./shell-style.tsx";
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
+import { SidebarSettingsLink } from "./sidebar-settings-link.tsx";
 import { WorkspaceNote } from "./workspace-note.tsx";
 import { WorkspaceBackHeader, WorkspaceFooterLinks } from "./workspace-sidebar-links.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
@@ -106,6 +107,8 @@ export type WorkspaceShellProps = {
    *  build information. It stays at the bottom via `mt-auto` (see
    *  Sidebar.footer). Symmetric with DefaultAppShell.sidebarFooter. */
   readonly sidebarFooter?: ReactNode;
+  /** Same as DefaultAppShell.settingsScreenId: one "Settings" entry instead of `sidebarFooter`. */
+  readonly settingsScreenId?: string;
   /** Nav QNs (any depth) the focus rail shows as tiles, in this order; unlisted
    *  top-level entries sit behind a "More" tile that opens the full sidebar. Unset: every top-level entry. */
   readonly focusRailNavQns?: readonly string[];
@@ -136,6 +139,7 @@ export function WorkspaceShell({
   topbarActions,
   user,
   sidebarFooter,
+  settingsScreenId,
   focusRailNavQns,
   navBadges,
   fill = true,
@@ -239,6 +243,17 @@ export function WorkspaceShell({
     (screenQn: string) => findWorkspaceIdForScreen(app, visible, activeId, screenQn),
     [app, visible, activeId],
   );
+  const footer =
+    settingsScreenId === undefined ? (
+      sidebarFooter
+    ) : (
+      <SidebarSettingsLink
+        screenId={settingsScreenId}
+        workspaceId={workspaceIdForScreen(
+          resolveScreenQn(app, settingsScreenId) ?? settingsScreenId,
+        )}
+      />
+    );
   const sidebar = (
     <Sidebar
       collapsible="icon"
@@ -252,7 +267,7 @@ export function WorkspaceShell({
         user={user}
         allowedNavQns={allowedNavQns}
         railNavQns={focusRailNavQns}
-        footer={sidebarFooter}
+        footer={footer}
       >
         <SidebarHeader data-kumiko-layout="sidebar-header">
           {brand}
@@ -262,13 +277,13 @@ export function WorkspaceShell({
           {sidebarContent}
           <WorkspaceNote note={activeWorkspace?.definition.note} userRoles={user?.roles} />
         </SidebarContent>
-        {(sidebarFooter !== undefined || hasFooterLinks) && (
+        {(footer !== undefined || hasFooterLinks) && (
           <SidebarFooter
             data-kumiko-layout="sidebar-footer"
             className="border-t border-sidebar-border"
           >
             {footerLinks}
-            {sidebarFooter}
+            {footer}
           </SidebarFooter>
         )}
       </FocusAwareSidebarBody>

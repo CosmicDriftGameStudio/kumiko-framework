@@ -114,6 +114,7 @@ export function DashboardReferenceListTable({
           {...(tableProps.testId !== undefined && { testId: tableProps.testId })}
           {...(tableProps.rowToneField !== undefined && { rowToneField: tableProps.rowToneField })}
           {...(titleField !== undefined && { titleField })}
+          {...(tableProps.rowActions !== undefined && { rowActions: tableProps.rowActions })}
         />
       ) : (
         <DashboardListTable

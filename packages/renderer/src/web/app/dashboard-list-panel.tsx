@@ -12,9 +12,13 @@ import { type ScreenLinkResolver, useScreenLinkResolver } from "../../app/refere
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../../app/screen-access.ts";
 import { hintViewModel } from "../../components/render-list-hint-columns.ts";
 import { screenLinkFor } from "../../components/use-render-list-columns.ts";
+import { dueLabel, formatDayLabel } from "../../headless/format/day-label.ts";
+import { calendarDayNumber } from "../../headless/format/relative-time.ts";
+import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import { applyFormatSpec, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import {
+  type DataTableRowAction,
   useAppFeatures,
   useExtensionSectionComponent,
   useExtensionSectionName,
@@ -22,17 +26,19 @@ import {
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
+import { serverNowMs } from "../../server-clock.ts";
 import { Icon as NavKeyIcon } from "../icons.tsx";
 import { ListFootnote } from "../primitives/data-table/list-footnote.tsx";
 import { CountPill } from "../primitives/data-table-cell.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { dashboardListCellText } from "../widgets/dashboard-list.tsx";
+import { useListPanelRowActions } from "./dashboard-list-row-actions.ts";
 import { dashboardNavigationLink } from "./dashboard-navigation-link.ts";
 import {
   type DashboardListTableColumn,
   DashboardReferenceListTable,
 } from "./dashboard-reference-list-table.tsx";
-import { useRowLinkPopup } from "./dashboard-row-popup.tsx";
+import { useListPanelDrawer } from "./dashboard-row-popup.tsx";
 import {
   labelParamsFrom,
   QueryPanel,
@@ -147,8 +153,13 @@ function formatSpecCell(
 ): { renderValue?: (value: unknown) => string } {
   const { renderer } = column;
   if (!isFormatSpec(renderer)) return {};
+  const format = (value: unknown): string =>
+    applyFormatSpec(withUiLocale(renderer, locale), value, translate);
   return {
-    renderValue: (value) => applyFormatSpec(withUiLocale(renderer, locale), value, translate),
+    renderValue:
+      renderer.format === "date" && !("dateStyle" in renderer)
+        ? (value) => dashboardDayText(value, locale) ?? format(value)
+        : format,
   };
 }
 
@@ -263,6 +274,7 @@ function NarrowCardsPanel({
   columns,
   featureName,
   translate,
+  rowActions,
 }: {
   readonly panel: DashboardListPanel;
   readonly label: string;
@@ -270,6 +282,7 @@ function NarrowCardsPanel({
   readonly columns: readonly DashboardListTableColumn[];
   readonly featureName: string;
   readonly translate: Translate;
+  readonly rowActions: readonly DataTableRowAction[] | undefined;
 }): ReactNode {
   const { formatPercent, formatNumber, formatDateTime } = useDashboardFormats();
   const { footerLink } = panel;
@@ -293,6 +306,7 @@ function NarrowCardsPanel({
         narrowCards
         {...(panel.narrow?.titleField !== undefined && { titleField: panel.narrow.titleField })}
         {...(panel.rowToneField !== undefined && { rowToneField: panel.rowToneField })}
+        {...(rowActions !== undefined && { rowActions })}
       />
       {panel.footnote !== undefined && <ListFootnote text={translate(panel.footnote)} />}
       {footerLink !== undefined && (
@@ -329,6 +343,24 @@ function columnLookProps(
   };
 }
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_DAY = 86_400_000;
+
+// The coming week reads as weekdays; anything else as the plain day.
+function dashboardDayText(value: unknown, locale: string): string | undefined {
+  if (typeof value !== "string" || !CALENDAR_DATE.test(value)) return undefined;
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) return undefined;
+  const now = serverNowMs();
+  const ahead = at / MS_PER_DAY - calendarDayNumber(now, undefined);
+  return ahead >= 0 && ahead < 7
+    ? new Intl.DateTimeFormat(resolveSafeLocale(locale), {
+        weekday: "long",
+        timeZone: "UTC",
+      }).format(at)
+    : formatDayLabel(value, now, locale);
+}
+
 function toTableColumn(
   column: DashboardListPanel["columns"][number],
   panel: DashboardListPanel,
@@ -343,6 +375,11 @@ function toTableColumn(
     label: translate(normalized.label ?? normalized.field),
     ...formatSpecCell(normalized, locale, translate),
     ...columnLookProps(normalized),
+    ...(normalized.display === "due" && {
+      due: (value: unknown) => dueLabel(value, serverNowMs(), locale, translate),
+    }),
+    ...(isFormatSpec(normalized.renderer) &&
+      normalized.renderer.format === "phone" && { phone: true as const }),
     ...(normalized.refEntity !== undefined && {
       reference: {
         refEntity: normalized.refEntity,
@@ -364,6 +401,16 @@ function toTableColumn(
     ...(normalized.ellipsis === true && { singleLine: true as const }),
     ...(hint !== undefined && { hint: hintViewModel(hint, panel.rowToneField, translate) }),
   };
+}
+
+// A closed panel says how much is in it, unless its label already places the count.
+function collapsedTitleFrom(
+  panel: DashboardListPanel,
+  label: string,
+): ((data: ListEnvelope) => string) | undefined {
+  return panel.collapsedByDefault !== true
+    ? undefined
+    : (data) => `${label}: ${knownTotal(data) ?? (data.rows ?? []).length}`;
 }
 
 function labelParamsTitleFrom(
@@ -417,8 +464,16 @@ export function ListPanelBody({
     toTableColumn(c, panel, locale, translate, resolveScreenLink),
   );
   const { footerLink } = panel;
-  const { withPopup, popupHost } = useRowLinkPopup({ panel, label, featureName, translate });
-  const titleFrom = labelParamsTitleFrom(panel, translate);
+  const { withPopup, openDrawer, popupHost } = useListPanelDrawer({
+    panel,
+    label,
+    featureName,
+    translate,
+  });
+  const rowActions = useListPanelRowActions(panel, translate, openDrawer);
+  const titleFrom = labelParamsTitleFrom(panel, translate) ?? collapsedTitleFrom(panel, label);
+  const collapsible = panel.collapsedByDefault === true;
+  const aligned = panel.span === undefined || panel.span === "full";
   return (
     <>
       <QueryPanel<ListEnvelope>
@@ -426,19 +481,24 @@ export function ListPanelBody({
         label={label}
         {...(titleFrom !== undefined && { titleFrom })}
         subtitle={listSubtitleFrom(panel, narrowLimit, translate)}
-        {...(narrowLayout === "cards" && {
-          replaceShell: (data: ListEnvelope) => (
-            <NarrowCardsPanel
-              panel={panel}
-              label={titleFrom?.(data) ?? label}
-              data={limitedEnvelope(data, narrowLimit)}
-              columns={columns}
-              featureName={featureName}
-              translate={translate}
-            />
-          ),
-        })}
-        {...(narrowLayout === "line" &&
+        plain
+        collapsible={collapsible}
+        {...(!collapsible &&
+          narrowLayout === "cards" && {
+            replaceShell: (data: ListEnvelope) => (
+              <NarrowCardsPanel
+                panel={panel}
+                label={titleFrom?.(data) ?? label}
+                data={limitedEnvelope(data, narrowLimit)}
+                columns={columns}
+                featureName={featureName}
+                translate={translate}
+                rowActions={rowActions}
+              />
+            ),
+          })}
+        {...(!collapsible &&
+          narrowLayout === "line" &&
           footerLink !== undefined && {
             replaceShell: (data: ListEnvelope) => (
               <ListLine
@@ -495,7 +555,9 @@ export function ListPanelBody({
               })}
               {...(panel.rowToneField !== undefined && { rowToneField: panel.rowToneField })}
               {...(panel.rowToneMarker !== undefined && { rowToneMarker: panel.rowToneMarker })}
-              {...(panel.showHeader !== undefined && { showHeader: panel.showHeader })}
+              showHeader={panel.showHeader !== false}
+              {...(aligned && panel.showHeader === false && { aligned })}
+              {...(rowActions !== undefined && { rowActions })}
             />
             {panel.footnote !== undefined && <ListFootnote text={translate(panel.footnote)} />}
           </>

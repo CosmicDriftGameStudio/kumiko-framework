@@ -1,6 +1,6 @@
 import type { FieldIconKey } from "./field-icon.ts";
 import type { FieldCondition, FieldDefinition, SelectOptionTone } from "./fields.ts";
-import type { IconKey } from "./nav-icon.ts";
+import type { IconKey, NavIconKey } from "./nav-icon.ts";
 import type {
   FieldRenderer,
   PlatformComponent,
@@ -335,8 +335,10 @@ export type EditFieldGroup = {
 
 /** Either a flat `fields` grid or titled `groups` cards, never both: the groups branch has no
  *  `fields` key, so a raw `.fields` read on a section does not compile — use `sectionFieldSpecs`. */
-export type EditFieldsSection = EditFieldsSectionBase &
-  (
+export type EditFieldsSection = EditFieldsSectionBase & {
+  /** Starts closed behind its title; keyboard-operable. Platforms without a disclosure show it open. */
+  readonly collapsed?: true;
+} & (
     | { readonly fields: readonly EditFieldSpec[] }
     | {
         /** Splits the section into multiple titled cards instead of one flat grid; fields named
@@ -542,8 +544,12 @@ export type EditRelatedListSection = EditSectionShared & {
     readonly field: string;
     readonly equals: string | boolean;
   };
-  /** `"textBlocks"` draws every row as a box instead of a table row: `titleField` in bold with the muted `metaField` beside it, below it the multi-line `valueField` in a bordered box, and a copy button for that text. Needs `valueField`; excludes `photoGrid`. Default `"table"`. */
-  readonly display?: "table" | "textBlocks";
+  /** `"history"` draws a feed: icon and translated `titleField` select value as title, the whole `valueField` below, the `metaField` date on the right; needs `titleField` and `valueField`, excludes `photoGrid`. `"textBlocks"` draws every row as a box instead of a table row: `titleField` in bold with the muted `metaField` beside it, below it the multi-line `valueField` in a bordered box, and a copy button for that text. Needs `valueField`; excludes `photoGrid`. Default `"table"`. */
+  readonly display?: "table" | "textBlocks" | "history";
+  /** `display: "history"`: icon per value of the `titleField` select. */
+  readonly iconByValue?: Readonly<Record<string, NavIconKey>>;
+  /** `display: "history"`: column shown as the text instead of `valueField` for that `titleField` value. */
+  readonly textFieldByValue?: Readonly<Record<string, string>>;
   /** `display: "textBlocks"`: row field printed bold in the block header. */
   readonly titleField?: string;
   /** `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27"). */

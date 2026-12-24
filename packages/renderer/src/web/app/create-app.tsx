@@ -22,7 +22,11 @@ import {
   warnMissingCustomScreens,
 } from "../../app/app-boot.ts";
 import { NavOverrideProvider } from "../../app/nav.tsx";
-import { findEditScreenForEntity, findOwnerFeature } from "../../app/screen-lookup.ts";
+import {
+  findEditScreenForEntity,
+  findOwnerFeature,
+  markEntityRowClick,
+} from "../../app/screen-lookup.ts";
 import { TextFileSaverProvider } from "../../app/text-file-saver-context.tsx";
 import { PageVisibilityProvider } from "../../context/page-visibility-context.tsx";
 import { rendererWarn } from "../../dev-console.ts";
@@ -688,7 +692,7 @@ function useEffectiveRowClick({
   const nav = useNav();
   return useMemo<CreateKumikoAppOptions["onRowClick"]>(() => {
     if (!hasRowClickTarget(app, activeScreen, onRowClick)) return undefined;
-    return (row, entityName) => {
+    const handler: NonNullable<CreateKumikoAppOptions["onRowClick"]> = (row, entityName) => {
       // No ReturnHostProvider out here — derive the host from this memo's own qn/entityId.
       const host: ReturnHost = {
         screenId: lastSegment(qn),
@@ -718,6 +722,10 @@ function useEffectiveRowClick({
         navigateWithReturnTo(nav, { screenId: lastSegment(editScreen.id), entityId: row.id }, host);
       }
     };
+    const routesItself =
+      onRowClick === undefined ||
+      (activeScreen?.type === "entityList" && hasDetailScreen(app.features, activeScreen.entity));
+    return routesItself ? markEntityRowClick(handler) : handler;
   }, [app, activeScreen, onRowClick, nav, qn, entityId]);
 }
 

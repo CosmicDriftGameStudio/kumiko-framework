@@ -34,6 +34,8 @@ export type DashboardHeaderModel = {
   readonly headerActions: ReturnType<typeof useRecordActions>;
   readonly setActionError: Dispatch<SetStateAction<ErrorNotice | null>>;
   readonly headerCompactContext: boolean;
+  readonly headerSlotAvailable: boolean;
+  /** Badge, date and actions sit in the shell header; false with `showTitle`, where they stand next to the heading. */
   readonly usesPageHeaderSlot: boolean;
   readonly recordTitle: string | undefined;
   /** `showTitle`: the screen title drawn as the body heading; the shell bar then drops its own title. */
@@ -43,6 +45,7 @@ export type DashboardHeaderModel = {
   readonly rangeControl: ReactNode;
   readonly loadedAtMs: ReturnType<typeof useLoadedAt>["loadedAtMs"];
   readonly formatLongDate: ReturnType<typeof useDashboardFormats>["formatLongDate"];
+  readonly formatWeekdayDate: ReturnType<typeof useDashboardFormats>["formatWeekdayDate"];
   readonly belowSm: boolean;
 };
 
@@ -128,12 +131,10 @@ export function renderPageHeaderSlot(
   // The stamp is hidden below sm; counting it there would leave an empty header bar.
   const dateStamp = usesPageHeaderSlot && !model.belowSm ? renderDateStamp(model) : null;
   const hasStatus = badgeInHeader || dateStamp !== null;
-  const showPageHeader =
-    usesPageHeaderSlot &&
-    (hasStatus ||
-      recordTitle !== undefined ||
-      screenTitle !== undefined ||
-      headerActionsBar !== null);
+  // A body heading still has to tell the shell to drop its own title.
+  const showPageHeader = usesPageHeaderSlot
+    ? hasStatus || recordTitle !== undefined || headerActionsBar !== null
+    : screenTitle !== undefined && model.headerSlotAvailable;
   return (
     showPageHeader && (
       <PageHeader
@@ -147,7 +148,7 @@ export function renderPageHeaderSlot(
             </>
           ),
         })}
-        {...(headerActionsBar !== null && { actions: headerActionsBar })}
+        {...(usesPageHeaderSlot && headerActionsBar !== null && { actions: headerActionsBar })}
       />
     )
   );
@@ -161,6 +162,7 @@ export function renderTitleRow(
   const { Heading } = model.primitives;
   const { screen, usesPageHeaderSlot, recordTitle, screenTitle, scopeBadge, picker, rangeControl } =
     model;
+  const dateBesideTitle = screenTitle !== undefined;
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -169,7 +171,8 @@ export function renderTitleRow(
             {screenTitle}
           </Heading>
         )}
-        {!usesPageHeaderSlot && recordTitle !== undefined && (
+        {dateBesideTitle && renderDateStamp(model)}
+        {!model.headerSlotAvailable && recordTitle !== undefined && (
           <Heading variant="page" testId={`dashboard-${screen.id}-record-title`}>
             {recordTitle}
           </Heading>
@@ -179,7 +182,7 @@ export function renderTitleRow(
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {!usesPageHeaderSlot && headerActionsBar}
-        {!usesPageHeaderSlot && renderDateStamp(model)}
+        {!usesPageHeaderSlot && !dateBesideTitle && renderDateStamp(model)}
         {rangeControl}
       </div>
     </div>
@@ -230,12 +233,19 @@ export function renderRecordError(
 function renderDateStamp(model: DashboardHeaderModel): ReactNode {
   const { screen } = model;
   if (screen.showUpdatedAt === false || !hasDataPanel(screen.panels)) return null;
+  const besideTitle = model.screenTitle !== undefined;
   return (
     <span
       data-testid={`dashboard-${screen.id}-updated-at`}
-      className="whitespace-nowrap text-[13px] text-muted-foreground max-sm:hidden"
+      className={
+        besideTitle
+          ? "text-sm text-muted-foreground max-sm:w-full"
+          : "whitespace-nowrap text-[13px] text-muted-foreground max-sm:hidden"
+      }
     >
-      {model.formatLongDate(model.loadedAtMs)}
+      {besideTitle
+        ? model.formatWeekdayDate(model.loadedAtMs)
+        : model.formatLongDate(model.loadedAtMs)}
     </span>
   );
 }

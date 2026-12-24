@@ -493,3 +493,22 @@ describe("validateBoot — dashboard screen panels", () => {
     [/duplicate panel id/, board(STAT_PANEL, { ...HELP, id: STAT_PANEL.id })],
   ])("rejects %p", fails);
 });
+
+describe("list row actions, header drawers and the empty start", () => {
+  const drawer = (screen: string) => ({ kind: "drawer", id: "call", label: LABEL, screen });
+  const emptyStart = (query: string) => ({
+    query,
+    title: LABEL,
+    actions: [{ kind: "navigate", id: "first", label: LABEL, screen: "overview" }],
+  });
+
+  test.each<[RegExp, Features]>([
+    [/ghost/, nav(drawer("ghost"))],
+    [/ghost/, board(list({ rowActions: [drawer("ghost")] }))],
+    [/ghost/, boardWith({ emptyStart: emptyStart("demo:query:ghost") })],
+  ])("rejects %p", fails);
+
+  test.each<[string, Features]>([
+    ["an empty start on a known query", boardWith({ emptyStart: emptyStart(COUNT_GATE.query) })],
+  ])("boots %s", boots);
+});

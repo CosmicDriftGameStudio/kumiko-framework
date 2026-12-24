@@ -15,9 +15,7 @@ import {
   DEFAULT_INVITE_ROLE_OPTIONS,
   INVITE_CREATE_SCREEN_ID,
   INVITE_PLATFORM_ADMIN_SCREEN_ID,
-  MEMBER_ROLES_CELL_COMPONENT,
   MEMBER_ROLES_EDIT_SCREEN_ID,
-  MEMBER_STATUS_CELL_COMPONENT,
   MEMBERS_SCREEN_ID,
   TenantHandlers,
   TenantQueries,
@@ -96,19 +94,17 @@ export function createMembersScreen(options?: {
         field: "roles",
         label: i18nKey("tenant.members.col.roles"),
         renderer: {
-          react: { __component: MEMBER_ROLES_CELL_COMPONENT },
-          native: {
-            format: "enumOption",
-            keyPrefix: "tenant:entity:__action-form__:field:roles:option:",
-          },
+          format: "enumOption",
+          keyPrefix: "tenant:entity:__action-form__:field:roles:option:",
         },
       },
       {
         field: "status",
         label: i18nKey("tenant.members.col.status"),
         renderer: {
-          react: { __component: MEMBER_STATUS_CELL_COMPONENT },
-          native: { format: "enumOption", keyPrefix: "tenant.members.filter.status.option." },
+          format: "enumOption",
+          keyPrefix: "tenant.members.filter.status.option.",
+          tones: { active: "ok", pending: "neutral" },
         },
       },
       {

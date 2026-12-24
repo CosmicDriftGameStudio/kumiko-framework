@@ -9,6 +9,7 @@ import { SUBMIT_LABEL_PROP } from "../submit-label-prop.ts";
 import { EditSlotMount } from "./edit-mounts.tsx";
 import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
 import { isSubmitBlockedByLayoutCondition, resolveExtensionEntityId } from "./render-edit-logic.ts";
+import { MailtoActions } from "./render-edit-mailto.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import type { RenderEditState } from "./use-render-edit-state.ts";
 
@@ -245,6 +246,15 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
 ): ReactNode {
   const { props, state } = model.engine;
   const { Button } = state.primitives;
+  if (model.footer.showSubmit && props.mailto !== undefined) {
+    return (
+      <MailtoActions
+        model={model}
+        mailto={props.mailto}
+        disabled={isSubmitDisabled(model, blockedFieldCount)}
+      />
+    );
+  }
   return (
     model.footer.showSubmit && (
       <Button

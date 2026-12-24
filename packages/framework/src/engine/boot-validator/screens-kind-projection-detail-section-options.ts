@@ -11,18 +11,26 @@ function rejectOption(where: string, label: string, problem: string): never {
   });
 }
 
-// photoGrid and textBlocks replace the table; each needs the fields it reads and nothing of the other.
+// photoGrid, textBlocks and history replace the table; each needs the fields it reads and nothing of the other.
 function validateRelatedListRowDisplay(
   where: string,
   label: string,
   section: Extract<DetailSection, { kind: "relatedList" }>,
 ): void {
   const { photoGrid, display, valueField, titleField, metaField, showHeader } = section;
-  if (showHeader === false && (photoGrid !== undefined || display === "textBlocks")) {
+  const { iconByValue, textFieldByValue } = section;
+  if (display !== "history" && (iconByValue !== undefined || textFieldByValue !== undefined)) {
     rejectOption(
       where,
       label,
-      'sets showHeader: false together with photoGrid or display "textBlocks" — they draw no table header.',
+      'sets iconByValue or textFieldByValue without display "history" — nothing reads them.',
+    );
+  }
+  if (showHeader === false && (photoGrid !== undefined || (display ?? "table") !== "table")) {
+    rejectOption(
+      where,
+      label,
+      'sets showHeader: false together with photoGrid or a display other than "table" — they draw no table header.',
     );
   }
   if (photoGrid !== undefined) {
@@ -35,6 +43,19 @@ function validateRelatedListRowDisplay(
         "sets photoGrid without exactly one of imageField and imageUrlField.",
       );
     }
+  }
+  if (display === "history") {
+    if (!titleField?.trim() || !valueField?.trim()) {
+      rejectOption(where, label, 'sets display "history" without titleField and valueField.');
+    }
+    if (photoGrid !== undefined) {
+      rejectOption(
+        where,
+        label,
+        'sets display "history" together with photoGrid — both replace the table.',
+      );
+    }
+    return;
   }
   if (display === "textBlocks") {
     if (valueField === undefined || valueField.trim().length === 0) {
@@ -71,13 +92,16 @@ export function validateRelatedListSectionOptions(
   const columnFields = new Set(section.columns.map((col) => normalizeListColumn(col).field));
   const readFields: readonly (readonly [string, string | undefined])[] = [
     ["headerProgress.field", section.headerProgress?.field],
-    ...(section.display === "textBlocks"
+    ...(section.display === "textBlocks" || section.display === "history"
       ? ([
           ["titleField", section.titleField],
           ["metaField", section.metaField],
           ["valueField", section.valueField],
         ] as const)
       : []),
+    ...Object.values(section.textFieldByValue ?? {}).map(
+      (field) => ["textFieldByValue", field] as const,
+    ),
   ];
   for (const [option, field] of readFields) {
     if (field === undefined || columnFields.has(field)) continue;

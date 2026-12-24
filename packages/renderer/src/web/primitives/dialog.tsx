@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DialogProps } from "../../index.ts";
 import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { ModalShell } from "./modal-shell.tsx";
+import { ModalShell, PHONE_SHEET_CLASS } from "./modal-shell.tsx";
 
 function TypeToConfirmField({
   expected,
@@ -128,7 +128,10 @@ export function DefaultDialog({
       testId={testId}
       closeLabel={t("kumiko.dialog.close")}
       noAriaDescription={description === undefined}
-      contentClassName={cn("grid w-full max-w-lg gap-4 border bg-card p-6 shadow-lg rounded-lg")}
+      contentClassName={cn(
+        "grid w-full max-w-lg max-h-[90dvh] overflow-y-auto gap-4 border bg-card p-6 shadow-lg rounded-lg",
+        PHONE_SHEET_CLASS,
+      )}
       {...(focusTarget !== undefined && {
         // Radix's default initial focus lands on the first focusable in DOM
         // order, which is Cancel for a bare dialog.

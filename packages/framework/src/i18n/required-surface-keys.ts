@@ -262,6 +262,8 @@ function pushDashboardScreenKeys(out: Set<string>, dashboard: DashboardScreenDef
   pushKey(out, dashboard.scope?.notice);
   for (const action of dashboard.actions ?? []) pushRowActionKeys(out, action);
   for (const action of dashboard.headerNavigation ?? []) pushToolbarActionKeys(out, action);
+  pushKey(out, dashboard.emptyStart?.title);
+  for (const action of dashboard.emptyStart?.actions ?? []) pushToolbarActionKeys(out, action);
   for (const action of dashboard.headerActions ?? []) pushToolbarActionKeys(out, action);
 }
 
@@ -301,6 +303,7 @@ function pushDashboardChildLabelKeys(out: Set<string>, panel: DashboardPanelDefi
     for (const stat of panel.stats) pushKey(out, stat.label);
   }
   if (panel.kind === "list") {
+    for (const action of panel.rowActions ?? []) pushRowActionKeys(out, action);
     for (const col of panel.columns) {
       const normalized = normalizeListColumn(col);
       if (normalized.label !== undefined) pushKey(out, normalized.label);
@@ -576,6 +579,11 @@ function collectActionFormKeys(
   pushKey(ctx.out, form.infoBand);
   for (const badge of Object.values(form.fieldBadges ?? {})) pushKey(ctx.out, badge.label);
   for (const link of form.successLinks ?? []) pushKey(ctx.out, link.label);
+  if (form.formLink !== undefined) {
+    pushKey(ctx.out, form.formLink.label);
+    pushKey(ctx.out, form.formLink.prompt);
+  }
+  pushKey(ctx.out, form.mailto?.recipientLine);
   for (const fact of form.successFacts ?? []) pushKey(ctx.out, fact.label);
   pushPreviewKeys(ctx, form.preview);
   pushKey(ctx.out, form.successItems?.link?.label);
@@ -693,6 +701,9 @@ function collectProjectionDetailKeys(
   detail: ScreenOfKind["projectionDetail"],
 ): void {
   for (const metric of detail.metrics ?? []) pushKey(ctx.out, metric.label);
+  pushKey(ctx.out, detail.nextStep?.title);
+  if (detail.nextStep?.contact?.action !== undefined)
+    pushRowActionKeys(ctx.out, detail.nextStep.contact.action);
   pushKey(ctx.out, detail.header?.narrowTitle);
   pushPageHelpKeys(ctx.out, detail.pageHelp);
   for (const section of detail.layout.sections) {

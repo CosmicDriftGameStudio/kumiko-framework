@@ -5,14 +5,15 @@
 
 import { ChevronsUpDown } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "../lib/cn.ts";
 
 export type SidebarBrandProps = {
   /** Workspace/app name (bold, first line). */
   readonly name: string;
   /** Second line — plan, tagline, or tenant (small, dimmed). */
   readonly plan?: string;
-  /** The tile typically contains a Lucide icon. If omitted, the first
-   *  character of the name is shown. */
+  /** The tile typically contains a Lucide icon. Without it the expanded sidebar shows the name
+   *  only; the icon rail shows the name's first character. */
   readonly logo?: ReactNode;
   /** Shows the ChevronsUpDown icon only when the app wraps the brand in a
    *  dropdown. Default false: without a dropdown, the chevron misleadingly
@@ -28,7 +29,15 @@ export function SidebarBrand({
 }: SidebarBrandProps): ReactNode {
   return (
     <div className="flex items-center gap-2.5 px-2 pt-1 pb-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[focus-rail]/focus-rail:pt-0">
-      <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground group-data-[focus-rail]/focus-rail:size-8 group-data-[focus-rail]/focus-rail:rounded-md">
+      <div
+        data-kumiko-layout="sidebar-brand-tile"
+        className={cn(
+          "size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground group-data-[focus-rail]/focus-rail:size-8 group-data-[focus-rail]/focus-rail:rounded-md",
+          logo === undefined
+            ? "hidden group-data-[collapsible=icon]:flex group-data-[focus-rail]/focus-rail:flex"
+            : "flex",
+        )}
+      >
         {logo ?? <span>{name.charAt(0)}</span>}
       </div>
       <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">

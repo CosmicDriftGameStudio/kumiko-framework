@@ -139,6 +139,17 @@ function collapseDefaultsFor(
   };
 }
 
+// Up to this many entries the menu is read faster than it is searched.
+const SEARCHLESS_NAV_LIMIT = 8;
+
+// Provider nodes load their children later and can grow without bound, so they always get the search.
+function needsNavSearch(tree: readonly NavNode[]): boolean {
+  const flatten = (nodes: readonly NavNode[]): readonly NavNode[] =>
+    nodes.flatMap((node) => [node, ...flatten(node.children)]);
+  const all = flatten(tree);
+  return all.length > SEARCHLESS_NAV_LIMIT || all.some((node) => node.provider === true);
+}
+
 // A node survives filtering when it or a descendant matches.
 // Provider children are already materialized during filtering (provider nodes
 // are default-expanded → eagerly loaded), so static children recursion is
@@ -261,19 +272,21 @@ export function NavTree({
             data-kumiko-layout="nav-tree"
             className="flex w-full flex-col gap-3"
           >
-            <div className="relative mb-0 group-data-[collapsible=icon]:hidden">
-              <DrawnSearch
-                aria-hidden="true"
-                className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted"
-              />
-              <SidebarInput
-                className={cn("pl-8", plain && PLAIN_SEARCH_CLASS)}
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder={t("kumiko.nav.search")}
-                aria-label={t("kumiko.nav.search")}
-              />
-            </div>
+            {needsNavSearch(tree) && (
+              <div className="relative mb-0 group-data-[collapsible=icon]:hidden">
+                <DrawnSearch
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted"
+                />
+                <SidebarInput
+                  className={cn("pl-8", plain && PLAIN_SEARCH_CLASS)}
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder={t("kumiko.nav.search")}
+                  aria-label={t("kumiko.nav.search")}
+                />
+              </div>
+            )}
             {groupTopLevelRuns(tree, plain).map((run) =>
               run.kind === "section" ? (
                 <NavSection

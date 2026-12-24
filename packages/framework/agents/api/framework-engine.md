@@ -314,6 +314,9 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   typeToConfirm?: string | { field: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
   valueDisplay?: "form" | "text"; // "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill).
   resetOnSuccess?: boolean; // Reset the form to its initial values after a successful submit (prefill kept, typed values cleared).
+  fillOnChange?: ActionFormFillOnChange; // Fills fields from a query whenever a field named in its `params` changes.
+  mailto?: ActionFormMailto; // Sends the form's text through the user's own mail program before the handler saves it.
+  formLink?: ActionFormFormLink; // A line with a link to another screen under the form.
   load?: ActionFormLoad; // Load the initial values from a query.
   cancelTarget?: string | false; // Target of the Cancel button.
   listScreenId?: string; // Parent list screen (short id) for breadcrumb + nav highlighting when this screen has no nav entry of its own.
@@ -588,7 +591,9 @@ type EditRelatedListSection = EditSectionShared & {
     field: string; // Row field compared with `equals`.
     equals: string | boolean;
   }; // Right in the card header: "{n} of {m}", n counting the rows whose `field` equals `equals`, m all loaded rows.
-  display?: "table" | "textBlocks"; // `"textBlocks"` draws every row as a box instead of a table row: `titleField` in bold with the muted `metaField` beside it, below it the multi-line `valueField` in a bordered box, and a copy button for that text.
+  display?: "table" | "textBlocks" | "history"; // `"history"` draws a feed: icon and translated `titleField` select value as title, the whole `valueField` below, the `metaField` date on the right; needs `titleField` and `valueField`, excludes `photoGrid`.
+  iconByValue?: Readonly<Record<string, NavIconKey>>; // `display: "history"`: icon per value of the `titleField` select.
+  textFieldByValue?: Readonly<Record<string, string>>; // `display: "history"`: column shown as the text instead of `valueField` for that `titleField` value.
   titleField?: string; // `display: "textBlocks"`: row field printed bold in the block header.
   metaField?: string; // `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27").
   valueField?: string; // `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard.
@@ -1525,6 +1530,7 @@ type ProjectionDetailScreenDefinition = ScreenFrame & ScreenFillHeight & {
   photosBeside?: true; // A tab holding fields sections and a relatedList with `photoGrid` shows the fields left and the photos right from `lg` up.
   breadcrumb?: RecordBreadcrumbSpec; // Path above the header (query column holding items).
   summary?: RecordSummarySpec; // One emphasized sentence below the header.
+  nextStep?: RecordNextStepSpec;
   banner?: RecordBannerSpec; // Notice below the summary.
   steps?: RecordStepsSpec; // "Next steps" panel.
   progress?: RecordProgressSpec; // Process chains the record is part of, drawn as step bars between the banner and the steps panel.

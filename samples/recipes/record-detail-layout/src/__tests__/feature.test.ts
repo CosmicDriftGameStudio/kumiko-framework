@@ -458,7 +458,9 @@ describe("record-detail-layout showcase — facts page options", () => {
       "contact",
       "daily",
       "notes",
+      "history",
     ]);
+    expect(facts()[4]).toMatchObject({ display: "history", metaField: "paidAt" });
     expect(facts()[0]).toMatchObject({ width: "two-thirds" });
     expect(facts()[1]).toMatchObject({ width: "third" });
     expect(facts()[2]).toMatchObject({

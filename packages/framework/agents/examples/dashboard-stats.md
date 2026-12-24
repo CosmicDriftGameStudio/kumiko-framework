@@ -52,6 +52,9 @@ query and the fields to read, the query does the counting.
   `resultField`. Panels with the same query and params load with one request;
   boot validation checks `valueField` and `columns` against the schema of that field.
 
+- **Work list (`ticket-today`)**: `rowActions` puts a button on every row (here a drawer with the
+  record), `showHeader: false` leaves the column names to screen readers and aligns the panels, `collapsedByDefault` starts a panel
+  closed with its count, and `emptyStart` replaces the screen while its query has no rows.
 - **Design options (`ticket-design`)**: `showTitle` draws the screen title as page heading with the
   `headerSubtitle` query text below it; `layout: "main-side"` with `sideWidth: "wide"` gives the side
   column two fifths. A `stat-group` with `framed: false` shows separate cards, and `subToneField`
@@ -343,6 +346,12 @@ export const ticketFeature = defineFeature("tickets", (r) => {
       "screen:ticket-list.title": { en: "Tickets" },
       "screen:ticket-card.title": { en: "Ticket" },
       "screen:ticket-overview.title": { en: "Ticket overview (one query)" },
+      "screen:ticket-today.title": { en: "Today" },
+      "tickets.today.open": { en: "Latest" },
+      "tickets.today.all": { en: "All tickets" },
+      "tickets.today.show": { en: "Show" },
+      "tickets.today.empty": { en: "No tickets yet" },
+      "tickets.today.to-list": { en: "Open the ticket list" },
       "screen:ticket-record-dashboard.title": { en: "Ticket overview" },
       "entity:ticket:field:title": { en: "Title" },
       "entity:ticket:field:status": { en: "Status" },
@@ -476,6 +485,47 @@ export const ticketFeature = defineFeature("tickets", (r) => {
         query: TICKET_OVERVIEW_QUERY,
         resultField: "recent",
         columns: ["title", "status"],
+      },
+    ],
+    access: readerRoles,
+  });
+
+  // A work list: buttons per row, a section that starts closed and a first-run screen.
+  const todayColumns = ["title", { field: "status", display: "badge" }] as const;
+  const todayRowActions = [
+    { kind: "drawer", id: "show", label: "tickets.today.show", screen: "ticket-card" },
+  ] as const;
+
+  r.screen({
+    id: "ticket-today",
+    type: "dashboard",
+    emptyStart: {
+      query: TICKET_LIST_QUERY,
+      title: "tickets.today.empty",
+      actions: [
+        { kind: "navigate", id: "to-list", label: "tickets.today.to-list", screen: "ticket-list" },
+      ],
+    },
+    panels: [
+      {
+        kind: "list",
+        id: "latest",
+        label: "tickets.today.open",
+        query: "tickets:query:ticket:recent",
+        // Without the visible header row the panels share their column widths.
+        showHeader: false,
+        columns: todayColumns,
+        rowActions: todayRowActions,
+      },
+      {
+        kind: "list",
+        id: "all",
+        label: "tickets.today.all",
+        query: "tickets:query:ticket:rows",
+        showHeader: false,
+        columns: todayColumns,
+        rowActions: todayRowActions,
+        collapsedByDefault: true,
       },
     ],
     access: readerRoles,

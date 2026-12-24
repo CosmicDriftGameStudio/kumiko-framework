@@ -8,6 +8,7 @@ import { useNativeFileServer } from "./file-server.ts";
 import { asText } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const linkStyles = createThemedStyles((colors) => {
@@ -34,6 +35,8 @@ export function NativeLink({
   variant = "default",
   download,
   onPress,
+  onFollow,
+  copyOnFollow,
   opensFile,
   children,
   testId,
@@ -47,6 +50,16 @@ export function NativeLink({
       ? { ...opensFile, url, headers: fileServer.headers() }
       : undefined,
   );
+  const { copyText } = useSystemControls();
+  const copy = async (): Promise<boolean> => {
+    if (copyOnFollow === undefined || copyText === undefined) return false;
+    try {
+      await copyText(copyOnFollow);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const press = (): void => {
     if (opensFile !== undefined) {
       opener?.open();
@@ -59,7 +72,11 @@ export function NativeLink({
     if (!isSafeHref(href)) return;
     if (download !== undefined || EXTERNAL_HREF.test(href.trim())) {
       // No handler for the address: there is nothing the app could recover.
-      Linking.openURL(href).catch(() => {});
+      // Copy first: switching to the other app may suspend this one.
+      void copy().then((copied) => {
+        Linking.openURL(href).catch(() => {});
+        onFollow?.(copied);
+      });
       return;
     }
     if (nav === undefined) return;

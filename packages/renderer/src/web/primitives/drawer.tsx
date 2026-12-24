@@ -11,6 +11,7 @@ import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { SheetTitle } from "../ui/sheet.tsx";
 import { Drawer } from "../widgets/drawer.tsx";
+import { ModalShell, PHONE_SHEET_CLASS } from "./modal-shell.tsx";
 
 const DRAWER_DIM_PERCENT = 32;
 // The widget caps any explicit width at 85vw, so a phone-sized window keeps a usable panel.
@@ -103,6 +104,41 @@ export function DefaultDrawer({
   testId,
 }: DrawerProps): ReactNode {
   const close = (): void => onOpenChange(false);
+  if (width === "dialog") {
+    return (
+      <ModalShell
+        open={open}
+        onOpenChange={onOpenChange}
+        testId={testId}
+        noAriaDescription
+        showCloseButton={false}
+        contentClassName={cn(
+          "flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-lg border bg-card shadow-lg",
+          PHONE_SHEET_CLASS,
+        )}
+        {...(onEscapeKey !== undefined && {
+          onEscapeKeyDown: (event: KeyboardEvent) => {
+            if (onEscapeKey()) event.preventDefault();
+          },
+        })}
+      >
+        <DrawerHeader
+          title={title}
+          subtitle={subtitle}
+          hasBack={back === true}
+          onClose={close}
+          testId={testId}
+        />
+        <div
+          data-testid={testId !== undefined ? `${testId}-body` : undefined}
+          onSubmit={(e) => e.stopPropagation()}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {children}
+        </div>
+      </ModalShell>
+    );
+  }
   return (
     <Drawer
       open={open}

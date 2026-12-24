@@ -115,3 +115,41 @@ export type RecordStepsProps = {
   readonly inTab?: true;
   readonly testId?: string;
 };
+
+/** Emphasized "what next" box of a record: the headline side and a contact side; a missing value drops only itself. */
+export type RecordNextStepProps = {
+  readonly next?: {
+    readonly title: string;
+    readonly headline: string;
+    readonly due?: { readonly text: string; readonly tone?: "bad" | "warn" };
+    readonly note?: string;
+  };
+  readonly contact?: {
+    readonly title?: string;
+    readonly phone?: string;
+    readonly action?: ReactNode;
+  };
+  readonly testId?: string;
+};
+
+/** Feed of past entries, newest as given; long texts fold behind `moreLabel`. */
+export type HistoryListProps = {
+  readonly items: readonly {
+    readonly id: string;
+    readonly icon?: NavIconKey;
+    readonly title: string;
+    readonly text: string;
+    readonly date?: string;
+    readonly actions?: ReactNode;
+  }[];
+  readonly moreLabel: string;
+  readonly lessLabel: string;
+  readonly testId?: string;
+};
+
+/** Content that starts closed behind its title and opens by click or keyboard. */
+export type DisclosureProps = {
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly testId?: string;
+};

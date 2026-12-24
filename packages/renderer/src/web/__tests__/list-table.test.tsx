@@ -165,7 +165,7 @@ describe("table cells", () => {
     expect(icon("city")?.getAttribute("data-sort-icon")).toBe("active");
     expect(icon("name")?.getAttribute("data-sort-icon")).toBe("idle");
     expect(dimming("city")).toEqual([]);
-    expect(dimming("name")).toEqual(["opacity-30"]);
+    expect(dimming("name")).toEqual(["opacity-0"]);
   });
 });
 
@@ -185,13 +185,13 @@ describe("hint sentence", () => {
     mountHint(WIDE, "neutral");
     expect(sentence().className).toContain("text-muted-foreground");
     expect(sentence().className).toContain("font-normal");
-    expect(sentence().className).not.toContain("font-medium");
+    expect(sentence().className).not.toContain("font-semibold");
   });
 
   test("a tone keeps it bold in the tone colour", () => {
     mountHint(WIDE, "bad");
     expect(sentence().className).toContain("text-status-bad");
-    expect(sentence().className).toContain("font-medium");
+    expect(sentence().className).toContain("font-semibold");
   });
 
   test("plainSentence opts out of the dimming", () => {
@@ -207,11 +207,11 @@ describe("hint sentence", () => {
 
   test.each([
     ["neutral", ["font-normal", "text-muted-foreground"]],
-    ["warn", ["font-medium"]],
+    ["warn", ["font-semibold"]],
   ])("a clickable %s sentence is a button with %p", (tone, classes) => {
     render(<HintCell value="Completed" row={{ tone }} hint={hint} onOpen={() => {}} />);
     expect(sentence().tagName).toBe("BUTTON");
-    const weight = /^(font-(normal|medium)|text-muted-foreground)$/;
+    const weight = /^(font-(normal|semibold)|text-muted-foreground)$/;
     expect([...sentence().classList].filter((name) => weight.test(name)).toSorted()).toEqual(
       classes,
     );

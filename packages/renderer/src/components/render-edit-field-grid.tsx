@@ -158,7 +158,7 @@ function extendedAppendixProps<TValues extends FormValues, TCtx>(
   };
 }
 
-function createFieldCellRenderer<TValues extends FormValues, TCtx>(
+export function createFieldCellRenderer<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
   section: FieldsSection,
   columns: number,
@@ -241,13 +241,24 @@ function lockedFieldCellProps<TValues extends FormValues, TCtx>(
   return { field: { ...field, readOnly: true }, keepsEditableWidth: true };
 }
 
+// Shown in the "did you send it?" dialog of a mailto form instead.
+function isConfirmField<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+  field: EditFieldViewModel,
+): boolean {
+  return model.engine.props.mailto?.confirmFields?.includes(field.field) === true;
+}
+
 // The flow layout sizes each field by its type and ignores `columns`; a section opts out with
-// `flow: false` to get equal grid cells instead.
+// `flow: false` to get equal grid cells instead. A drawer stacks a flow layout, so there a section
+// declaring columns gets the grid too.
 function usesFlowLayout<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
   section: FieldsSection,
   facts: boolean,
+  declaredColumns: number,
 ): boolean {
+  if (model.engine.state.insideDrawer && declaredColumns > 1) return false;
   return model.titles.usesFieldFlow && !facts && section.flow !== false;
 }
 
@@ -283,7 +294,7 @@ export function renderFieldGrid<TValues extends FormValues, TCtx>(
   const dirty = Object.keys(model.engine.form.snapshot.changes).length > 0;
   const { isSettingsList } = model.footer;
   const facts = isReadOnlyFactsGrid(model, fields, columns, columnsDeclared);
-  const flows = usesFlowLayout(model, section, facts);
+  const flows = usesFlowLayout(model, section, facts, columnsDeclared ? columns : 1);
   const renderCell = createFieldCellRenderer(model, section, columns, flows, facts);
   return (
     <Grid
@@ -292,17 +303,19 @@ export function renderFieldGrid<TValues extends FormValues, TCtx>(
       {...(facts && { facts: true })}
       {...(isSettingsList ? { list: true } : flows && { flow: true })}
     >
-      {fields.map((field: EditFieldViewModel) => {
-        const extraRow = rowAfterField?.(field.field, { dirty });
-        // A hidden field's cell renders nothing, but a grid that wraps each child (native rows) would still draw an empty slot.
-        if (extraRow === undefined) return field.visible ? renderCell(field) : null;
-        return (
-          <Fragment key={field.field}>
-            {renderCell(field)}
-            <GridCell span={columns}>{extraRow}</GridCell>
-          </Fragment>
-        );
-      })}
+      {fields
+        .filter((field) => !isConfirmField(model, field))
+        .map((field: EditFieldViewModel) => {
+          const extraRow = rowAfterField?.(field.field, { dirty });
+          // A hidden field's cell renders nothing, but a grid that wraps each child (native rows) would still draw an empty slot.
+          if (extraRow === undefined) return field.visible ? renderCell(field) : null;
+          return (
+            <Fragment key={field.field}>
+              {renderCell(field)}
+              <GridCell span={columns}>{extraRow}</GridCell>
+            </Fragment>
+          );
+        })}
     </Grid>
   );
 }

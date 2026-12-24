@@ -36,6 +36,7 @@ import type {
 import type {
   RecordBannerSpec,
   RecordBreadcrumbSpec,
+  RecordGuidanceAction,
   RecordProgressSpec,
   RecordStepsSpec,
   RecordSummarySpec,
@@ -318,6 +319,24 @@ export type MetricSpec = {
 export type ProjectionDetailAction =
   EntityEditAction | (RowActionDownload & { readonly placement?: EntityEditActionPlacement });
 
+/** Emphasized box under the record header: what to do next, when, and whom to call. A block without a value drops out, so no empty labels stand there. */
+export type RecordNextStepSpec = {
+  /** Record field holding the headline; without a value the whole left side drops out. */
+  readonly field: string;
+  /** i18n key of the small title above the headline. Default "kumiko.detail.next.title". */
+  readonly title?: string;
+  /** Date or timestamp field shown as a due pill: overdue (red), today (amber), else the day. */
+  readonly dueField?: string;
+  readonly noteField?: string;
+  readonly contact?: {
+    /** Record fields joined with ", " as the small title ("Name, Role"). */
+    readonly fields: readonly string[];
+    /** Telephone number, drawn large as a `tel:` link. */
+    readonly phoneField?: string;
+    readonly action?: RecordGuidanceAction;
+  };
+};
+
 export type ProjectionDetailScreenDefinition = ScreenFrame &
   ScreenFillHeight & {
     readonly type: "projectionDetail";
@@ -368,6 +387,7 @@ export type ProjectionDetailScreenDefinition = ScreenFrame &
     readonly breadcrumb?: RecordBreadcrumbSpec;
     /** One emphasized sentence below the header. */
     readonly summary?: RecordSummarySpec;
+    readonly nextStep?: RecordNextStepSpec;
     /** Notice below the summary. Its `actions` are evaluated against the notice like a list row (`visible`, `params`, `payload` read the notice); a writeHandler without `payload` sends the shown record's id; `rowClick` and `showOnTabs` are rejected. */
     readonly banner?: RecordBannerSpec;
     /** "Next steps" panel. Its `actions` are evaluated against the step like a list row (`visible`, `params`, `payload` read the step); a writeHandler without `payload` sends the shown record's id; `rowClick` and `showOnTabs` are rejected. */

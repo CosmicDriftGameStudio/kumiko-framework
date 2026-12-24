@@ -99,7 +99,7 @@ function useHintReason(hint: ListColumnHintViewModel, row: Readonly<Record<strin
 export function hintSentenceClass(
   tone: SelectOptionTone | undefined,
   plainSentence: boolean | undefined,
-  weight: "font-medium" | "font-semibold" = "font-medium",
+  weight: "font-medium" | "font-semibold" = "font-semibold",
 ) {
   if (isDimmedHintSentence(tone, plainSentence)) return DIMMED_HINT_SENTENCE_CLASS;
   return cn(weight, plainSentence !== true && tone !== undefined && HINT_TONE_TEXT_CLASS[tone]);
@@ -169,7 +169,7 @@ export function HintCell({
         )}
       </span>
       {detail !== undefined && !inlineDetail && (
-        <small className="text-xs text-muted-foreground">{detail}</small>
+        <small className="text-xs font-normal text-muted-foreground">{detail}</small>
       )}
       {reason !== undefined && reasonOpen && !boxInRow && (
         <ReasonBox

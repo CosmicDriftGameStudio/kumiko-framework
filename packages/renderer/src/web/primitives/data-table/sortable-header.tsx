@@ -9,7 +9,7 @@ export const COMPACT_HEADER_CLASS = "text-xs font-semibold";
 
 /** Board header: 13.5px regular, ink colour, 37px high, 12px side padding. */
 const HEADER_CLASS =
-  "h-[37px] border-b-[1.5px] border-border-row px-3 text-[13.5px] first:pl-6 last:pr-[34px]";
+  "h-[37px] border-b border-border-row px-3 text-[13.5px] text-muted-foreground first:pl-6 last:pr-[34px]";
 
 // SortableHeader: renders the th header per column, with or without
 // click-sort. Three paths:
@@ -137,7 +137,7 @@ export function SortableHeader({
           className={cn(
             "size-3.5",
             active === undefined &&
-              "opacity-30 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60",
+              "opacity-0 pointer-coarse:opacity-30 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60",
           )}
           aria-hidden="true"
         />

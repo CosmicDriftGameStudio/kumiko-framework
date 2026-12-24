@@ -4,12 +4,16 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { ArrowUpRight, ChevronRight, Sparkles } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import type { DueLabel } from "../../headless/format/day-label.ts";
+import { telHref } from "../../headless/format/phone.ts";
 import {
   type CellLink,
   EMPTY_VALUE_PLACEHOLDER,
   type ListColumnHintViewModel,
+  type ListRowViewModel,
   type RuntimeCellLink,
 } from "../../headless/index.ts";
+import type { DataTableRowAction } from "../../index.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
 import { HintCell } from "../primitives/data-table/hint-cell.tsx";
@@ -22,6 +26,7 @@ import {
   LIST_BADGE_TONE,
 } from "../primitives/data-table-cell.tsx";
 import { HintReasonRowScope, hintReasonOf } from "../primitives/hint-reason-row.tsx";
+import { RowActionsCell } from "../primitives/row-actions.tsx";
 import { rowToneClass, toneDotClass } from "../primitives/row-tone-classes.ts";
 import { StatusBadge } from "./status-badge.tsx";
 
@@ -29,7 +34,11 @@ export type DashboardListColumn = {
   readonly field: string;
   /** Translated by the caller. */
   readonly label: string;
-  readonly display?: "bar" | "badge" | "datetime" | "button";
+  readonly display?: "bar" | "badge" | "datetime" | "button" | "due";
+  /** `display: "due"` only: the due text and tone of a cell value. */
+  readonly due?: (value: unknown) => DueLabel | undefined;
+  /** A phone number: bold and tappable. */
+  readonly phone?: true;
   /** `display: "button"` only: filled primary instead of outline. */
   readonly buttonVariant?: "primary";
   readonly badgeToneField?: string;
@@ -79,7 +88,7 @@ function timestampMsOf(raw: unknown): number {
 
 /** Plain-text form of a cell value, for places that cannot render the cell itself (phone line). */
 export function dashboardListCellText(
-  column: Pick<DashboardListColumn, "display" | "renderValue">,
+  column: Pick<DashboardListColumn, "display" | "renderValue" | "due">,
   row: Row,
   field: string,
   formats: {
@@ -90,6 +99,7 @@ export function dashboardListCellText(
   translate: (key: string) => string,
 ): string | undefined {
   const raw = row[field];
+  if (column.display === "due") return column.due?.(raw)?.text;
   if (column.display === "bar") return formats.formatPercent(fractionOf(raw));
   if (column.display === "datetime") {
     const atMs = timestampMsOf(raw);
@@ -244,7 +254,32 @@ function dashboardListCellContent(props: DashboardListCellProps): ReactNode {
     return <span className="font-mono text-[12.5px] tabular-nums">{formatDateTime(atMs)}</span>;
   }
   if (column.display === "button") return buttonCell(props, empty);
+  if (column.display === "due") return dueCell(column.due?.(raw), empty);
+  if (column.phone === true) return phoneCell(props, empty);
   return valueCell(props, empty);
+}
+
+function dueCell(label: DueLabel | undefined, empty: string): ReactNode {
+  if (label === undefined) return empty;
+  return label.tone === undefined ? (
+    <span className="text-muted-foreground">{label.text}</span>
+  ) : (
+    <StatusBadge tone={label.tone}>{label.text}</StatusBadge>
+  );
+}
+
+function phoneCell({ column, row }: DashboardListCellProps, empty: string): ReactNode {
+  const raw = row[column.field];
+  if (isBlankCellValue(raw)) return empty;
+  const text = String(raw);
+  const href = telHref(text);
+  return href === undefined ? (
+    text
+  ) : (
+    <a href={href} className="whitespace-nowrap font-semibold text-primary hover:underline">
+      {text}
+    </a>
+  );
 }
 
 function valueCell(
@@ -263,6 +298,10 @@ function valueCell(
   return isBlankCellValue(raw)
     ? empty
     : linkedContent(link, translateIfKey(String(raw), translate));
+}
+
+export function listRowOf(row: Row): ListRowViewModel {
+  return { id: typeof row["id"] === "string" ? row["id"] : "", values: row };
 }
 
 export function rowToneOf(
@@ -334,6 +373,8 @@ export function DashboardListTable({
   rowToneMarker = "bar",
   showHeader = true,
   rowLink,
+  rowActions,
+  aligned = false,
 }: {
   readonly columns: readonly DashboardListColumn[];
   readonly rows: readonly Row[];
@@ -346,38 +387,63 @@ export function DashboardListTable({
   readonly rowToneField?: string;
   /** "bar" (default): stripe at the row's left edge; "dot": small dot in front of the first cell. */
   readonly rowToneMarker?: DashboardListRowToneMarker;
-  /** `false` drops the column header row. */
+  /** `false` hides the column header row from sight; screen readers still get the column names. */
   readonly showHeader?: boolean;
   /** Row is a link: `linkFor` resolves the target per row, the icon sits in an extra last cell. */
   readonly rowLink?: {
     readonly linkFor: (row: Row) => CellLink | undefined;
     readonly icon: "arrow" | "chevron";
   };
+  /** Buttons at the end of each row. */
+  readonly rowActions?: readonly DataTableRowAction[];
+  /** Column widths by position, so lists stacked on one page line up whatever their columns hold. */
+  readonly aligned?: boolean;
 }): ReactNode {
   const visibleColumns = allColumns.filter((column) => column.narrowOnly !== true);
   const leadingBadgeColumns = leadingBadgeColumnsOf(visibleColumns);
-  const columns = visibleColumns.filter((column) => !leadingBadgeColumns.includes(column));
+  const inlineDueColumns = inlineDueColumnsOf(visibleColumns);
+  const columns = visibleColumns.filter(
+    (column) =>
+      !leadingBadgeColumns.includes(column) && ![...inlineDueColumns.values()].includes(column),
+  );
+  const cellKeys = [
+    ...columns.map((column) => column.field),
+    ...(rowActions !== undefined ? ["row-actions"] : []),
+  ];
+  const cellCount = cellKeys.length;
+  const fixed = aligned && (cellCount === 3 || cellCount === 4);
   const cellProps = { formatPercent, formatNumber, formatDateTime, translate };
   return (
     // `relative` keeps the absolutely placed sr-only link labels inside the scrollport.
     <div className="relative overflow-x-auto">
-      <table data-testid={testId} className="w-full text-sm">
-        {showHeader && (
-          <thead>
-            <tr className="h-9 border-b border-border-row text-left text-xs text-muted-foreground">
-              {columns.map((column) => (
-                <th
-                  key={column.field}
-                  scope="col"
-                  className={cn("px-4 font-medium", isRightAligned(column) && "text-right")}
-                >
-                  {column.label}
-                </th>
-              ))}
-              {rowLink !== undefined && <th scope="col" className="w-8" />}
-            </tr>
-          </thead>
+      <table data-testid={testId} className={cn("w-full text-sm", fixed && "md:table-fixed")}>
+        {fixed && (
+          <colgroup>
+            {cellKeys.map((key, position) => (
+              <col key={key} className={alignedWidthClass(position, cellCount)} />
+            ))}
+            {rowLink !== undefined && <col className="w-8" />}
+          </colgroup>
         )}
+        <thead className={cn(!showHeader && "sr-only")}>
+          <tr className="h-9 border-b border-border-row text-left text-xs text-muted-foreground">
+            {columns.map((column) => (
+              <th
+                key={column.field}
+                scope="col"
+                className={cn("px-4 font-medium", isRightAligned(column) && "text-right")}
+              >
+                {column.label}
+              </th>
+            ))}
+            {rowActions !== undefined && (
+              <th scope="col" className="px-4">
+                <span className="sr-only">{translate("kumiko.list.actions")}</span>
+              </th>
+            )}
+            {rowLink !== undefined && <th scope="col" className="w-8" />}
+          </tr>
+        </thead>
         <tbody>
           {rows.map((row, index) => (
             <DashboardListTableRow
@@ -390,12 +456,33 @@ export function DashboardListTable({
               rowToneMarker={rowToneMarker}
               showHeader={showHeader}
               rowLink={rowLink}
+              rowActions={rowActions}
+              inlineDueColumns={inlineDueColumns}
             />
           ))}
         </tbody>
       </table>
     </div>
   );
+}
+
+// A due label sits beside the text of the column in front of it, not in a column of its own.
+function inlineDueColumnsOf(
+  columns: readonly DashboardListColumn[],
+): ReadonlyMap<string, DashboardListColumn> {
+  const byHost = new Map<string, DashboardListColumn>();
+  columns.forEach((column, index) => {
+    const host = columns[index - 1];
+    if (column.display !== "due" || host === undefined || host.display === "due") return;
+    byHost.set(host.field, column);
+  });
+  return byHost;
+}
+
+function alignedWidthClass(position: number, count: number): string | undefined {
+  if (position === 0) return "md:w-[28%]";
+  if (position === count - 1) return "md:w-44";
+  return position === count - 2 && count === 4 ? "md:w-40" : undefined;
 }
 
 function isRightAligned(column: DashboardListColumn): boolean {
@@ -411,10 +498,13 @@ function DashboardListTableRow({
   rowToneMarker,
   showHeader,
   rowLink,
+  rowActions,
+  inlineDueColumns,
 }: Pick<
   Parameters<typeof DashboardListTable>[0],
-  "columns" | "rowToneField" | "rowToneMarker" | "showHeader" | "rowLink"
+  "columns" | "rowToneField" | "rowToneMarker" | "showHeader" | "rowLink" | "rowActions"
 > & {
+  readonly inlineDueColumns: ReadonlyMap<string, DashboardListColumn>;
   readonly row: Row;
   readonly leadingBadgeColumns: readonly DashboardListColumn[];
   readonly cellProps: Pick<
@@ -456,6 +546,15 @@ function DashboardListTableRow({
     if (tone === "warn" && column.field === deadlineField) {
       cell = <span className="font-medium text-status-warn">{cell}</span>;
     }
+    const due = inlineDueColumns.get(column.field);
+    if (due !== undefined && due.due?.(row[due.field]) !== undefined) {
+      cell = (
+        <span className="flex flex-wrap items-center gap-2">
+          {cell}
+          <DashboardListCell column={due} row={row} {...cellProps} />
+        </span>
+      );
+    }
     // A hint cell takes the dot as part of `leading`.
     const dotBesideCell = column.hint === undefined && dot !== null && columnIndex === 0;
     return (
@@ -468,6 +567,7 @@ function DashboardListTableRow({
           // Free text keeps wrapping; a one-third panel would otherwise cut its headline.
           (column.numeric === true || column.singleLine === true) && "whitespace-nowrap",
           !showHeader && "max-sm:block",
+          !showHeader && columnIndex === 0 && column.hint === undefined && "font-semibold",
         )}
       >
         {dotBesideCell ? (
@@ -492,7 +592,12 @@ function DashboardListTableRow({
       row={row}
       renderBoxRow={(box) => (
         <tr data-reason-row="true" className="border-b border-border-row last:border-b-0">
-          <td colSpan={columns.length + (rowLink !== undefined ? 1 : 0)} className="px-4 pb-3">
+          <td
+            colSpan={
+              columns.length + (rowLink !== undefined ? 1 : 0) + (rowActions !== undefined ? 1 : 0)
+            }
+            className="px-4 pb-3"
+          >
             {box}
           </td>
         </tr>
@@ -512,6 +617,11 @@ function DashboardListTableRow({
         )}
       >
         {columns.map((column, columnIndex) => renderCell(column, columnIndex))}
+        {rowActions !== undefined && (
+          <td className={cn("px-4 text-right", !showHeader && "max-sm:block max-sm:text-left")}>
+            <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
+          </td>
+        )}
         {rowLink !== undefined && (
           <td className="w-8 px-2 text-right">
             <RowLinkIcon

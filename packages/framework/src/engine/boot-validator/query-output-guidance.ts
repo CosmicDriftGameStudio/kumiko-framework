@@ -28,6 +28,14 @@ export function detailGuidanceFieldRefs(
     { option: "steps.subtitleField", field: screen.steps?.subtitleField },
     { option: "progress.field", field: screen.progress?.field },
     { option: "mobileSummary", field: screen.mobileSummary },
+    { option: "nextStep.field", field: screen.nextStep?.field },
+    { option: "nextStep.dueField", field: screen.nextStep?.dueField },
+    { option: "nextStep.noteField", field: screen.nextStep?.noteField },
+    { option: "nextStep.contact.phoneField", field: screen.nextStep?.contact?.phoneField },
+    ...(screen.nextStep?.contact?.fields ?? []).map((field) => ({
+      option: "nextStep.contact.fields",
+      field,
+    })),
     ...(screen.metrics ?? []).flatMap((metric) => [
       { option: "metrics.toneField", field: metric.toneField },
       { option: "metrics.subField", field: metric.subField },

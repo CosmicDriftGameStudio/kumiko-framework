@@ -285,8 +285,11 @@ export type ScreenDefinition =
 
 export type { NamedFilterFacetOptions } from "./named-list-filters.ts";
 export type {
+  ActionFormFillOnChange,
   ActionFormFooterAction,
+  ActionFormFormLink,
   ActionFormLoad,
+  ActionFormMailto,
   ActionFormPreview,
   ActionFormPreviewBanner,
   ActionFormPreviewFooterRow,
@@ -329,6 +332,7 @@ export type {
   DashboardCurrencyFormat,
   DashboardCustomPanel,
   DashboardDateParam,
+  DashboardEmptyStart,
   DashboardFeedPanel,
   DashboardFilterDefinition,
   DashboardHeaderCsvAction,
@@ -520,6 +524,7 @@ export type {
   ProjectionListScreenDefinition,
   RecordHeaderSpec,
   RecordHeaderSubtitlePart,
+  RecordNextStepSpec,
 } from "./screen-projection.ts";
 export type {
   RecordBannerSpec,

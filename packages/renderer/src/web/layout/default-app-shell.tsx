@@ -44,6 +44,7 @@ import {
 import { ShellHeader } from "./shell-header.tsx";
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
+import { SidebarSettingsLink } from "./sidebar-settings-link.tsx";
 
 export type DefaultAppShellUser = {
   readonly id: string;
@@ -76,6 +77,9 @@ export type DefaultAppShellProps = {
   /** Footer slot at the bottom of the sidebar — profile row, help link,
    *  or plan banner. */
   readonly sidebarFooter?: ReactNode;
+  /** Screen id of the app's own settings page, one that also offers sign-out. The sidebar footer
+   *  is then a single "Settings" entry and `sidebarFooter` is not drawn. */
+  readonly settingsScreenId?: string;
   /** Nav QNs (any depth) the focus rail shows as tiles, in this order; unlisted
    *  top-level entries sit behind a "More" tile that opens the full sidebar. Unset: every top-level entry. */
   readonly focusRailNavQns?: readonly string[];
@@ -95,6 +99,7 @@ export function DefaultAppShell({
   headerActions,
   navBadges,
   sidebarFooter,
+  settingsScreenId,
   focusRailNavQns,
   fill = true,
   children,
@@ -106,6 +111,12 @@ export function DefaultAppShell({
   const panel = useSidebarPanelHost();
   const focus = useShellFocusHost();
   const sidebarOpen = usePersistedSidebarOpen();
+  const footer =
+    settingsScreenId === undefined ? (
+      sidebarFooter
+    ) : (
+      <SidebarSettingsLink screenId={settingsScreenId} />
+    );
   return (
     <ScreenFocusProvider>
       <SidebarProvider {...fillCls.provider} {...sidebarProviderProps(focus, sidebarOpen)}>
@@ -124,7 +135,7 @@ export function DefaultAppShell({
                   schema={schema}
                   user={user}
                   railNavQns={focusRailNavQns}
-                  footer={sidebarFooter}
+                  footer={footer}
                 >
                   <SidebarHeader data-kumiko-layout="sidebar-header">{brand}</SidebarHeader>
                   {sidebarActions !== undefined && (
@@ -142,12 +153,12 @@ export function DefaultAppShell({
                       {...(navBadges !== undefined && { navBadges })}
                     />
                   </SidebarContent>
-                  {sidebarFooter !== undefined && (
+                  {footer !== undefined && (
                     <SidebarFooter
                       data-kumiko-layout="sidebar-footer"
                       className="border-t border-sidebar-border"
                     >
-                      {sidebarFooter}
+                      {footer}
                     </SidebarFooter>
                   )}
                 </FocusAwareSidebarBody>

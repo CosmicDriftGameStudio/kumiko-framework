@@ -1,6 +1,7 @@
 // List panels on a wide screen; the phone forms are in dashboard-narrow.test.tsx.
 import { describe, expect, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import userEvent from "@testing-library/user-event";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
 import { LINK_BUTTON_CLASS, LINK_BUTTON_PRIMARY_CLASS } from "../primitives/data-table-cell.tsx";
 import {
@@ -165,18 +166,22 @@ describe("cells", () => {
   });
 
   test.each([
-    [{ showHeader: false }, 0, true],
-    [{}, 1, false],
-  ])("%p draws %d column headers, rows stack below sm: %p", async (extra, headers, stacks) => {
-    showList(["name"], [{ name: "Invoice 1" }], extra);
-    await screen.findByText("Invoice 1");
-    const row = cellOf("Invoice 1").closest("tr");
-    expect(screen.queryAllByRole("columnheader")).toHaveLength(headers);
-    expect(row?.className.includes("max-sm:grid")).toBe(stacks);
-    expect(cellOf("Invoice 1").className.includes("max-sm:block")).toBe(stacks);
-    const head = row?.closest("table")?.querySelector("thead");
-    expect(head?.className ?? "").not.toContain("max-sm:hidden");
-  });
+    [{}, false],
+    [{ showHeader: false }, true],
+    [{ showHeader: true }, false],
+  ])(
+    "%p keeps the column name for screen readers, rows stack below sm: %p",
+    async (extra, hidden) => {
+      showList(["name"], [{ name: "Invoice 1" }], extra);
+      await screen.findByText("Invoice 1");
+      const row = cellOf("Invoice 1").closest("tr");
+      expect(screen.queryAllByRole("columnheader")).toHaveLength(1);
+      expect(row?.className.includes("max-sm:grid")).toBe(hidden);
+      expect(cellOf("Invoice 1").className.includes("max-sm:block")).toBe(hidden);
+      const head = row?.closest("table")?.querySelector("thead");
+      expect(head?.className.includes("sr-only") ?? false).toBe(hidden);
+    },
+  );
 
   describe("reference columns", () => {
     const columns: Columns = [
@@ -425,5 +430,62 @@ describe("rowLink", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("toolbar-drawer-open")).toBeNull());
     await waitFor(() => expect(asked("open").length).toBeGreaterThan(loads));
+  });
+});
+
+describe("call list", () => {
+  const callDrawer: ScreenDefinition = {
+    id: "log-call",
+    type: "actionForm",
+    handler: "demo:write:log-call",
+    fields: {},
+    layout: { sections: [] },
+  } as ScreenDefinition;
+  const columns: Columns = ["name", { field: "phone", renderer: { format: "phone" } as const }];
+  const rowActions = [
+    { kind: "drawer" as const, id: "call", label: "Log call", screen: "log-call" },
+  ];
+
+  test("a row carries its button and a tappable number", async () => {
+    showList(
+      columns,
+      [{ id: "c1", name: "Ada", phone: "+49 30 1234" }],
+      { rowActions },
+      {
+        screens: [callDrawer],
+      },
+    );
+    await screen.findByText("Ada");
+    screen.getByRole("button", { name: "Log call" });
+    expect(screen.getByRole("link", { name: "+49 30 1234" }).getAttribute("href")).toStartWith(
+      "tel:",
+    );
+  });
+
+  test("a hint detail stands muted under the bold name in the same cell", async () => {
+    const hint = { detailField: "contact", plainSentence: true } as const;
+    showList([{ field: "company", hint }, "step"], [{ company: "Acme", contact: "Jo Doe" }], {
+      showHeader: false,
+    });
+    await screen.findByText("Acme");
+    expect(cellOf("Jo Doe")).toBe(cellOf("Acme"));
+    expect(screen.getByText("Jo Doe").className).toContain("text-muted-foreground");
+  });
+
+  test("a due column joins the text of the column before it", async () => {
+    showList(["name", { field: "next", display: "due" }], [{ name: "Ada", next: "2000-01-03" }]);
+    await screen.findByText("Ada");
+    expect(screen.getByRole("row", { name: /Ada/ }).querySelectorAll("td")).toHaveLength(1);
+  });
+
+  test("a collapsed panel names its count and opens from the keyboard", async () => {
+    showList(["name"], [{ name: "Ada" }, { name: "Bo" }], { collapsedByDefault: true });
+    const toggle = await screen.findByRole("button", { name: /: 2/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Ada")).toBeNull();
+    toggle.focus();
+    await userEvent.setup().keyboard("{Enter}");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    screen.getByText("Ada");
   });
 });

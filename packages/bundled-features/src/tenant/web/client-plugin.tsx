@@ -1,12 +1,6 @@
 import { mergeTranslations, type TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
-import {
-  MEMBER_ROLES_CELL_COMPONENT,
-  MEMBER_STATUS_CELL_COMPONENT,
-  TENANT_FEATURE,
-} from "./constants.ts";
-import { MemberRolesCell } from "./member-roles-cell.tsx";
-import { MemberStatusCell } from "./member-status-cell.tsx";
+import { TENANT_FEATURE } from "./constants.ts";
 
 export type TenantClientOptions = {
   readonly translations?: TranslationsByLocale;
@@ -16,9 +10,5 @@ export function tenantClient(options?: TenantClientOptions): ClientFeatureDefini
   return {
     name: TENANT_FEATURE,
     translations: mergeTranslations({}, options?.translations ?? {}),
-    columnRenderers: {
-      [MEMBER_STATUS_CELL_COMPONENT]: MemberStatusCell,
-      [MEMBER_ROLES_CELL_COMPONENT]: MemberRolesCell,
-    },
   };
 }

@@ -6,7 +6,9 @@ describe("DashboardHeaderNavigation", () => {
   test("a record-less navigate action renders locked with its reason as tooltip", () => {
     render(
       <DashboardHeaderNavigation
+        featureName="demo"
         screenId="overview"
+        refetchAll={async () => {}}
         translate={(key) => `t(${key})`}
         actions={[
           {

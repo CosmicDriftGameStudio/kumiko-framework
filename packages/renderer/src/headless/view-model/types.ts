@@ -205,7 +205,7 @@ export type ListColumnViewModel = {
   readonly dateOnlyAfterDays?: number;
 };
 
-export type ListColumnCellDisplay = "badge" | "button";
+export type ListColumnCellDisplay = "badge" | "button" | "due";
 
 export type ListColumnHintViewModel = {
   readonly detailField?: string;
@@ -555,6 +555,7 @@ export type EditFieldsSectionViewModel = {
    *  `excludeFields`. Unlike a declared-empty section (review step), the
    *  renderer must not give it a tab or wizard step. */
   readonly emptiedByWriteExclusion?: boolean;
+  readonly collapsed?: true;
   /** Optional — a titleless section renders only its fields (flat form). */
   readonly title?: string;
   /** Translated help text under the block heading, from
@@ -661,6 +662,8 @@ export type EditRelatedListSectionViewModel = Pick<
   | "titleField"
   | "metaField"
   | "valueField"
+  | "iconByValue"
+  | "textFieldByValue"
   | "showHeader"
   | "readOnly"
   | "phoneRow"

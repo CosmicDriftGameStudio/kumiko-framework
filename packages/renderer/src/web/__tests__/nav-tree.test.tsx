@@ -13,6 +13,7 @@ import {
   schemaOf,
   search,
   shown,
+  withSearch,
 } from "./_nav-tree-stage.tsx";
 import { createMockDispatcher, renderWithSidebar, screen } from "./test-utils.tsx";
 
@@ -257,7 +258,7 @@ describe("NavTree search field", () => {
   const all = ["Data", "Items", "Active", "Backlog"];
 
   test("keeps matches with their ancestors; no match clears the tree; '' restores it", () => {
-    mountTree(schema);
+    mountTree(withSearch(schema));
     search("active");
     expect(shown(...all)).toEqual(["Data", "Items", "Active"]);
     search("zzz-nothing");

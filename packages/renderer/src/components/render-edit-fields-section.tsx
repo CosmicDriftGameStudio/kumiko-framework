@@ -185,6 +185,25 @@ function sectionHintProp(
   };
 }
 
+// The disclosure carries the title, so the section inside drops it.
+function inDisclosure<TValues extends FormValues, TCtx>(
+  { model }: SectionRenderContext<TValues, TCtx>,
+  section: FieldsSection,
+  sectionKey: string,
+  title: string | undefined,
+  render: (title: string | undefined) => ReactNode,
+): ReactNode {
+  const { Disclosure } = model.engine.state.primitives;
+  if (section.collapsed !== true || Disclosure === undefined || title === undefined) {
+    return render(title);
+  }
+  return (
+    <Disclosure key={sectionKey} title={title} testId={`section-${sectionKey}-disclosure`}>
+      {render(undefined)}
+    </Disclosure>
+  );
+}
+
 function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
   rc: SectionRenderContext<TValues, TCtx>,
   section: FieldsSection,
@@ -199,11 +218,11 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
   const labelTitles = model.engine.props.recordSections?.labelTitles === true;
   const hintBelow = labelTitles && typeof section.description === "string";
   const sectionSubtitle = hintBelow ? undefined : resolveSectionSubtitle(rc, section);
-  const sectionEl = (
+  const sectionEl = inDisclosure(rc, section, sectionKey, sectionTitle, (title) => (
     <Section
       key={sectionKey}
       {...(anchorId !== undefined && { id: anchorId })}
-      {...(sectionTitle !== undefined && { title: sectionTitle })}
+      {...(title !== undefined && { title })}
       {...(sectionSubtitle !== undefined && { subtitle: sectionSubtitle })}
       {...(model.titles.stepRail &&
         section.description !== undefined && { subtitleBelowLgOnly: true })}
@@ -218,7 +237,7 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
       {firstSectionRequiredHint(model, sectionIndex)}
       {renderSectionFieldBody(model, section, sectionKey)}
     </Section>
-  );
+  ));
   return rc.wrapWizardStep(sectionKey, sectionEl);
 }
 
@@ -229,22 +248,26 @@ function renderCardFieldsSection<TValues extends FormValues, TCtx>(
 ): ReactNode {
   const { Card } = rc.model.engine.state.primitives;
   const subtitle = narrowAwareDescription(section.description, section.descriptionNarrow);
-  const slots = {
-    ...(section.title !== undefined &&
-      !omitsFirstSectionTitle(rc.model.engine.props, rc.sectionIndex) && { title: section.title }),
+  const cardTitle = omitsFirstSectionTitle(rc.model.engine.props, rc.sectionIndex)
+    ? undefined
+    : section.title;
+  const slots = (title: string | undefined) => ({
+    ...(title !== undefined && { title }),
     ...(subtitle !== undefined && { subtitle }),
     ...(rc.sectionActionsEl !== undefined && { headerActions: rc.sectionActionsEl }),
-  };
+  });
   return rc.wrapWizardStep(
     sectionKey,
-    <Card
-      key={sectionKey}
-      slots={slots}
-      options={cardTitleOptions(section)}
-      testId={`section-${sectionKey}`}
-    >
-      {renderSectionFieldBody(rc.model, section, sectionKey)}
-    </Card>,
+    inDisclosure(rc, section, sectionKey, cardTitle, (title) => (
+      <Card
+        key={sectionKey}
+        slots={slots(title)}
+        options={cardTitleOptions(section)}
+        testId={`section-${sectionKey}`}
+      >
+        {renderSectionFieldBody(rc.model, section, sectionKey)}
+      </Card>
+    )),
   );
 }
 

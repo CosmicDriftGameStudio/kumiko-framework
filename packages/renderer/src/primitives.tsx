@@ -58,8 +58,11 @@ import type { DrawerProps } from "./primitives-drawer-types.ts";
 import type { LinkProps } from "./primitives-link-types.ts";
 import type {
   ChartProps,
+  DisclosureProps,
+  HistoryListProps,
   PhotoGridProps,
   RecordBreadcrumbProps,
+  RecordNextStepProps,
   RecordStepsProps,
   RecordSummaryProps,
   StepListProps,
@@ -672,8 +675,11 @@ export type { DataTableProps, DataTableTableBlockProps } from "./primitives-data
 export type { DrawerProps } from "./primitives-drawer-types.ts";
 export type {
   ChartProps,
+  DisclosureProps,
+  HistoryListProps,
   PhotoGridProps,
   RecordBreadcrumbProps,
+  RecordNextStepProps,
   RecordStepsProps,
   RecordSummaryProps,
   StepListProps,
@@ -1260,6 +1266,12 @@ export type CorePrimitives = {
   /** Optional: a platform without a chart implementation renders no chart sections. */
   readonly Chart?: ComponentType<ChartProps>;
   readonly RecordSteps: ComponentType<RecordStepsProps>;
+  /** Optional: without it the app layer draws the box as stacked text. */
+  readonly RecordNextStep?: ComponentType<RecordNextStepProps>;
+  /** Optional: without it history entries are stacked text. */
+  readonly HistoryList?: ComponentType<HistoryListProps>;
+  /** Optional: without it `collapsed` sections stand open. */
+  readonly Disclosure?: ComponentType<DisclosureProps>;
   readonly ActionOverflowMenu: ComponentType<ActionOverflowMenuProps>;
   readonly SecretReveal: ComponentType<SecretRevealProps>;
   readonly StickyActionBar: ComponentType<StickyActionBarProps>;

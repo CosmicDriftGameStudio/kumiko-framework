@@ -56,6 +56,9 @@ function validateActionFormSuccessTargets(
   redirectAlwaysLeaves: boolean,
 ): void {
   validateSuccessContentIsReachable(site, screen, redirectAlwaysLeaves);
+  if (screen.formLink !== undefined) {
+    validateSuccessLink(ctx, site, screen.formLink, "formLink");
+  }
   screen.successLinks?.forEach((link, index) => {
     validateSuccessLink(ctx, site, link, `successLinks[${index}]`);
   });

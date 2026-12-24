@@ -86,7 +86,7 @@ export function computeFieldsSectionViewModel(
     ...(sectionSpec.flow === false && { flow: false as const }),
     fields,
     ...(groups !== undefined && { groups }),
-    ...definedProps(sectionSpec, ["icon", "actions"]),
+    ...definedProps(sectionSpec, ["icon", "actions", "collapsed"]),
   };
 }
 

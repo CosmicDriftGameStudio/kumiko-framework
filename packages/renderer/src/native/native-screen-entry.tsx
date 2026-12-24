@@ -6,7 +6,7 @@ import { ScreenGates } from "../app/kumiko-screen.tsx";
 import { type NavRoute, useNav } from "../app/nav.tsx";
 import { lastSegment } from "../app/qn.ts";
 import { findRowClickAction } from "../app/row-actions.ts";
-import { findEditScreenForEntity } from "../app/screen-lookup.ts";
+import { findEditScreenForEntity, markEntityRowClick } from "../app/screen-lookup.ts";
 import {
   ErrorBoundary,
   hasDetailScreen,
@@ -70,7 +70,7 @@ export function ScreenEntry({
   const features = app.features;
   const rowClickPossible = hasRowClickTarget(app, screen, undefined);
   const onRowClick = rowClickPossible
-    ? (row: { readonly id: string }, entityName: string): void => {
+    ? markEntityRowClick((row: { readonly id: string }, entityName: string): void => {
         const host = {
           screenId: route.screenId,
           ...(route.entityId !== undefined && { entityId: route.entityId }),
@@ -83,7 +83,7 @@ export function ScreenEntry({
         if (editScreen !== undefined) {
           navigateWithReturnTo(nav, { screenId: editScreen.id, entityId: row.id }, host);
         }
-      }
+      })
     : undefined;
   return (
     <GapCollectorProvider collector={board.collectorFor(routeKey(route))}>

@@ -10,7 +10,7 @@ function validateGuidanceAction(
   ctx: ScreenValidationContext,
   site: ScreenSite<"projectionDetail">,
   screen: ProjectionDetailScreenDefinition,
-  { block, action }: { block: "banner" | "steps"; action: RowAction },
+  { block, action }: { block: "banner" | "steps" | "nextStep"; action: RowAction },
 ): void {
   const { screenId } = site;
   const featureName = ctx.feature.name;
@@ -94,6 +94,10 @@ export function validateProjectionDetailGuidance(
   validateGuidanceOptions(site, screen);
   for (const action of screen.banner?.actions ?? []) {
     validateGuidanceAction(ctx, site, screen, { block: "banner", action });
+  }
+  const nextStepAction = screen.nextStep?.contact?.action;
+  if (nextStepAction !== undefined) {
+    validateGuidanceAction(ctx, site, screen, { block: "nextStep", action: nextStepAction });
   }
   for (const action of screen.steps?.actions ?? []) {
     validateGuidanceAction(ctx, site, screen, { block: "steps", action });
