@@ -362,6 +362,12 @@ describe("the set handler and the queries", () => {
     );
     const row = (name: string) => rows.find((candidate) => candidate.name === name);
     expect(row("widget")).toMatchObject({ toggleable: true, default: true, effective: false });
+    expect(row("widget")).toMatchObject({
+      defaultLabel: "on",
+      overrideLabel: "inherit",
+      effectiveLabel: "off",
+      nextEnabled: true,
+    });
     expect(row("feature-toggles")).toMatchObject({
       toggleable: false,
       default: null,

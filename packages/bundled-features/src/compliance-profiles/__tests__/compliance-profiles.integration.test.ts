@@ -115,13 +115,18 @@ describe("compliance-profiles", () => {
     override: JSON.stringify(override),
   });
 
-  test("an override merges onto the chosen profile", async () => {
+  test("an override merges onto the chosen profile, also when set later, and can be dropped", async () => {
     const admin = userOfNewTenant();
-    const longerGrace = { userRights: { gracePeriod: { days: 60 } } };
-    await stack.http.writeOk(SET_PROFILE, overrideOf(longerGrace), admin);
-    const { userRights } = (await profileOf(admin)).profile;
-    expect(userRights.gracePeriod).toEqual({ days: 60 });
-    expect(userRights.portabilityFormat).toEqual(["json"]);
+    const rightsAfter = async (payload: object) => {
+      await stack.http.writeOk(SET_PROFILE, payload, admin);
+      return (await profileOf(admin)).profile.userRights;
+    };
+    const graceOf = (days: number) => overrideOf({ userRights: { gracePeriod: { days } } });
+    const merged = (days: number) => ({ gracePeriod: { days }, portabilityFormat: ["json"] });
+
+    expect(await rightsAfter(graceOf(60))).toMatchObject(merged(60));
+    expect(await rightsAfter(graceOf(75))).toMatchObject(merged(75));
+    expect(await rightsAfter({ profileKey: "eu-dsgvo" })).toMatchObject(merged(30));
   });
 
   test.each([

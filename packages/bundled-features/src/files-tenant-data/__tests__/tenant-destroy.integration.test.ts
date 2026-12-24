@@ -153,7 +153,7 @@ describe("destroy hooks and their deadline", () => {
     const tenantId = await createTenant("doomed");
     for (const file of ["a.bin", "b.bin"]) await seed(tenantId, `${tenantId}/${file}`);
 
-    expect(await destroyHook(tenantId, 0)).toEqual({ done: false, processed: 2 });
+    expect(await destroyHook(tenantId, Date.now() - 1)).toEqual({ done: false, processed: 2 });
     expect(await left(tenantId)).toBe(0);
     expect(await destroyHook(tenantId, inOneDay())).toEqual({ done: true, processed: 0 });
     expect(await left(tenantId)).toBe(0);
