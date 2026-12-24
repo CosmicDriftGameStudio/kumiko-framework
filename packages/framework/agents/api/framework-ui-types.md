@@ -683,6 +683,18 @@ type ListNotice = { // A full-width note above a list's table, e.g. to explain w
     params?: Readonly<Record<string, string>>;
   }; // Opens a screen; `params` named like a filter of a target list screen open it with that filter set.
 };
+type ListPhoneRow = {
+  summaryField?: string; // Row field whose text, when present, replaces the whole subtitle, or the status word of a row in a detail page's card.
+  pageStatusField?: string; // Row field whose text stands under the detail page's title in the status tone, in place of the status column.
+  hidesOnPage?: string[]; // Columns the detail page leaves out.
+  link?: {
+    titleField: string;
+    detailField?: string;
+    screen: string;
+    entityIdField: string;
+    icon?: IconKey;
+  }; // A card atop the detail page, drawn when `entityIdField` has a value; opens `screen` with it.
+};
 type ListRowAction = RowAction | RowActionDownload; // A row action of a projectionList or relatedList: any `RowAction`, or a `download` that fetches the row's file.
 type ListRowDecoration = { // Computed fields for the loaded rows: `query` calls with `{ ...params, ids }`, answering `{ rows: [{ id, ...fields }] }`.
   query: string;

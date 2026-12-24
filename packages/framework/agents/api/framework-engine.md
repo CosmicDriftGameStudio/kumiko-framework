@@ -594,6 +594,7 @@ type EditRelatedListSection = EditSectionShared & {
     idColumn?: string;
   }; // Row click opens the target entity's detail screen via ObjectTarget — the `detailFor` lookup owns the entity→screen mapping, so no screenId is named here.
   rowActions?: ListRowAction[]; // Per-row actions — same type and dispatch semantics as `entityList`/ `projectionList`'s `rowActions` (writeHandler dispatch with a declarative `payload` extractor, or navigate).
+  phoneRow?: ListPhoneRow;
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   rowTone?: RelatedListRowTone | RelatedListRowTone[]; // Tints rows whose field matches — a declarative rule, not a function, so the screen definition stays serializable.
@@ -699,6 +700,7 @@ type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   toolbarActions?: ToolbarAction[]; // Toolbar actions (list header).
   expandableRow?: EntityListExpandableRow; // Expandable area under each row: a relatedList of the row's record (parentId = the row's `id`).
+  phoneRow?: ListPhoneRow; // How a row and its detail page read on a phone; other renderers ignore it.
   filter?: ScreenFilter; // Server-side filter, fixed on the screen — three buckets of the same entity without custom pages (e.g. "Upcoming" / "Active" / "Past" Maintenance).
   pagination?: ListPaginationMode;
   pageSize?: number;
