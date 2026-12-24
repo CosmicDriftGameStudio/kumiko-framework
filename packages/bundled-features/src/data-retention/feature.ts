@@ -81,7 +81,7 @@ export function createDataRetentionFeature(): FeatureDefinition {
     r.applyExtension({
       name: EXT_RETENTION_HOLD,
       entity: DATA_RETENTION_FEATURE,
-      blockDeleteWindowsOfTenant,
+      blockDeleteWindowsOfTenant: (args) => blockDeleteWindowsOfTenant(args),
     });
 
     // Autonomous retention cleanup. perTenant fan-out (one run per active
