@@ -4,9 +4,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   colleagueOf,
+  resetPiiSubjectKmsForTests,
   updateRowViaEventStore,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { configurePiiSubjectKms, InMemoryKmsAdapter } from "../../crypto/index.ts";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import {
@@ -35,11 +37,27 @@ const dossierEntity = createEntity({
       { scan: { type: "files" } },
       { personal: false, reason: "test_fixture" },
     ),
-    secret: createFileField({ access: { read: ["TenantAdmin"] } }),
   },
   lockedWhen: { field: "isArchived", eq: true },
 });
 const dossierTable = buildEntityTable(dossierEntity);
+
+const vaultEntity = createEntity({
+  name: "vault",
+  table: "deleted_files_vaults",
+  fields: {
+    label: requiredText,
+    cover: createFileField(),
+    secret: createFileField({ access: { read: ["TenantAdmin"] } }),
+  },
+});
+
+const contractEntity = createEntity({
+  name: "contract",
+  table: "deleted_files_contracts",
+  fields: { label: requiredText, scan: createFileField() },
+  retention: { keepFor: "10y", strategy: "blockDelete", reference: "createdAt" },
+});
 
 const { undeletable, provider } = storageWithOutages();
 const files = filesStage({
@@ -48,6 +66,14 @@ const files = filesStage({
       r.crud(dossierEntity, {
         write: { access: { roles: ["Clerk", "TenantAdmin", "Admin"] } },
         read: { access: { roles: ["Clerk", "Reader", "TenantAdmin", "Admin", "SystemAdmin"] } },
+      });
+      r.crud(vaultEntity, {
+        write: { access: { roles: ["Clerk", "TenantAdmin", "Admin"] } },
+        read: { access: { roles: ["Clerk", "TenantAdmin", "Admin"] } },
+      });
+      r.crud(contractEntity, {
+        write: { access: { roles: ["TenantAdmin"] } },
+        read: { access: { roles: ["TenantAdmin"] } },
       });
     }),
     defineFeature("user", () => ({
@@ -61,6 +87,8 @@ const files = filesStage({
   provider,
 });
 const dossiers = files.records("dossiers", "dossier");
+const contracts = files.records("dossiers", "contract");
+const vaults = files.records("dossiers", "vault");
 
 const REASON = "uploaded to the wrong record";
 const DELETED_QUERY = "files:query:deleted-files";
@@ -187,16 +215,42 @@ describe("listing and viewing removed files", () => {
     expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
   });
 
-  test("hides the file of a field the caller may not read", async () => {
+  test("hides a file moved into a field the caller may not read, though it stays bound to the open one", async () => {
     const { admin, clerk } = people();
-    const dossierId = await newDossier(admin);
-    const file = await attach(admin, dossierId, "secret");
-    await save(admin, dossierId, { secret: file.id });
-    await save(admin, dossierId, { secret: null });
+    const otherAdmin = colleagueOf(admin, ["Admin"]);
+    const vaultId = await vaults.create(admin, { label: "Lease" });
+    const file = await files.uploaded(admin, pngFile("salary.png"), {
+      entityType: "vault",
+      entityId: vaultId,
+      fieldName: "cover",
+    });
+    const saveVault = async (changes: Record<string, unknown>) =>
+      vaults.update(
+        admin,
+        vaultId,
+        changes,
+        Number((await vaults.detail(admin, vaultId))["version"]),
+      );
+    await saveVault({ cover: file.id });
+    await saveVault({ cover: null, secret: file.id });
+    await saveVault({ secret: null });
+    expect((await files.fileRow(file.id))?.fieldName).toBe("cover");
 
-    expect(await listed(clerk, dossierId)).toEqual([]);
-    expect(await files.statuses(`${file.id}/deleted`, clerk)).toEqual([404]);
-    expect(await listed(admin, dossierId)).toMatchObject([{ id: file.id }]);
+    const listedFor = async (user: SessionUser) =>
+      (
+        await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
+          DELETED_QUERY,
+          { entityType: "vault", entityId: vaultId },
+          user,
+        )
+      ).rows;
+    expect(await listedFor(clerk)).toEqual([]);
+    expect(await listedFor(otherAdmin)).toEqual([]);
+    expect(await files.statuses(`${file.id}/deleted`, clerk, otherAdmin)).toEqual([404, 404]);
+    expect((await restoreErr(clerk, file.id)).httpStatus).toBe(404);
+    expect((await purgeErr(otherAdmin, file.id)).httpStatus).toBe(404);
+    expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
+    expect(await listedFor(admin)).toMatchObject([{ id: file.id }]);
   });
 
   test("another tenant learns nothing and changes nothing", async () => {
@@ -341,6 +395,21 @@ describe("deleting a removed file for good", () => {
     expect(Bun.inspect(events)).not.toContain("lease-scan");
   });
 
+  test("stores the reason only encrypted", async () => {
+    const { admin } = people();
+    configurePiiSubjectKms(new InMemoryKmsAdapter());
+    try {
+      const { dossierId, file } = await removedCover(admin);
+      await purge(admin, file.id);
+
+      const events = (await purgeEvents()).filter((e) => e.payload["entityId"] === dossierId);
+      expect(events).toHaveLength(1);
+      expect(JSON.stringify(events[0]?.payload)).not.toContain(REASON);
+    } finally {
+      resetPiiSubjectKmsForTests();
+    }
+  });
+
   test("refuses a file that is not removed", async () => {
     const { admin } = people();
     const dossierId = await newDossier(admin);
@@ -381,5 +450,25 @@ describe("deleting a removed file for good", () => {
     undeletable.delete(file.storageKey);
     await purge(admin, file.id);
     expect(files.storage.keys()).not.toContain(file.storageKey);
+  });
+});
+
+describe("retention hint", () => {
+  const retainedOf = async (user: SessionUser, entityType: string, entityId: string) =>
+    (
+      await files.stack.http.queryOk<{ recordIsRetained: boolean }>(
+        DELETED_QUERY,
+        { entityType, entityId },
+        user,
+      )
+    ).recordIsRetained;
+
+  test("says whether the record has to be kept", async () => {
+    const { admin } = people();
+    const dossierId = await newDossier(admin);
+    const contractId = await contracts.create(admin, { label: "Lease" });
+
+    expect(await retainedOf(admin, "dossier", dossierId)).toBe(false);
+    expect(await retainedOf(admin, "contract", contractId)).toBe(true);
   });
 });

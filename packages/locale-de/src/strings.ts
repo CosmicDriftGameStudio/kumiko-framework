@@ -1096,6 +1096,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "Datei endgültig löschen?",
   "kumiko.removedFiles.dialogText":
     "„{name}“ ({size}, hochgeladen am {date}) verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen. Der Eintrag und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.retained":
+    "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Lösche nur Dateien, die nicht hierher gehören.",
   "kumiko.removedFiles.reason": "Begründung",
   "kumiko.removedFiles.reasonHint":
     "Steht im Protokoll, der Dateiname nicht. Bitte keine Namen, Gesundheits- oder Gehaltsangaben.",

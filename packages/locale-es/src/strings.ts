@@ -1086,6 +1086,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "¿Eliminar el archivo definitivamente?",
   "kumiko.removedFiles.dialogText":
     "«{name}» ({size}, subido el {date}) desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer. El registro y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
+  "kumiko.removedFiles.retained":
+    "Este registro debe conservarse, y sus justificantes también. Elimina solo archivos que no correspondan aquí.",
   "kumiko.removedFiles.reason": "Motivo",
   "kumiko.removedFiles.reasonHint":
     "Queda en el registro de actividad, el nombre del archivo no. No escribas nombres ni datos de salud o salario.",

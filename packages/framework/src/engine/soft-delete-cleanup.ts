@@ -89,6 +89,22 @@ function isGlobalTenancyTable(table: unknown): boolean {
   return asEntityTableMeta(table)?.tenancy === "global";
 }
 
+/** Whether the records of an entity must be kept: they then have no single expiry date. */
+export async function isUnderRetention(args: {
+  readonly db: NonNullable<JobContext["db"]>;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly now: Temporal.Instant;
+  readonly entityName: string;
+  readonly entity: Pick<EntityDefinition, "tenancy" | "retention">;
+  readonly table: unknown;
+}): Promise<boolean> {
+  const holds = isSystemScopedSoftDeleteTable(args.table, args.entity)
+    ? undefined
+    : await loadRetentionHolds(args);
+  return holds?.has(args.entityName) ?? args.entity.retention?.strategy === "blockDelete";
+}
+
 async function resolveGraceDays(
   ctx: Pick<JobContext, "services">,
   tenantId: string,

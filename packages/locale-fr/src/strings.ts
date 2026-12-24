@@ -1109,6 +1109,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogTitle": "Supprimer définitivement le fichier ?",
   "kumiko.removedFiles.dialogText":
     "« {name} » ({size}, importé le {date}) disparaîtra pour toujours, avec ses aperçus. Cette action est irréversible. La fiche et ses autres fichiers sont conservés. Des copies de sauvegarde peuvent encore contenir le fichier jusqu’à leur expiration.",
+  "kumiko.removedFiles.retained":
+    "Cet enregistrement doit être conservé, ses justificatifs aussi. Ne supprimez que des fichiers qui n’ont rien à faire ici.",
   "kumiko.removedFiles.reason": "Motif",
   "kumiko.removedFiles.reasonHint":
     "Figure dans le journal, pas le nom du fichier. N’indiquez ni noms ni informations de santé ou de salaire.",

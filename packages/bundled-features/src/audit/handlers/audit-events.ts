@@ -2,15 +2,16 @@
 // and the all-tenants variants cannot drift apart. The tenant condition is the only part
 // that differs per handler and is passed in.
 //
-// Event payloads hold PII as subject-KMS ciphertext; it is replaced by
-// REDACTED_PII_PLACEHOLDER before returning (payload and metadata), since the API leak guard refuses ciphertext.
+// Event payloads hold PII as subject-KMS ciphertext. Event payload fields under the tenant's own key
+// are decrypted for that tenant's readers; everything else is replaced by REDACTED_PII_PLACEHOLDER
+// before returning (payload and metadata), since the API leak guard refuses ciphertext.
 
 import { selectMany, type TenantDb, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { redactPiiCiphertext } from "../../shared/index.ts";
+import { decryptStoredPii, redactPiiCiphertext } from "../../shared/index.ts";
 import { eventLabelKeyOf, TECHNICAL_EVENT_TYPES } from "../event-classification.ts";
 import {
   AUDIT_EVENT_ACTIONS,
@@ -238,15 +239,36 @@ export function serializeAuditEvent(
   };
 }
 
+export type AuditReader = { readonly registry: Registry; readonly tenantId: string };
+
+async function withOwnTenantFields(
+  row: AuditEventRow,
+  reader: AuditReader,
+): Promise<AuditEventRow> {
+  if (row.tenantId !== reader.tenantId) return row;
+  const stance = reader.registry.getEvent(row.type)?.piiFields;
+  if (stance === undefined || stance === "none") return row;
+  const payload = { ...row.payload };
+  for (const [field, spec] of Object.entries(stance)) {
+    const value = payload[field];
+    if (spec.personal !== "tenant" || typeof value !== "string") continue;
+    payload[field] = await decryptStoredPii(value, field, "audit:read");
+  }
+  return { ...row, payload };
+}
+
 export async function loadAuditEvent(
   db: TenantDb,
   where: WhereObject,
   nounKeyOf: EntityNounKeyResolver,
   visiblePayload: AuditPayloadFilter,
+  reader: AuditReader,
 ) {
   const rows = await selectMany<AuditEventRow>(db, eventsTable, where, { limit: 1 });
   const row = rows[0];
-  return row === undefined ? null : serializeAuditEvent(row, nounKeyOf, visiblePayload);
+  return row === undefined
+    ? null
+    : serializeAuditEvent(await withOwnTenantFields(row, reader), nounKeyOf, visiblePayload);
 }
 
 export async function listAuditEvents(
@@ -256,6 +278,7 @@ export async function listAuditEvents(
   direction: "asc" | "desc",
   nounKeyOf: EntityNounKeyResolver,
   visiblePayload: AuditPayloadFilter,
+  reader: AuditReader,
 ) {
   const rows = await selectMany<AuditEventRow>(db, eventsTable, where, {
     // The id cursor only resumes an id-ordered listing. created_at comes from the
@@ -270,7 +293,12 @@ export async function listAuditEvents(
         : [{ col: "id", direction }],
     limit: p.limit,
   });
-  const serialised = rows.map((row) => serializeAuditEvent(row, nounKeyOf, visiblePayload));
+  // Sequential: one KMS pool serves every request, and a page is at most MAX_LIMIT rows.
+  const serialised: ReturnType<typeof serializeAuditEvent>[] = [];
+  for (const row of rows) {
+    const readable = await withOwnTenantFields(row, reader);
+    serialised.push(serializeAuditEvent(readable, nounKeyOf, visiblePayload));
+  }
   const last = serialised[serialised.length - 1];
   // An id cursor cannot resume a type-ordered listing, so that sort is one page.
   const nextId = serialised.length === p.limit && last && p.sort !== "type" ? last.id : null;

@@ -24,7 +24,7 @@ import { resolveNamedListFilters } from "./resolve-named-list-filters.ts";
 import {
   DEFAULT_GRACE_DAYS,
   isSystemScopedSoftDeleteTable,
-  loadRetentionHolds,
+  isUnderRetention,
   readSoftDeleteGraceDays,
 } from "./soft-delete-cleanup.ts";
 import type { TenantId } from "./types/identifiers.ts";
@@ -125,10 +125,15 @@ export function entityQueryHandlerFn(
   // Rows under a retention hold stay longer, each until its own date, so there is no one period to show.
   const trashRetention = async (ctx: HandlerContext, db: TenantDb, tenantId: TenantId) => {
     const isSystemScoped = isSystemScopedSoftDeleteTable(table, entity);
-    const holds = isSystemScoped
-      ? undefined
-      : await loadRetentionHolds({ db, registry: ctx.registry, tenantId, now: ctx.tz.now() });
-    const isHeld = holds?.has(entityName) ?? entity.retention?.strategy === "blockDelete";
+    const isHeld = await isUnderRetention({
+      db,
+      registry: ctx.registry,
+      tenantId,
+      now: ctx.tz.now(),
+      entityName,
+      entity,
+      table,
+    });
     if (isHeld) return {};
     return {
       retentionDays: isSystemScoped

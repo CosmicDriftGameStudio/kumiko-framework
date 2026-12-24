@@ -24,9 +24,13 @@ const removed = {
   canPurge: false,
 };
 
-function show(rows: readonly object[], options: MockDispatcherOptions = {}) {
+function show(
+  rows: readonly object[],
+  options: MockDispatcherOptions = {},
+  recordIsRetained = false,
+) {
   const dispatcher = createMockDispatcher({
-    query: async () => ({ isSuccess: true, data: { rows } }),
+    query: async () => ({ isSuccess: true, data: { rows, recordIsRetained } }),
     ...options,
   });
   render(
@@ -112,5 +116,17 @@ describe("RemovedFiles", () => {
     expect(await screen.findByText(/Not deleted yet\./)).toBeDefined();
     expect(screen.getByRole("textbox").textContent).toBe("uploaded to the wrong record");
     expect(dispatcher.sent).toHaveLength(1);
+  });
+
+  test.each([
+    [true, 1],
+    [false, 0],
+  ])("warns in the dialog about a retained record: %p", async (recordIsRetained, warnings) => {
+    const user = userEvent.setup();
+    show([{ ...removed, canPurge: true }], {}, recordIsRetained);
+    await user.click(await toggle());
+    await user.click(screen.getByRole("button", { name: "Delete for good" }));
+
+    expect(screen.queryAllByText(/This entry has to be kept/)).toHaveLength(warnings);
   });
 });

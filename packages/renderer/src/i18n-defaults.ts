@@ -872,6 +872,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.removedFiles.dialogTitle": "Delete file for good?",
     "kumiko.removedFiles.dialogText":
       "“{name}” ({size}, uploaded on {date}) will disappear forever, including its preview images. This cannot be undone. The entry and its other files stay. Backup copies may still contain the file until they expire.",
+    "kumiko.removedFiles.retained":
+      "This entry has to be kept, and so do its documents. Only delete files that do not belong here.",
     "kumiko.removedFiles.reason": "Reason",
     "kumiko.removedFiles.reasonHint":
       "Kept in the activity log, the file name is not. Please do not enter names, health or salary details.",

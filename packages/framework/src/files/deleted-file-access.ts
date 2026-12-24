@@ -1,12 +1,13 @@
 import { isUuid } from "@cosmicdrift/kumiko-types/identifiers";
 import { ROLES } from "../auth/roles.ts";
 import type { TenantDb } from "../db/tenant-db.ts";
+import { isReadRestrictedField } from "../engine/field-access.ts";
 import { isFileField } from "../engine/field-helpers.ts";
 import { normalizeAccessEntry, userCanReadFieldRow } from "../engine/ownership.ts";
 import { isAnonymousSessionUser } from "../engine/system-user.ts";
-import type { FieldDefinition } from "../engine/types/fields.ts";
+import type { EntityDefinition, FieldDefinition } from "../engine/types/fields.ts";
 import type { Registry, SessionUser } from "../engine/types/index.ts";
-import { fileRefIdsInField, isFileSubField } from "./file-field-slots.ts";
+import { fileRefIdsInField, holdsFileRefs, isFileSubField } from "./file-field-slots.ts";
 import { fileRefsTable } from "./file-ref-table.ts";
 import { fileRefOfRow } from "./file-route-access.ts";
 import type { FileRoutesOptions } from "./file-route-contract.ts";
@@ -62,19 +63,25 @@ export function deletedFileOwnerOf(
   return { entityType, entityId, fieldName: typeof fieldName === "string" ? fieldName : null };
 }
 
-// The deleted id is gone from the record, so the record's detail output cannot answer this. A
-// sub-field rule reads an embedded row that is no longer known, hence the empty row.
-function mayReadField(
-  field: FieldDefinition | undefined,
+// The deleted id is gone from the record, so the record's detail output cannot answer this. A save
+// may move an id between the record's file fields while the binding stays at the upload field (see
+// recordShowsFile), so one read rule on any of them requires reading all of them. A sub-field rule
+// reads an embedded row that is no longer known, hence the empty row.
+function mayReadFileFields(
+  entity: EntityDefinition,
   user: SessionUser,
   entry: Readonly<Record<string, unknown>>,
 ): boolean {
-  if (field === undefined) return true;
-  if (!userCanReadFieldRow(user, normalizeAccessEntry(field.access?.read), entry)) return false;
-  if (field.type !== "embedded") return true;
-  return Object.values(field.schema)
-    .filter(isFileSubField)
-    .every((sub) => userCanReadFieldRow(user, normalizeAccessEntry(sub.access?.read), {}));
+  const fileFields = Object.values(entity.fields).filter(holdsFileRefs);
+  if (!fileFields.some(isReadRestrictedField)) return true;
+  return fileFields.every(
+    (field) =>
+      userCanReadFieldRow(user, normalizeAccessEntry(field.access?.read), entry) &&
+      (field.type !== "embedded" ||
+        Object.values(field.schema)
+          .filter(isFileSubField)
+          .every((sub) => userCanReadFieldRow(user, normalizeAccessEntry(sub.access?.read), {}))),
+  );
 }
 
 function fieldBlocker(
@@ -112,7 +119,7 @@ export async function deletedFileRights(
   const entry = await ctx.db.fetchOne<Record<string, unknown>>(table, { id: entityId });
   if (!entry) return undefined;
   const field = fieldName === null ? undefined : entity.fields[fieldName];
-  if (!mayReadField(field, user, entry)) return undefined;
+  if (!mayReadFileFields(entity, user, entry)) return undefined;
   // An app's own guard may be stricter than the record; it can only narrow here.
   const guarded = await ctx.accessGuard?.({ fileRef: fileRefOfRow(row), user, operation: "read" });
   if (guarded === "deny") return undefined;

@@ -1,6 +1,11 @@
 import * as z from "zod";
+import { findImplicitEntityTable } from "../db/parent-ownership.ts";
 import { defineQueryHandler } from "../engine/index.ts";
-import { readSoftDeleteGraceDays, softDeleteGracePeriod } from "../engine/soft-delete-cleanup.ts";
+import {
+  isUnderRetention,
+  readSoftDeleteGraceDays,
+  softDeleteGracePeriod,
+} from "../engine/soft-delete-cleanup.ts";
 import { InternalError, NotFoundError } from "../errors/index.ts";
 import { getFileRefExecutor } from "./create-file-ref.ts";
 import { deletedFileRights, type RestoreBlocker } from "./deleted-file-access.ts";
@@ -87,7 +92,19 @@ export const deletedFilesQuery = defineQueryHandler({
     const names = await userDisplayNamesOf(ctx, [...new Set(userIds)]);
     const nameOf = (id: unknown): string | null =>
       typeof id === "string" ? (names.get(id) ?? null) : null;
+    const entity = ctx.registry.getEntity(entityType);
     return {
+      recordIsRetained:
+        entity !== undefined &&
+        (await isUnderRetention({
+          db: ctx.db,
+          registry: ctx.registry,
+          tenantId: user.tenantId,
+          now: ctx.tz.now(),
+          entityName: entityType,
+          entity,
+          table: findImplicitEntityTable(ctx.registry, entityType),
+        })),
       rows: rows.map(
         (row): DeletedFileEntry => ({
           ...row,

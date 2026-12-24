@@ -7,6 +7,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.blocked.field_full":
     "Im Feld ist kein Platz mehr. Entfernen Sie zuerst eine Datei.",
   "kumiko.removedFiles.saveFirst": "Speichern Sie zuerst Ihre Änderungen.",
+  "kumiko.removedFiles.retained":
+    "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Löschen Sie nur Dateien, die nicht hierher gehören.",
   "broadcasts.action.probe.done":
     "Probe an Sie abgeschickt. Der Betreff beginnt mit „Probe:“, sie zählt nicht als Versand.",
   "auth.mail.loginLink.subject": "Ihr Anmeldelink",

@@ -1,0 +1,1 @@
+export { houseInvoicesFeature } from "./feature";

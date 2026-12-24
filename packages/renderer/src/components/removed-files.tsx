@@ -72,7 +72,10 @@ function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordFiel
   const dispatcher = useOptionalDispatcher();
   const { notify } = useClientActionRuntime();
   const host = useContext(RecordHostContext);
-  const query = useQuery<{ readonly rows: readonly RemovedFile[] }>("files:query:deleted-files", {
+  const query = useQuery<{
+    readonly rows: readonly RemovedFile[];
+    readonly recordIsRetained: boolean;
+  }>("files:query:deleted-files", {
     entityType,
     entityId,
   });
@@ -143,6 +146,7 @@ function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordFiel
         <PurgeDialog
           key={purging.id}
           file={purging}
+          recordIsRetained={query.data?.recordIsRetained === true}
           onClose={() => setPurging(undefined)}
           onPurged={() => changed(t("kumiko.removedFiles.purged"))}
         />
@@ -220,10 +224,12 @@ function RemovedFileRow({
 
 function PurgeDialog({
   file,
+  recordIsRetained,
   onClose,
   onPurged,
 }: {
   readonly file: RemovedFile;
+  readonly recordIsRetained: boolean;
   readonly onClose: () => void;
   readonly onPurged: () => void;
 }): ReactNode {
@@ -276,6 +282,7 @@ function PurgeDialog({
       {failure !== undefined && (
         <Banner variant="error">{`${t("kumiko.removedFiles.notPurged")} ${failure}`}</Banner>
       )}
+      {recordIsRetained && <Banner variant="warning">{t("kumiko.removedFiles.retained")}</Banner>}
       <Field id={fieldId} label={t("kumiko.removedFiles.reason")} required>
         <Input
           kind="textarea"

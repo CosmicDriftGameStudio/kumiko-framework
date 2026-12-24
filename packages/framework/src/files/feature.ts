@@ -94,7 +94,9 @@ export function createFilesFeature(options: FilesFeatureOptions = {}): FeatureDe
     r.queryHandler(deletedFilesQuery);
     r.writeHandler(restoreFileWrite);
     r.writeHandler(purgeFileWrite);
-    r.defineEvent(FILE_PURGED_EVENT, filePurgedSchema, { piiFields: "none" });
+    r.defineEvent(FILE_PURGED_EVENT, filePurgedSchema, {
+      piiFields: { reason: { personal: "tenant" } },
+    });
     r.storeTable(fileUploadLedgerTable, { reason: "coordination.file_upload_ledger" });
     r.job({
       name: "sweep-orphaned-uploads",
