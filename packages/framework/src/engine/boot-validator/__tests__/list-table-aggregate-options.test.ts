@@ -45,7 +45,7 @@ const shop = (screen: Loose) =>
 const orderList = { id: "order-list", type: "entityList", entity: "order" };
 const entityList = (rest: Loose) => shop({ ...orderList, columns, ...rest });
 const projectionList = (rest: Loose) => {
-  const defaultSort = { field: "name", direction: "asc" };
+  const defaultSort = { field: "name", dir: "asc" };
   return shop({ id: "order-rows", type: "projectionList", query, columns, defaultSort, ...rest });
 };
 const rows = (rest: Loose) => ({ kind: "relatedList", title: "Orders", query, columns, ...rest });

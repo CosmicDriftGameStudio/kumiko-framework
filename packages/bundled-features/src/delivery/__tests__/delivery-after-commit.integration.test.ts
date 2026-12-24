@@ -10,7 +10,12 @@ import {
   type NotifyResult,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { outcomeOf, probeWriteHandler, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createBarrier,
+  outcomeOf,
+  probeWriteHandler,
+  storedEvents,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { storedTenant } from "../../__tests__/account-stage.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
@@ -22,17 +27,7 @@ import { adminOf, deliverySuite } from "./delivery-stage.ts";
 const POOL_MAX = 2;
 const NOTIFY = "app:write:notify";
 
-/** Holds every caller until as many arrived as the pool has connections. */
-function createBarrier(): () => Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  let arrived = 0;
-  return () => {
-    arrived += 1;
-    if (arrived === POOL_MAX) resolve();
-    return promise;
-  };
-}
-let waitForAllWrites = createBarrier();
+let allWritesInside = createBarrier({ expected: POOL_MAX });
 
 const queuedSends: string[] = [];
 const queuedChannel = defineFeature("queued-probe", (r) => {
@@ -60,7 +55,7 @@ const appFeature = defineFeature("app", (r) => {
   r.writeHandler(
     probeWriteHandler("notify", call, async (ctx, payload) => {
       const { broadcastTo, route = {}, immediate = false } = payload;
-      if (payload.holdTransaction) await waitForAllWrites();
+      if (payload.holdTransaction) await allWritesInside.arrive();
       const target = broadcastTo === undefined ? { route } : { to: { tenant: broadcastTo } };
       const message = { ...target, data: { title: "Maintenance" }, immediate };
       const result = await ctx.notify?.("app:notify:maintenance", message);
@@ -100,7 +95,7 @@ describe("writes that hold every connection of the pool", () => {
     ["after the commit", false],
     ["at once", true],
   ])("all finish and reach everyone %s", async (_title, immediate) => {
-    waitForAllWrites = createBarrier();
+    allWritesInside = createBarrier({ expected: POOL_MAX });
     const own = await team();
     const call = { broadcastTo: own.tenantId, immediate, holdTransaction: true };
     const results = await Promise.all(

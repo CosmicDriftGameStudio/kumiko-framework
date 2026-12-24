@@ -144,7 +144,7 @@ describe("ops backfill-pii and project rebuild", () => {
 
     test("an explicit reason lets the rebuild past the gate", async () => {
       const { output } = await rebuild("--allow-plaintext-pii", "local copy");
-      expect(output).not.toContain("BOOT ABORTED");
+      expect(output).toContain("Rebuilding clibf:projection:clibfcontact-entity");
     });
   });
 });

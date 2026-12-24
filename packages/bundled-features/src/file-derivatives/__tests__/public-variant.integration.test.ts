@@ -203,9 +203,16 @@ describe("the host names the tenant", () => {
     const path = `${await publicPhoto(owner)}/thumb`;
     const fromOneAddress = () => media(path, { "x-forwarded-for": "203.0.113.9" });
 
-    for (let call = 0; call < 60; call++) expect((await fromOneAddress()).status).toBe(200);
+    const startedAt = performance.now();
+    let served = 0;
+    let response = await fromOneAddress();
+    for (; response.status === 200 && served < 120; response = await fromOneAddress()) served++;
 
-    expect((await fromOneAddress()).status).toBe(429);
+    expect(response.status).toBe(429);
+    expect(served).toBeGreaterThanOrEqual(60);
+    // The bucket refills by one token a second while the calls run.
+    const refilled = Math.ceil((performance.now() - startedAt) / 1000);
+    expect(served).toBeLessThanOrEqual(60 + refilled);
   });
 
   test("the query API refuses a malformed file id before the database sees it", async () => {

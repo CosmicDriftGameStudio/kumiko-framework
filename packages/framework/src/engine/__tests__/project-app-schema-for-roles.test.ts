@@ -65,7 +65,6 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     );
   });
 
-  // Drawers resolve same-feature only, so "host-secret-form" (ADMIN_ONLY too) is the
   const secretTree = {
     actions: [{ icon: "eye", label: "Open", screen: SECRET_QN }],
     createAction: { icon: "plus", label: "New", screen: SECRET_QN },

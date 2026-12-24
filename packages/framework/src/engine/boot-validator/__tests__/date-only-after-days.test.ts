@@ -21,7 +21,7 @@ function column(kind: ScreenKind, field: string, dateOnlyAfterDays: number, rest
   const columns = [{ field, dateOnlyAfterDays, ...rest }];
   const query = "shop:query:item:rows";
   const section = { kind: "relatedList", title: "Rows", query, entity: "item", columns };
-  const defaultSort = { field, direction: "desc" };
+  const defaultSort = { field, dir: "desc" };
   const screens: Record<ScreenKind, Loose> = {
     entityList: { type: "entityList", entity: "item", columns, defaultSort },
     projectionList: { type: "projectionList", query, columns },
