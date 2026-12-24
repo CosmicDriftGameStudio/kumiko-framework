@@ -200,9 +200,11 @@ describe("legal-pages :: app options", () => {
     expect(() => createLegalPagesFeature({ routes })).toThrow(message);
   });
 
-  test("own required blocks and an empty route list are allowed", () => {
+  test("own required blocks, one of the default blocks and an empty route list are allowed", () => {
     const requiredBlocks = [{ slug: "imprint", lang: "es" }];
     expect(() => createLegalPagesFeature({ routes: [aviso], requiredBlocks })).not.toThrow();
+    const imprintOnly = { ...aviso, lang: "de" };
+    expect(() => createLegalPagesFeature({ routes: [imprintOnly] })).not.toThrow();
     expect(() => createLegalPagesFeature({ routes: [] })).not.toThrow();
   });
 });
