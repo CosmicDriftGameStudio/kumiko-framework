@@ -140,6 +140,7 @@ describe("global tenancy", () => {
 
   itRejects([
     ["a global entity without systemStream", validating({ tenancy: "global" }), /systemStream/],
+    ["a system stream on a tenant entity", validating({ systemStream: true }), /tenancy: "global"/],
     ["a global entity without r.systemScope()", validating(globalStream), /systemScope/],
   ]);
 });

@@ -361,6 +361,7 @@
 | <a id="entity-located-by-not-tz"></a>`entity/located-by-not-tz` | A timestamp locatedBy points at a tz field. | Point locatedBy at a field of type tz. | `packages/framework/src/engine/boot-validator/entity-structure-rules.ts` |
 | <a id="entity-searchable-restricted-read"></a>`entity/searchable-restricted-read` | A searchable field has no restricted access.read. | Drop searchable/find: "fuzzy" or access.read. | `packages/framework/src/engine/boot-validator/entity-structure-rules.ts` |
 | <a id="entity-sort-nulls-needs-sortable"></a>`entity/sort-nulls-needs-sortable` | A field with sortNulls is sortable. | Add sortable: true or drop sortNulls. | `packages/framework/src/engine/boot-validator/entity-structure-rules.ts` |
+| <a id="entity-system-stream-without-global"></a>`entity/system-stream-without-global` | An entity with systemStream: true also declares tenancy "global". | Declare tenancy: "global" on the entity and r.systemScope() in its feature, or remove systemStream. | `packages/framework/src/engine/boot-validator/entity-declaration-rules.ts` |
 
 ## entity-edit
 
