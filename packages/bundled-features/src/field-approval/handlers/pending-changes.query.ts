@@ -8,6 +8,7 @@ import {
   listAllPages,
   maskWriteOnlyFields,
   normalizeAccessEntry,
+  recordLabelOf,
   registeredEntityExecutor,
   type SessionUser,
   userCanApproveField,
@@ -95,17 +96,6 @@ function readableValue(
   return maskedFieldValue(hostEntity, fieldName, hostRow[fieldName]);
 }
 
-function recordLabelOf(
-  ctx: PendingChangesContext,
-  user: SessionUser,
-  hostEntity: EntityDefinition,
-  hostRow: Record<string, unknown>,
-): unknown {
-  const labelField = ctx.registry.getSearchableFields(hostEntity.name)[0];
-  if (labelField === undefined) return undefined;
-  return readableValue(user, hostEntity, hostRow, labelField);
-}
-
 // An approver who may not read the field does not see the request; a requester who may not
 // read it sees that it is open, never the value.
 async function visibleRequestedValue(
@@ -183,7 +173,11 @@ async function toPendingChangeSummary(
   });
   if (requested === undefined) return undefined;
   return {
-    ...requestIdentity(row, ctx, recordLabelOf(ctx, user, hostEntity, hostRow) ?? entityId),
+    ...requestIdentity(
+      row,
+      ctx,
+      recordLabelOf(ctx.registry, user, entityType, hostRow) ?? entityId,
+    ),
     currentValue: readableValue(user, hostEntity, hostRow, fieldName),
     value: requested.value,
     requestedBy: requesterIdOf(row),

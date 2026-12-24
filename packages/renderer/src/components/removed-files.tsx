@@ -29,7 +29,8 @@ type RemovedFile = {
   readonly insertedByName: string | null;
   readonly deletedAt: string;
   readonly deletedByName: string | null;
-  readonly purgeAt: string;
+  /** Null while the record has to be kept. */
+  readonly purgeAt: string | null;
   readonly canRestore: boolean;
   readonly restoreBlockedBy: "locked" | "field_full" | "not_in_a_plain_field" | null;
   readonly canPurge: boolean;
@@ -40,6 +41,8 @@ type RecordField = {
   readonly entityId: string;
   readonly fieldName: string;
   readonly value: unknown;
+  /** How many files the field takes; undefined for a list without a limit. */
+  readonly capacity: number | undefined;
 };
 
 /** The files taken out of one file field of a saved record; renders nothing without any. */
@@ -48,7 +51,8 @@ export function RemovedFiles({ field }: { readonly field: EditFieldViewModel }):
   if (dispatcher === undefined || !FILE_FIELD_TYPES.includes(field.type)) return null;
   const { entityType, entityId, fieldName, value } = field;
   if (entityType === undefined || entityId === undefined || fieldName === undefined) return null;
-  return <RemovedFilesList {...{ entityType, entityId, fieldName, value }} />;
+  const capacity = field.type === "files" || field.type === "images" ? field.maxCount : 1;
+  return <RemovedFilesList {...{ entityType, entityId, fieldName, value, capacity }} />;
 }
 
 function useFileTexts() {
@@ -66,7 +70,13 @@ function useFileTexts() {
   };
 }
 
-function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordField): ReactNode {
+function RemovedFilesList({
+  entityType,
+  entityId,
+  fieldName,
+  value,
+  capacity,
+}: RecordField): ReactNode {
   const { Button, FillContainer, Grid, Text } = usePrimitives();
   const { t } = useFileTexts();
   const dispatcher = useOptionalDispatcher();
@@ -74,7 +84,6 @@ function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordFiel
   const host = useContext(RecordHostContext);
   const query = useQuery<{
     readonly rows: readonly RemovedFile[];
-    readonly recordIsRetained: boolean;
     readonly recordTitle: string | null;
   }>("files:query:deleted-files", {
     entityType,
@@ -115,7 +124,7 @@ function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordFiel
       setFailure(dispatcherErrorText(result.error, t));
       return;
     }
-    changed(t("kumiko.removedFiles.restored"));
+    changed(t("kumiko.removedFiles.restored", { name: file.fileName }));
   };
 
   return (
@@ -135,6 +144,7 @@ function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordFiel
               <RemovedFileRow
                 key={file.id}
                 file={file}
+                capacity={capacity}
                 dirty={host.dirty}
                 restoring={restoring === file.id}
                 onRestore={() => void restore(file)}
@@ -152,30 +162,18 @@ function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordFiel
         <PurgeDialog
           key={purging.id}
           file={purging}
-          recordIsRetained={query.data?.recordIsRetained === true}
           recordTitle={query.data?.recordTitle ?? null}
           onClose={() => setPurging(undefined)}
-          onPurged={() => changed(t("kumiko.removedFiles.purged"))}
+          onPurged={() => changed(t("kumiko.removedFiles.purged", { name: purging.fileName }))}
         />
       )}
     </FillContainer>
   );
 }
 
-function RemovedFileRow({
-  file,
-  dirty,
-  restoring,
-  onRestore,
-  onPurge,
-}: {
-  readonly file: RemovedFile;
-  readonly dirty: boolean;
-  readonly restoring: boolean;
-  readonly onRestore: () => void;
-  readonly onPurge: () => void;
-}): ReactNode {
-  const { Button, FillContainer, Grid, Link, Text } = usePrimitives();
+/** Who added the file and who took it out, one line each. */
+function FileHistory({ file }: { readonly file: RemovedFile }): ReactNode {
+  const { Text } = usePrimitives();
   const { t, date, size } = useFileTexts();
   const uploaded = {
     date: date(file.insertedAt),
@@ -183,23 +181,55 @@ function RemovedFileRow({
     size: size(file.size),
   };
   const removed = { date: date(file.deletedAt), name: file.deletedByName };
-  const offersRestore = file.canRestore || file.restoreBlockedBy !== null;
-  let restoreHint: string | undefined;
-  if (file.restoreBlockedBy !== null) {
-    restoreHint = t(`kumiko.removedFiles.blocked.${file.restoreBlockedBy}`);
-  } else if (file.canRestore && dirty) {
-    restoreHint = t("kumiko.removedFiles.saveFirst");
-  }
   return (
-    <FillContainer className="w-full flex-col items-start gap-1" testId={`removed-file-${file.id}`}>
-      <Text>{file.fileName}</Text>
+    <>
       <Text variant="muted">
         {t(`kumiko.removedFiles.${uploaded.name === null ? "uploaded" : "uploadedBy"}`, uploaded)}
       </Text>
       <Text variant="muted">
         {t(`kumiko.removedFiles.${removed.name === null ? "removed" : "removedBy"}`, removed)}
       </Text>
-      <Text variant="muted">{t("kumiko.removedFiles.purgeAt", { date: date(file.purgeAt) })}</Text>
+    </>
+  );
+}
+
+function RemovedFileRow({
+  file,
+  capacity,
+  dirty,
+  restoring,
+  onRestore,
+  onPurge,
+}: {
+  readonly file: RemovedFile;
+  readonly capacity: number | undefined;
+  readonly dirty: boolean;
+  readonly restoring: boolean;
+  readonly onRestore: () => void;
+  readonly onPurge: () => void;
+}): ReactNode {
+  const { Button, FillContainer, Grid, Link, Text } = usePrimitives();
+  const { t, date } = useFileTexts();
+  const offersRestore = file.canRestore || file.restoreBlockedBy !== null;
+  let restoreHint: string | undefined;
+  if (file.restoreBlockedBy !== null) {
+    const blocker =
+      file.restoreBlockedBy === "field_full" && capacity === 1
+        ? "field_taken"
+        : file.restoreBlockedBy;
+    restoreHint = t(`kumiko.removedFiles.blocked.${blocker}`, { max: capacity ?? 0 });
+  } else if (file.canRestore && dirty) {
+    restoreHint = t("kumiko.removedFiles.saveFirst");
+  }
+  return (
+    <FillContainer className="w-full flex-col items-start gap-1" testId={`removed-file-${file.id}`}>
+      <Text>{file.fileName}</Text>
+      <FileHistory file={file} />
+      <Text variant="muted">
+        {file.purgeAt === null
+          ? t("kumiko.removedFiles.kept")
+          : t("kumiko.removedFiles.purgeAt", { date: date(file.purgeAt) })}
+      </Text>
       <Grid columns="auto" tight>
         <Link
           href={fileDeletedPath(file.id)}
@@ -232,19 +262,17 @@ function RemovedFileRow({
 
 function PurgeDialog({
   file,
-  recordIsRetained,
   recordTitle,
   onClose,
   onPurged,
 }: {
   readonly file: RemovedFile;
-  readonly recordIsRetained: boolean;
   readonly recordTitle: string | null;
   readonly onClose: () => void;
   readonly onPurged: () => void;
 }): ReactNode {
   const { Banner, Dialog, Field, Grid, Input, Text } = usePrimitives();
-  const { t, date, size } = useFileTexts();
+  const { t } = useFileTexts();
   const dispatcher = useOptionalDispatcher();
   const [reason, setReason] = useState("");
   const [failure, setFailure] = useState<string | undefined>(undefined);
@@ -277,15 +305,7 @@ function PurgeDialog({
         onClose();
       }}
       title={t("kumiko.removedFiles.dialogTitle")}
-      description={t(
-        `kumiko.removedFiles.${recordTitle === null ? "dialogText" : "dialogTextNamed"}`,
-        {
-          name: file.fileName,
-          size: size(file.size),
-          date: date(file.insertedAt),
-          record: recordTitle ?? "",
-        },
-      )}
+      description={t("kumiko.removedFiles.dialogText", { name: file.fileName })}
       confirmLabel={t("kumiko.removedFiles.purge")}
       confirmDisabled={reason.trim().length < MIN_REASON_LENGTH}
       variant="danger"
@@ -294,10 +314,18 @@ function PurgeDialog({
       testId="purge-file-dialog"
     >
       <Grid columns={1}>
+        <FileHistory file={file} />
+        <Text>
+          {recordTitle === null
+            ? t("kumiko.removedFiles.dialogKeeps")
+            : t("kumiko.removedFiles.dialogKeepsNamed", { record: recordTitle })}
+        </Text>
         {failure !== undefined && (
           <Banner variant="error">{`${t("kumiko.removedFiles.notPurged")} ${failure}`}</Banner>
         )}
-        {recordIsRetained && <Banner variant="warning">{t("kumiko.removedFiles.retained")}</Banner>}
+        {file.purgeAt === null && (
+          <Banner variant="warning">{t("kumiko.removedFiles.retained")}</Banner>
+        )}
         <Field id={fieldId} label={t("kumiko.removedFiles.reason")} required>
           <Input
             kind="textarea"

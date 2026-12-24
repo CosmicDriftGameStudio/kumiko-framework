@@ -81,6 +81,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.col.type": "Evento",
   "audit.log.col.when": "Fecha",
   "audit.log.detail.field.id": "ID del evento",
+  "audit.log.detail.field.record": "Registro",
+  "audit.log.detail.field.reason": "Motivo",
   "audit.log.detail.metadata": "Metadatos",
   "audit.log.detail.payload": "Payload del evento",
   "audit.log.description": "Todos los eventos de este inquilino. Una fila abre los detalles.",
@@ -765,7 +767,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "errors.unprocessable": "No se pudo procesar la solicitud.",
   "errors.file.violatesBindTarget": "Este archivo no cumple los requisitos del campo de destino.",
   "errors.file.restoreFieldFull":
-    "Este campo ya no admite más archivos. Quita uno primero y después restaura este.",
+    "Aquí no cabe ningún archivo más. Quita primero uno y después podrás restaurar este.",
   "errors.file.restoreNotInPlainField":
     "Este archivo formaba parte de una fila de una tabla y no se puede restaurar.",
   "errors.file.stillInUse": "Otro registro sigue usando este archivo y no se puede eliminar.",
@@ -1077,23 +1079,28 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.purgeAdminOnly":
     "Solo los administradores pueden eliminar un archivo definitivamente.",
   "kumiko.removedFiles.blocked.field_full":
-    "No queda espacio en este campo. Quita primero un archivo.",
+    "Aquí caben como máximo {max} archivos. Quita primero uno; después podrás restaurarlo aquí.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Aquí solo cabe un archivo. Quita primero el actual; después podrás restaurarlo aquí.",
   "kumiko.removedFiles.blocked.locked": "Este registro está bloqueado.",
   "kumiko.removedFiles.blocked.not_in_a_plain_field":
     "Este archivo pertenecía a una fila de una tabla y no se puede recuperar.",
   "kumiko.removedFiles.saveFirst": "Guarda primero los cambios.",
-  "kumiko.removedFiles.restored": "Archivo restaurado",
-  "kumiko.removedFiles.purged": "Archivo eliminado definitivamente",
+  "kumiko.removedFiles.restored": "«{name}» ha vuelto",
+  "kumiko.removedFiles.purged": "«{name}» se ha eliminado definitivamente",
   "kumiko.removedFiles.dialogTitle": "¿Eliminar el archivo definitivamente?",
   "kumiko.removedFiles.dialogText":
-    "«{name}» ({size}, subido el {date}) desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer. El registro y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
-  "kumiko.removedFiles.dialogTextNamed":
-    "«{name}» ({size}, subido el {date}) desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer. El registro «{record}» y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
+    "«{name}» desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer.",
+  "kumiko.removedFiles.dialogKeeps":
+    "El registro y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
+  "kumiko.removedFiles.dialogKeepsNamed":
+    "El registro «{record}» y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
+  "kumiko.removedFiles.kept": "Se conserva mientras el registro deba guardarse",
   "kumiko.removedFiles.retained":
     "Este registro debe conservarse, y sus justificantes también. Elimina solo archivos que no correspondan aquí.",
   "kumiko.removedFiles.reason": "Motivo",
   "kumiko.removedFiles.reasonHint":
-    "Queda en el registro de actividad, el nombre del archivo no. No escribas nombres ni datos de salud o salario.",
+    "El motivo queda en el registro de actividad, el nombre del archivo no. No escribas nombres ni datos de salud o salario.",
   "kumiko.removedFiles.notPurged": "Todavía no se ha eliminado.",
   "kumiko.list.trash.toggle": "Papelera",
   "kumiko.list.trash.retention": "Se eliminará definitivamente tras {days} días",

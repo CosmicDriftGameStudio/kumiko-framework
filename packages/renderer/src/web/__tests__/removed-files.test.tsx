@@ -27,11 +27,10 @@ const removed = {
 function show(
   rows: readonly object[],
   options: MockDispatcherOptions = {},
-  recordIsRetained = false,
   recordTitle: string | null = null,
 ) {
   const dispatcher = createMockDispatcher({
-    query: async () => ({ isSuccess: true, data: { rows, recordIsRetained, recordTitle } }),
+    query: async () => ({ isSuccess: true, data: { rows, recordTitle } }),
     ...options,
   });
   render(
@@ -91,7 +90,7 @@ describe("RemovedFiles", () => {
     await user.click(await toggle());
 
     expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true);
-    screen.getByText(/There is no room left in this field/);
+    screen.getByText(/This field holds only one file\./);
   });
 
   test("a refused purge keeps the dialog and the reason", async () => {
@@ -121,15 +120,17 @@ describe("RemovedFiles", () => {
   });
 
   test.each([
-    [true, 1],
-    [false, 0],
-  ])("warns in the dialog about a retained record: %p", async (recordIsRetained, warnings) => {
+    [null, 1],
+    [removed.purgeAt, 0],
+  ])("a kept file shows no purge date and the dialog warns: %p", async (purgeAt, kept) => {
     const user = userEvent.setup();
-    show([{ ...removed, canPurge: true }], {}, recordIsRetained);
+    show([{ ...removed, purgeAt, canPurge: true }]);
     await user.click(await toggle());
-    await user.click(screen.getByRole("button", { name: "Delete for good" }));
 
-    expect(screen.queryAllByText(/This entry has to be kept/)).toHaveLength(warnings);
+    expect(screen.queryAllByText(/^Stays as long as the entry/)).toHaveLength(kept);
+    expect(screen.queryAllByText(/^Will be deleted for good on/)).toHaveLength(1 - kept);
+    await user.click(screen.getByRole("button", { name: "Delete for good" }));
+    expect(screen.queryAllByText(/This entry has to be kept/)).toHaveLength(kept);
   });
 
   test.each([
@@ -137,7 +138,7 @@ describe("RemovedFiles", () => {
     [null, /The entry and its other files stay\./],
   ])("names the record in the dialog when it has a title: %p", async (title, text) => {
     const user = userEvent.setup();
-    show([{ ...removed, canPurge: true }], {}, false, title);
+    show([{ ...removed, canPurge: true }], {}, title);
     await user.click(await toggle());
     await user.click(screen.getByRole("button", { name: "Delete for good" }));
 

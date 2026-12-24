@@ -10,7 +10,8 @@
 // in the log; irreversible event-log purging is data-retention's job (pruneEvents), a separate,
 // consumer-lag-guarded path.
 //
-// A row under a blockDelete retention goes only once its keepFor has run out as well.
+// A row under a blockDelete retention goes only once its keepFor has run out as well,
+// and so does a file deleted on its own while its record is held.
 
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -21,6 +22,7 @@ import { tenantDbRunner } from "../db/tenant-db-runner.ts";
 import { deleteFileRefBytes } from "../derivatives/delete-stored-file.ts";
 import { InternalError, reraiseAsKumikoError } from "../errors/index.ts";
 import { getFileRefExecutor } from "../files/create-file-ref.ts";
+import { fileHeldByRetention, releasedByRetention } from "../files/file-held-by-retention.ts";
 import { purgeExpiredFileRefsWithBytes } from "../files/purge-expired-file-ref-bytes.ts";
 import {
   collectSingleFileHolders,
@@ -231,13 +233,11 @@ function outsideRetentionHold(
   if (referenceField === null) return [];
   const holdIsLonger = hold.cutoff.epochMilliseconds < expired.cutoff.epochMilliseconds;
   const cutoff = holdIsLonger ? hold.cutoff : expired.cutoff;
-  const heldFromDeletion = { ...expired.where, deletedAt: { lt: cutoff } };
-  if (referenceField === "deletedAt") return [{ ...expired, cutoff, where: heldFromDeletion }];
-  return [
-    { ...expired, where: { ...expired.where, [referenceField]: { lt: hold.cutoff } } },
-    // Nobody can fill in the reference of a deleted row, so an empty one would hold it forever.
-    { ...expired, cutoff, where: { ...heldFromDeletion, [referenceField]: null } },
-  ];
+  return releasedByRetention(referenceField, hold.cutoff, cutoff).map((released) => ({
+    ...expired,
+    cutoff: "deletedAt" in released ? cutoff : expired.cutoff,
+    where: { ...expired.where, ...released },
+  }));
 }
 
 async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): Promise<void> {
@@ -255,8 +255,17 @@ async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): P
 }
 
 async function purgeExpiredSet(target: PurgeTarget, expired: ExpiredRows): Promise<void> {
-  const { writer, source, table, ctx } = target;
+  const { writer, source, table, ctx, holds } = target;
   if (source === FILE_REF_ENTITY_NAME) {
+    const { registry } = ctx;
+    if (!registry)
+      throw new InternalError({ message: "soft-delete cleanup: ctx.registry missing" });
+    const holdArgs = {
+      db: tenantDbRunner(writer.db),
+      registry,
+      tenantId: writer.user.tenantId,
+      holds,
+    };
     // The row is the only record of the storageKey, so its bytes go first.
     return await purgeExpiredFileRefsWithBytes({
       db: writer.db,
@@ -266,6 +275,7 @@ async function purgeExpiredSet(target: PurgeTarget, expired: ExpiredRows): Promi
       files: ctx.services.files,
       log: ctx.obs.log,
       forgetRow: (id) => forgetRow(writer, id),
+      isHeld: (row) => fileHeldByRetention(holdArgs, row),
     });
   }
   await forgetExpiredPages(target, expired);

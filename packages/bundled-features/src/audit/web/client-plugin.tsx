@@ -1,10 +1,11 @@
 import { mergeTranslations, type TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
-import { AuditEventCell, AuditObjectCell } from "./audit-event-cell.tsx";
+import { AuditEventCell, AuditObjectCell, AuditRecordCell } from "./audit-event-cell.tsx";
 import {
   AUDIT_EVENT_CELL_COMPONENT,
   AUDIT_FEATURE,
   AUDIT_OBJECT_CELL_COMPONENT,
+  AUDIT_RECORD_CELL_COMPONENT,
 } from "./constants.ts";
 import { defaultTranslations } from "./default-translations.ts";
 
@@ -19,6 +20,7 @@ export function auditClient(options?: AuditClientOptions): ClientFeatureDefiniti
     columnRenderers: {
       [AUDIT_EVENT_CELL_COMPONENT]: AuditEventCell,
       [AUDIT_OBJECT_CELL_COMPONENT]: AuditObjectCell,
+      [AUDIT_RECORD_CELL_COMPONENT]: AuditRecordCell,
     },
   };
 }

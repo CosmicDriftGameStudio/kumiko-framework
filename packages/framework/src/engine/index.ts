@@ -453,6 +453,7 @@ export {
 } from "./projection-helpers.ts";
 export { isValidQn, parseQn, QnTypes, qn, toKebab } from "./qualified-name.ts";
 export { readClaim } from "./read-claim.ts";
+export { loadRecordLabel, recordLabelOf } from "./record-label.ts";
 export { registeredEntityExecutor } from "./registered-entity-executor.ts";
 export { createRegistry } from "./registry.ts";
 export { resolveNamedListFilters } from "./resolve-named-list-filters.ts";

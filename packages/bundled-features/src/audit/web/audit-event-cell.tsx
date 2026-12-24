@@ -20,3 +20,14 @@ export function AuditObjectCell({ row }: ColumnRendererProps): ReactNode {
   const t = useTranslation();
   return auditEntityLabel(t, row) ?? "";
 }
+
+/** "Invoice: Heating service 14"; only the kind when the record is gone or unreadable. */
+export function AuditRecordCell({ row }: ColumnRendererProps): ReactNode {
+  const t = useTranslation();
+  const kind = auditEntityLabel(t, {
+    aggregateType: row["recordEntityType"],
+    entityNounKey: row["recordNounKey"],
+  });
+  const title = row["recordTitle"];
+  return typeof title === "string" ? `${kind}: ${title}` : (kind ?? "");
+}

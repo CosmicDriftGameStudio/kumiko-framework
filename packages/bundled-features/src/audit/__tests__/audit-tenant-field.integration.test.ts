@@ -3,9 +3,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createEntity,
+  createFileField,
+  createTextField,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetPiiSubjectKmsForTests, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createFilesFeature,
+  createInMemoryFileProvider,
+} from "@cosmicdrift/kumiko-framework/files";
+import {
+  buildMultipartBody,
+  colleagueOf,
+  patchFileInstanceofForBunTest,
+  resetPiiSubjectKmsForTests,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { REDACTED_PII_PLACEHOLDER } from "../../shared/index.ts";
 import { AuditQueries } from "../web/constants.ts";
@@ -35,10 +50,30 @@ const shredderFeature = defineFeature("shredder", (r) => {
   });
 });
 
+const leaseFeature = defineFeature("leases", (r) => {
+  const label = createTextField({
+    required: true,
+    searchable: true,
+    personal: false,
+    reason: "test_fixture",
+  });
+  const lease = createEntity({
+    name: "lease",
+    table: "audit_leases",
+    fields: { label, scan: createFileField() },
+  });
+  const access = { roles: ["Admin"] };
+  r.crud(lease, { write: { access }, read: { access } });
+});
+
 beforeAll(() => configurePiiSubjectKms(new InMemoryKmsAdapter()));
 afterAll(resetPiiSubjectKmsForTests);
 
-const { stack, as } = auditSuite({ features: [shredderFeature] });
+patchFileInstanceofForBunTest();
+const { stack, as } = auditSuite({
+  features: [shredderFeature, createFilesFeature(), leaseFeature],
+  files: { storageProvider: createInMemoryFileProvider() },
+});
 
 describe("audit log and tenant-keyed payload fields", () => {
   test("shows the clear text to the tenant's admin, stores none, and hides it from others", async () => {
@@ -58,5 +93,59 @@ describe("audit log and tenant-keyed payload fields", () => {
     const operator = as(userOfNewTenant(["SystemAdmin"]));
     const [foreign] = (await operator.listAllTenants({ aggregateId: id })).rows;
     expect(foreign?.payload).toEqual({ reason: REDACTED_PII_PLACEHOLDER });
+  });
+});
+
+describe("audit detail of a file deleted for good", () => {
+  test("shows the reason, and names the record only to a caller who may read it", async () => {
+    const admin = as(userOfNewTenant(["Admin"]));
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      "leases:write:lease:create",
+      { label: "Lease Lindenstraße" },
+      admin.user,
+    );
+    const form = new FormData();
+    form.append("entityType", "lease");
+    form.append("entityId", id);
+    form.append("fieldName", "scan");
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    form.append("file", new File([png], "scan.png", { type: "image/png" }));
+    const { body, contentType } = await buildMultipartBody(form);
+    const upload = await stack.app.request("/api/files", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${await stack.jwt.sign(admin.user)}`,
+        "Content-Type": contentType,
+      },
+      body,
+    });
+    const file: { id: string } = await upload.json();
+    const update = (scan: string | null, version: number) =>
+      stack.http.writeOk(
+        "leases:write:lease:update",
+        { id, version, changes: { scan } },
+        admin.user,
+      );
+    await update(file.id, 1);
+    await update(null, 2);
+    await stack.http.writeOk(
+      "files:write:purge-file",
+      { fileRefId: file.id, reason: REASON },
+      admin.user,
+    );
+
+    const [event] = (await admin.list({ eventType: "files:event:file-purged" })).rows;
+    const detail = (user = admin.user) =>
+      stack.http.queryOk<Record<string, unknown>>(AuditQueries.details, { id: event?.id }, user);
+    expect(await detail()).toMatchObject({
+      recordEntityType: "lease",
+      recordTitle: "Lease Lindenstraße",
+      reason: REASON,
+    });
+    expect(await detail(colleagueOf(admin.user, ["TenantAdmin"]))).toMatchObject({
+      recordEntityType: "lease",
+      recordTitle: null,
+      reason: REASON,
+    });
   });
 });

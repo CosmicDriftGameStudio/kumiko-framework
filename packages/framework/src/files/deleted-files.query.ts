@@ -1,19 +1,17 @@
 import * as z from "zod";
-import { findImplicitEntityTable } from "../db/parent-ownership.ts";
-import { maskWriteOnlyFields } from "../engine/field-access.ts";
+import { tenantDbRunner } from "../db/tenant-db-runner.ts";
 import { defineQueryHandler } from "../engine/index.ts";
-import { normalizeAccessEntry, userCanReadFieldRow } from "../engine/ownership.ts";
-import { registeredEntityExecutor } from "../engine/registered-entity-executor.ts";
+import { loadRecordLabel } from "../engine/record-label.ts";
 import {
-  isUnderRetention,
+  loadRetentionHolds,
   readSoftDeleteGraceDays,
   softDeleteGracePeriod,
 } from "../engine/soft-delete-cleanup.ts";
-import type { HandlerContext, SessionUser } from "../engine/types/index.ts";
 import { InternalError, NotFoundError } from "../errors/index.ts";
 import { getFileRefExecutor } from "./create-file-ref.ts";
 import { deletedFileRights, type RestoreBlocker } from "./deleted-file-access.ts";
 import { deletedFileRightsContextOf, userDisplayNamesOf } from "./deleted-file-handler-context.ts";
+import { fileHeldByRetention } from "./file-held-by-retention.ts";
 
 export type DeletedFileEntry = {
   readonly id: string;
@@ -27,34 +25,12 @@ export type DeletedFileEntry = {
   readonly deletedAt: Temporal.Instant;
   readonly deletedById: unknown;
   readonly deletedByName: string | null;
-  readonly purgeAt: Temporal.Instant;
+  /** Null while the record has to be kept: the file then has no expiry date. */
+  readonly purgeAt: Temporal.Instant | null;
   readonly canRestore: boolean;
   readonly restoreBlockedBy: RestoreBlocker | null;
   readonly canPurge: boolean;
 };
-
-// Records are labelled by their first searchable field, as in search and approval requests.
-async function recordTitleOf(
-  ctx: HandlerContext,
-  user: SessionUser,
-  entityType: string,
-  entityId: string,
-): Promise<string | null> {
-  const entity = ctx.registry.getEntity(entityType);
-  const labelField = ctx.registry.getSearchableFields(entityType)[0];
-  const field = labelField === undefined ? undefined : entity?.fields[labelField];
-  if (entity === undefined || labelField === undefined || field === undefined) return null;
-  const record = await registeredEntityExecutor(ctx.registry, entityType)?.detail(
-    { id: entityId },
-    user,
-    ctx.db,
-  );
-  if (!record) return null;
-  const readRule = normalizeAccessEntry(field.access?.read);
-  if (readRule !== undefined && !userCanReadFieldRow(user, readRule, record)) return null;
-  const title = maskWriteOnlyFields(entity, { [labelField]: record[labelField] })[labelField];
-  return typeof title === "string" && title !== "" ? title : null;
-}
 
 export const deletedFilesQuery = defineQueryHandler({
   name: "deleted-files",
@@ -72,6 +48,18 @@ export const deletedFilesQuery = defineQueryHandler({
       throw new NotFoundError(entityType, entityId);
     }
     const graceDays = await readSoftDeleteGraceDays(ctx.config);
+    // The same check the cleanup runs before it removes a file.
+    const retention = {
+      db: tenantDbRunner(ctx.db),
+      registry: ctx.registry,
+      tenantId: user.tenantId,
+      holds: await loadRetentionHolds({
+        db: ctx.db,
+        registry: ctx.registry,
+        tenantId: user.tenantId,
+        now: ctx.tz.now(),
+      }),
+    };
     const filters = [
       { field: "entityType", op: "eq" as const, value: entityType },
       { field: "entityId", op: "eq" as const, value: entityId },
@@ -104,7 +92,13 @@ export const deletedFilesQuery = defineQueryHandler({
           insertedById: row["insertedById"],
           deletedAt,
           deletedById: row["deletedById"],
-          purgeAt: deletedAt.add(softDeleteGracePeriod(graceDays)),
+          purgeAt: (await fileHeldByRetention(retention, {
+            id: String(row["id"]),
+            entityType,
+            entityId,
+          }))
+            ? null
+            : deletedAt.add(softDeleteGracePeriod(graceDays)),
           canRestore: allowed.canRestore,
           restoreBlockedBy: allowed.restoreBlockedBy,
           canPurge: allowed.canPurge,
@@ -119,20 +113,11 @@ export const deletedFilesQuery = defineQueryHandler({
     const names = await userDisplayNamesOf(ctx, [...new Set(userIds)]);
     const nameOf = (id: unknown): string | null =>
       typeof id === "string" ? (names.get(id) ?? null) : null;
-    const entity = ctx.registry.getEntity(entityType);
     return {
-      recordTitle: rows.length === 0 ? null : await recordTitleOf(ctx, user, entityType, entityId),
-      recordIsRetained:
-        entity !== undefined &&
-        (await isUnderRetention({
-          db: ctx.db,
-          registry: ctx.registry,
-          tenantId: user.tenantId,
-          now: ctx.tz.now(),
-          entityName: entityType,
-          entity,
-          table: findImplicitEntityTable(ctx.registry, entityType),
-        })),
+      recordTitle:
+        rows.length === 0
+          ? null
+          : ((await loadRecordLabel(ctx.registry, ctx.db, user, entityType, entityId)) ?? null),
       rows: rows.map(
         (row): DeletedFileEntry => ({
           ...row,

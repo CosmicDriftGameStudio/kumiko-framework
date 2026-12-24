@@ -82,6 +82,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.col.type": "Evento",
   "audit.log.col.when": "Data",
   "audit.log.detail.field.id": "ID evento",
+  "audit.log.detail.field.record": "Voce",
+  "audit.log.detail.field.reason": "Motivo",
   "audit.log.detail.metadata": "Metadati",
   "audit.log.detail.payload": "Payload dell'evento",
   "audit.log.description": "Tutti gli eventi di questa organizzazione. Una riga apre i dettagli.",
@@ -768,7 +770,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "errors.file.violatesBindTarget":
     "Questo file non soddisfa i requisiti del campo di destinazione.",
   "errors.file.restoreFieldFull":
-    "Questo campo non accetta altri file. Rimuovine prima uno, poi ripristina questo.",
+    "Qui non ci sta un altro file. Rimuovine prima uno, poi potrai ripristinare questo.",
   "errors.file.restoreNotInPlainField":
     "Questo file faceva parte di una riga di tabella e non può essere ripristinato.",
   "errors.file.stillInUse":
@@ -1079,23 +1081,29 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.purge": "Elimina definitivamente",
   "kumiko.removedFiles.purgeAdminOnly":
     "Solo gli amministratori possono eliminare un file definitivamente.",
-  "kumiko.removedFiles.blocked.field_full": "Nel campo non c’è più spazio. Rimuovi prima un file.",
+  "kumiko.removedFiles.blocked.field_full":
+    "Qui ci stanno al massimo {max} file. Rimuovine prima uno; poi potrai ripristinarlo qui.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Qui ci sta un solo file. Rimuovi prima quello attuale; poi potrai ripristinarlo qui.",
   "kumiko.removedFiles.blocked.locked": "La voce è bloccata.",
   "kumiko.removedFiles.blocked.not_in_a_plain_field":
     "Questo file apparteneva a una riga di tabella e non può essere recuperato.",
   "kumiko.removedFiles.saveFirst": "Salva prima le modifiche.",
-  "kumiko.removedFiles.restored": "File ripristinato",
-  "kumiko.removedFiles.purged": "File eliminato definitivamente",
+  "kumiko.removedFiles.restored": "«{name}» è di nuovo qui",
+  "kumiko.removedFiles.purged": "«{name}» è stato eliminato definitivamente",
   "kumiko.removedFiles.dialogTitle": "Eliminare definitivamente il file?",
   "kumiko.removedFiles.dialogText":
-    "«{name}» ({size}, caricato il {date}) sparirà per sempre, comprese le anteprime. L’operazione non si può annullare. La voce e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
-  "kumiko.removedFiles.dialogTextNamed":
-    "«{name}» ({size}, caricato il {date}) sparirà per sempre, comprese le anteprime. L’operazione non si può annullare. La voce «{record}» e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
+    "«{name}» sparirà per sempre, comprese le anteprime. L’operazione non si può annullare.",
+  "kumiko.removedFiles.dialogKeeps":
+    "La voce e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
+  "kumiko.removedFiles.dialogKeepsNamed":
+    "La voce «{record}» e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
+  "kumiko.removedFiles.kept": "Resta finché la voce deve essere conservata",
   "kumiko.removedFiles.retained":
     "Questa voce deve essere conservata, e anche i suoi documenti giustificativi. Elimina solo file che non appartengono qui.",
   "kumiko.removedFiles.reason": "Motivo",
   "kumiko.removedFiles.reasonHint":
-    "Resta nel registro, il nome del file no. Non inserire nomi né dati sanitari o sullo stipendio.",
+    "Il motivo resta nel registro, il nome del file no. Non inserire nomi né dati sanitari o sullo stipendio.",
   "kumiko.removedFiles.notPurged": "Non ancora eliminato.",
   "kumiko.list.trash.toggle": "Cestino",
   "kumiko.list.trash.retention": "Eliminato definitivamente dopo {days} giorni",

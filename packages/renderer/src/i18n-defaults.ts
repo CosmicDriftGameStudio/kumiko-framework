@@ -863,23 +863,28 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.removedFiles.purge": "Delete for good",
     "kumiko.removedFiles.purgeAdminOnly": "Only administrators can delete a file for good.",
     "kumiko.removedFiles.blocked.field_full":
-      "There is no room left in this field. Remove a file first.",
+      "This field holds at most {max} files. Remove one first; it can be restored here afterwards.",
+    "kumiko.removedFiles.blocked.field_taken":
+      "This field holds only one file. Remove the current one first; it can be restored here afterwards.",
     "kumiko.removedFiles.blocked.locked": "This entry is locked.",
     "kumiko.removedFiles.blocked.not_in_a_plain_field":
       "This file belonged to a table row and cannot be brought back.",
     "kumiko.removedFiles.saveFirst": "Save your changes first.",
-    "kumiko.removedFiles.restored": "File restored",
-    "kumiko.removedFiles.purged": "File deleted for good",
+    "kumiko.removedFiles.restored": "“{name}” is back",
+    "kumiko.removedFiles.purged": "“{name}” is deleted for good",
     "kumiko.removedFiles.dialogTitle": "Delete file for good?",
     "kumiko.removedFiles.dialogText":
-      "“{name}” ({size}, uploaded on {date}) will disappear forever, including its preview images. This cannot be undone. The entry and its other files stay. Backup copies may still contain the file until they expire.",
-    "kumiko.removedFiles.dialogTextNamed":
-      "“{name}” ({size}, uploaded on {date}) will disappear forever, including its preview images. This cannot be undone. The entry “{record}” and its other files stay. Backup copies may still contain the file until they expire.",
+      "“{name}” will disappear forever, including its preview images. This cannot be undone.",
+    "kumiko.removedFiles.dialogKeeps":
+      "The entry and its other files stay. Backup copies may still contain the file until they expire.",
+    "kumiko.removedFiles.dialogKeepsNamed":
+      "The entry “{record}” and its other files stay. Backup copies may still contain the file until they expire.",
+    "kumiko.removedFiles.kept": "Stays as long as the entry has to be kept",
     "kumiko.removedFiles.retained":
       "This entry has to be kept, and so do its documents. Only delete files that do not belong here.",
     "kumiko.removedFiles.reason": "Reason",
     "kumiko.removedFiles.reasonHint":
-      "Kept in the activity log, the file name is not. Please do not enter names, health or salary details.",
+      "The reason is kept in the activity log, the file name is not. Please do not enter names, health or salary details.",
     "kumiko.removedFiles.notPurged": "Not deleted yet.",
     "kumiko.list.trash.toggle": "Trash",
     "kumiko.list.trash.retention": "Permanently deleted after {days} days",
@@ -1054,7 +1059,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.file.violatesBindTarget":
       "This file does not meet the requirements of the target field.",
     "errors.file.restoreFieldFull":
-      "This field already holds the maximum number of files. Remove one first, then restore.",
+      "This field takes no further file. Remove one first, then this one can be restored.",
     "errors.file.restoreNotInPlainField":
       "This file was part of a table row and cannot be restored.",
     "errors.file.stillInUse": "This file is still used by another record and cannot be deleted.",

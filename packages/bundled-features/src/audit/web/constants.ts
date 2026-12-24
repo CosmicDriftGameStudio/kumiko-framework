@@ -16,6 +16,7 @@ export const SYSTEM_ACTOR_IDS: ReadonlySet<string> = new Set([
 /** Column-renderer names shared by screens.ts and `auditClient()`. */
 export const AUDIT_EVENT_CELL_COMPONENT = "audit-event-cell" as const;
 export const AUDIT_OBJECT_CELL_COMPONENT = "audit-object-cell" as const;
+export const AUDIT_RECORD_CELL_COMPONENT = "audit-record-cell" as const;
 
 /** Action suffix of entity events (`<entity>.<action>`); other event types have none. */
 export const AUDIT_EVENT_ACTIONS = ["created", "updated", "deleted", "restored"] as const;

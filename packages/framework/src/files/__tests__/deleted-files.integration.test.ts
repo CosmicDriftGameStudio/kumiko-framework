@@ -5,8 +5,10 @@ import { describe, expect, test } from "bun:test";
 import {
   colleagueOf,
   resetPiiSubjectKmsForTests,
+  runJob,
   updateRowViaEventStore,
   userOfNewTenant,
+  writtenAt,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "../../crypto/index.ts";
 import { selectMany } from "../../db/query.ts";
@@ -20,10 +22,18 @@ import {
   defineFeature,
   type SessionUser,
 } from "../../engine/index.ts";
+import { SOFT_DELETE_CLEANUP_JOB } from "../../engine/soft-delete-cleanup.ts";
 import { eventsTable } from "../../event-store/index.ts";
 import type { DeletedFileEntry } from "../index.ts";
 import { deriveKey } from "../index.ts";
-import { filesStage, pngBytes, pngFile, requiredText, storageWithOutages } from "./files-stage.ts";
+import {
+  filesStage,
+  pngBytes,
+  pngFile,
+  requiredText,
+  storageWithOutages,
+  tenantsWithJobs,
+} from "./files-stage.ts";
 
 const dossierEntity = createEntity({
   name: "dossier",
@@ -60,7 +70,9 @@ const contractEntity = createEntity({
 });
 
 const { undeletable, provider } = storageWithOutages();
+const { jobs, userOf } = tenantsWithJobs();
 const files = filesStage({
+  jobs,
   features: [
     defineFeature("dossiers", (r) => {
       r.crud(dossierEntity, {
@@ -453,23 +465,57 @@ describe("deleting a removed file for good", () => {
   });
 });
 
-describe("retention hint", () => {
-  const retainedOf = async (user: SessionUser, entityType: string, entityId: string) =>
+describe("a record that has to be kept", () => {
+  const purgeAtOf = async (user: SessionUser, entityType: string, entityId: string) =>
     (
-      await files.stack.http.queryOk<{ recordIsRetained: boolean }>(
+      await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
         DELETED_QUERY,
         { entityType, entityId },
         user,
       )
-    ).recordIsRetained;
+    ).rows[0]?.purgeAt;
 
-  test("says whether the record has to be kept", async () => {
-    const { admin } = people();
-    const dossierId = await newDossier(admin);
-    const contractId = await contracts.create(admin, { label: "Lease" });
+  /** A cover taken out of its field 31 days ago, past the grace period. */
+  async function expiredCover(
+    admin: SessionUser,
+    records: typeof dossiers,
+    entityType: string,
+    fieldName: string,
+  ) {
+    return writtenAt(Temporal.Now.instant().subtract({ hours: 31 * 24 }), async () => {
+      const entityId = await records.create(admin, { label: "Lease" });
+      const file = await files.uploaded(admin, pngFile(), { entityType, entityId, fieldName });
+      await records.update(admin, entityId, { [fieldName]: file.id }, 1);
+      await records.update(admin, entityId, { [fieldName]: null }, 2);
+      return { entityId, file };
+    });
+  }
 
-    expect(await retainedOf(admin, "dossier", dossierId)).toBe(false);
-    expect(await retainedOf(admin, "contract", contractId)).toBe(true);
+  test("keeps the removed file past the grace period, restorable and purgeable", async () => {
+    const admin = userOf(["TenantAdmin"]);
+    const held = await expiredCover(admin, contracts, "contract", "scan");
+    const free = await expiredCover(admin, dossiers, "dossier", "cover");
+    expect(await purgeAtOf(admin, "contract", held.entityId)).toBeNull();
+    expect(await purgeAtOf(admin, "dossier", free.entityId)).not.toBeNull();
+
+    await runJob(files.stack, SOFT_DELETE_CLEANUP_JOB);
+
+    expect(await files.fileRow(free.file.id)).toBeUndefined();
+    expect(files.storage.keys()).not.toContain(free.file.storageKey);
+    expect((await files.fileRow(held.file.id))?.isDeleted).toBe(true);
+    expect(files.storage.keys()).toContain(held.file.storageKey);
+
+    await restore(admin, held.file.id);
+    expect((await files.fileRow(held.file.id))?.isDeleted).toBe(false);
+
+    await contracts.update(
+      admin,
+      held.entityId,
+      { scan: null },
+      Number((await contracts.detail(admin, held.entityId))["version"]),
+    );
+    await purge(admin, held.file.id);
+    expect(files.storage.keys()).not.toContain(held.file.storageKey);
   });
 });
 

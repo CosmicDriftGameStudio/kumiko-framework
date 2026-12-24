@@ -10,6 +10,7 @@ import type { EditLayout, ListColumnSpec } from "@cosmicdrift/kumiko-framework/u
 import {
   AUDIT_EVENT_CELL_COMPONENT,
   AUDIT_OBJECT_CELL_COMPONENT,
+  AUDIT_RECORD_CELL_COMPONENT,
   AuditQueries,
   INCLUDE_TECHNICAL_FILTER,
   TOKEN_ACCESS_SCREEN_ID,
@@ -31,6 +32,7 @@ const TENANT_COLUMN = {
 } as const satisfies ListColumnSpec;
 const EVENT_RENDERER = { react: { __component: AUDIT_EVENT_CELL_COMPONENT } } as const;
 const OBJECT_RENDERER = { react: { __component: AUDIT_OBJECT_CELL_COMPONENT } } as const;
+const RECORD_RENDERER = { react: { __component: AUDIT_RECORD_CELL_COMPONENT } } as const;
 
 const TYPE_COLUMN = {
   field: "type",
@@ -123,6 +125,8 @@ export const AUDIT_LOG_DETAIL_FIELD_LABELS = {
   aggregateId: i18nKey("audit.log.col.aggregateId"),
   createdBy: i18nKey("audit.log.col.actor"),
   id: i18nKey("audit.log.detail.field.id"),
+  recordEntityType: i18nKey("audit.log.detail.field.record"),
+  reason: i18nKey("audit.log.detail.field.reason"),
   payload: i18nKey("audit.log.detail.payload"),
   metadata: i18nKey("audit.log.detail.metadata"),
 } as const;
@@ -133,6 +137,13 @@ export function auditLogDetailLayout(options: { readonly withTenant: boolean }):
       {
         fields: [
           { field: "type", renderer: EVENT_RENDERER },
+          // Only a purged file carries these two.
+          {
+            field: "recordEntityType",
+            renderer: RECORD_RENDERER,
+            visible: { field: "recordEntityType", ne: null },
+          },
+          { field: "reason", visible: { field: "reason", ne: null } },
           { field: "createdAt", renderer: { format: "timestamp" } },
           ...(options.withTenant ? [{ field: "tenantId", ...TENANT_REFERENCE }] : []),
           { field: "aggregateType", renderer: OBJECT_RENDERER },

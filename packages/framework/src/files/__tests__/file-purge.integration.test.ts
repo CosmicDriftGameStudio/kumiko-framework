@@ -155,6 +155,7 @@ describe("the soft-delete cleanup of files", () => {
       expiredBefore,
       files: createFileContext(async () => provider(files.storage), tenantId),
       log: undefined,
+      isHeld: async () => false,
       pageSize: 2,
     });
 

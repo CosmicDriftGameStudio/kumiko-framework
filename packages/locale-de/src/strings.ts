@@ -81,6 +81,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.col.type": "Ereignis",
   "audit.log.col.when": "Zeit",
   "audit.log.detail.field.id": "Ereignis-ID",
+  "audit.log.detail.field.record": "Eintrag",
+  "audit.log.detail.field.reason": "Begründung",
   "audit.log.detail.metadata": "Metadaten",
   "audit.log.detail.payload": "Ereignis-Payload",
   "audit.log.description": "Alle Ereignisse dieses Mandanten. Eine Zeile öffnet die Details.",
@@ -773,7 +775,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "errors.unprocessable": "Die Anfrage konnte nicht verarbeitet werden.",
   "errors.file.violatesBindTarget": "Diese Datei erfüllt die Vorgaben des Zielfelds nicht.",
   "errors.file.restoreFieldFull":
-    "In diesem Feld ist kein Platz mehr. Entferne zuerst eine Datei und hole diese dann zurück.",
+    "Hier passt keine weitere Datei. Entferne zuerst eine, dann lässt sich diese zurückholen.",
   "errors.file.restoreNotInPlainField":
     "Diese Datei gehörte zu einer Tabellenzeile und kann nicht zurückgeholt werden.",
   "errors.file.stillInUse":
@@ -1087,23 +1089,28 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.purge": "Endgültig löschen",
   "kumiko.removedFiles.purgeAdminOnly": "Endgültig löschen können nur Administratoren.",
   "kumiko.removedFiles.blocked.field_full":
-    "Im Feld ist kein Platz mehr. Entferne zuerst eine Datei.",
+    "Hier passen höchstens {max} Dateien. Entferne zuerst eine, sie lässt sich danach hier zurückholen.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Hier passt nur eine Datei. Entferne zuerst die jetzige, sie lässt sich danach hier zurückholen.",
   "kumiko.removedFiles.blocked.locked": "Der Eintrag ist gesperrt.",
   "kumiko.removedFiles.blocked.not_in_a_plain_field":
     "Diese Datei gehörte zu einer Tabellenzeile und kann nicht zurückgeholt werden.",
   "kumiko.removedFiles.saveFirst": "Speichere zuerst deine Änderungen.",
-  "kumiko.removedFiles.restored": "Datei wiederhergestellt",
-  "kumiko.removedFiles.purged": "Datei endgültig gelöscht",
+  "kumiko.removedFiles.restored": "„{name}“ ist wieder da",
+  "kumiko.removedFiles.purged": "„{name}“ ist endgültig gelöscht",
   "kumiko.removedFiles.dialogTitle": "Datei endgültig löschen?",
   "kumiko.removedFiles.dialogText":
-    "„{name}“ ({size}, hochgeladen am {date}) verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen. Der Eintrag und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
-  "kumiko.removedFiles.dialogTextNamed":
-    "„{name}“ ({size}, hochgeladen am {date}) verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen. Der Eintrag „{record}“ und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+    "„{name}“ verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen.",
+  "kumiko.removedFiles.dialogKeeps":
+    "Der Eintrag und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.dialogKeepsNamed":
+    "Der Eintrag „{record}“ und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.kept": "Bleibt erhalten, solange der Eintrag aufbewahrt werden muss",
   "kumiko.removedFiles.retained":
     "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Lösche nur Dateien, die nicht hierher gehören.",
   "kumiko.removedFiles.reason": "Begründung",
   "kumiko.removedFiles.reasonHint":
-    "Steht im Protokoll, der Dateiname nicht. Bitte keine Namen, Gesundheits- oder Gehaltsangaben.",
+    "Die Begründung steht im Protokoll, der Dateiname nicht. Bitte keine Namen, Gesundheits- oder Gehaltsangaben.",
   "kumiko.removedFiles.notPurged": "Noch nicht gelöscht.",
   "kumiko.list.trash.toggle": "Papierkorb",
   "kumiko.list.trash.retention": "Wird nach {days} Tagen endgültig gelöscht",

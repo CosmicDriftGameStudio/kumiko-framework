@@ -5,7 +5,11 @@ export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.blocked.field_full":
-    "Im Feld ist kein Platz mehr. Entfernen Sie zuerst eine Datei.",
+    "Hier passen höchstens {max} Dateien. Entfernen Sie zuerst eine, sie lässt sich danach hier zurückholen.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Hier passt nur eine Datei. Entfernen Sie zuerst die jetzige, sie lässt sich danach hier zurückholen.",
+  "errors.file.restoreFieldFull":
+    "Hier passt keine weitere Datei. Entfernen Sie zuerst eine, dann lässt sich diese zurückholen.",
   "kumiko.removedFiles.saveFirst": "Speichern Sie zuerst Ihre Änderungen.",
   "kumiko.removedFiles.retained":
     "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Löschen Sie nur Dateien, die nicht hierher gehören.",

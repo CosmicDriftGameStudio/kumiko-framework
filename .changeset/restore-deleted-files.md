@@ -19,6 +19,9 @@ detail: |
   Below every file field of a saved record, web and app now show the removed files with view,
   restore and permanent delete. Entries carry the names of who uploaded and removed the file
   (the user feature exports resolveUserDisplayNames), and the audit log labels the purge event.
+  A removed file stays in the trash, with its bytes, as long as the record it belongs to has to be
+  kept under a blockDelete retention; an admin can still delete it for good. The audit log detail of
+  a purge names the record and the reason.
   The purge reason is stored under the tenant's key; the audit log shows event payload fields
   declared `personal: "tenant"` in clear text to readers of that tenant.
   DialogProps gains confirmDisabled, LinkProps gains opensFile.

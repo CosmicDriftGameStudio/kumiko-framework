@@ -140,4 +140,6 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.detail.payload": { en: "Event payload" },
   "audit.log.detail.metadata": { en: "Metadata" },
   "audit.log.detail.field.id": { en: "Event ID" },
+  "audit.log.detail.field.record": { en: "Entry" },
+  "audit.log.detail.field.reason": { en: "Reason" },
 };

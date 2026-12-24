@@ -22,6 +22,16 @@ export const houseInvoiceEntity = createEntity({
   retention: { keepFor: "10y", strategy: "blockDelete", reference: "createdAt" },
 });
 
+// A quote has no retention, so a removed file of it shows the day it goes for good.
+export const houseQuoteEntity = createEntity({
+  name: "house-quote",
+  table: "read_ui_walkthrough_house_quotes",
+  fields: {
+    titel: createTextField({ ...INVOICE_DATA, required: true, searchable: true }),
+    angebot: createFileField(INVOICE_FILE),
+  },
+});
+
 // "User" is the clerk: may change an invoice, but not delete a file of it for good.
 const access = { access: { roles: ["User", "TenantAdmin"] } };
 
@@ -35,6 +45,10 @@ export const houseInvoicesFeature = defineFeature("house-invoices", (r) => {
         en: "Original receipt",
       },
       "house-invoices:entity:house-invoice:field:anhaenge": { de: "Anhänge", en: "Attachments" },
+      "house-invoices:entity:house-invoice:noun": { de: "Rechnung", en: "Invoice" },
+      "screen:house-quote-edit.title": { de: "Angebot", en: "Quote" },
+      "house-invoices:entity:house-quote:field:titel": { de: "Betreff", en: "Subject" },
+      "house-invoices:entity:house-quote:field:angebot": { de: "Angebot", en: "Quote" },
     },
   });
   r.crud(houseInvoiceEntity, { write: access, read: access });
@@ -45,6 +59,15 @@ export const houseInvoicesFeature = defineFeature("house-invoices", (r) => {
     // Reached by direct link only, so no other walkthrough gets another entry in its sidebar.
     dormant: true,
     layout: { sections: [{ fields: ["titel", "originalbeleg", "anhaenge"] }] },
+    access: access.access,
+  });
+  r.crud(houseQuoteEntity, { write: access, read: access });
+  r.screen({
+    id: "house-quote-edit",
+    type: "entityEdit",
+    entity: "house-quote",
+    dormant: true,
+    layout: { sections: [{ fields: ["titel", "angebot"] }] },
     access: access.access,
   });
 });

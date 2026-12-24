@@ -41,7 +41,7 @@ export const detailsQuery = defineQueryHandler({
       },
       createEntityNounKeyResolver(ctx.registry),
       createAuditPayloadFilter(ctx.registry, query.user),
-      { registry: ctx.registry, tenantId: query.user.tenantId },
+      { registry: ctx.registry, tenantId: query.user.tenantId, user: query.user },
     );
   },
 });

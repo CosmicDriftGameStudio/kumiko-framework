@@ -40,12 +40,12 @@ async function write(page: Page, type: string, payload: object): Promise<string>
   return ((await response.json()) as { data: { id: string } }).data.id;
 }
 
-async function upload(page: Page, entityId: string, fieldName: string, name: string) {
+type FileTarget = { entityType: string; entityId: string; fieldName: string };
+
+async function upload(page: Page, target: FileTarget, name: string) {
   const response = await page.request.post("/api/files", {
     multipart: {
-      entityType: "house-invoice",
-      entityId,
-      fieldName,
+      ...target,
       file: { name, mimeType: "application/pdf", buffer: PDF },
     },
     headers: await csrfHeaders(page),
@@ -60,9 +60,10 @@ async function invoiceWithRemovedAttachments(page: Page) {
   const id = await write(page, "house-invoices:write:house-invoice:create", {
     titel: "Heizungswartung Lindenstraße 14",
   });
-  const kept = await upload(page, id, "anhaenge", "Wartungsprotokoll_2026.pdf");
-  const scan = await upload(page, id, "anhaenge", "Scan_0034.pdf");
-  const invoice = await upload(page, id, "anhaenge", "Rechnung_Mueller_Heizung.pdf");
+  const target = { entityType: "house-invoice", entityId: id, fieldName: "anhaenge" };
+  const kept = await upload(page, target, "Wartungsprotokoll_2026.pdf");
+  const scan = await upload(page, target, "Scan_0034.pdf");
+  const invoice = await upload(page, target, "Rechnung_Mueller_Heizung.pdf");
   await write(page, "house-invoices:write:house-invoice:update", {
     id,
     version: 1,
@@ -108,6 +109,8 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
   await toggle(page, /2 entfernte Dateien anzeigen/).click();
   await expect(page.getByText(`von ${INVOICE_CLERK.name} ·`).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Endgültig löschen" })).toHaveCount(0);
+  await expect(page.getByText(/^Bleibt erhalten, solange/)).toHaveCount(2);
+  await expect(page.getByText(/Wird am .* endgültig gelöscht/)).toHaveCount(0);
   await expect(toggle(page, /Entfernte Dateien ausblenden/)).toBeVisible();
   await shoot(page, "b-sachbearbeitung");
   const [viewed] = await Promise.all([
@@ -142,7 +145,9 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
     .getByTestId(`removed-file-${invoice}`)
     .getByRole("button", { name: "Wiederherstellen" })
     .click();
-  await expect(page.getByText("Datei wiederhergestellt", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("„Rechnung_Mueller_Heizung.pdf“ ist wieder da", { exact: true }),
+  ).toBeVisible();
   await expect(page.locator(`[href*="/api/files/${invoice}"]`).first()).toBeVisible();
   await expect(page.getByTestId(`removed-file-${invoice}`)).toHaveCount(0);
   // The toast is what picture e shows, so no settle wait that could outlast it.
@@ -160,7 +165,9 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
     .click();
   await page.getByRole("textbox", { name: /Begründung/ }).fill(PURGE_REASON);
   await page.getByTestId("purge-file-dialog-confirm").click();
-  await expect(page.getByText("Datei endgültig gelöscht", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("„Scan_0034.pdf“ ist endgültig gelöscht", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByTestId("removed-files")).toHaveCount(0);
   expect((await page.request.get(`/api/files/${scan}/deleted`)).status()).toBe(404);
   expect((await page.request.get(`/api/files/${scan}`)).status()).toBe(404);
@@ -168,33 +175,36 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
   await page.goto(editUrl(id));
   await page.getByRole("link", { name: "Ereignisprotokoll" }).click();
   await expect(page.getByText("Datei endgültig gelöscht").first()).toBeVisible();
-  // The reason is part of the event's details, which the row opens.
+  // Record and reason are fields of the event's details, which the row opens.
   await page.getByRole("row", { name: /Datei endgültig gelöscht/ }).click();
+  await expect(page.getByText("Rechnung: Heizungswartung Lindenstraße 14")).toBeVisible();
   await expect(page.getByText(PURGE_REASON).first()).toBeVisible();
   await shoot(page, "g-protokoll");
 });
 
 test("an occupied single field blocks restoring", async ({ page }) => {
   await signIn(page, INVOICE_CLERK);
-  const id = await write(page, "house-invoices:write:house-invoice:create", {
+  const id = await write(page, "house-invoices:write:house-quote:create", {
     titel: "Dachreparatur Kastanienallee 12",
   });
-  const first = await upload(page, id, "originalbeleg", "Scan_0034.pdf");
-  await write(page, "house-invoices:write:house-invoice:update", {
+  const target = { entityType: "house-quote", entityId: id, fieldName: "angebot" };
+  const first = await upload(page, target, "Scan_0034.pdf");
+  await write(page, "house-invoices:write:house-quote:update", {
     id,
     version: 1,
-    changes: { originalbeleg: first },
+    changes: { angebot: first },
   });
-  const second = await upload(page, id, "originalbeleg", "Rechnung_Dachdecker_Jansen.pdf");
-  await write(page, "house-invoices:write:house-invoice:update", {
+  const second = await upload(page, target, "Angebot_Dachdecker_Jansen.pdf");
+  await write(page, "house-invoices:write:house-quote:update", {
     id,
     version: 2,
-    changes: { originalbeleg: second },
+    changes: { angebot: second },
   });
 
-  await page.goto(editUrl(id));
+  await page.goto(`/house-quote-edit/${id}`);
   await toggle(page, /1 entfernte Datei anzeigen/).click();
   await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeDisabled();
-  await expect(page.getByText(/kein Platz mehr/)).toBeVisible();
+  await expect(page.getByText(/^Hier passt nur eine Datei\./)).toBeVisible();
+  await expect(page.getByText(/Wird am .* endgültig gelöscht/)).toBeVisible();
   await shoot(page, "f-feld-belegt");
 });

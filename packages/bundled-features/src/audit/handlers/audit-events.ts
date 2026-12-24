@@ -2,22 +2,30 @@
 // and the all-tenants variants cannot drift apart. The tenant condition is the only part
 // that differs per handler and is passed in.
 //
-// Event payloads hold PII as subject-KMS ciphertext. Event payload fields under the tenant's own key
-// are decrypted for that tenant's readers; everything else is replaced by REDACTED_PII_PLACEHOLDER
-// before returning (payload and metadata), since the API leak guard refuses ciphertext.
+// Event payloads hold PII as subject-KMS ciphertext. What audit-event-readable.ts does not decrypt
+// is replaced by REDACTED_PII_PLACEHOLDER before returning (payload and metadata), since the API
+// leak guard refuses ciphertext.
 
 import { selectMany, type TenantDb, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { decryptStoredPii, redactPiiCiphertext } from "../../shared/index.ts";
+import { redactPiiCiphertext } from "../../shared/index.ts";
 import { eventLabelKeyOf, TECHNICAL_EVENT_TYPES } from "../event-classification.ts";
 import {
   AUDIT_EVENT_ACTIONS,
   type AuditEventAction,
   INCLUDE_TECHNICAL_FILTER,
 } from "../web/constants.ts";
+import {
+  type AuditDetailReader,
+  type AuditEventRow,
+  type AuditReader,
+  type EntityNounKeyResolver,
+  purgedFileFields,
+  withOwnTenantFields,
+} from "./audit-event-readable.ts";
 import type { AuditPayloadFilter } from "./audit-payload-visibility.ts";
 
 const MAX_LIMIT = 100;
@@ -181,19 +189,6 @@ export function buildAuditWhere(
   return where;
 }
 
-type AuditEventRow = {
-  id: bigint;
-  tenantId: string;
-  aggregateId: string;
-  aggregateType: string;
-  version: number;
-  type: string;
-  payload: Record<string, unknown>;
-  metadata: Record<string, unknown>;
-  createdAt: unknown;
-  createdBy: string;
-};
-
 function eventActionOf(type: string): AuditEventAction | null {
   const suffix = type.slice(type.lastIndexOf(".") + 1);
   return type.includes(".") ? (AUDIT_EVENT_ACTIONS.find((a) => a === suffix) ?? null) : null;
@@ -201,8 +196,6 @@ function eventActionOf(type: string): AuditEventAction | null {
 
 // Entity events carry the entity name as aggregateType; the noun key is the
 // renderer's own `<feature>:entity:<entity>:noun` convention.
-export type EntityNounKeyResolver = (aggregateType: string) => string | null;
-
 export function createEntityNounKeyResolver(registry: Registry | undefined): EntityNounKeyResolver {
   const featureByEntity = new Map<string, string>();
   for (const [featureName, feature] of registry?.features ?? []) {
@@ -239,36 +232,19 @@ export function serializeAuditEvent(
   };
 }
 
-export type AuditReader = { readonly registry: Registry; readonly tenantId: string };
-
-async function withOwnTenantFields(
-  row: AuditEventRow,
-  reader: AuditReader,
-): Promise<AuditEventRow> {
-  if (row.tenantId !== reader.tenantId) return row;
-  const stance = reader.registry.getEvent(row.type)?.piiFields;
-  if (stance === undefined || stance === "none") return row;
-  const payload = { ...row.payload };
-  for (const [field, spec] of Object.entries(stance)) {
-    const value = payload[field];
-    if (spec.personal !== "tenant" || typeof value !== "string") continue;
-    payload[field] = await decryptStoredPii(value, field, "audit:read");
-  }
-  return { ...row, payload };
-}
-
 export async function loadAuditEvent(
   db: TenantDb,
   where: WhereObject,
   nounKeyOf: EntityNounKeyResolver,
   visiblePayload: AuditPayloadFilter,
-  reader: AuditReader,
+  reader: AuditDetailReader,
 ) {
   const rows = await selectMany<AuditEventRow>(db, eventsTable, where, { limit: 1 });
   const row = rows[0];
-  return row === undefined
-    ? null
-    : serializeAuditEvent(await withOwnTenantFields(row, reader), nounKeyOf, visiblePayload);
+  if (row === undefined) return null;
+  const readable = await withOwnTenantFields(row, reader);
+  const event = serializeAuditEvent(readable, nounKeyOf, visiblePayload);
+  return { ...event, ...(await purgedFileFields(db, event, nounKeyOf, reader)) };
 }
 
 export async function listAuditEvents(
