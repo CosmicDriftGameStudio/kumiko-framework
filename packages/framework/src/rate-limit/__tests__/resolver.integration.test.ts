@@ -1,308 +1,177 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createTestRedis, type TestRedis } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { InternalError, RateLimitError } from "../../errors/index.ts";
-import {
-  createRateLimitResolver,
-  type RateLimitDecision,
-  type RateLimitResolver,
-} from "../resolver.ts";
+import type { RateLimitDecision } from "../resolver.ts";
+import { resolverForEachTest } from "./rate-limit-stage.ts";
 
-let testRedis: TestRedis;
-let resolver: RateLimitResolver;
-
-// Controllable clock so tests can advance time deterministically without
-// real waits. Production passes Date.now; tests inject this so refill
-// behaviour is observable in milliseconds.
-let mockNowMs: number;
-
-beforeAll(async () => {
-  testRedis = await createTestRedis();
+let now: number;
+beforeEach(() => {
+  now = 1_700_000_000_000;
 });
+const resolver = resolverForEachTest(() => now);
 
-afterAll(async () => {
-  await testRedis.cleanup();
-});
+type Config = { limit: number; windowSeconds: number; cost?: number };
 
-beforeEach(async () => {
-  await testRedis.flushNamespace();
-  mockNowMs = 1_700_000_000_000; // arbitrary fixed start
-  resolver = createRateLimitResolver({
-    redis: testRedis.redis,
-    keyPrefix: "test:rl:",
-    nowMs: () => mockNowMs,
-  });
-});
+const check = (bucket: string, config: Config) => resolver().check(bucket, config);
+const remaining = async (bucket: string, config: Config): Promise<number> =>
+  (await resolver().peek(bucket, config)).remaining;
 
-describe("createRateLimitResolver — token bucket basics", () => {
-  test("first N requests within limit are allowed, N+1 is rejected", async () => {
+async function checks(times: number, bucket: string, config: Config) {
+  const decisions: RateLimitDecision[] = [];
+  for (let i = 0; i < times; i++) decisions.push(await check(bucket, config));
+  return decisions;
+}
+const allowed = (decisions: readonly RateLimitDecision[]) => decisions.map((d) => d.allowed);
+
+const rejectionOf = (attempt: Promise<unknown>): Promise<unknown> =>
+  attempt.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+
+async function rateLimitErrorOf(attempt: Promise<unknown>): Promise<RateLimitError> {
+  const error = await rejectionOf(attempt);
+  if (!(error instanceof RateLimitError)) throw new Error(`no RateLimitError: ${String(error)}`);
+  return error;
+}
+
+describe("the token bucket", () => {
+  test("allows the limit, refuses the next request and leaves other buckets alone", async () => {
     const config = { limit: 5, windowSeconds: 60 };
-    const decisions: RateLimitDecision[] = [];
-    for (let i = 0; i < 5; i++) {
-      decisions.push(await resolver.check("user:42", config));
-    }
-    expect(decisions.every((d) => d.allowed)).toBe(true);
+    const decisions = await checks(5, "user:42", config);
+    expect(allowed(decisions)).toEqual([true, true, true, true, true]);
     expect(decisions.map((d) => d.remaining)).toEqual([4, 3, 2, 1, 0]);
 
-    const sixth = await resolver.check("user:42", config);
-    expect(sixth.allowed).toBe(false);
-    expect(sixth.remaining).toBe(0);
+    const sixth = await check("user:42", config);
+    expect(sixth).toMatchObject({ allowed: false, remaining: 0 });
     expect(sixth.retryAfterSeconds).toBeGreaterThan(0);
+    expect(await check("user:b", config)).toMatchObject({ allowed: true, remaining: 4 });
   });
 
-  test("buckets are isolated by key — different user has fresh bucket", async () => {
-    const config = { limit: 2, windowSeconds: 60 };
-    await resolver.check("user:a", config);
-    await resolver.check("user:a", config);
-    const aBlocked = await resolver.check("user:a", config);
-    expect(aBlocked.allowed).toBe(false);
-
-    const bFirst = await resolver.check("user:b", config);
-    expect(bFirst.allowed).toBe(true);
-    expect(bFirst.remaining).toBe(1);
-  });
-
-  test("refill: after window/2 the bucket has limit/2 tokens back", async () => {
+  test("half a window later half of the tokens are back", async () => {
     const config = { limit: 10, windowSeconds: 10 };
-    // Drain the bucket
-    for (let i = 0; i < 10; i++) await resolver.check("refill:user", config);
-    const drained = await resolver.check("refill:user", config);
-    expect(drained.allowed).toBe(false);
-
-    // Advance 5s = window/2 → ~5 tokens refilled
-    mockNowMs += 5000;
-    const decisions: RateLimitDecision[] = [];
-    for (let i = 0; i < 5; i++) {
-      decisions.push(await resolver.check("refill:user", config));
-    }
-    expect(decisions.every((d) => d.allowed)).toBe(true);
-
-    // Sixth in this batch should be blocked again — only 5 tokens were refilled.
-    const overshoot = await resolver.check("refill:user", config);
-    expect(overshoot.allowed).toBe(false);
+    expect(allowed(await checks(11, "refill:user", config)).at(-1)).toBe(false);
+    now += 5000;
+    const afterwards = await checks(6, "refill:user", config);
+    expect(allowed(afterwards)).toEqual([true, true, true, true, true, false]);
   });
 
-  test("refill caps at limit — long idle does not exceed bucket size", async () => {
+  test("a long idle time refills to the limit and no further", async () => {
     const config = { limit: 5, windowSeconds: 10 };
-    await resolver.check("idle:user", config);
-
-    // Advance 10× the window → bucket would overflow without the cap.
-    mockNowMs += 10 * 10 * 1000;
-
-    const decisions: RateLimitDecision[] = [];
-    for (let i = 0; i < 5; i++) {
-      decisions.push(await resolver.check("idle:user", config));
-    }
-    expect(decisions.every((d) => d.allowed)).toBe(true);
-    const blocked = await resolver.check("idle:user", config);
-    expect(blocked.allowed).toBe(false);
-  });
-});
-
-describe("createRateLimitResolver — cost", () => {
-  test("cost: 5 deducts 5 tokens at once", async () => {
-    const config = { limit: 10, windowSeconds: 60, cost: 5 };
-    const first = await resolver.check("cost:user", config);
-    expect(first.allowed).toBe(true);
-    expect(first.remaining).toBe(5);
-
-    const second = await resolver.check("cost:user", config);
-    expect(second.allowed).toBe(true);
-    expect(second.remaining).toBe(0);
-
-    const third = await resolver.check("cost:user", config);
-    expect(third.allowed).toBe(false);
+    await check("idle:user", config);
+    now += 100_000;
+    const afterwards = await checks(6, "idle:user", config);
+    expect(allowed(afterwards)).toEqual([true, true, true, true, true, false]);
   });
 
-  test("cost > limit: never allowed", async () => {
-    const config = { limit: 5, windowSeconds: 60, cost: 10 };
-    const decision = await resolver.check("over:user", config);
-    expect(decision.allowed).toBe(false);
+  test("cost takes several tokens at once; a cost above the limit is never allowed", async () => {
+    const decisions = await checks(3, "cost:user", { limit: 10, windowSeconds: 60, cost: 5 });
+    expect(allowed(decisions)).toEqual([true, true, false]);
+    expect(decisions.map((d) => d.remaining).slice(0, 2)).toEqual([5, 0]);
+    const tooDear = await check("over:user", { limit: 5, windowSeconds: 60, cost: 10 });
+    expect(tooDear.allowed).toBe(false);
   });
-});
 
-describe("createRateLimitResolver — concurrency", () => {
-  test("100 parallel requests at limit=10 — exactly 10 are allowed", async () => {
-    const config = { limit: 10, windowSeconds: 60 };
-    // 100 concurrent calls. Lua atomicity → exactly `limit` of them
-    // come back allowed=true; the rest are rejected. No double-spend.
-    const results = await Promise.all(
-      Array.from({ length: 100 }, () => resolver.check("race:user", config)),
+  test("of 100 parallel requests exactly the limit is allowed", async () => {
+    const attempts = Array.from({ length: 100 }, () =>
+      check("race:user", { limit: 10, windowSeconds: 60 }),
     );
-    const allowedCount = results.filter((d) => d.allowed).length;
-    expect(allowedCount).toBe(10);
+    expect((await Promise.all(attempts)).filter((d) => d.allowed)).toHaveLength(10);
   });
-});
 
-describe("createRateLimitResolver — peek", () => {
-  test("peek returns the same state across consecutive calls — no token deduction", async () => {
+  test("resetAt does not need a global Temporal", async () => {
     const config = { limit: 5, windowSeconds: 60 };
-    // Drain 2 tokens via real check() so the bucket is at remaining=3.
-    await resolver.check("peek:user", config);
-    await resolver.check("peek:user", config);
-
-    // Three back-to-back peeks at the SAME wallclock — remaining must
-    // not move. If peek mutated state, each call would deduct/refill
-    // and the numbers would drift.
-    const a = await resolver.peek("peek:user", config);
-    const b = await resolver.peek("peek:user", config);
-    const c = await resolver.peek("peek:user", config);
-    expect(a.remaining).toBe(3);
-    expect(b.remaining).toBe(3);
-    expect(c.remaining).toBe(3);
-
-    // After 100 peeks, the next real check still sees remaining=3-1=2.
-    // Proves peek doesn't shift the refill timestamp either — if it did,
-    // the next refill maths would over-credit and remaining would jump.
-    for (let i = 0; i < 100; i++) await resolver.peek("peek:user", config);
-    const next = await resolver.check("peek:user", config);
-    expect(next.remaining).toBe(2);
-  });
-
-  test("peek on a fresh bucket reports the full limit available", async () => {
-    const config = { limit: 7, windowSeconds: 60 };
-    const decision = await resolver.peek("peek:fresh", config);
-    expect(decision.allowed).toBe(true);
-    expect(decision.remaining).toBe(7);
-    expect(decision.limit).toBe(7);
-    // Fresh bucket → no need to wait for a refill.
-    expect(decision.retryAfterSeconds).toBe(0);
-  });
-});
-
-describe("createRateLimitResolver — charge", () => {
-  const charge = (bucket: string, config: { limit: number; windowSeconds: number }) => {
-    if (resolver.charge === undefined) throw new Error("charge missing");
-    return resolver.charge(bucket, config);
-  };
-
-  test("charge on an empty bucket is not refused but keeps the bucket empty for check()", async () => {
-    const config = { limit: 2, windowSeconds: 60 };
-    await resolver.check("charge:a", config);
-    await resolver.check("charge:a", config);
-
-    const charged = await charge("charge:a", config);
-
-    expect(charged.allowed).toBe(false);
-    expect(charged.remaining).toBe(0);
-    expect((await resolver.check("charge:a", config)).allowed).toBe(false);
-  });
-
-  test("charge deducts from a bucket that has tokens, so later checks see less", async () => {
-    const config = { limit: 3, windowSeconds: 60 };
-
-    const first = await charge("charge:b", config);
-    await charge("charge:b", config);
-    await charge("charge:b", config);
-
-    expect(first.allowed).toBe(true);
-    expect(first.remaining).toBe(2);
-    expect((await resolver.check("charge:b", config)).allowed).toBe(false);
-  });
-});
-
-describe("createRateLimitResolver — no ambient Temporal global", () => {
-  test("check() and peek() compute resetAt without relying on globalThis.Temporal", async () => {
-    const config = { limit: 5, windowSeconds: 60 };
-    const savedGlobal = (globalThis as { Temporal?: unknown }).Temporal;
-    delete (globalThis as { Temporal?: unknown }).Temporal;
+    const ambient = Object.getOwnPropertyDescriptor(globalThis, "Temporal");
+    Reflect.deleteProperty(globalThis, "Temporal");
     try {
-      const checked = await resolver.check("no-ambient:user", config);
-      expect(checked.resetAt).toBeDefined();
-
-      const peeked = await resolver.peek("no-ambient:user", config);
-      expect(peeked.resetAt).toBeDefined();
+      const isoDate = /^\d{4}-\d{2}-\d{2}T/;
+      expect(String((await check("no-ambient:user", config)).resetAt)).toMatch(isoDate);
+      const peeked = await resolver().peek("no-ambient:user", config);
+      expect(String(peeked.resetAt)).toMatch(isoDate);
     } finally {
-      if (savedGlobal === undefined) delete (globalThis as { Temporal?: unknown }).Temporal;
-      else (globalThis as { Temporal?: unknown }).Temporal = savedGlobal;
+      if (ambient) Object.defineProperty(globalThis, "Temporal", ambient);
     }
   });
 });
 
-describe("createRateLimitResolver — enforce", () => {
-  test("enforce throws RateLimitError with the bucket details when blocked", async () => {
+describe("peek and charge", () => {
+  test("peek takes no token and does not move the refill time", async () => {
+    const config = { limit: 5, windowSeconds: 60 };
+    await checks(2, "peek:user", config);
+    for (let i = 0; i < 103; i++) expect(await remaining("peek:user", config)).toBe(3);
+    expect((await check("peek:user", config)).remaining).toBe(2);
+  });
+
+  test("peek on a fresh bucket reports the full limit", async () => {
+    expect(await resolver().peek("peek:fresh", { limit: 7, windowSeconds: 60 })).toMatchObject({
+      allowed: true,
+      remaining: 7,
+      limit: 7,
+      retryAfterSeconds: 0,
+    });
+  });
+
+  test("charge takes tokens and does not refuse an empty bucket", async () => {
+    const config = { limit: 2, windowSeconds: 60 };
+    const charge = () => resolver().charge?.("charge:user", config);
+    expect(await charge()).toMatchObject({ allowed: true, remaining: 1 });
+    await charge();
+    expect((await check("charge:user", config)).allowed).toBe(false);
+    expect(await charge()).toMatchObject({ allowed: false, remaining: 0 });
+    expect((await check("charge:user", config)).allowed).toBe(false);
+  });
+});
+
+describe("enforce and enforceAll", () => {
+  test("enforce throws a 429 with the scope of the bucket, not its key", async () => {
     const config = { limit: 1, windowSeconds: 60 };
-    await resolver.enforce("enf:user", config);
-
-    let thrown: unknown;
-    try {
-      await resolver.enforce("enf:user", config);
-    } catch (e) {
-      thrown = e;
-    }
-    expect(thrown).toBeInstanceOf(RateLimitError);
-    const err = thrown as RateLimitError;
-    expect(err.httpStatus).toBe(429);
-    expect(err.code).toBe("rate_limited");
-    expect(err.details.bucket).toBe("enf");
-    expect(err.details.limit).toBe(1);
-    expect(err.details.windowSeconds).toBe(60);
-    expect(err.details.retryAfterSeconds).toBeGreaterThan(0);
-    expect(err.details.resetAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    await resolver().enforce("enf:user", config);
+    const error = await rateLimitErrorOf(resolver().enforce("enf:user", config));
+    expect(error).toMatchObject({ httpStatus: 429, code: "rate_limited" });
+    expect(error.details).toMatchObject({ bucket: "enf", limit: 1, windowSeconds: 60 });
+    expect(error.details.retryAfterSeconds).toBeGreaterThan(0);
+    expect(error.details.resetAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
-});
 
-describe("createRateLimitResolver — enforceAll", () => {
-  test("deducts from every bucket when all have enough tokens", async () => {
+  test("enforceAll takes from every bucket when all have enough", async () => {
     const perUser = { limit: 3, windowSeconds: 3600 };
     const perTenant = { limit: 5, windowSeconds: 3600, cost: 2 };
-
-    const decisions = await resolver.enforceAll([
+    const decisions = await resolver().enforceAll([
       { bucket: "user:a", config: perUser },
       { bucket: "tenant:t", config: perTenant },
     ]);
-
     expect(decisions.map((d) => d.remaining)).toEqual([2, 3]);
-    expect((await resolver.peek("user:a", perUser)).remaining).toBe(2);
-    expect((await resolver.peek("tenant:t", perTenant)).remaining).toBe(3);
+    expect(await remaining("user:a", perUser)).toBe(2);
+    expect(await remaining("tenant:t", perTenant)).toBe(3);
   });
 
-  test("a rejected bucket leaves every bucket untouched and reports the largest retryAfter", async () => {
+  test("one empty bucket leaves all untouched; the longest wait is reported", async () => {
     const perUser = { limit: 5, windowSeconds: 60 };
     const perTenant = { limit: 1, windowSeconds: 3600 };
     const perIp = { limit: 1, windowSeconds: 60 };
-    await resolver.enforce("tenant:t", perTenant);
-    await resolver.enforce("ip:1", perIp);
+    await resolver().enforce("tenant:t", perTenant);
+    await resolver().enforce("ip:1", perIp);
 
-    let thrown: unknown;
-    try {
-      await resolver.enforceAll([
+    const { details } = await rateLimitErrorOf(
+      resolver().enforceAll([
         { bucket: "user:a", config: perUser },
         { bucket: "ip:1", config: perIp },
         { bucket: "tenant:t", config: perTenant },
-      ]);
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(RateLimitError);
-    const err = thrown as RateLimitError;
-    expect(err.details.bucket).toBe("tenant");
-    expect(err.details.windowSeconds).toBe(3600);
-    expect(err.details.retryAfterSeconds).toBeGreaterThan(60);
-    expect((await resolver.peek("user:a", perUser)).remaining).toBe(5);
-    expect((await resolver.peek("ip:1", perIp)).remaining).toBe(0);
-    expect((await resolver.peek("tenant:t", perTenant)).remaining).toBe(0);
+      ]),
+    );
+    expect(details).toMatchObject({ bucket: "tenant", windowSeconds: 3600 });
+    expect(details.retryAfterSeconds).toBeGreaterThan(60);
+    expect(await remaining("user:a", perUser)).toBe(5);
+    expect(await remaining("ip:1", perIp)).toBe(0);
+    expect(await remaining("tenant:t", perTenant)).toBe(0);
   });
 
-  test("an empty request list resolves to no decisions", async () => {
-    expect(await resolver.enforceAll([])).toEqual([]);
-  });
+  test("enforceAll answers an empty list and refuses the same bucket twice as a bug", async () => {
+    expect(await resolver().enforceAll([])).toEqual([]);
 
-  test("the same bucket twice is refused before Redis and is not a RateLimitError", async () => {
-    const config = { limit: 5, windowSeconds: 60 };
-
-    let thrown: unknown;
-    try {
-      await resolver.enforceAll([
-        { bucket: "user:a", config },
-        { bucket: "user:a", config },
-      ]);
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(InternalError);
-    expect(thrown).not.toBeInstanceOf(RateLimitError);
-    expect((await resolver.peek("user:a", config)).remaining).toBe(5);
+    const twice = { bucket: "user:a", config: { limit: 5, windowSeconds: 60 } };
+    const error = await rejectionOf(resolver().enforceAll([twice, twice]));
+    expect(error).toBeInstanceOf(InternalError);
+    expect(error).not.toBeInstanceOf(RateLimitError);
+    expect(await remaining(twice.bucket, twice.config)).toBe(5);
   });
 });

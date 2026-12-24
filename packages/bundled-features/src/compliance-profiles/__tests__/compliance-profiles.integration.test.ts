@@ -2,391 +2,302 @@ import { describe, expect, test } from "bun:test";
 import {
   getActiveSubProcessors,
   getPlannedSubProcessors,
+  SELECTABLE_PROFILE_KEYS,
 } from "@cosmicdrift/kumiko-framework/compliance";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, createRegistry } from "@cosmicdrift/kumiko-framework/engine";
+import { access, createRegistry, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  colleagueOf,
+  outcomeOf,
+  rolesOf,
+  setupTestStackForSuite,
+  subjectKeysForEachTest,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { buildAgentManifest } from "../../agent-tools/agent-manifest.ts";
+import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createComplianceProfilesFeature } from "../feature.ts";
+import { tenantComplianceProfileTable } from "../schema/profile-selection.ts";
+import { seedComplianceProfile } from "../seeding.ts";
+import {
+  COMPLIANCE_PROFILE_SCREEN_ID,
+  ComplianceProfileHandlers,
+  ComplianceProfileQueries,
+} from "../web/constants.ts";
 
-const SET_PROFILE = "compliance-profiles:write:set-profile";
-const FOR_TENANT = "compliance-profiles:query:for-tenant";
-const LIST_PROFILES = "compliance-profiles:query:list-profiles";
-const SUB_PROCESSORS = "compliance-profiles:query:sub-processors";
-const NEEDS_PROFILE = "compliance-profiles:query:needs-profile";
+const SET_PROFILE = ComplianceProfileHandlers.setProfile;
+const NEEDS_PROFILE = ComplianceProfileQueries.needsProfile;
 
-// Build an isolated tenant admin for each test to prevent
-// cross-test interference from the shared default tenantId in
-// TestUsers.admin. Use a unique numeric ID and matching tenantId.
-function createIsolatedTenantAdmin(n: number, roles: string[] = ["TenantAdmin"]) {
-  return createTestUser({ id: n, tenantId: testTenantId(n), roles });
-}
+type Profile = {
+  readonly key: string;
+  readonly region: string;
+  readonly breach: { readonly authorityContact: string };
+  readonly userRights: {
+    readonly gracePeriod: { readonly days: number };
+    readonly portabilityFormat: readonly string[];
+  };
+};
 
-const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"] });
-const normalUser = createTestUser({ id: 3, roles: ["Member"] });
+const profileOn = (stack: TestStack, user: SessionUser) =>
+  stack.http.queryOk<{ profile: Profile; warning?: string }>(
+    ComplianceProfileQueries.forTenant,
+    {},
+    user,
+  );
+const storedProfiles = (stack: TestStack, { tenantId }: Pick<SessionUser, "tenantId">) =>
+  selectMany<{ id: string; profileKey: string; version: number }>(
+    stack.db,
+    tenantComplianceProfileTable,
+    { tenantId },
+  );
 
-const feature = createComplianceProfilesFeature();
+describe("compliance-profiles", () => {
+  const stack = setupTestStackForSuite(() => ({ features: [createComplianceProfilesFeature()] }));
+  const profileOf = (user: SessionUser) => profileOn(stack, user);
 
-const stack = setupTestStackForSuite(() => ({ features: [feature] }));
-
-describe("compliance-profiles :: list-profiles", () => {
-  test("returns the 3 selectable profiles with region + languages", async () => {
-    const result = await stack.http.queryOk<{
+  test("list-profiles returns the selectable profiles, without minimal-no-region", async () => {
+    const { profiles } = await stack.http.queryOk<{
       profiles: Array<{ key: string; region: string; languages: string[] }>;
-    }>(LIST_PROFILES, {}, tenantAdmin);
-    expect(result.profiles).toHaveLength(3);
-    const keys = result.profiles.map((p) => p.key);
-    expect(keys).toEqual(["eu-dsgvo", "swiss-dsg", "de-hr-dsgvo-hgb"]);
-    const swiss = result.profiles.find((p) => p.key === "swiss-dsg");
-    expect(swiss?.region).toBe("CH");
-    expect(swiss?.languages).toContain("fr");
+    }>(ComplianceProfileQueries.listProfiles, {}, userOfNewTenant());
+    expect(profiles.map((p) => p.key)).toEqual(["eu-dsgvo", "swiss-dsg", "de-hr-dsgvo-hgb"]);
+    expect(profiles[1]).toMatchObject({ key: "swiss-dsg", region: "CH" });
+    expect(profiles[1]?.languages).toContain("fr");
   });
 
-  test("minimal-no-region is NOT in the list (no Production default)", async () => {
-    const result = await stack.http.queryOk<{ profiles: Array<{ key: string }> }>(
-      LIST_PROFILES,
-      {},
-      tenantAdmin,
-    );
-    expect(result.profiles.find((p) => p.key === "minimal-no-region")).toBeUndefined();
+  test("a tenant without a choice has minimal-no-region and a warning", async () => {
+    const answer = await profileOf(userOfNewTenant(["Member"]));
+    expect(answer.profile.key).toBe("minimal-no-region");
+    expect(answer.warning).toBe("no-profile-selected");
   });
-});
 
-describe("compliance-profiles :: for-tenant", () => {
-  test("without a setting → minimal-no-region + warning=no-profile-selected", async () => {
-    const result = await stack.http.queryOk<{
-      profile: { key: string };
-      warning?: string;
-    }>(FOR_TENANT, {}, normalUser);
-    expect(result.profile.key).toBe("minimal-no-region");
-    expect(result.warning).toBe("no-profile-selected");
+  test.each(["Admin", "TenantAdmin", "SystemAdmin"])("%s sets and switches it", async (role) => {
+    const user = userOfNewTenant([role]);
+    const reader = colleagueOf(user);
+    const setTo = (profileKey: string) => stack.http.writeOk(SET_PROFILE, { profileKey }, user);
+
+    expect(await setTo("eu-dsgvo")).toEqual({ profileKey: "eu-dsgvo", isNew: true });
+    const chosen = await profileOf(reader);
+    const berlin = { authorityContact: "BlnBDI Berlin" };
+    expect(chosen.profile).toMatchObject({ key: "eu-dsgvo", region: "EU", breach: berlin });
+    expect(chosen.warning).toBeUndefined();
+
+    expect(await setTo("swiss-dsg")).toEqual({ profileKey: "swiss-dsg", isNew: false });
+    const bern = { authorityContact: "EDÖB Bern" };
+    expect((await profileOf(reader)).profile).toMatchObject({ key: "swiss-dsg", breach: bern });
   });
-});
 
-describe("compliance-profiles :: set-profile", () => {
-  test("TenantAdmin can set profiles to eu-dsgvo", async () => {
-    await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, tenantAdmin);
+  test("every option of the picker screen is accepted by the handler it submits to", async () => {
+    const screen = createComplianceProfilesFeature().screens[COMPLIANCE_PROFILE_SCREEN_ID];
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm screen");
+    expect(screen.fields["profileKey"]).toMatchObject({ options: [...SELECTABLE_PROFILE_KEYS] });
+    const handlerRoles = rolesOf(stack.registry.getWriteHandler(screen.handler)?.access);
+    expect(handlerRoles).toEqual([...access.admin]);
+    expect(rolesOf(screen.access)).toEqual([...access.admin]);
 
-    const result = await stack.http.queryOk<{
-      profile: { key: string; region: string; breach: { authorityContact: string } };
-      warning?: string;
-    }>(FOR_TENANT, {}, tenantAdmin);
-    expect(result.profile.key).toBe("eu-dsgvo");
-    expect(result.profile.region).toBe("EU");
-    expect(result.profile.breach.authorityContact).toBe("BlnBDI Berlin");
-    expect(result.warning).toBeUndefined();
+    const admin = userOfNewTenant();
+    for (const profileKey of SELECTABLE_PROFILE_KEYS) {
+      await stack.http.writeOk(screen.handler, { profileKey }, admin);
+      expect((await profileOf(admin)).profile.key).toBe(profileKey);
+    }
   });
 
   test("the agent manifest offers changing the profile as a high-risk tool", () => {
-    const manifest = buildAgentManifest(createRegistry([createComplianceProfilesFeature()]), {
-      locale: "en",
-      roles: ["TenantAdmin"],
-    });
+    const registry = createRegistry([createComplianceProfilesFeature()]);
+    const manifest = buildAgentManifest(registry, { locale: "en", roles: ["TenantAdmin"] });
     expect(manifest.handlers.find((handler) => handler.qn === SET_PROFILE)?.risk).toBe("high");
   });
 
-  test("set-profile is idempotent — second call switches profiles", async () => {
-    await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, tenantAdmin);
-    await stack.http.writeOk(SET_PROFILE, { profileKey: "swiss-dsg" }, tenantAdmin);
-
-    const result = await stack.http.queryOk<{
-      profile: { key: string; region: string; breach: { authorityContact: string } };
-    }>(FOR_TENANT, {}, tenantAdmin);
-    expect(result.profile.key).toBe("swiss-dsg");
-    expect(result.profile.breach.authorityContact).toBe("EDÖB Bern");
+  const overrideOf = (override: unknown) => ({
+    profileKey: "eu-dsgvo",
+    override: JSON.stringify(override),
   });
 
-  test("set-profile with override merges onto base-profile", async () => {
-    await stack.http.writeOk(
-      SET_PROFILE,
-      {
-        profileKey: "eu-dsgvo",
-        override: JSON.stringify({
-          userRights: { gracePeriod: { days: 60 } },
-        }),
-      },
-      tenantAdmin,
-    );
-
-    const result = await stack.http.queryOk<{
-      profile: { userRights: { gracePeriod: { days: number }; portabilityFormat: string[] } };
-    }>(FOR_TENANT, {}, tenantAdmin);
-    expect(result.profile.userRights.gracePeriod).toEqual({ days: 60 });
-    // Other userRights fields are preserved from eu-dsgvo
-    expect(result.profile.userRights.portabilityFormat).toEqual(["json"]);
+  test("an override merges onto the chosen profile", async () => {
+    const admin = userOfNewTenant();
+    const longerGrace = { userRights: { gracePeriod: { days: 60 } } };
+    await stack.http.writeOk(SET_PROFILE, overrideOf(longerGrace), admin);
+    const { userRights } = (await profileOf(admin)).profile;
+    expect(userRights.gracePeriod).toEqual({ days: 60 });
+    expect(userRights.portabilityFormat).toEqual(["json"]);
   });
 
-  test("Member without TenantAdmin role gets 403 on set-profile", async () => {
-    const result = await stack.http.write(SET_PROFILE, { profileKey: "eu-dsgvo" }, normalUser);
-    expect(result.status).toBe(403);
+  test.each([
+    ["minimal-no-region", { profileKey: "minimal-no-region" }, "profileKey"],
+    ["an unknown profile", { profileKey: "not-a-declared-profile" }, "profileKey"],
+    ["an override that is an array", overrideOf([{ foo: 1 }]), "(root)"],
+    [
+      "a typo at the top level",
+      overrideOf({ userrights: { gracePeriod: { days: 60 } } }),
+      "(root)",
+    ],
+    ["a typo below it", overrideOf({ userRights: { weeks: 3 } }), "userRights"],
+    [
+      "days and hours together",
+      overrideOf({ userRights: { gracePeriod: { days: 30, hours: 24 } } }),
+      "userRights.gracePeriod",
+    ],
+  ])("set-profile rejects %s and names the place", async (_case, payload, path) => {
+    const admin = userOfNewTenant();
+    const refused = await stack.http.writeErr(SET_PROFILE, payload, admin);
+    expect(refused).toMatchObject({ code: "validation_error", httpStatus: 400 });
+    expect(refused.details).toMatchObject({ fields: [{ path }] });
+    expect(await storedProfiles(stack, admin)).toEqual([]);
   });
 
-  test("set-profile with invalid JSON override throws Error", async () => {
-    const result = await stack.http.write(
-      SET_PROFILE,
-      { profileKey: "eu-dsgvo", override: "not-valid-json" },
-      tenantAdmin,
-    );
-    expect(result.status).toBeGreaterThanOrEqual(400);
+  test("set-profile rejects an override that is no JSON", async () => {
+    const payload = { profileKey: "eu-dsgvo", override: "not-valid-json" };
+    const refused = await stack.http.write(SET_PROFILE, payload, userOfNewTenant());
+    expect(await outcomeOf(refused)).toBe("422 compliance_override_invalid_json");
   });
 
-  test("set-profile with array instead of object as override throws Error", async () => {
-    const result = await stack.http.write(
-      SET_PROFILE,
-      { profileKey: "eu-dsgvo", override: JSON.stringify([{ foo: 1 }]) },
-      tenantAdmin,
-    );
-    expect(result.status).toBeGreaterThanOrEqual(400);
+  test("a SystemAdmin sets the profile of another tenant and stays the recorded actor", async () => {
+    const operator = userOfNewTenant(["SystemAdmin"]);
+    const customer = userOfNewTenant();
+    const { tenantId } = customer;
+    const payload = { profileKey: "swiss-dsg", tenantIdOverride: tenantId };
+    await stack.http.writeOk(SET_PROFILE, payload, operator);
+    expect((await profileOf(customer)).profile).toMatchObject({ key: "swiss-dsg", region: "CH" });
+    const events = await selectMany<{ createdBy: string }>(stack.db, eventsTable, { tenantId });
+    expect(events.map((event) => event.createdBy)).toEqual([operator.id]);
   });
 
-  // The schema restricts values to SELECTABLE_PROFILE_KEYS
-  test("set-profile with minimal-no-region is rejected", async () => {
-    const result = await stack.http.write(
-      SET_PROFILE,
-      { profileKey: "minimal-no-region" },
-      tenantAdmin,
-    );
-    expect(result.status).toBeGreaterThanOrEqual(400);
+  test("set-profile is refused to members and to a TenantAdmin of another tenant", async () => {
+    const statusFor = async (user: SessionUser, extra = {}) =>
+      (await stack.http.write(SET_PROFILE, { profileKey: "eu-dsgvo", ...extra }, user)).status;
+    const { tenantId } = userOfNewTenant();
+    expect(await statusFor(userOfNewTenant(["Member"]))).toBe(403);
+    expect(await statusFor(userOfNewTenant(["User"]))).toBe(403);
+    expect(await statusFor(userOfNewTenant(), { tenantIdOverride: tenantId })).toBe(403);
   });
 
-  // Reject overrides with unknown top-level keys
-  test("set-profile with unknown top-level override key throws Error", async () => {
-    const result = await stack.http.write(
-      SET_PROFILE,
-      {
-        profileKey: "eu-dsgvo",
-        override: JSON.stringify({ userrights: { gracePeriod: { days: 60 } } }), // typo lowercase
-      },
-      tenantAdmin,
-    );
-    expect(result.status).toBeGreaterThanOrEqual(400);
-  });
-
-  // Sub-level typos are checked with a path-specific assertion via
-  // ValidationError.details.fields.
-  test("set-profile with a sub-level typo returns validation_error with Path", async () => {
-    const err = await stack.http.writeErr(
-      SET_PROFILE,
-      {
-        profileKey: "eu-dsgvo",
-        override: JSON.stringify({ userRights: { weeks: 3 } }), // weeks does not exist
-      },
-      tenantAdmin,
-    );
-    expect(err.code).toBe("validation_error");
-    expect(err.httpStatus).toBe(400);
-    const fields = (err.details as { fields: Array<{ path: string }> })?.fields;
-    expect(fields).toBeDefined();
-    // Schema strictness reports either "userRights.weeks" as unrecognized_keys
-    // or the general "userRights" path, depending on how Zod reports it. Both
-    // paths cover the bug.
-    expect(fields?.some((f) => f.path.includes("userRights"))).toBe(true);
-  });
-
-  test("set-profile with invalid retention shape returns validation_error with Path", async () => {
-    const err = await stack.http.writeErr(
-      SET_PROFILE,
-      {
-        profileKey: "eu-dsgvo",
-        override: JSON.stringify({
-          userRights: { gracePeriod: { days: 30, hours: 24 } }, // strict-disjunction
-        }),
-      },
-      tenantAdmin,
-    );
-    expect(err.code).toBe("validation_error");
-    const fields = (err.details as { fields: Array<{ path: string }> })?.fields;
-    expect(fields?.some((f) => f.path.includes("gracePeriod"))).toBe(true);
-  });
-
-  // SystemAdmin can set profiles
-  test("SystemAdmin can set profiles (platform operator path)", async () => {
-    const sysAdmin = createIsolatedTenantAdmin(50, ["SystemAdmin"]);
-    const result = await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, sysAdmin);
-    expect(result).toMatchObject({ profileKey: "eu-dsgvo", isNew: true });
-  });
-
-  // SystemAdmin can set profiles for a customer tenant via tenantIdOverride
-  test("SystemAdmin can set profiles for another tenant with tenantIdOverride", async () => {
-    const sysAdmin = createIsolatedTenantAdmin(51, ["SystemAdmin"]);
-    const targetTenantAdmin = createIsolatedTenantAdmin(52);
-
-    await stack.http.writeOk(
-      SET_PROFILE,
-      { profileKey: "swiss-dsg", tenantIdOverride: targetTenantAdmin.tenantId },
-      sysAdmin,
-    );
-
-    const result = await stack.http.queryOk<{ profile: { key: string; region: string } }>(
-      FOR_TENANT,
-      {},
-      targetTenantAdmin,
-    );
-    expect(result.profile.key).toBe("swiss-dsg");
-    expect(result.profile.region).toBe("CH");
-
-    const events = await selectMany<{ tenantId: string; createdBy: string }>(
-      stack.db,
-      eventsTable,
-      { tenantId: targetTenantAdmin.tenantId },
-    );
-    expect(events.length).toBeGreaterThan(0);
-    expect(events.every((event) => event.createdBy === sysAdmin.id)).toBe(true);
-  });
-
-  // tenantIdOverride as TenantAdmin → 403
-  test("TenantAdmin with tenantIdOverride gets 403", async () => {
-    const someTenantAdmin = createIsolatedTenantAdmin(53);
-    const result = await stack.http.write(
-      SET_PROFILE,
-      { profileKey: "eu-dsgvo", tenantIdOverride: testTenantId(54) },
-      someTenantAdmin,
-    );
-    expect(result.status).toBe(403);
-  });
-});
-
-describe("compliance-profiles :: sub-processors (S1.4)", () => {
-  test("returns active + planned Sub-Processors with required fields", async () => {
+  test("sub-processors returns active and planned ones with the required fields", async () => {
     const result = await stack.http.queryOk<{
       active: Array<{ name: string; region: string; dpa: string; sccRequired?: boolean }>;
-      planned: Array<{ name: string; status: string }>;
+      planned: Array<{ name: string }>;
       total: number;
       generatedAt: string;
-    }>(SUB_PROCESSORS, {}, normalUser);
+    }>(ComplianceProfileQueries.subProcessors, {}, userOfNewTenant(["Member"]));
+    const activeNamed = (name: string) => result.active.find((entry) => entry.name.includes(name));
 
-    expect(result.active.length).toBeGreaterThan(0);
-    const hetzner = result.active.find((s) => s.name.includes("Hetzner"));
-    expect(hetzner).toBeDefined();
-    expect(hetzner?.dpa).toMatch(/^https:\/\//);
-    expect(hetzner?.region).toContain("Germany");
-
-    const stripe = result.active.find((s) => s.name.includes("Stripe"));
-    expect(stripe?.sccRequired).toBe(true);
-
-    expect(result.planned.map((p) => p.name)).toEqual(
-      getPlannedSubProcessors().map((sp) => sp.name),
-    );
-    expect(result.active.map((a) => a.name)).toEqual(getActiveSubProcessors().map((sp) => sp.name));
-
+    expect(activeNamed("Hetzner")?.dpa).toMatch(/^https:\/\//);
+    expect(activeNamed("Hetzner")?.region).toContain("Germany");
+    expect(activeNamed("Stripe")?.sccRequired).toBe(true);
+    const names = (entries: readonly { name: string }[]) => entries.map((entry) => entry.name);
+    expect(names(result.active)).toEqual(names(getActiveSubProcessors()));
+    expect(names(result.planned)).toEqual(names(getPlannedSubProcessors()));
     expect(result.total).toBe(result.active.length + result.planned.length);
     expect(result.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
+
+  test("needs-profile asks an admin until a profile is chosen, and never a member", async () => {
+    const admin = userOfNewTenant();
+    expect(await stack.http.queryOk(NEEDS_PROFILE, {}, admin)).toMatchObject({
+      needsSelection: true,
+      currentProfile: null,
+      reason: "no_profile_selected",
+    });
+    await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, admin);
+    expect(await stack.http.queryOk(NEEDS_PROFILE, {}, admin)).toMatchObject({
+      needsSelection: false,
+      currentProfile: "eu-dsgvo",
+    });
+    const member = colleagueOf(admin, ["Member"]);
+    expect((await stack.http.query(NEEDS_PROFILE, {}, member)).status).toBe(403);
+  });
+
+  describe("seedComplianceProfile", () => {
+    const seed = (
+      { tenantId }: SessionUser,
+      options: Omit<Parameters<typeof seedComplianceProfile>[1], "tenantId">,
+    ) => seedComplianceProfile(stack.db, { tenantId, ...options });
+
+    test('a second call changes nothing unless ifExists is "update"', async () => {
+      const admin = userOfNewTenant();
+      await seed(admin, { profileKey: "eu-dsgvo" });
+      expect((await profileOf(admin)).profile.key).toBe("eu-dsgvo");
+      await seed(admin, { profileKey: "swiss-dsg", ifExists: "update" });
+      expect((await profileOf(admin)).profile.key).toBe("swiss-dsg");
+      await seed(admin, { profileKey: "de-hr-dsgvo-hgb" });
+
+      const rows = await storedProfiles(stack, admin);
+      expect(rows).toMatchObject([{ profileKey: "swiss-dsg", version: 2 }]);
+      const ofRow = { aggregateId: rows[0]?.id };
+      expect(await selectMany(stack.db, eventsTable, ofRow)).toHaveLength(2);
+    });
+
+    test("accepts minimal-no-region, which set-profile rejects", async () => {
+      const admin = userOfNewTenant();
+      await seed(admin, { profileKey: "minimal-no-region" });
+      expect(await storedProfiles(stack, admin)).toHaveLength(1);
+      expect((await profileOf(admin)).profile.key).toBe("minimal-no-region");
+    });
+
+    test("stores an override that is merged on reading", async () => {
+      const admin = userOfNewTenant();
+      const override = { userRights: { gracePeriod: { days: 90 } } };
+      await seed(admin, { profileKey: "eu-dsgvo", override });
+      const { userRights } = (await profileOf(admin)).profile;
+      expect(userRights.gracePeriod).toEqual({ days: 90 });
+      expect(userRights.portabilityFormat).toEqual(["json"]);
+    });
+  });
 });
 
-describe("compliance-profiles :: needs-profile (S1.5 — Onboarding-Banner)", () => {
-  test("Tenant without profile selection → needsSelection=true, reason=no_profile_selected", async () => {
-    // Use a fresh tenant so no profile has been selected; otherwise this test
-    // would see the entry created by the preceding set-profile tests.
-    const freshTenantAdmin = createIsolatedTenantAdmin(99);
-    const result = await stack.http.queryOk<{
-      needsSelection: boolean;
-      currentProfile: string | null;
-      reason?: string;
-    }>(NEEDS_PROFILE, {}, freshTenantAdmin);
-    expect(result.needsSelection).toBe(true);
-    expect(result.currentProfile).toBeNull();
-    expect(result.reason).toBe("no_profile_selected");
-  });
+describe("compliance-profiles with a default profile and a picker for SystemAdmin only", () => {
+  subjectKeysForEachTest();
+  const stack = setupTestStackForSuite(() => ({
+    features: [
+      ...identityFeatures(),
+      createComplianceProfilesFeature({ defaultProfile: "swiss-dsg", access: access.systemAdmin }),
+    ],
+  }));
+  const needsProfile = (user: SessionUser) => stack.http.queryOk(NEEDS_PROFILE, {}, user);
 
-  test("Tenant with eu-dsgvo selection → needsSelection=false", async () => {
-    const setupAdmin = createIsolatedTenantAdmin(100);
-    await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, setupAdmin);
-
-    const result = await stack.http.queryOk<{
-      needsSelection: boolean;
-      currentProfile: string | null;
-    }>(NEEDS_PROFILE, {}, setupAdmin);
-    expect(result.needsSelection).toBe(false);
-    expect(result.currentProfile).toBe("eu-dsgvo");
-  });
-
-  // The minimal-no-region defensive path was removed from
-  // needs-profile.query.ts because Zod blocks minimal-no-region.
-  // If a seedComplianceProfile helper introduces a migration edge case,
-  // add a new test here.
-
-  test("Member role gets 403 (banner is admin-only)", async () => {
-    const result = await stack.http.query(NEEDS_PROFILE, {}, normalUser);
-    expect(result.status).toBe(403);
-  });
-});
-
-describe("compliance-profiles :: needs-profile with access.systemAdmin narrowing", () => {
-  const narrowedStack = setupTestStackForSuite(() => {
-    const narrowedFeature = createComplianceProfilesFeature({ access: access.systemAdmin });
-
-    return { features: [narrowedFeature] };
-  });
-
-  // TenantAdmin can no longer reach the picker screen (access.systemAdmin
-  // excludes TenantAdmin) — needsSelection must stop pointing them at a
-  // screen they can't open.
-  test("TenantAdmin without picker access → needsSelection remains false, reason=picker_not_accessible_for_role", async () => {
-    const excludedTenantAdmin = createIsolatedTenantAdmin(200);
-    const result = await narrowedStack.http.queryOk<{
-      needsSelection: boolean;
-      currentProfile: string | null;
-      reason?: string;
-    }>(NEEDS_PROFILE, {}, excludedTenantAdmin);
-    expect(result.needsSelection).toBe(false);
-    expect(result.currentProfile).toBeNull();
-    expect(result.reason).toBe("picker_not_accessible_for_role");
-  });
-
-  // A user holding both roles can still reach the picker via SystemAdmin —
-  // the gate must intersect the caller's actual roles, not just check
-  // whether TenantAdmin (the query's fixed call-access role) is among the
-  // feature's configured picker roles.
-  test("TenantAdmin+SystemAdmin dual role → needsSelection remains true (picker accessible via SystemAdmin)", async () => {
-    const dualRoleUser = createTestUser({
-      id: 204,
-      tenantId: testTenantId(204),
-      roles: ["TenantAdmin", "SystemAdmin"],
+  // The banner must not point someone at a screen they cannot open.
+  test("needs-profile asks only a user whose roles open the picker", async () => {
+    const admin = userOfNewTenant();
+    expect(await needsProfile(admin)).toMatchObject({
+      needsSelection: false,
+      currentProfile: null,
+      reason: "picker_not_accessible_for_role",
     });
-    const result = await narrowedStack.http.queryOk<{
-      needsSelection: boolean;
-      currentProfile: string | null;
-      reason?: string;
-    }>(NEEDS_PROFILE, {}, dualRoleUser);
-    expect(result.needsSelection).toBe(true);
-    expect(result.reason).toBe("no_profile_selected");
+    expect(await needsProfile(colleagueOf(admin, ["TenantAdmin", "SystemAdmin"]))).toMatchObject({
+      needsSelection: true,
+      reason: "no_profile_selected",
+    });
   });
 
-  // The needs-profile call access itself stays TenantAdmin-only — the
-  // `access` option is not passed 1:1 to the query dispatcher (otherwise
-  // SystemAdmin could now call an endpoint only TenantAdmin used to be
-  // allowed to call — widening access is not requested).
-  test("SystemAdmin still may not call needs-profile (call access unchanged)", async () => {
-    const systemAdmin = createTestUser({
-      id: 201,
-      tenantId: testTenantId(201),
-      roles: ["SystemAdmin"],
-    });
-    const result = await narrowedStack.http.query(NEEDS_PROFILE, {}, systemAdmin);
-    expect(result.status).toBe(403);
+  test("the option does not open needs-profile itself to a SystemAdmin", async () => {
+    const operator = userOfNewTenant(["SystemAdmin"]);
+    expect((await stack.http.query(NEEDS_PROFILE, {}, operator)).status).toBe(403);
   });
 
-  test("TenantAdmin with an already selected profile → needsSelection remains false, no special reason case", async () => {
-    const setupAdmin = createIsolatedTenantAdmin(202);
-    // set-profile is also narrowed to access.systemAdmin — set up via
-    // SystemAdmin to create the profile row for the read test.
-    const systemAdminSetup = createTestUser({
-      id: 203,
-      tenantId: setupAdmin.tenantId,
-      roles: ["SystemAdmin"],
-    });
-    await narrowedStack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, systemAdminSetup);
+  test("a new tenant starts with the default, keeps it on update and can change it", async () => {
+    const operator = userOfNewTenant(["SystemAdmin"]);
+    const tenant = { key: "zephyr", name: "Zephyr Logistics" };
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      TenantHandlers.create,
+      tenant,
+      operator,
+    );
+    const admin = { ...userOfNewTenant(), tenantId: id };
+    const created = await profileOn(stack, admin);
+    expect(created.profile.key).toBe("swiss-dsg");
+    expect(created.warning).toBeUndefined();
 
-    const result = await narrowedStack.http.queryOk<{
-      needsSelection: boolean;
-      currentProfile: string | null;
-      reason?: string;
-    }>(NEEDS_PROFILE, {}, setupAdmin);
-    expect(result.needsSelection).toBe(false);
-    expect(result.currentProfile).toBe("eu-dsgvo");
-    expect(result.reason).toBeUndefined();
+    const rename = { id, changes: { name: "Borealis Freight" }, version: 1 };
+    await stack.http.writeOk(TenantHandlers.update, rename, operator);
+    expect(await storedProfiles(stack, admin)).toMatchObject([{ profileKey: "swiss-dsg" }]);
+    expect((await profileOn(stack, admin)).profile.key).toBe("swiss-dsg");
+
+    const ownOperator = colleagueOf(admin, ["SystemAdmin"]);
+    await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, ownOperator);
+    expect((await profileOn(stack, admin)).profile.key).toBe("eu-dsgvo");
+    const answer = await needsProfile(admin);
+    expect(answer).toMatchObject({ needsSelection: false, currentProfile: "eu-dsgvo" });
+    expect(answer).not.toHaveProperty("reason");
   });
 });

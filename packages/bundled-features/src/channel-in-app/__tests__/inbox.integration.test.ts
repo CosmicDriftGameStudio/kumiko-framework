@@ -1,287 +1,278 @@
-// channel-in-app over the real stack: the probe handler delivers through the real inAppChannel.send
-// (real TenantDb, real insert), the assertions read the inbox over HTTP like the shell bell does.
+// What a person sees in the inbox of one tenant: paging, links, read state, withdrawn occasions,
+// and what of it lies readable in the database.
 
 import { describe, expect, test } from "bun:test";
-import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
-import { createSseBroker } from "@cosmicdrift/kumiko-framework/api";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createSystemUser,
-  defineFeature,
-  defineWriteHandler,
-} from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import type {
-  InAppInboxResult,
-  InAppNotificationTarget,
+  configuredPiiSubjectKms,
+  isPiiCiphertext,
+  PII_ERASED_SENTINEL,
+} from "@cosmicdrift/kumiko-framework/crypto";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  colleagueOf,
+  createTenantDb,
+  probeWriteHandler,
+  subjectKeysForEachTest,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  IN_APP_NOTIFICATION_DELIVERED_EVENT,
+  IN_APP_NOTIFICATION_RESOLVED_EVENT,
 } from "@cosmicdrift/kumiko-types/in-app-notification-types";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { createConfigFeature } from "../../config/feature.ts";
+import { DeliveryHandlers } from "../../delivery/constants.ts";
 import { collectChannels } from "../../delivery/delivery-service.ts";
-import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createChannelInAppFeature } from "../feature.ts";
-import { inAppChannel } from "../in-app-channel.ts";
+import { InAppQueries } from "../constants.ts";
 import { inAppTarget } from "../in-app-target.ts";
+import { deleteExpiredInAppMessages } from "../retention.job.ts";
 import { inAppMessagesTable } from "../tables.ts";
+import { inAppSuite } from "./in-app-stage.ts";
 
-const reader = createTestUser({ id: 21, roles: ["User"] });
-const stranger = createTestUser({ id: 22, roles: ["User"] });
-const systemAdmin = createTestUser({ id: 23, roles: ["SystemAdmin"] });
-const otherTenantReader = createTestUser({ id: 24, roles: ["User"], tenantId: testTenantId(924) });
-
-let brokerForProbe: SseBroker | undefined;
-
-const deliverProbeFeature = defineFeature("inapp-probe", (r) => {
-  r.writeHandler(
-    defineWriteHandler({
-      name: "deliver",
-      schema: z.object({
-        userId: z.string(),
-        title: z.string(),
-        data: z.record(z.string(), z.unknown()).optional(),
-        count: z.number().default(1),
-        idempotencyKey: z.string().optional(),
-        notifyCallId: z.string().optional(),
-      }),
-      access: { roles: ["User"] },
-      handler: async (event, ctx) => {
-        const results = [];
-        for (let i = 0; i < event.payload.count; i += 1) {
-          results.push(
-            await inAppChannel.send(
-              event.payload.userId,
-              {
-                notificationType: "inapp-probe:notify:probe",
-                title: `${event.payload.title} ${i + 1}`,
-                body: "probe body",
-                data: event.payload.data,
-              },
-              {
-                db: ctx.db,
-                registry: ctx.registry,
-                sseBroker: brokerForProbe,
-                tenantId: event.user.tenantId,
-                idempotencyKey: event.payload.idempotencyKey,
-                notifyCallId: event.payload.notifyCallId,
-              },
-            ),
-          );
-        }
-        return { isSuccess: true as const, data: { statuses: results.map((r2) => r2.status) } };
-      },
-    }),
-  );
+// The way an app does it: its own handler, run by a normal user, withdraws through the system role.
+const resolvingApp = defineFeature("withdraw-app", (r) => {
+  r.systemScope();
+  r.writeHandler({
+    ...probeWriteHandler(
+      "resolve",
+      z.object({ subjectKey: z.string() }),
+      (ctx, payload, { tenantId }) =>
+        ctx.dispatch.writeAs(createSystemUser(tenantId), DeliveryHandlers.withdraw, payload),
+      ["User"],
+    ),
+    systemScope: true,
+  });
 });
 
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createDeliveryFeature(),
-    createChannelInAppFeature(),
-    deliverProbeFeature,
-  ],
-}));
+const { stack, deliver, inbox, titlesOf, rowOf, markRead, readState, framesOf, failPushesTo } =
+  inAppSuite({}, [resolvingApp]);
 
-async function deliver(
-  userId: string,
-  title: string,
-  extra: {
-    data?: Record<string, unknown>;
-    count?: number;
-    idempotencyKey?: string;
-    notifyCallId?: string;
-  } = {},
-  sender: typeof reader = reader,
-): Promise<readonly string[]> {
-  const result = await stack.http.writeOk<{ statuses: string[] }>(
-    "inapp-probe:write:deliver",
-    { userId, title, ...extra },
-    sender,
-  );
-  return result.statuses;
-}
-
-function inbox(
-  user: typeof reader,
-  payload: { limit?: number; unreadOnly?: boolean; cursor?: string } = {},
-) {
-  return stack.http.queryOk<InAppInboxResult>("channel-in-app:query:inbox", payload, user);
-}
+type Reader = ReturnType<typeof userOfNewTenant>;
+const newReader = () => userOfNewTenant(["User"]);
+const storedOf = (reader: Reader) =>
+  selectMany(stack.db, inAppMessagesTable, { userId: reader.id });
 
 describe("channel-in-app inbox", () => {
   test("pages newest-first with a cursor and reports the total of all matching messages", async () => {
-    await deliver(reader.id, "Paged", { count: 5 });
+    const reader = newReader();
+    await deliver(reader, ["Paged 1", "Paged 2", "Paged 3", "Paged 4", "Paged 5"]);
+    const pageAfter = async (cursor?: string | null) => {
+      const { rows, total, nextCursor } = await inbox(reader, {
+        limit: 2,
+        cursor: cursor ?? undefined,
+      });
+      return { titles: rows.map((row) => row.title), total, nextCursor };
+    };
 
-    const first = await inbox(reader, { limit: 2 });
-    expect(first.rows.map((row) => row.title)).toEqual(["Paged 5", "Paged 4"]);
-    expect(first.total).toBe(5);
-    expect(first.nextCursor).not.toBeNull();
-
-    const second = await inbox(reader, { limit: 2, cursor: first.nextCursor ?? "" });
-    expect(second.rows.map((row) => row.title)).toEqual(["Paged 3", "Paged 2"]);
+    const first = await pageAfter();
+    expect(first).toEqual({
+      titles: ["Paged 5", "Paged 4"],
+      total: 5,
+      nextCursor: expect.any(String),
+    });
+    const second = await pageAfter(first.nextCursor);
+    expect(second.titles).toEqual(["Paged 3", "Paged 2"]);
     expect(second.nextCursor).not.toBeNull();
-
-    const last = await inbox(reader, { limit: 2, cursor: second.nextCursor ?? "" });
-    expect(last.rows.map((row) => row.title)).toEqual(["Paged 1"]);
-    expect(last.nextCursor).toBeNull();
-    expect(last.total).toBe(5);
+    const last = await pageAfter(second.nextCursor);
+    expect(last).toEqual({ titles: ["Paged 1"], total: 5, nextCursor: null });
   });
 
   test("unreadOnly narrows both the rows and the total", async () => {
-    const all = await inbox(reader);
-    const toRead = all.rows[0];
-    if (!toRead) throw new Error("inbox is empty");
-    await stack.http.writeOk("channel-in-app:write:mark-read", { id: toRead.id }, reader);
+    const reader = newReader();
+    await deliver(reader, ["Unread", "Read"]);
+    await markRead(reader, (await rowOf(reader, "Read")).id);
 
-    const unread = await inbox(reader, { unreadOnly: true });
-    expect(unread.total).toBe(all.total - 1);
-    expect(unread.rows.every((row) => !row.isRead)).toBe(true);
-    expect(unread.rows.map((row) => row.id)).not.toContain(toRead.id);
+    const { rows, total } = await inbox(reader, { unreadOnly: true });
+    expect(rows).toMatchObject([{ title: "Unread", isRead: false }]);
+    expect(total).toBe(1);
+    expect((await inbox(reader)).total).toBe(2);
   });
 
-  test("a target round-trips as a parsed object next to the stored data", async () => {
-    const target: InAppNotificationTarget = inAppTarget("tickets:screen:detail", "ticket-7");
-    await deliver(reader.id, "Linked", { data: { target, extra: 1 } });
-
-    const rows = (await inbox(reader, { limit: 1 })).rows;
-    expect(rows[0]?.title).toBe("Linked 1");
-    expect(rows[0]?.target).toEqual(target);
+  test("another user of the tenant sees nothing of it", async () => {
+    const reader = newReader();
+    await deliver(reader, "Private");
+    const theirs = await inbox(colleagueOf(reader, ["User"]));
+    expect(theirs).toEqual({ rows: [], total: 0, nextCursor: null });
   });
 
-  test("a malformed target is dropped while the notification is still delivered", async () => {
-    const statuses = await deliver(reader.id, "Broken link", {
-      data: { target: { screenId: "javascript:alert(1)" }, extra: 1 },
-    });
+  const target = inAppTarget("tickets:screen:detail", "ticket-7");
+  test.each([
+    ["a target comes back as an object", target, target, { target, extra: 1 }],
+    // A malformed target drops only the link, never the notification.
+    ["a malformed target is dropped", { screenId: "javascript:alert(1)" }, null, { extra: 1 }],
+  ])("%s, the notification is delivered", async (_case, sent, shown, storedData) => {
+    const reader = newReader();
+    const statuses = await deliver(reader, "Linked", { data: { target: sent, extra: 1 } });
     expect(statuses).toEqual(["sent"]);
-
-    const [row] = (await inbox(reader, { limit: 1 })).rows;
-    expect(row?.title).toBe("Broken link 1");
-    expect(row?.target).toBeNull();
-    const stored = await selectMany(stack.db, inAppMessagesTable, { userId: reader.id });
-    const storedBroken = stored.find((message) => message["title"] === "Broken link 1");
-    expect(JSON.parse(String(storedBroken?.["data"]))).toEqual({ extra: 1 });
-  });
-
-  test("another user sees nothing of it", async () => {
-    const theirs = await inbox(stranger);
-    expect(theirs.rows).toEqual([]);
-    expect(theirs.total).toBe(0);
-    expect(theirs.nextCursor).toBeNull();
+    expect((await rowOf(reader, "Linked")).target).toEqual(shown);
+    const [stored] = await storedOf(reader);
+    expect(JSON.parse(String(stored?.["data"]))).toEqual(storedData);
   });
 
   test("a failing SSE push keeps the delivery sent and the row stored", async () => {
-    const memory = createSseBroker();
-    brokerForProbe = {
-      ...memory,
-      pushToChannel: async () => {
-        throw new Error("redis down");
-      },
-    };
-    try {
-      const statuses = await deliver(reader.id, "Offline push");
-      expect(statuses).toEqual(["sent"]);
-    } finally {
-      brokerForProbe = undefined;
-    }
-    const titles = (await inbox(reader, { limit: 1 })).rows.map((row) => row.title);
-    expect(titles).toEqual(["Offline push 1"]);
+    const reader = newReader();
+    failPushesTo(reader);
+    expect(await deliver(reader, "Offline push")).toEqual(["sent"]);
+    expect(await titlesOf(reader)).toEqual(["Offline push"]);
   });
 
   test("the delivered frame carries only a signal, no title or body", async () => {
-    const pushed: Array<{ type: string; data: Record<string, unknown> }> = [];
-    brokerForProbe = {
-      ...createSseBroker(),
-      pushToChannel: async (_channel, event) => {
-        pushed.push({ type: event.type, data: event.data });
-      },
-    };
-    try {
-      await deliver(reader.id, "Signal only");
-    } finally {
-      brokerForProbe = undefined;
-    }
-    expect(pushed).toHaveLength(1);
-    expect(pushed[0]?.type).toBe("channel-in-app:event:delivered");
-    expect(Object.keys(pushed[0]?.data ?? {}).sort()).toEqual(["id", "notificationType", "userId"]);
+    const reader = newReader();
+    await deliver(reader, "Signal only");
+    const frames = framesOf(reader);
+    expect(frames.map((frame) => frame.type)).toEqual([IN_APP_NOTIFICATION_DELIVERED_EVENT]);
+    expect(IN_APP_NOTIFICATION_DELIVERED_EVENT).toBe("channel-in-app:event:delivered");
+    const keys = Object.keys(frames[0]?.data ?? {});
+    expect(keys.sort()).toEqual(["id", "notificationType", "userId"]);
   });
 });
 
-describe("channel-in-app read state by idempotency key", () => {
-  function readState(user: typeof reader, keys: string[]) {
-    return stack.http.queryOk<{ rows: { key: string; readAt: string | null }[] }>(
-      "channel-in-app:query:read-state-by-keys",
-      { keys },
-      user,
-    );
-  }
+describe("read state for the sender", () => {
+  test("a SystemAdmin sees null, then the read time, never a title or body", async () => {
+    const reader = newReader();
+    const operator = colleagueOf(reader, ["SystemAdmin"]);
+    await deliver(reader, "Keyed", { idempotencyKey: "keyed" });
+    expect(await readState(operator, ["keyed", "unknown"])).toEqual({
+      rows: [{ key: "keyed", readAt: null }],
+    });
 
-  test("a SystemAdmin sees null while unread and the read time afterwards, never a title or body", async () => {
-    const key = "read-state:test:1";
-    await deliver(reader.id, "Keyed", { idempotencyKey: key });
-
-    const unread = await readState(systemAdmin, [key, "read-state:test:unknown"]);
-    expect(unread.rows).toEqual([{ key, readAt: null }]);
-
-    const [message] = (await inbox(reader, { limit: 1 })).rows;
-    if (!message) throw new Error("inbox is empty");
-    await stack.http.writeOk("channel-in-app:write:mark-read", { id: message.id }, reader);
-
-    const read = await readState(systemAdmin, [key]);
-    expect(read.rows).toHaveLength(1);
-    expect(read.rows[0]?.readAt).not.toBeNull();
-    expect(JSON.stringify(read)).not.toContain("Keyed");
+    await markRead(reader, (await rowOf(reader, "Keyed")).id);
+    const read = await readState(operator, ["keyed"]);
+    expect(read).toEqual({ rows: [{ key: "keyed", readAt: expect.any(String) }] });
   });
 
-  test("a job's system user reads the keys of its own tenant and none of another tenant", async () => {
-    const ownKey = "read-state:system:own";
-    const foreignKey = "read-state:system:foreign";
-    await deliver(reader.id, "Own", { idempotencyKey: ownKey });
-    await deliver(
-      otherTenantReader.id,
-      "Foreign",
-      { idempotencyKey: foreignKey },
-      otherTenantReader,
-    );
-
+  test("a job's system user reads the keys of its own tenant only", async () => {
+    const [reader, foreignReader] = [newReader(), newReader()];
+    await deliver(reader, "Own", { idempotencyKey: "own" });
+    await deliver(foreignReader, "Foreign", { idempotencyKey: "foreign" });
     const jobUser = createSystemUser(reader.tenantId);
-    const seen = await stack.dispatcher.query(
-      "channel-in-app:query:read-state-by-keys",
-      { keys: [ownKey, foreignKey] },
-      jobUser,
-    );
-    expect(seen).toEqual({ rows: [{ key: ownKey, readAt: null }] });
+    const keys = ["own", "foreign"];
+    const seen = await stack.dispatcher.query(InAppQueries.readStateByKeys, { keys }, jobUser);
+    expect(seen).toEqual({ rows: [{ key: "own", readAt: null }] });
   });
 
   test("a user without the SystemAdmin role is refused", async () => {
-    const res = await stack.http.query(
-      "channel-in-app:query:read-state-by-keys",
-      { keys: ["read-state:test:1"] },
-      reader,
+    const refused = await stack.http.query(
+      InAppQueries.readStateByKeys,
+      { keys: ["own"] },
+      newReader(),
     );
-    expect(res.status).toBe(403);
+    expect(refused.status).toBe(403);
+  });
+
+  test("the waiting mail learns that this person read the message of this call", async () => {
+    const reader = newReader();
+    // Through the mounted channel, so a registration that drops wasRead fails here.
+    const channel = collectChannels(stack.registry).find((entry) => entry.name === "inApp");
+    const wasRead = ({ id: userId, tenantId }: Reader, notifyCallId: string) =>
+      channel?.wasRead?.(stack.db, { tenantId, userId, notifyCallId });
+    await deliver(reader, "Waited", { notifyCallId: "call-a" });
+    await deliver(reader, "Other", { notifyCallId: "call-b" });
+    expect(await wasRead(reader, "call-a")).toBe(false);
+
+    await markRead(reader, (await rowOf(reader, "Waited")).id);
+    expect(await wasRead(reader, "call-a")).toBe(true);
+    expect(await wasRead(reader, "call-b")).toBe(false);
+    expect(await wasRead(colleagueOf(reader, ["User"]), "call-a")).toBe(false);
   });
 });
 
-describe("read state for the mail that waits", () => {
-  // Through the mounted channel, so a registration that drops wasRead fails here.
-  function wasRead(userId: string, notifyCallId: string) {
-    const channel = collectChannels(stack.registry).find((entry) => entry.name === "inApp");
-    return channel?.wasRead?.(stack.db, { tenantId: reader.tenantId, userId, notifyCallId });
-  }
+describe("inbox after a withdrawal", () => {
+  const resolve = (user: Reader, subjectKey: string) =>
+    stack.http.writeOk("withdraw-app:write:resolve", { subjectKey }, user);
 
-  test("turns true once the person reads that message, for this call and person only", async () => {
-    await deliver(reader.id, "Waited", { notifyCallId: "call-a" });
-    await deliver(reader.id, "Other", { notifyCallId: "call-b" });
-    expect(await wasRead(reader.id, "call-a")).toBe(false);
+  test("messages of the occasion are resolved and read, others stay open", async () => {
+    const reader = newReader();
+    await deliver(reader, ["Printer down", "Opened before"], { subjectKey: "printer-3" });
+    await deliver(reader, "Other thing", { subjectKey: "printer-4" });
+    await deliver(reader, "No key");
+    await markRead(reader, (await rowOf(reader, "Opened before")).id);
 
-    const row = (await inbox(reader)).rows.find((entry) => entry.title === "Waited 1");
-    await stack.http.writeOk("channel-in-app:write:mark-read", { id: row?.id }, reader);
+    await resolve(reader, "printer-3");
 
-    expect(await wasRead(reader.id, "call-a")).toBe(true);
-    expect(await wasRead(reader.id, "call-b")).toBe(false);
-    expect(await wasRead(stranger.id, "call-a")).toBe(false);
+    for (const title of ["Printer down", "Opened before"]) {
+      const resolved = await rowOf(reader, title);
+      expect(resolved).toMatchObject({ isRead: true, resolvedAt: expect.any(String) });
+    }
+    const { rows } = await inbox(reader, { unreadOnly: true });
+    expect(rows).toMatchObject([
+      { title: "No key", resolvedAt: null },
+      { title: "Other thing", resolvedAt: null },
+    ]);
+  });
+
+  test("the same key in another tenant is untouched", async () => {
+    const [reader, foreignReader] = [newReader(), newReader()];
+    await deliver(reader, "Mine", { subjectKey: "printer" });
+    await deliver(foreignReader, "Theirs", { subjectKey: "printer" });
+    await resolve(foreignReader, "printer");
+    expect((await rowOf(foreignReader, "Theirs")).resolvedAt).not.toBeNull();
+    expect((await rowOf(reader, "Mine")).resolvedAt).toBeNull();
+  });
+
+  test("resolving the same key again leaves the time of the first resolution", async () => {
+    const reader = newReader();
+    const resolvedAt = async (title: string) => (await rowOf(reader, title)).resolvedAt ?? "";
+    await deliver(reader, "First alarm", { subjectKey: "printer" });
+    await resolve(reader, "printer");
+    const first = await resolvedAt("First alarm");
+
+    await deliver(reader, "Second alarm", { subjectKey: "printer" });
+    await resolve(reader, "printer");
+    expect(await resolvedAt("First alarm")).toBe(first);
+    expect(Date.parse(await resolvedAt("Second alarm"))).toBeGreaterThanOrEqual(Date.parse(first));
+  });
+
+  test("only a withdrawal that changes a row signals the reader", async () => {
+    const reader = newReader();
+    await deliver(reader, "Signalled", { subjectKey: "printer" });
+    const resolvedFrames = () =>
+      framesOf(reader).filter((frame) => frame.type === IN_APP_NOTIFICATION_RESOLVED_EVENT);
+    await resolve(reader, "no-such-key");
+    expect(resolvedFrames()).toEqual([]);
+    await resolve(reader, "printer");
+    expect(resolvedFrames()).toMatchObject([{ data: { userId: reader.id } }]);
+  });
+});
+
+describe("stored messages", () => {
+  subjectKeysForEachTest();
+
+  test("lie encrypted and are unreadable once the user key is erased", async () => {
+    const reader = newReader();
+    const secret = { body: "secret body", data: { note: "secret data" } };
+    await deliver(reader, "Invoice for Ada", secret);
+    const [stored] = await storedOf(reader);
+    for (const column of ["title", "body", "data"]) {
+      expect(isPiiCiphertext(String(stored?.[column]))).toBe(true);
+    }
+    const shown = async () => (await inbox(reader)).rows;
+    expect(await shown()).toMatchObject([{ title: "Invoice for Ada", body: "secret body" }]);
+
+    const subject = { kind: "user", userId: reader.id } as const;
+    await configuredPiiSubjectKms()?.eraseKey(subject, { requestId: "forget-ada" });
+    const erased = { title: PII_ERASED_SENTINEL, body: PII_ERASED_SENTINEL };
+    expect(await shown()).toMatchObject([erased]);
+  });
+
+  test("stored as plaintext before the upgrade are still shown", async () => {
+    const reader = newReader();
+    await createTenantDb({ db: stack.db, tenantId: reader.tenantId }).insertOne(
+      inAppMessagesTable,
+      { userId: reader.id, notificationType: "probe", title: "Old plaintext" },
+    );
+    expect(await titlesOf(reader)).toEqual(["Old plaintext"]);
+  });
+
+  test("are deleted after 12 months, not before", async () => {
+    const reader = newReader();
+    const db = createTenantDb({ db: stack.db, tenantId: reader.tenantId });
+    await deliver(reader, "Aging");
+    const inDays = (days: number) => Temporal.Now.instant().add({ hours: 24 * days });
+    await deleteExpiredInAppMessages(db, inDays(300));
+    expect(await storedOf(reader)).toHaveLength(1);
+    await deleteExpiredInAppMessages(db, inDays(400));
+    expect(await storedOf(reader)).toHaveLength(0);
   });
 });

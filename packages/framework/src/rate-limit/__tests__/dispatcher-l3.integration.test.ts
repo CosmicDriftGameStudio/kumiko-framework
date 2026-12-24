@@ -1,164 +1,213 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   defineFeature,
   defineQueryHandler,
-  defineWriteHandler,
+  type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  colleagueOf,
+  outcomeOf,
+  setupTestStackForSuite,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
+import { testTenantId } from "../../seeding/index.ts";
 
-// Full-stack L3 proof: a handler with `rateLimit` opt-in is gated by the
-// dispatcher BEFORE its handler-fn runs. After `limit` calls within the
-// window the next call surfaces a 429-shaped error response.
+const access = { roles: ["Admin"] };
+const answer = async () => ({ ok: true });
+const accept = async () => ({ isSuccess: true as const, data: {} });
+const perUser = { per: "user", limit: 3, windowSeconds: 60 } as const;
 
-// obj-form handler — proves defineQueryHandler({ ..., rateLimit })
-// reaches the dispatcher with the option intact. Inline-form once
-// silently dropped rateLimit because the spread missed it; obj-form
-// goes through a different path so we need a dedicated test.
-const objFormPing = defineQueryHandler({
-  name: "obj-ping",
-  schema: z.object({}),
-  access: { roles: ["Admin"] },
-  rateLimit: { per: "user", limit: 2, windowSeconds: 60 },
-  handler: async () => ({ ok: true }),
-});
-
-const userOpsLimited = defineFeature("rl-test", (r) => {
+const limitedFeature = defineFeature("limited", (r) => {
+  const schema = z.object({});
+  r.queryHandler({ name: "ping", schema, access, handler: answer, rateLimit: perUser });
+  r.queryHandler({ name: "open", schema, access, handler: answer });
+  r.queryHandler(
+    defineQueryHandler({
+      name: "defined-ping",
+      schema,
+      access,
+      handler: answer,
+      rateLimit: { per: "user", limit: 2, windowSeconds: 60 },
+    }),
+  );
   r.queryHandler({
-    name: "ping",
-    schema: z.object({}),
-    handler: async () => ({ ok: true }),
-    access: { roles: ["Admin"] },
-    rateLimit: { per: "user", limit: 3, windowSeconds: 60 },
+    name: "public-ping",
+    schema,
+    access: { roles: ["anonymous"] },
+    handler: answer,
+    rateLimit: { per: "ip", limit: 3, windowSeconds: 60 },
   });
-  r.queryHandler({
-    name: "open",
-    schema: z.object({}),
-    handler: async () => ({ ok: true }), // No rateLimit option — proves opt-in: this handler stays
-    // unlimited even though the same user just got blocked on `ping`.
-    access: { roles: ["Admin"] },
+  r.writeHandler({ name: "save", schema, access, handler: accept, rateLimit: perUser });
+
+  const items = z.array(z.string());
+  r.writeHandler({
+    name: "bulk",
+    schema: z.object({ items: items.min(1) }),
+    access,
+    handler: accept,
+    rateLimit: { per: "tenant+handler", limit: 20, windowSeconds: 600 },
+    rateLimitCost: (payload) => payload.items.length,
   });
-  r.queryHandler(objFormPing);
+  for (const [name, cost, limit] of [
+    ["broken-cost", Number.NaN, 20],
+    ["zero-cost", 0, 2],
+    ["negative-cost", -5, 2],
+    ["fractional-cost", 1.2, 3],
+  ] as const) {
+    r.writeHandler({
+      name,
+      schema: z.object({ items }),
+      access,
+      handler: accept,
+      rateLimit: { per: "tenant+handler", limit, windowSeconds: 600 },
+      rateLimitCost: () => cost,
+    });
+  }
 });
 
-const admin = TestUsers.admin;
+const stack = setupTestStackForSuite(() => ({
+  features: [limitedFeature],
+  anonymousAccess: { defaultTenantId: testTenantId(1) },
+  // Without a trusted hop x-forwarded-for is ignored and every caller shares the "unknown" address.
+  trustedProxyHops: 1,
+  rateLimit: {
+    auth: {
+      path: "/api/auth/*",
+      limit: 2,
+      windowSeconds: 60,
+      extractTarget: async (c) => {
+        const body = z.object({ email: z.string() }).safeParse(await c.req.raw.clone().json());
+        return body.data?.email;
+      },
+    },
+  },
+}));
 
-const stack = setupTestStackForSuite(() => ({ features: [userOpsLimited] }));
+// Buckets are keyed by user or tenant: a new admin per test starts with full ones.
+const newAdmin = () => userOfNewTenant(["Admin"]);
 
-beforeEach(async () => {
-  // Each test starts with a fresh bucket — no carry-over between tests.
-  await stack.redis.flushNamespace();
-});
+async function outcomes(times: number, send: () => Promise<Response>): Promise<string[]> {
+  const seen: string[] = [];
+  for (let i = 0; i < times; i++) seen.push(await outcomeOf(await send()));
+  return seen;
+}
 
-describe("dispatcher L3 — handler rateLimit opt-in", () => {
-  test("3 calls allowed, 4th call returns rate_limited error response", async () => {
-    for (let i = 0; i < 3; i++) {
-      const ok = await stack.http.queryOk("rl-test:query:ping", {}, admin);
-      expect(ok).toEqual({ ok: true });
-    }
+describe("a handler with rateLimit", () => {
+  const query = (name: string, user: SessionUser) =>
+    stack.http.query(`limited:query:${name}`, {}, user);
+  const LIMITED = "429 rate_limited";
 
-    // The 4th query goes through queryRaw so we can inspect the wire
-    // shape — queryOk would throw on a non-2xx response, masking the
-    // actual error body.
-    const res = await stack.http.query("rl-test:query:ping", {}, admin);
-    expect(res.status).toBe(429);
-    const body = (await res.json()) as { error: { code: string; details?: { bucket?: string } } };
-    expect(body.error.code).toBe("rate_limited");
-    expect(body.error.details?.bucket).toBe("user");
+  test("refuses the user above the limit; other users and unlimited handlers go on", async () => {
+    const admin = newAdmin();
+    expect(await outcomes(3, () => query("ping", admin))).toEqual(["200", "200", "200"]);
+    const refusal = await stack.http.queryErr("limited:query:ping", {}, admin);
+    expect(refusal).toMatchObject({
+      httpStatus: 429,
+      code: "rate_limited",
+      details: { bucket: "user" },
+    });
+    expect(await outcomeOf(await query("ping", colleagueOf(admin, ["Admin"])))).toBe("200");
+    expect(new Set(await outcomes(5, () => query("open", admin)))).toEqual(new Set(["200"]));
   });
 
-  test("isolates per user: blocked user does not block other user", async () => {
-    const otherAdmin = createTestUser({ id: 9001, roles: ["Admin"] });
-
-    for (let i = 0; i < 3; i++) {
-      await stack.http.queryOk("rl-test:query:ping", {}, admin);
-    }
-    const blocked = await stack.http.query("rl-test:query:ping", {}, admin);
-    expect(blocked.status).toBe(429);
-
-    const otherOk = await stack.http.queryOk("rl-test:query:ping", {}, otherAdmin);
-    expect(otherOk).toEqual({ ok: true });
+  test("keeps its limit when it comes from defineQueryHandler", async () => {
+    const admin = newAdmin();
+    expect(await outcomes(2, () => query("defined-ping", admin))).toEqual(["200", "200"]);
+    const refusal = await stack.http.queryErr("limited:query:defined-ping", {}, admin);
+    expect(refusal).toMatchObject({ httpStatus: 429, code: "rate_limited", details: { limit: 2 } });
   });
 
-  test("obj-form defineQueryHandler propagates rateLimit through to dispatcher", async () => {
-    // 2 calls allowed (limit on the obj-form definition is 2/min/user).
-    for (let i = 0; i < 2; i++) {
-      const ok = await stack.http.queryOk("rl-test:query:obj-ping", {}, admin);
-      expect(ok).toEqual({ ok: true });
-    }
-    const blocked = await stack.http.query("rl-test:query:obj-ping", {}, admin);
-    // 429 here proves the obj-form path didn't silently drop rateLimit.
-    expect(blocked.status).toBe(429);
-    const body = (await blocked.json()) as {
-      error: { code: string; details?: { limit?: number } };
+  test.each([
+    [
+      "one IPv6 /64",
+      ["2001:db8:1:2::1", "2001:db8:1:2:ffff::7", "2001:0db8:0001:0002:0000:0000:0000:0009"],
+      "2001:db8:1:2:abcd::1",
+    ],
+    [
+      "an IPv4 address and its IPv6-mapped form",
+      ["::ffff:10.93.0.1", "10.93.0.1", "::ffff:10.93.0.1"],
+      "10.93.0.1",
+    ],
+  ])("per ip counts %s once", async (_name, addresses, next) => {
+    const ping = async (ip: string) => {
+      const body = { type: "limited:query:public-ping", payload: {} };
+      return outcomeOf(await stack.http.raw("POST", "/api/query", body, { "x-forwarded-for": ip }));
     };
-    expect(body.error.code).toBe("rate_limited");
-    expect(body.error.details?.limit).toBe(2);
+    for (const ip of addresses) expect(await ping(ip)).toBe("200");
+    expect(await ping(next)).toBe(LIMITED);
+    expect(await ping("2001:db8:1:3::1")).toBe("200");
   });
+});
 
-  test("same user, different handler without rateLimit: stays unlimited", async () => {
-    for (let i = 0; i < 3; i++) {
-      await stack.http.queryOk("rl-test:query:ping", {}, admin);
+describe("rateLimitCost", () => {
+  const book = async (name: string, count: number, admin: SessionUser) => {
+    const items = Array.from({ length: count }, (_, index) => `item-${index}`);
+    return outcomeOf(await stack.http.write(`limited:write:${name}`, { items }, admin));
+  };
+
+  test("books one token per element, and none for a refused or invalid request", async () => {
+    const admin = newAdmin();
+    for (let i = 0; i < 25; i++) {
+      expect(await book("bulk", 0, admin)).toBe("400 validation_error");
     }
-    const blocked = await stack.http.query("rl-test:query:ping", {}, admin);
-    expect(blocked.status).toBe(429);
+    expect(await book("bulk", 10, admin)).toBe("200");
+    expect(await book("bulk", 15, admin)).toBe("429 rate_limited");
+    expect(await book("bulk", 10, admin)).toBe("200");
+    expect(await book("bulk", 1, admin)).toBe("429 rate_limited");
+  });
 
-    // The "open" handler has no rateLimit declaration → bucket is
-    // independent → admin can still call it freely.
-    for (let i = 0; i < 5; i++) {
-      const ok = await stack.http.queryOk("rl-test:query:open", {}, admin);
-      expect(ok).toEqual({ ok: true });
-    }
+  test("NaN fails the write", async () => {
+    expect(await book("broken-cost", 1, newAdmin())).toStartWith("500");
+  });
+
+  test.each([
+    ["zero-cost", 2],
+    ["negative-cost", 2],
+    ["fractional-cost", 1],
+  ])("%s rounds up to whole tokens, at least one: %i allowed", async (name, times) => {
+    const admin = newAdmin();
+    for (let i = 0; i < times; i++) expect(await book(name, 1, admin)).toBe("200");
+    expect(await book(name, 1, admin)).toBe("429 rate_limited");
   });
 });
 
-// Resolver whose backend (Redis) is down: enforce throws a plain Error.
-const redisDownResolver = {
-  enforce: async () => {
-    throw new Error("ECONNREFUSED redis");
-  },
-  check: async () => {
-    throw new Error("ECONNREFUSED redis");
-  },
-};
+test("the 429 of the auth endpoints names neither address nor account", async () => {
+  const login = (ip: string, email: string) =>
+    stack.http.raw(
+      "POST",
+      "/api/auth/login",
+      { email, password: "wrong-password" },
+      { "x-forwarded-for": ip },
+    );
+  const attempt = () => login("2001:db8::7", "victim@example.com");
+  for (let i = 0; i < 2; i++) expect((await attempt()).status).not.toBe(429);
+  const blocked = await attempt();
+  expect(blocked.status).toBe(429);
+  const text = await blocked.text();
+  expect(JSON.parse(text)).toMatchObject({ error: { details: { bucket: "l2" } } });
+  expect(text).not.toContain("victim");
+  expect(text).not.toContain("2001:db8");
 
-const outageWrite = defineWriteHandler({
-  name: "limited-write",
-  schema: z.object({}),
-  access: { roles: ["Admin"] },
-  rateLimit: { per: "user", limit: 3, windowSeconds: 60 },
-  handler: async () => ({ isSuccess: true as const, data: {} }),
+  // Both are part of the bucket all the same.
+  expect((await login("2001:db8::7", "other@example.com")).status).not.toBe(429);
+  expect((await login("2001:db8:0:1::8", "victim@example.com")).status).not.toBe(429);
 });
 
-const outageFeature = defineFeature("rl-outage", (r) => {
-  r.queryHandler({
-    name: "ping",
-    schema: z.object({}),
-    handler: async () => ({ ok: true }),
-    access: { roles: ["Admin"] },
-    rateLimit: { per: "user", limit: 3, windowSeconds: 60 },
-  });
-  r.writeHandler(outageWrite);
-});
-
-describe("dispatcher L3 — rate-limit backend outage", () => {
+describe("while the limit's backend is down", () => {
+  const down = async (): Promise<never> => {
+    throw new Error("ECONNREFUSED redis");
+  };
   const outageStack = setupTestStackForSuite(() => ({
-    features: [outageFeature],
-    extraContext: () => ({ rateLimit: redisDownResolver }),
+    features: [limitedFeature],
+    extraContext: () => ({ rateLimit: { enforce: down, check: down } }),
   }));
 
-  test("write answers 503 rate_limit_unavailable, not 500", async () => {
-    const res = await outageStack.http.write("rl-outage:write:limited-write", {}, admin);
-    expect(res.status).toBe(503);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("rate_limit_unavailable");
-  });
-
-  test("query answers 503 rate_limit_unavailable, not 500", async () => {
-    const res = await outageStack.http.query("rl-outage:query:ping", {}, admin);
-    expect(res.status).toBe(503);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("rate_limit_unavailable");
+  test("writes and queries answer 503, not 500", async () => {
+    const { http } = outageStack;
+    const write = await http.write("limited:write:save", {}, newAdmin());
+    expect(await outcomeOf(write)).toBe("503 rate_limit_unavailable");
+    const query = await http.query("limited:query:ping", {}, newAdmin());
+    expect(await outcomeOf(query)).toBe("503 rate_limit_unavailable");
   });
 });
