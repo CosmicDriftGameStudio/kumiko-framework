@@ -8,7 +8,7 @@ import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 
 // Two tiles per row on phones, then wrapping rows whose tiles share the full width; an odd last tile takes its row, so a narrow container (a drawer) never leaves a gap.
 const METRIC_TILE_GRID_CLASSES =
-  "grid grid-cols-2 gap-2 sm:gap-3 [&>:last-child:nth-child(odd)]:col-span-full md:flex md:flex-wrap md:[&>*]:min-w-[min(12rem,100%)] md:[&>*]:flex-1";
+  "grid grid-cols-2 gap-2 sm:gap-3 [&>:last-child:nth-child(odd)]:col-span-full md:flex md:flex-wrap md:[&>*]:min-w-[min(12rem,100%)] md:[&>*]:grow md:[&>*]:basis-[min(12rem,100%)]";
 
 const InsideMetricBandContext = createContext<"none" | "band" | "flat">("none");
 
@@ -90,7 +90,7 @@ function MetricTile(props: MetricProps): ReactNode {
     />
   );
   return onPress !== undefined ? (
-    <button type="button" className="text-left" onClick={onPress}>
+    <button type="button" className="grid text-left" onClick={onPress}>
       {card}
     </button>
   ) : (

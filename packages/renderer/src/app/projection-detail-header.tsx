@@ -6,7 +6,7 @@ import type {
 import type { DashboardStatTone } from "@cosmicdrift/kumiko-types/screen";
 import { Children, type Dispatch, Fragment, type ReactNode, type SetStateAction } from "react";
 import type { RenderEditAction } from "../components/render-edit.tsx";
-import type { Translate } from "../headless/index.ts";
+import { EMPTY_VALUE_PLACEHOLDER, type Translate } from "../headless/index.ts";
 import type { usePrimitives } from "../primitives.tsx";
 import { isSelectOptionTone } from "../status-tone.ts";
 import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
@@ -331,6 +331,9 @@ function metricTone(
   return metricFieldTone(metric.toneField, record) ?? (rawValue === 0 ? undefined : metric.tone);
 }
 
+// `grid` stretches the wrapped tile to the height of its row.
+const HIDDEN_TILE_ON_PHONE = "grid max-sm:hidden";
+
 // slots.header shares the header card with the actions (one card, actions
 // top right) instead of rendering as an unframed block above it.
 export function buildMetricItems(
@@ -353,7 +356,7 @@ export function buildMetricItems(
       <Metric
         key={field}
         label={label}
-        value={value}
+        value={value || EMPTY_VALUE_PLACEHOLDER}
         testId={testId}
         {...(onPress !== undefined && { onPress })}
         {...(variant === "tile" && { tile: true })}
@@ -365,7 +368,7 @@ export function buildMetricItems(
     );
     const { FillContainer } = primitives;
     return metric.hideOnNarrow === true ? (
-      <FillContainer key={field} className="max-sm:hidden">
+      <FillContainer key={field} className={HIDDEN_TILE_ON_PHONE}>
         {item}
       </FillContainer>
     ) : (
@@ -388,7 +391,7 @@ export function renderMetricsBlock(
   // Tiles give way to the summary line (rendered under the title) below sm; display:none keeps one copy for assistive tech.
   const hiddenOnPhone =
     Children.map(metricItems, (item) => (
-      <FillContainer className="max-sm:hidden">{item}</FillContainer>
+      <FillContainer className={HIDDEN_TILE_ON_PHONE}>{item}</FillContainer>
     )) ?? undefined;
   const band = renderPlainMetricsBlock(model, hiddenOnPhone, subtitle, lead, splitPart);
   return subtitle === undefined && lead === undefined ? (
