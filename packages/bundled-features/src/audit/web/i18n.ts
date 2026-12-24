@@ -77,6 +77,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.facet.technical": { en: "Technical entries" },
   "audit.log.facet.technical.include": { en: "Show technical entries" },
   "audit.log.event.custom-field-set": { en: "Custom field value set" },
+  "audit.log.event.file-purged": { en: "File permanently deleted" },
   "audit.log.event.custom-field-cleared": { en: "Custom field value cleared" },
   "audit.log.event.field-definition-deleted": { en: "Custom field deleted" },
   "audit.log.event.secret-read": { en: "Secret read" },
@@ -125,6 +126,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.entity.tenant-membership": { en: "Membership" },
   "audit.log.entity.tenant-invitation": { en: "Invitation" },
   "audit.log.entity.user": { en: "User" },
+  "audit.log.entity.file-purge": { en: "File" },
   "audit.log.entity.folder": { en: "Folder" },
   "audit.log.entity.folder-assignment": { en: "Folder assignment" },
   "audit.log.entity.field-definition": { en: "Custom field" },
@@ -138,4 +140,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.detail.payload": { en: "Event payload" },
   "audit.log.detail.metadata": { en: "Metadata" },
   "audit.log.detail.field.id": { en: "Event ID" },
+  "audit.log.detail.field.record": { en: "Entry" },
+  "audit.log.detail.field.reason": { en: "Reason" },
+  "audit.log.detail.field.purgedFile": { en: "Deleted file" },
 };

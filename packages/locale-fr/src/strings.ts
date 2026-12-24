@@ -82,6 +82,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.col.type": "Événement",
   "audit.log.col.when": "Date",
   "audit.log.detail.field.id": "ID de l'événement",
+  "audit.log.detail.field.record": "Fiche",
+  "audit.log.detail.field.reason": "Motif",
+  "audit.log.detail.field.purgedFile": "Fichier supprimé",
   "audit.log.detail.metadata": "Métadonnées",
   "audit.log.detail.payload": "Payload de l'événement",
   "audit.log.description": "Tous les événements de ce locataire. Une ligne ouvre les détails.",
@@ -783,6 +786,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "errors.invalidTransition": "Cette action n'est pas possible dans l'état actuel.",
   "errors.unprocessable": "La requête n'a pas pu être traitée.",
   "errors.file.violatesBindTarget": "Ce fichier ne respecte pas les exigences du champ cible.",
+  "errors.file.restoreFieldFull":
+    "Ce champ n’accepte plus de fichier. Retirez-en un d’abord, puis celui-ci pourra être restauré.",
+  "errors.file.restoreNotInPlainField":
+    "Ce fichier faisait partie d'une ligne de tableau et ne peut pas être restauré.",
+  "errors.file.stillInUse":
+    "Ce fichier est encore utilisé par un autre enregistrement et ne peut pas être supprimé.",
+  "errors.file.notPurged": "Le fichier n'est pas encore supprimé. Veuillez réessayer plus tard.",
   "errors.validation.custom": "Valeur invalide.",
   "errors.validation.onlyDeleted": "Requête de la corbeille impossible.",
   "errors.validation.failed": "Échec de la validation.",
@@ -1080,6 +1090,47 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.dialog.typeToConfirm": "Saisissez « {value} » pour confirmer",
   "kumiko.dialog.typeToConfirm.mismatch": "Le mot ne correspond pas.",
   "kumiko.actions.restore": "Restaurer",
+  "kumiko.removedFiles.showOne": "Afficher 1 fichier retiré",
+  "kumiko.removedFiles.showMany": "Afficher {count} fichiers retirés",
+  "kumiko.removedFiles.hide": "Masquer les fichiers retirés",
+  "kumiko.removedFiles.uploaded": "Importé le {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Un seul fichier tient ici. Retirez d'abord l'actuel ; vous pourrez ensuite le récupérer ici pendant {days} jours.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "{max} fichiers au maximum ici. Retirez-en d'abord un ; vous pourrez ensuite le récupérer ici pendant {days} jours.",
+  "kumiko.removedFiles.uploadedBy": "Importé le {date} par {name} · {size}",
+  "kumiko.removedFiles.removed": "Retiré le {date}",
+  "kumiko.removedFiles.removedBy": "Retiré le {date} par {name}",
+  "kumiko.removedFiles.purgeAt": "Sera supprimé définitivement le {date}",
+  "kumiko.removedFiles.view": "Voir",
+  "kumiko.removedFiles.purge": "Supprimer définitivement",
+  "kumiko.removedFiles.purgeAdminOnly":
+    "Seuls les administrateurs peuvent supprimer un fichier définitivement.",
+  "kumiko.removedFiles.blocked.field_full":
+    "Ce champ accepte au plus {max} fichiers. Retirez-en d’abord un ; il pourra ensuite être restauré ici.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Ce champ n’accepte qu’un fichier. Retirez d’abord l’actuel ; il pourra ensuite être restauré ici.",
+  "kumiko.removedFiles.blocked.locked": "Cette fiche est verrouillée.",
+  "kumiko.removedFiles.blocked.not_in_a_plain_field":
+    "Ce fichier appartenait à une ligne de tableau et ne peut pas être récupéré.",
+  "kumiko.removedFiles.saveFirst": "Enregistrez d’abord vos modifications.",
+  "kumiko.removedFiles.restored": "« {name} » est de retour",
+  "kumiko.removedFiles.purged": "« {name} » est supprimé définitivement",
+  "kumiko.removedFiles.dialogTitle": "Supprimer définitivement le fichier ?",
+  "kumiko.removedFiles.dialogText":
+    "« {name} » disparaîtra pour toujours, avec ses aperçus. Cette action est irréversible.",
+  "kumiko.removedFiles.dialogKeeps":
+    "Seul ce fichier de cette fiche est supprimé. Il n'est pas vérifié s'il a aussi été importé ailleurs. Des sauvegardes peuvent encore le contenir jusqu'à leur expiration.",
+  "kumiko.removedFiles.dialogKeepsNamed":
+    "Seul ce fichier de la fiche « {record} » est supprimé. Il n'est pas vérifié s'il a aussi été importé ailleurs. Des sauvegardes peuvent encore le contenir jusqu'à leur expiration.",
+  "kumiko.removedFiles.kept":
+    "N'est pas supprimé automatiquement tant que la fiche doit être gardée",
+  "kumiko.removedFiles.retained":
+    "Cet enregistrement doit être conservé, ses justificatifs aussi. Ne supprimez que des fichiers qui n’ont rien à faire ici.",
+  "kumiko.removedFiles.reason": "Motif",
+  "kumiko.removedFiles.reasonHint":
+    "Le motif figure dans le journal, pas le nom du fichier. Indiquez par exemple la date de la demande d'effacement, mais aucun nom ni donnée de santé ou de salaire.",
+  "kumiko.removedFiles.notPurged": "Pas encore supprimé.",
   "kumiko.list.trash.toggle": "Corbeille",
   "kumiko.list.trash.retention": "Supprimé définitivement après {days} jours",
   "kumiko.drawer.discard.body": "Vos saisies dans ce formulaire seront perdues.",
@@ -3160,6 +3211,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Appartenance",
   "audit.log.entity.tenant-invitation": "Invitation",
   "audit.log.entity.user": "Utilisateur",
+  "audit.log.entity.file-purge": "Fichier",
   "audit.log.entity.folder": "Dossier",
   "audit.log.entity.folder-assignment": "Affectation de dossier",
   "audit.log.entity.field-definition": "Champ personnalisé",
@@ -3196,6 +3248,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "jobs.errors.consumerNothingToSkip": "Aucun événement en échec à ignorer.",
   "jobs.errors.consumerTransitionFailed":
     "Le consommateur n'a pas pu être modifié. Réessayez ; si l'échec persiste, consultez le journal du serveur.",
+  "audit.log.event.file-purged": "Fichier supprimé définitivement",
   "audit.log.event.custom-field-set": "Valeur de champ personnalisé définie",
   "audit.log.event.custom-field-cleared": "Valeur de champ personnalisé effacée",
   "audit.log.event.field-definition-deleted": "Champ personnalisé supprimé",

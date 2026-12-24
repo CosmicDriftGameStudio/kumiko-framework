@@ -171,3 +171,19 @@ export const LINKED_PERSON = {
   name: "Karin Vogel",
 } as const;
 export const LINKED_LEASE = { mieter: "Familie Aydin", liegenschaft: "Tulpenweg 5" } as const;
+
+// Falkenried Hausverwaltung: the clerk and the administrator of the removed-files walkthrough.
+// No other spec signs these two in or writes here.
+export const INVOICE_TENANT = {
+  tenantId: "00000000-0000-4000-8000-000000000071",
+  tenantKey: "falkenried",
+  tenantName: "Falkenried Hausverwaltung",
+} as const;
+export const INVOICE_CLERK = {
+  email: "s.krueger@falkenried-hv.de",
+  name: "Sabine Krüger",
+} as const;
+export const INVOICE_ADMIN = {
+  email: "t.reimann@falkenried-hv.de",
+  name: "Thomas Reimann",
+} as const;

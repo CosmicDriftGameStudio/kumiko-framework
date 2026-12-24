@@ -91,6 +91,7 @@ export function DefaultDialog({
   initialFocus,
   onConfirm,
   typeToConfirm,
+  confirmDisabled = false,
   children,
   testId,
 }: DialogProps): ReactNode {
@@ -160,7 +161,7 @@ export function DefaultDialog({
           ref={confirmButtonRef}
           type="button"
           onClick={() => void handleConfirm()}
-          disabled={loading || confirmLocked}
+          disabled={loading || confirmLocked || confirmDisabled}
           data-testid={testId !== undefined ? `${testId}-confirm` : undefined}
           className={cn(
             "inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium",

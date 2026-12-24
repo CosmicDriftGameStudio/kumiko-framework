@@ -8,7 +8,13 @@ export const EXPIRED_FILE_REF_PURGE_BATCH = 500;
 
 type PurgeLog = Pick<Logger, "warn"> | undefined;
 type PurgeTable = Parameters<typeof selectMany>[1];
-type ExpiredRow = { id: string; storageKey: string; deletedAt: unknown };
+type ExpiredRow = {
+  id: string;
+  storageKey: string;
+  deletedAt: unknown;
+  entityType: string | null;
+  entityId: string | null;
+};
 
 const PAGE_ORDER = [
   { col: "deletedAt", direction: "asc" },
@@ -49,7 +55,7 @@ async function selectNextPage(args: {
 // rows (forgotten through the executor, so a rebuild keeps them gone). Bytes first and fail-closed: once the row is gone nobody knows the storageKey, so a
 // row whose bytes could not be removed stays and the next run retries it. A run walks the
 // expired rows page by page along (deletedAt, id), so rows that keep failing cannot hide the
-// rows behind them; the run ends on the first empty page.
+// rows behind them; the run ends on the first empty page. A held row keeps bytes and row.
 export async function purgeExpiredFileRefsWithBytes(args: {
   readonly db: TenantDb;
   readonly table: PurgeTable;
@@ -58,9 +64,10 @@ export async function purgeExpiredFileRefsWithBytes(args: {
   readonly files: FileContext | undefined;
   readonly log: PurgeLog;
   readonly forgetRow: (id: string) => Promise<void>;
+  readonly isHeld: (row: ExpiredRow) => Promise<boolean>;
   readonly pageSize?: number;
 }): Promise<void> {
-  const { db, table, where, expiredBefore, files, log, forgetRow } = args;
+  const { db, table, where, expiredBefore, files, log, forgetRow, isHeld } = args;
   const pageSize = args.pageSize ?? EXPIRED_FILE_REF_PURGE_BATCH;
   if (!files) {
     log?.warn("[soft-delete-cleanup] no file storage available, expired fileRef rows kept");
@@ -76,6 +83,7 @@ export async function purgeExpiredFileRefsWithBytes(args: {
     const purgedIds: string[] = [];
     for (const row of rows) {
       try {
+        if (await isHeld(row)) continue;
         const failedKeys = await deleteFileRefBytes(files, row, "soft-delete-cleanup:fileRef");
         if (failedKeys.length === 0) {
           purgedIds.push(row.id);

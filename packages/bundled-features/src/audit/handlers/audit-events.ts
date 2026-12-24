@@ -2,8 +2,9 @@
 // and the all-tenants variants cannot drift apart. The tenant condition is the only part
 // that differs per handler and is passed in.
 //
-// Event payloads hold PII as subject-KMS ciphertext; it is replaced by
-// REDACTED_PII_PLACEHOLDER before returning (payload and metadata), since the API leak guard refuses ciphertext.
+// Event payloads hold PII as subject-KMS ciphertext. What audit-event-readable.ts does not decrypt
+// is replaced by REDACTED_PII_PLACEHOLDER before returning (payload and metadata), since the API
+// leak guard refuses ciphertext.
 
 import { selectMany, type TenantDb, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
@@ -17,6 +18,14 @@ import {
   type AuditEventAction,
   INCLUDE_TECHNICAL_FILTER,
 } from "../web/constants.ts";
+import {
+  type AuditDetailReader,
+  type AuditEventRow,
+  type AuditReader,
+  type EntityNounKeyResolver,
+  purgedFileFields,
+  withOwnTenantFields,
+} from "./audit-event-readable.ts";
 import type { AuditPayloadFilter } from "./audit-payload-visibility.ts";
 
 const MAX_LIMIT = 100;
@@ -180,19 +189,6 @@ export function buildAuditWhere(
   return where;
 }
 
-type AuditEventRow = {
-  id: bigint;
-  tenantId: string;
-  aggregateId: string;
-  aggregateType: string;
-  version: number;
-  type: string;
-  payload: Record<string, unknown>;
-  metadata: Record<string, unknown>;
-  createdAt: unknown;
-  createdBy: string;
-};
-
 function eventActionOf(type: string): AuditEventAction | null {
   const suffix = type.slice(type.lastIndexOf(".") + 1);
   return type.includes(".") ? (AUDIT_EVENT_ACTIONS.find((a) => a === suffix) ?? null) : null;
@@ -200,8 +196,6 @@ function eventActionOf(type: string): AuditEventAction | null {
 
 // Entity events carry the entity name as aggregateType; the noun key is the
 // renderer's own `<feature>:entity:<entity>:noun` convention.
-export type EntityNounKeyResolver = (aggregateType: string) => string | null;
-
 export function createEntityNounKeyResolver(registry: Registry | undefined): EntityNounKeyResolver {
   const featureByEntity = new Map<string, string>();
   for (const [featureName, feature] of registry?.features ?? []) {
@@ -243,10 +237,14 @@ export async function loadAuditEvent(
   where: WhereObject,
   nounKeyOf: EntityNounKeyResolver,
   visiblePayload: AuditPayloadFilter,
+  reader: AuditDetailReader,
 ) {
   const rows = await selectMany<AuditEventRow>(db, eventsTable, where, { limit: 1 });
   const row = rows[0];
-  return row === undefined ? null : serializeAuditEvent(row, nounKeyOf, visiblePayload);
+  if (row === undefined) return null;
+  const readable = await withOwnTenantFields(row, reader);
+  const event = serializeAuditEvent(readable, nounKeyOf, visiblePayload);
+  return { ...event, ...(await purgedFileFields(db, event, nounKeyOf, reader)) };
 }
 
 export async function listAuditEvents(
@@ -256,6 +254,7 @@ export async function listAuditEvents(
   direction: "asc" | "desc",
   nounKeyOf: EntityNounKeyResolver,
   visiblePayload: AuditPayloadFilter,
+  reader: AuditReader,
 ) {
   const rows = await selectMany<AuditEventRow>(db, eventsTable, where, {
     // The id cursor only resumes an id-ordered listing. created_at comes from the
@@ -270,7 +269,12 @@ export async function listAuditEvents(
         : [{ col: "id", direction }],
     limit: p.limit,
   });
-  const serialised = rows.map((row) => serializeAuditEvent(row, nounKeyOf, visiblePayload));
+  // Sequential: one KMS pool serves every request, and a page is at most MAX_LIMIT rows.
+  const serialised: ReturnType<typeof serializeAuditEvent>[] = [];
+  for (const row of rows) {
+    const readable = await withOwnTenantFields(row, reader);
+    serialised.push(serializeAuditEvent(readable, nounKeyOf, visiblePayload));
+  }
   const last = serialised[serialised.length - 1];
   // An id cursor cannot resume a type-ordered listing, so that sort is one page.
   const nextId = serialised.length === p.limit && last && p.sort !== "type" ? last.id : null;

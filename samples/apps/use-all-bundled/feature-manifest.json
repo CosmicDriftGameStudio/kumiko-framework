@@ -1786,7 +1786,9 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [
-        "files:write:bind-referenced-files"
+        "files:write:bind-referenced-files",
+        "files:write:purge-file",
+        "files:write:restore-file"
       ],
       "uiHints": {
         "displayLabel": "Files · Metadata",

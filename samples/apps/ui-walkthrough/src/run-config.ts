@@ -36,6 +36,7 @@ import { NOTICES_TENANTS } from "./app/auth-constants";
 import { demoMailTransport, demoResolveEmail } from "./app/mail-demo";
 import { alarmsFeature } from "./features/alarms";
 import { billingFeature } from "./features/billing";
+import { houseInvoicesFeature } from "./features/house-invoices";
 import { NOTICE_FLATS, noticesFeature } from "./features/notices";
 import { noticesResolveFeature } from "./features/notices-resolve";
 import { rentalFeature } from "./features/rental";
@@ -78,6 +79,7 @@ export const APP_FEATURES = [
   localeEs(),
   taskFeature,
   rentalFeature,
+  houseInvoicesFeature,
   vehiclesFeature,
   billingFeature,
   createPortalBillingFeature(`http://localhost:${process.env["PORT"] ?? "4173"}`),

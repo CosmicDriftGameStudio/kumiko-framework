@@ -97,6 +97,7 @@ export function SheetDialog({
   variant = "default",
   onConfirm,
   typeToConfirm,
+  confirmDisabled = false,
   children,
   testId,
 }: DialogProps): ReactNode {
@@ -122,7 +123,7 @@ export function SheetDialog({
       <NativeButton
         variant={variant === "danger" ? "danger" : "primary"}
         loading={loading}
-        disabled={confirmLocked}
+        disabled={confirmLocked || confirmDisabled}
         onClick={() => void run()}
         testId={testId === undefined ? undefined : `${testId}-confirm`}
       >

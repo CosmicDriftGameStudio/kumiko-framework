@@ -81,6 +81,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.col.type": "Ereignis",
   "audit.log.col.when": "Zeit",
   "audit.log.detail.field.id": "Ereignis-ID",
+  "audit.log.detail.field.record": "Eintrag",
+  "audit.log.detail.field.reason": "Begründung",
+  "audit.log.detail.field.purgedFile": "Gelöschte Datei",
   "audit.log.detail.metadata": "Metadaten",
   "audit.log.detail.payload": "Ereignis-Payload",
   "audit.log.description": "Alle Ereignisse dieses Mandanten. Eine Zeile öffnet die Details.",
@@ -772,6 +775,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "errors.invalidTransition": "Diese Aktion ist im aktuellen Zustand nicht möglich.",
   "errors.unprocessable": "Die Anfrage konnte nicht verarbeitet werden.",
   "errors.file.violatesBindTarget": "Diese Datei erfüllt die Vorgaben des Zielfelds nicht.",
+  "errors.file.restoreFieldFull":
+    "Hier passt keine weitere Datei. Entferne zuerst eine, dann lässt sich diese zurückholen.",
+  "errors.file.restoreNotInPlainField":
+    "Diese Datei gehörte zu einer Tabellenzeile und kann nicht zurückgeholt werden.",
+  "errors.file.stillInUse":
+    "Diese Datei wird noch in einem anderen Eintrag verwendet und kann nicht gelöscht werden.",
+  "errors.file.notPurged": "Die Datei ist noch nicht gelöscht. Bitte versuche es später erneut.",
   "errors.validation.custom": "Ungültiger Wert.",
   "errors.validation.onlyDeleted": "Papierkorb-Abfrage nicht möglich.",
   "errors.validation.failed": "Validierung fehlgeschlagen.",
@@ -1068,6 +1078,46 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.dialog.typeToConfirm": "Zum Bestätigen „{value}“ eingeben",
   "kumiko.dialog.typeToConfirm.mismatch": "Das Wort stimmt nicht.",
   "kumiko.actions.restore": "Wiederherstellen",
+  "kumiko.removedFiles.showOne": "1 entfernte Datei anzeigen",
+  "kumiko.removedFiles.showMany": "{count} entfernte Dateien anzeigen",
+  "kumiko.removedFiles.hide": "Entfernte Dateien ausblenden",
+  "kumiko.removedFiles.uploaded": "Hochgeladen am {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Hier passt nur eine Datei. Entferne zuerst die jetzige, sie lässt sich danach {days} Tage lang hier zurückholen.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "Hier passen höchstens {max} Dateien. Entferne zuerst eine, sie lässt sich danach {days} Tage lang hier zurückholen.",
+  "kumiko.removedFiles.uploadedBy": "Hochgeladen am {date} von {name} · {size}",
+  "kumiko.removedFiles.removed": "Entfernt am {date}",
+  "kumiko.removedFiles.removedBy": "Entfernt am {date} von {name}",
+  "kumiko.removedFiles.purgeAt": "Wird am {date} endgültig gelöscht",
+  "kumiko.removedFiles.view": "Ansehen",
+  "kumiko.removedFiles.purge": "Endgültig löschen",
+  "kumiko.removedFiles.purgeAdminOnly": "Endgültig löschen können nur Administratoren.",
+  "kumiko.removedFiles.blocked.field_full":
+    "Hier passen höchstens {max} Dateien. Entferne zuerst eine, sie lässt sich danach hier zurückholen.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Hier passt nur eine Datei. Entferne zuerst die jetzige, sie lässt sich danach hier zurückholen.",
+  "kumiko.removedFiles.blocked.locked": "Der Eintrag ist gesperrt.",
+  "kumiko.removedFiles.blocked.not_in_a_plain_field":
+    "Diese Datei gehörte zu einer Tabellenzeile und kann nicht zurückgeholt werden.",
+  "kumiko.removedFiles.saveFirst": "Speichere zuerst deine Änderungen.",
+  "kumiko.removedFiles.restored": "„{name}“ ist wieder da",
+  "kumiko.removedFiles.purged": "„{name}“ ist endgültig gelöscht",
+  "kumiko.removedFiles.dialogTitle": "Datei endgültig löschen?",
+  "kumiko.removedFiles.dialogText":
+    "„{name}“ verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen.",
+  "kumiko.removedFiles.dialogKeeps":
+    "Gelöscht wird nur diese Datei an diesem Eintrag. Ob sie noch woanders hochgeladen wurde, wird nicht geprüft. In Sicherungskopien kann sie noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.dialogKeepsNamed":
+    "Gelöscht wird nur diese Datei am Eintrag „{record}“. Ob sie noch woanders hochgeladen wurde, wird nicht geprüft. In Sicherungskopien kann sie noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.kept":
+    "Wird nicht automatisch gelöscht, solange der Eintrag aufbewahrt werden muss",
+  "kumiko.removedFiles.retained":
+    "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Lösche nur Dateien, die nicht hierher gehören.",
+  "kumiko.removedFiles.reason": "Begründung",
+  "kumiko.removedFiles.reasonHint":
+    "Die Begründung steht im Protokoll, der Dateiname nicht. Nenne zum Beispiel das Datum des Löschverlangens, aber keine Namen, Gesundheits- oder Gehaltsangaben.",
+  "kumiko.removedFiles.notPurged": "Noch nicht gelöscht.",
   "kumiko.list.trash.toggle": "Papierkorb",
   "kumiko.list.trash.retention": "Wird nach {days} Tagen endgültig gelöscht",
   "kumiko.drawer.discard.body": "Deine Eingaben in diesem Formular gehen verloren.",
@@ -3142,6 +3192,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Mitgliedschaft",
   "audit.log.entity.tenant-invitation": "Einladung",
   "audit.log.entity.user": "Benutzer",
+  "audit.log.entity.file-purge": "Datei",
   "audit.log.entity.folder": "Ordner",
   "audit.log.entity.folder-assignment": "Ordnerzuordnung",
   "audit.log.entity.field-definition": "Eigenes Feld",
@@ -3185,6 +3236,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "jobs.errors.consumerNothingToSkip": "Es gibt kein fehlerhaftes Ereignis zum Überspringen.",
   "jobs.errors.consumerTransitionFailed":
     "Der Consumer konnte nicht geändert werden. Bitte erneut versuchen; bei wiederholtem Fehler das Server-Log prüfen.",
+  "audit.log.event.file-purged": "Datei endgültig gelöscht",
   "audit.log.event.custom-field-set": "Benutzerdefiniertes Feld gesetzt",
   "audit.log.event.custom-field-cleared": "Benutzerdefiniertes Feld geleert",
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",

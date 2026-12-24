@@ -81,6 +81,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.col.type": "Evento",
   "audit.log.col.when": "Fecha",
   "audit.log.detail.field.id": "ID del evento",
+  "audit.log.detail.field.record": "Registro",
+  "audit.log.detail.field.reason": "Motivo",
+  "audit.log.detail.field.purgedFile": "Archivo eliminado",
   "audit.log.detail.metadata": "Metadatos",
   "audit.log.detail.payload": "Payload del evento",
   "audit.log.description": "Todos los eventos de este inquilino. Una fila abre los detalles.",
@@ -764,6 +767,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "errors.invalidTransition": "Esta acción no es posible en el estado actual.",
   "errors.unprocessable": "No se pudo procesar la solicitud.",
   "errors.file.violatesBindTarget": "Este archivo no cumple los requisitos del campo de destino.",
+  "errors.file.restoreFieldFull":
+    "Aquí no cabe ningún archivo más. Quita primero uno y después podrás restaurar este.",
+  "errors.file.restoreNotInPlainField":
+    "Este archivo formaba parte de una fila de una tabla y no se puede restaurar.",
+  "errors.file.stillInUse": "Otro registro sigue usando este archivo y no se puede eliminar.",
+  "errors.file.notPurged": "El archivo todavía no se ha eliminado. Inténtalo de nuevo más tarde.",
   "errors.validation.custom": "Valor no válido.",
   "errors.validation.onlyDeleted": "Consulta de la papelera no disponible.",
   "errors.validation.failed": "Validación fallida.",
@@ -1058,6 +1067,46 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.dialog.typeToConfirm": "Escribe «{value}» para confirmar",
   "kumiko.dialog.typeToConfirm.mismatch": "La palabra no coincide.",
   "kumiko.actions.restore": "Restaurar",
+  "kumiko.removedFiles.showOne": "Mostrar 1 archivo quitado",
+  "kumiko.removedFiles.showMany": "Mostrar {count} archivos quitados",
+  "kumiko.removedFiles.hide": "Ocultar archivos quitados",
+  "kumiko.removedFiles.uploaded": "Subido el {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Aquí solo cabe un archivo. Quita primero el actual; después podrás recuperarlo aquí durante {days} días.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "Aquí caben como máximo {max} archivos. Quita primero uno; después podrás recuperarlo aquí durante {days} días.",
+  "kumiko.removedFiles.uploadedBy": "Subido el {date} por {name} · {size}",
+  "kumiko.removedFiles.removed": "Quitado el {date}",
+  "kumiko.removedFiles.removedBy": "Quitado el {date} por {name}",
+  "kumiko.removedFiles.purgeAt": "Se eliminará definitivamente el {date}",
+  "kumiko.removedFiles.view": "Ver",
+  "kumiko.removedFiles.purge": "Eliminar definitivamente",
+  "kumiko.removedFiles.purgeAdminOnly":
+    "Solo los administradores pueden eliminar un archivo definitivamente.",
+  "kumiko.removedFiles.blocked.field_full":
+    "Aquí caben como máximo {max} archivos. Quita primero uno; después podrás restaurarlo aquí.",
+  "kumiko.removedFiles.blocked.field_taken":
+    "Aquí solo cabe un archivo. Quita primero el actual; después podrás restaurarlo aquí.",
+  "kumiko.removedFiles.blocked.locked": "Este registro está bloqueado.",
+  "kumiko.removedFiles.blocked.not_in_a_plain_field":
+    "Este archivo pertenecía a una fila de una tabla y no se puede recuperar.",
+  "kumiko.removedFiles.saveFirst": "Guarda primero los cambios.",
+  "kumiko.removedFiles.restored": "«{name}» ha vuelto",
+  "kumiko.removedFiles.purged": "«{name}» se ha eliminado definitivamente",
+  "kumiko.removedFiles.dialogTitle": "¿Eliminar el archivo definitivamente?",
+  "kumiko.removedFiles.dialogText":
+    "«{name}» desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer.",
+  "kumiko.removedFiles.dialogKeeps":
+    "Solo se elimina este archivo en este registro. No se comprueba si también se subió en otro sitio. Puede seguir en las copias de seguridad hasta que caduquen.",
+  "kumiko.removedFiles.dialogKeepsNamed":
+    "Solo se elimina este archivo en el registro «{record}». No se comprueba si también se subió en otro sitio. Puede seguir en las copias de seguridad hasta que caduquen.",
+  "kumiko.removedFiles.kept": "No se elimina automáticamente mientras el registro deba guardarse",
+  "kumiko.removedFiles.retained":
+    "Este registro debe conservarse, y sus justificantes también. Elimina solo archivos que no correspondan aquí.",
+  "kumiko.removedFiles.reason": "Motivo",
+  "kumiko.removedFiles.reasonHint":
+    "El motivo queda en el historial, el nombre del archivo no. Indica, por ejemplo, la fecha de la solicitud de supresión, pero no nombres ni datos de salud o salario.",
+  "kumiko.removedFiles.notPurged": "Todavía no se ha eliminado.",
   "kumiko.list.trash.toggle": "Papelera",
   "kumiko.list.trash.retention": "Se eliminará definitivamente tras {days} días",
   "kumiko.drawer.discard.body": "Los datos introducidos en este formulario se perderán.",
@@ -3115,6 +3164,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.entity.tenant-membership": "Pertenencia",
   "audit.log.entity.tenant-invitation": "Invitación",
   "audit.log.entity.user": "Usuario",
+  "audit.log.entity.file-purge": "Archivo",
   "audit.log.entity.folder": "Carpeta",
   "audit.log.entity.folder-assignment": "Asignación de carpeta",
   "audit.log.entity.field-definition": "Campo personalizado",
@@ -3151,6 +3201,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "jobs.errors.consumerNothingToSkip": "No hay ningún evento fallido que omitir.",
   "jobs.errors.consumerTransitionFailed":
     "No se pudo cambiar el consumidor. Inténtalo de nuevo; si sigue fallando, revisa el registro del servidor.",
+  "audit.log.event.file-purged": "Archivo eliminado definitivamente",
   "audit.log.event.custom-field-set": "Valor de campo personalizado establecido",
   "audit.log.event.custom-field-cleared": "Valor de campo personalizado borrado",
   "audit.log.event.field-definition-deleted": "Campo personalizado eliminado",

@@ -10,7 +10,8 @@
 // in the log; irreversible event-log purging is data-retention's job (pruneEvents), a separate,
 // consumer-lag-guarded path.
 //
-// A row under a blockDelete retention goes only once its keepFor has run out as well.
+// A row under a blockDelete retention goes only once its keepFor has run out as well,
+// and so does a file deleted on its own while its record is held.
 
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -21,6 +22,7 @@ import { tenantDbRunner } from "../db/tenant-db-runner.ts";
 import { deleteFileRefBytes } from "../derivatives/delete-stored-file.ts";
 import { InternalError, reraiseAsKumikoError } from "../errors/index.ts";
 import { getFileRefExecutor } from "../files/create-file-ref.ts";
+import { fileHeldByRetention, releasedByRetention } from "../files/file-held-by-retention.ts";
 import { purgeExpiredFileRefsWithBytes } from "../files/purge-expired-file-ref-bytes.ts";
 import {
   collectSingleFileHolders,
@@ -66,6 +68,11 @@ export async function readSoftDeleteGraceDays(
   return typeof value === "number" && value >= 1 ? value : DEFAULT_GRACE_DAYS;
 }
 
+/** How long a soft-deleted row is kept, counted from its deletedAt. */
+export function softDeleteGracePeriod(graceDays: number): { readonly hours: number } {
+  return { hours: graceDays * 24 };
+}
+
 function hasTenantIdColumn(table: unknown): boolean {
   return hasFieldProperty(table, "tenantId");
 }
@@ -82,6 +89,22 @@ export function isSystemScopedSoftDeleteTable(
 
 function isGlobalTenancyTable(table: unknown): boolean {
   return asEntityTableMeta(table)?.tenancy === "global";
+}
+
+/** Whether the records of an entity must be kept: they then have no single expiry date. */
+export async function isUnderRetention(args: {
+  readonly db: NonNullable<JobContext["db"]>;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly now: Temporal.Instant;
+  readonly entityName: string;
+  readonly entity: Pick<EntityDefinition, "tenancy" | "retention">;
+  readonly table: unknown;
+}): Promise<boolean> {
+  const holds = isSystemScopedSoftDeleteTable(args.table, args.entity)
+    ? undefined
+    : await loadRetentionHolds(args);
+  return holds?.has(args.entityName) ?? args.entity.retention?.strategy === "blockDelete";
 }
 
 async function resolveGraceDays(
@@ -113,7 +136,7 @@ export const softDeleteCleanupJob: JobHandlerFn = async (_payload, ctx) => {
 
   const graceDays = await resolveGraceDays(ctx, tenantId, db);
   const now = ctx.tz.now();
-  const cutoff = now.subtract({ hours: graceDays * 24 });
+  const cutoff = now.subtract(softDeleteGracePeriod(graceDays));
   const holds = await loadRetentionHolds({ db, registry, tenantId, now });
 
   // System-global entities (tenancy "global" or no tenantId column, e.g. `user`) are NOT swept
@@ -210,13 +233,11 @@ function outsideRetentionHold(
   if (referenceField === null) return [];
   const holdIsLonger = hold.cutoff.epochMilliseconds < expired.cutoff.epochMilliseconds;
   const cutoff = holdIsLonger ? hold.cutoff : expired.cutoff;
-  const heldFromDeletion = { ...expired.where, deletedAt: { lt: cutoff } };
-  if (referenceField === "deletedAt") return [{ ...expired, cutoff, where: heldFromDeletion }];
-  return [
-    { ...expired, where: { ...expired.where, [referenceField]: { lt: hold.cutoff } } },
-    // Nobody can fill in the reference of a deleted row, so an empty one would hold it forever.
-    { ...expired, cutoff, where: { ...heldFromDeletion, [referenceField]: null } },
-  ];
+  return releasedByRetention(referenceField, hold.cutoff, cutoff).map((released) => ({
+    ...expired,
+    cutoff: "deletedAt" in released ? cutoff : expired.cutoff,
+    where: { ...expired.where, ...released },
+  }));
 }
 
 async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): Promise<void> {
@@ -234,8 +255,17 @@ async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): P
 }
 
 async function purgeExpiredSet(target: PurgeTarget, expired: ExpiredRows): Promise<void> {
-  const { writer, source, table, ctx } = target;
+  const { writer, source, table, ctx, holds } = target;
   if (source === FILE_REF_ENTITY_NAME) {
+    const { registry } = ctx;
+    if (!registry)
+      throw new InternalError({ message: "soft-delete cleanup: ctx.registry missing" });
+    const holdArgs = {
+      db: writer.db,
+      registry,
+      tenantId: writer.user.tenantId,
+      holds,
+    };
     // The row is the only record of the storageKey, so its bytes go first.
     return await purgeExpiredFileRefsWithBytes({
       db: writer.db,
@@ -245,6 +275,7 @@ async function purgeExpiredSet(target: PurgeTarget, expired: ExpiredRows): Promi
       files: ctx.services.files,
       log: ctx.obs.log,
       forgetRow: (id) => forgetRow(writer, id),
+      isHeld: (row) => fileHeldByRetention(holdArgs, row),
     });
   }
   await forgetExpiredPages(target, expired);
@@ -365,7 +396,7 @@ export const softDeleteCleanupSystemJob: JobHandlerFn = async (_payload, ctx) =>
     );
   }
   const now = ctx.tz.now();
-  const cutoff = now.subtract({ hours: DEFAULT_GRACE_DAYS * 24 });
+  const cutoff = now.subtract(softDeleteGracePeriod(DEFAULT_GRACE_DAYS));
   const holds = await loadRetentionHolds({ db, registry, tenantId: SYSTEM_TENANT_ID, now });
   for (const { source, table, entity } of softDeleteTables(registry, "system")) {
     const where: WhereObject = { isDeleted: true, deletedAt: { lt: cutoff } };

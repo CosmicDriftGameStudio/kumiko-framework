@@ -851,6 +851,45 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.dialog.typeToConfirm": "Type “{value}” to confirm",
     "kumiko.dialog.typeToConfirm.mismatch": "That word doesn’t match.",
     "kumiko.actions.restore": "Restore",
+    "kumiko.removedFiles.showOne": "Show 1 removed file",
+    "kumiko.removedFiles.showMany": "Show {count} removed files",
+    "kumiko.removedFiles.hide": "Hide removed files",
+    "kumiko.removedFiles.uploaded": "Uploaded on {date} · {size}",
+    "kumiko.removedFiles.blocked.field_taken_days":
+      "Only one file fits here. Remove the current one first; you can bring it back here for {days} days afterwards.",
+    "kumiko.removedFiles.blocked.field_full_days":
+      "This takes at most {max} files. Remove one first; you can bring it back here for {days} days afterwards.",
+    "kumiko.removedFiles.uploadedBy": "Uploaded on {date} by {name} · {size}",
+    "kumiko.removedFiles.removed": "Removed on {date}",
+    "kumiko.removedFiles.removedBy": "Removed on {date} by {name}",
+    "kumiko.removedFiles.purgeAt": "Will be deleted for good on {date}",
+    "kumiko.removedFiles.view": "View",
+    "kumiko.removedFiles.purge": "Delete for good",
+    "kumiko.removedFiles.purgeAdminOnly": "Only administrators can delete a file for good.",
+    "kumiko.removedFiles.blocked.field_full":
+      "This field holds at most {max} files. Remove one first; it can be restored here afterwards.",
+    "kumiko.removedFiles.blocked.field_taken":
+      "This field holds only one file. Remove the current one first; it can be restored here afterwards.",
+    "kumiko.removedFiles.blocked.locked": "This entry is locked.",
+    "kumiko.removedFiles.blocked.not_in_a_plain_field":
+      "This file belonged to a table row and cannot be brought back.",
+    "kumiko.removedFiles.saveFirst": "Save your changes first.",
+    "kumiko.removedFiles.restored": "“{name}” is back",
+    "kumiko.removedFiles.purged": "“{name}” is deleted for good",
+    "kumiko.removedFiles.dialogTitle": "Delete file for good?",
+    "kumiko.removedFiles.dialogText":
+      "“{name}” will disappear forever, including its preview images. This cannot be undone.",
+    "kumiko.removedFiles.dialogKeeps":
+      "Only this file at this entry is deleted. Whether it was uploaded elsewhere too is not checked. Backups can still hold it until they expire.",
+    "kumiko.removedFiles.dialogKeepsNamed":
+      "Only this file at the entry “{record}” is deleted. Whether it was uploaded elsewhere too is not checked. Backups can still hold it until they expire.",
+    "kumiko.removedFiles.kept": "Is not deleted automatically as long as the entry has to be kept",
+    "kumiko.removedFiles.retained":
+      "This entry has to be kept, and so do its documents. Only delete files that do not belong here.",
+    "kumiko.removedFiles.reason": "Reason",
+    "kumiko.removedFiles.reasonHint":
+      "The reason goes into the log, the file name does not. State the date of the deletion request, for example, but no names, health or salary details.",
+    "kumiko.removedFiles.notPurged": "Not deleted yet.",
     "kumiko.list.trash.toggle": "Trash",
     "kumiko.list.trash.retention": "Permanently deleted after {days} days",
     "kumiko.dialog.cancel": "Cancel",
@@ -1023,6 +1062,12 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.unprocessable": "The request could not be processed.",
     "errors.file.violatesBindTarget":
       "This file does not meet the requirements of the target field.",
+    "errors.file.restoreFieldFull":
+      "This field takes no further file. Remove one first, then this one can be restored.",
+    "errors.file.restoreNotInPlainField":
+      "This file was part of a table row and cannot be restored.",
+    "errors.file.stillInUse": "This file is still used by another record and cannot be deleted.",
+    "errors.file.notPurged": "The file has not been deleted yet. Please try again later.",
     "errors.unconfigured": "This feature isn't configured yet.",
     "errors.internal": "Something went wrong. Please try again later.",
     "errors.rate_limited": "Too many requests. Please try again shortly.",

@@ -14,7 +14,11 @@ import {
   type RetentionDef,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createInMemoryFileProvider, fileRefEntity } from "@cosmicdrift/kumiko-framework/files";
+import {
+  createFilesFeature,
+  createInMemoryFileProvider,
+  fileRefEntity,
+} from "@cosmicdrift/kumiko-framework/files";
 import { colleagueOf, writtenAt } from "@cosmicdrift/kumiko-testing/helpers";
 import { tenantRetentionOverrideEntity } from "../schema/tenant-retention-override.ts";
 import { businessText, daysFromNow, retentionSuite } from "./retention-stage.ts";
@@ -67,6 +71,8 @@ const provider = createInMemoryFileProvider();
 const { stack, as } = retentionSuite({
   files: { storageProvider: provider },
   features: [
+    // Registers fileRef, so the trash cleanup walks files deleted on their own.
+    createFilesFeature(),
     defineFeature("trash-fixtures", (r) => {
       for (const entity of [invoiceEntity, contractEntity, letterEntity, noteEntity])
         r.entity(entity);
@@ -92,8 +98,29 @@ function tenantWithTrash(...user: Parameters<typeof as>) {
   const deletedDaysAgo = (days: number, entity: EntityDefinition, id: string) =>
     writtenAt(daysFromNow(-days), () => tenant.remove(entity, id));
 
+  /** A stored receipt and its fileRef, not yet deleted. */
+  async function receipt(name: string, binding: Readonly<Record<string, string>> = {}) {
+    const key = `${tenantId}/${name}/receipt.jpg`;
+    await provider.write(key, new Uint8Array([1, 2, 3]), "image/jpeg");
+    const fileRefId = await tenant.seed(fileRefEntity, {
+      storageKey: key,
+      fileName: "receipt.jpg",
+      mimeType: "image/jpeg",
+      size: 3,
+      ...binding,
+    });
+    const fileLeft = async () => [
+      await provider.exists(key),
+      (await tenant.rows(fileRefEntity, { id: fileRefId })).length,
+    ];
+    return { fileRefId, fileLeft };
+  }
+
   return {
     ...tenant,
+    receipt,
+    /** Deletes the file alone, 40 days ago; its record stays. */
+    deleteFile: (fileRefId: string) => deletedDaysAgo(40, fileRefEntity, fileRefId),
     /** A row created 20 days before it was deleted. */
     async trash(entity: EntityDefinition, name: string, deletedDays = 40) {
       const id = await tenant.seed(entity, { label: name }, deletedDays + 20);
@@ -103,13 +130,7 @@ function tenantWithTrash(...user: Parameters<typeof as>) {
     /** An invoice with a stored receipt, deleted 40 days ago. */
     async trashInvoice(name: string, documentDate: string | null) {
       const id = await tenant.seed(invoiceEntity, { label: name, documentDate });
-      const key = `${tenantId}/${name}/receipt.jpg`;
-      await provider.write(key, new Uint8Array([1, 2, 3]), "image/jpeg");
-      const fileRefId = await tenant.seed(fileRefEntity, {
-        storageKey: key,
-        fileName: "receipt.jpg",
-        mimeType: "image/jpeg",
-        size: 3,
+      const { fileRefId, fileLeft } = await receipt(name, {
         entityType: invoiceEntity.name,
         entityId: id,
         fieldName: "cover",
@@ -118,10 +139,6 @@ function tenantWithTrash(...user: Parameters<typeof as>) {
         tenant.update(invoiceEntity, id, { cover: fileRefId }),
       );
       await deletedDaysAgo(40, invoiceEntity, id);
-      const fileLeft = async () => [
-        await provider.exists(key),
-        (await tenant.rows(fileRefEntity, { id: fileRefId })).length,
-      ];
       return { id, fileLeft };
     },
     override: (entity: EntityDefinition, policy: Partial<RetentionDef> | string) =>
@@ -172,6 +189,61 @@ describe("a deleted invoice with a receipt", () => {
     expect(await labels(letterEntity)).toEqual([]);
     expect(await labels(invoiceEntity)).toEqual(["undated"]);
     expect(await fileLeft()).toEqual([true, 1]);
+  });
+});
+
+describe("a receipt deleted on its own", () => {
+  const KEPT = [true, 1];
+  const GONE = [false, 0];
+  const lastYear = { documentDate: dayBefore(YEAR) };
+  const elevenYearsAgo = { documentDate: dayBefore(11 * YEAR) };
+
+  test.each<
+    [string, EntityDefinition, Readonly<Record<string, string | null>>, (number | boolean)[]]
+  >([
+    ["of an invoice under retention", invoiceEntity, lastYear, KEPT],
+    ["of an invoice past its retention", invoiceEntity, elevenYearsAgo, GONE],
+    ["of an invoice still without its date", invoiceEntity, { documentDate: null }, KEPT],
+    ["of a live contract counted from its deletion", contractEntity, {}, KEPT],
+    ["of a letter without a retention", letterEntity, {}, GONE],
+  ])("bound %s", async (_case, entity, values, left) => {
+    const { seed, receipt, deleteFile, emptyTrash } = tenantWithTrash();
+    const id = await seed(entity, { label: "owner", ...values });
+    const { fileRefId, fileLeft } = await receipt("bound", {
+      entityType: entity.name,
+      entityId: id,
+      fieldName: "cover",
+    });
+    await deleteFile(fileRefId);
+
+    await emptyTrash();
+
+    expect(await fileLeft()).toEqual(left);
+  });
+
+  test.each([
+    ["under retention", lastYear, KEPT],
+    ["past its retention", elevenYearsAgo, GONE],
+  ])("unbound, as cover of an invoice %s", async (_case, values, left) => {
+    const { seed, receipt, deleteFile, emptyTrash } = tenantWithTrash();
+    const { fileRefId, fileLeft } = await receipt("unbound");
+    await seed(invoiceEntity, { label: "owner", ...values, cover: fileRefId });
+    await deleteFile(fileRefId);
+
+    await emptyTrash();
+
+    expect(await fileLeft()).toEqual(left);
+  });
+
+  test("goes although an invoice of another tenant names it", async () => {
+    const [owner, stranger] = [tenantWithTrash(), tenantWithTrash()];
+    const { fileRefId, fileLeft } = await owner.receipt("foreign");
+    await stranger.seed(invoiceEntity, { label: "foreign", ...lastYear, cover: fileRefId });
+    await owner.deleteFile(fileRefId);
+
+    await owner.emptyTrash();
+
+    expect(await fileLeft()).toEqual(GONE);
   });
 });
 
@@ -280,4 +352,20 @@ test("the system-wide run holds rows of a global entity the same way", async () 
   await runCleanupJob("soft-delete:job:cleanup-system");
 
   expect(await labels(globalEntity)).toEqual(["held"]);
+});
+
+// Last: its live global row would show up in every other listing of the entity.
+test("a receipt bound to a kept record of a global entity stays", async () => {
+  const { seed, receipt, deleteFile, emptyTrash } = tenantWithTrash();
+  const id = await seed(globalEntity, { label: "owner" });
+  const { fileRefId, fileLeft } = await receipt("global", {
+    entityType: globalEntity.name,
+    entityId: id,
+    fieldName: "cover",
+  });
+  await deleteFile(fileRefId);
+
+  await emptyTrash();
+
+  expect(await fileLeft()).toEqual([true, 1]);
 });

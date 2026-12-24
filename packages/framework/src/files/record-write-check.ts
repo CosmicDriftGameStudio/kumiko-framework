@@ -59,6 +59,15 @@ function mayWriteNamedField(args: {
   return subFieldRules === undefined || userHasWriteRole(user, subFieldRules);
 }
 
+export function findEntityUpdateWrite(registry: Registry, entityType: string) {
+  for (const [qn, handler] of registry.getAllWriteHandlers()) {
+    if (registry.getHandlerEntity(qn) === entityType && isEntityUpdateWrite(qn, entityType)) {
+      return { qn, access: handler.access };
+    }
+  }
+  return undefined;
+}
+
 // "May this user attach a file to the record?" asks what saving the record would ask: the
 // entity's update handler, the row-level and field-level write rules against the stored row,
 // and the lock. Not-readable, foreign-tenant and missing records answer alike (not_found) so
@@ -69,15 +78,6 @@ export function createRecordWriteCheck(args: {
   readonly tenantDbFor: (tenantId: TenantId) => TenantDb;
 }): RecordWriteCheck {
   const { registry, canReadRecord, tenantDbFor } = args;
-
-  function findUpdateHandlerAccess(entityType: string) {
-    for (const [qn, handler] of registry.getAllWriteHandlers()) {
-      if (registry.getHandlerEntity(qn) === entityType && isEntityUpdateWrite(qn, entityType)) {
-        return handler.access;
-      }
-    }
-    return undefined;
-  }
 
   return async ({ entityType, entityId, fieldName, subField, user }) => {
     if (!(await canReadRecord({ entityType, entityId, user }))) {
@@ -94,7 +94,7 @@ export function createRecordWriteCheck(args: {
     });
     if (!row) return RecordWriteDecisions.notFound;
 
-    if (!hasAccess(user, findUpdateHandlerAccess(entityType)))
+    if (!hasAccess(user, findEntityUpdateWrite(registry, entityType)?.access))
       return RecordWriteDecisions.forbidden;
     const writeAccess = await resolveParentWriteAccess({
       accessMap: entity.access?.write,
