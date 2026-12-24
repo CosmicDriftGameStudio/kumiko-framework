@@ -606,6 +606,7 @@ function RowContent({
   const theme = useNativeTheme();
   const system = isSystemLook(theme);
   const t = useTranslation();
+  const arranged = useArrange() !== undefined;
   const embeddedRows = useEmbeddedRows();
   const tileNode = useTileNode(tile);
   const roles = cardColumnRoles(props.columns);
@@ -614,7 +615,8 @@ function RowContent({
   const trailingTime = trailingTimeOf(roles);
   const time = trailingTime === undefined ? "" : timeText(row, trailingTime, locale, t, Date.now());
   // A tap in select mode chooses the row and opens nothing.
-  const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
+  // Android's rows have none, except where the rows beside it end with a toggle.
+  const hasChevron = opens && !selecting && !hasButton && (Platform.OS !== "android" || arranged);
   const dotTone = system && isExceptionTone(tile.tone) ? tile.tone : undefined;
   const { parts, paragraphs } = subtitleOf({
     row,

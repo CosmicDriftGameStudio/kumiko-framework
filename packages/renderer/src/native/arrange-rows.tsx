@@ -46,9 +46,14 @@ const arrangeStyles = createThemedStyles((colors) => {
       backgroundColor: colors.secondary,
     },
     away: { height: 0, overflow: "hidden", opacity: 0 },
-    gap: { flexDirection: "row", alignItems: "center", backgroundColor: colors.primaryContainer },
-    gapLanded: { backgroundColor: colors.card },
-    gapOfCard: { marginHorizontal: CARD_INSET, borderRadius: radii.xl + 6 },
+    gap: { backgroundColor: colors.card, paddingHorizontal: 8, paddingVertical: 4 },
+    gapLanded: { flexDirection: "row", alignItems: "center", padding: 0 },
+    gapFill: { flex: 1, borderRadius: radii.lg, backgroundColor: colors.primaryContainer },
+    gapOfCard: {
+      marginHorizontal: CARD_INSET,
+      borderRadius: radii.xl + 6,
+      backgroundColor: "transparent",
+    },
     gapAlone: { marginBottom: CARD_GAP },
     alone: { marginBottom: CARD_GAP },
     target: {
@@ -175,25 +180,30 @@ export function ArrangeHandle({
 function ArrangeGap({
   drag,
   alone,
+  insideCard = false,
 }: {
   readonly drag: ArrangeDrag;
   readonly alone: boolean;
+  /** Between two outer rows of one card, whose outline goes on beside the gap. */
+  readonly insideCard?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(arrangeStyles);
-  return (
+  const standsAlone = drag.parentId === null && !insideCard;
+  const gap = (
     <View
       testID="arrange-gap"
       style={[
         styles.gap,
         { height: drag.height },
+        standsAlone && styles.gapOfCard,
+        standsAlone && alone && styles.gapAlone,
         drag.landed && styles.gapLanded,
-        drag.parentId === null && styles.gapOfCard,
-        drag.parentId === null && alone && styles.gapAlone,
       ]}
     >
-      {drag.landed ? <LiftedRow drag={drag} /> : null}
+      {drag.landed ? <LiftedRow drag={drag} /> : <View style={styles.gapFill} />}
     </View>
   );
+  return insideCard ? <CardSlice edge="middle">{gap}</CardSlice> : gap;
 }
 
 function LiftedRow({ drag }: { readonly drag: ArrangeDrag }): ReactNode {
@@ -212,11 +222,14 @@ function LiftedRow({ drag }: { readonly drag: ArrangeDrag }): ReactNode {
 export function ArrangeItem({
   rowId,
   alone = false,
+  followsInCard = false,
   children,
 }: {
   readonly rowId: string;
   /** Every outer row stands in a card of its own. */
   readonly alone?: boolean;
+  /** An outer row with another one above it in the same card. */
+  readonly followsInCard?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(arrangeStyles);
@@ -226,7 +239,9 @@ export function ArrangeItem({
   const side = drag?.slot?.rowId === rowId ? drag.slot.side : undefined;
   return (
     <>
-      {drag !== undefined && side === "before" ? <ArrangeGap drag={drag} alone={alone} /> : null}
+      {drag !== undefined && side === "before" ? (
+        <ArrangeGap drag={drag} alone={alone} insideCard={followsInCard} />
+      ) : null}
       {/* Stays mounted, and never flattened: a new native parent would end the gesture of the handle in it. */}
       <View collapsable={false} style={drag?.id === rowId ? styles.away : undefined}>
         {children}
@@ -265,7 +280,7 @@ export function ArrangeCard({
   const isTarget =
     drag !== undefined && drag.parentId !== null && !drag.landed && drag.target.parentId === rowId;
   return (
-    <ArrangeItem rowId={rowId} alone={alone}>
+    <ArrangeItem rowId={rowId} alone={alone} followsInCard={!alone && shownIds.indexOf(rowId) > 0}>
       <View style={alone ? styles.alone : undefined}>
         <CardSlice edge={edge}>{children}</CardSlice>
         {isTarget ? (
