@@ -12,7 +12,8 @@ export type ExpandableRowGrouping = Omit<ListTableGrouping, "field" | "userChoic
 export type EntityListArrange = {
   /** Write handler with the payload `{ id, parentId, beforeId }`: put record `id` under `parentId`
    *  (null = top level) right before sibling `beforeId` (null = at the end). The client undoes a move
-   *  by sending the former position to the same handler. */
+   *  by sending the former position to the same handler. All three come from the client: the handler
+   *  checks that `parentId` may hold the record and that `beforeId` is still a sibling there. */
   readonly handler: string;
   /** One sentence above the list that says what dragging does (i18n key). */
   readonly hint?: string;

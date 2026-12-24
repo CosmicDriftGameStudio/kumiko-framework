@@ -2863,6 +2863,7 @@ type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;
 type DrawerProps = { // Side panel hosting a self-contained form or detail without leaving the underlying screen: a `kind: "drawer"` action mounts an actionForm or a projectionDetail here instead of a full page.
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onDiscard?: () => void; // Closes without the question `onOpenChange` may ask: the native sheet asks about unsaved input itself.
   title?: string;
   subtitle?: string; // Muted line under the title.
   width?: "wide" | "popup"; // `"wide"` asks for a broad panel (1280px, capped at 85vw); `"popup"` fills the viewport minus a 24px margin on the web; default is the standard panel width.

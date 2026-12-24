@@ -89,6 +89,7 @@ import type {
   EntityListExpandableRow,
   EntityListScreenDefinition,
   ListBulkAction,
+  ListPhoneRow,
   MetricNavigate,
   MetricSpec,
   ProjectionDetailScreenDefinition,
@@ -386,6 +387,16 @@ function projectEmptyState(
   return patched(emptyState, { action: undefined });
 }
 
+function projectPhoneRow(
+  phoneRow: ListPhoneRow | undefined,
+  view: FeatureView,
+): ListPhoneRow | undefined {
+  if (phoneRow?.link === undefined || isScreenTargetKept(phoneRow.link.screen, view)) {
+    return phoneRow;
+  }
+  return patched(phoneRow, { link: undefined });
+}
+
 function projectRelatedListSection(s: EntityListExpandableRow, view: FeatureView): typeof s;
 function projectRelatedListSection(s: EditRelatedListSection, view: FeatureView): typeof s;
 function projectRelatedListSection(
@@ -400,6 +411,7 @@ function projectRelatedListSection(
       isTargetKept(view.indices.detailForScreens.get(entity), view),
     ),
     emptyState: projectEmptyState(section.emptyState, view),
+    phoneRow: projectPhoneRow(section.phoneRow, view),
   });
 }
 
@@ -505,6 +517,7 @@ function projectListScreen(
     rowActions: projectActionArray(screen.rowActions, view),
     toolbarActions: projectActionArray(screen.toolbarActions, view),
     bulkActions: projectBulkActions(screen.bulkActions, view),
+    ...(screen.type === "entityList" && { phoneRow: projectPhoneRow(screen.phoneRow, view) }),
   });
   if (projected.type !== "entityList" || projected.expandableRow === undefined) return projected;
   return patched(projected, {

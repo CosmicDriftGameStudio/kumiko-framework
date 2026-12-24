@@ -13,7 +13,8 @@ export function stickyActionsCellClass(fillsHeight: boolean, inFooter = false): 
   // filling table, the translucent default mixed in elsewhere. Rows are transparent, so the cell takes the
   // surface the table sits on (a card sets --table-surface), else the page background.
   return cn(
-    "md:sticky md:right-0 md:z-10",
+    // Clipped: the background of a hovered cell would paint over the line between two rows.
+    "md:sticky md:right-0 md:z-10 md:bg-clip-padding",
     fillsHeight
       ? "md:bg-card md:group-has-aria-expanded/data-row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--color-card))] md:group-hover/data-row:bg-muted"
       : "md:bg-[var(--table-surface,var(--color-background))] md:group-hover/data-row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--table-surface,var(--color-background)))]",
