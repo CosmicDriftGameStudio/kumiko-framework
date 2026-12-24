@@ -59,8 +59,9 @@ entries newer than the installed version are never pending.
 `kumiko-upgrade --apply` runs the codemods of all pending changes and moves
 the marker in `.kumiko/upgrade-state.json` to the installed version in one
 run. The upgrade-state guard fails while any changelog entry newer than the
-marker is pending, so after a successful run it passes. If a codemod fails,
-the marker stops at the highest pending version below the failed one.
+marker is pending, so after a successful run it passes unless a manual step is
+open (see below). If a codemod fails, the marker stops at the highest pending
+version below the failed one.
 
 A breaking change that ships no codemod is printed as `⚠ <version> · <title>
 — no codemod, manual migration required` and recorded in the marker's
