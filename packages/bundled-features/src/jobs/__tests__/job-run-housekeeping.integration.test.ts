@@ -29,7 +29,7 @@ type AgedRun = readonly [status: string, ageHours: number];
 const hoursAgo = (hours: number) => Temporal.Now.instant().subtract({ hours });
 
 const stack = jobsStage([]);
-const shortWindows = jobsStage([], {}, { retentionDays: 3, staleRunTimeoutHours: 2 });
+const shortRetention = jobsStage([], {}, { retentionDays: 3 });
 
 /** What became of each seeded run: its status, the error behind it, or "gone". */
 async function runsAfter(on: TestStack, jobName: string, runs: readonly AgedRun[]) {
@@ -104,27 +104,12 @@ test("the retention deletes the log lines of a run with it", async () => {
   expect(await logs()).toHaveLength(0);
 });
 
-test.each<[string, string, AgedRun[], string[]]>([
-  [
-    "retentionDays",
-    RETENTION,
-    [
-      ["completed", 5 * DAY],
-      ["completed", DAY],
-    ],
-    ["gone", "completed"],
-  ],
-  [
-    "staleRunTimeoutHours",
-    SWEEP,
-    [
-      ["running", 3],
-      ["running", 1],
-    ],
-    [SWEPT, "running"],
-  ],
-])("a configured %s replaces the default", async (_option, jobName, runs, expected) => {
-  expect(await runsAfter(shortWindows, jobName, runs)).toEqual(expected);
+test("a configured retentionDays replaces the default", async () => {
+  const runs: AgedRun[] = [
+    ["completed", 5 * DAY],
+    ["completed", DAY],
+  ];
+  expect(await runsAfter(shortRetention, RETENTION, runs)).toEqual(["gone", "completed"]);
 });
 
 describe("the runs a tenant sees", () => {

@@ -7,12 +7,9 @@ export type SignedUrlOptions = {
 };
 
 // Options for `writeStream`. `mimeType` is a Content-Type hint analogous to
-// `write`. `contentLength` is optional for providers that need a Length
-// header (S3 multipart has a TransferManager and can work without it);
-// local providers ignore both.
+// `write`; local providers ignore it.
 export type WriteStreamOptions = {
   readonly mimeType?: string;
-  readonly contentLength?: number;
 };
 
 // Inclusive byte bounds, already validated against the object size by the caller.

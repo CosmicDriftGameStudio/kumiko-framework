@@ -292,23 +292,22 @@ describe("unsaved input", () => {
   });
 });
 
-test("the navigation reports the top screen and the stack on every change", async () => {
-  const topScreens: string[] = [];
-  const stackSizes: number[] = [];
+test("the navigation reports the stack on every change", async () => {
+  const stacks: string[][] = [];
   renderNative(
     <NativeNavigation
       initialRoute={{ screenId: "tickets" }}
       features={[feature]}
       renderScreen={(route) => route.screenId}
       titleFor={(route) => route.screenId}
-      onStackChange={(stack) => stackSizes.push(stack.length)}
-      onTopScreenChange={(screenId) => topScreens.push(screenId)}
+      onStackChange={(stack) =>
+        stacks.push(stack.flatMap((page) => (page.name === "screen" ? [page.params.screenId] : [])))
+      }
     />,
     { nativePrimitives: true },
   );
   push({ screenId: "ticket-edit" });
-  await waitFor(() => expect(topScreens.at(-1)).toBe("ticket-edit"));
+  await waitFor(() => expect(stacks.at(-1)).toEqual(["tickets", "ticket-edit"]));
   goBack();
-  await waitFor(() => expect(topScreens.at(-1)).toBe("tickets"));
-  expect(stackSizes.slice(-2)).toEqual([2, 1]);
+  await waitFor(() => expect(stacks.at(-1)).toEqual(["tickets"]));
 });

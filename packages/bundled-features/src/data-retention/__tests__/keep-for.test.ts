@@ -27,16 +27,14 @@ describe("computeCutoff", () => {
     expect(cutoff.toString()).toBe("2026-04-30T12:00:00Z");
   });
 
-  test("6m → 180 days ago (approximation)", () => {
+  test("6m → the same day six months ago", () => {
     const cutoff = computeCutoff("6m", now());
-    expect(cutoff.toString()).toBe("2025-11-08T12:00:00Z");
+    expect(cutoff.toString()).toBe("2025-11-07T12:00:00Z");
   });
 
-  test("10y → 3650 days ago", () => {
+  test("10y → the same day ten years ago, leap days included", () => {
     const cutoff = computeCutoff("10y", now());
-    // Approximation: 10×365=3650 days. Leap years cause a difference of ~2–3 days,
-    // which is acceptable for retention cleanup.
-    expect(cutoff.toString()).toBe("2016-05-09T12:00:00Z");
+    expect(cutoff.toString()).toBe("2016-05-07T12:00:00Z");
   });
 
   test("0d → now (edge case, accepted)", () => {

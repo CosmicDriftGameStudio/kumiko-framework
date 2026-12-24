@@ -11,7 +11,7 @@ test.each([
   { fill: false, height: "min-h-screen", otherHeight: "h-screen", marker: null, inner: false },
 ])("AppLayout fill=$fill is $height", ({ fill, height, otherHeight, marker, inner }) => {
   const { container } = render(
-    <AppLayout fill={fill} className="bg-gradient-test" mainClassName="main-test">
+    <AppLayout fill={fill} className="bg-gradient-test">
       x
     </AppLayout>,
   );
@@ -22,6 +22,5 @@ test.each([
   );
   expect([...(root?.classList ?? [])]).not.toContain(otherHeight);
   const mainClasses = classesOf(screen.getByRole("main"));
-  expect(mainClasses).toContain("main-test");
   expect(mainClasses.includes("min-h-0")).toBe(inner);
 });

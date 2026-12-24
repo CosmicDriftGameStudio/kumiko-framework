@@ -6,7 +6,6 @@ export type LegalPagesLayoutOptions = {
   readonly siteName: string;
   // Trusted app CSS, inlined into one <style> block.
   readonly css?: string;
-  readonly stylesheetHrefs?: readonly string[];
   // Trusted app chrome per language; the feature passes the route's `lang`.
   readonly headerHtml?: (lang: string, alternates?: Readonly<Record<string, string>>) => string;
   readonly footerHtml?: (lang: string, alternates?: Readonly<Record<string, string>>) => string;
@@ -14,9 +13,6 @@ export type LegalPagesLayoutOptions = {
 };
 
 export function createLegalPagesLayout(options: LegalPagesLayoutOptions): PublicPageWrapLayout {
-  const stylesheets = (options.stylesheetHrefs ?? [])
-    .map((href) => `\n<link rel="stylesheet" href="${escapeHtmlAttr(href)}">`)
-    .join("");
   // html-ok: css comes from app code (LegalPagesLayoutOptions), never from tenant or user input.
   const style = options.css ? `\n<style>${options.css}</style>` : "";
   const contentClass = options.contentClass
@@ -31,7 +27,7 @@ export function createLegalPagesLayout(options: LegalPagesLayoutOptions): Public
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · ${escapeHtml(options.siteName)}</title>
-<meta name="robots" content="index,follow">${stylesheets}${style}
+<meta name="robots" content="index,follow">${style}
 </head>
 <body>
 ${headerHtml}

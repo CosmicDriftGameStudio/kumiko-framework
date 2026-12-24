@@ -9,9 +9,6 @@ export function testDatabaseUrl(): string {
   return requireEnv("TEST_DATABASE_URL");
 }
 
-const MAX_WARMUP_ROUNDS = 10;
-const READS_PER_ROUND = 5;
-
 type AdminClient = { unsafe(sql: string, params?: readonly unknown[]): Promise<unknown> };
 
 export async function terminateBackendsByApplicationName(
@@ -24,36 +21,21 @@ export async function terminateBackendsByApplicationName(
   );
 }
 
-// Terminates a throwaway pool's backends and races reads right after — the
-// dead-connection window is only a few ms wide, so this retries rounds until one lands.
+// The backend ends itself inside the running statement, so the driver reports the lost connection
+// every time instead of only when a later read hits the short dead-connection window.
 export async function captureClosedConnectionError(
   url: string = testDatabaseUrl(),
 ): Promise<unknown> {
-  const admin = new Bun.SQL(url, { max: 1 });
+  const pool = new Bun.SQL(url, { max: 1 });
   try {
-    for (let round = 0; round < MAX_WARMUP_ROUNDS; round++) {
-      const applicationName = `kumiko-closed-conn-test-${crypto.randomUUID()}`;
-      const pool = new Bun.SQL(url, { max: 1, connection: { application_name: applicationName } });
-      try {
-        await pool.unsafe("select 1");
-        await terminateBackendsByApplicationName(admin, applicationName);
-        for (let read = 0; read < READS_PER_ROUND; read++) {
-          try {
-            await pool.unsafe("select 1");
-          } catch (err) {
-            if (isClosedConnectionError(err)) return err;
-          }
-        }
-      } finally {
-        await pool.close({ timeout: 0 });
-      }
-    }
-    throw new Error(
-      `captureClosedConnectionError: no closed-connection error observed after ${MAX_WARMUP_ROUNDS} rounds.`,
-    );
+    await pool.unsafe("select pg_terminate_backend(pg_backend_pid())");
+  } catch (err) {
+    if (isClosedConnectionError(err)) return err;
+    throw err;
   } finally {
-    await admin.close({ timeout: 0 });
+    await pool.close({ timeout: 0 });
   }
+  throw new Error("captureClosedConnectionError: the terminated connection raised no error.");
 }
 
 export type FakePooledClient = RawDbClient & {

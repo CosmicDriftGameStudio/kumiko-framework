@@ -65,7 +65,7 @@ export const REBUILD_BATCH_SIZE = 1000;
 // live table is held ACCESS EXCLUSIVE).
 const MAX_UNLOCKED_BATCHES = 10_000;
 
-const DEFAULT_FENCE_LOCK_TIMEOUT_MS = 5_000;
+const FENCE_LOCK_TIMEOUT_MS = 5_000;
 
 // Rebuild a projection from the event log — online, via a shadow swap with a
 // live-tail catch-up.
@@ -143,19 +143,12 @@ type RebuildDeps = {
   // success and failure paths — the Prometheus-facing surface. CLI callers
   // can leave it undefined and rely on stdout feedback.
   readonly meter?: Meter;
-  // Lightweight observation callback for tests that want to assert the
-  // RebuildResult without spinning up a full meter. Independent of `meter`.
-  readonly onMetrics?: (result: RebuildResult) => void;
   // Cancellation. Checked before each event-apply. The transaction is
   // rolled back on abort — a partial rebuild is never observable. Useful
   // when an HTTP-triggered rebuild needs to honour client disconnect, or
   // when a CLI/Job wraps the rebuild in its own AbortController for ops
   // timeout enforcement.
   readonly signal?: AbortSignal;
-  // Cutover fence lock_timeout (ms). The final catch-up takes ACCESS EXCLUSIVE
-  // on the live table; if a long-running writer holds it past this, the rebuild
-  // fails loud instead of hanging. Defaults to DEFAULT_FENCE_LOCK_TIMEOUT_MS.
-  readonly fenceLockTimeoutMs?: number;
   // Apply-error policy for THIS run. Default strict: the first throwing
   // apply aborts the rebuild (tx rollback, status "failed") — a poison
   // event makes the projection permanently un-rebuildable.
@@ -422,8 +415,7 @@ async function catchUpAndFence(replay: Replay, tx: DbTx): Promise<void> {
   // EXCLUSIVE is held no concurrent apply can commit a new event, so this
   // loop terminates and the shadow ends up reflecting every committed
   // event — closing the write-loss window for single-pod rebuilds.
-  const fenceLockTimeoutMs = replay.deps.fenceLockTimeoutMs ?? DEFAULT_FENCE_LOCK_TIMEOUT_MS;
-  await fenceLiveTable(tx, replay.meta.tableName, fenceLockTimeoutMs);
+  await fenceLiveTable(tx, replay.meta.tableName, FENCE_LOCK_TIMEOUT_MS);
   await drainToTail(replay, tx);
 
   // Fenced → the subscribed-event set is final (every live apply blocks
@@ -515,7 +507,6 @@ function reportRebuildSuccess(deps: RebuildDeps, result: RebuildResult): void {
       { projection, eventsSkipped },
     );
   }
-  deps.onMetrics?.(result);
 }
 
 function requireProjection(registry: Registry, projectionName: string): ProjectionDefinition {

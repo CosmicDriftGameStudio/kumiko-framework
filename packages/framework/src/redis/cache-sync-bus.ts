@@ -103,7 +103,6 @@ export function createLocalCacheSyncBus(): ClosableCacheSyncBus {
 
 export type CacheSyncBusOverSignalOptions = {
   readonly channel: string;
-  readonly originId?: string;
   readonly resyncMinIntervalMs?: number;
   readonly now?: () => number;
 };
@@ -112,7 +111,7 @@ export function createCacheSyncBusOverSignal(
   signal: PubSubSignal,
   opts: CacheSyncBusOverSignalOptions,
 ): ClosableCacheSyncBus {
-  const origin = opts.originId ?? crypto.randomUUID();
+  const origin = crypto.randomUUID();
   const resyncMinIntervalMs = opts.resyncMinIntervalMs ?? RESYNC_MIN_INTERVAL_MS;
   const now = opts.now ?? Date.now;
   const fanout = createLocalFanout();

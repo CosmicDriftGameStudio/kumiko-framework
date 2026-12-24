@@ -87,7 +87,6 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       "mfaVerifyHandler",
       config.mfaVerifyHandler,
     );
-    const statusMap = config.mfaVerifyErrorStatusMap ?? {};
     const rateLimiter =
       config.mfaVerifyRateLimit === null
         ? null
@@ -110,7 +109,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
         }
       }
 
-      const outcome = await runAnonymousWrite(c, dispatcher, mfaVerifyContract, body, statusMap);
+      const outcome = await runAnonymousWrite(c, dispatcher, mfaVerifyContract, body);
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
@@ -152,7 +151,6 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
       "mfaPreauthEnableStartHandler",
       config.mfaPreauthEnableStartHandler,
     );
-    const statusMap = config.mfaPreauthEnableStartErrorStatusMap ?? {};
     const rateLimiter =
       config.mfaPreauthEnableStartRateLimit === null
         ? null
@@ -183,13 +181,7 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
         }
       }
 
-      const outcome = await runAnonymousWrite(
-        c,
-        dispatcher,
-        mfaPreauthEnableStartContract,
-        body,
-        statusMap,
-      );
+      const outcome = await runAnonymousWrite(c, dispatcher, mfaPreauthEnableStartContract, body);
       if (!outcome.ok) return outcome.response;
 
       return c.json({ isSuccess: true, ...outcome.data });
@@ -219,7 +211,6 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       "mfaPreauthConfirmHandler",
       config.mfaPreauthConfirmHandler,
     );
-    const statusMap = config.mfaPreauthConfirmErrorStatusMap ?? {};
     const rateLimiter =
       config.mfaPreauthConfirmRateLimit === null
         ? null
@@ -242,13 +233,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
         }
       }
 
-      const outcome = await runAnonymousWrite(
-        c,
-        dispatcher,
-        mfaPreauthConfirmContract,
-        body,
-        statusMap,
-      );
+      const outcome = await runAnonymousWrite(c, dispatcher, mfaPreauthConfirmContract, body);
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 

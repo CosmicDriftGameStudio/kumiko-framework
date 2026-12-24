@@ -29,9 +29,12 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { seedRowViaEventStore, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { ComplianceProfileHandlers } from "../../compliance-profiles/index.ts";
-import { resolveRetentionPolicyForTenant } from "../../data-retention/index.ts";
+import {
+  resolveRetentionPolicyForTenant,
+  tenantRetentionOverrideTable,
+} from "../../data-retention/index.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
@@ -209,6 +212,26 @@ describe("the retention preset of a compliance profile", () => {
     expect(await storedRows(invoices.table)).toEqual([{ id: kept, text: "100.00", owner: null }]);
     expect(await lines()).toEqual([kept]);
     expect(registryOfHook).toBe(stack.registry);
+  });
+
+  test("an unreadable override keeps the row without its owner", async () => {
+    const tenantId = newTenantId();
+    const alice = await dueMember({ tenants: [tenantId] });
+    await seedRowViaEventStore(stack.db, tenantRetentionOverrideTable, {
+      tenantId,
+      entityName: "invoice",
+      config: JSON.stringify({ strategy: "blockDelete", keepFor: "10 years" }),
+      reason: "legal hold",
+    });
+    const kept = await create(invoices.executor, alice, { text: "300.00" });
+
+    await forgets(alice);
+
+    expect(await storedRows(invoices.table)).toContainEqual({
+      id: kept,
+      text: "300.00",
+      owner: null,
+    });
   });
 
   test("is what the query and a tenant's own database report", async () => {

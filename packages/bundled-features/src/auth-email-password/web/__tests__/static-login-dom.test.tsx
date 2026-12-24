@@ -1,36 +1,26 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { loginFailureMessageKey, mountStaticLoginForm } from "../static-login-dom.ts";
+import { answerWith, installFetchMock, jsonResponse } from "./fetch-mock.ts";
 
-const realFetch = globalThis.fetch;
+installFetchMock();
 afterEach(() => {
-  globalThis.fetch = realFetch;
   document.body.innerHTML = "";
 });
 
-function stubFetch(...responses: Response[]): { calls: number } {
-  const state = { calls: 0 };
-  // fetch also carries preconnect, a hint the stub has no use for; the real one keeps the type whole.
-  globalThis.fetch = Object.assign(
-    async () => {
-      const response = responses[state.calls];
-      state.calls += 1;
-      if (response === undefined) throw new Error("unexpected fetch");
-      return response;
-    },
-    { preconnect: realFetch.preconnect },
-  );
-  return state;
-}
+/** One answer per request; a further request fails. */
+const answerInOrder = (...bodies: object[]) =>
+  answerWith(() => {
+    const body = bodies.shift();
+    if (body === undefined) throw new Error("unexpected fetch");
+    return jsonResponse(body);
+  });
 
-function json(body: unknown): Response {
-  return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
-}
-
-function failureBody(reason: string): unknown {
-  return { isSuccess: false, error: { code: "x", details: { reason } } };
-}
-
+const failure = (reason: string) => ({
+  isSuccess: false,
+  error: { code: "x", details: { reason } },
+});
 const loginSuccess = { isSuccess: true, token: "t", user: { id: "u" } };
+const mfaChallenge = { isSuccess: true, mfaRequired: true, challengeToken: "c1" };
 
 const messages = {
   invalidCredentials: "bad credentials",
@@ -88,9 +78,18 @@ async function submit(form: HTMLFormElement): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function fillCredentials(form: HTMLFormElement): void {
-  input(form, "email").value = " a@b.de ";
-  input(form, "password").value = "pw";
+/** Mounts the forms, enters email and password and submits them. */
+async function submitCredentials(locale?: string) {
+  const forms = mount(locale);
+  input(forms.credentials, "email").value = " a@b.de ";
+  input(forms.credentials, "password").value = "pw";
+  await submit(forms.credentials);
+  return forms;
+}
+
+async function submitCode(mfa: HTMLFormElement, code: string): Promise<void> {
+  input(mfa, "code").value = code;
+  await submit(mfa);
 }
 
 beforeEach(() => {
@@ -98,89 +97,63 @@ beforeEach(() => {
 });
 
 describe("mountStaticLoginForm", () => {
-  test("the locale option rides on the login request as X-Locale, and is absent without it", async () => {
-    const headers: (HeadersInit | undefined)[] = [];
-    globalThis.fetch = Object.assign(
-      async (_input: RequestInfo | URL, init?: RequestInit) => {
-        headers.push(init?.headers);
-        return json(loginSuccess);
-      },
-      { preconnect: realFetch.preconnect },
-    );
-    const withLocale = mount("es");
-    fillCredentials(withLocale.credentials);
-    await submit(withLocale.credentials);
-    const without = mount();
-    fillCredentials(without.credentials);
-    await submit(without.credentials);
-    expect(headers[0]).toEqual({ "Content-Type": "application/json", "X-Locale": "es" });
-    expect(headers[1]).toEqual({ "Content-Type": "application/json" });
+  test.each<[string, string | undefined, Record<string, string>]>([
+    ["the locale option rides on the login request as X-Locale", "es", { "X-Locale": "es" }],
+    ["without the locale option there is no X-Locale", undefined, {}],
+  ])("%s", async (_case, locale, localeHeader) => {
+    const server = answerInOrder(loginSuccess);
+    await submitCredentials(locale);
+    expect(server.mock.calls[0]?.[1]?.headers).toEqual({
+      "Content-Type": "application/json",
+      ...localeHeader,
+    });
   });
 
   test("an empty email shows the invalid-credentials message without a request", async () => {
-    const fetchState = stubFetch();
+    const server = answerInOrder();
     const { credentials } = mount();
     input(credentials, "password").value = "pw";
     await submit(credentials);
     expect(errorText(credentials)).toBe(messages.invalidCredentials);
-    expect(fetchState.calls).toBe(0);
+    expect(server).not.toHaveBeenCalled();
   });
 
   test("a successful login navigates to the landing path", async () => {
-    stubFetch(json({ ...loginSuccess, landingPath: "/app/x" }));
-    const { credentials } = mount();
-    fillCredentials(credentials);
-    await submit(credentials);
+    answerInOrder({ ...loginSuccess, landingPath: "/app/x" });
+    await submitCredentials();
     expect(navigated).toEqual(["/app/x"]);
   });
 
   test("an MFA challenge swaps the forms and the code login navigates", async () => {
-    stubFetch(
-      json({ isSuccess: true, mfaRequired: true, challengeToken: "c1" }),
-      json(loginSuccess),
-    );
-    const { credentials, mfa } = mount();
-    fillCredentials(credentials);
-    await submit(credentials);
+    answerInOrder(mfaChallenge, loginSuccess);
+    const { credentials, mfa } = await submitCredentials();
     expect(credentials.hidden).toBe(true);
     expect(mfa.hidden).toBe(false);
-    input(mfa, "code").value = "123456";
-    await submit(mfa);
+    await submitCode(mfa, "123456");
     expect(navigated).toEqual(["/app"]);
   });
 
   test("a locked account shows its message and re-enables the controls", async () => {
-    stubFetch(json(failureBody("account_locked")));
-    const { credentials } = mount();
-    fillCredentials(credentials);
-    await submit(credentials);
+    answerInOrder(failure("account_locked"));
+    const { credentials } = await submitCredentials();
     expect(errorText(credentials)).toBe(messages.accountLocked);
-    for (const control of credentials.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
+    const controls = credentials.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
       "button, input",
-    )) {
-      expect(control.disabled).toBe(false);
-    }
+    );
+    expect(Array.from(controls, (control) => control.disabled)).toEqual([false, false, false]);
   });
 
   test("an unknown MFA failure shows the invalid-code message and clears the code", async () => {
-    stubFetch(
-      json({ isSuccess: true, mfaRequired: true, challengeToken: "c1" }),
-      json(failureBody("something_else")),
-    );
-    const { credentials, mfa } = mount();
-    fillCredentials(credentials);
-    await submit(credentials);
-    input(mfa, "code").value = "000000";
-    await submit(mfa);
+    answerInOrder(mfaChallenge, failure("something_else"));
+    const { mfa } = await submitCredentials();
+    await submitCode(mfa, "000000");
     expect(errorText(mfa)).toBe(messages.invalidMfaCode);
     expect(input(mfa, "code").value).toBe("");
   });
 
   test("the MFA back button returns to the credentials form with an empty password", async () => {
-    stubFetch(json({ isSuccess: true, mfaRequired: true, challengeToken: "c1" }));
-    const { credentials, mfa } = mount();
-    fillCredentials(credentials);
-    await submit(credentials);
+    answerInOrder(mfaChallenge);
+    const { credentials, mfa } = await submitCredentials();
     mfa.querySelector<HTMLElement>("[data-login-mfa-back]")?.click();
     expect(credentials.hidden).toBe(false);
     expect(mfa.hidden).toBe(true);
@@ -199,21 +172,14 @@ describe("mountStaticLoginForm", () => {
   });
 });
 
-describe("loginFailureMessageKey", () => {
-  test("rate limit and network map the same in both steps", () => {
-    for (const step of ["credentials", "mfa"] as const) {
-      expect(loginFailureMessageKey("rate_limited", step)).toBe("rateLimited");
-      expect(loginFailureMessageKey("network", step)).toBe("network");
-    }
-  });
+type FailureKey = ReturnType<typeof loginFailureMessageKey>;
 
-  test("credential-only reasons map only in the credentials step", () => {
-    expect(loginFailureMessageKey("email_not_verified", "credentials")).toBe("emailNotVerified");
-    expect(loginFailureMessageKey("email_not_verified", "mfa")).toBe("invalidMfaCode");
-  });
-
-  test("an unknown reason falls back per step", () => {
-    expect(loginFailureMessageKey("whatever", "credentials")).toBe("invalidCredentials");
-    expect(loginFailureMessageKey("whatever", "mfa")).toBe("invalidMfaCode");
-  });
+test.each<[string, FailureKey, FailureKey]>([
+  ["rate_limited", "rateLimited", "rateLimited"],
+  ["network", "network", "network"],
+  ["email_not_verified", "emailNotVerified", "invalidMfaCode"],
+  ["whatever", "invalidCredentials", "invalidMfaCode"],
+])("loginFailureMessageKey: %s is %s with the password, %s with the code", (reason, ...keys) => {
+  expect(loginFailureMessageKey(reason, "credentials")).toBe(keys[0]);
+  expect(loginFailureMessageKey(reason, "mfa")).toBe(keys[1]);
 });

@@ -5,9 +5,6 @@ import { useRefetchEvents } from "./use-refetch-events.ts";
 
 export type UseLiveRefetchOptions = {
   readonly enabled?: boolean;
-  // The hook cannot see the payload, so it refetches on the index-commit signal unless told its
-  // query does not read the search index.
-  readonly refetchOnSearchIndexed?: boolean;
 };
 
 // For hooks that fetch a query themselves (all-pages loaders, custom aggregations):
@@ -17,7 +14,7 @@ export function useLiveRefetch(
   refetch: () => Promise<void> | void,
   options: UseLiveRefetchOptions = {},
 ): void {
-  const { enabled = true, refetchOnSearchIndexed = true } = options;
+  const { enabled = true } = options;
   const subscribeLive = useRefetchEvents();
   const liveEntities = useLiveEntitiesForQuery(type);
   const refetchRef = useRef(refetch);
@@ -27,11 +24,12 @@ export function useLiveRefetch(
     if (!enabled || liveEntities.length === 0) return;
     const scheduler = createLiveRefetchScheduler(() => refetchRef.current());
     const unsubscribe = subscribeToEntities(subscribeLive, liveEntities, scheduler.trigger, {
-      includeSearchIndexed: refetchOnSearchIndexed,
+      // The hook cannot see the payload, so the query may read the search index.
+      includeSearchIndexed: true,
     });
     return () => {
       unsubscribe();
       scheduler.dispose();
     };
-  }, [enabled, liveEntities, subscribeLive, refetchOnSearchIndexed]);
+  }, [enabled, liveEntities, subscribeLive]);
 }

@@ -50,6 +50,7 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.unsubscribe.keptTitle": "Nothing changes",
   "mail.unsubscribe.keptMessage": "You changed nothing. The emails keep coming as before.",
   "mail.unsubscribe.topicDoneTitle": "Done. {topic} no longer comes by email.",
+  "mail.unsubscribe.topicDoneElsewhereTitle": "Saved. {topic} keeps coming from this workspace.",
   "mail.unsubscribe.undoButtonImmediate": "Switch back on",
   "mail.unsubscribe.undoButtonWhenUnread": "Switch back on as before: only if unread",
   "mail.unsubscribe.undoButtonPrevious": "Switch back on as before",

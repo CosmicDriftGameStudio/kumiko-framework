@@ -80,7 +80,6 @@ describe("createLocaleRouter inverted default (website-style)", () => {
   const router = createLocaleRouter<"home">({
     defaultLocale: "en",
     prefixedLocales: ["de"],
-    prefixFor: () => "/de",
     routes: {
       home: { en: "/", de: "/de" },
     },
@@ -237,16 +236,6 @@ describe("wrapUrlLocaleResolver", () => {
     const wrapped = wrapUrlLocaleResolver(base, moneyHorseUrl("/en/features"));
     wrapped.setLocale?.("de");
     expect(base.locale()).toBe("de");
-    expect(wrapped.locale()).toBe("en");
-  });
-
-  test("translateFor resolves copy against the URL locale", () => {
-    const base = staticBase("de");
-    const wrapped = wrapUrlLocaleResolver(base, {
-      ...moneyHorseUrl("/en/features"),
-      translateFor: (locale, key) => `${locale}:${key}`,
-    });
-    expect(wrapped.translate("hello")).toBe("en:hello");
     expect(wrapped.locale()).toBe("en");
   });
 });

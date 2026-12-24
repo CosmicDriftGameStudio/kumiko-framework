@@ -33,7 +33,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
-import { resolveRetentionPolicyForTenant } from "../../data-retention/index.ts";
+import { resolveRetentionPolicyForTenant, retentionKeepsRows } from "../../data-retention/index.ts";
 import {
   eraseNoteBodiesReachingSubject,
   NOTES_HISTORY_FEATURE_NAME,
@@ -156,8 +156,8 @@ async function forgetSubjectRows(ctx: HandlerContext, subject: SubjectId): Promi
         tenantId: rowTenantId,
         entityName,
       });
-      // skip: a tenant's blockDelete keeps the row; the key erase still shreds its PII
-      if (effective.policy?.strategy === "blockDelete") continue;
+      // skip: the tenant's retention keeps the row; the key erase still shreds its PII
+      if (retentionKeepsRows(effective)) continue;
     }
     const target = requireForTenant(ctx, rowTenantId);
     const result = await createEventStoreExecutor(proj.table, entity, { entityName }).forget(

@@ -36,7 +36,7 @@ export interface RetentionOverride {
  * Effective policy after the resolver ran. `source` records WHICH layer
  * supplied the value, as an audit trail for the DPO.
  *
- * `override-incomplete` means a tenant override is set but fills keepFor
+ * `override-incomplete` means a tenant override is set but is unreadable, or fills keepFor
  * neither itself nor through the preset/entity fallback. The cleanup job
  * logs a warning and skips instead of deleting everything at once with a
  * default "0d".
@@ -52,6 +52,11 @@ export interface ResolveRetentionPolicyArgs {
   readonly entityDef: EntityDefinition | null;
   readonly tenantPreset: RetentionPresetKey | null;
   readonly tenantOverride: RetentionOverride | null;
+}
+
+/** True when rows must not be deleted: a blockDelete, or an override nobody can apply as written. */
+export function retentionKeepsRows({ policy, source }: EffectiveRetentionPolicy): boolean {
+  return policy?.strategy === "blockDelete" || source === "override-incomplete";
 }
 
 /**

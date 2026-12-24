@@ -185,11 +185,6 @@ export type DiscriminatedUnionField = FormFieldBase & {
 
 export type EntityRefField = FormFieldBase & {
   readonly input: "entity-ref";
-  /**
-   * If true, the input also accepts cross-feature references like
-   * `auth:event:loggedIn`. Default is feature-local only.
-   */
-  readonly allowQualified?: boolean;
 };
 
 export type JsonReadonlyField = FormFieldBase & {

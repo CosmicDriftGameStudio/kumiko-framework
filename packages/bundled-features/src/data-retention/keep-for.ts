@@ -1,8 +1,7 @@
 // keepFor format parser: "30d" / "10y" / "6m" / "1w" / "24h" → cutoff instant.
 //
-// Not millisecond-precise — GDPR retention requirements use day/month
-// granularity. "6m" = 6×30d, "10y" = 10×365d. The cleanup job runs daily,
-// so a difference of a few days at the cutoff is acceptable.
+// Months and years are calendar units (UTC): a statutory "10y" must not end two or three
+// leap days early.
 //
 // The boot validator already checked the format against /^\d+[hdwmy]$/
 // — validate defensively again here for migration edge cases.
@@ -14,12 +13,12 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 
 const KEEP_FOR_PATTERN = /^(\d+)([hdwmy])$/;
 
-const UNIT_TO_DAYS: Readonly<Record<string, number>> = {
-  d: 1,
-  w: 7,
-  m: 30,
-  y: 365,
-} satisfies Readonly<Record<string, number>>;
+const CALENDAR_UNITS: Readonly<Record<string, "days" | "weeks" | "months" | "years">> = {
+  d: "days",
+  w: "weeks",
+  m: "months",
+  y: "years",
+};
 
 export class InvalidKeepForError extends Error {
   constructor(spec: string) {
@@ -53,11 +52,14 @@ export function computeCutoff(spec: string, now: Instant): Instant {
     return now.subtract({ hours: amount });
   }
 
-  const daysFactor = UNIT_TO_DAYS[unit];
-  if (daysFactor === undefined) {
+  const calendarUnit = CALENDAR_UNITS[unit];
+  if (calendarUnit === undefined) {
     throw new InvalidKeepForError(spec);
   }
-  return now.subtract({ hours: amount * daysFactor * 24 });
+  return now
+    .toZonedDateTimeISO("UTC")
+    .subtract({ [calendarUnit]: amount })
+    .toInstant();
 }
 
 /**

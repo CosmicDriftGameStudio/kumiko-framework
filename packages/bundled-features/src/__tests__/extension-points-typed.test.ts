@@ -12,6 +12,7 @@ import { createBillingFoundationFeature } from "../billing-foundation/feature.ts
 import { createChannelEmailFeature } from "../channel-email/feature.ts";
 import { createInMemoryTransport } from "../channel-email/types.ts";
 import { createCustomFieldsFeature } from "../custom-fields/feature.ts";
+import { createDataRetentionFeature } from "../data-retention/feature.ts";
 import { createDeliveryFeature } from "../delivery/feature.ts";
 import { createDocumentIngestFoundationFeature } from "../document-ingest-foundation/feature.ts";
 import { createFileDerivativesFeature } from "../file-derivatives/feature.ts";
@@ -56,6 +57,7 @@ const TYPED_EXTENSION_POINTS = [
   "assignableRole",
   "emailAppTransport",
   "tenantDestructionHold",
+  "retentionHold",
   "credentialRevoker",
   "accountClaimCleanup",
   "adminResetCleanup",
@@ -76,6 +78,7 @@ const DECLARING_FEATURE_DIRS = [
   "billing-foundation",
   "channel-email",
   "custom-fields",
+  "data-retention",
   "delivery",
   "document-ingest-foundation",
   "file-derivatives",
@@ -122,6 +125,7 @@ function allRegistrarExtensionNames(): readonly string[] {
       resolveEmail: async () => null,
     }),
     createCustomFieldsFeature(),
+    createDataRetentionFeature(),
     createDeliveryFeature(),
     createDocumentIngestFoundationFeature(),
     createFileDerivativesFeature(),

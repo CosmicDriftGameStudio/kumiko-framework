@@ -398,21 +398,6 @@ describe("renderApexPage", () => {
     expect(html).toContain("twitter:site");
   });
 
-  test("renders preconnect links", () => {
-    const html = renderApexPage(
-      page({
-        head: {
-          lang: "de",
-          title: "T",
-          description: "D",
-          preconnects: ["https://fonts.example.com", "https://api.example.com"],
-        },
-      }),
-    );
-    expect(html).toContain('<link rel="preconnect" href="https://fonts.example.com" />');
-    expect(html).toContain('<link rel="preconnect" href="https://api.example.com" />');
-  });
-
   test("hero screenshot includes apex lightbox chrome", () => {
     const html = renderApexPage(
       page({

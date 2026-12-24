@@ -86,8 +86,8 @@ describe("local cache sync bus", () => {
 describe("cache sync bus over a pub/sub signal", () => {
   test("publish reaches local subscribers synchronously and other processes via the channel", () => {
     const hub = createHub();
-    const busA = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL, originId: "a" });
-    const busB = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL, originId: "b" });
+    const busA = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL });
+    const busB = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL });
     const onA: unknown[] = [];
     const onB: unknown[] = [];
     busA.subscribe("t", (message) => onA.push(message));
@@ -101,8 +101,8 @@ describe("cache sync bus over a pub/sub signal", () => {
 
   test("remoteOnly reaches other processes but not local subscribers", () => {
     const hub = createHub();
-    const busA = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL, originId: "a" });
-    const busB = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL, originId: "b" });
+    const busA = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL });
+    const busB = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL });
     const onA: unknown[] = [];
     const onB: unknown[] = [];
     busA.subscribe("t", (message) => onA.push(message));
@@ -116,7 +116,7 @@ describe("cache sync bus over a pub/sub signal", () => {
 
   test("a process does not receive its own echo", () => {
     const hub = createHub();
-    const bus = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL, originId: "a" });
+    const bus = createCacheSyncBusOverSignal(hub.create(), { channel: CHANNEL });
     const seen: unknown[] = [];
     bus.subscribe("t", (message) => seen.push(message));
     bus.publish("t", 1);
@@ -125,7 +125,7 @@ describe("cache sync bus over a pub/sub signal", () => {
 
   test("malformed or foreign envelopes are dropped", () => {
     const signal = createFakeSignal(() => {});
-    const bus = createCacheSyncBusOverSignal(signal, { channel: CHANNEL, originId: "a" });
+    const bus = createCacheSyncBusOverSignal(signal, { channel: CHANNEL });
     const seen: unknown[] = [];
     bus.subscribe("t", (message) => seen.push(message));
 
@@ -149,7 +149,7 @@ describe("cache sync bus over a pub/sub signal", () => {
 
   test("unsubscribe stops remote delivery", () => {
     const signal = createFakeSignal(() => {});
-    const bus = createCacheSyncBusOverSignal(signal, { channel: CHANNEL, originId: "a" });
+    const bus = createCacheSyncBusOverSignal(signal, { channel: CHANNEL });
     const seen: unknown[] = [];
     const unsubscribe = bus.subscribe("t", (message) => seen.push(message));
     unsubscribe();
@@ -159,7 +159,7 @@ describe("cache sync bus over a pub/sub signal", () => {
 
   test("a throwing remote listener does not stop the others", () => {
     const signal = createFakeSignal(() => {});
-    const bus = createCacheSyncBusOverSignal(signal, { channel: CHANNEL, originId: "a" });
+    const bus = createCacheSyncBusOverSignal(signal, { channel: CHANNEL });
     const seen: unknown[] = [];
     bus.subscribe("t", () => {
       throw new Error("boom");

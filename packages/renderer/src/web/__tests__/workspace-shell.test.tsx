@@ -67,14 +67,12 @@ describe("resolveDefaultId", () => {
     workspace("driver"),
   ];
 
-  test.each<[string, WorkspaceSchema[], string | undefined, string | undefined]>([
-    ["preferred id wins when accessible", visible, "driver", "driver"],
-    ["preferred id ignored when not visible", visible, "ghost", "dispatch"],
-    ["default-flagged workspace without preference", visible, undefined, "dispatch"],
-    ["first visible when none is flagged", [workspace("a"), workspace("b")], undefined, "a"],
-    ["undefined when no workspaces are visible", [], undefined, undefined],
-  ])("%s", (_name, list, preferred, expected) => {
-    expect(resolveDefaultId(list, preferred)).toBe(expected);
+  test.each<[string, WorkspaceSchema[], string | undefined]>([
+    ["default-flagged workspace", visible, "dispatch"],
+    ["first visible when none is flagged", [workspace("a"), workspace("b")], "a"],
+    ["undefined when no workspaces are visible", [], undefined],
+  ])("%s", (_name, list, expected) => {
+    expect(resolveDefaultId(list)).toBe(expected);
   });
 });
 
@@ -221,11 +219,6 @@ describe("WorkspaceShell", () => {
     mountShell({ schema: { ...bmc, workspaces: undefined }, user: admin });
     expect(shownNavs()).toEqual(["System", "Orders", "Tours"]);
     expect(document.querySelector('[data-kumiko-layout="workspace-switcher"]')).toBeNull();
-  });
-
-  test("initialWorkspaceId picks a non-default workspace at mount", () => {
-    mountShell({ schema: bmc, user: admin, initialWorkspaceId: "dispatch" });
-    expect(activeWorkspace()).toBe("Cockpit");
   });
 
   test("navBadges pass through to their nav entry only", () => {

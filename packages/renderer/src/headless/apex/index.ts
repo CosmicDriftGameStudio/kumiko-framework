@@ -191,8 +191,6 @@ export type ApexHead = {
   readonly locale?: string;
   /** twitter:site — @handle for X/Twitter card. */
   readonly twitterSite?: string;
-  /** URLs for <link rel="preconnect"> hints (Core Web Vitals). */
-  readonly preconnects?: readonly string[];
   /** Arbitrary JSON-LD structured data (Schema.org). Rendered as-is into <script type="application/ld+json">. */
   readonly schemaJson?: Record<string, unknown>;
 };
@@ -505,9 +503,6 @@ export function renderApexHeadTags(head: ApexHead): string {
     head.twitterSite !== undefined
       ? `\n    <meta name="twitter:site" content="${escapeHtml(head.twitterSite)}" />`
       : "";
-  const preconnects = (head.preconnects ?? [])
-    .map((url) => `\n    <link rel="preconnect" href="${escapeHtml(url)}" />`)
-    .join("");
   const schema =
     head.schemaJson !== undefined
       ? `\n    <script type="application/ld+json">${scriptSafeJsonHtml(head.schemaJson)}</script>`
@@ -520,7 +515,7 @@ export function renderApexHeadTags(head: ApexHead): string {
     : "";
   return `<title>${escapeHtml(head.title)}</title>${metaDescription}
     <meta property="og:title" content="${escapeHtml(head.title)}" />${ogDescription}
-    <meta property="og:type" content="website" />${ogUrl}${ogImage}${siteName}${locale}${twitterCard}${twitterSite}${favicon}${canonical}${alternates}${robots}${preconnects}${schema}`;
+    <meta property="og:type" content="website" />${ogUrl}${ogImage}${siteName}${locale}${twitterCard}${twitterSite}${favicon}${canonical}${alternates}${robots}${schema}`;
 }
 
 export function renderApexPage(page: ApexPage): string {

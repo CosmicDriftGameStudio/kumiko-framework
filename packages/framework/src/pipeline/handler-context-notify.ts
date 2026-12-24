@@ -9,8 +9,8 @@ import { createDeferringNotify } from "./notify-scope.ts";
 
 type NotifyFactory = (notifyUser: SessionUser, notifyTenantId: TenantId) => NotifyFn;
 
-// DispatchContext.jobRunner is typed as the handleEvent-only JobRunnerRef but
-// holds the concrete runner at boot; narrow instead of casting.
+// JobRunnerRef declares dispatch as optional; the concrete runner always has it. Narrow instead of
+// casting.
 function isNotifyJobDispatcher(runner: unknown): runner is NotifyJobDispatcher {
   return (
     typeof runner === "object" &&

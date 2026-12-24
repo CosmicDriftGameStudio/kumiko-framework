@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { CSRF_HEADER_NAME } from "@cosmicdrift/kumiko-renderer/live";
 import {
   AuthRequestError,
@@ -19,30 +19,19 @@ import {
   switchTenant,
   verifyEmail,
 } from "../auth-client.ts";
+import { emailPasswordClient } from "../client-plugin.ts";
 import { STATIC_NETWORK_REASON } from "../static-client.ts";
-import { installFetchMock } from "./fetch-mock.ts";
+import {
+  answerWith,
+  emptyResponse,
+  installFetchMock,
+  jsonResponse,
+  networkFailure,
+} from "./fetch-mock.ts";
 
 const CSRF_TOKEN = "csrf-test-token";
 
 type Respond = () => Response;
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status });
-}
-
-function emptyResponse(status: number): Respond {
-  return () => new Response(null, { status });
-}
-
-function networkFailure(): never {
-  throw new TypeError("Failed to fetch");
-}
-
-function answerWith(respond: Respond = emptyResponse(200)) {
-  const fetchMock = mock(async () => respond());
-  globalThis.fetch = fetchMock as unknown as typeof fetch;
-  return fetchMock;
-}
 
 function withCsrfDocument(): void {
   (globalThis as { document?: { cookie: string } }).document = {
@@ -430,5 +419,53 @@ describe("confirmEmailChange retryable", () => {
     answerWith(respond);
 
     expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable });
+  });
+});
+
+describe.each([
+  ["auth-email-password:request-password-reset", "/api/auth/request-password-reset"],
+  ["auth-email-password:request-email-verification", "/api/auth/request-email-verification"],
+])("client action %s", (name, endpoint) => {
+  const { clientActions } = emailPasswordClient();
+  const runAction = (payload: Record<string, unknown>) => {
+    const action = clientActions[name];
+    if (action === undefined) throw new Error(`client action ${name} is not registered`);
+    return action(payload);
+  };
+
+  test("posts the payload email and reports success", async () => {
+    const fetchMock = answerWith();
+
+    expect(await runAction({ email: EMAIL })).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      endpoint,
+      expect.objectContaining({ body: JSON.stringify({ email: EMAIL }) }),
+    );
+  });
+
+  test.each([[{}], [{ email: 42 }], [{ email: "" }]])(
+    "rejects the payload %p without calling the server",
+    async (payload) => {
+      const fetchMock = answerWith();
+
+      expect(await runAction(payload)).toEqual({
+        ok: false,
+        message: "auth.errors.invalidBody",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each<[string, Respond, string]>([
+    ["a rate limit", () => jsonResponse({ error: {} }, 429), "auth.errors.tooManyRequests"],
+    [
+      "any other server failure",
+      () => jsonResponse({ error: { code: "internal" } }, 500),
+      "auth.errors.unknownError",
+    ],
+  ])("maps %s to its message", async (_case, respond, message) => {
+    answerWith(respond);
+
+    expect(await runAction({ email: EMAIL })).toEqual({ ok: false, message });
   });
 });

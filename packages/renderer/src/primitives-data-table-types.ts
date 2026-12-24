@@ -126,11 +126,6 @@ export type DataTableProps = {
    *  unless the column has a custom renderer that reads `onChange`. */
   readonly onCellChange?: (rowId: string, field: string, value: unknown) => void;
   readonly cellEditor?: (row: ListRowViewModel, field: string) => DataTableCellEditor | undefined;
-  /** Overrides the row `data-testid` (default `row-${row.id}`) — for a
-   *  screen that already has its own DOM-test/e2e naming scheme. */
-  readonly getRowTestId?: (row: ListRowViewModel) => string;
-  /** Overrides the cell `data-testid` (default `cell-${row.id}-${field}`). */
-  readonly getCellTestId?: (row: ListRowViewModel, field: string) => string;
   /** Drops the table's own rounded/border/card background — for a host
    *  that already provides the surrounding boundary (a tab panel)
    *  and would otherwise show a card nested inside that boundary. Default

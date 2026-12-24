@@ -214,6 +214,7 @@ const EXT_EXTERNAL_RESOURCE: "externalResource"; // `externalResource` — exter
 const EXT_FILE_PROVIDER: "fileProvider"; // `fileProvider` — file-storage provider plugin selection (file-foundation).
 const EXT_INFRA_RESOURCE: "infraResource"; // `infraResource` — Pulumi-managed per-tenant resource tenant-destroy hook (custom domain, cert-manager issuer, dedicated pod/volume).
 const EXT_PRINCIPAL_STATUS: "principalStatus"; // `principalStatus` — "is this principal blocked from signing in" contract, consulted by the active-membership building block; fulfilled by the bundled `user` feature.
+const EXT_RETENTION_HOLD: "retentionHold"; // `retentionHold` — which rows a tenant must still keep under a blockDelete retention, fulfilled by the bundled `data-retention` feature and asked by the soft-delete cleanup before it purges.
 const EXT_SEARCH_ADAPTER: "searchAdapter"; // `searchAdapter` — search-index tenant-destroy hook (Meilisearch index cleanup on tenant-destroy).
 const EXT_STORAGE_PROVIDER: "storageProvider"; // `storageProvider` — file-storage-plugin tenant-destroy hook.
 const EXT_TENANT_DATA: "tenantData"; // `tenantData` — per-entity tenant-destroy hooks (GDPR + end of data processing agreement).
@@ -304,7 +305,7 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   successFacts?: ActionFormSuccessFact[]; // Key figures from the handler's success payload, shown in the success box while the screen stays put (e.g. charged/skipped/failed of a batch run).
   successItems?: ActionFormSuccessItems; // One hint per entry of a success-payload array, each with its own link (e.g. "this file is already in the inbox" with "Open" per uploaded file).
   preview?: ActionFormPreview; // Preview of what the submit will do, computed by a query from the current form values.
-  typeToConfirm?: string | { field: string; inputField?: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
+  typeToConfirm?: string | { field: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
   valueDisplay?: "form" | "text"; // "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill).
   resetOnSuccess?: boolean; // Reset the form to its initial values after a successful submit (prefill kept, typed values cleared).
   load?: ActionFormLoad; // Load the initial values from a query.
@@ -349,6 +350,10 @@ type BeforeTransactionResult<TPrepared = unknown> = // Outcome of a write handle
   }
   | WriteFailure
 ;
+type BlockDeleteWindow = { // `referenceField` null means the entity's retention cannot date any row: all of its rows stay.
+  referenceField: string | null;
+  cutoff: Temporal.Instant;
+};
 type BootOptionName = "mail" | "kmsMode" | "fileStorage" | "billing" | "featureToggles" | "rateLimit"; // runProdApp options a stack can depend on; runProdApp checks the set at boot.
 type BootRule = {
   id: string;
@@ -693,7 +698,6 @@ type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   mutedRowField?: string; // Row field (boolean): a row with a true value is drawn entirely in the muted text colour.
   trash?: EntityListTrash; // Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action.
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field.
-  rowRenderer?: PlatformComponent;
   rowActions?: ListRowAction[]; // Per-row actions, rendered as an actions column on the right.
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
@@ -715,10 +719,9 @@ type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   createIcon?: IconKey; // Icon of the create button, default "plus".
   createCap?: string; // `CapSpec.id` of a `cap-overview` cap this list's create counts against.
   createVariant?: "primary" | "secondary"; // Emphasis of the create button next to the list header, default "primary".
-  createPlacement?: "header" | "toolbar"; // "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header.
   toolbarSort?: true; // From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable.
   narrowFacets?: ListNarrowFacets; // "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged.
-  toolbarActionsPlacement?: ListToolbarActionsPlacement; // "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header.
+  toolbarActionsPlacement?: ListToolbarActionsPlacement; // "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select, instead of standing in the page header.
   pageHelp?: PageHelpSpec; // General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections.
   itemNounKey?: string; // i18n key of the plural noun for the list size in the phone sort line (`{count}` pluralised).
   searchPlaceholder?: string; // i18n key for the search field placeholder (default `kumiko.list.search-placeholder`).
@@ -1535,7 +1538,6 @@ type ProjectionListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   rowToneField?: string; // Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned.
   mutedRowField?: string; // Row field (boolean): a row with a true value is drawn entirely in the muted text colour.
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, merged into the query rows; see `ListRowDecoration`.
-  rowRenderer?: PlatformComponent;
   rowActions?: ListRowAction[];
   rowLink?: Pick<Extract<DashboardListRowLink, { screenField: string; }>, "screenField" | "paramsField">; // A tap or click anywhere on a row opens the screen the row names in `screenField` (qualified screen name), parametrized by the row's `paramsField` object like a column's `linkScreenField`.
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
@@ -1730,6 +1732,9 @@ type RetentionDef = {
   keepFor: string;
   strategy: "hardDelete" | "softDelete" | "anonymize" | "blockDelete";
   reference?: string;
+};
+type RetentionHoldPlugin = {
+  blockDeleteWindowsOfTenant: (args: { db: DbRunner; registry: Registry; tenantId: TenantId; now: Temporal.Instant; }) => Promise<ReadonlyMap<string, BlockDeleteWindow>>; // Per blockDelete entity of the tenant: only rows with referenceField < cutoff may go.
 };
 type RoleAccessPersonalData = "public-intake";
 type RoleAccessRule = {

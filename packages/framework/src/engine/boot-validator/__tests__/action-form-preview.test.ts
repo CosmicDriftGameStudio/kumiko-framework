@@ -4,7 +4,7 @@ import { booting, stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts"
 import { type Loose, screenFrom } from "./_screen-fixtures.ts";
 
 const TEXT = { type: "text" };
-const FIELDS = { status: TEXT, note: TEXT, count: { type: "number" }, confirmName: TEXT };
+const FIELDS = { status: TEXT, note: TEXT, count: { type: "number" } };
 
 /** Boots an actionForm over the query item:preview; every field is in the layout. */
 const form = (screen: Loose, fields: Loose = FIELDS) =>
@@ -75,7 +75,7 @@ describe("actionForm preview", () => {
   test.each<[RegExp, () => void]>([
     [/Screen "set-status" \(actionForm\) preview/, preview({ query: "shop:query:item:nope" })],
     [
-      /sends field "owner".*Form fields: confirmName, count, note, status/,
+      /sends field "owner".*Form fields: count, note, status/,
       preview({ fields: ["status", "owner"] }),
     ],
     [/fact "count" needs label/, preview({ facts: [{ field: "count" }] })],
@@ -147,12 +147,9 @@ describe("actionForm fieldLabels byField", () => {
 });
 
 describe("actionForm typeToConfirm", () => {
-  const typed = (inputField: string) => ({ field: "status", inputField });
-
   test.each<[string, unknown]>([
     ["a fixed text", "DELETE"],
     ["an existing field", { field: "status" }],
-    ["an existing text inputField", typed("confirmName")],
   ])("accepts %s", (_name, typeToConfirm) => {
     expect(form({ typeToConfirm })).not.toThrow();
   });
@@ -160,27 +157,9 @@ describe("actionForm typeToConfirm", () => {
   test.each<[RegExp, unknown]>([
     [/typeToConfirm is an empty or whitespace-only string/, ""],
     [/typeToConfirm is an empty or whitespace-only string/, "   "],
-    [
-      /typeToConfirm names field "nope".*Form fields: confirmName, count, note, status/,
-      { field: "nope" },
-    ],
+    [/typeToConfirm names field "nope".*Form fields: count, note, status/, { field: "nope" }],
     [/typeToConfirm names field "count" of type "number"/, { field: "count" }],
-    [/inputField "count" has type "number"/, typed("count")],
-    [/inputField "nope" is not a field of the form/, typed("nope")],
-    // The value would confirm itself.
-    [/uses "status" as field and as inputField/, typed("status")],
   ])("rejects %p", (message, typeToConfirm) => {
     expect(form({ typeToConfirm })).toThrow(message);
-  });
-
-  test.each<[string, unknown[]]>([
-    ["absent", ["status"]],
-    ["read-only", ["status", { field: "confirmName", readOnly: true }]],
-    ["hidden", ["status", { field: "confirmName", visible: false }]],
-  ])("rejects an inputField that is %s in the layout", (_name, fields) => {
-    const layout = { sections: [{ title: "Status", fields }] };
-    expect(form({ typeToConfirm: typed("confirmName"), layout })).toThrow(
-      /inputField "confirmName" is not shown as an editable field/,
-    );
   });
 });

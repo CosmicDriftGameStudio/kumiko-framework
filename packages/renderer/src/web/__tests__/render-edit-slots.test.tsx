@@ -126,22 +126,15 @@ describe("RenderEdit slots.footer", () => {
     expect(slot().textContent).toContain("dirty=true");
   });
 
-  // The wizard pins only its submit button above the mobile keyboard; a footer-slot mount has
-  // no type="submit" of its own, so `footerPrimary` is how it opts into the pinned group.
-  test.each([
-    ["with footerPrimary in the pinned primary group", true],
-    ["without it in the secondary group", false],
-  ])("a wizard follows the step in the slot, %s", async (_group, footerPrimary) => {
-    const footer = inSlot("footer");
-    const slots = { ...footer.slots, ...(footerPrimary && { footerPrimary }) };
-    mount({ ...newOrder, screen: wizardScreen({}, { slots }) }, { extensions });
+  // The wizard pins only its submit button above the mobile keyboard.
+  test("a wizard follows the step in the slot, in the secondary group", async () => {
+    mount({ ...newOrder, screen: wizardScreen({}, inSlot("footer")) }, { extensions });
     expect(slot().textContent).toContain("step=0 last=false");
 
     await submitForm();
     expect(slot().textContent).toContain("step=1 last=true");
-    const [holder, other] = footerPrimary ? [actions(), secondary()] : [secondary(), actions()];
-    within(holder).getByTestId("slot");
-    expect(within(other).queryByTestId("slot")).toBeNull();
+    within(secondary()).getByTestId("slot");
+    expect(within(actions()).queryByTestId("slot")).toBeNull();
     within(actions()).getByTestId("render-edit-submit");
     within(secondary()).getByTestId("render-edit-wizard-back");
     expect(actions().className).toContain("max-sm:fixed");

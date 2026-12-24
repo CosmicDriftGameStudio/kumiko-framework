@@ -156,8 +156,6 @@ export interface CodemodCliConfig {
   // projectRoot: nearest ancestor of the target with a Biome config, else the target itself.
   readonly transform: (source: string, filePath: string, projectRoot: string) => CodemodResult;
   readonly isSkippedPath: (file: string) => boolean;
-  // Exact file names (e.g. package.json) handed to transform next to the .ts/.tsx sources.
-  readonly extraFileNames?: readonly string[];
   // File extensions (e.g. ".css") handed to transform next to the .ts/.tsx sources.
   readonly extraExtensions?: readonly string[];
 }
@@ -234,7 +232,6 @@ export async function runCodemod(
   const files = collectSourceFiles(options.paths, {
     isMigratableFile: (name) =>
       isSourceFileName(name) ||
-      (config.extraFileNames?.includes(name) ?? false) ||
       (config.extraExtensions?.some((extension) => name.endsWith(extension)) ?? false),
   }).filter((file) => !(file.includes("/__tests__/fixtures/") || config.isSkippedPath(file)));
   const { rewrites, manual, changedFiles } = transformFiles(

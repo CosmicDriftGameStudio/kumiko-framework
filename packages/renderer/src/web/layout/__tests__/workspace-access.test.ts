@@ -1,7 +1,7 @@
 // Pure-logic tests for workspace-shell.
 //
 // filterByAccess (role filtering + sorting), resolveDefaultId
-// (preferred > default > first), firstNavScreenId (first nav with a screen).
+// (default > first), firstNavScreenId (first nav with a screen).
 // Pure, no DOM.
 
 import { describe, expect, test } from "bun:test";
@@ -42,29 +42,14 @@ describe("filterByAccess", () => {
 });
 
 describe("resolveDefaultId", () => {
-  test("preferred wins when visible", () => {
-    expect(resolveDefaultId([ws({ id: "a", label: "A" }), ws({ id: "b", label: "B" })], "b")).toBe(
-      "b",
-    );
-  });
-
-  test("default flag when no preferred", () => {
+  test("the default flag wins", () => {
     expect(
-      resolveDefaultId(
-        [ws({ id: "a", label: "A" }), ws({ id: "b", label: "B", default: true })],
-        undefined,
-      ),
+      resolveDefaultId([ws({ id: "a", label: "A" }), ws({ id: "b", label: "B", default: true })]),
     ).toBe("b");
   });
 
   test("first visible as fallback", () => {
-    expect(
-      resolveDefaultId([ws({ id: "a", label: "A" }), ws({ id: "b", label: "B" })], undefined),
-    ).toBe("a");
-  });
-
-  test("preferred not visible → fallback (here: first)", () => {
-    expect(resolveDefaultId([ws({ id: "a", label: "A" })], "nonexistent")).toBe("a");
+    expect(resolveDefaultId([ws({ id: "a", label: "A" }), ws({ id: "b", label: "B" })])).toBe("a");
   });
 });
 

@@ -71,12 +71,6 @@ test("a gallery of one has neither navigation nor position", () => {
   expect(screen.queryByText("1 / 1")).toBeNull();
 });
 
-test("showPosition=false hides the position but keeps the navigation", () => {
-  showGallery(0, { showPosition: false });
-  expect(screen.queryByText("1 / 3")).toBeNull();
-  expect(screen.queryByLabelText("Next image")).not.toBeNull();
-});
-
 test.each([
   ["single image", showSingle],
   ["gallery", (props: Partial<LightboxProps>) => showGallery(1, props)],

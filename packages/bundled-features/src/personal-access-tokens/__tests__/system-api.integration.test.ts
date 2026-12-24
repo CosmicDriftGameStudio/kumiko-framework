@@ -2,7 +2,7 @@
 // `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch. The app
 // allows no other kind.
 import { describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { type DbTx, executeRawQuery, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   type SessionUser,
@@ -10,7 +10,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { storedEvents, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { storedEvents, userOfNewTenant, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { USER_STATUS } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { mintPatToken } from "../hash.ts";
@@ -187,11 +187,29 @@ describe("rekey", () => {
     expect([await mcpStatus(rawToken), await mcpStatus(issued.rawToken)]).toEqual([200, 401]);
   });
 
-  test("two in parallel for one token: exactly one wins", async () => {
+  test("two that both read the old secret: exactly one wins", async () => {
     const owner = await member();
     const { tokenId } = await minted(issue(owner));
-    const results = await Promise.all([rekey(owner, tokenId), rekey(owner, tokenId)]);
+    const updatesWaitingForTheRow = () =>
+      executeRawQuery(
+        stack.db,
+        `SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        [],
+      );
+    let rekeys: Promise<unknown>[] = [];
+    // The lock lets both read the row and stops both at the update. Without it one can finish
+    // before the other reads, and then both rightly succeed, one after the other.
+    await stack.db.begin(async (tx: DbTx) => {
+      await executeRawQuery(tx, "SELECT 1 FROM store_api_tokens WHERE id = $1 FOR UPDATE", [
+        tokenId,
+      ]);
+      rekeys = [rekey(owner, tokenId), rekey(owner, tokenId)];
+      await waitFor(async () => (await updatesWaitingForTheRow()).length === 2);
+    });
+    const results = await Promise.all(rekeys);
     expect(results.filter(isMinted)).toHaveLength(1);
+    expect(results).toContain(`refused: ${PatErrors.tokenNotActive}`);
   });
 
   test("is refused once the member is no longer active in the tenant", async () => {

@@ -138,11 +138,15 @@ describe("forget-subject for one record, with tenants and their retention polici
       metadata: { userId: id },
     });
 
-  const holdRowsOf = (entityName: string) =>
+  const HOLDING_OVERRIDES = [
+    ["a tenant override to blockDelete", { keepFor: "10y", strategy: "blockDelete" }],
+    ["an unreadable tenant override", { keepFor: "10 years", strategy: "blockDelete" }],
+  ] as const;
+  const holdRowsOf = (entityName: string, override: object) =>
     seedRowViaEventStore(stack.db, tenantRetentionOverrideTable, {
       tenantId: dpo.tenantId,
       entityName,
-      config: JSON.stringify({ keepFor: "10y", strategy: "blockDelete" }),
+      config: JSON.stringify(override),
       reason: "legal hold",
     });
 
@@ -197,33 +201,39 @@ describe("forget-subject for one record, with tenants and their retention polici
     ]);
   });
 
-  test("a tenant override to blockDelete refuses the shred of that entity only", async () => {
-    const id = await create("note", { body: "invoice text" });
-    const unheldId = await create("support-note", { body: "not under hold" });
-    await holdRowsOf("note");
+  test.each(HOLDING_OVERRIDES)(
+    "%s refuses the shred of that entity only",
+    async (_case, override) => {
+      const id = await create("note", { body: "invoice text" });
+      const unheldId = await create("support-note", { body: "not under hold" });
+      await holdRowsOf("note", override);
 
-    expect(await refusal(recordSubject("note", id))).toBe(RETENTION_REFUSAL);
-    expect(await suite.auditTrail()).toEqual([
-      denied("record", TARGET_RECORD_RETENTION_BLOCK_DELETE),
-    ]);
-    await forget(recordSubject("support-note", unheldId));
-  });
+      expect(await refusal(recordSubject("note", id))).toBe(RETENTION_REFUSAL);
+      expect(await suite.auditTrail()).toEqual([
+        denied("record", TARGET_RECORD_RETENTION_BLOCK_DELETE),
+      ]);
+      await forget(recordSubject("support-note", unheldId));
+    },
+  );
 
   test("without an override the shred goes through", async () => {
     const id = await create("note", { body: "invoice text" });
     expect(await forget(recordSubject("note", id))).toBe(`record:note:${id}`);
   });
 
-  test("a tenant override to blockDelete keeps a forgotten user's row, not the key", async () => {
-    const id = await create("subscriber", { email: "reader@example.com" });
-    await holdRowsOf("subscriber");
+  test.each(HOLDING_OVERRIDES)(
+    "%s keeps a forgotten user's row, not the key",
+    async (_case, override) => {
+      const id = await create("subscriber", { email: "reader@example.com" });
+      await holdRowsOf("subscriber", override);
 
-    await forget(userSubject(id));
+      await forget(userSubject(id));
 
-    expect(await rowCount("subscriber", id)).toBe(1);
-    await suite.eraseKeys();
-    expect(await suite.keyState(userSubject(id))).toBe("erased");
-  });
+      expect(await rowCount("subscriber", id)).toBe(1);
+      await suite.eraseKeys();
+      expect(await suite.keyState(userSubject(id))).toBe("erased");
+    },
+  );
 });
 
 describe('forget-subject for fields that belong to the record itself (whenAbsent: "self")', () => {

@@ -58,8 +58,8 @@ const Swatch = ({ value, column, onChange }: ColumnRendererProps) => (
 );
 
 describe("DataTable cells", () => {
-  test("rows and cells have testIds for E2E tests, which the caller can replace", () => {
-    const { unmount } = show({
+  test("rows and cells have testIds for E2E tests", () => {
+    show({
       columns: [col("name"), col("active", { type: "boolean" })],
       rows: rowsOf({ name: "Ada", active: true }),
     });
@@ -68,13 +68,6 @@ describe("DataTable cells", () => {
       "Ada",
       "Yes",
     ]);
-    unmount();
-    show({
-      getRowTestId: (row) => `own-row-${row.id}`,
-      getCellTestId: (row, field) => `own-cell-${row.id}-${field}`,
-    });
-    expect([text("own-row-r1"), text("own-cell-r1-name")]).toEqual(["Ada", "Ada"]);
-    expect(absent("row-r1")).toBe(true);
   });
 
   test.each([false, true])(

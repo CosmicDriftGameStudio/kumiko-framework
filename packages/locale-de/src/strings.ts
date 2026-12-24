@@ -2072,6 +2072,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptTitle": "Es bleibt, wie es ist",
   "mail.unsubscribe.keptMessage": "Du hast nichts geändert. Die E-Mails kommen wie bisher.",
   "mail.unsubscribe.topicDoneTitle": "Erledigt. {topic} kommt nicht mehr per E-Mail.",
+  "mail.unsubscribe.topicDoneElsewhereTitle":
+    "Gespeichert. {topic} kommt aus dieser Verwaltung weiter per E-Mail.",
   "mail.unsubscribe.undoButtonImmediate": "Wieder einschalten",
   "mail.unsubscribe.undoButtonWhenUnread": "Wieder einschalten wie vorher: nur wenn ungelesen",
   "mail.unsubscribe.undoButtonPrevious": "Wieder einschalten, wie vorher",

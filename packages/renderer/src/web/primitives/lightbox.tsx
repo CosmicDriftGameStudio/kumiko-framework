@@ -13,7 +13,7 @@ const ROUND_BUTTON_CLASS =
 const NAV_BUTTON_CLASS = cn("absolute top-1/2 -translate-y-1/2", ROUND_BUTTON_CLASS);
 
 export function DefaultLightbox(props: LightboxProps): ReactNode {
-  const { open, onOpenChange, testId, actions, showPosition = true } = props;
+  const { open, onOpenChange, testId, actions } = props;
   const t = useTranslation();
 
   const images: readonly LightboxImage[] =
@@ -80,11 +80,9 @@ export function DefaultLightbox(props: LightboxProps): ReactNode {
           >
             <ChevronRight className="size-5" />
           </button>
-          {showPosition && (
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-card px-3 py-1 text-xs text-foreground shadow-sm">
-              {t("kumiko.lightbox.position", { current: index + 1, total })}
-            </div>
-          )}
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-card px-3 py-1 text-xs text-foreground shadow-sm">
+            {t("kumiko.lightbox.position", { current: index + 1, total })}
+          </div>
         </>
       )}
       {actions !== undefined && (

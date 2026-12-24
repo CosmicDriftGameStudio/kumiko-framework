@@ -135,9 +135,9 @@ export function retentionSuite({ features = [], ...options }: SuiteOptions = {})
             now,
             ...overrides,
           }),
-        async runCleanupJob() {
+        async runCleanupJob(job = "data-retention:job:retention-cleanup") {
           jobTenants = [tenantId];
-          await runJob(stack, "data-retention:job:retention-cleanup");
+          await runJob(stack, job);
         },
       };
     },

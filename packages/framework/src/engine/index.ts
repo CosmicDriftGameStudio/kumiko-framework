@@ -309,6 +309,7 @@ export {
   EXT_FILE_PROVIDER,
   EXT_INFRA_RESOURCE,
   EXT_PRINCIPAL_STATUS,
+  EXT_RETENTION_HOLD,
   EXT_SEARCH_ADAPTER,
   EXT_STORAGE_PROVIDER,
   EXT_TENANT_DATA,
@@ -455,6 +456,7 @@ export { readClaim } from "./read-claim.ts";
 export { registeredEntityExecutor } from "./registered-entity-executor.ts";
 export { createRegistry } from "./registry.ts";
 export { resolveNamedListFilters } from "./resolve-named-list-filters.ts";
+export type { BlockDeleteWindow, RetentionHoldPlugin } from "./retention-hold.ts";
 export type { AssignableAppRoles } from "./role-assignment.ts";
 export {
   assignableAppRolesFromUsages,

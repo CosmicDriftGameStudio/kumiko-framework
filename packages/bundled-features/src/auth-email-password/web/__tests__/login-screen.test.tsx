@@ -2,62 +2,50 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { login } from "../auth-client.ts";
+import { screen, waitFor } from "@testing-library/react";
+import { type LoginResult, login } from "../auth-client.ts";
 import { LoginScreen } from "../login-screen.tsx";
-import type { SessionApi } from "../session.tsx";
-import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
+import {
+  PasskeyLoginCapabilityProvider,
+  type PasskeyLoginResult,
+} from "../passkey-login-capability.tsx";
+import { answerWith, installFetchMock, jsonResponse, networkFailure } from "./fetch-mock.ts";
+import {
+  alertText,
+  clickButton,
+  fillIn,
+  hrefOfLink,
+  installLocationMocks,
+  isDisabled,
+  openAddress,
+  renderWithProviders,
+  signedOutSession,
+} from "./test-utils.tsx";
 
-const requestEmailVerificationMock = mock<() => Promise<unknown>>(() => Promise.resolve());
+const requestEmailVerification = mock<() => Promise<unknown>>();
 mockModuleForFile(
   fileURLToPath(new URL("../auth-client.ts", import.meta.url)),
   await import("../auth-client.ts"),
-  { requestEmailVerification: requestEmailVerificationMock },
+  { requestEmailVerification },
 );
 
-type LoginResult = Awaited<ReturnType<SessionApi["login"]>>;
-
-function sessionReturning(result: LoginResult) {
-  return makeSessionApi({
-    status: "unauthenticated",
-    user: null,
-    login: mock<SessionApi["login"]>(async () => result),
-  });
-}
-
-function failingSession(reason: string) {
-  return sessionReturning({ kind: "failure", error: { reason } });
-}
-
-function typeEmail(email: string): void {
-  fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: email } });
-}
-
-function submitLogin(email = "a@b.c", password = "x"): void {
-  typeEmail(email);
-  fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: password } });
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-}
-
-async function expectAlert(text: string): Promise<void> {
-  await waitFor(() => {
-    expect(screen.getByRole("alert").textContent).toContain(text);
-  });
-}
-
-function hrefOfLink(name: string | RegExp): string | null {
-  return screen.getByRole("link", { name }).getAttribute("href");
-}
+installFetchMock();
+const pageLoads = installLocationMocks();
 
 const FORGOT = /Forgot password/i;
 const UNLOCK = /Unlock account/i;
 
-describe("LoginScreen", () => {
-  beforeEach(() => {
-    requestEmailVerificationMock.mockReset();
-  });
+const sessionReturning = (result: LoginResult) => signedOutSession(mock(async () => result));
+const failingSession = (reason: string) => sessionReturning({ kind: "failure", error: { reason } });
 
-  test("renders translated title + email + password labels (de)", () => {
+function submitLogin(email = "a@b.c", password = "x"): void {
+  fillIn(/^Email/, email);
+  fillIn(/^Password/, password);
+  clickButton("Sign in");
+}
+
+describe("the password form", () => {
+  test("shows the translated title, email, password and button", () => {
     renderWithProviders(<LoginScreen />);
     screen.getByRole("heading", { name: "Sign in" });
     screen.getByLabelText(/^Email/);
@@ -65,73 +53,46 @@ describe("LoginScreen", () => {
     screen.getByRole("button", { name: "Sign in" });
   });
 
-  test("submit calls session.login with form values", async () => {
-    const session = makeSessionApi({ status: "unauthenticated", user: null });
+  test("submit calls session.login with the form values", async () => {
+    const { session } = renderWithProviders(<LoginScreen />, { session: signedOutSession() });
+
+    submitLogin("demo@example.com", "secret");
+
+    await waitFor(() =>
+      expect(session.login).toHaveBeenCalledWith({ email: "demo@example.com", password: "secret" }),
+    );
+  });
+
+  test("the server's landingPath wins after a successful login", async () => {
+    const user = { id: "u1", tenantId: "t1", roles: [] };
+    const session = sessionReturning({
+      kind: "success",
+      data: { token: "t", user, landingPath: "/app/home" },
+    });
     renderWithProviders(<LoginScreen />, { session });
 
     submitLogin("demo@example.com", "secret");
 
-    await waitFor(() => {
-      expect(session.login).toHaveBeenCalledWith({
-        email: "demo@example.com",
-        password: "secret",
-      });
-    });
-  });
-
-  test("server landingPath wins after a successful login", async () => {
-    const originalReplace = window.location.replace;
-    const replaceMock = mock((_url: string | URL): void => {});
-    window.location.replace = replaceMock as typeof window.location.replace;
-    try {
-      const session = sessionReturning({
-        kind: "success",
-        data: {
-          token: "t",
-          user: { id: "u1", tenantId: "t1", roles: [] },
-          landingPath: "/app/home",
-        },
-      });
-      renderWithProviders(<LoginScreen />, { session });
-
-      submitLogin("demo@example.com", "secret");
-
-      await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/app/home"));
-    } finally {
-      window.location.replace = originalReplace;
-    }
+    await waitFor(() => expect(pageLoads.replace).toHaveBeenCalledWith("/app/home"));
   });
 
   test("an unreachable server shows an error and leaves the form usable", async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = Object.assign(() => Promise.reject(new TypeError("Failed to fetch")), {
-      preconnect: originalFetch.preconnect,
-    });
-    try {
-      const session = makeSessionApi({
-        status: "unauthenticated",
-        user: null,
-        login: mock<SessionApi["login"]>(login),
-      });
-      renderWithProviders(<LoginScreen />, { session });
+    answerWith(networkFailure);
+    renderWithProviders(<LoginScreen />, { session: signedOutSession(login) });
 
-      submitLogin();
+    submitLogin();
 
-      await expectAlert("Login failed.");
-      expect(screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled")).toBe(false);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    await waitFor(() => expect(alertText()).toContain("Login failed."));
+    expect(isDisabled("Sign in")).toBe(false);
   });
 
-  test("invalid_credentials → renders translated error message", async () => {
+  test("invalid_credentials → exactly the translated message, no resend button", async () => {
     renderWithProviders(<LoginScreen />, { session: failingSession("invalid_credentials") });
 
     submitLogin("wrong@example.com");
 
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toBe("Invalid email or password.");
-    });
+    expect((await screen.findByRole("alert")).textContent).toBe("Invalid email or password.");
+    expect(screen.queryByRole("button", { name: /Send verification email again/ })).toBeNull();
   });
 
   test.each<[string, LoginResult, string]>([
@@ -168,23 +129,21 @@ describe("LoginScreen", () => {
 
     submitLogin();
 
-    await expectAlert(text);
+    await waitFor(() => expect(alertText()).toContain(text));
   });
 
-  test("mfa-challenge with onMfaChallenge fires token", async () => {
-    const onMfaChallenge = mock<(t: string) => void>();
+  test("mfa-challenge with onMfaChallenge hands over the token", async () => {
+    const onMfaChallenge = mock<(challengeToken: string) => void>();
     const session = sessionReturning({ kind: "mfa-challenge", challengeToken: "chal-1" });
     renderWithProviders(<LoginScreen onMfaChallenge={onMfaChallenge} />, { session });
 
     submitLogin();
 
-    await waitFor(() => {
-      expect(onMfaChallenge).toHaveBeenCalledWith("chal-1");
-    });
+    await waitFor(() => expect(onMfaChallenge).toHaveBeenCalledWith("chal-1"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test("mfa-setup-required with onMfaSetupRequired fires token and account label", async () => {
+  test("mfa-setup-required with onMfaSetupRequired hands over token and account", async () => {
     const onMfaSetupRequired = mock<(preauthSetupToken: string, accountLabel: string) => void>();
     const session = sessionReturning({
       kind: "mfa-setup-required",
@@ -194,36 +153,91 @@ describe("LoginScreen", () => {
 
     submitLogin();
 
-    await waitFor(() => {
-      expect(onMfaSetupRequired).toHaveBeenCalledWith("setup-token-value", "a@b.c");
-    });
+    await waitFor(() =>
+      expect(onMfaSetupRequired).toHaveBeenCalledWith("setup-token-value", "a@b.c"),
+    );
+  });
+});
+
+describe("resend verification on email_not_verified", () => {
+  const RESEND = "Send verification email again";
+
+  beforeEach(() => {
+    requestEmailVerification.mockReset();
+    renderWithProviders(<LoginScreen />, { session: failingSession("email_not_verified") });
   });
 
-  test("forgotPasswordHref prop → Link renders with the correct href", () => {
+  async function loginUnverified(): Promise<void> {
+    submitLogin("demo@example.com", "secret");
+    await screen.findByRole("alert");
+  }
+
+  test("the button appears only after the failure", async () => {
+    expect(screen.queryByRole("button", { name: RESEND })).toBeNull();
+    await loginUnverified();
+    screen.getByRole("button", { name: RESEND });
+  });
+
+  test("click → requests the mail for the form's email and confirms it", async () => {
+    requestEmailVerification.mockResolvedValueOnce({ ok: true });
+    await loginUnverified();
+
+    clickButton(RESEND);
+
+    await waitFor(() => expect(requestEmailVerification).toHaveBeenCalledWith("demo@example.com"));
+    // A banner with variant="info" has no role, so find it by text
+    await screen.findByText("We've sent you a new verification email.");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("rate_limited → inline hint next to the original error", async () => {
+    requestEmailVerification.mockResolvedValueOnce({
+      ok: false,
+      error: { reason: "rate_limited" },
+    });
+    await loginUnverified();
+
+    clickButton(RESEND);
+
+    await waitFor(() => expect(alertText()).toContain("Please wait a moment and try again"));
+    await waitFor(() => expect(alertText()).toContain("Email address not yet verified"));
+  });
+
+  test("an unknown error → generic inline hint", async () => {
+    requestEmailVerification.mockRejectedValueOnce(new Error("offline"));
+    await loginUnverified();
+
+    clickButton(RESEND);
+
+    await waitFor(() => expect(alertText()).toMatch(/Could not send. Please try again/));
+  });
+
+  test("changing the email after the failure removes the button (anti-typo trap)", async () => {
+    await loginUnverified();
+    screen.getByRole("button", { name: RESEND });
+
+    // Otherwise a corrected input could silently send to the mistyped address.
+    fillIn(/^Email/, "typo@example.com");
+
+    expect(screen.queryByRole("button", { name: RESEND })).toBeNull();
+  });
+});
+
+describe("links below the form", () => {
+  test("forgotPasswordHref → the forgot link and one for first-time visitors", () => {
     renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" />);
     expect(hrefOfLink(FORGOT)).toBe("/forgot-password");
+    expect(hrefOfLink(/First time here\? Set your password/)).toBe("/forgot-password?first=1");
   });
 
-  test("forgotPasswordHref prop → second link for first-time visitors points at ?first=1", () => {
-    renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" />);
-    const link = screen.getByRole("link", { name: /First time here\? Set your password/ });
-    expect(link.getAttribute("href")).toBe("/forgot-password?first=1");
-  });
-
-  test("without forgotPasswordHref → no link (login remains minimal)", () => {
-    renderWithProviders(<LoginScreen />);
-    expect(screen.queryByRole("link", { name: FORGOT })).toBeNull();
-  });
-
-  test("signupHref renders signup link", () => {
+  test("signupHref → the signup link", () => {
     renderWithProviders(<LoginScreen signupHref="/signup" />);
     expect(hrefOfLink("Create account")).toBe("/signup");
   });
 
-  // The login screen is often the only public page of an admin domain —
-  // without an accessible legal notice, the domain violates legal-notice
-  // requirements.
-  test("legalLinks prop → Impressum/Datenschutz links with correct hrefs", () => {
+  // The login screen is often the only public page of an admin domain, which without an
+  // accessible legal notice violates legal-notice requirements.
+  test("legalLinks → a legal footer with these links", () => {
     renderWithProviders(
       <LoginScreen
         legalLinks={[
@@ -237,153 +251,212 @@ describe("LoginScreen", () => {
     expect(hrefOfLink("Datenschutz")).toBe("/legal/datenschutz");
   });
 
-  test("without legalLinks → no legal footer (app opt-in)", () => {
+  test("without any of them the login stays minimal", () => {
     renderWithProviders(<LoginScreen />);
+    expect(screen.queryByRole("link", { name: FORGOT })).toBeNull();
     expect(screen.queryByTestId("login-legal-links")).toBeNull();
   });
 
-  // Resend flow: when email_not_verified occurs, LoginScreen offers a
-  // "Send verification email again" link in the error banner.
-  describe("resend verification on email_not_verified", () => {
-    const RESEND = "Send verification email again";
-
-    async function loginUntilAlert(): Promise<void> {
-      submitLogin("demo@example.com", "secret");
-      await waitFor(() => {
-        screen.getByRole("alert");
-      });
-    }
-
-    async function renderUnverified(): Promise<void> {
-      renderWithProviders(<LoginScreen />, { session: failingSession("email_not_verified") });
-      await loginUntilAlert();
-    }
-
-    test("renders resend button only after email_not_verified failure", async () => {
-      renderWithProviders(<LoginScreen />, { session: failingSession("email_not_verified") });
-      expect(screen.queryByRole("button", { name: RESEND })).toBeNull();
-      await loginUntilAlert();
-      screen.getByRole("button", { name: RESEND });
-    });
-
-    test("click → calls requestEmailVerification with form email and shows success banner", async () => {
-      requestEmailVerificationMock.mockResolvedValueOnce({ ok: true });
-      await renderUnverified();
-
-      fireEvent.click(screen.getByRole("button", { name: RESEND }));
-
-      await waitFor(() => {
-        expect(requestEmailVerificationMock).toHaveBeenCalledWith("demo@example.com");
-      });
-      // A banner with variant="info" has no role, so find it by text
-      await waitFor(() => {
-        screen.getByText("We've sent you a new verification email.");
-      });
-      expect(screen.queryByRole("alert")).toBeNull();
-    });
-
-    test("rate_limited → inline hint instead of success", async () => {
-      requestEmailVerificationMock.mockResolvedValueOnce({
-        ok: false,
-        error: { reason: "rate_limited" },
-      });
-      await renderUnverified();
-
-      fireEvent.click(screen.getByRole("button", { name: RESEND }));
-
-      await expectAlert("Please wait a moment and try again");
-      // The original error remains visible
-      await expectAlert("Email address not yet verified");
-    });
-
-    test("network/unknown error → generischer inline hint", async () => {
-      requestEmailVerificationMock.mockRejectedValueOnce(new Error("offline"));
-      await renderUnverified();
-
-      fireEvent.click(screen.getByRole("button", { name: RESEND }));
-
-      await waitFor(() => {
-        expect(screen.getByRole("alert").textContent).toMatch(/Could not send. Please try again/);
-      });
-    });
-
-    test("Email change after failure → resend button disappears (anti-typo trap)", async () => {
-      await renderUnverified();
-      screen.getByRole("button", { name: RESEND });
-
-      // Otherwise a corrected input could silently send to the mistyped address.
-      typeEmail("typo@example.com");
-
-      expect(screen.queryByRole("button", { name: RESEND })).toBeNull();
-    });
-
-    test("invalid_credentials → no resend button (only for email_not_verified)", async () => {
-      renderWithProviders(<LoginScreen />, { session: failingSession("invalid_credentials") });
-      await loginUntilAlert();
-      expect(screen.queryByRole("button", { name: RESEND })).toBeNull();
-    });
+  test("a safe next rides along on the forgot-password and signup links", () => {
+    openAddress("/page?next=%2Fa%2Fsettings");
+    renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" signupHref="/signup" />);
+    expect(hrefOfLink(FORGOT)).toBe("/forgot-password?returnTo=%2Fa%2Fsettings");
+    expect(hrefOfLink("Create account")).toBe("/signup?returnTo=%2Fa%2Fsettings");
   });
 
-  test("account_locked without retry → unlock link when href set", async () => {
+  test("an unsafe next is not passed on", () => {
+    openAddress("/page?next=%2F%2Fevil.example");
+    renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" signupHref="/signup" />);
+    expect(hrefOfLink(FORGOT)).toBe("/forgot-password");
+  });
+
+  test("account_locked → the unlock link when its href is set", async () => {
     renderWithProviders(<LoginScreen unlockAccountHref="/unlock" />, {
       session: failingSession("account_locked"),
     });
 
     submitLogin();
 
-    await expectAlert("temporarily locked");
+    await waitFor(() => expect(alertText()).toContain("temporarily locked"));
     expect(hrefOfLink(UNLOCK)).toBe("/unlock");
   });
+});
 
-  function loginOptionsDispatcher(data: { passwordReset: boolean; accountUnlock: boolean }) {
-    return createMockDispatcher({
-      query: async () => ({ isSuccess: true, data }),
+describe("links the server offers through login-options", () => {
+  const optionsDispatcher = (offered: boolean) =>
+    createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: { passwordReset: offered, accountUnlock: offered },
+      }),
     });
-  }
-  const allOptions = () => loginOptionsDispatcher({ passwordReset: true, accountUnlock: true });
 
   test.each<[string, string | undefined, string, string]>([
     ["default paths", undefined, "/forgot-password", "/unlock-account"],
     ["carrying the app base path", "/admin", "/admin/forgot-password", "/admin/unlock-account"],
   ])(
-    "login-options true → forgot and, after a lockout, unlock link at %s",
+    "offered → forgot and, after a lockout, unlock link at %s",
     async (_case, basePath, forgotHref, unlockHref) => {
       renderWithProviders(<LoginScreen />, {
         session: failingSession("account_locked"),
         basePath,
-        dispatcher: allOptions(),
+        dispatcher: optionsDispatcher(true),
       });
-      const forgot = await screen.findByRole("link", { name: FORGOT });
-      expect(forgot.getAttribute("href")).toBe(forgotHref);
+      await screen.findByRole("link", { name: FORGOT });
+      expect(hrefOfLink(FORGOT)).toBe(forgotHref);
 
       submitLogin();
 
-      const unlock = await screen.findByRole("link", { name: UNLOCK });
-      expect(unlock.getAttribute("href")).toBe(unlockHref);
+      await screen.findByRole("link", { name: UNLOCK });
+      expect(hrefOfLink(UNLOCK)).toBe(unlockHref);
     },
   );
 
-  test("login-options false → neither link", async () => {
+  test("not offered → neither link", async () => {
     renderWithProviders(<LoginScreen />, {
       session: failingSession("account_locked"),
-      dispatcher: loginOptionsDispatcher({ passwordReset: false, accountUnlock: false }),
+      dispatcher: optionsDispatcher(false),
     });
 
     submitLogin();
 
-    await expectAlert("temporarily locked");
+    await waitFor(() => expect(alertText()).toContain("temporarily locked"));
     expect(screen.queryByRole("link", { name: FORGOT })).toBeNull();
     expect(screen.queryByRole("link", { name: UNLOCK })).toBeNull();
   });
 
   test("explicit hrefs win over login-options, null suppresses the link", async () => {
     renderWithProviders(<LoginScreen forgotPasswordHref="/pw" unlockAccountHref={null} />, {
-      dispatcher: allOptions(),
+      dispatcher: optionsDispatcher(true),
     });
     expect(hrefOfLink(FORGOT)).toBe("/pw");
-    renderWithProviders(<LoginScreen forgotPasswordHref={null} />, { dispatcher: allOptions() });
-    await waitFor(() => {
-      expect(screen.getAllByRole("link", { name: FORGOT })).toHaveLength(1);
+    renderWithProviders(<LoginScreen forgotPasswordHref={null} />, {
+      dispatcher: optionsDispatcher(true),
     });
+    await waitFor(() => expect(screen.getAllByRole("link", { name: FORGOT })).toHaveLength(1));
+  });
+});
+
+describe("loginMethods", () => {
+  const CODE_WAY = "Email me a sign-in code";
+
+  test('["code"] offers only the code way: no password field and no password links', () => {
+    renderWithProviders(
+      <LoginScreen
+        loginMethods={["code"]}
+        forgotPasswordHref="/forgot-password"
+        unlockAccountHref="/unlock"
+      />,
+    );
+
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    expect(screen.queryByText("Forgot password?")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in with password instead" })).toBeNull();
+    screen.getByRole("button", { name: "Send code" });
+  });
+
+  test('["password", "code"] offers the code way next to the password form', () => {
+    renderWithProviders(<LoginScreen loginMethods={["password", "code"]} />);
+    screen.getByLabelText(/^Password/);
+    screen.getByText("or");
+
+    clickButton(CODE_WAY);
+
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    screen.getByRole("button", { name: "Send code" });
+  });
+
+  test('["password"] has no code way', () => {
+    renderWithProviders(<LoginScreen loginMethods={["password"]} />);
+    expect(screen.queryByRole("button", { name: CODE_WAY })).toBeNull();
+  });
+});
+
+describe("passkey", () => {
+  const PASSKEY_BUTTON = "Sign in with a passkey";
+  const isSupported = mock<() => boolean>();
+  const signIn = mock<() => Promise<PasskeyLoginResult>>();
+
+  beforeEach(() => {
+    isSupported.mockReset();
+    isSupported.mockImplementation(() => true);
+    signIn.mockReset();
+    signIn.mockImplementation(async () => ({ kind: "cancelled" }));
+  });
+
+  const renderWithPasskey = (screenProps: Parameters<typeof LoginScreen>[0]) =>
+    renderWithProviders(
+      <PasskeyLoginCapabilityProvider capability={{ isSupported, signIn }}>
+        <LoginScreen {...screenProps} />
+      </PasskeyLoginCapabilityProvider>,
+      { session: signedOutSession() },
+    );
+
+  test.each([
+    ["shown when the server offers it and the browser supports it", true, true, 1],
+    ["hidden in a browser without support", true, false, 0],
+    ["hidden when the server does not offer it", false, true, 0],
+  ])("the button is %s", (_case, passkey, supported, buttonCount) => {
+    isSupported.mockImplementation(() => supported);
+    renderWithPasskey({ passkey });
+    expect(screen.queryAllByRole("button", { name: PASSKEY_BUTTON })).toHaveLength(buttonCount);
+  });
+
+  test("no button without a passkey capability, even if the server offers it", () => {
+    renderWithProviders(<LoginScreen passkey />);
+    expect(screen.queryByRole("button", { name: PASSKEY_BUTTON })).toBeNull();
+  });
+
+  test("the address field carries the webauthn autofill token", () => {
+    renderWithPasskey({ passkey: true });
+    expect(screen.getByLabelText(/^Email/).getAttribute("autocomplete")).toBe("username webauthn");
+  });
+
+  test("the button signs in and refreshes the session on success", async () => {
+    signIn.mockImplementation(async () => ({
+      kind: "success",
+      data: { token: "t", user: { id: "u1", tenantId: "t1", roles: [] } },
+    }));
+    const { session } = renderWithPasskey({ passkey: true });
+
+    clickButton(PASSKEY_BUTTON);
+
+    await waitFor(() => expect(session.refresh).toHaveBeenCalledTimes(1));
+    expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a dismissed prompt is no error", async () => {
+    renderWithPasskey({ passkey: true });
+
+    clickButton(PASSKEY_BUTTON);
+
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("a failed sign-in shows the passkey error", async () => {
+    signIn.mockImplementation(async () => ({
+      kind: "failure",
+      error: { reason: "passkey_login_failed" },
+    }));
+    renderWithPasskey({ passkey: true });
+
+    clickButton(PASSKEY_BUTTON);
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Passkey sign-in failed.");
+  });
+
+  test("the button stays on the address step and is gone once the code was sent", async () => {
+    answerWith(() => jsonResponse({ requestId: "request-id-1" }));
+    renderWithPasskey({ passkey: true, loginMethods: ["password", "code"] });
+    screen.getByRole("button", { name: PASSKEY_BUTTON });
+
+    clickButton("Email me a sign-in code");
+    screen.getByRole("button", { name: PASSKEY_BUTTON });
+    fillIn(/^Email/, "a@example.com");
+    clickButton("Send code");
+
+    await screen.findByLabelText(/^Code/);
+    expect(screen.queryByRole("button", { name: PASSKEY_BUTTON })).toBeNull();
   });
 });

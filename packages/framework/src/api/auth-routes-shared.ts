@@ -194,7 +194,7 @@ export async function runAnonymousWrite<TData>(
   dispatcher: Dispatcher,
   contract: WriteContract<unknown, TData>,
   body: unknown,
-  statusMap: Readonly<Record<string, number>>,
+  statusMap: Readonly<Record<string, number>> = {},
 ): Promise<
   { readonly ok: true; readonly data: TData } | { readonly ok: false; readonly response: Response }
 > {

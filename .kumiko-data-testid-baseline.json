@@ -195,7 +195,7 @@
     "packages/renderer/src/web/widgets/stacked-area-svg.tsx": 7,
     "packages/renderer/src/web/widgets/stacked-area-tooltip.tsx": 2,
     "packages/renderer/src/web/widgets/stat-box-cell.tsx": 2,
-    "packages/renderer/src/web/widgets/stat.tsx": 3,
+    "packages/renderer/src/web/widgets/stat.tsx": 1,
     "packages/renderer/src/web/widgets/states.tsx": 2,
     "packages/renderer/src/web/widgets/status-badge.tsx": 1,
     "packages/renderer/src/web/widgets/step-bar.tsx": 15,

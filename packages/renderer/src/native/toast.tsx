@@ -213,15 +213,12 @@ export function NativeToastHost({
   children,
   bottomInset = DEFAULT_BOTTOM_INSET,
   durationMs = DEFAULT_DURATION_MS,
-  actionDurationMs = ACTION_DURATION_MS,
   schedule = timeoutScheduler,
 }: {
   readonly children: ReactNode;
   /** Safe-area inset at the bottom (points); the capsule sits above it. */
   readonly bottomInset?: number;
   readonly durationMs?: number;
-  /** Lifetime of a toast with an action (Android snackbar, iOS capsule with the action at its edge). */
-  readonly actionDurationMs?: number;
   readonly schedule?: ToastScheduler;
 }): ReactNode {
   const { haptic } = useSystemControls();
@@ -259,7 +256,7 @@ export function NativeToastHost({
     press();
   }, []);
   const shownId = shown?.id;
-  const lifetimeMs = shown?.toast.action !== undefined ? actionDurationMs : durationMs;
+  const lifetimeMs = shown?.toast.action !== undefined ? ACTION_DURATION_MS : durationMs;
   useEffect(() => {
     if (shownId === undefined) return undefined;
     return schedule(dismiss, lifetimeMs);

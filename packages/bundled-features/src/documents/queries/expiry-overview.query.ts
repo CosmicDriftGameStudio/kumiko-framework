@@ -8,17 +8,17 @@ type Filter = { readonly field: string; readonly op: string; readonly value: unk
 
 // Counts come from the document list itself (totalCount), so they follow the same read gate
 // as the rows a user can open.
-export function createExpiryOverviewQuery(access: AccessRule, expiringWithinDays: number) {
+export function createExpiryOverviewQuery(access: AccessRule) {
   return defineQueryHandler({
     name: "expiry-overview",
     schema: expiryOverviewPayloadSchema,
     access,
     liveEntities: DOCUMENT_LIVE_ENTITIES,
     description:
-      "Counts the documents the caller can read by validity: expired, expiring within the configured window, valid beyond it and without an expiry date; optionally for one record only.",
+      "Counts the documents the caller can read by validity: expired, expiring within 30 days, valid beyond that and without an expiry date; optionally for one record only.",
     handler: async (query, ctx) => {
       const payload = query.payload;
-      const { today, horizon } = expiryWindow(ctx, expiringWithinDays);
+      const { today, horizon } = expiryWindow(ctx);
       const scope: Filter[] = [];
       if (payload.entityType !== undefined && payload.entityId !== undefined) {
         const ids = await linkedDocumentIds(ctx, {

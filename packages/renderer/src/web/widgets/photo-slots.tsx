@@ -27,8 +27,6 @@ export type PhotoSlotsProps = {
   readonly accept?: readonly string[];
   /** Opens that camera directly on phones; unset keeps camera and gallery. */
   readonly capture?: "environment" | "user";
-  /** The first slot spans the full row (cover photo). Defaults to true. */
-  readonly featureFirst?: boolean;
   readonly disabled?: boolean;
   readonly testId?: string;
 };
@@ -39,14 +37,14 @@ type SlotUploadState =
 const DEFAULT_ACCEPT: readonly string[] = ["image/*"];
 
 /** Guided photo capture: one tile per requested shot in a two-column grid,
- *  each its own camera/gallery picker, filled tiles show the thumbnail. */
+ *  each its own camera/gallery picker, filled tiles show the thumbnail. The
+ *  first slot is the cover photo and spans the full row. */
 export function PhotoSlots({
   slots,
   onUpload,
   pickHint,
   accept = DEFAULT_ACCEPT,
   capture,
-  featureFirst = true,
   disabled,
   testId,
 }: PhotoSlotsProps): ReactNode {
@@ -82,7 +80,7 @@ export function PhotoSlots({
       {slots.map((slot, index) => {
         const uploadState = uploadStates[slot.id];
         const isUploading = uploadState?.kind === "uploading";
-        const isFeatured = featureFirst && index === 0;
+        const isFeatured = index === 0;
         const slotTestId = testId !== undefined ? `${testId}-slot-${slot.id}` : undefined;
         return (
           <div key={slot.id} className={cn("flex flex-col gap-1", isFeatured && "col-span-2")}>

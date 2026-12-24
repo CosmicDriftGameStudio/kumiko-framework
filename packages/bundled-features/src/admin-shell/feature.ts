@@ -26,11 +26,6 @@ import {
 import { ADMIN_SHELL_I18N } from "./web/i18n.ts";
 
 export type CreateAdminShellOptions = {
-  /** Short workspace id for tenant operators (URL segment). Default `tenant-admin`. */
-  readonly workspaceIds?: {
-    readonly tenant?: string;
-    readonly platform?: string;
-  };
   /** Platform nav → tier-engine:screen:tier-admin. Requires tier-engine mounted. Default true. */
   readonly includeTierAdmin?: boolean;
   /** Tenant nav → cap-overview:screen:my-caps, platform nav → cap-overview:screen:tenant-cap-list.
@@ -51,8 +46,6 @@ export type CreateAdminShellOptions = {
 };
 
 export function createAdminShellFeature(options: CreateAdminShellOptions = {}): FeatureDefinition {
-  const tenantWsId = options.workspaceIds?.tenant ?? DEFAULT_TENANT_WORKSPACE_ID;
-  const platformWsId = options.workspaceIds?.platform ?? DEFAULT_PLATFORM_WORKSPACE_ID;
   const includeTierAdmin = options.includeTierAdmin ?? true;
   const includeCapOverview = options.includeCapOverview ?? false;
   const includeTenantOverview = options.includeTenantOverview ?? true;
@@ -61,7 +54,7 @@ export function createAdminShellFeature(options: CreateAdminShellOptions = {}): 
 
   return defineFeature(ADMIN_SHELL_FEATURE, (r) => {
     r.describe(
-      'Registers tenant-admin and platform-admin workspaces that collect every nav with adminArea "tenant" / "platform" of the mounted features (members, audit, jobs, event consumers, export jobs, feature toggles, caps, document templates, users, optional tier-admin/caps) and the two overview dashboards (the tenant one can be dropped with `includeTenantOverview: false`), built from the metrics list (`metrics` option, default DEFAULT_METRICS). Apps with their own workspaces set `registerWorkspaces: false` and `collectAdminArea` on them. Mount after user, tenant, audit, jobs, metrics and metrics-system; pass `workspaceIds` to match app URL conventions (e.g. Studio `d`/`s`, PublicStatus `admin`/`sysadmin`). Client: `adminShellClient()`, `tenantClient()`, `auditClient()`, `jobsClient()`, optional `tierEngineClient()`.',
+      'Registers tenant-admin and platform-admin workspaces that collect every nav with adminArea "tenant" / "platform" of the mounted features (members, audit, jobs, event consumers, export jobs, feature toggles, caps, document templates, users, optional tier-admin/caps) and the two overview dashboards (the tenant one can be dropped with `includeTenantOverview: false`), built from the metrics list (`metrics` option, default DEFAULT_METRICS). Apps with their own workspaces or workspace ids set `registerWorkspaces: false` and `collectAdminArea` on them. Mount after user, tenant, audit, jobs, metrics and metrics-system. Client: `adminShellClient()`, `tenantClient()`, `auditClient()`, `jobsClient()`, optional `tierEngineClient()`.',
     );
     r.uiHints({
       displayLabel: "Admin Shell",
@@ -173,7 +166,7 @@ export function createAdminShellFeature(options: CreateAdminShellOptions = {}): 
 
     if (registerWorkspaces) {
       r.workspace({
-        id: tenantWsId,
+        id: DEFAULT_TENANT_WORKSPACE_ID,
         label: "admin-shell:workspace.tenant",
         icon: "users",
         order: 1,
@@ -183,7 +176,7 @@ export function createAdminShellFeature(options: CreateAdminShellOptions = {}): 
       });
 
       r.workspace({
-        id: platformWsId,
+        id: DEFAULT_PLATFORM_WORKSPACE_ID,
         label: "admin-shell:workspace.platform",
         icon: "shield",
         order: 2,

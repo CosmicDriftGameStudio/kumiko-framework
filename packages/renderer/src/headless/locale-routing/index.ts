@@ -6,8 +6,6 @@ export type LocaleRouterConfig<TPage extends string> = {
   readonly defaultLocale: string;
   /** Locales that get a URL prefix, e.g. ["en"] → /en/... */
   readonly prefixedLocales: readonly string[];
-  /** Prefix segment per locale, default: locale code ("en" → "/en"). */
-  readonly prefixFor?: (locale: string) => string;
   /** Logical page → path per locale. Every page must define defaultLocale path. */
   readonly routes: Record<TPage, Record<string, string>>;
   /** Legacy slug-only paths for detectLang/resolvePage, e.g. { en: ["/features"] }. */
@@ -38,15 +36,11 @@ function normalizePath(pathname: string): string {
   return pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 }
 
-function defaultPrefixFor(locale: string): string {
+function prefixFor(locale: string): string {
   return `/${locale}`;
 }
 
-function stripLocalePrefix(
-  path: string,
-  locale: string,
-  prefixFor: (locale: string) => string,
-): string {
+function stripLocalePrefix(path: string, locale: string): string {
   const prefix = prefixFor(locale);
   if (path === prefix) return "/";
   if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length);
@@ -57,12 +51,11 @@ function defaultLocaleRemainder(
   path: string,
   defaultLocale: string,
   prefixedLocales: readonly string[],
-  prefixFor: (locale: string) => string,
 ): string | undefined {
   if (prefixedLocales.includes(defaultLocale)) return undefined;
   const prefix = prefixFor(defaultLocale);
   if (path !== prefix && !path.startsWith(`${prefix}/`)) return undefined;
-  return stripLocalePrefix(path, defaultLocale, prefixFor);
+  return stripLocalePrefix(path, defaultLocale);
 }
 
 export function createLocaleRouter<TPage extends string>(
@@ -73,7 +66,6 @@ export function createLocaleRouter<TPage extends string>(
     prefixedLocales,
     routes,
     localeHints = {},
-    prefixFor = defaultPrefixFor,
     homePage = "home" as TPage,
   } = config;
 
@@ -102,8 +94,8 @@ export function createLocaleRouter<TPage extends string>(
         const canonical = localePaths[hintLocale];
         if (canonical === undefined) continue;
         const canonicalNorm = normalizePath(canonical);
-        const hintSlug = stripLocalePrefix(normalizedHint, hintLocale, prefixFor);
-        const canonicalSlug = stripLocalePrefix(canonicalNorm, hintLocale, prefixFor);
+        const hintSlug = stripLocalePrefix(normalizedHint, hintLocale);
+        const canonicalSlug = stripLocalePrefix(canonicalNorm, hintLocale);
         if (hintSlug === canonicalSlug) {
           pathIndex.set(normalizedHint, { page, locale: hintLocale });
           break;
@@ -178,7 +170,7 @@ export function createLocaleRouter<TPage extends string>(
       const file = fileFor(resolved.page, resolved.locale);
       return file === undefined ? null : { kind: "html", file };
     }
-    const remainder = defaultLocaleRemainder(path, defaultLocale, prefixedLocales, prefixFor);
+    const remainder = defaultLocaleRemainder(path, defaultLocale, prefixedLocales);
     if (remainder === undefined) return null;
     const legacy = pathIndex.get(remainder);
     if (legacy === undefined || legacy.locale !== defaultLocale) return null;
@@ -196,13 +188,6 @@ export type WrapUrlLocaleResolverOptions = {
    *  which does not fire on `history.pushState`/`replaceState`: apps with a client-side
    *  router must supply this themselves. */
   subscribePathname?: (listener: () => void) => () => void;
-  /** When set, translate against the URL-resolved locale instead of base.translate
-   *  (needed for fixed-T / cloneInstance resolvers that are not locale-live). */
-  translateFor?: (
-    locale: string,
-    key: string,
-    params?: Readonly<Record<string, unknown>>,
-  ) => string;
 };
 
 function defaultBrowserPathname(): string | undefined {
@@ -225,7 +210,7 @@ function defaultSubscribePathname(listener: () => void): () => void {
 /**
  * Prefer URL-derived locale when `resolvePage` matches the current path;
  * otherwise defer to `base.locale()`. Passes through setLocale and the rest of LocaleResolver.
- * Without `translateFor`, `base.translate` must already be locale-live.
+ * `base.translate` must already be locale-live.
  */
 export function wrapUrlLocaleResolver(
   base: LocaleResolver,
@@ -242,10 +227,7 @@ export function wrapUrlLocaleResolver(
     return base.locale();
   };
   return {
-    translate: (key, params) =>
-      options.translateFor
-        ? options.translateFor(resolveLocale(), key, params)
-        : base.translate(key, params),
+    translate: (key, params) => base.translate(key, params),
     timeZone: () => base.timeZone(),
     subscribe: (listener) => {
       const unsubBase = base.subscribe(listener);

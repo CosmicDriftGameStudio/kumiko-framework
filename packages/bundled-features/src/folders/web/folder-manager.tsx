@@ -63,7 +63,6 @@ export type FolderFiling = {
   readonly unfiled: readonly FolderLeaf[];
   readonly unfiledLabel: string;
   readonly unfiledMeta?: ReactNode;
-  readonly leafIcon?: LucideIcon;
   readonly onReassigned: () => Promise<void> | void;
 };
 
@@ -137,12 +136,7 @@ const rails = (depth: number): ReactNode =>
     </span>
   ));
 
-const leafRow = (
-  leaf: FolderLeaf,
-  depth: number,
-  stripe: boolean,
-  LeafIcon: LucideIcon,
-): ReactNode => (
+const leafRow = (leaf: FolderLeaf, depth: number, stripe: boolean): ReactNode => (
   // biome-ignore lint/plugin: draggable Finder-style leaf row; the Button primitive can't be a dense, full-row drag source
   <button
     key={`leaf-${leaf.id}`}
@@ -158,7 +152,7 @@ const leafRow = (
   >
     {rails(depth)}
     <span className="w-5 shrink-0" />
-    <LeafIcon size={16} aria-hidden="true" className="shrink-0 text-muted-foreground/70" />
+    <File size={16} aria-hidden="true" className="shrink-0 text-muted-foreground/70" />
     <span className="flex-1 truncate">{leaf.label}</span>
     {leaf.trailing}
   </button>
@@ -456,9 +450,8 @@ export function FolderManager({
   // filing mode a folder's leaf rows render before its subfolders.
   const out: ReactNode[] = [];
   const striped = (): boolean => out.length % 2 === 1;
-  const LeafIcon = filing?.leafIcon ?? File;
   const pushLeaves = (leaves: readonly FolderLeaf[], depth: number): void => {
-    for (const leaf of leaves) out.push(leafRow(leaf, depth, striped(), LeafIcon));
+    for (const leaf of leaves) out.push(leafRow(leaf, depth, striped()));
   };
   const walk = (nodes: readonly FolderNode[], depth: number): void => {
     for (const node of nodes) {

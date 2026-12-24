@@ -8,9 +8,8 @@
 //
 // Active-workspace resolution priority:
 //   1. URL workspace segment `/<workspace>/...`  (user-driven, shareable)
-//   2. `initialWorkspaceId` prop                  (caller-pinned, SSR/test)
-//   3. WorkspaceDefinition with default:true      (engine-validated unique)
-//   4. First workspace the user has access to
+//   2. WorkspaceDefinition with default:true      (engine-validated unique)
+//   3. First workspace the user has access to
 //
 // State lives in the URL as the single source of truth via the standard
 // nav route (`useNav().route.workspaceId`). No local React state —
@@ -103,10 +102,6 @@ export type WorkspaceShellProps = {
   readonly topbarActions?: ReactNode;
   /** Current user. Drives which workspaces appear in the switcher. */
   readonly user?: WorkspaceShellUser;
-  /** Initial active workspace short id ("admin"). When omitted: default
-   *  workspace from schema, otherwise first accessible. Useful for SSR
-   *  and tests to pre-seed without hitting the URL. */
-  readonly initialWorkspaceId?: string;
   /** Footer slot at the bottom of the sidebar — profile row, help link,
    *  build information. It stays at the bottom via `mt-auto` (see
    *  Sidebar.footer). Symmetric with DefaultAppShell.sidebarFooter. */
@@ -140,7 +135,6 @@ export function WorkspaceShell({
   schema,
   topbarActions,
   user,
-  initialWorkspaceId,
   sidebarFooter,
   focusRailNavQns,
   navBadges,
@@ -161,14 +155,14 @@ export function WorkspaceShell({
   const t = useTranslation();
   const routeWorkspaceId = nav.route?.workspaceId;
 
-  // Single source of truth: URL > initial > engine-default > first visible.
+  // Single source of truth: URL > engine-default > first visible.
   // Recomputed on every dependency change — no local state, no stale-id
   // healing useEffect. If the URL points at a workspace the user can no
   // longer access (e.g. after a tenant-switch), the chain falls through
   // to the resolveDefaultId fallback.
   const activeId = useMemo(
-    () => resolveActiveWorkspaceId(visible, routeWorkspaceId, initialWorkspaceId),
-    [routeWorkspaceId, visible, initialWorkspaceId],
+    () => resolveActiveWorkspaceId(visible, routeWorkspaceId),
+    [routeWorkspaceId, visible],
   );
 
   const handleSelect = useCallback(
@@ -451,7 +445,7 @@ function useWorkspaceSidebarSlots({
   const switchable = useMemo(() => visible.filter((ws) => !isFooterWorkspace(ws)), [visible]);
   const footerWorkspaces = useMemo(() => visible.filter(isFooterWorkspace), [visible]);
   const inFooterWorkspace = activeWorkspace !== undefined && isFooterWorkspace(activeWorkspace);
-  const backTargetId = resolveDefaultId(switchable, undefined);
+  const backTargetId = resolveDefaultId(switchable);
   let switcher: ReactNode = null;
   if (inFooterWorkspace) {
     switcher = (

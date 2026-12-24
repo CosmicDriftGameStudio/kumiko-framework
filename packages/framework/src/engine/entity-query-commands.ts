@@ -24,8 +24,10 @@ import { resolveNamedListFilters } from "./resolve-named-list-filters.ts";
 import {
   DEFAULT_GRACE_DAYS,
   isSystemScopedSoftDeleteTable,
+  loadRetentionHolds,
   readSoftDeleteGraceDays,
 } from "./soft-delete-cleanup.ts";
+import type { TenantId } from "./types/identifiers.ts";
 import type { HandlerContext, SessionUser } from "./types/index.ts";
 
 type ListPayload = {
@@ -120,11 +122,20 @@ export function entityQueryHandlerFn(
   };
 
   // The trash hint shows the period the cleanup job enforces; global entities have no tenant config, so the job uses the default.
-  const trashRetention = async (ctx: HandlerContext) => ({
-    retentionDays: isSystemScopedSoftDeleteTable(table, entity)
-      ? DEFAULT_GRACE_DAYS
-      : await readSoftDeleteGraceDays(ctx.config),
-  });
+  // Rows under a retention hold stay longer, each until its own date, so there is no one period to show.
+  const trashRetention = async (ctx: HandlerContext, db: TenantDb, tenantId: TenantId) => {
+    const isSystemScoped = isSystemScopedSoftDeleteTable(table, entity);
+    const holds = isSystemScoped
+      ? undefined
+      : await loadRetentionHolds({ db, registry: ctx.registry, tenantId, now: ctx.tz.now() });
+    const isHeld = holds?.has(entityName) ?? entity.retention?.strategy === "blockDelete";
+    if (isHeld) return {};
+    return {
+      retentionDays: isSystemScoped
+        ? DEFAULT_GRACE_DAYS
+        : await readSoftDeleteGraceDays(ctx.config),
+    };
+  };
 
   const listHandler: QueryHandlerDef["handler"] = async (query, ctx) => {
     // Pass the SearchAdapter from ctx through so payload.search is executed
@@ -158,7 +169,8 @@ export function entityQueryHandlerFn(
     const enrichedRows = hasRefFields
       ? await enrichWithReferences(result.rows, entity, resolveEntity, db, eagerLoadViewer)
       : result.rows;
-    const retention = listPayload.onlyDeleted === true ? await trashRetention(ctx) : {};
+    const retention =
+      listPayload.onlyDeleted === true ? await trashRetention(ctx, db, query.user.tenantId) : {};
     // JS derives read fields the selection may have left out.
     return {
       ...result,

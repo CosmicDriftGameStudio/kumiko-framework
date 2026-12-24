@@ -22,6 +22,9 @@ import {
 import type { ConsumerStateRow, DeliveryOutcome } from "./event-dispatcher-delivery.ts";
 import type { EventConsumer } from "./event-dispatcher-types.ts";
 
+const REARM_COOLDOWN_MS = 5 * 60_000;
+const MAX_REARM_COUNT = 3;
+
 function toStateRow(rawState: Parameters<typeof coerceRow>[0]): ConsumerStateRow {
   return coerceRow<ConsumerStateRow>(rawState, extractTableInfo(eventConsumerStateTable));
 }
@@ -42,8 +45,6 @@ export async function acquireConsumerState(
   tx: DbTx,
   name: string,
   instanceId: string,
-  rearmCooldownMs: number,
-  maxRearmCount: number,
 ): Promise<AcquireOutcome> {
   const rawState = await selectConsumerForUpdateSkipLocked(tx, name, instanceId);
   // No row, or SKIP LOCKED filtered it out because another instance holds the lock. One query
@@ -53,27 +54,23 @@ export async function acquireConsumerState(
   const state = toStateRow(rawState);
   if (state.status === ConsumerStatuses.disabled) return { state: null, skip: "disabled" };
   if (state.status !== ConsumerStatuses.dead) return { state, skip: null };
-  if (isRearmDue(state, rearmCooldownMs, maxRearmCount)) {
+  if (isRearmDue(state)) {
     const rearmed = await rearmDeadConsumer(tx, name, instanceId);
     if (rearmed) return { state: toStateRow(rearmed), skip: null };
   }
   // The consumer pass reports rearm exhaustion once per process, which needs state across passes
   // that this function does not have.
-  return { state: null, skip: "dead", rearmExhausted: state.rearmCount >= maxRearmCount };
+  return { state: null, skip: "dead", rearmExhausted: state.rearmCount >= MAX_REARM_COUNT };
 }
 
 // A transient failure (e.g. a Meilisearch blip) should not need an operator to run
 // restartConsumer(). The cooldown since the last write (the death or a prior re-arm) gates the
-// retry; maxRearmCount stops a poison event from looping re-arm, fail, dead forever.
-function isRearmDue(
-  state: ConsumerStateRow,
-  rearmCooldownMs: number,
-  maxRearmCount: number,
-): boolean {
-  const cooldownDeadline = Temporal.Now.instant().subtract({ milliseconds: rearmCooldownMs });
+// retry; MAX_REARM_COUNT stops a poison event from looping re-arm, fail, dead forever.
+function isRearmDue(state: ConsumerStateRow): boolean {
+  const cooldownDeadline = Temporal.Now.instant().subtract({ milliseconds: REARM_COOLDOWN_MS });
   return (
     Temporal.Instant.compare(state.updatedAt, cooldownDeadline) <= 0 &&
-    state.rearmCount < maxRearmCount
+    state.rearmCount < MAX_REARM_COUNT
   );
 }
 

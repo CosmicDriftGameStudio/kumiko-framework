@@ -3,7 +3,7 @@ import { Dialog as SheetPrimitive } from "radix-ui";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 
-// Drawer needs a per-instance overlay dim/blur (its `backdrop` prop), but
+// Drawer needs a per-instance overlay dim (its `backdrop` prop), but
 // ../ui/sheet.tsx is vendored shadcn (regenerated via scripts/sync-shadcn.ts,
 // never hand-edited) and its SheetContent hard-codes a plain
 // `<SheetOverlay />` with no way to reach the overlay's inline style. Rather

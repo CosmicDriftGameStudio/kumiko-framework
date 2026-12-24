@@ -134,9 +134,6 @@ export type AuthRoutesConfig = {
   // session with no second factor. POST /auth/session/renew runs the same handler with
   // purpose "session-renewal": anything but "mfa-gate-clear" refuses the renewal.
   switchTenantMfaGateHandler?: string;
-  // Maps mfaVerifyHandler error codes to HTTP status codes, same pattern as
-  // loginErrorStatusMap. Unknown errors default to the error's own httpStatus.
-  mfaVerifyErrorStatusMap?: Readonly<Record<string, number>>;
   // Rate-limit for POST /auth/mfa/verify, keyed by client IP. Defaults to
   // in-memory 10/5min. Pass `null` to disable. This is DELIBERATELY separate
   // from loginRateLimit: unlike /auth/login (a dispatcher write-handler
@@ -155,9 +152,6 @@ export type AuthRoutesConfig = {
   // minted, the response is just { setupToken, otpauthUri, recoveryCodes }
   // (same shape as auth-mfa's own enable-start.write.ts).
   mfaPreauthEnableStartHandler?: string;
-  // Maps mfaPreauthEnableStartHandler error codes to HTTP status codes,
-  // same pattern as mfaVerifyErrorStatusMap.
-  mfaPreauthEnableStartErrorStatusMap?: Readonly<Record<string, number>>;
   // Rate-limit for POST /auth/mfa/preauth-enable-start, keyed by client IP.
   // Defaults to in-memory 10/5min. Pass `null` to disable. This route does
   // NOT inherit the generic L2 authEndpointRateLimit on /api/auth/* by
@@ -182,9 +176,6 @@ export type AuthRoutesConfig = {
   // its own IP-scoped rate limiter for the same reason mfaVerifyRateLimit
   // exists separately from loginRateLimit.
   mfaPreauthConfirmHandler?: string;
-  // Maps mfaPreauthConfirmHandler error codes to HTTP status codes, same
-  // pattern as mfaVerifyErrorStatusMap.
-  mfaPreauthConfirmErrorStatusMap?: Readonly<Record<string, number>>;
   // Rate-limit for POST /auth/mfa/preauth-confirm, keyed by client IP. Same
   // reasoning as mfaVerifyRateLimit — defaults to in-memory 10/5min outside
   // production (boot aborts there), pass `null` to disable.

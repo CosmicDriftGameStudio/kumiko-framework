@@ -150,7 +150,6 @@ export function PdfViewer({
   onPageChange,
   matchIndex: controlledMatchIndex,
   onMatchesChange,
-  hideSearchBar = false,
   markTerm = "",
   fill = false,
   pagesOnly = false,
@@ -162,8 +161,6 @@ export function PdfViewer({
   /** 0-based active match; makes stepping host-controlled (the viewer scrolls to and marks that hit). */
   readonly matchIndex?: number;
   readonly onMatchesChange?: (info: PdfMatchInfo) => void;
-  /** Hides the toolbar's search toggle and controls, for hosts that render their own. */
-  readonly hideSearchBar?: boolean;
   /** Marks a passage, e.g. the clause a step was read from, without opening the search; the toolbar search stays usable and wins while it has a term. */
   readonly markTerm?: string;
   readonly fill?: boolean;
@@ -233,7 +230,7 @@ export function PdfViewer({
   const terms = highlightTermsOf({
     term,
     markTerm,
-    searchVisible: searchOpen || hideSearchBar || pagesOnly,
+    searchVisible: searchOpen || pagesOnly,
   });
   const anchorPage =
     terms.searched === "" && initialPage > 1 && leftPage !== initialPage
@@ -276,7 +273,6 @@ export function PdfViewer({
               setMatchIndex(0);
             }}
             onStepMatch={stepMatch}
-            hideSearch={hideSearchBar}
           />
         )}
         {/* scroll-pt keeps the padding above a page the viewer jumps to, as above page 1. */}

@@ -119,7 +119,7 @@ function useWorkspaceNavigation(
     return withMenu.length > 0 ? withMenu : permitted;
   }, [app, user, hiddenScreens, visibleScreens]);
   const [chosenId, setChosenId] = useState<string | undefined>(undefined);
-  const activeId = resolveActiveWorkspaceId(visible, chosenId, undefined);
+  const activeId = resolveActiveWorkspaceId(visible, chosenId);
   const nodes = useMemo(() => {
     const active = visible.find((workspace) => workspace.definition.id === activeId);
     return resolveNavigation({

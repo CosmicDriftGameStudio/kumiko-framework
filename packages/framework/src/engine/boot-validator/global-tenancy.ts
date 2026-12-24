@@ -10,7 +10,17 @@ import { ENTITY_DECLARATION_RULES } from "./entity-declaration-rules.ts";
 export function validateGlobalTenancyEntities(features: readonly FeatureDefinition[]): void {
   for (const feature of features) {
     for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-      if (entity.tenancy !== "global") continue;
+      if (entity.tenancy !== "global") {
+        if (entity.systemStream === true) {
+          throw bootRuleError(ENTITY_DECLARATION_RULES.systemStreamWithoutGlobal, {
+            message:
+              `Feature "${feature.name}" entity "${entityName}": systemStream: true needs ` +
+              'tenancy: "global". Its rows belong to the system tenant, so the row-level ' +
+              "security of a tenant table refuses every write of a tenant.",
+          });
+        }
+        continue;
+      }
       if (entity.systemStream !== true) {
         throw bootRuleError(ENTITY_DECLARATION_RULES.globalWithoutSystemStream, {
           message:

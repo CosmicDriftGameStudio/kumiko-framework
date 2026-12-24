@@ -54,9 +54,6 @@ interface AiTextFieldBaseProps {
   readonly completionDebounceMs?: number;
   /** Toolbar actions to expose. Default all three. */
   readonly actions?: readonly AiTextAction[];
-  /** Target languages the translate action offers. First is preselected.
-   *  Default `["en", "de", "fr", "es"]`. */
-  readonly translateLanguages?: readonly string[];
   /** Icon button inside the right edge of the control (e.g. a microphone). */
   readonly endAction?: AiTextEndAction;
 }
@@ -66,7 +63,7 @@ export interface AiTextAreaProps extends AiTextFieldBaseProps {
   readonly rows?: number;
 }
 
-const DEFAULT_LANGUAGES: readonly string[] = ["en", "de", "fr", "es"];
+const TRANSLATE_LANGUAGES: readonly string[] = ["en", "de", "fr", "es"];
 const DEFAULT_ACTIONS: readonly AiTextAction[] = ["correct", "translate", "rewrite"];
 const REWRITE_STYLES: readonly AiTextRewriteStyle[] = ["formal", "casual", "concise", "expand"];
 
@@ -97,7 +94,6 @@ function AiTextCore({
   completion = true,
   completionDebounceMs = 500,
   actions = DEFAULT_ACTIONS,
-  translateLanguages = DEFAULT_LANGUAGES,
   endAction,
 }: AiTextFieldBaseProps & { readonly multiline: boolean; readonly rows?: number }): ReactNode {
   const { Field, Button, Dialog, Text } = usePrimitives();
@@ -117,7 +113,7 @@ function AiTextCore({
   } = useAiTextAction();
 
   const [dialogMode, setDialogMode] = useState<AiTextAction | null>(null);
-  const [targetLanguage, setTargetLanguage] = useState(translateLanguages[0] ?? "en");
+  const [targetLanguage, setTargetLanguage] = useState("en");
   const [rewriteStyle, setRewriteStyle] = useState<AiTextRewriteStyle>("concise");
   const overlayRef = useRef<HTMLDivElement>(null);
   const controlRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
@@ -330,7 +326,7 @@ function AiTextCore({
           <div className="mb-3 flex flex-col gap-2">
             <ModeSwitch
               value={targetLanguage}
-              options={translateLanguages.map((l) => ({ value: l, label: l.toUpperCase() }))}
+              options={TRANSLATE_LANGUAGES.map((l) => ({ value: l, label: l.toUpperCase() }))}
               onChange={setTargetLanguage}
             />
             <Button variant="primary" size="sm" onClick={runConfiguredAction}>
