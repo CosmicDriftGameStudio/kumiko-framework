@@ -1,145 +1,97 @@
-// formDraftExportHook — GDPR export must scope to the requesting user's own
-// drafts only, not every draft in the tenant. formDraftDeleteHook physically
-// deletes the requesting user's own draft rows and must leave other users'
-// (and other tenants') rows untouched.
+// What happens to the drafts of a user who exports their data or is forgotten. That a failed delete
+// stops the forget run is covered in user-data-rights: failing here would need an optimistic-lock
+// race.
 
 import { describe, expect, test } from "bun:test";
-import { asRawClient, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { createFormDraftFeature, FormDraftHandlers } from "../../form-draft/index.ts";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  dataRightsSuite,
+  encryptedAccounts,
+} from "../../user-data-rights/__tests__/data-rights-stage.ts";
+import { readStoredDraft } from "../decrypt-draft.ts";
+import { createFormDraftFeature } from "../feature.ts";
 import { formDraftDeleteHook, formDraftExportHook } from "../user-data-hooks.ts";
+import { draftSteps, newOwner } from "./form-draft-stage.ts";
 
-async function countDraftRows(stack: TestStack, ownerId: string): Promise<number> {
-  const rows = await asRawClient(stack.db).unsafe(
-    "SELECT count(*)::int AS n FROM read_form_drafts WHERE owner_id = $1",
-    [ownerId],
-  );
-  return (rows as Array<{ n: number }>)[0]?.n ?? 0;
-}
+const { stack, dueMember, runForget, storedText } = dataRightsSuite({
+  features: [createFormDraftFeature()],
+});
+const { save, storedKeys } = draftSteps(stack);
 
-const owner = createTestUser({ id: 1, roles: ["TenantMember"] });
-const other = createTestUser({ id: 2, roles: ["TenantMember"] });
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createFormDraftFeature(), createConfigFeature()],
-}));
-
-describe("formDraftExportHook", () => {
-  test("includes only the requesting user's own drafts", async () => {
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      { draftKey: "wizard:owner", values: { name: "owner's" }, stepIndex: 0 },
-      owner,
-    );
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      { draftKey: "wizard:other", values: { name: "other's" }, stepIndex: 0 },
-      other,
-    );
-
-    const snippet = await formDraftExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: owner.tenantId, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: owner.tenantId,
-      userId: owner.id,
-    });
-
-    expect(snippet).not.toBeNull();
-    const draftKeys = (snippet?.rows ?? []).map((r) => r["draftKey"]);
-    expect(draftKeys).toEqual(["wizard:owner"]);
-  });
-
-  test("same user id in a different tenant does not leak into this tenant's export", async () => {
-    const tenantATestTenantId = "00000000-0000-4000-8000-000000000021";
-    const tenantBTestTenantId = "00000000-0000-4000-8000-000000000022";
-    const sameIdTenantA = createTestUser({
-      id: 21,
-      roles: ["TenantMember"],
-      tenantId: tenantATestTenantId,
-    });
-    const sameIdTenantB = createTestUser({
-      id: 21,
-      roles: ["TenantMember"],
-      tenantId: tenantBTestTenantId,
-    });
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      { draftKey: "wizard:tenant-a", values: { secret: "tenant-a-only" }, stepIndex: 0 },
-      sameIdTenantA,
-    );
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      { draftKey: "wizard:tenant-b", values: { secret: "tenant-b-only" }, stepIndex: 0 },
-      sameIdTenantB,
-    );
-
-    const snippet = await formDraftExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: tenantATestTenantId, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: tenantATestTenantId,
-      userId: sameIdTenantA.id,
-    });
-
-    const draftKeys = (snippet?.rows ?? []).map((r) => r["draftKey"]);
-    expect(draftKeys).toEqual(["wizard:tenant-a"]);
-  });
-
-  test("returns null when the user saved no drafts", async () => {
-    const lurker = createTestUser({ id: 3, roles: ["TenantMember"] });
-    const snippet = await formDraftExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: lurker.tenantId, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: lurker.tenantId,
-      userId: lurker.id,
-    });
-    expect(snippet).toBeNull();
-  });
+const hookContext = ({ tenantId, id: userId }: SessionUser) => ({
+  db: createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
+  registry: stack.registry,
+  tenantId,
+  userId,
 });
 
-describe("formDraftDeleteHook", () => {
-  test("deletes the requesting user's own draft rows, leaves other users' rows alone", async () => {
-    const alice = createTestUser({ id: 11, roles: ["TenantMember"] });
-    const bob = createTestUser({ id: 12, roles: ["TenantMember"], tenantId: alice.tenantId });
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      { draftKey: "wizard:a", values: {}, stepIndex: 0 },
-      alice,
-    );
-    await stack.http.writeOk(
-      FormDraftHandlers.save,
-      { draftKey: "wizard:b", values: {}, stepIndex: 0 },
-      bob,
-    );
+/** The owner, a colleague and the owner's id in another tenant, each with a draft. */
+async function threeOwners() {
+  const owner = newOwner();
+  const colleague = colleagueOf(owner);
+  const elsewhere = { ...owner, tenantId: userOfNewTenant().tenantId };
+  await save(owner, "wizard:owner", { name: "owner's" });
+  await save(colleague, "wizard:colleague", { name: "colleague's" });
+  await save(elsewhere, "wizard:elsewhere", { name: "elsewhere" });
+  return { owner, colleague, elsewhere };
+}
 
-    await formDraftDeleteHook(
+test("the export holds the user's own drafts in this tenant, or nothing", async () => {
+  const { owner } = await threeOwners();
+  expect(await formDraftExportHook(hookContext(owner))).toEqual({
+    entity: "form-draft",
+    rows: [
       {
-        db: createTenantDb({ db: stack.db, tenantId: alice.tenantId, mode: "tenant" }),
-        registry: stack.registry,
-        tenantId: alice.tenantId,
-        userId: alice.id,
+        draftKey: "wizard:owner",
+        draft: { values: { name: "owner's" }, stepIndex: 0, savedAt: expect.any(String) },
+        insertedAt: expect.anything(),
       },
-      "delete",
-    );
-
-    expect(await countDraftRows(stack, String(alice.id))).toBe(0);
-    expect(await countDraftRows(stack, String(bob.id))).toBe(1);
+    ],
   });
+  expect(await formDraftExportHook(hookContext(newOwner()))).toBeNull();
+});
 
-  test("is idempotent — running it again with nothing left to delete does not throw", async () => {
-    const lurker = createTestUser({ id: 13, roles: ["TenantMember"] });
-    await expect(
-      formDraftDeleteHook(
-        {
-          db: createTenantDb({ db: stack.db, tenantId: lurker.tenantId, mode: "tenant" }),
-          registry: stack.registry,
-          tenantId: lurker.tenantId,
-          userId: lurker.id,
-        },
-        "delete",
-      ),
-    ).resolves.toBeUndefined();
+test("the delete hook removes all of the user's own drafts, and may run again", async () => {
+  const { owner, colleague, elsewhere } = await threeOwners();
+  await save(owner, "wizard:second");
+
+  await formDraftDeleteHook(hookContext(owner), "delete");
+  await formDraftDeleteHook(hookContext(owner), "delete");
+
+  expect(await storedKeys(owner)).toEqual([]);
+  expect(await storedKeys(colleague)).toEqual(["wizard:colleague"]);
+  expect(await storedKeys(elsewhere)).toEqual(["wizard:elsewhere"]);
+});
+
+describe("with encrypted accounts", () => {
+  const { keyState } = encryptedAccounts();
+
+  test("forgetting the user leaves no readable draft, not even in the events", async () => {
+    const owner = await dueMember();
+    const colleague = colleagueOf(owner);
+    await save(owner, "wizard:owner", { name: "Van of the owner" });
+    await save(owner, "wizard:owner", { name: "Bus of the owner" });
+    await save(colleague, "wizard:colleague", { name: "Van of the colleague" });
+
+    /** Every draft of the user the events hold, decrypted; null when that is impossible. */
+    const draftNames = async ({ id }: SessionUser) => {
+      const text = await storedText({ aggregateType: "form-draft" });
+      expect(text).not.toContain("Van of");
+      const stored = (text.match(/kumiko-pii:v\d+:[^"]+/g) ?? []).filter((it) => it.includes(id));
+      const drafts = await Promise.all(stored.map(readStoredDraft));
+      return [...new Set(drafts.map((draft) => draft?.values["name"] ?? null))];
+    };
+    expect(await draftNames(owner)).toEqual(["Van of the owner", "Bus of the owner"]);
+
+    const run = await runForget();
+    expect(run).toMatchObject({ errors: [], incomplete: [], processedUserIds: [owner.id] });
+
+    expect(await storedKeys(owner)).toEqual([]);
+    expect(await draftNames(owner)).toEqual([null]);
+    expect(await keyState({ kind: "user", userId: owner.id })).toBe("erased");
+    expect(await draftNames(colleague)).toEqual(["Van of the colleague"]);
+    expect(await storedKeys(colleague)).toEqual(["wizard:colleague"]);
   });
 });

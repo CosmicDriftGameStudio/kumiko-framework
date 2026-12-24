@@ -75,8 +75,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/framework\/src\/pipeline\/__tests__\/load-aggregate-query\.integration\.test\.ts$/,
   // Backdate timestamps that no command can set, to drive retention and cleanup crons.
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/retention\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/form-draft\/__tests__\/cleanup\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/form-draft\/__tests__\/feature-optional-config\.integration\.test\.ts$/,
   /^packages\/server-runtime\/src\/__tests__\/bundled\/tier-engine-resolver\.integration\.test\.ts$/,
   /^samples\/recipes\/public-share-token\/src\/__tests__\/feature\.integration\.test\.ts$/,
   // App user-data delete hooks and probes that stand in for app code deleting its own rows.

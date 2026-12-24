@@ -1,231 +1,174 @@
-// Feature-level integration test for secrets. Pins that the CRUD handlers
-// actually encrypt end-to-end: set stores an envelope (no plaintext), list
-// returns the redactedPreview only, get decrypts back. The sample
-// (samples/secrets-demo) shows the broader rotation + cross-feature flow;
-// this test covers just the feature's own handlers.
-
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createEnvMasterKeyProvider,
-  type MasterKeyProvider,
-} from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createSecretsFeature } from "../feature.ts";
-import { createSecretsContext } from "../secrets-context.ts";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { type StoredEnvelope, tenantSecretsTable } from "../table.ts";
-import { SecretsHandlers, SecretsQueries } from "../web/constants.ts";
-import { createDeclaredKeysFeature } from "./declared-keys-feature.ts";
+import { isInvalidSecretValueError } from "../write-gate.ts";
+import { secretsForSuite } from "./declared-keys-feature.ts";
 
-const admin = createTestUser({
-  id: "00000000-0000-4000-8000-000000000010",
-  tenantId: "00000000-0000-4000-8000-000000000001",
-  roles: ["TenantAdmin"],
+const roles = ["TenantAdmin", "SystemAdmin"];
+const { stack, keys, onServer, set, setRefusal, remove, removeRefusal, list } = secretsForSuite({
+  roles,
+});
+const PLAIN_KEY = keys.plain.name;
+const URL_KEY = keys.systemOnlyUrl.name;
+
+const UNKNOWN_KEY = { code: "not_found", i18nKey: "secrets.errors.unknownKey" };
+const NOT_STORED = { code: "not_found", details: { entity: "tenant-secret" } };
+const WRITE_DENIED = {
+  code: "access_denied",
+  i18nKey: "secrets.errors.writeDenied",
+  details: { requiredRoles: ["SystemAdmin"] },
+};
+const INVALID_VALUE = { code: "validation_error", i18nKey: "secrets.errors.invalidValue" };
+
+const storedRows = ({ tenantId }: SessionUser) =>
+  selectMany<{ key: string; envelope: StoredEnvelope }>(stack.db, tenantSecretsTable, { tenantId });
+const storedKeys = async (user: SessionUser) => (await storedRows(user)).map(({ key }) => key);
+const eventsOf = ({ tenantId }: SessionUser) =>
+  selectMany<{ type: string; aggregateType: string; aggregateId: string; payload: unknown }>(
+    stack.db,
+    eventsTable,
+    { tenantId },
+    { orderBy: { col: "id", direction: "asc" } },
+  );
+
+test("a secret is listed as a preview and stored encrypted until it is deleted", async () => {
+  const admin = userOfNewTenant();
+  const plaintext = "this-is-secret-value-xyz";
+  await set(admin, PLAIN_KEY, plaintext);
+
+  const listed = await list(admin);
+  expect(listed).toMatchObject([{ key: PLAIN_KEY, kekVersion: 1 }]);
+  expect(listed[0]?.redactedPreview).toMatch(/^thi•+$/);
+
+  const [row] = await storedRows(admin);
+  expect(row?.envelope.ciphertext).toBeTruthy();
+  expect(row?.envelope.kekVersion).toBe(1);
+  expect(JSON.stringify(row)).not.toContain(plaintext);
+  expect(await onServer(admin.tenantId).plaintext(PLAIN_KEY)).toBe(plaintext);
+
+  await remove(admin, PLAIN_KEY);
+  expect(await list(admin)).toEqual([]);
+
+  const events = await eventsOf(admin);
+  expect(events.map(({ type }) => type)).toEqual([
+    "tenant-secret.created",
+    "tenant-secret.deleted",
+  ]);
+  expect(events.map(({ aggregateType }) => aggregateType)).toEqual([
+    "tenant-secret",
+    "tenant-secret",
+  ]);
+  expect(events[1]?.aggregateId).toBe(events[0]?.aggregateId);
+  expect(JSON.stringify(events.map(({ payload }) => payload))).not.toContain(plaintext);
 });
 
-const systemAdmin = createTestUser({
-  id: "00000000-0000-4000-8000-000000000011",
-  tenantId: admin.tenantId,
-  roles: ["SystemAdmin"],
+// Compliance exports filter by the literal type.
+test("an audited read leaves an event that names the reader but not the value", async () => {
+  const admin = userOfNewTenant();
+  await onServer(admin.tenantId).set(PLAIN_KEY, "secret-value-xyz");
+  const reader = { userId: admin.id, handlerName: "billing:write:charge" };
+  const plaintext = await onServer(admin.tenantId).plaintext(PLAIN_KEY, reader);
+  expect(plaintext).toBe("secret-value-xyz");
+
+  const [, read] = await eventsOf(admin);
+  expect(read?.type).toBe("secrets:event:read");
+  expect(read?.payload).toEqual({ key: PLAIN_KEY, ...reader });
 });
 
-const declared = createDeclaredKeysFeature();
-const PLAIN_KEY = declared.keys.plain.name;
-const SYSTEM_ONLY_KEY = declared.keys.systemOnly.name;
-
-let secretsContext: ReturnType<typeof createSecretsContext>;
-
-const stack = setupTestStackForSuite(() => {
-  const provider: MasterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
+describe("which keys may be written", () => {
+  test.each([
+    ["an undeclared key", "never.declared"],
+    ["the bare prefix of a namespace", keys.namespace.prefix],
+    ["a key whose suffix breaks the namespace rule", keys.namespace.keyFor("Not Valid!")],
+  ])("%s is unknown", async (_name, key) => {
+    const admin = userOfNewTenant();
+    expect(await setRefusal(admin, key)).toMatchObject(UNKNOWN_KEY);
+    expect(await storedKeys(admin)).toEqual([]);
   });
 
-  return {
-    features: [createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }), declared.feature],
-    extraContext: ({ db, registry }) => {
-      secretsContext = createSecretsContext({
-        db,
-        masterKeyProvider: provider,
-        registry: registry,
-      });
-      return { secrets: secretsContext };
-    },
-  };
-});
-
-type Actor = typeof admin;
-
-const setSecret = (key: string, value: string, user: Actor = admin) =>
-  stack.http.writeOk(SecretsHandlers.set, { key, value }, user);
-const deleteSecret = (key: string, user: Actor = admin) =>
-  stack.http.writeOk(SecretsHandlers.delete, { key }, user);
-const setErr = (key: string, user: Actor = admin) =>
-  stack.http.writeErr(SecretsHandlers.set, { key, value: "x" }, user);
-const deleteErr = (key: string) => stack.http.writeErr(SecretsHandlers.delete, { key }, admin);
-const rowsFor = (key: string) =>
-  selectMany(stack.db, tenantSecretsTable, { tenantId: admin.tenantId, key });
-const listKeys = <Row extends { key: string }>() =>
-  stack.http.queryOk<Row[]>(SecretsQueries.list, {}, admin);
-
-type WriteErr = Awaited<ReturnType<typeof setErr>>;
-
-function expectUnknownKey(err: WriteErr): void {
-  expect(err.code).toBe("not_found");
-  expect(err.i18nKey).toBe("secrets.errors.unknownKey");
-}
-
-function expectWriteDenied(err: WriteErr): void {
-  expect(err.code).toBe("access_denied");
-  expect(err.i18nKey).toBe("secrets.errors.writeDenied");
-}
-
-function expectSecretNotFound(err: WriteErr): void {
-  expect(err.code).toBe("not_found");
-  expect(err.details).toMatchObject({ entity: "tenant-secret" });
-}
-
-describe("secrets feature — CRUD round-trip", () => {
-  test("set + list + delete over HTTP", async () => {
-    const plaintext = "this-is-secret-value-xyz";
-    await setSecret(PLAIN_KEY, plaintext);
-
-    // preview only, never plaintext
-    const list = await listKeys<{
-      key: string;
-      redactedPreview: string | null;
-      kekVersion: number;
-    }>();
-    const row = list.find((r) => r.key === PLAIN_KEY);
-    expect(row).toBeDefined();
-    expect(row?.redactedPreview).not.toBe(plaintext);
-    expect(row?.kekVersion).toBe(1);
-
-    // DB row holds an envelope, no plaintext
-    const [dbRow] = await rowsFor(PLAIN_KEY);
-    if (!dbRow) throw new Error("row missing");
-    const env = dbRow["envelope"] as StoredEnvelope;
-    expect(env.ciphertext).toBeTruthy();
-    expect(env.kekVersion).toBe(1);
-    expect(JSON.stringify(dbRow)).not.toContain(plaintext);
-
-    await deleteSecret(PLAIN_KEY);
-    const afterDelete = await listKeys();
-    expect(afterDelete.some((r) => r.key === PLAIN_KEY)).toBe(false);
-  });
-
-  test("delete of a declared key that was never set returns tenant-secret not_found", async () => {
-    expectSecretNotFound(await deleteErr(declared.keys.extra.name));
-  });
-
-  test("non-TenantAdmin cannot set", async () => {
-    const user = createTestUser({
-      id: "00000000-0000-4000-8000-000000000099",
-      tenantId: admin.tenantId,
-      roles: ["User"],
-    });
-    const err = await setErr(PLAIN_KEY, user);
-    expect(err.code).toBe("access_denied");
-  });
-});
-
-describe("secrets feature — only declared keys are writable", () => {
-  test("set with an undeclared key is rejected as unknown", async () => {
-    expectUnknownKey(await setErr("never.declared"));
-    expect(await rowsFor("never.declared")).toHaveLength(0);
-  });
-
-  test("delete of an undeclared key that was never stored is a plain not_found", async () => {
-    expectSecretNotFound(await deleteErr("never.declared"));
-  });
-
-  test("a legacy row under an undeclared key stays deletable for TenantAdmin", async () => {
-    const legacyKey = "incident-hook";
-    await secretsContext.set(admin.tenantId, legacyKey, "legacy-token");
-
-    await deleteSecret(legacyKey);
-
-    expect(await rowsFor(legacyKey)).toHaveLength(0);
-  });
-
-  test("delete of an undeclared key under a mounted feature prefix is rejected as unknown", async () => {
-    const featureOwnedKey = "secrets-test:internal.credential.abc";
-    await secretsContext.set(admin.tenantId, featureOwnedKey, "feature-token");
-
-    expectUnknownKey(await deleteErr(featureOwnedKey));
-
-    expect(await rowsFor(featureOwnedKey)).toHaveLength(1);
-  });
-
-  test("SystemAdmin can delete a since-undeclared key under a mounted feature prefix", async () => {
-    const featureOwnedKey = "secrets-test:dropped.credential";
-    await secretsContext.set(admin.tenantId, featureOwnedKey, "feature-token");
-
-    await deleteSecret(featureOwnedKey, systemAdmin);
-
-    expect(await rowsFor(featureOwnedKey)).toHaveLength(0);
-  });
-
-  test("a declared key without writeRoles stays writable for TenantAdmin", async () => {
-    await setSecret(PLAIN_KEY, "plain-value");
-    await deleteSecret(PLAIN_KEY);
-  });
-});
-
-describe("secrets feature — declared namespaces", () => {
-  test("a valid key under the namespace is accepted for TenantAdmin", async () => {
-    const key = declared.keys.namespace.keyFor("deploy-hook");
-    await setSecret(key, "hook-token");
-    await deleteSecret(key);
+  test("a key under a declared namespace is accepted", async () => {
+    const admin = userOfNewTenant();
+    const key = keys.namespace.keyFor("deploy-hook");
+    await set(admin, key, "hook-token");
+    expect(await storedKeys(admin)).toEqual([key]);
+    await remove(admin, key);
+    expect(await storedKeys(admin)).toEqual([]);
   });
 
   test.each([
-    ["the bare prefix", declared.keys.namespace.prefix],
-    ["a key whose suffix fails the namespace rule", declared.keys.namespace.keyFor("Not Valid!")],
-  ])("%s is rejected as unknown", async (_name, key) => {
-    expectUnknownKey(await setErr(key));
+    ["declared", keys.extra.name],
+    ["undeclared", "never.declared"],
+  ])("deleting a(n) %s key that holds nothing finds no secret", async (_name, key) => {
+    expect(await removeRefusal(userOfNewTenant(), key)).toMatchObject(NOT_STORED);
+  });
+
+  test("a leftover of no feature is deletable by the tenant admin", async () => {
+    const admin = userOfNewTenant();
+    await onServer(admin.tenantId).set("incident-hook", "legacy-token");
+    await remove(admin, "incident-hook");
+    expect(await storedKeys(admin)).toEqual([]);
+  });
+
+  test("a leftover under the prefix of a mounted feature needs a system admin", async () => {
+    const admin = userOfNewTenant();
+    const key = "secrets-test:dropped.credential";
+    await onServer(admin.tenantId).set(key, "feature-token");
+    expect(await removeRefusal(admin, key)).toMatchObject(UNKNOWN_KEY);
+    expect(await storedKeys(admin)).toEqual([key]);
+    await remove(colleagueOf(admin, ["SystemAdmin"]), key);
+    expect(await storedKeys(admin)).toEqual([]);
   });
 });
 
-describe("secrets feature — namespace writeRoles", () => {
-  const operatorKey = declared.keys.systemOnlyNamespace.keyFor("deploy");
+test.each([
+  ["key", keys.systemOnly.name],
+  ["namespace", keys.systemOnlyNamespace.keyFor("deploy")],
+])("a %s reserved for system admins is closed to the tenant admin", async (_name, key) => {
+  const admin = userOfNewTenant();
+  const systemAdmin = colleagueOf(admin, ["SystemAdmin"]);
+  expect(await setRefusal(admin, key)).toMatchObject(WRITE_DENIED);
+  expect(await storedKeys(admin)).toEqual([]);
 
-  test("TenantAdmin cannot set under a namespace restricted to SystemAdmin", async () => {
-    const err = await setErr(operatorKey);
-    expectWriteDenied(err);
-    expect(err.details).toMatchObject({ requiredRoles: ["SystemAdmin"] });
-  });
+  await set(systemAdmin, key, "operator-value");
+  expect(await removeRefusal(admin, key)).toMatchObject(WRITE_DENIED);
+  expect(await storedKeys(admin)).toEqual([key]);
 
-  test("TenantAdmin cannot delete under a namespace restricted to SystemAdmin, SystemAdmin can", async () => {
-    await setSecret(operatorKey, "operator-value", systemAdmin);
-    expectWriteDenied(await deleteErr(operatorKey));
-
-    await deleteSecret(operatorKey, systemAdmin);
-    expect(await rowsFor(operatorKey)).toHaveLength(0);
-  });
+  await remove(systemAdmin, key);
+  expect(await storedKeys(admin)).toEqual([]);
 });
 
-describe("secrets feature — per-key writeRoles", () => {
-  test("TenantAdmin cannot set a key restricted to SystemAdmin", async () => {
-    const err = await setErr(SYSTEM_ONLY_KEY);
-    expectWriteDenied(err);
-    expect(err.details).toMatchObject({ requiredRoles: ["SystemAdmin"] });
+describe("a value the key does not accept", () => {
+  test("is refused, but only a permitted writer learns that it is invalid", async () => {
+    const admin = userOfNewTenant();
+    expect(await setRefusal(admin, URL_KEY, "not-a-url")).toMatchObject(WRITE_DENIED);
+    const systemAdmin = colleagueOf(admin, ["SystemAdmin"]);
+    expect(await setRefusal(systemAdmin, URL_KEY, "not-a-url")).toMatchObject(INVALID_VALUE);
+    expect(await storedKeys(admin)).toEqual([]);
   });
 
-  test("TenantAdmin cannot delete a key restricted to SystemAdmin", async () => {
-    await setSecret(SYSTEM_ONLY_KEY, "operator-value", systemAdmin);
-    expectWriteDenied(await deleteErr(SYSTEM_ONLY_KEY));
+  test("is refused by the server-side API too, without repeating it", async () => {
+    const { tenantId } = userOfNewTenant();
+    const server = onServer(tenantId);
+    const error: unknown = await server
+      .set(URL_KEY, "not-a-url")
+      .catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error).toMatchObject(INVALID_VALUE);
+    expect(`${error} ${JSON.stringify(error)}`).not.toContain("not-a-url");
+    expect(isInvalidSecretValueError(error)).toBe(true);
+    expect(await server.has(URL_KEY)).toBe(false);
 
-    expect(await rowsFor(SYSTEM_ONLY_KEY)).toHaveLength(1);
-    await deleteSecret(SYSTEM_ONLY_KEY, systemAdmin);
+    await server.set(URL_KEY, "https://example.com/hook");
+    expect(await server.has(URL_KEY)).toBe(true);
   });
 
-  test("SystemAdmin can set and delete a key restricted to SystemAdmin", async () => {
-    await setSecret(SYSTEM_ONLY_KEY, "operator-value", systemAdmin);
-    await deleteSecret(SYSTEM_ONLY_KEY, systemAdmin);
+  test("is told apart from every other error", () => {
+    expect(isInvalidSecretValueError(new ValidationError({ fields: [] }))).toBe(false);
+    expect(isInvalidSecretValueError("secrets.errors.invalidValue")).toBe(false);
+    expect(isInvalidSecretValueError(undefined)).toBe(false);
   });
 });

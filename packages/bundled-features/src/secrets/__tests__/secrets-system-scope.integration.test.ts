@@ -1,135 +1,68 @@
-// scope "system": a SystemAdmin working inside an ordinary tenant manages the platform-wide
-// secrets (stored under SYSTEM_TENANT_ID); everyone else is turned away on all three handlers.
-
-import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  createEnvMasterKeyProvider,
-  type MasterKeyProvider,
-} from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createSecretsFeature } from "../feature.ts";
-import { createSecretsContext } from "../secrets-context.ts";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { tenantSecretsTable } from "../table.ts";
-import { SecretsHandlers, SecretsQueries } from "../web/constants.ts";
-import { createDeclaredKeysFeature } from "./declared-keys-feature.ts";
+import { SecretsQueries } from "../web/constants.ts";
+import { secretsForSuite } from "./declared-keys-feature.ts";
 
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
-const tenantAdmin = createTestUser({
-  id: "00000000-0000-4000-8000-000000000010",
-  tenantId: TENANT_ID,
-  roles: ["TenantAdmin"],
-});
-const systemAdmin = createTestUser({
-  id: "00000000-0000-4000-8000-000000000011",
-  tenantId: TENANT_ID,
-  roles: ["SystemAdmin"],
-});
+const ADMIN_TOKEN = "kpat_secrets-system-admin";
+const systemAdmin = userOfNewTenant(["SystemAdmin"]);
+const tokenId = "00000000-0000-4000-8000-0000000000b1";
+const pat = { tokenId, scopes: [], allowedQns: [SecretsQueries.list] };
 
-const SYSTEM_ADMIN_TOKEN = "kpat_secrets-system-admin";
-const tokenSystemAdmin = {
-  ...systemAdmin,
-  pat: {
-    tokenId: "00000000-0000-4000-8000-0000000000b1",
-    scopes: [],
-    allowedQns: [SecretsQueries.list],
-  },
-};
-
-const declared = createDeclaredKeysFeature();
-const KEY = declared.keys.plain.name;
-const VALUE = "platform-wide-secret-value";
-
-type ListRow = { key: string; redactedPreview: string | null };
-
-const stack = setupTestStackForSuite(() => {
-  const provider: MasterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-  // The SystemAdmin role has to be part of the handler access rule; scope system then narrows it per call.
-  return {
+const { stack, keys, onServer, set, setRefusal, remove, removeRefusal, list } = secretsForSuite(
+  { roles: ["TenantAdmin", "SystemAdmin"] },
+  {
     authConfig: {
       membershipQuery: "secrets:query:nonexistent",
-      tokenVerifier: async (raw) => (raw === SYSTEM_ADMIN_TOKEN ? tokenSystemAdmin : null),
+      tokenVerifier: async (raw) => (raw === ADMIN_TOKEN ? { ...systemAdmin, pat } : null),
     },
-    features: [createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }), declared.feature],
-    extraContext: ({ db, registry }) => ({
-      secrets: createSecretsContext({ db, masterKeyProvider: provider, registry }),
-    }),
-  };
+  },
+);
+const VALUE = "platform-wide-secret-value";
+const platformWide = { scope: "system" } as const;
+
+const rowsOf = (tenantId: string) => selectMany(stack.db, tenantSecretsTable, { tenantId });
+
+test("a system admin manages the platform-wide secrets from an ordinary tenant", async () => {
+  const key = keys.plain.name;
+  await set(systemAdmin, key, VALUE, platformWide);
+  const stored = await rowsOf(SYSTEM_TENANT_ID);
+  expect(stored).toMatchObject([{ key }]);
+  expect(JSON.stringify(stored)).not.toContain(VALUE);
+  expect(await rowsOf(systemAdmin.tenantId)).toEqual([]);
+
+  const listed = await list(systemAdmin, platformWide);
+  expect(listed).toMatchObject([{ key }]);
+  expect(JSON.stringify(listed)).not.toContain(VALUE);
+  expect(await list(systemAdmin)).toEqual([]);
+
+  await remove(systemAdmin, key, platformWide);
+  expect(await rowsOf(SYSTEM_TENANT_ID)).toEqual([]);
 });
 
-describe("secrets scope system", () => {
-  test("a SystemAdmin in another tenant stores, lists and deletes under the system tenant", async () => {
-    await stack.http.writeOk(
-      SecretsHandlers.set,
-      { key: KEY, value: VALUE, scope: "system" },
-      systemAdmin,
-    );
+test("a tenant admin and the token of a system admin do not reach them", async () => {
+  const key = keys.extra.name;
+  await onServer(SYSTEM_TENANT_ID).set(key, VALUE);
+  const admin = userOfNewTenant();
+  const denied = { httpStatus: 403 };
+  expect(await setRefusal(admin, key, "x", platformWide)).toMatchObject(denied);
+  expect(await removeRefusal(admin, key, platformWide)).toMatchObject(denied);
+  const refused = await stack.http.queryErr(SecretsQueries.list, platformWide, admin);
+  expect(refused).toMatchObject(denied);
 
-    const systemRows = await selectMany(stack.db, tenantSecretsTable, {
-      tenantId: SYSTEM_TENANT_ID,
-      key: KEY,
-    });
-    expect(systemRows).toHaveLength(1);
-    expect(JSON.stringify(systemRows)).not.toContain(VALUE);
-    expect(
-      await selectMany(stack.db, tenantSecretsTable, { tenantId: TENANT_ID, key: KEY }),
-    ).toHaveLength(0);
-
-    const systemList = await stack.http.queryOk<ListRow[]>(
-      SecretsQueries.list,
-      { scope: "system" },
-      systemAdmin,
-    );
-    const row = systemList.find((r) => r.key === KEY);
-    expect(row).toBeDefined();
-    expect(JSON.stringify(systemList)).not.toContain(VALUE);
-
-    const ownList = await stack.http.queryOk<ListRow[]>(SecretsQueries.list, {}, systemAdmin);
-    expect(ownList.some((r) => r.key === KEY)).toBe(false);
-
-    await stack.http.writeOk(SecretsHandlers.delete, { key: KEY, scope: "system" }, systemAdmin);
-    expect(
-      await selectMany(stack.db, tenantSecretsTable, { tenantId: SYSTEM_TENANT_ID, key: KEY }),
-    ).toHaveLength(0);
-  });
-
-  test("a TenantAdmin is denied scope system on set, delete and list", async () => {
-    const set = await stack.http.writeErr(
-      SecretsHandlers.set,
-      { key: KEY, value: VALUE, scope: "system" },
-      tenantAdmin,
-    );
-    expect(set.httpStatus).toBe(403);
-    const del = await stack.http.writeErr(
-      SecretsHandlers.delete,
-      { key: KEY, scope: "system" },
-      tenantAdmin,
-    );
-    expect(del.httpStatus).toBe(403);
-    const list = await stack.http.queryErr(SecretsQueries.list, { scope: "system" }, tenantAdmin);
-    expect(list.httpStatus).toBe(403);
-    expect(
-      await selectMany(stack.db, tenantSecretsTable, { tenantId: SYSTEM_TENANT_ID, key: KEY }),
-    ).toHaveLength(0);
-  });
-
-  test("a SystemAdmin token is denied scope system: a token never reaches the platform-wide secrets", async () => {
-    const res = await stack.app.request("/api/query", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${SYSTEM_ADMIN_TOKEN}`,
-        "Content-Type": "application/json",
+  const listByToken = (payload: object) =>
+    stack.http.raw(
+      "POST",
+      "/api/query",
+      { type: SecretsQueries.list, payload },
+      {
+        Authorization: `Bearer ${ADMIN_TOKEN}`,
       },
-      body: JSON.stringify({ type: SecretsQueries.list, payload: { scope: "system" } }),
-    });
-    expect(res.status).toBe(403);
-  });
+    );
+  expect((await listByToken({})).status).toBe(200);
+  expect((await listByToken(platformWide)).status).toBe(403);
+
+  expect(await onServer(SYSTEM_TENANT_ID).plaintext(key)).toBe(VALUE);
 });
