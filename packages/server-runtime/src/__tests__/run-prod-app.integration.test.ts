@@ -74,7 +74,7 @@ const suite = bootSuite({
   },
 });
 
-const boot = (options: Partial<RunProdAppOptions> = {}) =>
+const boot = (options: Parameters<typeof suite.bootProd>[0] = {}) =>
   suite.bootProd({ features: [widgetFeature], ...options });
 
 const anonymousAccess = { defaultTenantId: TENANT_ID };
@@ -415,7 +415,7 @@ describe("job lanes", () => {
     });
   });
 
-  async function hasWorkerLaneCron(prefix: string): Promise<boolean> {
+  async function workerQueue<T>(prefix: string, read: (queue: Queue) => Promise<T>): Promise<T> {
     const url = new URL(suite.baseEnv().REDIS_URL);
     const queue = new Queue(`${prefix}-worker`, {
       connection: { host: url.hostname, port: Number(url.port) },
@@ -424,12 +424,40 @@ describe("job lanes", () => {
     queue.on("error", () => {});
     // Read-only: obliterating the queue would abort the running worker's blocking read.
     try {
-      const schedulers = await queue.getJobSchedulers();
-      return schedulers.some((s) => (s.name ?? s.key ?? "").includes("worker-lane-cron"));
+      return await read(queue);
     } finally {
       await queue.close();
     }
   }
+
+  const hasWorkerLaneCron = (prefix: string) =>
+    workerQueue(prefix, async (queue) => {
+      const schedulers = await queue.getJobSchedulers();
+      return schedulers.some((s) => (s.name ?? s.key ?? "").includes("worker-lane-cron"));
+    });
+
+  test("a boot that fails on a taken port leaves no worker consuming jobs", async () => {
+    const taken = Bun.serve({ port: 0, fetch: () => new Response() });
+    const prefix = testRunQueueNamePrefix("test-port");
+    const start = (port: number | undefined) =>
+      boot({
+        features: [cronFeature],
+        jobs: { queueNamePrefix: prefix },
+        env: { PORT: String(port) },
+        autoListen: true,
+      });
+    const workers = () => workerQueue(prefix, (queue) => queue.getWorkersCount());
+    try {
+      const app = await start(0);
+      expect(await workers()).toBe(1);
+      await suite.stopNow(app);
+
+      await expect(start(taken.port)).rejects.toThrow(/in use/);
+      expect(await workers()).toBe(0);
+    } finally {
+      await taken.stop(true);
+    }
+  });
 
   test.each<[string, Partial<RunProdAppOptions>, string, boolean]>([
     ["a single instance schedules the worker-lane cron", {}, "all-in-one", true],
