@@ -35,7 +35,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { storedTenant } from "../../__tests__/account-stage.ts";
 import { runStreamRetention } from "../../data-retention/run-stream-retention.ts";
-import { ATTEMPT_STREAM_LOCK_NAMESPACE, appendAttemptEvent } from "../attempt-log.ts";
+import { ATTEMPT_STREAM_LOCK_NAMESPACE, appendAttemptEvent, logAttempt } from "../attempt-log.ts";
 import { runAttemptLogRetention } from "../attempt-log-retention.ts";
 import {
   DELIVERY_ATTEMPT_AGGREGATE_TYPE,
@@ -109,6 +109,25 @@ describe("what other features read", () => {
     // A replay of the event meets the same row instead of adding a second one.
     const rows = await selectMany(stack.db, deliveryAttemptsTable, { tenantId });
     expect(rows).toMatchObject([{ id: events[0]?.aggregateId, notificationType: REPORT }]);
+  });
+
+  test("no event of an attempt whose row could not be written", async () => {
+    const { id: recipientId, tenantId } = await member();
+    // Too long for the index on the row, while the event takes it.
+    const idempotencyKey = Array.from({ length: 500 }, () => crypto.randomUUID()).join("");
+    const logged = logAttempt(stack.db, stack.registry, {
+      tenantId,
+      notificationType: REPORT,
+      channel: "inApp",
+      recipientId,
+      recipientAddress: null,
+      status: "sent",
+      error: null,
+      priority: "normal",
+      idempotencyKey,
+    });
+    await expect(logged).rejects.toThrow(/index row/);
+    expect(await storedEvents(stack.db, { tenantId, aggregateType })).toEqual([]);
   });
 
   test("the open log hears of a new attempt", async () => {
