@@ -167,6 +167,12 @@ describe("projectionDetail head", () => {
     const metric = await screen.findByTestId("kumiko-screen-projection-detail-metric-due");
     expect(metric.textContent).toBe(text);
   });
+
+  test("a metric without a value shows the dash instead of an empty tile", async () => {
+    openWithHead({ metrics: [{ field: "missing", label: "Missing" }] });
+    const metric = await screen.findByTestId("kumiko-screen-projection-detail-metric-missing");
+    expect(metric.textContent).toBe("—");
+  });
 });
 
 // A projection's fields have no entity behind them: refEntity on the field names the target.
