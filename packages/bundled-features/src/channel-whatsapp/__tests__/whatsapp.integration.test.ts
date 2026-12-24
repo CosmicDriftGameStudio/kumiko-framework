@@ -38,8 +38,8 @@ beforeEach(async () => {
   business = await newBusiness();
 });
 
-const statusOfSender = (wamid: string, status: string) =>
-  metaStatus({ wamid, status, recipient: SENDER });
+const statusOfSender = (wamid: string, status: string, errorCode?: number) =>
+  metaStatus({ wamid, status, recipient: SENDER, errorCode });
 
 describe("webhook verification (GET)", () => {
   const verify = (verifyToken: string) =>
@@ -341,7 +341,7 @@ describe("status callbacks", () => {
   test("statuses are normalized; an unknown status becomes other and nothing crashes", async () => {
     const counts = await business.receive({
       statuses: [
-        { ...statusOfSender("wamid.FAILED", "failed"), errors: [{ code: 131026 }] },
+        statusOfSender("wamid.FAILED", "failed", 131026),
         statusOfSender("wamid.NEW", "something_new"),
       ],
     });
