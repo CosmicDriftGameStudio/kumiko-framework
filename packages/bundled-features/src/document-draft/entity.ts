@@ -39,6 +39,7 @@ function buildDocumentDraftEntity(
     table: "read_document_drafts",
     description:
       "One editable copy of a PDF document template for one object (for example a lease contract): the template text with its {{placeholders}} frozen at creation, changed with the same structured operations as a template, then finalized to a stored PDF. The template itself stays unchanged; body, variables and the last change are personal data of the draft.",
+    keyDiesWithRow: true,
     retention: { keepFor: retention.keepFor, strategy: "hardDelete", reference: "createdAt" },
     ...(parentRef !== undefined && { parentRef }),
     fields: {

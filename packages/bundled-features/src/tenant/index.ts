@@ -9,6 +9,7 @@ export { decryptTenantNames } from "./decrypt-tenant-names.ts";
 export { collectAssignableAppRoles, createTenantFeature } from "./feature.ts";
 export type { InvitationStatus } from "./invitation-table.ts";
 export {
+  forgottenInvitationEmail,
   INVITATION_STATUS,
   INVITATION_STATUSES,
   tenantInvitationEntity,

@@ -45,6 +45,13 @@ manager's comment dies with the employee's key, not the manager's.
   `[[erased]]` for every protected field while the stored ciphertext bytes
   stay untouched.
 
+- **`keyDiesWithRow: true` on an entity** — the opposite direction: once the
+  row itself is forgotten, the framework destroys the row's own keys, so its
+  old events become unreadable too. `hr-comment` declares it because nothing
+  else is encrypted under a comment's id. `employee` must not: the comments
+  about an employee share the key `user:<employee id>`. A destroyed key cannot
+  be restored, and rows forgotten before the declaration are covered as well.
+
 ## Feature composition
 
 ```

@@ -1,4 +1,3 @@
-import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import type {
   UserDataDeleteHook,
   UserDataExportHook,
@@ -9,7 +8,6 @@ import { resolveVerifiedUserEmail } from "../user/index.ts";
 import { platformActor, waitlistExecutor } from "./lib.ts";
 
 const PII_DECRYPT_REASON = "waitlist:user-data";
-const ERASE_REASON = "waitlist:user-data-forget";
 const ENTRY_LOOKUP_LIMIT = 100;
 
 // Entries are decrypted by the executor's list (subject-encrypted name/email/message).
@@ -45,25 +43,18 @@ export const waitlistEntryExportHook: UserDataExportHook = async (ctx) => {
 };
 
 // Waitlist entries carry no retention duty, so both strategies erase: the row
-// is purged through the executor (replays on rebuild) and its record subject
-// key is shredded so the event log's ciphertext becomes unreadable.
+// is purged through the executor (replays on rebuild). The forgotten-keys consumer
+// then shreds its own subject key, so the event log's ciphertext becomes unreadable.
 export const waitlistEntryDeleteHook: UserDataDeleteHook = async (ctx) => {
   const email = await resolveVerifiedUserEmail(ctx, PII_DECRYPT_REASON);
   // skip: unverified or missing email must not be matched against waitlist entries
   if (!email) return;
-  const kms = configuredPiiSubjectKms();
   const failures: string[] = [];
   for (const row of await findEntriesByEmail(ctx, email)) {
     const id = row["id"];
     if (typeof id !== "string") continue;
     const forgotten = await waitlistExecutor.forget({ id }, platformActor(), ctx.db);
     collectErasureFailure(forgotten, "waitlistEntry", id, failures);
-    if (forgotten.isSuccess && kms) {
-      await kms.eraseKey(
-        { kind: "record", entity: "waitlistEntry", id },
-        { requestId: ERASE_REASON, userId: ctx.userId, eraseReason: ERASE_REASON },
-      );
-    }
   }
   throwIfErasureFailed(failures);
 };

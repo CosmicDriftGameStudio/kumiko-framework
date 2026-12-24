@@ -1,12 +1,16 @@
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   entityListSchema,
   type HandlerContext,
   isUuid,
   type QueryHandlerDef,
+  toListPage,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { AccessDeniedError } from "@cosmicdrift/kumiko-framework/errors";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { SignatureRequestExecutor } from "./entity.ts";
 import { requestHostIsVisible } from "./lib.ts";
+import { ANONYMIZED_SIGNER_NAME } from "./user-data.ts";
 
 type ListPayload = ReturnType<typeof entityListSchema.parse>;
 
@@ -38,7 +42,13 @@ export function gateSignerListByRequestHost(
       if (request === null || !(await requestHostIsVisible(ctx, query.user, request))) {
         return emptyPage(payload);
       }
-      return base.handler(query, ctx);
+      const page = await base.handler(query, ctx);
+      return {
+        ...(isPlainObject(page) && page),
+        rows: toListPage(page, base.name).rows.map((row) =>
+          row["name"] === PII_ERASED_SENTINEL ? { ...row, name: ANONYMIZED_SIGNER_NAME } : row,
+        ),
+      };
     },
   };
 }

@@ -24,6 +24,7 @@ export const fileRefEntity = createEntity({
   name: "fileRef",
   table: "file_refs",
   softDelete: true,
+  keyDiesWithRow: true,
   fields: {
     storageKey: createTextField({ required: true, personal: false, reason: "technical_reference" }),
     fileName: createTextField({ required: true, personal: "self", find: "none" }),

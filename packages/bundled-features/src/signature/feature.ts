@@ -40,7 +40,7 @@ import {
 import { createSignatureDetailScreen, createSignatureListScreen } from "./screens.ts";
 import { gateSignerListByRequestHost } from "./signer-list-gate.ts";
 import { sweepSignatureRequests } from "./sweep.ts";
-import { signatureDeleteHook, signatureExportHook } from "./user-data.ts";
+import { eraseLeftoverSignerKeys, signatureDeleteHook, signatureExportHook } from "./user-data.ts";
 import {
   SIGNATURE_FEATURE,
   SIGNATURE_REQUEST_ENTITY,
@@ -145,9 +145,27 @@ export function createSignatureFeature(opts: SignatureOptions): FeatureDefinitio
         trigger: { cron: "17 3 * * *" },
         perTenant: true,
         concurrency: "skip",
+        irreversibleWithoutEntryHandler: "high-risk-or-cron-pipeline",
         handler: (_payload, ctx) => eraseSignersOfUnfinishedRequests(ctx, unfinishedKeepFor),
       });
     }
+
+    // One-off for signers anonymized while the erasure destroyed the wrong key. A manual dispatch repeats it.
+    r.job({
+      name: "erase-keys-of-forgotten-signers",
+      trigger: { manual: true },
+      runOnBoot: true,
+      perTenant: true,
+      includeSystemTenant: true,
+      retries: 3,
+      irreversibleWithoutEntryHandler: "high-risk-or-cron-pipeline",
+      handler: async (_payload, ctx) => {
+        const erasedKeys = await eraseLeftoverSignerKeys(ctx.db);
+        ctx.obs.log.info(
+          `[signature:erase-keys-of-forgotten-signers] destroyed ${erasedKeys} leftover keys`,
+        );
+      },
+    });
 
     r.screen(createSignatureListScreen(signedInAccess));
     r.screen(createSignatureDetailScreen(signedInAccess));

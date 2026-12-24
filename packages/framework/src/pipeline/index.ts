@@ -38,6 +38,7 @@ export {
 } from "./event-dispatcher.ts";
 export type { PruneEventsOptions } from "./event-retention.ts";
 export { ConsumerLagError, pruneEvents } from "./event-retention.ts";
+export { FORGOTTEN_KEYS_CONSUMER_NAME } from "./forgotten-keys-consumer.ts";
 export type { IdempotencyGuard } from "./idempotency.ts";
 export { createIdempotencyGuard } from "./idempotency.ts";
 export { assertIrreversibleOperationAllowed } from "./irreversible-operation-gate.ts";

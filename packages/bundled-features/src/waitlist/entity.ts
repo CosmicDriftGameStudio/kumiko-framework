@@ -49,6 +49,7 @@ export function createWaitlistEntryEntity(
     table: "read_waitlist_entries",
     description:
       "A prospect's signup on the platform waitlist, tracked through pending, invited, provisioned and rejected status as admins process it; name, email and message are the entry's own personal data.",
+    keyDiesWithRow: true,
     retention: { keepFor: retention.keepFor, strategy: "hardDelete", reference: "createdAt" },
     systemStream: true,
     tenancy: "global",
