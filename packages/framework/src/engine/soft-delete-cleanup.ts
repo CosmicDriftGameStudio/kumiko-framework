@@ -221,8 +221,8 @@ async function purgeExpiredRows(target: PurgeTarget, candidates: ExpiredRows): P
   const expired = outsideRetentionHold(target, candidates);
   if (expired === undefined) {
     ctx.obs.log.warn(
-      `[soft-delete-cleanup] ${source} kept: the end of its blockDelete retention is unknown ` +
-        "(data-retention not mounted, or the reference column is missing)",
+      `[soft-delete-cleanup] ${source} kept: the end of its retention is unknown (data-retention ` +
+        "not mounted, the reference column is missing, or the tenant's override is incomplete)",
     );
     // skip: without a known end of the retention every row stays
     return;

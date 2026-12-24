@@ -112,7 +112,7 @@ function tenantWithTrash(...user: Parameters<typeof as>) {
       ];
       return { id, fileLeft };
     },
-    override: (entity: EntityDefinition, policy: RetentionDef) =>
+    override: (entity: EntityDefinition, policy: Partial<RetentionDef>) =>
       tenant.seed(tenantRetentionOverrideEntity, {
         entityName: entity.name,
         config: JSON.stringify(policy),
@@ -199,9 +199,13 @@ describe("the override of a tenant", () => {
     expect(await labels(letterEntity)).toEqual(["still-in-trash"]);
   });
 
-  test("naming a date the entity does not have keeps every row", async () => {
+  test.each<[string, Partial<RetentionDef>]>([
+    ["naming a date the entity does not have", keptFor10Years("lastSeenAt")],
+    ["without a duration", { strategy: "blockDelete" }],
+    ["without a strategy", { keepFor: "10y" }],
+  ])("%s keeps every row", async (_case, policy) => {
     const { trash, override, emptyTrash, labels } = tenantWithTrash();
-    await override(letterEntity, keptFor10Years("lastSeenAt"));
+    await override(letterEntity, policy);
     await trash(letterEntity, "letter", 11 * YEAR);
 
     await emptyTrash();

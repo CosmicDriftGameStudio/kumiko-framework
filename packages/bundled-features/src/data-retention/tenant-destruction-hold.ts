@@ -44,7 +44,8 @@ type BlockDeleteEntity = {
 };
 
 type BlockDeleteCandidate = Omit<BlockDeleteEntity, "referenceField"> & {
-  /** Null when the policy names a column the table does not have: no row can be dated. */
+  /** Null when no row can be dated: the policy names a column the table does not have, or the
+   *  tenant's override lacks its duration or strategy. */
   readonly referenceField: string | null;
 };
 
@@ -65,7 +66,7 @@ async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<Block
     const entityName = proj.source;
     const entity = registry.getEntity(entityName);
     if (!entity) continue;
-    const { policy } = await resolveRetentionPolicyForTenant({
+    const { policy, source } = await resolveRetentionPolicyForTenant({
       db,
       registry,
       tenantId,
@@ -73,9 +74,14 @@ async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<Block
       preloadedTenantPreset,
       preloadedOverride: overrideByEntity.get(entityName) ?? null,
     });
-    if (policy?.strategy !== "blockDelete") continue;
+    const isIncomplete = source === "override-incomplete";
+    if (policy?.strategy !== "blockDelete" && !isIncomplete) continue;
     // Rows of an entity without tenantId column cannot be attributed to this tenant.
     if (propertyOf(proj.table, "tenantId") === undefined) continue;
+    if (policy === null) {
+      found.push({ entityName, entity, table: proj.table, referenceField: null, cutoff: now });
+      continue;
+    }
     const declaredReference = policy.reference ?? DEFAULT_REFERENCE_FIELD;
     const referenceField = FRAMEWORK_REFERENCE_ALIAS[declaredReference] ?? declaredReference;
     found.push({
