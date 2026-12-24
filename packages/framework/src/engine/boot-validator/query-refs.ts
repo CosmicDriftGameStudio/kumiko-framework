@@ -120,6 +120,13 @@ function checkEditLayoutQueryRefs(
 ): void {
   for (const section of layout.sections) {
     if (isFieldsEditSection(section)) checkFieldsSectionQueryRefs(queryHandlers, where, section);
+    if (section.kind === "writeForm") {
+      checkFormFieldQueryRefs(
+        queryHandlers,
+        `${where} writeForm section "${section.title ?? section.id}"`,
+        section.fieldDefs,
+      );
+    }
     if (section.kind !== "relatedList") continue;
     const sectionWhere = `${where} relatedList section "${section.title}"`;
     checkQueryRef(queryHandlers, section.query, () => sectionWhere);

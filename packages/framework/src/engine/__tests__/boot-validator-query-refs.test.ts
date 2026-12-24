@@ -248,6 +248,12 @@ describe("validateBoot query QN refs", () => {
   const filter = { id: "region", label: "app:filter:region", kind: "select", optionsQuery: GHOST };
   const filtered = { ...stat({}), filter } as unknown as ScreenDefinition;
 
+  const replyWith = (option: "optionsQuery" | "optionsAvailabilityQuery") => {
+    const tone = { type: "select", options: ["calm"], [option]: GHOST };
+    const form = { kind: "writeForm", title: "Reply", handler: "app:write:reply" };
+    return section({ ...form, fieldDefs: { tone }, fields: ["tone"] });
+  };
+
   // projectionDetail, not entityEdit: screens.ts rejects relatedList there with its own error
   // before validateQueryRefs runs, so projectionDetail is the only type that reaches this check.
   test.each<[string, ScreenDefinition]>([
@@ -255,6 +261,11 @@ describe("validateBoot query QN refs", () => {
     ['relatedList section "Payments" query', related({ query: GHOST })],
     ['stat-group "open" child "assets" query', statGroup({ query: GHOST })],
     ['filter "region" query', filtered],
+    ['writeForm section "Reply" select field "tone" optionsQuery query', replyWith("optionsQuery")],
+    [
+      'writeForm section "Reply" select field "tone" optionsAvailabilityQuery query',
+      replyWith("optionsAvailabilityQuery"),
+    ],
   ])("a dead %s throws", (where, screen) => {
     expect(shown(screen)).toThrow(`${where} "${GHOST}" is not a registered query-handler`);
   });
