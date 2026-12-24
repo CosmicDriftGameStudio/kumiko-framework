@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
   collectInstalledPackages,
@@ -8,220 +7,187 @@ import {
   normalizeLicense,
   workspaceMemberDirs,
 } from "../_lib/installed-packages";
+import { useTempDirs } from "./source-fixtures";
 
-const tempDirs: string[] = [];
-function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "installed-packages-"));
-  tempDirs.push(realpathSync(dir));
-  return realpathSync(dir);
-}
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function writeJson(file: string, value: unknown): void {
-  mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, JSON.stringify(value), "utf-8");
-}
-
-function install(nodeModulesParent: string, name: string, pkg: Record<string, unknown> = {}): void {
-  writeJson(join(nodeModulesParent, "node_modules", name, "package.json"), {
-    name,
-    version: "1.0.0",
-    license: "MIT",
-    ...pkg,
-  });
-}
-
-function names(repoRoot: string): string[] {
-  return collectInstalledPackages(repoRoot).map((p) => p.name);
-}
+const tempDir = useTempDirs();
+const manifest = (name: string, workspaces?: unknown) => JSON.stringify({ name, workspaces });
+const installed = (...paths: string[]) =>
+  Object.fromEntries(
+    paths.map((path) => {
+      const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+      return [`${path}/package.json`, JSON.stringify({ name, version: "1.0.0", license: "MIT" })];
+    }),
+  );
+const names = (repoRoot: string) => collectInstalledPackages(repoRoot).map((entry) => entry.name);
 
 describe("collectInstalledPackages", () => {
-  test("standalone layout: node_modules in the repo root", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(repo, "left-pad");
-    install(repo, "@scope/thing");
-    expect(names(repo)).toEqual(["@scope/thing", "left-pad"]);
-  });
-
-  test("parent layout: node_modules exist only in an ancestor of the repo (worktree under .wt)", () => {
-    const parent = tempDir();
-    const repo = join(parent, "repo", ".wt", "feature");
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "hoisted-dep");
-    expect(names(repo)).toEqual(["hoisted-dep"]);
-  });
-
-  test("workspace members' node_modules are read, undeclared siblings' are not", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo", workspaces: ["packages/*"] });
-    writeJson(join(repo, "packages", "a", "package.json"), { name: "a", version: "0.0.0" });
-    install(join(repo, "packages", "a"), "member-dep");
-    install(join(repo, "other", "b"), "foreign-dep");
-    expect(names(repo)).toEqual(["member-dep"]);
-  });
-
-  test("workspaces in the object form are resolved", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo", workspaces: { packages: ["apps/*"] } });
-    writeJson(join(repo, "apps", "web", "package.json"), { name: "web", version: "0.0.0" });
-    expect(workspaceMemberDirs(repo)).toEqual([join(repo, "apps", "web")]);
-  });
-
-  test("negated workspace patterns remove their matches", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo", workspaces: ["apps/*", "!apps/skip"] });
-    writeJson(join(repo, "apps", "web", "package.json"), { name: "web", version: "0.0.0" });
-    writeJson(join(repo, "apps", "skip", "package.json"), { name: "skip", version: "0.0.0" });
-    expect(workspaceMemberDirs(repo)).toEqual([join(repo, "apps", "web")]);
-  });
-
-  test("first-party and private packages are not third-party licences", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(repo, "@cosmicdrift/kumiko-framework");
-    install(repo, "internal-app", { private: true });
-    install(repo, "third-party");
-    expect(names(repo)).toEqual(["third-party"]);
-  });
-
-  test("no node_modules anywhere yields an empty list (callers must fail loudly)", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    // The temp dir's own ancestors (/tmp, /) hold no node_modules.
-    expect(collectInstalledPackages(repo)).toEqual([]);
-  });
-
-  test("the same name@version found twice is reported once", () => {
-    const parent = tempDir();
-    const repo = join(parent, "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "dup");
-    install(repo, "dup");
-    expect(names(repo)).toEqual(["dup"]);
-  });
-});
-
-describe("scope of the scan", () => {
-  test("a parent that does not list the repo as a workspace member is not read when the repo has its own install", () => {
-    const parent = tempDir();
-    const repo = join(parent, "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["other"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "foreign");
-    install(repo, "own");
-    expect(names(repo)).toEqual(["own"]);
-  });
-
-  test("a parent workspace that includes the repo is read", () => {
-    const parent = tempDir();
-    const repo = join(parent, "apps", "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["apps/*"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "hoisted");
-    install(repo, "own");
-    expect(names(repo)).toEqual(["hoisted", "own"]);
-  });
-
-  test("a repo without node_modules falls back to the nearest ancestor install only", () => {
-    const grand = tempDir();
-    const parent = join(grand, "parent");
-    const repo = join(parent, "repo");
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "near");
-    install(grand, "far");
-    expect(names(repo)).toEqual(["near"]);
-  });
-
-  test("a worktree without node_modules also reads the parent workspace that hoists the repo it fell back to", () => {
-    const parent = tempDir();
-    const repo = join(parent, "repo");
-    const worktree = join(repo, ".wt", "x");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    writeJson(join(worktree, "package.json"), { name: "repo" });
-    install(parent, "hoisted-gpl");
-    install(repo, "nested");
-    expect(names(repo)).toEqual(["hoisted-gpl", "nested"]);
-    expect(names(worktree)).toEqual(["hoisted-gpl", "nested"]);
-    expect(installationRoots(worktree)).toEqual([realpathSync(worktree), repo, parent]);
-  });
-
-  test("a parent workspace that excludes the repo with a negated pattern is not read", () => {
-    const parent = tempDir();
-    const repo = join(parent, "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["*", "!repo"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "foreign");
-    install(repo, "own");
-    expect(names(repo)).toEqual(["own"]);
-    expect(installationRoots(repo)).toEqual([repo]);
-  });
-
-  test("a hoisting parent with node_modules stops the fallback: stray installs further up are not read", () => {
-    const grand = tempDir();
-    const parent = join(grand, "parent");
-    const repo = join(parent, "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(parent, "hoisted");
-    install(grand, "stray-pkg");
-    expect(names(repo)).toEqual(["hoisted"]);
-  });
-
-  test("the hoisting parent is found through a trailing slash and a symlinked repo path", () => {
-    const parent = tempDir();
-    const repo = join(parent, "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(repo, "own");
-    install(parent, "hoisted");
-    const link = join(tempDir(), "link");
-    symlinkSync(repo, link);
-    expect(names(`${repo}/`)).toEqual(["hoisted", "own"]);
-    expect(names(link)).toEqual(["hoisted", "own"]);
-    expect(installationRoots(link)).toEqual([realpathSync(repo), realpathSync(parent)]);
-    expect(installationRoots(`${repo}/`)).toEqual([realpathSync(repo), realpathSync(parent)]);
-  });
-
-  test("packages in Bun's isolated store under node_modules/.bun are found", () => {
-    const repo = tempDir();
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    writeJson(
-      join(repo, "node_modules", ".bun", "foo@1.0.0", "node_modules", "foo", "package.json"),
+  // Rows: name, repo folder below the temp dir, files, package names found from that folder.
+  test.each<[name: string, repo: string, files: Record<string, string>, found: string[]]>([
+    [
+      "standalone layout: node_modules in the repo root",
+      "",
       {
-        name: "foo",
-        version: "1.0.0",
-        license: "MIT",
+        "package.json": manifest("repo"),
+        ...installed("node_modules/left-pad", "node_modules/@scope/thing"),
       },
-    );
-    mkdirSync(join(repo, "node_modules", ".cache", "x"), { recursive: true });
-    expect(names(repo)).toEqual(["foo"]);
+      ["@scope/thing", "left-pad"],
+    ],
+    [
+      "parent layout: node_modules only in an ancestor of the worktree",
+      "repo/.wt/feature",
+      {
+        "repo/.wt/feature/package.json": manifest("repo"),
+        ...installed("node_modules/hoisted-dep"),
+      },
+      ["hoisted-dep"],
+    ],
+    [
+      "workspace members' node_modules are read, undeclared siblings' are not",
+      "",
+      {
+        "package.json": manifest("repo", ["packages/*"]),
+        "packages/a/package.json": manifest("a"),
+        ...installed("packages/a/node_modules/member-dep", "other/b/node_modules/foreign-dep"),
+      },
+      ["member-dep"],
+    ],
+    [
+      "first-party and private packages are not third-party licences",
+      "",
+      {
+        "package.json": manifest("repo"),
+        "node_modules/internal-app/package.json":
+          '{ "name": "internal-app", "version": "1.0.0", "license": "MIT", "private": true }',
+        ...installed("node_modules/@cosmicdrift/kumiko-framework", "node_modules/third-party"),
+      },
+      ["third-party"],
+    ],
+    // The temp dir's own ancestors (/tmp, /) hold no node_modules.
+    [
+      "no node_modules anywhere yields an empty list (callers must fail loudly)",
+      "",
+      { "package.json": manifest("repo") },
+      [],
+    ],
+    [
+      "the same name@version found twice is reported once",
+      "repo",
+      {
+        "package.json": manifest("parent", ["repo"]),
+        "repo/package.json": manifest("repo"),
+        ...installed("node_modules/dup", "repo/node_modules/dup"),
+      },
+      ["dup"],
+    ],
+    [
+      "a parent that does not list the repo is not read when the repo has its own install",
+      "repo",
+      {
+        "package.json": manifest("parent", ["other"]),
+        "repo/package.json": manifest("repo"),
+        ...installed("node_modules/foreign", "repo/node_modules/own"),
+      },
+      ["own"],
+    ],
+    [
+      "a parent workspace that includes the repo by pattern is read",
+      "apps/repo",
+      {
+        "package.json": manifest("parent", ["apps/*"]),
+        "apps/repo/package.json": manifest("repo"),
+        ...installed("node_modules/hoisted", "apps/repo/node_modules/own"),
+      },
+      ["hoisted", "own"],
+    ],
+    [
+      "a repo without node_modules falls back to the nearest ancestor install only",
+      "parent/repo",
+      {
+        "parent/repo/package.json": manifest("repo"),
+        ...installed("parent/node_modules/near", "node_modules/far"),
+      },
+      ["near"],
+    ],
+    [
+      "a hoisting parent with node_modules stops the fallback: installs further up are not read",
+      "parent/repo",
+      {
+        "parent/package.json": manifest("parent", ["repo"]),
+        "parent/repo/package.json": manifest("repo"),
+        ...installed("parent/node_modules/hoisted", "node_modules/stray-pkg"),
+      },
+      ["hoisted"],
+    ],
+    [
+      "packages in Bun's isolated store under node_modules/.bun are found",
+      "",
+      {
+        "package.json": manifest("repo"),
+        "node_modules/.cache/x/data": "",
+        ...installed("node_modules/.bun/foo@1.0.0/node_modules/foo"),
+      },
+      ["foo"],
+    ],
+  ])("%s", (_name, repo, files, found) => {
+    expect(names(join(tempDir("installed-packages-", files), repo))).toEqual(found);
   });
 });
 
 describe("installationRoots", () => {
-  test("lists the repo root and a hoisting parent workspace", () => {
-    const parent = tempDir();
+  const HOISTED = {
+    "package.json": manifest("parent", ["repo"]),
+    "repo/package.json": manifest("repo"),
+    ...installed("node_modules/hoisted", "repo/node_modules/own"),
+  };
+
+  test("the hoisting parent is found directly, through a trailing slash and a symlink", () => {
+    const parent = tempDir("installed-packages-", HOISTED);
     const repo = join(parent, "repo");
-    writeJson(join(parent, "package.json"), { name: "parent", workspaces: ["repo"] });
-    writeJson(join(repo, "package.json"), { name: "repo" });
-    install(repo, "own");
-    install(parent, "x");
-    expect(installationRoots(repo)).toEqual([repo, parent]);
+    const link = join(tempDir("installed-packages-"), "link");
+    symlinkSync(repo, link);
+    const paths = [repo, `${repo}/`, link];
+    expect(paths.map((path) => installationRoots(path))).toEqual(paths.map(() => [repo, parent]));
+    expect(paths.map(names)).toEqual(paths.map(() => ["hoisted", "own"]));
+  });
+
+  test("a worktree without node_modules also reads the parent that hoists its main repo", () => {
+    const parent = tempDir("installed-packages-", {
+      ...HOISTED,
+      "repo/.wt/x/package.json": manifest("repo"),
+    });
+    const repo = join(parent, "repo");
+    const worktree = join(repo, ".wt/x");
+    expect(installationRoots(worktree)).toEqual([worktree, repo, parent]);
+    expect(names(worktree)).toEqual(["hoisted", "own"]);
+  });
+
+  test("a parent workspace that excludes the repo with a negated pattern is not read", () => {
+    const files = { ...HOISTED, "package.json": manifest("parent", ["*", "!repo"]) };
+    const repo = join(tempDir("installed-packages-", files), "repo");
+    expect(installationRoots(repo)).toEqual([repo]);
+    expect(names(repo)).toEqual(["own"]);
   });
 });
 
-describe("normalizeLicense", () => {
-  test("string, {type}, legacy array and missing", () => {
-    expect(normalizeLicense(" MIT ")).toBe("MIT");
-    expect(normalizeLicense({ type: "ISC" })).toBe("ISC");
-    expect(normalizeLicense([{ type: "MIT" }, "Apache-2.0"])).toBe("(MIT OR Apache-2.0)");
-    expect(normalizeLicense([{ type: "MIT" }])).toBe("MIT");
-    expect(normalizeLicense(undefined)).toBeNull();
-    expect(normalizeLicense("")).toBeNull();
+test.each<[name: string, workspaces: unknown]>([
+  ["the object form", { packages: ["apps/w*"] }],
+  ["a negated pattern", ["apps/*", "!apps/skip"]],
+])("workspaces: %s is resolved", (_name, workspaces) => {
+  const repo = tempDir("installed-packages-", {
+    "package.json": manifest("repo", workspaces),
+    "apps/web/package.json": manifest("web"),
+    "apps/skip/package.json": manifest("skip"),
   });
+  expect(workspaceMemberDirs(repo)).toEqual([join(repo, "apps/web")]);
+});
+
+test.each<[raw: unknown, license: string | null]>([
+  [" MIT ", "MIT"],
+  [{ type: "ISC" }, "ISC"],
+  [[{ type: "MIT" }, "Apache-2.0"], "(MIT OR Apache-2.0)"],
+  [[{ type: "MIT" }], "MIT"],
+  [undefined, null],
+  ["", null],
+])("normalizeLicense(%j) is %p", (raw, license) => {
+  expect(normalizeLicense(raw)).toBe(license);
 });
