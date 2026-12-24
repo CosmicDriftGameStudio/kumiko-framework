@@ -15,9 +15,13 @@ export function isIntegrationPerfFile(filePath: string): boolean {
 // Files that spawn a cold `bun` subprocess per test under the per-test budget. A scaffolded
 // app's `kumiko check guards` builds a TypeScript program over the framework sources, which
 // takes ~2 s alone but blows the budget when three other --parallel workers own the runner's
-// cores. They run after the bulk lane without --parallel, like the perf gates.
+// cores; so does the cold start of a whole app (bin/main.ts). They run after the bulk lane
+// without --parallel, like the perf gates.
 export const SUBPROCESS_INTEGRATION_FILES: ReadonlySet<string> = new Set([
   "packages/cli/src/__tests__/scaffold-check.integration.test.ts",
+  "packages/create-kumiko-app/src/__tests__/yes-scaffold-boot.integration.test.ts",
+  "packages/dev-server/src/__tests__/scaffold-app-boot.integration.test.ts",
+  "samples/recipes/env-composition/src/__tests__/dry-run-boot.integration.test.ts",
 ]);
 
 export function isSubprocessIntegrationFile(filePath: string): boolean {

@@ -1,4 +1,4 @@
-// What scaffoldApp writes. That the generated app boots: scaffold-app-boot.test.ts.
+// What scaffoldApp writes. That the generated app boots: scaffold-app-boot.integration.test.ts.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
