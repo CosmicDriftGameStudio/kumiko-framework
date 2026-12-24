@@ -78,7 +78,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/crypto-shredding\/__tests__\/forget-subject-record\.integration\.test\.ts$/,
   // Rebuild scenarios wipe the projection while the events stay.
   /^packages\/bundled-features\/src\/jobs\/__tests__\/projection-rebuild-job\.integration\.test\.ts$/,
-  // Deletes rows between pages or batches to simulate concurrent removal for the pager and reindex.
   // Plants projection rows without events because detecting them is the behavior under test.
   /^packages\/framework\/src\/db\/__tests__\/assert-no-unreachable-live-rows\.integration\.test\.ts$/,
   // Primitive db tests of the write lock, inserts, codecs and migrations below the executor.
