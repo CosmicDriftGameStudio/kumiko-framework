@@ -1,131 +1,28 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import type {
-  DashboardScreenDefinition,
-  ProjectionListScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { act } from "@testing-library/react";
-import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
-import type { AppSchema, FeatureSchema } from "../../app/feature-schema.ts";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import {
-  AppFeaturesProvider,
-  CustomScreensProvider,
-  DashboardBodyProvider,
-  DispatcherProvider,
-  PrimitivesProvider,
-  UserRolesProvider,
-} from "../../index.ts";
-import {
-  cleanup,
-  createMockDispatcher,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "../../web/__tests__/test-utils.tsx";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactNode } from "react";
+import type { FeatureSchema } from "../../app/feature-schema.ts";
+import { fireEvent, screen, waitFor, within } from "../../web/__tests__/test-utils.tsx";
 import type { NativeFileServer } from "../file-server.ts";
-import type { HomeCreateEntry } from "../home-create-menu.ts";
 import type { NativeSystemControls } from "../system-controls.ts";
 import {
-  activateNativeStack,
-  deactivateNativeStack,
-  mockNativeStack,
-} from "../test-setup/native-stack-fake.ts";
-import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+  NARROW,
+  onRoutedStack,
+  openShell,
+  opsFeature,
+  type ShellOptions,
+  StandInSplit,
+  WIDE,
+} from "./_shell-stage.tsx";
+import { onPlatform, setWindowSize } from "./native-test-utils.tsx";
 
-mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
+const { Alert } = await import("react-native");
+const { useSystemControls } = await import("../system-controls.ts");
+const { useNativeFileServer } = await import("../file-server.ts");
 
-type FakeScreenProps = {
-  readonly name: string;
-  readonly initialParams: unknown;
-  readonly children: (props: unknown) => ReactNode;
-};
+onRoutedStack();
 
-// The real native stack needs native modules; this one shows the start page, enough for the shell's wiring.
-// A stack that starts with several pages carries its own params and no initialParams; width-change-keeps-state.test.tsx covers those.
-function FakeNavigator({ children }: { readonly children: ReactNode }): ReactNode {
-  const first = Children.toArray(children).find(
-    (child): child is ReactElement<FakeScreenProps> =>
-      isValidElement<FakeScreenProps>(child) && child.props.name === "screen",
-  );
-  if (first === undefined) return null;
-  const noop = (): void => {};
-  return first.props.children({
-    route: {
-      key: "route-1",
-      name: "screen",
-      params: first.props.initialParams ?? { screenId: "__home" },
-    },
-    navigation: {
-      setOptions: noop,
-      setParams: noop,
-      navigate: noop,
-      dispatch: noop,
-      goBack: noop,
-      getState: () => ({ routes: [], index: 0 }),
-    },
-  });
-}
-function FakeStackScreen(): ReactNode {
-  return null;
-}
-mockNativeStack();
-beforeAll(() => activateNativeStack({ Navigator: FakeNavigator, Screen: FakeStackScreen }));
-afterAll(deactivateNativeStack);
-
-function RecordingSplit({
-  sidebar,
-  detail,
-}: {
-  readonly sidebar: ReactNode;
-  readonly detail: ReactNode;
-}): ReactNode {
-  return (
-    <div data-testid="system-split">
-      <div data-testid="split-sidebar">{sidebar}</div>
-      <div data-testid="split-detail">{detail}</div>
-    </div>
-  );
-}
-
-await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Platform } = await import("react-native");
-const { NativeShell } = await import("../native-shell.tsx");
-const { GapBoardContext } = await import("../shell-shared.ts");
-const { createGapBoard } = await import("../gaps.ts");
-const { createNativePrimitives } = await import("../primitives.tsx");
-const { SystemControlsContext, useSystemControls } = await import("../system-controls.ts");
-const { NativeFileServerContext, useNativeFileServer } = await import("../file-server.ts");
-const { NativeDashboardBody } = await import("../dashboard-body.tsx");
-
-const NARROW = 400;
-const WIDE = 1024;
-
-// react-native-web reads the window size from the visual viewport and re-reads it on a resize event.
-// The stub is restored after each test: later web tests subscribe to the real viewport.
-const originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
-function setWindowWidth(width: number): void {
-  Object.defineProperty(window, "visualViewport", {
-    configurable: true,
-    value: { width, height: 800, scale: 1 },
-  });
-  act(() => {
-    window.dispatchEvent(new Event("resize"));
-  });
-}
-
-afterEach(() => {
-  cleanup();
-  if (originalVisualViewport === undefined) {
-    Reflect.deleteProperty(window, "visualViewport");
-  } else {
-    Object.defineProperty(window, "visualViewport", originalVisualViewport);
-  }
-  // react-native-web keeps the last size until the next resize; later files must see the real window again.
-  window.dispatchEvent(new Event("resize"));
-});
-
-const dashboard: DashboardScreenDefinition = {
+const overview: DashboardScreenDefinition = {
   id: "overview",
   type: "dashboard",
   panels: [
@@ -145,89 +42,30 @@ const dashboard: DashboardScreenDefinition = {
     },
   ],
 };
-const tickets: ProjectionListScreenDefinition = {
-  id: "tickets",
-  type: "projectionList",
-  query: "ops:query:tickets",
-  columns: ["title"],
-};
-const notes: ProjectionListScreenDefinition = {
-  id: "notes",
-  type: "projectionList",
-  query: "ops:query:notes",
-  columns: ["title"],
-};
-
 const feature: FeatureSchema = {
-  featureName: "ops",
-  entities: {},
-  screens: [dashboard, tickets, notes],
+  ...opsFeature,
+  screens: [
+    overview,
+    ...opsFeature.screens,
+    { id: "probe", type: "custom", renderer: { react: "probe" } },
+  ],
   navs: [
-    { id: "tickets", label: "Tickets", screen: "tickets", order: 1 },
+    ...(opsFeature.navs ?? []),
     { id: "overview", label: "Overview", screen: "overview", home: true, order: 2 },
-    { id: "notes", label: "Notes", screen: "notes", order: 3 },
   ],
 };
+const open = (options: ShellOptions = {}) => openShell({ feature, ...options });
 
-const dispatcher = createMockDispatcher({
-  query: async (qn: string) =>
-    qn === "ops:query:failed"
-      ? { isSuccess: true, data: { count: 2 } }
-      : { isSuccess: true, data: { rows: [], nextCursor: null, total: 0 } },
-});
+const nav = (id: string) => screen.getByTestId(`nav-ops:nav:${id}`);
+const queryNav = (id: string) => screen.queryByTestId(`nav-ops:nav:${id}`);
+const isSelected = (id: string) => nav(id).getAttribute("aria-selected") === "true";
+const listedNavs = () =>
+  screen.queryAllByTestId(/^nav-ops:/).map((row) => row.dataset["testid"]?.split(":").at(-1));
 
-function shell(
-  controls: NativeSystemControls = {},
-  onSignOut: () => void = () => {},
-  appOf: AppSchema = { features: [feature] },
-  roles: readonly string[] = ["admin"],
-  hiddenScreens?: readonly string[],
-  visibleScreens?: readonly string[],
-  customScreens: Readonly<Record<string, () => ReactNode>> = {},
-  fileServer?: NativeFileServer,
-  homeCreateEntries?: readonly HomeCreateEntry[],
-): ReactElement {
-  return (
-    <LocaleProvider resolver={createStaticLocaleResolver()}>
-      <PrimitivesProvider value={createNativePrimitives()}>
-        <AppFeaturesProvider features={[feature]}>
-          <DispatcherProvider dispatcher={dispatcher}>
-            <UserRolesProvider roles={["admin"]}>
-              <GapBoardContext value={createGapBoard()}>
-                <SystemControlsContext value={controls}>
-                  <NativeFileServerContext value={fileServer}>
-                    <CustomScreensProvider value={customScreens}>
-                      <DashboardBodyProvider value={NativeDashboardBody}>
-                        <NativeShell
-                          app={appOf}
-                          user={{
-                            id: "u-1",
-                            roles,
-                            displayName: "Ada Lovelace",
-                            email: "ada@example.test",
-                          }}
-                          showGaps={false}
-                          appName="Ops"
-                          {...(hiddenScreens !== undefined && { hiddenScreens })}
-                          {...(visibleScreens !== undefined && { visibleScreens })}
-                          {...(homeCreateEntries !== undefined && { homeCreateEntries })}
-                          onSignOut={onSignOut}
-                        />
-                      </DashboardBodyProvider>
-                    </CustomScreensProvider>
-                  </NativeFileServerContext>
-                </SystemControlsContext>
-              </GapBoardContext>
-            </UserRolesProvider>
-          </DispatcherProvider>
-        </AppFeaturesProvider>
-      </PrimitivesProvider>
-    </LocaleProvider>
-  );
+async function openAccount(): Promise<void> {
+  fireEvent.click(screen.getByTestId("account-row"));
+  await screen.findByTestId("account-page");
 }
-
-const isSelected = (testId: string): boolean =>
-  screen.getByTestId(testId).getAttribute("aria-selected") === "true";
 
 const probeControls: NativeSystemControls = { haptic: () => {} };
 const probeFileServer: NativeFileServer = {
@@ -237,275 +75,179 @@ const probeFileServer: NativeFileServer = {
   headers: () => ({ Authorization: "Bearer token" }),
   fileMeta: async () => null,
 };
-
 function ShellProbe(): ReactNode {
-  return (
-    <div
-      data-testid="probe"
-      data-file-server={String(useNativeFileServer() === probeFileServer)}
-      data-controls={String(useSystemControls() === probeControls)}
-    />
-  );
+  const hasFileServer = useNativeFileServer() === probeFileServer;
+  const hasControls = useSystemControls() === probeControls;
+  return <div data-testid="probe">{JSON.stringify({ hasFileServer, hasControls })}</div>;
 }
 
 describe("wide window", () => {
-  test("the sidebar lists the home dashboard first, selected, and the detail shows it", async () => {
-    setWindowWidth(WIDE);
-    render(shell());
+  test("the sidebar lists the home dashboard first, selected; the detail shows it", async () => {
+    open();
     screen.getByTestId("split-drawn");
-    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
-    expect(order).toEqual(["nav-ops:nav:overview", "nav-ops:nav:tickets", "nav-ops:nav:notes"]);
-    expect(isSelected("nav-ops:nav:overview")).toBe(true);
-    expect(isSelected("nav-ops:nav:tickets")).toBe(false);
-    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(listedNavs()).toEqual(["overview", "tickets", "notes"]);
+    expect(isSelected("overview")).toBe(true);
+    expect(isSelected("tickets")).toBe(false);
+    await screen.findByTestId("dashboard-home-status");
   });
 
-  test("a hidden screen leaves the sidebar, the others stay", () => {
-    setWindowWidth(WIDE);
-    render(shell({}, () => {}, { features: [feature] }, ["admin"], ["ops:screen:notes"]));
-    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
-    expect(order).toEqual(["nav-ops:nav:overview", "nav-ops:nav:tickets"]);
+  const hiddenScreens = ["ops:screen:notes"];
+  const all = ["ops:screen:overview", "ops:screen:tickets", "ops:screen:notes"];
+  test.each<[name: string, limits: ShellOptions, listed: string[]]>([
+    ["a hidden screen leaves, the others stay", { hiddenScreens }, ["overview", "tickets"]],
+    [
+      "hiddenScreens still removes on top of an allow list",
+      { hiddenScreens, visibleScreens: all },
+      ["overview", "tickets"],
+    ],
+    ["an allow list drops what it does not name", { visibleScreens: hiddenScreens }, ["notes"]],
+  ])("sidebar entries: %s", (_name, limits, listed) => {
+    open(limits);
+    expect(listedNavs()).toEqual(listed);
   });
 
-  test("an allow list keeps only the listed screens, hiddenScreens still removes on top", () => {
-    setWindowWidth(WIDE);
-    render(
-      shell(
-        {},
-        () => {},
-        { features: [feature] },
-        ["admin"],
-        ["ops:screen:notes"],
-        ["ops:screen:overview", "ops:screen:tickets", "ops:screen:notes"],
-      ),
-    );
-    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
-    expect(order).toEqual(["nav-ops:nav:overview", "nav-ops:nav:tickets"]);
-  });
-
-  test("an allow list leaves out every screen it does not name", () => {
-    setWindowWidth(WIDE);
-    render(
-      shell({}, () => {}, { features: [feature] }, ["admin"], undefined, ["ops:screen:notes"]),
-    );
-    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
-    expect(order).toEqual(["nav-ops:nav:notes"]);
-  });
-
-  test("a custom screen inside the shell reaches the file server and the system controls", async () => {
-    setWindowWidth(WIDE);
-    const probeFeature: FeatureSchema = {
-      ...feature,
-      screens: [...feature.screens, { id: "probe", type: "custom", renderer: { react: "probe" } }],
-      navs: [...(feature.navs ?? []), { id: "probe", label: "Probe", screen: "probe", order: 4 }],
-    };
-    render(
-      shell(
-        probeControls,
-        () => {},
-        { features: [probeFeature] },
-        ["admin"],
-        undefined,
-        undefined,
-        { probe: ShellProbe },
-        probeFileServer,
-      ),
-    );
-    fireEvent.click(screen.getByTestId("nav-ops:nav:probe"));
-    const probe = await waitFor(() => screen.getByTestId("probe"));
-    expect(probe.getAttribute("data-file-server")).toBe("true");
-    expect(probe.getAttribute("data-controls")).toBe("true");
+  test("a custom screen reaches the file server and the system controls", async () => {
+    const probeNav = { id: "probe", label: "Probe", screen: "probe", order: 4 };
+    open({
+      controls: probeControls,
+      feature: { ...feature, navs: [...(feature.navs ?? []), probeNav] },
+      customScreens: { probe: ShellProbe },
+      fileServer: probeFileServer,
+    });
+    fireEvent.click(nav("probe"));
+    const probe = await screen.findByTestId("probe");
+    expect(probe.textContent).toBe('{"hasFileServer":true,"hasControls":true}');
   });
 
   test("a single own plus entry opens its screen on the first tap, without a menu", async () => {
-    setWindowWidth(WIDE);
-    render(
-      shell(
-        { Split: RecordingSplit },
-        () => {},
-        { features: [feature] },
-        ["admin"],
-        undefined,
-        undefined,
-        {},
-        undefined,
-        [{ screenId: "notes", label: "Write a note" }],
-      ),
-    );
+    open({
+      controls: { Split: StandInSplit },
+      homeCreateEntries: [{ screenId: "notes", label: "Write a note" }],
+    });
     const plus = screen.getByTestId("sidebar-create");
     expect(plus.getAttribute("aria-label")).toBe("Write a note");
     fireEvent.click(plus);
-    await waitFor(() => expect(isSelected("nav-ops:nav:notes")).toBe(true));
+    await waitFor(() => expect(isSelected("notes")).toBe(true));
   });
 
   test("picking an entry replaces the detail; the sidebar stays and marks the pick", async () => {
-    setWindowWidth(WIDE);
-    render(shell());
-    await waitFor(() => screen.getByTestId("dashboard-home-status"));
-    fireEvent.click(screen.getByTestId("nav-ops:nav:tickets"));
+    open();
+    await screen.findByTestId("dashboard-home-status");
+    fireEvent.click(nav("tickets"));
     await waitFor(() => expect(screen.queryByTestId("dashboard-home-status")).toBeNull());
-    expect(isSelected("nav-ops:nav:tickets")).toBe(true);
-    expect(isSelected("nav-ops:nav:overview")).toBe(false);
-    screen.getByTestId("nav-ops:nav:notes");
+    expect(isSelected("tickets")).toBe(true);
+    expect(isSelected("overview")).toBe(false);
+    nav("notes");
   });
 
-  test("the drawn sidebar hides and shows with its toggle", () => {
-    setWindowWidth(WIDE);
-    render(shell());
-    const toggle = screen.getByTestId("sidebar-toggle");
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(toggle);
-    expect(screen.getByTestId("sidebar-toggle").getAttribute("aria-expanded")).toBe("false");
+  test("the drawn sidebar has its search in the navigation header and folds by toggle", () => {
+    open();
+    expect(screen.queryByTestId("sidebar-search")).toBeNull();
+    const expanded = () => screen.getByTestId("sidebar-toggle").getAttribute("aria-expanded");
+    expect(expanded()).toBe("true");
     fireEvent.click(screen.getByTestId("sidebar-toggle"));
-    expect(screen.getByTestId("sidebar-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(expanded()).toBe("false");
+    fireEvent.click(screen.getByTestId("sidebar-toggle"));
+    expect(expanded()).toBe("true");
   });
 
-  test("a system split binding gets the sidebar and the detail instead of the drawn columns", async () => {
-    setWindowWidth(WIDE);
-    render(shell({ Split: RecordingSplit }));
+  test("narrowing and widening again keeps the pick", async () => {
+    open();
+    fireEvent.click(nav("notes"));
+    setWindowSize(NARROW);
+    await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
+    setWindowSize(WIDE);
+    await screen.findByTestId("split-drawn");
+    expect(isSelected("notes")).toBe(true);
+  });
+});
+
+describe("system split view", () => {
+  test("gets the sidebar and the detail instead of the drawn columns", async () => {
+    open({ controls: { Split: StandInSplit } });
     expect(screen.queryByTestId("split-drawn")).toBeNull();
-    const sidebar = screen.getByTestId("split-sidebar");
-    const detail = screen.getByTestId("split-detail");
-    expect(sidebar.querySelector('[data-testid="nav-ops:nav:overview"]')).toBeTruthy();
-    await waitFor(() =>
-      expect(detail.querySelector('[data-testid="dashboard-home-status"]')).toBeTruthy(),
-    );
-    expect(detail.querySelector('[data-testid="nav-list"]')).toBeNull();
+    within(screen.getByTestId("split-sidebar")).getByTestId("nav-ops:nav:overview");
+    const detail = within(screen.getByTestId("split-detail"));
+    await detail.findByTestId("dashboard-home-status");
+    expect(detail.queryByTestId("nav-list")).toBeNull();
   });
 
-  test("with a system split the sidebar draws its own search field, which filters the menu", () => {
-    setWindowWidth(WIDE);
-    render(shell({ Split: RecordingSplit }));
+  test("its sidebar draws its own search field, which filters the menu", () => {
+    open({ controls: { Split: StandInSplit } });
     fireEvent.change(screen.getByTestId("sidebar-search"), { target: { value: "tick" } });
-    expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
-    screen.getByTestId("nav-ops:nav:tickets");
+    expect(queryNav("notes")).toBeNull();
+    nav("tickets");
     expect(screen.queryByTestId("account-row")).toBeNull();
     fireEvent.change(screen.getByTestId("sidebar-search"), { target: { value: "" } });
     screen.getByTestId("account-row");
   });
+});
 
-  test("the account row in the sidebar opens the account page in the detail column", async () => {
-    setWindowWidth(WIDE);
-    render(shell());
+describe("account page", () => {
+  test("the account row opens it in the detail column", async () => {
+    open();
     expect(screen.queryByTestId("sign-out")).toBeNull();
-    fireEvent.click(screen.getByTestId("account-row"));
-    await waitFor(() => screen.getByTestId("account-page"));
+    await openAccount();
     screen.getByTestId("sign-out");
-    screen.getByTestId("nav-ops:nav:tickets");
+    nav("tickets");
   });
 
-  test("on Android the account page asks before signing out in the Material dialog, not the system alert", async () => {
-    const originalOs = Platform.OS;
-    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
-    const systemAlert = spyOn(Alert, "alert").mockImplementation(() => {});
-    try {
+  describe("on Android", () => {
+    onPlatform("android");
+    afterEach(() => mock.restore());
+
+    test("signing out asks in the Material dialog, not the system alert", async () => {
+      const systemAlert = spyOn(Alert, "alert").mockImplementation(() => {});
       const signedOut: string[] = [];
-      setWindowWidth(WIDE);
-      render(shell({}, () => signedOut.push("out")));
-      fireEvent.click(screen.getByTestId("account-row"));
-      await waitFor(() => screen.getByTestId("account-page"));
+      open({ onSignOut: () => signedOut.push("out") });
+      await openAccount();
       fireEvent.click(screen.getByTestId("sign-out"));
-      const dialog = screen.getByTestId("android-dialog");
+      const dialog = within(screen.getByTestId("android-dialog"));
       expect(systemAlert).not.toHaveBeenCalled();
       expect(signedOut).toEqual([]);
-      const confirm = [...dialog.querySelectorAll("[role='button'], button")].find(
-        (button) => button.textContent === "kumiko.native.signOut",
-      );
-      expect(confirm).toBeDefined();
-      if (confirm !== undefined) fireEvent.click(confirm);
+      fireEvent.click(dialog.getByRole("button", { name: "Sign out" }));
       expect(signedOut).toEqual(["out"]);
-    } finally {
-      systemAlert.mockRestore();
-      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-    }
-  });
-
-  test("the drawn sidebar keeps the search in its navigation header", () => {
-    setWindowWidth(WIDE);
-    render(shell());
-    expect(screen.queryByTestId("sidebar-search")).toBeNull();
+    });
   });
 });
 
-describe("resizing", () => {
-  test("narrowing and widening again keeps the pick", async () => {
-    setWindowWidth(WIDE);
-    render(shell());
-    fireEvent.click(screen.getByTestId("nav-ops:nav:notes"));
-    setWindowWidth(NARROW);
-    await waitFor(() => expect(screen.queryByTestId("split-drawn")).toBeNull());
-    setWindowWidth(WIDE);
-    await waitFor(() => screen.getByTestId("split-drawn"));
-    expect(isSelected("nav-ops:nav:notes")).toBe(true);
-  });
-});
-
-describe("one declared workspace", () => {
-  const adminOnly: AppSchema = {
-    features: [feature],
-    workspaces: [
-      {
-        definition: { id: "admin", label: "Admin", access: { roles: ["Admin"] } },
-        navMembers: ["ops:nav:tickets"],
-      },
-    ],
+describe("workspaces", () => {
+  const adminOnly = {
+    definition: { id: "admin", label: "Admin", access: { roles: ["Admin"] } },
+    navMembers: ["ops:nav:tickets"],
   };
-
-  test("a user without access to it sees none of its entries", () => {
-    setWindowWidth(NARROW);
-    render(shell({}, undefined, adminOnly, ["driver"]));
-    expect(screen.queryByTestId("nav-ops:nav:tickets")).toBeNull();
-    expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
-    expect(screen.queryByTestId("nav-ops:nav:overview")).toBeNull();
+  test.each([
+    ["without access sees none of its entries", "driver", []],
+    ["with access sees only the entries the workspace lists", "Admin", ["tickets"]],
+  ])("one declared workspace: a user %s", (_name, role, listed) => {
+    open({ width: NARROW, workspaces: [adminOnly], roles: [role] });
+    expect(listedNavs()).toEqual(listed);
   });
 
-  test("a user with access sees only the entries the workspace lists", () => {
-    setWindowWidth(NARROW);
-    render(shell({}, undefined, adminOnly, ["Admin"]));
-    screen.getByTestId("nav-ops:nav:tickets");
-    expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
-  });
-});
-
-describe("workspaces the app hides entirely", () => {
-  const twoAreas: AppSchema = {
-    features: [feature],
-    workspaces: [
-      { definition: { id: "desk", label: "Desk" }, navMembers: ["ops:nav:notes"] },
-      { definition: { id: "field", label: "Field" }, navMembers: ["ops:nav:tickets"] },
-    ],
-  };
-
-  async function openAccount(): Promise<void> {
-    fireEvent.click(screen.getByTestId("account-row"));
-    await waitFor(() => screen.getByTestId("account-page"));
-  }
-
+  const twoAreas = [
+    { definition: { id: "desk", label: "Desk" }, navMembers: ["ops:nav:notes"] },
+    { definition: { id: "field", label: "Field" }, navMembers: ["ops:nav:tickets"] },
+  ];
   test("an area whose whole menu is hidden is no choice, so the choice disappears", async () => {
-    setWindowWidth(WIDE);
-    render(shell({}, () => {}, twoAreas, ["admin"], ["ops:screen:notes"]));
+    open({ workspaces: twoAreas, hiddenScreens: ["ops:screen:notes"] });
     await openAccount();
     expect(screen.queryByTestId("workspace-list")).toBeNull();
-    screen.getByTestId("nav-ops:nav:tickets");
+    nav("tickets");
   });
 
   test("with both areas showing something, both stay a choice", async () => {
-    setWindowWidth(WIDE);
-    render(shell({}, () => {}, twoAreas));
+    open({ workspaces: twoAreas });
     await openAccount();
     screen.getByTestId("workspace-desk");
     screen.getByTestId("workspace-field");
   });
 });
 
-describe("narrow window", () => {
-  test("stays the start page: the menu with the dashboard above, no sidebar", async () => {
-    setWindowWidth(NARROW);
-    render(shell());
-    expect(screen.queryByTestId("split-drawn")).toBeNull();
-    screen.getByTestId("nav-list");
-    await waitFor(() => screen.getByTestId("dashboard-home-status"));
-    expect(screen.queryByTestId("nav-ops:nav:overview")).toBeNull();
-    screen.getByTestId("nav-ops:nav:tickets");
-  });
+test("a narrow window stays the start page: menu, dashboard above, no sidebar", async () => {
+  open({ width: NARROW });
+  expect(screen.queryByTestId("split-drawn")).toBeNull();
+  screen.getByTestId("nav-list");
+  await screen.findByTestId("dashboard-home-status");
+  expect(queryNav("overview")).toBeNull();
+  nav("tickets");
 });

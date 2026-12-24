@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement, ReactNode } from "react";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import type { ComponentProps, ReactNode } from "react";
+import { screen } from "../../web/__tests__/test-utils.tsx";
+import { renderNative, StandInMenu, StandInSwipeRow } from "./native-test-utils.tsx";
 
-await import("../test-setup/react-native-web-alias.ts");
 const {
   NativeButtonCell,
   NativeCell,
@@ -20,44 +20,34 @@ const {
   isTruncatedAt,
 } = await import("../system-cells.tsx");
 const { COLORS, DARK_COLORS } = await import("../palette.ts");
-const { NativeThemeProvider } = await import("../theme.tsx");
-const { SystemControlsContext } = await import("../system-controls.ts");
 const { pickSwipeActions } = await import("../row-swipe.tsx");
 
-afterEach(cleanup);
-
 const noop = (): void => {};
-
-const seen: string[][] = [];
-const picked: string[] = [];
-
-function StandInSwipeRow({
-  actions,
-  children,
-}: {
-  readonly actions: readonly { readonly id: string; readonly fill: string }[];
-  readonly children: ReactNode;
-}): ReactNode {
-  seen.push(actions.map((action) => `${action.id}:${action.fill}`));
-  return children;
+const tap = (element: HTMLElement) => userEvent.setup({ pointerEventsCheck: 0 }).click(element);
+const childCount = (testId: string): number => screen.getByTestId(testId).children.length;
+const styleOf = (text: string) => getComputedStyle(screen.getByText(text));
+function clampOf(text: string): string {
+  const node = screen.getByText(text);
+  return `${node.getAttribute("class")} ${node.getAttribute("style")}`;
 }
 
-function StandInMenu({
-  actions,
-  onPick,
-  children,
-}: {
-  readonly actions: readonly { readonly id: string }[];
-  readonly onPick: (id: string) => void;
-  readonly children: ReactNode;
-}): ReactNode {
-  picked.push(...actions.map((action) => action.id));
-  onPick("done");
-  return children;
-}
+type MailRowProps = Partial<ComponentProps<typeof NativeMailRow>>;
+const mailRow = (props: MailRowProps = {}): ReactNode => (
+  <NativeMailRow
+    title="Anna Beck"
+    time="21:52"
+    subject="Heizung"
+    preview="Kalt."
+    onPress={noop}
+    {...props}
+  />
+);
 
-function everyCell(): ReactElement {
-  return (
+test.each([
+  ["light", COLORS],
+  ["dark", DARK_COLORS],
+])("every cell renders with the %s palette", (_name, theme) => {
+  renderNative(
     <>
       <NativeGroup title="Gruppe" footer="Fußzeile">
         <NativeCell title="Haus" value="Goethestraße" symbol="home" onPress={noop} />
@@ -67,163 +57,89 @@ function everyCell(): ReactElement {
         <NativeTextCell value="" onChangeText={noop} placeholder="Was ist los?" multiline />
         <NativeStatusCell tone="warn" text="Keine Kostenobergrenze" subtitle="Bitte prüfen" />
       </NativeGroup>
-      <NativeMailRow
-        avatarText="AB"
-        title="Anna Beck"
-        time="21:52"
-        subject="Heizung"
-        preview="Bitte morgen vorbeikommen."
-        onPress={noop}
-      />
+      {mailRow({ avatarText: "AB" })}
       <NativeTitleSubtitle text="Stand 00:57" />
       <NativeContentUnavailable symbol="inbox" title="Nichts da" text="Alles erledigt." />
-    </>
+    </>,
+    { theme },
   );
-}
-
-describe("every cell", () => {
-  test("renders with the light and the dark palette", () => {
-    for (const theme of [COLORS, DARK_COLORS]) {
-      render(<NativeThemeProvider theme={theme}>{everyCell()}</NativeThemeProvider>);
-      for (const text of [
-        "Gruppe",
-        "Fußzeile",
-        "Haus",
-        "Goethestraße",
-        "Beleg",
-        "B-17",
-        "Antworten",
-        "Keine Kostenobergrenze",
-        "Bitte prüfen",
-        "Anna Beck",
-        "Stand 00:57",
-        "Nichts da",
-        "Alles erledigt.",
-      ]) {
-        screen.getByText(text);
-      }
-      screen.getByPlaceholderText("Was ist los?");
-      cleanup();
-    }
-  });
+  const cells = ["Haus", "Goethestraße", "Beleg", "B-17", "Antworten", "Keine Kostenobergrenze"];
+  const around = ["Gruppe", "Fußzeile", "Bitte prüfen", "Anna Beck", "Stand 00:57"];
+  for (const text of [...cells, ...around, "Nichts da", "Alles erledigt."]) screen.getByText(text);
+  screen.getByPlaceholderText("Was ist los?");
 });
 
-describe("NativeGroup", () => {
-  test("puts a rule above every cell but the first", () => {
-    render(
+describe("cells of a group", () => {
+  test("have a rule above every one but the first", () => {
+    renderNative(
       <NativeGroup>
         <NativeCell title="Eins" onPress={noop} />
         <NativeCell title="Zwei" onPress={noop} />
         <NativeValueCell label="Drei" value="3" />
       </NativeGroup>,
     );
-    const ruleCount = (testId: string): number =>
-      screen.getByTestId(testId).querySelectorAll("[aria-hidden]").length;
-    expect(ruleCount("cell-Eins")).toBeLessThan(ruleCount("cell-Zwei") + 1);
-    expect(screen.getByTestId("cell-Zwei").children.length).toBeGreaterThan(
-      screen.getByTestId("cell-Eins").children.length,
-    );
-    expect(screen.getByTestId("value-cell-Drei").children.length).toBe(3);
+    expect(childCount("cell-Zwei")).toBe(childCount("cell-Eins") + 1);
+    expect(childCount("value-cell-Drei")).toBe(3);
   });
-});
 
-describe("NativeValueCell layout", () => {
-  test("a long label shrinks and leaves room for the value", () => {
-    render(<NativeValueCell label="A very long label" value="3" />);
-    const label = getComputedStyle(screen.getByText("A very long label"));
-    expect(label.flexShrink).toBe("1");
-    expect(label.maxWidth).toBe("60%");
+  test("a value cell reads as one phrase, its long label leaves room for the value", () => {
+    renderNative(<NativeValueCell label="A very long label" value="3" />);
+    const cell = screen.getByTestId("value-cell-A very long label");
+    expect(cell.getAttribute("aria-label")).toBe("A very long label, 3");
+    expect(styleOf("A very long label")).toMatchObject({ flexShrink: "1", maxWidth: "60%" });
   });
-});
 
-describe("NativeCell", () => {
-  test("runs onPress on a tap and names the count next to the title", async () => {
+  test("a cell runs onPress on a tap and names the count next to the title", async () => {
     const onPress = mock(() => {});
-    render(<NativeCell title="Offen" count={3} onPress={onPress} />);
+    renderNative(<NativeCell title="Offen" count={3} onPress={onPress} />);
     screen.getByText("3");
-    await userEvent.setup().click(screen.getByRole("button", { name: /Offen/ }));
+    await tap(screen.getByRole("button", { name: /Offen/ }));
     expect(onPress).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("NativeValueCell", () => {
-  test("reads label and value as one phrase", () => {
-    render(<NativeValueCell label="Beleg" value="B-17" />);
-    expect(screen.getByTestId("value-cell-Beleg").getAttribute("aria-label")).toBe("Beleg, B-17");
-  });
-});
+  test.each([undefined, true])(
+    "a disabled button (destructive: %p) takes no tap and tells screen readers so",
+    async (destructive) => {
+      const onPress = mock(() => {});
+      const look = destructive ? { destructive } : {};
+      renderNative(<NativeButtonCell title="Löschen" {...look} disabled onPress={onPress} />);
+      await tap(screen.getByText("Löschen"));
+      expect(onPress).not.toHaveBeenCalled();
+      const button = screen.getByRole("button", { name: "Löschen" });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+    },
+  );
 
-describe("NativeButtonCell", () => {
-  test("a disabled one takes no tap", async () => {
-    const onPress = mock(() => {});
-    render(<NativeButtonCell title="Löschen" destructive disabled onPress={onPress} />);
-    await userEvent.setup({ pointerEventsCheck: 0 }).click(screen.getByText("Löschen"));
-    expect(onPress).not.toHaveBeenCalled();
-  });
-
-  test("a disabled one tells screen readers on the button itself", () => {
-    render(<NativeButtonCell title="Löschen" disabled onPress={() => {}} />);
-    const button = screen.getByRole("button", { name: "Löschen" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-  });
-});
-
-describe("NativeTextCell", () => {
-  test("hands over typed text and names the field after its placeholder", async () => {
+  test("a text cell is named after its placeholder and hands on text, focus and ref", async () => {
     const onChangeText = mock((_text: string) => {});
-    render(<NativeTextCell value="" onChangeText={onChangeText} placeholder="Antwort" />);
-    const input = screen.getByLabelText("Antwort");
-    await userEvent.setup().type(input, "a");
-    expect(onChangeText).toHaveBeenCalledWith("a");
-  });
-});
-
-describe("NativeTextCell extras", () => {
-  test("passes maxLength and onFocus on and hands the input out as ref", async () => {
     const onFocus = mock(() => {});
-    const ref = { current: null as HTMLInputElement | null };
-    render(
-      <NativeTextCell
-        value=""
-        onChangeText={noop}
-        placeholder="Titel"
-        maxLength={5}
-        onFocus={onFocus}
-        ref={ref as never}
-      />,
-    );
+    const ref = mock((_input: unknown) => {});
+    const field = { value: "", onChangeText, placeholder: "Titel", maxLength: 5, onFocus, ref };
+    renderNative(<NativeTextCell {...field} />);
     const input = screen.getByLabelText("Titel");
     expect(input.getAttribute("maxlength")).toBe("5");
-    await userEvent.setup().click(input);
+    await userEvent.setup().type(input, "a");
+    expect(onChangeText).toHaveBeenCalledWith("a");
     expect(onFocus).toHaveBeenCalled();
-    expect(ref.current).not.toBeNull();
+    expect(ref).toHaveBeenCalledWith(input);
   });
-});
 
-describe("NativeSwitchCell", () => {
-  test("a tap on the row flips the value, a disabled one does not", async () => {
+  test("a tap on a switch row flips the value, a disabled one does not", async () => {
     const onValueChange = mock((_next: boolean) => {});
-    const { rerender } = render(
-      <NativeSwitchCell
-        title="Push"
-        subtitle="Bei Fristen"
-        value={false}
-        onValueChange={onValueChange}
-      />,
-    );
+    const push = { title: "Push", onValueChange };
+    const view = renderNative(<NativeSwitchCell {...push} subtitle="Bei Fristen" value={false} />);
     screen.getByText("Bei Fristen");
-    await userEvent.setup().click(screen.getByText("Push"));
-    expect(onValueChange).toHaveBeenCalledWith(true);
-    onValueChange.mockClear();
-    rerender(<NativeSwitchCell title="Push" value onValueChange={onValueChange} disabled />);
-    await userEvent.setup().click(screen.getByText("Push"));
-    expect(onValueChange).not.toHaveBeenCalled();
+    await tap(screen.getByText("Push"));
+    expect(onValueChange.mock.calls).toEqual([[true]]);
+    view.update(<NativeSwitchCell {...push} value disabled />);
+    await tap(screen.getByText("Push"));
+    expect(onValueChange).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("NativeParagraphCell and NativeSectionHeader", () => {
-  test("the paragraph clamps at numberOfLines and the header is a heading", () => {
-    render(
+describe("paragraphs", () => {
+  test("clamp at numberOfLines, a section header is a heading", () => {
+    renderNative(
       <>
         <NativeSectionHeader title="Postfächer" />
         <NativeParagraphCell text="Ein langer Text" numberOfLines={2} />
@@ -233,130 +149,76 @@ describe("NativeParagraphCell and NativeSectionHeader", () => {
     expect(clampOf("Ein langer Text")).toContain("WebkitBoxOrient");
   });
 
-  test("muted and footnote paragraphs take the secondary label colour, the footnote at 13 pt", () => {
-    render(
-      <NativeThemeProvider theme={COLORS}>
+  test("muted ones take the secondary label colour, footnotes 13 pt", () => {
+    renderNative(
+      <>
         <NativeParagraphCell text="Normal" />
         <NativeParagraphCell text="Gedämpft" variant="muted" />
         <NativeParagraphCell text="Fußnote" variant="footnote" />
-      </NativeThemeProvider>,
+      </>,
+      { theme: COLORS },
     );
-    const sizeOf = (text: string) => getComputedStyle(screen.getByText(text)).fontSize;
-    const colorOf = (text: string) => getComputedStyle(screen.getByText(text)).color;
-    expect(sizeOf("Normal")).toBe("17px");
-    expect(sizeOf("Gedämpft")).toBe("17px");
-    expect(colorOf("Gedämpft")).not.toBe(colorOf("Normal"));
-    expect(sizeOf("Fußnote")).toBe("13px");
+    const sizes = ["Normal", "Gedämpft", "Fußnote"].map((text) => styleOf(text).fontSize);
+    expect(sizes).toEqual(["17px", "17px", "13px"]);
+    expect(styleOf("Gedämpft").color).not.toBe(styleOf("Normal").color);
   });
 
-  test("a clamp hides text only when the unclamped text needs more lines than allowed", () => {
+  test("a clamp hides text only when the text needs more lines than allowed", () => {
     expect(isTruncatedAt(4, 3)).toBe(true);
     expect(isTruncatedAt(3, 3)).toBe(false);
   });
 
-  test("the full line count comes from an invisible copy without a limit, only when truncation is watched", () => {
-    const { rerender } = render(
-      <NativeThemeProvider theme={COLORS}>
-        <NativeParagraphCell text="Lang" numberOfLines={3} onTruncatedChange={noop} />
-      </NativeThemeProvider>,
-    );
+  test("an invisible copy counts all lines, only while truncation is watched", () => {
+    const text = { text: "Lang", numberOfLines: 3 };
+    const watched = <NativeParagraphCell {...text} onTruncatedChange={noop} />;
+    const { update } = renderNative(watched, { theme: COLORS });
     const probe = screen.getByTestId("paragraph-cell-measure");
     expect(probe.textContent).toBe("Lang");
     expect(probe.getAttribute("aria-hidden")).toBe("true");
     expect(getComputedStyle(probe).opacity).toBe("0");
-    rerender(
-      <NativeThemeProvider theme={COLORS}>
-        <NativeParagraphCell text="Lang" numberOfLines={3} />
-      </NativeThemeProvider>,
-    );
+    update(<NativeParagraphCell {...text} />);
     expect(screen.queryByTestId("paragraph-cell-measure")).toBeNull();
   });
 });
 
-function clampOf(text: string): string {
-  const node = screen.getByText(text);
-  return `${node.getAttribute("class")} ${node.getAttribute("style")}`;
-}
-
-describe("NativeMailRow", () => {
-  const long = "x ".repeat(200);
-
+describe("a mail row", () => {
   test("cuts the subject to one line and the preview to two", () => {
-    render(
-      <NativeMailRow
-        title="Anna Beck"
-        time="21:52"
-        subject={`Betreff ${long}`}
-        preview={`Vorschau ${long}`}
-        onPress={noop}
-      />,
-    );
+    const long = "x ".repeat(200).trim();
+    renderNative(mailRow({ subject: `Betreff ${long}`, preview: `Vorschau ${long}` }));
     // react-native-web: one line is a no-wrap cut, more lines a clamped box.
-    const subject = clampOf(`Betreff ${long}`.trim());
+    const subject = clampOf(`Betreff ${long}`);
     expect(subject).toContain("r-whiteSpace");
     expect(subject).not.toContain("WebkitBoxOrient");
-    const preview = clampOf(`Vorschau ${long}`.trim());
+    const preview = clampOf(`Vorschau ${long}`);
     expect(preview).toContain("WebkitBoxOrient");
     expect(preview).not.toContain("r-whiteSpace");
   });
 
-  test("the first mail row of a group has no rule, the next one and a lone row do", () => {
-    const row = (title: string) => (
-      <NativeMailRow title={title} time="21:52" subject="s" preview="p" onPress={noop} />
-    );
-    render(
+  test("the first one of a group has no rule, the next one and a lone one do", () => {
+    renderNative(
       <>
         <NativeGroup>
-          {row("Eins")}
-          {row("Zwei")}
+          {mailRow({ title: "Eins" })}
+          {mailRow({ title: "Zwei" })}
         </NativeGroup>
-        {row("Drei")}
+        {mailRow({ title: "Drei" })}
       </>,
     );
-    const childCount = (title: string): number =>
-      screen.getByTestId(`mail-row-${title}`).children.length;
-    expect(childCount("Zwei")).toBe(childCount("Eins") + 1);
-    expect(childCount("Drei")).toBe(childCount("Zwei"));
+    expect(childCount("mail-row-Zwei")).toBe(childCount("mail-row-Eins") + 1);
+    expect(childCount("mail-row-Drei")).toBe(childCount("mail-row-Zwei"));
   });
 
   test("a symbol stands in for the avatar, and an avatar text wins over it", () => {
-    const { rerender } = render(
-      <NativeMailRow
-        title="Meldung"
-        time="21:52"
-        subject="Heizung"
-        preview="Kalt."
-        symbol="doc"
-        onPress={noop}
-      />,
-    );
+    const { update } = renderNative(mailRow({ symbol: "doc" }));
     screen.getByTestId("mail-symbol");
-    rerender(
-      <NativeMailRow
-        title="Meldung"
-        time="21:52"
-        subject="Heizung"
-        preview="Kalt."
-        symbol="doc"
-        avatarText="AB"
-        onPress={noop}
-      />,
-    );
+    expect(screen.queryByText("AB")).toBeNull();
+    update(mailRow({ symbol: "doc", avatarText: "AB" }));
+    screen.getByText("AB");
     expect(screen.queryByTestId("mail-symbol")).toBeNull();
   });
 
   test("urgent is a dot, a flag a mark, and screen readers hear both", () => {
-    render(
-      <NativeMailRow
-        title="Anna Beck"
-        time="21:52"
-        subject="Heizung"
-        preview="Kalt."
-        urgent="Dringend"
-        flag="Absender unbestätigt"
-        onPress={noop}
-      />,
-    );
+    renderNative(mailRow({ urgent: "Dringend", flag: "Absender unbestätigt" }));
     screen.getByTestId("mail-urgent");
     screen.getByTestId("mail-flag");
     expect(screen.getByRole("button").getAttribute("aria-label")).toBe(
@@ -364,76 +226,39 @@ describe("NativeMailRow", () => {
     );
   });
 
-  test("without an avatar there is no disc, and a tap opens the mail", async () => {
+  test("a tap opens the mail", async () => {
     const onPress = mock(() => {});
-    render(
-      <NativeMailRow
-        title="Anna"
-        time="1"
-        subject="S"
-        preview="P"
-        onPress={onPress}
-        ruled={false}
-      />,
-    );
-    expect(screen.queryByText("AB")).toBeNull();
-    await userEvent.setup().click(screen.getByRole("button"));
+    renderNative(mailRow({ onPress, ruled: false }));
+    await tap(screen.getByRole("button"));
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
   test("swipe actions reach the system swipe row, two at most, a danger one second", () => {
-    seen.length = 0;
-    render(
-      <NativeThemeProvider theme={COLORS}>
-        <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
-          <NativeMailRow
-            title="Anna"
-            time="1"
-            subject="S"
-            preview="P"
-            onPress={noop}
-            swipeActions={[
-              { id: "later", label: "Später", tone: "warn", onPress: noop },
-              { id: "delete", label: "Löschen", tone: "danger", onPress: noop },
-              { id: "done", label: "Erledigt", tone: "ok", onPress: noop },
-            ]}
-          />
-        </SystemControlsContext>
-      </NativeThemeProvider>,
-    );
-    expect(seen.at(-1)).toEqual([`later:${COLORS.statusWarn}`, `delete:${COLORS.destructive}`]);
+    const swipeRow = mock(StandInSwipeRow);
+    const swipeActions = [
+      { id: "later", label: "Später", tone: "warn", onPress: noop },
+      { id: "delete", label: "Löschen", tone: "danger", onPress: noop },
+      { id: "done", label: "Erledigt", tone: "ok", onPress: noop },
+    ] as const;
+    renderNative(mailRow({ swipeActions }), { theme: COLORS, controls: { SwipeRow: swipeRow } });
+    expect(swipeRow.mock.lastCall?.[0].actions.map(({ id, fill }) => [id, fill])).toEqual([
+      ["later", COLORS.statusWarn],
+      ["delete", COLORS.destructive],
+    ]);
   });
 
-  test("the hold menu lists the menu actions and runs the picked one", () => {
+  test("the hold menu lists the menu actions and runs the picked one", async () => {
     const onPress = mock(() => {});
-    picked.length = 0;
-    render(
-      <SystemControlsContext value={{ Menu: StandInMenu }}>
-        <NativeMailRow
-          title="Anna"
-          time="1"
-          subject="S"
-          preview="P"
-          onPress={noop}
-          menuActions={[{ id: "done", title: "Erledigt", onPress }]}
-        />
-      </SystemControlsContext>,
-    );
-    expect(picked).toContain("done");
+    const menuActions = [{ id: "done", title: "Erledigt", onPress }];
+    renderNative(mailRow({ menuActions }), { controls: { Menu: StandInMenu } });
+    await tap(screen.getByTestId("menu-done"));
     expect(onPress).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("pickSwipeActions for mail rows", () => {
-  test("keeps the first and the danger action", () => {
-    const action = (id: string, style?: "danger") => ({
-      id,
-      label: id,
-      onTrigger: noop,
-      ...(style !== undefined && { style }),
-    });
-    expect(
-      pickSwipeActions([action("a"), action("b"), action("c", "danger")]).map((a) => a.id),
-    ).toEqual(["a", "c"]);
+  test("keeps the first and the danger action when there are more than two", () => {
+    const action = (id: string) => ({ id, label: id, onTrigger: noop });
+    const danger = { ...action("c"), style: "danger" } as const;
+    const kept = pickSwipeActions([action("a"), action("b"), danger]);
+    expect(kept.map(({ id }) => id)).toEqual(["a", "c"]);
   });
 });
