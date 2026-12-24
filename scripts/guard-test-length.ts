@@ -52,27 +52,63 @@ function unwrap(node: Node | undefined): Node | undefined {
   return node;
 }
 
-function tableRows(sf: SourceFile, table: Node | undefined): number {
-  const rows = unwrap(table);
-  if (!Node.isIdentifier(rows)) return literalRows(rows);
-  const declared = sf.getVariableDeclaration(rows.getText());
-  if (declared) return literalRows(unwrap(declared.getInitializer()));
-  return rowsOfHelperCalls(sf, rows) ?? UNREADABLE_TABLE_ROWS;
+function sum(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0);
 }
 
-function literalRows(rows: Node | undefined): number {
-  return Node.isArrayLiteralExpression(rows) ? rows.getElements().length : UNREADABLE_TABLE_ROWS;
+function tableRows(sf: SourceFile, table: Node | undefined): number {
+  const rows = unwrap(table);
+  if (Node.isIdentifier(rows)) return sumOfValues(sf, rows, tableRows);
+  if (Node.isArrayLiteralExpression(rows)) {
+    return sum(rows.getElements().map((row) => (Node.isSpreadElement(row) ? tableRows(sf, row.getExpression()) : 1)));
+  }
+  const entries = objectOfEntries(rows);
+  return entries === undefined ? UNREADABLE_TABLE_ROWS : objectKeys(sf, entries);
+}
+
+function objectKeys(sf: SourceFile, object: Node | undefined): number {
+  const value = unwrap(object);
+  if (Node.isIdentifier(value)) return sumOfValues(sf, value, objectKeys);
+  if (!Node.isObjectLiteralExpression(value)) return UNREADABLE_TABLE_ROWS;
+  return sum(value.getProperties().map((key) => (Node.isSpreadAssignment(key) ? objectKeys(sf, key.getExpression()) : 1)));
+}
+
+function objectOfEntries(node: Node | undefined): Node | undefined {
+  if (!Node.isCallExpression(node) || node.getExpression().getText() !== "Object.entries") return undefined;
+  return unwrap(node.getArguments()[0]);
+}
+
+function sumOfValues(sf: SourceFile, name: Identifier, count: (sf: SourceFile, value: Node | undefined) => number): number {
+  const declared = sf.getVariableDeclaration(name.getText());
+  if (declared) return count(sf, declared.getInitializer());
+  const values = valuesFromHelperCalls(sf, name) ?? valuesFromOuterTable(name);
+  return values === undefined ? UNREADABLE_TABLE_ROWS : sum(values.map((value) => count(sf, value)));
 }
 
 /** `test.each(rows)` inside a helper of the same file: the rows stand where the helper is called. */
-function rowsOfHelperCalls(sf: SourceFile, rows: Identifier): number | undefined {
+function valuesFromHelperCalls(sf: SourceFile, rows: Identifier): readonly (Node | undefined)[] | undefined {
   for (const helper of sf.getFunctions()) {
     const position = helper.getParameters().findIndex((parameter) => parameter.getName() === rows.getText());
     if (position < 0 || !rows.getAncestors().includes(helper)) continue;
     return sf
       .getDescendantsOfKind(SyntaxKind.CallExpression)
       .filter((call) => call.getExpression().getText() === helper.getName() && !call.getAncestors().includes(helper))
-      .reduce((sum, call) => sum + tableRows(sf, call.getArguments()[position]), 0);
+      .map((call) => call.getArguments()[position]);
+  }
+  return undefined;
+}
+
+/** `describe.each(Object.entries({ rule: rows }))(name, (rule, rows) => …)`: the rows stand in the outer table. */
+function valuesFromOuterTable(rows: Identifier): readonly (Node | undefined)[] | undefined {
+  for (const callback of rows.getAncestors().filter(Node.isArrowFunction)) {
+    const position = callback.getParameters().findIndex((parameter) => parameter.getName() === rows.getText());
+    if (position < 0) continue;
+    const table = callback.getParent();
+    const each = Node.isCallExpression(table) ? table.getExpression() : undefined;
+    if (position !== 1 || !Node.isCallExpression(each) || !each.getExpression().getText().endsWith(".each")) return undefined;
+    const object = objectOfEntries(unwrap(each.getArguments()[0]));
+    if (!Node.isObjectLiteralExpression(object)) return undefined;
+    return object.getProperties().map((key) => (Node.isPropertyAssignment(key) ? key.getInitializer() : undefined));
   }
   return undefined;
 }
