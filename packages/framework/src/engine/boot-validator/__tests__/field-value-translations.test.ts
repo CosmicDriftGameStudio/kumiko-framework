@@ -1,32 +1,37 @@
-import { describe, expect, test } from "bun:test";
-import { listScreen } from "../../__tests__/boot-fixtures.ts";
+import { expect, test } from "bun:test";
+import { listScreen, translate } from "../../__tests__/boot-fixtures.ts";
+import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEmbeddedListField,
   createEntity,
   createMultiSelectField,
   createSelectField,
-  createTextField,
 } from "../../factories.ts";
 import { validateFieldValueTranslations } from "../i18n-keys.ts";
 
-const base = "shop:entity:order:field";
+const ALL_KEYS = [
+  "status:option:open",
+  "status:option:done",
+  "tags:option:a",
+  "tags:option:b",
+  "lines:cell:label",
+  "lines:cell:kind",
+  "lines:cell:kind:option:goods",
+  "lines:cell:kind:option:service",
+].map((key) => `shop:entity:order:field:${key}`);
 
-function shopWith(translationKeys: readonly string[]) {
-  return defineFeature("shop", (r) => {
+/** The shop with every key translated, except those ending in one of `missing`. */
+const validating = (missing: readonly string[], enabled: boolean | undefined) => () => {
+  const shop = defineFeature("shop", (r) => {
+    const status = createSelectField({ options: ["open", "done"] });
+    const tags = createMultiSelectField({ options: ["a", "b"] });
+    const lines = createEmbeddedListField({
+      label: { type: "text", allowPlaintext: "test_fixture" },
+      kind: { type: "select", options: ["goods", "service"] },
+    });
     r.entity(
-      createEntity({
-        name: "order",
-        fields: {
-          title: createTextField({ personal: false, reason: "test_fixture" }),
-          status: createSelectField({ options: ["open", "done"] as const }),
-          tags: createMultiSelectField({ options: ["a", "b"] as const }),
-          lines: createEmbeddedListField({
-            label: { type: "text", allowPlaintext: "test_fixture" },
-            kind: { type: "select", options: ["goods", "service"] },
-          }),
-        },
-      }),
+      createEntity({ name: "order", fields: { title: plaintextText, status, tags, lines } }),
     );
     r.screen(listScreen("order-list", "order", ["title", "status"]));
     r.screen({
@@ -37,55 +42,32 @@ function shopWith(translationKeys: readonly string[]) {
         sections: [{ fields: ["status", "lines"] }, { groups: [{ title: "x", fields: ["tags"] }] }],
       },
     });
-    r.translations({
-      keys: Object.fromEntries(translationKeys.map((key) => [key, { en: key }])),
-    });
+    translate(r, ...ALL_KEYS.filter((key) => !missing.some((ending) => key.endsWith(ending))));
   });
-}
+  validateFieldValueTranslations([shop], enabled);
+};
 
-const ALL_KEYS = [
-  `${base}:status:option:open`,
-  `${base}:status:option:done`,
-  `${base}:tags:option:a`,
-  `${base}:tags:option:b`,
-  `${base}:lines:cell:label`,
-  `${base}:lines:cell:kind`,
-  `${base}:lines:cell:kind:option:goods`,
-  `${base}:lines:cell:kind:option:service`,
-];
+test.each([undefined, false])("checks nothing when the option is %p", (enabled) => {
+  expect(validating([""], enabled)).not.toThrow();
+});
 
-describe("validateFieldValueTranslations", () => {
-  test("is a no-op when the option is off or false", () => {
-    const feature = shopWith([]);
-    expect(() => validateFieldValueTranslations([feature], undefined)).not.toThrow();
-    expect(() => validateFieldValueTranslations([feature], false)).not.toThrow();
-  });
+test("passes when every option, group field and embedded cell key exists", () => {
+  expect(validating([], true)).not.toThrow();
+});
 
-  test("passes when every option, group field and embedded cell key exists", () => {
-    expect(() => validateFieldValueTranslations([shopWith(ALL_KEYS)], true)).not.toThrow();
-  });
-
-  test("reports all missing keys in one error", () => {
-    const present = ALL_KEYS.filter(
-      (k) => k !== `${base}:status:option:done` && !k.includes(":tags:"),
-    );
-    let message = "";
-    try {
-      validateFieldValueTranslations([shopWith(present)], true);
-    } catch (err) {
-      message = err instanceof Error ? err.message : String(err);
-    }
-    expect(message).toContain(`${base}:status:option:done`);
-    expect(message).toContain(`${base}:tags:option:a`);
-    expect(message).toContain(`${base}:tags:option:b`);
-    expect(message).not.toContain(`${base}:status:option:open`);
-    expect(message).not.toContain(":lines:");
-  });
-
-  test("a missing embedded cell option key is reported", () => {
-    const present = ALL_KEYS.filter((k) => !k.endsWith(":cell:kind:option:service"));
-    expect(() => validateFieldValueTranslations([shopWith(present)], true)).toThrow(
-      /lines:cell:kind:option:service/,
-    );
-  });
+test.each<[string, string[]]>([
+  [
+    "options of a plain and a grouped field",
+    ["status:option:done", "tags:option:a", "tags:option:b"],
+  ],
+  ["an option of an embedded cell", ["lines:cell:kind:option:service"]],
+])("reports exactly the missing keys in one error: %s", (_name, missing) => {
+  let message = "";
+  try {
+    validating(missing, true)();
+  } catch (error) {
+    message = String(error);
+  }
+  const reported = ALL_KEYS.filter((key) => new RegExp(`${key}(?!:)`).test(message));
+  expect(reported).toEqual(missing.map((key) => `shop:entity:order:field:${key}`));
 });

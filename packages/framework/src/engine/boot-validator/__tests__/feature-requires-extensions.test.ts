@@ -1,132 +1,83 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity } from "../../factories.ts";
+import type { FeatureDefinition } from "../../types/index.ts";
 
-test("passes for valid features with no issues", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.entity(textEntity("user", ["name"], "Users"));
-    }),
-  ];
-  expect(() => validateBoot(features)).not.toThrow();
+describe("requires", () => {
+  const requiring = (graph: Record<string, string[]>) =>
+    Object.entries(graph).map(([name, features]) =>
+      defineFeature(name, (r) => {
+        if (features.length > 0) r.requires({ features });
+      }),
+    );
+
+  test.each<[string, FeatureDefinition[]]>([
+    [
+      "a single valid feature",
+      [defineFeature("a", (r) => void r.entity(textEntity("user", ["name"], "Users")))],
+    ],
+    ["a diamond", requiring({ d: [], b: ["d"], c: ["d"], a: ["b", "c"] })],
+  ])("accepts %s", (_name, features) => {
+    expect(() => validateBoot(features)).not.toThrow();
+  });
+
+  test.each<[string, FeatureDefinition[], RegExp]>([
+    ["A → B → A", requiring({ a: ["b"], b: ["a"] }), /circular dependency.*a.*b/i],
+    ["A → B → C → A", requiring({ a: ["b"], b: ["c"], c: ["a"] }), /circular dependency/i],
+  ])("rejects the circle %s", (_name, features, message) => {
+    expect(() => validateBoot(features)).toThrow(message);
+  });
 });
 
-test("detects circular requires: A → B → A", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.requires({ features: ["b"] });
-    }),
-    defineFeature("b", (r) => {
-      r.requires({ features: ["a"] });
-    }),
-  ];
-  expect(() => validateBoot(features)).toThrow(/circular dependency.*a.*b/i);
-});
-
-test("detects circular requires: A → B → C → A", () => {
-  const features = [
-    defineFeature("a", (r) => {
-      r.requires({ features: ["b"] });
-    }),
-    defineFeature("b", (r) => {
-      r.requires({ features: ["c"] });
-    }),
-    defineFeature("c", (r) => {
-      r.requires({ features: ["a"] });
-    }),
-  ];
-  expect(() => validateBoot(features)).toThrow(/circular dependency/i);
-});
-
-test("no circular dependency for diamond shape: A → B, A → C, B → D, C → D", () => {
-  const features = [
-    defineFeature("d", () => {}),
-    defineFeature("b", (r) => {
-      r.requires({ features: ["d"] });
-    }),
-    defineFeature("c", (r) => {
-      r.requires({ features: ["d"] });
-    }),
-    defineFeature("a", (r) => {
-      r.requires({ features: ["b", "c"] });
-    }),
-  ];
-  expect(() => validateBoot(features)).not.toThrow();
-});
-
-test("warns when extension used without requires", () => {
-  const ext = defineFeature("tags", (r) => {
+describe("applyExtension", () => {
+  const tags = defineFeature("tags", (r) => {
     r.extendsRegistrar("tags", { onRegister: () => {} });
   });
-  const consumer = defineFeature("fleet", (r) => {
-    r.entity(createEntity({ name: "vehicle", table: "Vehicles", fields: {} }));
-    r.applyExtension({ name: "tags", entity: "vehicle" });
-    // Missing: r.requires({ features: ["tags"] })
-  });
-
-  expect(() => validateBoot([ext, consumer])).toThrow(/fleet.*uses extension "tags".*requires/i);
-});
-
-test("passes when extension used with requires", () => {
-  const ext = defineFeature("tags", (r) => {
-    r.extendsRegistrar("tags", { onRegister: () => {} });
-  });
-  const consumer = defineFeature("fleet", (r) => {
-    r.requires({ features: ["tags"] });
-    r.entity(createEntity({ name: "vehicle", table: "Vehicles", fields: {} }));
-    r.applyExtension({ name: "tags", entity: "vehicle" });
-  });
-
-  expect(() => validateBoot([ext, consumer])).not.toThrow();
-});
-
-test("passes when extension used with optionalRequires", () => {
-  const ext = defineFeature("tags", (r) => {
-    r.extendsRegistrar("tags", { onRegister: () => {} });
-  });
-  const consumer = defineFeature("fleet", (r) => {
-    r.optionalRequires({ features: ["tags"] });
-    r.entity(createEntity({ name: "vehicle", table: "Vehicles", fields: {} }));
-    r.applyExtension({ name: "tags", entity: "vehicle" });
-  });
-
-  expect(() => validateBoot([ext, consumer])).not.toThrow();
-});
-
-test("passes when a feature provides AND uses its own extension (self-extension)", () => {
-  // tier-engine pattern: a feature defines an extension-point and ships a
-  // default plugin for it, so providerFeature === feature.name. Requiring
-  // the feature to requires(self) would be circular — the validator must
-  // skip the requires-check for self-provided extensions. The cross-feature
-  // tests above only exercise providerFeature !== feature.name.
-  const self = defineFeature("tier-stub", (r) => {
-    r.extendsRegistrar("tenantTierResolver", { onRegister: () => {} });
-    r.entity(createEntity({ name: "dummy", table: "Dummies", fields: {} }));
-    r.applyExtension({
-      name: "tenantTierResolver",
-      entity: "dummy",
-      build: async () => () => new Set<string>(),
+  const fleetWith = (dependency?: "requires" | "optionalRequires") =>
+    defineFeature("fleet", (r) => {
+      if (dependency) r[dependency]({ features: ["tags"] });
+      r.entity(createEntity({ name: "vehicle", table: "Vehicles", fields: {} }));
+      r.applyExtension({ name: "tags", entity: "vehicle" });
     });
-  });
-  expect(() => validateBoot([self])).not.toThrow();
-});
 
-test("throws when extension preSave targets entity with no mapped write handlers", () => {
-  const ext = defineFeature("cap-ext", (r) => {
-    r.extendsRegistrar("credit-cap", {
-      hooks: {
-        preSave: async (changes) => changes,
-      },
+  test.each(["requires", "optionalRequires"] as const)("boots with %s", (dependency) => {
+    expect(() => validateBoot([tags, fleetWith(dependency)])).not.toThrow();
+  });
+
+  test("is rejected without requires", () => {
+    expect(() => validateBoot([tags, fleetWith()])).toThrow(
+      /fleet.*uses extension "tags".*requires/i,
+    );
+  });
+
+  // The tier-engine pattern: a feature ships the default plugin of its own extension point.
+  // Demanding requires(self) there would be circular.
+  test("boots without requires when the feature provides the extension itself", () => {
+    const self = defineFeature("tier-stub", (r) => {
+      r.extendsRegistrar("tenantTierResolver", { onRegister: () => {} });
+      r.entity(createEntity({ name: "dummy", table: "Dummies", fields: {} }));
+      r.applyExtension({
+        name: "tenantTierResolver",
+        entity: "dummy",
+        build: async () => () => new Set<string>(),
+      });
     });
+    expect(() => validateBoot([self])).not.toThrow();
   });
-  const consumer = defineFeature("money-horse", (r) => {
-    r.requires({ features: ["cap-ext"] });
-    r.entity(textEntity("credit", ["name"], "Credits"));
-    r.writeHandler(stubWrite("doSomething"));
-    r.applyExtension({ name: "credit-cap", entity: "credit" });
+
+  test("is rejected when its preSave targets an entity without a mapped write handler", () => {
+    const cap = defineFeature("cap-ext", (r) => {
+      r.extendsRegistrar("credit-cap", { hooks: { preSave: async (changes) => changes } });
+    });
+    const consumer = defineFeature("money-horse", (r) => {
+      r.requires({ features: ["cap-ext"] });
+      r.entity(textEntity("credit", ["name"], "Credits"));
+      r.writeHandler(stubWrite("doSomething"));
+      r.applyExtension({ name: "credit-cap", entity: "credit" });
+    });
+    expect(() => validateBoot([cap, consumer])).toThrow(
+      /no write handler is entity-mapped to "credit"/i,
+    );
   });
-  expect(() => validateBoot([ext, consumer])).toThrow(
-    /no write handler is entity-mapped to "credit"/i,
-  );
 });

@@ -9,45 +9,41 @@ import {
 } from "../../extension-names.ts";
 import { createEntity } from "../../factories.ts";
 
-const withFileField = (field: string, type: "file" | "image") => [
+const withField = (type: "file" | "image") => [
   defineFeature("a", (r) => {
-    r.entity(createEntity({ name: "doc", table: "Docs", fields: { [field]: { type } } }));
+    r.entity(createEntity({ name: "doc", fields: { upload: { type } } }));
   }),
 ];
 const required = /FILE_STORAGE_PROVIDER.*required/i;
 
-test("throws when file fields exist but FILE_STORAGE_PROVIDER not set", async () => {
+test("without options the gate reads FILE_STORAGE_PROVIDER from process.env", async () => {
   await withEnv({ FILE_STORAGE_PROVIDER: undefined }, () => {
-    expect(() => validateBoot(withFileField("contract", "file"))).toThrow(required);
+    expect(() => validateBoot(withField("file"))).toThrow(required);
   });
-});
-
-test("passes when file fields exist and FILE_STORAGE_PROVIDER is set", async () => {
   await withEnv({ FILE_STORAGE_PROVIDER: "local" }, () => {
-    expect(() => validateBoot(withFileField("photo", "image"))).not.toThrow();
+    expect(() => validateBoot(withField("image"))).not.toThrow();
   });
 });
 
-test("file-storage gate reads the injected env option, not process.env", async () => {
-  await withEnv({ FILE_STORAGE_PROVIDER: undefined }, () => {
-    const fixtured = withBootValidatorFixture(withFileField("photo", "image"));
-    expect(() =>
-      validateBootRaw(fixtured, { env: { FILE_STORAGE_PROVIDER: "s3-env" } }),
-    ).not.toThrow();
-    expect(() => validateBootRaw(fixtured, { env: {} })).toThrow(required);
-  });
+type Options = Parameters<typeof validateBootRaw>[1];
+const override = (provider: string): Options => ({
+  env: {},
+  configOverrides: { [FILE_PROVIDER_CONFIG_KEY]: provider },
 });
 
-test("file-storage gate accepts a provider override of the config key, not the sentinel or empty", async () => {
+test.each<[string, Options, boolean]>([
+  ["an injected env", { env: { FILE_STORAGE_PROVIDER: "s3-env" } }, true],
+  ["an empty injected env", { env: {} }, false],
+  ["a config override naming a provider", override("s3-env"), true],
+  ["an empty config override", override(""), false],
+  ["the boot sentinel as config override", override(FILE_STORAGE_PROVIDER_BOOT_SENTINEL), false],
+  ["no config override at all", { env: {}, configOverrides: {} }, false],
+])("%s decides the gate", async (_name, options, boots) => {
   await withEnv({ FILE_STORAGE_PROVIDER: undefined }, () => {
-    const fixtured = withBootValidatorFixture(withFileField("photo", "image"));
-    const boot = (configOverrides: Record<string, string>) => () =>
-      validateBootRaw(fixtured, { env: {}, configOverrides });
-    const override = (value: string) => boot({ [FILE_PROVIDER_CONFIG_KEY]: value });
-
-    expect(override("s3-env")).not.toThrow();
-    expect(override("")).toThrow(required);
-    expect(override(FILE_STORAGE_PROVIDER_BOOT_SENTINEL)).toThrow(required);
-    expect(boot({})).toThrow(required);
+    const boot = expect(() =>
+      validateBootRaw(withBootValidatorFixture(withField("image")), options),
+    );
+    if (boots) boot.not.toThrow();
+    else boot.toThrow(required);
   });
 });
