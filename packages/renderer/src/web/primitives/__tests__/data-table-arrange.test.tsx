@@ -1,0 +1,164 @@
+import { describe, expect, mock, test } from "bun:test";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { type ArrangeApi, ArrangeProvider } from "../../../app/arrange-context.tsx";
+import type { DataTableProps } from "../../../index.ts";
+import { atViewportWidth } from "../../__tests__/test-utils.tsx";
+import { defaultPrimitives } from "../index.tsx";
+
+const { DataTable } = defaultPrimitives;
+
+const columns = [{ field: "name", label: "Name", type: "string", sortable: false }] as const;
+
+const rows = [
+  { id: "r1", values: { name: "Spring" } },
+  { id: "r2", values: { name: "Summer" } },
+];
+
+const ROW_HEIGHT = 40;
+
+function renderArranged(overrides: Partial<DataTableProps> = {}) {
+  const move = mock<ArrangeApi["move"]>(async () => true);
+  render(
+    <ArrangeProvider api={{ hint: "Drag to reorder", move }}>
+      <DataTable columns={columns} rows={rows} testId="t" {...overrides} />
+    </ArrangeProvider>,
+  );
+  return { move };
+}
+
+// The test DOM has no layout: each row gets its place from its position in `ids`.
+function layOutRows(ids: readonly string[]): void {
+  ids.forEach((id, index) => {
+    const row = screen.getByTestId(`row-${id}`);
+    row.getBoundingClientRect = () => new DOMRect(0, index * ROW_HEIGHT, 300, ROW_HEIGHT);
+  });
+}
+
+function gripOf(id: string): HTMLElement {
+  const grip = screen.getByTestId(`arrange-handle-${id}`);
+  grip.setPointerCapture = () => {};
+  grip.releasePointerCapture = () => {};
+  grip.hasPointerCapture = () => false;
+  return grip;
+}
+
+function dragTo(grip: HTMLElement, fromY: number, toY: number): void {
+  fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientY: fromY });
+  fireEvent.pointerMove(grip, { pointerId: 1, clientY: toY });
+}
+
+describe("DataTable arranging rows", () => {
+  test("without an ArrangeProvider there is no grip", () => {
+    render(<DataTable columns={columns} rows={rows} testId="t" />);
+    expect(screen.queryByTestId("arrange-handle-r1")).toBeNull();
+    expect(screen.queryByTestId("rows-arrange-hint")).toBeNull();
+  });
+
+  test("every row gets a named grip and the hint stands above the table", () => {
+    renderArranged();
+    expect(gripOf("r1").getAttribute("aria-label")).toContain("Spring");
+    gripOf("r2");
+    expect(screen.getByTestId("rows-arrange-hint").textContent).toBe("Drag to reorder");
+  });
+
+  test("dragging shows the target before the drop, the drop moves the row there", () => {
+    const { move } = renderArranged();
+    layOutRows(["r1", "r2"]);
+    const grip = gripOf("r2");
+
+    dragTo(grip, 60, 5);
+    expect(screen.getByTestId("row-r1").getAttribute("data-arrange-line")).toBe("top");
+    expect(screen.getByTestId("row-r2").getAttribute("data-arrange-dragged")).toBe("true");
+    expect(move).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 5 });
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(move).toHaveBeenCalledWith({
+      id: "r2",
+      label: "Summer",
+      from: { parentId: null, beforeId: null },
+      to: { parentId: null, beforeId: "r1" },
+    });
+    expect(screen.getByTestId("row-r1").getAttribute("data-arrange-line")).toBeNull();
+  });
+
+  test("Escape ends the drag without moving", () => {
+    const { move } = renderArranged();
+    layOutRows(["r1", "r2"]);
+    const grip = gripOf("r2");
+
+    dragTo(grip, 60, 5);
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 5 });
+
+    expect(move).not.toHaveBeenCalled();
+    expect(screen.getByTestId("row-r2").getAttribute("data-arrange-dragged")).toBeNull();
+  });
+
+  test("arrow keys move a row by one place", () => {
+    const { move } = renderArranged();
+    layOutRows(["r1", "r2"]);
+
+    fireEvent.keyDown(gripOf("r2"), { key: "ArrowUp" });
+    expect(move.mock.calls[0]?.[0].to).toEqual({ parentId: null, beforeId: "r1" });
+
+    fireEvent.keyDown(gripOf("r1"), { key: "ArrowDown" });
+    expect(move.mock.calls[1]?.[0].to).toEqual({ parentId: null, beforeId: null });
+  });
+
+  test("a sub-row dropped on another row joins it and names it while dragging", () => {
+    const move = mock<ArrangeApi["move"]>(async () => true);
+    const api = { hint: undefined, move };
+    render(
+      <ArrangeProvider api={api}>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          testId="t"
+          expandedRowIds={new Set(["r1"])}
+          onToggleRowExpanded={() => {}}
+          renderExpandedRow={(row) => (
+            <ArrangeProvider api={api} parentId={row.id}>
+              <DataTable columns={columns} rows={[{ id: "s1", values: { name: "Seed" } }]} />
+            </ArrangeProvider>
+          )}
+        />
+      </ArrangeProvider>,
+    );
+    layOutRows(["r1", "s1", "r2"]);
+    const grip = gripOf("s1");
+
+    dragTo(grip, 60, 100);
+    expect(screen.getByTestId("row-r2").getAttribute("data-arrange-target")).toBe("true");
+    expect(screen.getByRole("status").textContent).toContain("Summer");
+
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 100 });
+    expect(move).toHaveBeenCalledWith({
+      id: "s1",
+      label: "Seed",
+      from: { parentId: "r1", beforeId: null },
+      to: { parentId: "r2", beforeId: null },
+      parentLabel: "Summer",
+    });
+  });
+
+  test("the toolbar unfolds every row at once", () => {
+    const onExpandedRowsChange = mock();
+    renderArranged({
+      expandedRowIds: new Set<string>(),
+      onToggleRowExpanded: () => {},
+      onExpandedRowsChange,
+      renderExpandedRow: () => null,
+    });
+    fireEvent.click(screen.getByTestId("rows-expand-all"));
+    expect(onExpandedRowsChange).toHaveBeenCalledWith(new Set(["r1", "r2"]));
+  });
+
+  test("phone cards carry the grip too", () => {
+    atViewportWidth(390, () => {
+      renderArranged();
+      gripOf("r1");
+      gripOf("r2");
+    });
+  });
+});

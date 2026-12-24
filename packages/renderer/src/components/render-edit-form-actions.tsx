@@ -4,6 +4,7 @@ import {
   FOOTER_ACTION_ROLE_PROP,
   NARROW_LABEL_PROP,
   STICKY_PRIMARY_ACTION_PROP,
+  SUBMIT_LABEL_PROP,
 } from "../primitives.tsx";
 import { EditSlotMount } from "./edit-mounts.tsx";
 import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
@@ -255,6 +256,9 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
         loading={state.isSubmitting}
         variant={props.submitVariant ?? "primary"}
         testId="render-edit-submit"
+        {...((props.submitLabel !== undefined || props.submitLabelText !== undefined) && {
+          [SUBMIT_LABEL_PROP]: true,
+        })}
       >
         {resolveSubmitLabelText(model)}
       </Button>

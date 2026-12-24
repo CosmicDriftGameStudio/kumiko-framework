@@ -17,7 +17,7 @@ function renderColumnWidths(m: DataTableModel): ReactNode {
     <ColumnWidthGroup
       fields={m.columns.map((col) => col.field)}
       sizing={sizing}
-      hasExpandColumn={m.expansion !== undefined}
+      expandColumnWidth={m.leadColumnWidth}
       hasSelectColumn={m.selection.active}
       hasActionsColumn={m.hasTableActions}
     />
@@ -33,7 +33,7 @@ function renderSummaryRow(m: DataTableModel): ReactNode {
       cellClassName={m.density.cell}
       columns={m.columns}
       cellPin={m.pins.bodyCell}
-      leadingCells={{ select: m.selection.active, expand: m.expansion !== undefined }}
+      leadingCells={{ select: m.selection.active, expand: m.leadColumnWidth > 0 }}
       actionsCell={m.hasTableActions ? { fillsHeight: m.fillsHeight } : undefined}
     />
   );
@@ -47,7 +47,7 @@ function renderTotalsRow(m: DataTableModel): ReactNode {
       totals={totals}
       columns={m.columns}
       cellPin={m.pins.bodyCell}
-      leadingCells={{ select: m.selection.active, expand: m.expansion !== undefined }}
+      leadingCells={{ select: m.selection.active, expand: m.leadColumnWidth > 0 }}
       actionsCell={m.hasTableActions ? { fillsHeight: m.fillsHeight } : undefined}
       cellClassName={m.density.cell}
     />
@@ -62,7 +62,7 @@ function renderFooterRows(m: DataTableModel): ReactNode {
       row={row}
       columns={m.columns}
       cellPin={m.pins.bodyCell}
-      leadingCells={{ select: m.selection.active, expand: m.expansion !== undefined }}
+      leadingCells={{ select: m.selection.active, expand: m.leadColumnWidth > 0 }}
       actionsCell={m.hasTableActions ? { fillsHeight: m.fillsHeight } : undefined}
       cellClassName={m.density.cell}
     />

@@ -183,6 +183,15 @@ export type NativeSystemControls = {
     readonly fill: { readonly rest: string; readonly swiped: string };
     readonly children: ReactNode;
   }>;
+  /** Wraps the handle of a row: a vertical drag that starts on it moves the row and never scrolls the list. */
+  readonly DragHandle?: ComponentType<{
+    readonly onStart: () => void;
+    /** Distance from where the finger went down. */
+    readonly onMove: (translation: number) => void;
+    /** Called once per started drag; `cancelled` when the system took the touch away. */
+    readonly onEnd: (cancelled: boolean) => void;
+    readonly children: ReactNode;
+  }>;
   readonly Symbol?: ComponentType<{
     /** A neutral key; one the binding does not know draws nothing. */
     readonly name: string;

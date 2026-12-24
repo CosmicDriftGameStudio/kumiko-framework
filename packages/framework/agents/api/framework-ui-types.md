@@ -81,7 +81,7 @@ type ActionFormPreview = { // Preview panel above the submit button: runs a quer
   title?: string; // Panel title (i18n key).
   titleField?: string; // Flat result field holding the panel title (i18n key or literal).
   section?: string; // Id of a layout section: the panel renders at the end of that section instead of below the form.
-  placement?: "beforeFields"; // `beforeFields`: the panel renders above all fields instead of below the form.
+  placement?: "beforeFields" | "docked"; // `beforeFields`: the panel renders above all fields instead of below the form.
   display?: "tiles" | "list"; // `tiles` (default): facts as KPI tiles, the list as a table.
   facts?: ActionFormSuccessFact[]; // Key figures from the query result, shown like the success box facts.
   list?: ActionFormPreviewList; // Table of rows from the query result.
@@ -566,6 +566,10 @@ type EmbeddedListEditSpec = {
 type EntityEditAction = RowAction & {
   placement?: EntityEditActionPlacement;
 };
+type EntityListArrange = { // Rows and their sub-rows carry a drag handle: rows change their order, sub-rows also their parent row.
+  handler: string; // Write handler with the payload `{ id, parentId, beforeId }`: put record `id` under `parentId` (null = top level) right before sibling `beforeId` (null = at the end).
+  hint?: string; // One sentence above the list that says what dragging does (i18n key).
+};
 type EntityListFacetConfig = {
   display?: "select" | "chips" | "range"; // `"select"` (default): dropdown with checkboxes.
   showCounts?: boolean; // Chips show how many rows each option matches (other facets and the search apply).
@@ -687,6 +691,8 @@ type ListPhoneRow = {
   summaryField?: string; // Row field whose text, when present, replaces the whole subtitle, or the status word of a row in a detail page's card.
   pageStatusField?: string; // Row field whose text stands under the detail page's title in the status tone, in place of the status column.
   hidesOnPage?: string[]; // Columns the detail page leaves out.
+  countField?: string; // Row field with the number of sub-rows; a row with none offers nothing to open.
+  countLabelField?: string; // Row field whose text stands muted beside the title, e.g. "3 parts".
   link?: {
     titleField: string;
     detailField?: string;

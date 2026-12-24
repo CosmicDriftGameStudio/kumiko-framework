@@ -84,6 +84,25 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
   return buildFacetCluster({ ...props, resetAll: m.resetAll });
 }
 
+// Only the outer table: its sub-tables have nothing to unfold.
+function expandAllOf(m: DataTableModel): ReactNode {
+  const { arrange, onExpandedRowsChange, expandedRowIds, expansion, rows } = m;
+  if (arrange?.parentId !== null || expansion === undefined) return null;
+  if (onExpandedRowsChange === undefined || rows.length === 0) return null;
+  const allExpanded = rows.every((row) => expandedRowIds?.has(row.id) === true);
+  const key = allExpanded ? "kumiko.list.row.collapse-all" : "kumiko.list.row.expand-all";
+  return (
+    <UiButton
+      type="button"
+      variant="outline"
+      data-testid="rows-expand-all"
+      onClick={() => onExpandedRowsChange(new Set(allExpanded ? [] : rows.map((row) => row.id)))}
+    >
+      {m.tableTranslate?.(key) ?? (allExpanded ? "Collapse all" : "Expand all")}
+    </UiButton>
+  );
+}
+
 export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): boolean {
   return (
     m.toolbarStart !== undefined ||
@@ -91,6 +110,7 @@ export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): b
     hasBehindFilterFacets(m) ||
     buildNarrowParamChips(m) !== undefined ||
     hasVisibleSortOptions(m) ||
+    expandAllOf(m) !== null ||
     toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m), m.toolbarNotice)
   );
 }
@@ -164,6 +184,7 @@ export function toolbarMergesDescription(m: DataTableModel, facetCluster: ReactN
     m.toolbarDescription !== undefined &&
     m.toolbarStart === undefined &&
     facetCluster === undefined &&
+    expandAllOf(m) === null &&
     toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m), m.toolbarNotice)
   );
 }
@@ -250,6 +271,7 @@ export function renderToolbar(m: DataTableModel, facetCluster: ReactNode): React
     >
       {mergesDescription && renderToolbarDescription(m, true, true)}
       {toolbarStart !== undefined && renderToolbarStart(m, toolbarStart)}
+      {expandAllOf(m)}
       {renderFacetArea(m, facetCluster)}
       {renderSortOptions(m)}
       <ToolbarEndCluster

@@ -102,6 +102,9 @@ export type FooterActionRole = "back" | "primary" | "inline";
  *  action, for buttons that are not `type="submit"` (e.g. the wizard Back). */
 export const FOOTER_ACTION_ROLE_PROP = "kumikoFooterActionRole" as const;
 
+/** Marks a submit button whose text the form itself chose; a header bar shows a short one as text. */
+export const SUBMIT_LABEL_PROP = "kumikoSubmitLabel" as const;
+
 /** Short label a footer action uses instead of its children below `sm`. */
 export const NARROW_LABEL_PROP = "kumikoNarrowLabel" as const;
 
@@ -381,6 +384,8 @@ export type InputProps =
       readonly id: string;
       readonly name: string;
       readonly value: boolean;
+      /** Partly chosen: a mixed state on top of `value: false`. */
+      readonly indeterminate?: boolean;
       readonly onChange: (v: boolean) => void;
       readonly disabled?: boolean;
       readonly required?: boolean;

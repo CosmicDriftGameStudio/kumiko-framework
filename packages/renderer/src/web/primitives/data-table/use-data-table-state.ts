@@ -22,11 +22,15 @@ import { useIsBelowSmViewport, useIsNarrowViewport } from "../use-narrow-viewpor
 import { isPinningActive, isResizingActive } from "./column-layout-mode.ts";
 import { densityClasses } from "./density.ts";
 import { buildDataTableItems } from "./group-band.tsx";
+import { type RowArrange, useRowArrange } from "./row-arrange.tsx";
 import { useBulkSelection } from "./use-bulk-selection.tsx";
 import { type ColumnPins, useColumnPins } from "./use-column-pins.ts";
 import { useColumnSizing } from "./use-column-sizing.ts";
-import { useMeasuredColumnWidths } from "./use-measured-column-widths.ts";
+import { EXPAND_COLUMN_WIDTH_PX, useMeasuredColumnWidths } from "./use-measured-column-widths.ts";
 import { useRowKeyboardNavigation } from "./use-row-keyboard-navigation.ts";
+
+// Grip and expand toggle side by side.
+const GRIP_AND_TOGGLE_COLUMN_WIDTH_PX = 64;
 
 export type DataTableModel = Omit<DataTableProps, "columns"> & {
   readonly schemaColumns: readonly ListColumnViewModel[];
@@ -51,6 +55,9 @@ export type DataTableModel = Omit<DataTableProps, "columns"> & {
   readonly isEmpty: boolean;
   readonly rowTestId: (row: ListRowViewModel) => string;
   readonly expansion: RowExpansion | undefined;
+  readonly arrange: RowArrange | undefined;
+  /** Width of the column left of the data that holds grip and expand toggle; 0: no such column. */
+  readonly leadColumnWidth: number;
   readonly fillsHeight: boolean;
   readonly insideEmbeddedScreen: boolean;
   readonly selection: ReturnType<typeof useBulkSelection>;
@@ -98,6 +105,13 @@ export function useDataTableState(props: DataTableProps): DataTableModel {
   const rowTestId = (row: ListRowViewModel): string => getRowTestId?.(row) ?? `row-${row.id}`;
   const expansion = resolveRowExpansion(props);
   const isRowExpandable = expansion !== undefined;
+  const arrange = useRowArrange();
+  const hasLeadColumn = isRowExpandable || arrange !== undefined;
+  const leadColumnWidth = !hasLeadColumn
+    ? 0
+    : isRowExpandable && arrange !== undefined
+      ? GRIP_AND_TOGGLE_COLUMN_WIDTH_PX
+      : EXPAND_COLUMN_WIDTH_PX;
   const fillsHeight = scrollBody === true;
   const insideEmbeddedScreen = useIsEmbeddedScreen();
   const selection = useBulkSelection({
@@ -116,7 +130,7 @@ export function useDataTableState(props: DataTableProps): DataTableModel {
     isNarrow,
     measured,
     hasActionsColumn: hasTableActions,
-    hasExpandColumn: isRowExpandable,
+    hasExpandColumn: hasLeadColumn,
     hasSelectColumn: selection.active,
     fillsHeight,
   });
@@ -126,11 +140,11 @@ export function useDataTableState(props: DataTableProps): DataTableModel {
     view,
     isNarrow,
     measured,
-    hasExpandColumn: isRowExpandable,
+    expandColumnWidth: leadColumnWidth,
     hasSelectColumn: selection.active,
   });
   const fullColSpan =
-    columns.length + [isRowExpandable, hasTableActions, selection.active].filter(Boolean).length;
+    columns.length + [hasLeadColumn, hasTableActions, selection.active].filter(Boolean).length;
   const tableItems = buildDataTableItems(rows, serverGroups);
   const keyboardRow = useRowKeyboardNavigation({
     view,
@@ -161,6 +175,8 @@ export function useDataTableState(props: DataTableProps): DataTableModel {
     isEmpty,
     rowTestId,
     expansion,
+    arrange,
+    leadColumnWidth,
     fillsHeight,
     insideEmbeddedScreen,
     selection,

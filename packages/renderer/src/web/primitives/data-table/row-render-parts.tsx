@@ -3,8 +3,32 @@ import type { ListColumnViewModel, ListRowViewModel } from "../../../headless/in
 import { TableCell, TableRow } from "../../ui/table.tsx";
 import { cellTitle } from "../data-table-cell.tsx";
 import { type DataTableBandItem, GroupBand } from "./group-band.tsx";
+import { RowArrangeGrip } from "./row-arrange.tsx";
 import { EXPANSION_CELL_CLASS, EXPANSION_CONTENT_CLASS, RowExpandToggle } from "./table-chrome.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
+
+function rowTitle(
+  row: ListRowViewModel,
+  titleColumn: ListColumnViewModel | undefined,
+): string | undefined {
+  return titleColumn === undefined ? undefined : cellTitle(row.values[titleColumn.field]);
+}
+
+export function renderArrangeGrip(
+  m: DataTableModel,
+  row: ListRowViewModel,
+  titleColumn: ListColumnViewModel | undefined = m.columns[0],
+): ReactNode {
+  const { expansion, expandedRowIds } = m;
+  const folded = expansion !== undefined && expandedRowIds?.has(row.id) !== true;
+  return (
+    <RowArrangeGrip
+      rowId={row.id}
+      label={rowTitle(row, titleColumn) ?? row.id}
+      {...(folded && { expand: () => expansion.onToggleRowExpanded(row.id) })}
+    />
+  );
+}
 
 // The expand toggle of a row, shared by table and card layout. Named after
 // the first data column, the one a user recognizes the row by; a card is named after the column it shows as its title.
@@ -16,8 +40,7 @@ export function renderExpandToggle(
   const { expansion, expandedRowIds, tableTranslate } = m;
   if (expansion === undefined) return null;
   const expanded = expandedRowIds?.has(row.id) === true;
-  const title =
-    (titleColumn !== undefined ? cellTitle(row.values[titleColumn.field]) : undefined) ?? "";
+  const title = rowTitle(row, titleColumn) ?? "";
   const labelKey = expanded ? "kumiko.list.row.collapse" : "kumiko.list.row.expand";
   return (
     <RowExpandToggle

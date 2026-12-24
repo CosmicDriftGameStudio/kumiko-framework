@@ -351,6 +351,14 @@ function validateEntityListExpandableRow(
     ),
     expandableRow,
   );
+  if (expandableRow.arrange !== undefined) {
+    assertWriteHandlerRegistered(
+      ctx.feature.name,
+      `Screen "${site.screenId}" (entityList) expandableRow.arrange`,
+      expandableRow.arrange.handler,
+      ctx.allWriteHandlerQns,
+    );
+  }
   // Toolbar actions of the expansion evaluate against the host row.
   for (const action of expandableRow.toolbarActions ?? []) {
     validateActionFieldRefs(
@@ -410,6 +418,12 @@ function validateEntityListPaging(
   if (screen.pageSize !== undefined && screen.pageSize <= 0) {
     throw bootRuleError(SCREEN_KIND_RULES.pageSizeInvalid, {
       message: `${site.where} has pageSize=${screen.pageSize} — ` + `must be a positive integer.`,
+    });
+  }
+  // A drop can target any record of the stored order, so all of them have to be loaded.
+  if (screen.expandableRow?.arrange !== undefined && screen.pagination === "pages") {
+    throw bootRuleError(ENTITY_LIST_RULES.arrangeWithPages, {
+      message: `${site.where} sets expandableRow.arrange with pagination "pages" — a row could not be moved to another page. Remove pagination: "pages" or arrange.`,
     });
   }
   validateListTableOptions(

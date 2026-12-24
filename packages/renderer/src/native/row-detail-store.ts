@@ -1,4 +1,5 @@
 import { createContext, type ReactNode } from "react";
+import type { ArrangeApi } from "../app/arrange-context.tsx";
 import type { NavApi } from "../app/nav.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
@@ -36,6 +37,8 @@ export type RowDetail = {
     /** The list's own navigation and opener: the page is drawn outside both. */
     readonly nav: NavApi | undefined;
     readonly openDetail: (detail: RowDetail) => void;
+    /** Set when the sub-rows can be arranged; the page is drawn outside the list's own context. */
+    readonly arrange?: ArrangeApi | undefined;
   };
 };
 

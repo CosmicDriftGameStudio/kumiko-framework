@@ -95,7 +95,11 @@ function MockSegmentedControl(props: {
 mock.module("@react-native-segmented-control/segmented-control", () => ({
   default: MockSegmentedControl,
 }));
-mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: PassThrough }));
+mock.module("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: PassThrough,
+  GestureDetector: PassThrough,
+  usePanGesture: () => ({}),
+}));
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({ default: PassThrough }));
 
 await import("../../native/test-setup/react-native-web-alias.ts");

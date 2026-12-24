@@ -13,6 +13,7 @@ import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts"
 import { formatTypedDateTime } from "../native/date-time-value.ts";
 import { useFieldChrome } from "../native/field-row.tsx";
 import { fontFamilyStyle } from "../native/palette.ts";
+import { PanHandle } from "../native/pan-handle.tsx";
 import type {
   NativeSystemControls,
   SystemHapticKind,
@@ -209,6 +210,7 @@ export const androidSystemControls: NativeSystemControls = {
   LockOverlay: AndroidLockOverlay,
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
   SwipeRow: AndroidSwipeRow,
+  DragHandle: PanHandle,
   Switch: AndroidSwitch,
   DateTimePicker: AndroidDateTimePicker,
   Root: AndroidRoot,

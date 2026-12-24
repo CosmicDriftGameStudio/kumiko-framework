@@ -10,6 +10,8 @@ export type SelectOptionEntry = {
   readonly label: string;
   readonly description?: string;
   readonly disabled?: boolean;
+  /** The option this one belongs to (`display: "grouped"`). */
+  readonly parent?: string;
 };
 
 type AvailabilityRow = {

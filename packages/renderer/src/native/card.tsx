@@ -1,7 +1,7 @@
 import { type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
 import type { CardProps } from "../primitives.tsx";
-import { RelatedCardContext } from "./embedded-rows-context.ts";
+import { InlineRowsContext, RelatedCardContext } from "./embedded-rows-context.ts";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -180,11 +180,13 @@ export function NativeCard({ slots, options, children, testId }: CardProps): Rea
   const slotted = slots ?? {};
   const showTitle =
     !inRelatedCard && slotted.title !== undefined && (options?.titleOnNarrow !== false || wide);
-  const header =
-    slotted.header ??
-    (hasDefaultHeaderContent(slotted, showTitle) ? (
-      <DefaultCardHeader slots={slotted} options={options} showTitle={showTitle} />
-    ) : null);
+  const inlineRows = useContext(InlineRowsContext);
+  const header = inlineRows
+    ? null
+    : (slotted.header ??
+      (hasDefaultHeaderContent(slotted, showTitle) ? (
+        <DefaultCardHeader slots={slotted} options={options} showTitle={showTitle} />
+      ) : null));
 
   return (
     <View

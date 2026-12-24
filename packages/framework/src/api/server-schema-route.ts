@@ -63,6 +63,7 @@ export function mountSchemaRoute(
         ),
         roles,
         (queryQn) => options.registry.getQueryHandler(queryQn)?.access,
+        (writeQn) => options.registry.getWriteHandler(writeQn)?.access,
       );
       const json = JSON.stringify(projected);
       cached = { json, etag: computeStrongEtag(json) };

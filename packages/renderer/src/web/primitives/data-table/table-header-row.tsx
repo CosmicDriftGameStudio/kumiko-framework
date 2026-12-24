@@ -61,7 +61,11 @@ function renderExpandHeaderCell(m: DataTableModel): ReactNode {
     <TableHead
       data-testid="column-expand"
       {...{ [COLUMN_ROLE_ATTRIBUTE]: "expand" }}
-      className={cn(EXPAND_TOGGLE_CELL_CLASS, expandHeaderPin.className)}
+      className={cn(
+        EXPAND_TOGGLE_CELL_CLASS,
+        m.arrange !== undefined && m.expansion !== undefined && "w-16",
+        expandHeaderPin.className,
+      )}
       style={expandHeaderPin.style}
     />
   );
@@ -72,7 +76,7 @@ export function renderTableHeader(m: DataTableModel): ReactNode {
     <TableHeader className={cn("bg-background", m.headerTone === "muted" && "bg-muted")}>
       <TableRow ref={m.headerRowRef} className="hover:bg-transparent">
         {m.selection.headerCell(m.pins.headerCell(SELECT_COLUMN_KEY))}
-        {m.expansion !== undefined && renderExpandHeaderCell(m)}
+        {m.leadColumnWidth > 0 && renderExpandHeaderCell(m)}
         {m.columns.map((col) => renderColumnHeader(m, col))}
         {m.hasTableActions && (
           <ActionsHeaderCell

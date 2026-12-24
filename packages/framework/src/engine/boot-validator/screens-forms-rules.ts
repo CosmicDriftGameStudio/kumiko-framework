@@ -1,6 +1,17 @@
 import type { BootRuleTable } from "./boot-rule.ts";
 
 export const FORM_FIELD_RULES = {
+  undoWithoutSuccessMessage: {
+    id: "form/undo-without-success-message",
+    summary:
+      "An actionForm with undo declares successMessage, the toast that carries the undo button.",
+    fix: "Set successMessage or remove undo.",
+  },
+  groupedWithoutOptionsQuery: {
+    id: "form/grouped-without-options-query",
+    summary: 'A multiSelect field with display "grouped" takes its rows from optionsQuery.',
+    fix: "Set optionsQuery on an actionForm or configEdit field, or use another display.",
+  },
   embeddedListUnknownSubField: {
     id: "form/embedded-list-unknown-sub-field",
     summary: "embeddedList cell options name sub-fields of the embedded schema.",

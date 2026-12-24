@@ -57,8 +57,10 @@ export const renderBooleanKind: KindRenderer<"boolean"> = (props, { booleanLayou
         disabled={props.disabled}
         aria-required={props.required}
         aria-invalid={props.hasError === true ? true : undefined}
-        checked={props.value}
+        checked={props.indeterminate === true ? "indeterminate" : props.value}
         onCheckedChange={(checked) => props.onChange(checked === true)}
+        // Outlined instead of filled: the tick reads as "partly".
+        className="data-[state=indeterminate]:border-primary data-[state=indeterminate]:text-primary"
       />
     </ToggleAnchor>
   ) : (

@@ -1257,6 +1257,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.list.arrange.moved": "«{label}» movido",
   "kumiko.list.arrange.joined": "«{label}» ahora pertenece a «{parent}»",
   "kumiko.list.arrange.handle": "Mover {label}",
+  "kumiko.list.arrange.up": "Subir",
+  "kumiko.list.arrange.down": "Bajar",
   "kumiko.list.arrange.target": "pasa a {parent}",
   "kumiko.list.row.expand": "Expandir {title}",
   "kumiko.list.row.parent": "Pertenece a",

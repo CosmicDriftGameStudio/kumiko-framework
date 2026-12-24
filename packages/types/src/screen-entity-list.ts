@@ -632,6 +632,10 @@ export type ListPhoneRow = {
   readonly pageStatusField?: string;
   /** Columns the detail page leaves out. */
   readonly hidesOnPage?: readonly string[];
+  /** Row field with the number of sub-rows; a row with none offers nothing to open. */
+  readonly countField?: string;
+  /** Row field whose text stands muted beside the title, e.g. "3 parts". */
+  readonly countLabelField?: string;
   /** A card atop the detail page, drawn when `entityIdField` has a value; opens `screen` with it. */
   readonly link?: {
     readonly titleField: string;

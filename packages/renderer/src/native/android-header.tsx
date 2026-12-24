@@ -48,6 +48,13 @@ const barStyles = createThemedStyles((colors) =>
       alignItems: "center",
       justifyContent: "center",
     },
+    textButton: { minHeight: TARGET_SIZE, justifyContent: "center", paddingHorizontal: 12 },
+    textLabel: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: colors.primary,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
     dim: { opacity: 0.4 },
     actions: { flexDirection: "row", alignItems: "center" },
     barTitle: {
@@ -215,15 +222,27 @@ function BarMenu({
 }
 
 function BarMenus({
+  leading,
   buttons,
   pressLatest,
 }: {
+  readonly leading: HeaderButtonSpec | undefined;
   readonly buttons: readonly HeaderButtonSpec[];
   readonly pressLatest: (key: string) => void;
 }): ReactNode {
   const styles = useThemedStyles(barStyles);
   return (
     <View style={styles.actions}>
+      {leading === undefined ? null : (
+        <Pressable
+          role="button"
+          testID={`bar-${leading.key}`}
+          onPress={() => pressLatest(leading.key)}
+          style={styles.textButton}
+        >
+          <Text style={styles.textLabel}>{leading.label}</Text>
+        </Pressable>
+      )}
       {buttons.map((button) => {
         if (button.menu !== undefined) {
           return (
@@ -382,6 +401,7 @@ export function androidBarOptionsOf(
       ),
     };
   }
+  const { leading } = spec;
   const buttons = spec.buttons ?? [];
   const main = buttons.find((button) => button.key === MAIN_KEY);
   const edit = buttons.find((button) => button.key === EDIT_KEY);
@@ -396,8 +416,11 @@ export function androidBarOptionsOf(
         ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
         : edit !== undefined
           ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
-          : buttons.some((button) => button.menu !== undefined || button.opensPopover === true)
-            ? () => <BarMenus buttons={buttons} pressLatest={latest.pressLatest} />
+          : leading !== undefined ||
+              buttons.some((button) => button.menu !== undefined || button.opensPopover === true)
+            ? () => (
+                <BarMenus leading={leading} buttons={buttons} pressLatest={latest.pressLatest} />
+              )
             : undefined,
   };
 }

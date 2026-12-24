@@ -137,11 +137,13 @@ export function runCreateAction(
 export function createButtonSpec(
   create: CreateAction,
   reportFailure: (error: unknown) => void,
+  /** The button shows its label instead of a plus. */
+  named = false,
 ): HeaderButtonSpec {
   return {
     key: "create",
     label: createLabelOf(create),
-    symbol: "plus",
+    ...(!named && { symbol: "plus" as const }),
     disabled: create.disabled,
     onPress: () => runCreateAction(create, reportFailure),
   };

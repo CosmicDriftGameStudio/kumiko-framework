@@ -7,7 +7,13 @@ import type { ActionFormScreenDefinition, RowFieldExtractor } from "../../types/
 type ActionFormOverride = Partial<
   Pick<
     ActionFormScreenDefinition,
-    "redirect" | "successLinks" | "successFacts" | "successItems" | "cancelTarget"
+    | "redirect"
+    | "successLinks"
+    | "successFacts"
+    | "successItems"
+    | "cancelTarget"
+    | "successMessage"
+    | "undo"
   >
 > & {
   readonly handler?: string;
@@ -667,5 +673,38 @@ describe("actionForm load", () => {
     expect(() => validateBoot([makeLoadFeature({ loadQuery, drawerParams })])).toThrow(
       /params prefills "nope"/,
     );
+  });
+});
+
+describe("actionForm undo and grouped multiSelect", () => {
+  const undo = { handler: "shop:write:invoice:approve", payloadField: "id" };
+  const grouped = (extra: object) => ({
+    fields: { members: { type: "multiSelect", options: [], display: "grouped", ...extra } },
+    sections: [{ title: "Members", fields: ["members"] }],
+  });
+
+  test("undo with a registered handler and successMessage boots", () => {
+    expect(boot({ undo, successMessage: "shop.approved" })).not.toThrow();
+  });
+
+  test("grouped with optionsQuery boots", () => {
+    expect(
+      boot({
+        ...grouped({ optionsQuery: "shop:query:member:options" }),
+        queries: ["member:options"],
+      }),
+    ).not.toThrow();
+  });
+
+  test.each<Rejected>([
+    [
+      "an unregistered undo handler",
+      { undo: { ...undo, handler: "shop:write:ghost" }, successMessage: "shop.approved" },
+      /handler "shop:write:ghost" is not a registered write-handler/,
+    ],
+    ["undo without successMessage", { undo }, /sets undo without successMessage/],
+    ["grouped without optionsQuery", grouped({}), /sets display "grouped" without optionsQuery/],
+  ])("%s throws", (_name, override, message) => {
+    expect(boot(override)).toThrow(message);
   });
 });

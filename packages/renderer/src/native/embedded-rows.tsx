@@ -1,7 +1,10 @@
 import { type ReactNode, useContext } from "react";
 import { StyleSheet, View } from "react-native";
+import { useArrange } from "../app/arrange-context.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
+import { ArrangeOrder } from "./arrange-board.tsx";
+import { ArrangeItem } from "./arrange-rows.tsx";
 import { RelatedCardContext } from "./embedded-rows-context.ts";
 import { asText, isRenderedNode } from "./layout-helpers.tsx";
 import { ListRow } from "./list-row.tsx";
@@ -42,6 +45,7 @@ export function EmbeddedRows({
   const inCard = useContext(RelatedCardContext);
   const cardStyle = inCard ? undefined : styles.card;
   const rootStyle = inCard ? undefined : styles.root;
+  const arranged = useArrange() !== undefined;
   const empty = (
     <View style={styles.emptyBox}>
       {asText(
@@ -53,13 +57,9 @@ export function EmbeddedRows({
   const { serverGroups, bodyOverride } = props;
   const drawRows = (shown: DataTableProps["rows"]): ReactNode =>
     shown.map((row, index) => (
-      <ListRow
-        key={row.id}
-        props={props}
-        row={row}
-        first={index === 0}
-        last={index === shown.length - 1}
-      />
+      <ArrangeItem key={row.id} rowId={row.id}>
+        <ListRow props={props} row={row} first={index === 0} last={index === shown.length - 1} />
+      </ArrangeItem>
     ));
   if (bodyOverride !== undefined) {
     return (
@@ -92,6 +92,7 @@ export function EmbeddedRows({
       <View testID={props.testId} style={rootStyle}>
         <View style={cardStyle}>
           {toolbar}
+          {arranged && <ArrangeOrder columns={props.columns} rows={rows} />}
           {rows.length === 0 ? empty : drawRows(rows)}
         </View>
         {footer}

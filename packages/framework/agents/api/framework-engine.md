@@ -303,6 +303,10 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   successLinks?: ActionFormSuccessLink[]; // Links shown in the success box after a successful submit while the screen stays put.
   successFacts?: ActionFormSuccessFact[]; // Key figures from the handler's success payload, shown in the success box while the screen stays put (e.g. charged/skipped/failed of a batch run).
   successItems?: ActionFormSuccessItems; // One hint per entry of a success-payload array, each with its own link (e.g. "this file is already in the inbox" with "Open" per uploaded file).
+  undo?: {
+    handler: string;
+    payloadField: string;
+  }; // Offers "Undo" on the success toast: the button sends the success payload's `payloadField` to `handler`.
   preview?: ActionFormPreview; // Preview of what the submit will do, computed by a query from the current form values.
   typeToConfirm?: string | { field: string; inputField?: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
   valueDisplay?: "form" | "text"; // "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill).

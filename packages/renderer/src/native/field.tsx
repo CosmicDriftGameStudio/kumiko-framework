@@ -13,6 +13,7 @@ import {
   ToggleInsideListContext,
 } from "../components/multi-select-checkboxes.tsx";
 import { MultiSelectCount } from "../components/multi-select-count.tsx";
+import { MultiSelectGrouped } from "../components/multi-select-grouped.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -133,7 +134,6 @@ type ShapeInputs = Pick<
 type ControlProps = {
   readonly kind?: unknown;
   readonly display?: unknown;
-  readonly radioVariant?: unknown;
 };
 
 // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -143,7 +143,8 @@ function findControl(children: ShapeInputs["children"]): ReactNode {
       isValidElement(node) &&
       (node.type === NativeInput ||
         node.type === ReferenceInput ||
-        node.type === MultiSelectCheckboxes),
+        node.type === MultiSelectCheckboxes ||
+        node.type === MultiSelectGrouped),
   );
 }
 
@@ -179,8 +180,9 @@ function shapeOf(field: ShapeInputs): FieldShape | undefined {
   if (!isValidElement<ControlProps>(control)) return undefined;
   if (control.type === ReferenceInput) return "choice";
   if (control.type === MultiSelectCheckboxes) return "group";
-  const { kind, display, radioVariant } = control.props;
-  if (kind === "select" && display === "radio" && radioVariant === "card") return "cards";
+  if (control.type === MultiSelectGrouped) return "cards";
+  const { kind, display } = control.props;
+  if (kind === "select" && display === "radio") return "cards";
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }
 

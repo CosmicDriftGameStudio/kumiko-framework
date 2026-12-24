@@ -325,8 +325,8 @@ export type ActionFormPreview = {
   readonly titleField?: string;
   /** Id of a layout section: the panel renders at the end of that section instead of below the form. */
   readonly section?: string;
-  /** `beforeFields`: the panel renders above all fields instead of below the form. Why: `section` cannot place it when every field of a section is hidden, as the section then renders nothing. Excludes `section`. */
-  readonly placement?: "beforeFields";
+  /** `beforeFields`: the panel renders above all fields instead of below the form. Why: `section` cannot place it when every field of a section is hidden, as the section then renders nothing. `docked`: the panel stays pinned at the bottom of the drawer or sheet, so the consequence is in view while the fields scroll above it. Excludes `section`. */
+  readonly placement?: "beforeFields" | "docked";
   /** `tiles` (default): facts as KPI tiles, the list as a table. `list`: facts always as name/value rows, however long, and the list as name/value rows too. Why: long values break the tile and 40-character name/value rules. Constraint: with a list it needs two columns (name, value) or three (type prefix, name, value, shown as "Prefix · Name") and no footer. */
   readonly display?: "tiles" | "list";
   /** Key figures from the query result, shown like the success box facts. */

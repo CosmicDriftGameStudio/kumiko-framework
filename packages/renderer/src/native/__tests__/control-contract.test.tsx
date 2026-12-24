@@ -88,7 +88,20 @@ mock.module("@react-native-segmented-control/segmented-control", () => ({
 function PassThrough({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
-mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: PassThrough }));
+type PanConfig = {
+  readonly onActivate: () => void;
+  readonly onUpdate: (event: { translationY: number }) => void;
+  readonly onDeactivate: (event: { canceled: boolean }) => void;
+};
+let panConfig: PanConfig | undefined;
+mock.module("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: PassThrough,
+  GestureDetector: PassThrough,
+  usePanGesture: (config: PanConfig) => {
+    panConfig = config;
+    return config;
+  },
+}));
 
 type SwipeableProps = {
   readonly children: ReactNode;
@@ -227,6 +240,26 @@ const BEHAVIORS: Partial<Record<keyof NativeSystemControls, Behavior>> = {
       expect(screen.queryByRole("button", { name: "Löschen" })).toBeNull();
     });
   },
+  DragHandle: (_platform, controls) => {
+    const DragHandle: Component<"DragHandle"> = bound(controls, "DragHandle");
+    test("reports the start, the distance and whether the drag was taken away", () => {
+      const onStart = mock(() => {});
+      const onMove = mock((_translation: number) => {});
+      const onEnd = mock((_cancelled: boolean) => {});
+      render(
+        <DragHandle onStart={onStart} onMove={onMove} onEnd={onEnd}>
+          <span>Griff</span>
+        </DragHandle>,
+      );
+      expect(screen.getByText("Griff")).toBeDefined();
+      panConfig?.onActivate();
+      panConfig?.onUpdate({ translationY: 42 });
+      panConfig?.onDeactivate({ canceled: true });
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onMove).toHaveBeenCalledWith(42);
+      expect(onEnd).toHaveBeenCalledWith(true);
+    });
+  },
   DateTimePicker: (platform, controls) => {
     const DateTimePicker: Component<"DateTimePicker"> = bound(controls, "DateTimePicker");
     const value = Temporal.PlainDateTime.from("2026-06-08T14:05");
@@ -288,6 +321,7 @@ afterEach(() => {
   trigger.mockClear();
   openAndroidDialog.mockClear();
   swipeableProps = undefined;
+  panConfig = undefined;
 });
 
 describe.each([

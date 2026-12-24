@@ -14,6 +14,7 @@ type OptionRow = {
   readonly disabled?: boolean;
   readonly hint?: string;
   readonly aside?: string;
+  readonly parent?: string;
 };
 
 // `hint` is the reason an option is unavailable and takes the description slot, like the
@@ -27,6 +28,7 @@ function toSelectOption(row: OptionRow, current: string) {
     ...(row.group !== undefined && { group: row.group }),
     ...(row.disabled === true && row.value !== current && { disabled: true }),
     ...(row.aside !== undefined && { aside: row.aside }),
+    ...(row.parent !== undefined && { parent: row.parent }),
   };
 }
 
@@ -202,11 +204,12 @@ export function QueryOptionsMultiSelect({
   const options: SelectOptionEntry[] = [
     ...missing.map((value) => ({ value, label: value })),
     ...rows.map((r) => {
-      const { value, label, description, disabled } = toSelectOption(r, "");
+      const { value, label, description, disabled, parent } = toSelectOption(r, "");
       return {
         value,
         label,
         ...(description !== undefined && { description }),
+        ...(parent !== undefined && { parent }),
         ...(disabled === true && !values.includes(value) && { disabled: true }),
       };
     }),

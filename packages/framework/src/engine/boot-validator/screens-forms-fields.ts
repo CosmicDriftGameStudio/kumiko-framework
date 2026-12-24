@@ -194,6 +194,11 @@ function validateMultiSelectOptions(
   fdef: MultiSelectFieldDef,
   siblingFieldNames: ReadonlySet<string>,
 ): void {
+  if (fdef.display === "grouped" && fdef.optionsQuery === undefined) {
+    throw bootRuleError(FORM_FIELD_RULES.groupedWithoutOptionsQuery, {
+      message: `${where} sets display "grouped" without optionsQuery — only query rows can name their group. Set optionsQuery or use another display.`,
+    });
+  }
   if (fdef.optionsQuery !== undefined) {
     validateFormOptionsQuery(where, fieldName, fdef, siblingFieldNames);
   } else if (fdef.optionsQueryPayload !== undefined) {

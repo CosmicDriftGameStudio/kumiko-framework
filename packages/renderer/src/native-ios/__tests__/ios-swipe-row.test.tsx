@@ -14,6 +14,8 @@ mock.module("@react-native-community/datetimepicker", () => ({
 mock.module("@react-native-segmented-control/segmented-control", () => ({ default: () => null }));
 mock.module("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: { readonly children: ReactNode }) => children,
+  GestureDetector: ({ children }: { readonly children: ReactNode }) => children,
+  usePanGesture: () => ({}),
 }));
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({
   default: ({ children }: { readonly children: ReactNode }) => children,

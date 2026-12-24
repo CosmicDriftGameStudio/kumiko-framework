@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { EntityListExpandableRow } from "@cosmicdrift/kumiko-types/screen";
+import type {
+  EntityListExpandableRow,
+  EntityListScreenDefinition,
+} from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import { createDerivedField, createEntity, createTextField } from "../factories.ts";
@@ -12,7 +15,10 @@ const postsQuerySchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-function campaignFeature(expandableRow: EntityListExpandableRow) {
+function campaignFeature(
+  expandableRow: EntityListExpandableRow,
+  screen: Partial<EntityListScreenDefinition> = {},
+) {
   return defineFeature("campaigns", (r) => {
     r.entity(
       createEntity({
@@ -34,7 +40,7 @@ function campaignFeature(expandableRow: EntityListExpandableRow) {
       outputSchema: postsQuerySchema,
     });
     r.writeHandler(stubWrite("mark-posted", { access: { roles: ["Admin"] }, data: null }));
-    r.screen(listScreen("campaign-list", "campaign", ["name"], { expandableRow }));
+    r.screen(listScreen("campaign-list", "campaign", ["name"], { ...screen, expandableRow }));
   });
 }
 
@@ -113,5 +119,29 @@ describe("validateBoot — entityList.expandableRow", () => {
     ],
   ])("%s throws", (_name, override, message) => {
     expect(boot(override)).toThrow(message);
+  });
+});
+
+describe("validateBoot — entityList.expandableRow.arrange", () => {
+  const arrange = { handler: "campaigns:write:mark-posted" };
+  const bootArrange =
+    (handler: string, screen: Partial<EntityListScreenDefinition> = {}) =>
+    () =>
+      validateBoot([campaignFeature({ ...validRow, arrange: { handler } }, screen)]);
+
+  test("a registered write handler boots", () => {
+    expect(bootArrange(arrange.handler)).not.toThrow();
+  });
+
+  test("an unregistered handler throws", () => {
+    expect(bootArrange("campaigns:write:ghost")).toThrow(
+      /expandableRow\.arrange handler "campaigns:write:ghost" is not a registered write-handler/,
+    );
+  });
+
+  test('pagination "pages" throws', () => {
+    expect(bootArrange(arrange.handler, { pagination: "pages" })).toThrow(
+      /sets expandableRow\.arrange with pagination "pages"/,
+    );
   });
 });

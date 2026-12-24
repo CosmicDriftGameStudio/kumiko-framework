@@ -1,8 +1,19 @@
-import { type ReactNode, useContext, useEffect } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ComponentProps, type ReactNode, useContext, useEffect } from "react";
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { ArrangeProvider } from "../app/arrange-context.tsx";
 import { NavOverrideProvider } from "../app/nav.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import { ArrangeBoard, useArrangeScroll } from "./arrange-board.tsx";
+import { ArrangeFloat, ArrangeHint } from "./arrange-rows.tsx";
 import { openContactLink } from "./contact-link.ts";
 import { EmbeddedRowsContext, RelatedCardContext } from "./embedded-rows-context.ts";
 import { FileRow } from "./file-rows.tsx";
@@ -28,6 +39,7 @@ import {
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { useToastClearance } from "./toast.tsx";
 import { isExceptionTone, toneColors } from "./tone-colors.ts";
 import { toneFill } from "./tone-fill.ts";
 
@@ -236,7 +248,9 @@ function LinkCard({ link }: { readonly link: NonNullable<RowDetail["link"]> }): 
 function RelatedCard({
   related,
   detail,
+  scroll,
 }: {
+  readonly scroll: ComponentProps<typeof ArrangeBoard>["scroll"];
   readonly related: NonNullable<RowDetail["related"]>;
   readonly detail: RowDetail;
 }): ReactNode {
@@ -256,7 +270,7 @@ function RelatedCard({
       </ExpandedParentContext>
     </RowDetailContext>
   );
-  return (
+  const card = (
     <>
       {related.title === undefined ? null : (
         <Text
@@ -291,6 +305,15 @@ function RelatedCard({
         )}
       </View>
     </>
+  );
+  if (related.arrange === undefined) return card;
+  return (
+    <ArrangeBoard scroll={scroll} float={<ArrangeFloat />}>
+      {card}
+      <ArrangeProvider api={related.arrange}>
+        <ArrangeHint />
+      </ArrangeProvider>
+    </ArrangeBoard>
   );
 }
 
@@ -350,6 +373,11 @@ export function RowDetailView({
 }): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const rememberedScroll = useRememberedScroll();
+  const arrangeScroll = useArrangeScroll((y) =>
+    rememberedScroll.ref.current?.scrollTo({ y, animated: false }),
+  );
+  const toastClearance = useToastClearance() ?? 0;
+  const arranged = detail.related?.arrange !== undefined;
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
   const header = useContext(ScreenHeaderContext);
@@ -385,13 +413,23 @@ export function RowDetailView({
       {...rememberedScroll}
       testID="row-detail"
       style={styles.root}
-      contentContainerStyle={styles.content}
+      {...(arranged && {
+        scrollEventThrottle: 16,
+        onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+          rememberedScroll.onScroll?.(event);
+          arrangeScroll.track(event);
+        },
+      })}
+      contentContainerStyle={[
+        styles.content,
+        arranged && toastClearance > 0 && { paddingBottom: toastClearance },
+      ]}
       contentInsetAdjustmentBehavior="automatic"
     >
       {detail.status === undefined ? null : <StatusLine status={detail.status} />}
       {detail.link === undefined ? null : <LinkCard link={detail.link} />}
       {detail.related === undefined ? null : (
-        <RelatedCard related={detail.related} detail={detail} />
+        <RelatedCard related={detail.related} detail={detail} scroll={arrangeScroll} />
       )}
       {detail.entries.length === 0 ? null : (
         <View style={styles.group}>

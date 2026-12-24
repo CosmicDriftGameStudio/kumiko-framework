@@ -5,11 +5,7 @@ import type {
 } from "../../../data-table-view-types.ts";
 import { DEFAULT_COLUMN_WIDTH_PX } from "../../../hooks/list-column-layout.ts";
 import { isResizingActive } from "./column-layout-mode.ts";
-import {
-  EXPAND_COLUMN_WIDTH_PX,
-  type MeasuredColumnWidths,
-  SELECT_COLUMN_WIDTH_PX,
-} from "./use-measured-column-widths.ts";
+import { type MeasuredColumnWidths, SELECT_COLUMN_WIDTH_PX } from "./use-measured-column-widths.ts";
 
 export type ColumnSizing = {
   /** False until a column has a chosen width: the table keeps the auto layout and sizes columns by content. */
@@ -34,14 +30,14 @@ export function useColumnSizing({
   view,
   isNarrow,
   measured,
-  hasExpandColumn,
+  expandColumnWidth,
   hasSelectColumn = false,
 }: {
   readonly columns: readonly { readonly field: string }[];
   readonly view: DataTableViewOptions | undefined;
   readonly isNarrow: boolean;
   readonly measured: MeasuredColumnWidths | undefined;
-  readonly hasExpandColumn: boolean;
+  readonly expandColumnWidth: number;
   readonly hasSelectColumn?: boolean;
 }): ColumnSizing | undefined {
   const [live, setLive] = useState<LiveWidth | null>(null);
@@ -75,7 +71,7 @@ export function useColumnSizing({
     // so a dragged width holds exactly while the table is wider than its container.
     const total =
       columns.reduce((sum, column) => sum + widthOf(column.field), 0) +
-      (hasExpandColumn ? EXPAND_COLUMN_WIDTH_PX : 0) +
+      expandColumnWidth +
       (hasSelectColumn ? SELECT_COLUMN_WIDTH_PX : 0) +
       (measured?.actions ?? 0);
     return {
@@ -101,7 +97,7 @@ export function useColumnSizing({
     minWidths,
     live,
     columns,
-    hasExpandColumn,
+    expandColumnWidth,
     hasSelectColumn,
     measured,
     onWidthChange,

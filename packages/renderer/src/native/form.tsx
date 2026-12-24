@@ -1,6 +1,16 @@
-import { type ReactNode, useContext, useMemo } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { FormDockContext } from "../app/action-form-preview.tsx";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
+import { GroupedSelectionViewContext } from "../components/multi-select-grouped.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
@@ -11,6 +21,7 @@ import { useFormBarPlacement } from "./form-bar-placement.ts";
 import { FormLeaveGuard } from "./form-leave-guard.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
+import { NativeGroupedSelection } from "./multi-select-grouped.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
@@ -66,6 +77,7 @@ const formStyles = createThemedStyles((colors) => {
     summaryTitle: { fontSize: 16, color: colors.foreground, ...font },
     summarySubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
     footer: { gap: 8, paddingTop: 16 },
+    dock: { gap: 8, paddingHorizontal: SCREEN_PADDING, paddingTop: 8 },
     footerPinned: {
       gap: 8,
       paddingHorizontal: SCREEN_PADDING,
@@ -170,6 +182,30 @@ function FormSummary({ summary }: Pick<FormProps, "summary">): ReactNode {
   );
 }
 
+const DockSlotContext = createContext<(node: ReactNode) => void>(() => {});
+
+// Hands its content up to the form, which draws it below the scrolling fields.
+function HandedUpDock({ children }: { readonly children: ReactNode }): ReactNode {
+  const setDocked = useContext(DockSlotContext);
+  useLayoutEffect(() => setDocked(children), [children, setDocked]);
+  useLayoutEffect(() => () => setDocked(null), [setDocked]);
+  return null;
+}
+
+function DockArea({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(formStyles);
+  const bottomInset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
+  if (children === null) return null;
+  return (
+    // Android's window already shrinks above the keyboard (KeyboardRoom); iOS does not.
+    <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === "ios"}>
+      <View testID="form-dock" style={[styles.dock, { paddingBottom: 8 + bottomInset }]}>
+        {children}
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
 // `sectionNav` is left out on purpose: system forms have no jump list, their sections scroll.
 function FormGaps({ sideRail }: Pick<FormProps, "sideRail">): ReactNode {
   return isRenderedNode(sideRail) ? <ReportGap name="Form sideRail" /> : null;
@@ -203,6 +239,7 @@ export function NativeForm({
   );
   const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
+  const [docked, setDocked] = useState<ReactNode>(null);
   const placement = useFormBarPlacement({
     actions,
     secondaryActions,
@@ -257,7 +294,13 @@ export function NativeForm({
                 {headerRegion}
                 <FormHeader title={title} titleAction={titleAction} />
                 <FormSummary summary={summary} />
-                <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+                <DockSlotContext value={setDocked}>
+                  <FormDockContext value={HandedUpDock}>
+                    <GroupedSelectionViewContext value={NativeGroupedSelection}>
+                      <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+                    </GroupedSelectionViewContext>
+                  </FormDockContext>
+                </DockSlotContext>
                 {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
                 <FormFootnote subtitle={subtitle} />
                 {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
@@ -265,6 +308,7 @@ export function NativeForm({
                 {!pinned && footer}
               </EmbeddedRowsContext>
             </ScrollView>
+            <DockArea>{docked}</DockArea>
             {pinned && Platform.OS === "android" && liveNotice}
             {Platform.OS === "android" && pinnedError}
             {pinned && footer}

@@ -258,6 +258,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.arrange.moved": "“{label}” moved",
     "kumiko.list.arrange.joined": "“{label}” now belongs to “{parent}”",
     "kumiko.list.arrange.handle": "Move {label}",
+    "kumiko.list.arrange.up": "Move up",
+    "kumiko.list.arrange.down": "Move down",
     "kumiko.list.arrange.target": "moves to {parent}",
     "kumiko.list.row.expand": "Expand {title}",
     "kumiko.list.row.parent": "Belongs to",

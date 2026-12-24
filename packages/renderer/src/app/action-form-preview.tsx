@@ -5,7 +5,15 @@ import type {
   EditSectionSpec,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isOneOf, isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import type { Translate } from "../headless/index.ts";
 import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
 import { useDebouncedValue } from "../hooks/use-debounced-value.ts";
@@ -70,9 +78,38 @@ export function previewSlotProps(
         sectionId === preview.section ? renderPreview(values) : undefined,
     };
   }
+  if (preview.placement === "docked") {
+    return {
+      belowSections: (values) => <DockedPreview>{renderPreview(values)}</DockedPreview>,
+    };
+  }
   return preview.placement === "beforeFields"
     ? { aboveSections: renderPreview }
     : { belowSections: renderPreview };
+}
+
+/** A platform whose form does not scroll in the DOM provides its own dock here. */
+export const FormDockContext = createContext<
+  ComponentType<{ readonly children: ReactNode }> | undefined
+>(undefined);
+
+function DockedPreview({ children }: { readonly children: ReactNode }): ReactNode {
+  const Dock = useContext(FormDockContext) ?? StickyDock;
+  return <Dock>{children}</Dock>;
+}
+
+// Sticky keeps its own room in the scroll flow, so the last field still scrolls clear above it.
+function StickyDock({ children }: { readonly children: ReactNode }): ReactNode {
+  const { Card } = usePrimitives();
+  return (
+    <Card
+      options={{ framed: false, padded: false }}
+      className="sticky bottom-0 z-10 mt-auto! mb-0! shrink-0 bg-background"
+      testId="action-form-preview-dock"
+    >
+      {children}
+    </Card>
+  );
 }
 
 export type SubmitStyle = NonNullable<ActionFormScreenDefinition["submitStyle"]>;
@@ -243,6 +280,12 @@ function PreviewResultView({
   );
   const asList = preview.display === "list";
   const title = previewTitle(data, preview, translate);
+  // A preview that declares only a banner draws no empty section under it.
+  const bannerOnly =
+    title === undefined &&
+    preview.facts === undefined &&
+    preview.list === undefined &&
+    preview.assistField === undefined;
   return (
     // Siblings of the form's sections (also with preview.section), so a Section never nests in another. The banner stands above the heading: it is the verdict the facts below explain.
     <>
@@ -253,23 +296,25 @@ function PreviewResultView({
           translate={translate}
         />
       )}
-      <Section testId="action-form-preview" {...(title !== undefined && { title })}>
-        <Grid columns={1}>
-          <ActionFormFacts
-            facts={facts}
-            testIdPrefix="action-form-preview-fact"
-            tiles={!asList}
-            nameValueOnly={asList}
-          />
-          <PreviewListView
-            preview={preview}
-            data={data}
-            hasFacts={facts.length > 0}
-            translate={translate}
-          />
-          {assist !== undefined && <PreviewAssistView banner={assist} translate={translate} />}
-        </Grid>
-      </Section>
+      {bannerOnly ? null : (
+        <Section testId="action-form-preview" {...(title !== undefined && { title })}>
+          <Grid columns={1}>
+            <ActionFormFacts
+              facts={facts}
+              testIdPrefix="action-form-preview-fact"
+              tiles={!asList}
+              nameValueOnly={asList}
+            />
+            <PreviewListView
+              preview={preview}
+              data={data}
+              hasFacts={facts.length > 0}
+              translate={translate}
+            />
+            {assist !== undefined && <PreviewAssistView banner={assist} translate={translate} />}
+          </Grid>
+        </Section>
+      )}
     </>
   );
 }
