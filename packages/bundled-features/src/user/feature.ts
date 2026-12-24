@@ -18,6 +18,7 @@ import { meQuery } from "./handlers/me.query.ts";
 import { updateWrite } from "./handlers/update.write.ts";
 import { USER_I18N } from "./i18n.ts";
 import { principalStatusPlugin } from "./principal-status.ts";
+import { resolveUserDisplayNames } from "./resolve-display-names.ts";
 import { userEntity } from "./schema/user.ts";
 import { userEditScreen, userListScreen } from "./screens.ts";
 
@@ -89,6 +90,6 @@ export function createUserFeature(): FeatureDefinition {
 
     r.translations({ keys: USER_I18N });
 
-    return { handlers, queries };
+    return { handlers, queries, resolveUserDisplayNames };
   });
 }

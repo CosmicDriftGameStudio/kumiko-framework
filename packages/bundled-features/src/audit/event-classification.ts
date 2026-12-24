@@ -35,6 +35,7 @@ export const AUDIT_EVENT_STANCES: Readonly<Record<string, AuditEventStance>> = {
   "letter-foundation:event:accepted": TECHNICAL_EVENT,
   "letter-foundation:event:handover-restart-requested": TECHNICAL_EVENT,
 
+  "files:event:file-purged": label("file-purged"),
   "custom-fields:event:custom-field-set": label("custom-field-set"),
   "custom-fields:event:custom-field-cleared": label("custom-field-cleared"),
   "custom-fields:event:field-definition-deleted": label("field-definition-deleted"),

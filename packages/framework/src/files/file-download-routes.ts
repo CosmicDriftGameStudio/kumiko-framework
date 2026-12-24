@@ -16,9 +16,10 @@ import { createDerivativesContext, resolveRenderer } from "../derivatives/deriva
 import { resolveFieldVariant } from "../derivatives/index.ts";
 import { parseByteRange, sliceByteStream } from "./byte-range.ts";
 import { buildContentDispositionHeader } from "./content-disposition.ts";
+import { deletedFileRights, loadDeletedFileRow } from "./deleted-file-access.ts";
 import { createFileContext } from "./file-handle.ts";
 import { fileRefEntity } from "./file-ref-entity.ts";
-import { type FileAccess, notFound, type ReadableFile } from "./file-route-access.ts";
+import { type FileAccess, fileRefOfRow, notFound, type ReadableFile } from "./file-route-access.ts";
 import type { FileRef } from "./file-route-contract.ts";
 import { foreignTenantFileReadDb } from "./foreign-tenant-file-read.ts";
 import { resolveServedContentType, SNIFF_PREFIX_BYTE_COUNT } from "./mime-sniffing.ts";
@@ -164,6 +165,29 @@ function mountDownloadLinkRoute(api: Hono, access: FileAccess): void {
   });
 }
 
+// Its own route, so every other way to a file keeps refusing deleted rows.
+function mountDeletedFileRoute(api: Hono, access: FileAccess): void {
+  const { registry, canReadRecord, canWriteRecord, accessGuard } = access.options;
+  // skip: without record checks nobody can be shown to have a right on a deleted file
+  if (!registry || !canReadRecord || !canWriteRecord) return;
+  api.get("/files/:id/deleted", async (c) => {
+    const user = getUser(c);
+    const db = access.tenantDbFor(user.tenantId);
+    const row = await loadDeletedFileRow(db, c.req.param("id"), user.tenantId);
+    const rights =
+      row &&
+      (await deletedFileRights(
+        { registry, db, canReadRecord, canWriteRecord, accessGuard },
+        row,
+        user,
+      ));
+    if (!row || !rights) return notFound(c);
+    return streamFileRef(access, fileRefOfRow(row), c.req.header("Range"), {
+      "Cache-Control": "no-store",
+    });
+  });
+}
+
 async function renderVariant(
   c: Context,
   { options }: FileAccess,
@@ -275,6 +299,7 @@ function mountDownloadUrlRoute(api: Hono, access: FileAccess): void {
 //      uploader, privileged role or a reader of the record. Apps override via options.accessGuard.
 export function mountDownloadRoutes(api: Hono, access: FileAccess): void {
   mountDownloadLinkRoute(api, access);
+  mountDeletedFileRoute(api, access);
   api.get("/files/:id", async (c) => {
     const user = getUser(c);
     const readable = await access.loadAllowed(access.loadReadableFile, c.req.param("id"), user);

@@ -66,6 +66,11 @@ export async function readSoftDeleteGraceDays(
   return typeof value === "number" && value >= 1 ? value : DEFAULT_GRACE_DAYS;
 }
 
+/** How long a soft-deleted row is kept, counted from its deletedAt. */
+export function softDeleteGracePeriod(graceDays: number): { readonly hours: number } {
+  return { hours: graceDays * 24 };
+}
+
 function hasTenantIdColumn(table: unknown): boolean {
   return hasFieldProperty(table, "tenantId");
 }
@@ -113,7 +118,7 @@ export const softDeleteCleanupJob: JobHandlerFn = async (_payload, ctx) => {
 
   const graceDays = await resolveGraceDays(ctx, tenantId, db);
   const now = ctx.tz.now();
-  const cutoff = now.subtract({ hours: graceDays * 24 });
+  const cutoff = now.subtract(softDeleteGracePeriod(graceDays));
   const holds = await loadRetentionHolds({ db, registry, tenantId, now });
 
   // System-global entities (tenancy "global" or no tenantId column, e.g. `user`) are NOT swept
@@ -365,7 +370,7 @@ export const softDeleteCleanupSystemJob: JobHandlerFn = async (_payload, ctx) =>
     );
   }
   const now = ctx.tz.now();
-  const cutoff = now.subtract({ hours: DEFAULT_GRACE_DAYS * 24 });
+  const cutoff = now.subtract(softDeleteGracePeriod(DEFAULT_GRACE_DAYS));
   const holds = await loadRetentionHolds({ db, registry, tenantId: SYSTEM_TENANT_ID, now });
   for (const { source, table, entity } of softDeleteTables(registry, "system")) {
     const where: WhereObject = { isDeleted: true, deletedAt: { lt: cutoff } };

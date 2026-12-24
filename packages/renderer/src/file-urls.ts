@@ -7,3 +7,7 @@ export function fileOriginalPath(fileId: string): string {
 export function fileVariantPath(fileId: string, variant: string): string {
   return `${fileOriginalPath(fileId)}/variant/${encodeURIComponent(variant)}`;
 }
+
+export function fileDeletedPath(fileId: string): string {
+  return `${fileOriginalPath(fileId)}/deleted`;
+}

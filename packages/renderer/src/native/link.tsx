@@ -3,6 +3,8 @@ import { Linking, Pressable, StyleSheet } from "react-native";
 import { parsePath, useOptionalNav } from "../app/nav.tsx";
 import { isSafeHref } from "../headless/index.ts";
 import type { LinkProps } from "../primitives.tsx";
+import { useDeviceFileOpener } from "./file-rows.tsx";
+import { useNativeFileServer } from "./file-server.ts";
 import { asText } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -32,12 +34,24 @@ export function NativeLink({
   variant = "default",
   download,
   onPress,
+  opensFile,
   children,
   testId,
 }: LinkProps): ReactNode {
   const styles = useThemedStyles(linkStyles);
   const nav = useOptionalNav();
+  const fileServer = useNativeFileServer();
+  const url = opensFile === undefined ? undefined : fileServer?.serverUrl(href);
+  const opener = useDeviceFileOpener(
+    opensFile && fileServer && url !== undefined
+      ? { ...opensFile, url, headers: fileServer.headers() }
+      : undefined,
+  );
   const press = (): void => {
+    if (opensFile !== undefined) {
+      opener?.open();
+      return;
+    }
     if (onPress !== undefined) {
       onPress();
       return;

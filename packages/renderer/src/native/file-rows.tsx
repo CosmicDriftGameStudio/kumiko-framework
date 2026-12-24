@@ -119,13 +119,20 @@ export function useFileOpener(
   siblings?: readonly DeviceFileToOpen[],
 ): FileOpener | undefined {
   const fileServer = useNativeFileServer();
+  const file = fileServer && deviceFileToOpen(fileServer, fileId, name, mimeType);
+  return useDeviceFileOpener(file, siblings);
+}
+
+export function useDeviceFileOpener(
+  file: DeviceFileToOpen | undefined,
+  siblings?: readonly DeviceFileToOpen[],
+): FileOpener | undefined {
   const { openFile } = useSystemControls();
   const t = useTranslation();
   const toast = useNativeToast();
   const [isOpening, setIsOpening] = useState(false);
   // A ref, not the state: two taps in the same frame both see the stale state.
   const isOpeningRef = useRef(false);
-  const file = fileServer && deviceFileToOpen(fileServer, fileId, name, mimeType);
   if (openFile === undefined || file === undefined) return undefined;
   const open = () => {
     if (isOpeningRef.current) return;
@@ -134,7 +141,7 @@ export function useFileOpener(
     // The system sheet only opens after the download, which takes seconds on a slow link.
     void (siblings === undefined ? openFile(file) : openFile(file, { siblings }))
       .catch(() =>
-        toast({ intent: "error", title: t("kumiko.rowAction.failed"), description: name }),
+        toast({ intent: "error", title: t("kumiko.rowAction.failed"), description: file.name }),
       )
       .finally(() => {
         isOpeningRef.current = false;

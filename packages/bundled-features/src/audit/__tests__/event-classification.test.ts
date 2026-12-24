@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type FeatureDefinition, qn, toKebab } from "@cosmicdrift/kumiko-framework/engine";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createFieldApprovalFeature } from "../../field-approval/index.ts";
 import { createFoldersFeature } from "../../folders/index.ts";
@@ -94,6 +95,7 @@ const featuresWithOptions: readonly FeatureDefinition[] = [
   createNotesHistoryFeature({ parents: ["note"] }),
   createTagsFeature({ parents: ["note"] }),
   createFoldersFeature({ parents: ["note"] }),
+  createFilesFeature(),
 ];
 
 const eventTypes: readonly string[] = [

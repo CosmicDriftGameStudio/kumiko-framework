@@ -77,6 +77,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.facet.technical": { en: "Technical entries" },
   "audit.log.facet.technical.include": { en: "Show technical entries" },
   "audit.log.event.custom-field-set": { en: "Custom field value set" },
+  "audit.log.event.file-purged": { en: "File permanently deleted" },
   "audit.log.event.custom-field-cleared": { en: "Custom field value cleared" },
   "audit.log.event.field-definition-deleted": { en: "Custom field deleted" },
   "audit.log.event.secret-read": { en: "Secret read" },

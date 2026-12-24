@@ -53,6 +53,11 @@ type PurgeRowFileRefsArgs = {
   readonly onBytesDeleteFailed?: (failedKeys: readonly string[]) => void;
 };
 
+type HolderSearch = Pick<
+  PurgeRowFileRefsArgs,
+  "db" | "tenantId" | "table" | "fileHolders" | "row" | "fieldNames" | "isHolderPurgedAlongside"
+>;
+
 type RebindMove = { id: string; from: FileRefOwner; to: FileRefOwner };
 
 const NO_FILE_FIELDS: FileFieldPlan = { singleFields: [], multiFields: [] };
@@ -150,8 +155,8 @@ function isFileRefBoundElsewhere(
 // field of the same row. Purging its bytes would corrupt the holder that stays.
 // A soft-deleted row still holds the file (a restore needs the bytes); a live holder
 // anywhere is preferred so the rebind points at a visible row.
-async function findOtherHolder(
-  args: PurgeRowFileRefsArgs,
+export async function findOtherHolder(
+  args: HolderSearch,
   fileRefId: string,
 ): Promise<FileRefOwner | undefined> {
   const { fieldNames } = args;
@@ -198,7 +203,7 @@ function holderPageWhere(
 // One query per page, live rows before soft-deleted ones. Paged by id because rows the
 // predicate skips (purged in the same sweep) must not hide a surviving holder behind them.
 async function firstSurvivingHolder(
-  { db, isHolderPurgedAlongside }: PurgeRowFileRefsArgs,
+  { db, isHolderPurgedAlongside }: HolderSearch,
   holder: SingleFileHolder,
   field: string,
   where: WhereObject,

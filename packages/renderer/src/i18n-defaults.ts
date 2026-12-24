@@ -851,6 +851,31 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.dialog.typeToConfirm": "Type “{value}” to confirm",
     "kumiko.dialog.typeToConfirm.mismatch": "That word doesn’t match.",
     "kumiko.actions.restore": "Restore",
+    "kumiko.removedFiles.showOne": "Show 1 removed file",
+    "kumiko.removedFiles.showMany": "Show {count} removed files",
+    "kumiko.removedFiles.uploaded": "Uploaded on {date} · {size}",
+    "kumiko.removedFiles.uploadedBy": "Uploaded on {date} by {name} · {size}",
+    "kumiko.removedFiles.removed": "Removed on {date}",
+    "kumiko.removedFiles.removedBy": "Removed on {date} by {name}",
+    "kumiko.removedFiles.purgeAt": "Will be deleted for good on {date}",
+    "kumiko.removedFiles.view": "View",
+    "kumiko.removedFiles.purge": "Delete for good",
+    "kumiko.removedFiles.purgeAdminOnly": "Only administrators can delete a file for good.",
+    "kumiko.removedFiles.blocked.field_full":
+      "There is no room left in this field. Remove a file first.",
+    "kumiko.removedFiles.blocked.locked": "This entry is locked.",
+    "kumiko.removedFiles.blocked.not_in_a_plain_field":
+      "This file belonged to a table row and cannot be brought back.",
+    "kumiko.removedFiles.saveFirst": "Save your changes first.",
+    "kumiko.removedFiles.restored": "File restored",
+    "kumiko.removedFiles.purged": "File deleted for good",
+    "kumiko.removedFiles.dialogTitle": "Delete file for good?",
+    "kumiko.removedFiles.dialogText":
+      "“{name}” ({size}, uploaded on {date}) will disappear forever, including its preview images. This cannot be undone. The entry and its other files stay. Backup copies may still contain the file until they expire.",
+    "kumiko.removedFiles.reason": "Reason",
+    "kumiko.removedFiles.reasonHint":
+      "Kept in the activity log, the file name is not. Please do not enter names, health or salary details.",
+    "kumiko.removedFiles.notPurged": "Not deleted yet.",
     "kumiko.list.trash.toggle": "Trash",
     "kumiko.list.trash.retention": "Permanently deleted after {days} days",
     "kumiko.dialog.cancel": "Cancel",
@@ -1023,6 +1048,12 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "errors.unprocessable": "The request could not be processed.",
     "errors.file.violatesBindTarget":
       "This file does not meet the requirements of the target field.",
+    "errors.file.restoreFieldFull":
+      "This field already holds the maximum number of files. Remove one first, then restore.",
+    "errors.file.restoreNotInPlainField":
+      "This file was part of a table row and cannot be restored.",
+    "errors.file.stillInUse": "This file is still used by another record and cannot be deleted.",
+    "errors.file.notPurged": "The file has not been deleted yet. Please try again later.",
     "errors.unconfigured": "This feature isn't configured yet.",
     "errors.internal": "Something went wrong. Please try again later.",
     "errors.rate_limited": "Too many requests. Please try again shortly.",

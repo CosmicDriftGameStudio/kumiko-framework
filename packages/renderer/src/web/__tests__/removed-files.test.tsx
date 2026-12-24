@@ -1,0 +1,116 @@
+// The list of removed files under a file field: what it offers per right, and that a refused
+// purge keeps the dialog and the typed reason.
+
+import { describe, expect, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
+import { RemovedFiles } from "../../components/removed-files.tsx";
+import { DispatcherProvider } from "../../index.ts";
+import { createMockDispatcher, type MockDispatcherOptions } from "../../testing.ts";
+import { render, screen, waitFor } from "./test-utils.tsx";
+
+const removed = {
+  id: "0b7c1b9e-6f0e-4a57-9f55-2d9f5a3b1c11",
+  fieldName: "attachment",
+  fileName: "offer.pdf",
+  mimeType: "application/pdf",
+  size: 2048,
+  insertedAt: "2026-12-20T10:00:00Z",
+  insertedByName: "Anna Muster",
+  deletedAt: "2026-12-23T10:00:00Z",
+  deletedByName: null,
+  purgeAt: "2027-01-22T10:00:00Z",
+  canRestore: true,
+  restoreBlockedBy: null,
+  canPurge: false,
+};
+
+function show(rows: readonly object[], options: MockDispatcherOptions = {}) {
+  const dispatcher = createMockDispatcher({
+    query: async () => ({ isSuccess: true, data: { rows } }),
+    ...options,
+  });
+  render(
+    <DispatcherProvider dispatcher={dispatcher}>
+      <RemovedFiles
+        field={{
+          field: "attachment",
+          label: "Attachment",
+          type: "file",
+          value: null,
+          visible: true,
+          readOnly: false,
+          required: false,
+          entityType: "order",
+          entityId: "o1",
+          fieldName: "attachment",
+        }}
+      />
+    </DispatcherProvider>,
+  );
+  return dispatcher;
+}
+
+const toggle = () => screen.findByRole("button", { name: /1 removed file/ });
+
+describe("RemovedFiles", () => {
+  test("shows nothing without a removed file of this field", async () => {
+    const dispatcher = show([{ ...removed, fieldName: "cover" }]);
+    await waitFor(() => expect(dispatcher.sent).toEqual([]));
+    expect(screen.queryByTestId("removed-files")).toBeNull();
+  });
+
+  test("opens to who and when, and restores with one click", async () => {
+    const user = userEvent.setup();
+    const dispatcher = show([removed]);
+    const button = await toggle();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    await user.click(button);
+
+    expect(screen.getByText(/by Anna Muster/)).toBeDefined();
+    expect(screen.getByText(/^Removed on [^b]+$/)).toBeDefined();
+    expect(screen.getByRole("link", { name: "View" }).getAttribute("href")).toBe(
+      `/api/files/${removed.id}/deleted`,
+    );
+    expect(screen.getByText("Only administrators can delete a file for good.")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+
+    expect(dispatcher.sent).toEqual([
+      { type: "files:write:restore-file", payload: { fileRefId: removed.id } },
+    ]);
+  });
+
+  test("says why a file cannot be restored", async () => {
+    const user = userEvent.setup();
+    show([{ ...removed, canRestore: false, restoreBlockedBy: "field_full" }]);
+    await user.click(await toggle());
+
+    expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/There is no room left in this field/)).toBeDefined();
+  });
+
+  test("a refused purge keeps the dialog and the reason", async () => {
+    const user = userEvent.setup();
+    const dispatcher = show([{ ...removed, canPurge: true }], {
+      write: async () => ({
+        isSuccess: false,
+        error: {
+          code: "unprocessable",
+          httpStatus: 422,
+          i18nKey: "errors.file.notPurged",
+          message: "not purged",
+        },
+      }),
+    });
+    await user.click(await toggle());
+    await user.click(screen.getByRole("button", { name: "Delete for good" }));
+    const confirm = screen.getByTestId("purge-file-dialog-confirm");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+
+    await user.type(screen.getByRole("textbox"), "uploaded to the wrong record");
+    await user.click(confirm);
+
+    expect(await screen.findByText(/Not deleted yet\./)).toBeDefined();
+    expect(screen.getByRole("textbox").textContent).toBe("uploaded to the wrong record");
+    expect(dispatcher.sent).toHaveLength(1);
+  });
+});

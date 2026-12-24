@@ -19,6 +19,8 @@ export {
 } from "./create-file-ref-from-bytes.ts";
 export { createDefaultGuard } from "./default-file-guard.ts";
 export { deleteFileRefsBoundToRecord } from "./delete-record-file-refs.ts";
+export type { RestoreBlocker } from "./deleted-file-access.ts";
+export type { DeletedFileEntry } from "./deleted-files.query.ts";
 export { createFilesFeature, FILES_FEATURE } from "./feature.ts";
 export { holdsFileRefs } from "./file-field-slots.ts";
 export type { FileContext } from "./file-handle.ts";

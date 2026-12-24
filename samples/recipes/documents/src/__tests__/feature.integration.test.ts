@@ -157,3 +157,39 @@ describe("contract copy: an actionForm success fact of type file", () => {
     expect(await filesMeta(otherTenantAdmin, [copy.contractFile])).toEqual([]);
   });
 });
+
+describe("a contract file taken out of the contract", () => {
+  test("is listed at the contract and can be brought back", async () => {
+    const fileId = await uploadContractFile();
+    const property = await stack.http.writeOk<{ id: string }>(
+      "property-management:write:property:create",
+      { name: "Mill lane 9" },
+      admin,
+    );
+    const contract = await stack.http.writeOk<{ id: string }>(
+      "property-management:write:contract:create",
+      { name: "C-4", propertyId: property.id, file: fileId },
+      admin,
+    );
+    await stack.http.writeOk(
+      "property-management:write:contract:update",
+      { id: contract.id, version: 1, changes: { file: null } },
+      admin,
+    );
+
+    const removed = await stack.http.queryOk<{ rows: { id: string; canRestore: boolean }[] }>(
+      "files:query:deleted-files",
+      { entityType: "contract", entityId: contract.id },
+      admin,
+    );
+    expect(removed.rows).toMatchObject([{ id: fileId, canRestore: true }]);
+
+    await stack.http.writeOk("files:write:restore-file", { fileRefId: fileId }, admin);
+    const restored = await stack.http.queryOk<{ file: unknown }>(
+      "property-management:query:contract:detail",
+      { id: contract.id },
+      admin,
+    );
+    expect(JSON.stringify(restored.file)).toContain(fileId);
+  });
+});

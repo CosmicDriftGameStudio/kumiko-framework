@@ -112,7 +112,10 @@ function isOwnedBy(fileRef: FileRef, owner: FileRefOwner): boolean {
 
 // Holds the source row until commit, so a lock or ownership change committed by another
 // transaction is either seen by the write check below or waits for this rebind to finish.
-async function lockSourceRow(ctx: CallerCheckContext, from: FileRefOwner): Promise<void> {
+export async function lockSourceRow(
+  ctx: Pick<RebindFileRefContext, "registry" | "db">,
+  from: Pick<FileRefOwner, "entityType" | "entityId">,
+): Promise<void> {
   const table = findImplicitEntityTable(ctx.registry, from.entityType);
   const tableName = asEntityTableMeta(table)?.tableName;
   // skip: no stored row to lock; the write check below answers not_found for it

@@ -1,7 +1,10 @@
 import { defineFeature, type FeatureDefinition } from "../engine/index.ts";
 import { bindReferencedFilesWrite } from "./bind-referenced-files.write.ts";
+import { deletedFilesQuery } from "./deleted-files.query.ts";
 import { fileRefEntity } from "./file-ref-entity.ts";
 import type { FileAccessGuard, FileUploadCheck } from "./file-route-contract.ts";
+import { FILE_PURGED_EVENT, filePurgedSchema, purgeFileWrite } from "./purge-file.write.ts";
+import { restoreFileWrite } from "./restore-file.write.ts";
 import {
   DEFAULT_UPLOAD_SWEEP_GRACE_HOURS,
   MIN_UPLOAD_SWEEP_GRACE_HOURS,
@@ -88,6 +91,10 @@ export function createFilesFeature(options: FilesFeatureOptions = {}): FeatureDe
     });
     r.entity(fileRefEntity);
     r.writeHandler(bindReferencedFilesWrite);
+    r.queryHandler(deletedFilesQuery);
+    r.writeHandler(restoreFileWrite);
+    r.writeHandler(purgeFileWrite);
+    r.defineEvent(FILE_PURGED_EVENT, filePurgedSchema, { piiFields: "none" });
     r.storeTable(fileUploadLedgerTable, { reason: "coordination.file_upload_ledger" });
     r.job({
       name: "sweep-orphaned-uploads",

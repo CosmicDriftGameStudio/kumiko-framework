@@ -140,6 +140,9 @@ export type LinkProps = {
   /** Plain left-click handler (SPA navigation); `href` stays set for
    *  modifier/middle clicks, which the browser handles itself. */
   readonly onPress?: () => void;
+  /** The target is a file of this app: native shows it in the system viewer under this name
+   *  instead of navigating. Web follows `href`. */
+  readonly opensFile?: { readonly name: string; readonly mimeType: string };
   /** Layout extras (self-center, text-xs), merged via cn(). */
   readonly className?: string;
   readonly children: ReactNode;
@@ -954,6 +957,8 @@ export type DialogProps = {
   /** Called when the user confirms. Async functions are supported; the dialog
    *  automatically sets a loading state and then calls `onOpenChange(false)`. */
   readonly onConfirm: () => void | Promise<void>;
+  /** Disables the confirm button while the dialog's own `children` are incomplete. */
+  readonly confirmDisabled?: boolean;
   /** Shows an input labelled "Type {value} to confirm"; the confirm button stays disabled until the input equals this text exactly. */
   readonly typeToConfirm?: string;
   /** Optional additional content between the description and buttons, such as

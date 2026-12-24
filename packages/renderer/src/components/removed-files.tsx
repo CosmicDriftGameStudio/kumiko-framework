@@ -1,0 +1,293 @@
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { useClientActionRuntime } from "../app/client-actions.tsx";
+import { dispatcherErrorText } from "../app/write-failed-error.ts";
+import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
+import { fileDeletedPath } from "../file-urls.ts";
+import { applyFormatSpec, type EditFieldViewModel } from "../headless/index.ts";
+import { useQuery } from "../hooks/use-query.ts";
+import { useLocale, useTranslation } from "../i18n.tsx";
+import { usePrimitives } from "../primitives.tsx";
+
+/** What the surrounding record form tells the removed-files list of its file fields. */
+export type RecordHost = {
+  readonly dirty: boolean;
+  readonly reload: (() => unknown) | undefined;
+};
+
+export const RecordHostContext = createContext<RecordHost>({ dirty: false, reload: undefined });
+
+const MIN_REASON_LENGTH = 10;
+const FILE_FIELD_TYPES: readonly string[] = ["file", "image", "files", "images"];
+
+type RemovedFile = {
+  readonly id: string;
+  readonly fieldName: string | null;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly size: number;
+  readonly insertedAt: string;
+  readonly insertedByName: string | null;
+  readonly deletedAt: string;
+  readonly deletedByName: string | null;
+  readonly purgeAt: string;
+  readonly canRestore: boolean;
+  readonly restoreBlockedBy: "locked" | "field_full" | "not_in_a_plain_field" | null;
+  readonly canPurge: boolean;
+};
+
+type RecordField = {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly fieldName: string;
+  readonly value: unknown;
+};
+
+/** The files taken out of one file field of a saved record; renders nothing without any. */
+export function RemovedFiles({ field }: { readonly field: EditFieldViewModel }): ReactNode {
+  const dispatcher = useOptionalDispatcher();
+  if (dispatcher === undefined || !FILE_FIELD_TYPES.includes(field.type)) return null;
+  const { entityType, entityId, fieldName, value } = field;
+  if (entityType === undefined || entityId === undefined || fieldName === undefined) return null;
+  return <RemovedFilesList {...{ entityType, entityId, fieldName, value }} />;
+}
+
+function useFileTexts() {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  return {
+    t,
+    date: (instant: string): string => applyFormatSpec({ format: "date", locale }, instant, t),
+    size: (bytes: number): string => {
+      const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+      return bytes < 1_000_000
+        ? `${number.format(Math.max(1, Math.round(bytes / 1000)))} KB`
+        : `${number.format(bytes / 1_000_000)} MB`;
+    },
+  };
+}
+
+function RemovedFilesList({ entityType, entityId, fieldName, value }: RecordField): ReactNode {
+  const { Button, FillContainer, Text } = usePrimitives();
+  const { t } = useFileTexts();
+  const dispatcher = useOptionalDispatcher();
+  const { notify } = useClientActionRuntime();
+  const host = useContext(RecordHostContext);
+  const query = useQuery<{ readonly rows: readonly RemovedFile[] }>("files:query:deleted-files", {
+    entityType,
+    entityId,
+  });
+  const [open, setOpen] = useState(false);
+  const [restoring, setRestoring] = useState<string | undefined>(undefined);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [purging, setPurging] = useState<RemovedFile | undefined>(undefined);
+
+  // A save that took a file out of the field changes the list; unsaved input does not.
+  const valueKey = JSON.stringify(value ?? null);
+  const savedValueRef = useRef(valueKey);
+  const { refetch } = query;
+  useEffect(() => {
+    if (host.dirty || savedValueRef.current === valueKey) return;
+    savedValueRef.current = valueKey;
+    void refetch();
+  }, [host.dirty, valueKey, refetch]);
+
+  const rows = query.error
+    ? []
+    : (query.data?.rows ?? []).filter((row) => row.fieldName === fieldName);
+  if (rows.length === 0) return null;
+
+  const changed = (message: string): void => {
+    notify?.({ tone: "success", text: message });
+    void refetch();
+    void host.reload?.();
+  };
+  const restore = async (file: RemovedFile): Promise<void> => {
+    if (dispatcher === undefined) return;
+    setRestoring(file.id);
+    setFailure(undefined);
+    const result = await dispatcher.write("files:write:restore-file", { fileRefId: file.id });
+    setRestoring(undefined);
+    if (!result.isSuccess) {
+      setFailure(dispatcherErrorText(result.error, t));
+      return;
+    }
+    changed(t("kumiko.removedFiles.restored"));
+  };
+
+  return (
+    <FillContainer className="w-full flex-col items-start gap-2" testId="removed-files">
+      <Button variant="link" expanded={open} onClick={() => setOpen(!open)}>
+        {rows.length === 1
+          ? t("kumiko.removedFiles.showOne")
+          : t("kumiko.removedFiles.showMany", { count: rows.length })}
+      </Button>
+      {open && (
+        <>
+          {rows.map((file) => (
+            <RemovedFileRow
+              key={file.id}
+              file={file}
+              dirty={host.dirty}
+              restoring={restoring === file.id}
+              onRestore={() => void restore(file)}
+              onPurge={() => setPurging(file)}
+            />
+          ))}
+          {rows.every((file) => !file.canPurge) && (
+            <Text variant="muted">{t("kumiko.removedFiles.purgeAdminOnly")}</Text>
+          )}
+          {failure !== undefined && <Text variant="error">{failure}</Text>}
+        </>
+      )}
+      {purging !== undefined && (
+        <PurgeDialog
+          key={purging.id}
+          file={purging}
+          onClose={() => setPurging(undefined)}
+          onPurged={() => changed(t("kumiko.removedFiles.purged"))}
+        />
+      )}
+    </FillContainer>
+  );
+}
+
+function RemovedFileRow({
+  file,
+  dirty,
+  restoring,
+  onRestore,
+  onPurge,
+}: {
+  readonly file: RemovedFile;
+  readonly dirty: boolean;
+  readonly restoring: boolean;
+  readonly onRestore: () => void;
+  readonly onPurge: () => void;
+}): ReactNode {
+  const { Button, FillContainer, Link, Text } = usePrimitives();
+  const { t, date, size } = useFileTexts();
+  const uploaded = {
+    date: date(file.insertedAt),
+    name: file.insertedByName,
+    size: size(file.size),
+  };
+  const removed = { date: date(file.deletedAt), name: file.deletedByName };
+  const offersRestore = file.canRestore || file.restoreBlockedBy !== null;
+  let restoreHint: string | undefined;
+  if (file.restoreBlockedBy !== null) {
+    restoreHint = t(`kumiko.removedFiles.blocked.${file.restoreBlockedBy}`);
+  } else if (file.canRestore && dirty) {
+    restoreHint = t("kumiko.removedFiles.saveFirst");
+  }
+  return (
+    <FillContainer className="w-full flex-col items-start gap-1" testId={`removed-file-${file.id}`}>
+      <Text>{file.fileName}</Text>
+      <Text variant="muted">
+        {t(`kumiko.removedFiles.${uploaded.name === null ? "uploaded" : "uploadedBy"}`, uploaded)}
+      </Text>
+      <Text variant="muted">
+        {t(`kumiko.removedFiles.${removed.name === null ? "removed" : "removedBy"}`, removed)}
+      </Text>
+      <Text variant="muted">{t("kumiko.removedFiles.purgeAt", { date: date(file.purgeAt) })}</Text>
+      <FillContainer className="flex-row flex-wrap items-center gap-2">
+        <Link
+          href={fileDeletedPath(file.id)}
+          target="_blank"
+          opensFile={{ name: file.fileName, mimeType: file.mimeType }}
+        >
+          {t("kumiko.removedFiles.view")}
+        </Link>
+        {offersRestore && (
+          <Button
+            variant="secondary"
+            disabled={!file.canRestore || dirty}
+            loading={restoring}
+            onClick={onRestore}
+          >
+            {t("kumiko.actions.restore")}
+          </Button>
+        )}
+        {file.canPurge && (
+          <Button variant="danger" onClick={onPurge}>
+            {t("kumiko.removedFiles.purge")}
+          </Button>
+        )}
+      </FillContainer>
+      {restoreHint !== undefined && <Text variant="muted">{restoreHint}</Text>}
+    </FillContainer>
+  );
+}
+
+function PurgeDialog({
+  file,
+  onClose,
+  onPurged,
+}: {
+  readonly file: RemovedFile;
+  readonly onClose: () => void;
+  readonly onPurged: () => void;
+}): ReactNode {
+  const { Banner, Dialog, Field, Input, Text } = usePrimitives();
+  const { t, date, size } = useFileTexts();
+  const dispatcher = useOptionalDispatcher();
+  const [reason, setReason] = useState("");
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  // The dialog asks to close after every confirm; a refused purge has to stay open.
+  const refusedRef = useRef(false);
+  const purge = async (): Promise<void> => {
+    if (dispatcher === undefined) return;
+    setFailure(undefined);
+    const result = await dispatcher.write("files:write:purge-file", {
+      fileRefId: file.id,
+      reason,
+    });
+    if (!result.isSuccess) {
+      refusedRef.current = true;
+      setFailure(dispatcherErrorText(result.error, t));
+      return;
+    }
+    onPurged();
+  };
+  const fieldId = `purge-reason-${file.id}`;
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (next) return;
+        if (refusedRef.current) {
+          refusedRef.current = false;
+          return;
+        }
+        onClose();
+      }}
+      title={t("kumiko.removedFiles.dialogTitle")}
+      description={t("kumiko.removedFiles.dialogText", {
+        name: file.fileName,
+        size: size(file.size),
+        date: date(file.insertedAt),
+      })}
+      confirmLabel={t("kumiko.removedFiles.purge")}
+      confirmDisabled={reason.trim().length < MIN_REASON_LENGTH}
+      variant="danger"
+      initialFocus="cancel"
+      onConfirm={purge}
+      testId="purge-file-dialog"
+    >
+      {failure !== undefined && (
+        <Banner variant="error">{`${t("kumiko.removedFiles.notPurged")} ${failure}`}</Banner>
+      )}
+      <Field id={fieldId} label={t("kumiko.removedFiles.reason")} required>
+        <Input
+          kind="textarea"
+          id={fieldId}
+          name={fieldId}
+          value={reason}
+          onChange={setReason}
+          rows={3}
+          required
+        />
+      </Field>
+      <Text variant="muted">{t("kumiko.removedFiles.reasonHint")}</Text>
+    </Dialog>
+  );
+}

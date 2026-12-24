@@ -772,6 +772,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "errors.invalidTransition": "Diese Aktion ist im aktuellen Zustand nicht möglich.",
   "errors.unprocessable": "Die Anfrage konnte nicht verarbeitet werden.",
   "errors.file.violatesBindTarget": "Diese Datei erfüllt die Vorgaben des Zielfelds nicht.",
+  "errors.file.restoreFieldFull":
+    "In diesem Feld ist kein Platz mehr. Entferne zuerst eine Datei und hole diese dann zurück.",
+  "errors.file.restoreNotInPlainField":
+    "Diese Datei gehörte zu einer Tabellenzeile und kann nicht zurückgeholt werden.",
+  "errors.file.stillInUse":
+    "Diese Datei wird noch in einem anderen Eintrag verwendet und kann nicht gelöscht werden.",
+  "errors.file.notPurged": "Die Datei ist noch nicht gelöscht. Bitte versuche es später erneut.",
   "errors.validation.custom": "Ungültiger Wert.",
   "errors.validation.onlyDeleted": "Papierkorb-Abfrage nicht möglich.",
   "errors.validation.failed": "Validierung fehlgeschlagen.",
@@ -1068,6 +1075,31 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.dialog.typeToConfirm": "Zum Bestätigen „{value}“ eingeben",
   "kumiko.dialog.typeToConfirm.mismatch": "Das Wort stimmt nicht.",
   "kumiko.actions.restore": "Wiederherstellen",
+  "kumiko.removedFiles.showOne": "1 entfernte Datei anzeigen",
+  "kumiko.removedFiles.showMany": "{count} entfernte Dateien anzeigen",
+  "kumiko.removedFiles.uploaded": "Hochgeladen am {date} · {size}",
+  "kumiko.removedFiles.uploadedBy": "Hochgeladen am {date} von {name} · {size}",
+  "kumiko.removedFiles.removed": "Entfernt am {date}",
+  "kumiko.removedFiles.removedBy": "Entfernt am {date} von {name}",
+  "kumiko.removedFiles.purgeAt": "Wird am {date} endgültig gelöscht",
+  "kumiko.removedFiles.view": "Ansehen",
+  "kumiko.removedFiles.purge": "Endgültig löschen",
+  "kumiko.removedFiles.purgeAdminOnly": "Endgültig löschen können nur Administratoren.",
+  "kumiko.removedFiles.blocked.field_full":
+    "Im Feld ist kein Platz mehr. Entferne zuerst eine Datei.",
+  "kumiko.removedFiles.blocked.locked": "Der Eintrag ist gesperrt.",
+  "kumiko.removedFiles.blocked.not_in_a_plain_field":
+    "Diese Datei gehörte zu einer Tabellenzeile und kann nicht zurückgeholt werden.",
+  "kumiko.removedFiles.saveFirst": "Speichere zuerst deine Änderungen.",
+  "kumiko.removedFiles.restored": "Datei wiederhergestellt",
+  "kumiko.removedFiles.purged": "Datei endgültig gelöscht",
+  "kumiko.removedFiles.dialogTitle": "Datei endgültig löschen?",
+  "kumiko.removedFiles.dialogText":
+    "„{name}“ ({size}, hochgeladen am {date}) verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen. Der Eintrag und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.reason": "Begründung",
+  "kumiko.removedFiles.reasonHint":
+    "Steht im Protokoll, der Dateiname nicht. Bitte keine Namen, Gesundheits- oder Gehaltsangaben.",
+  "kumiko.removedFiles.notPurged": "Noch nicht gelöscht.",
   "kumiko.list.trash.toggle": "Papierkorb",
   "kumiko.list.trash.retention": "Wird nach {days} Tagen endgültig gelöscht",
   "kumiko.drawer.discard.body": "Deine Eingaben in diesem Formular gehen verloren.",
@@ -3185,6 +3217,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "jobs.errors.consumerNothingToSkip": "Es gibt kein fehlerhaftes Ereignis zum Überspringen.",
   "jobs.errors.consumerTransitionFailed":
     "Der Consumer konnte nicht geändert werden. Bitte erneut versuchen; bei wiederholtem Fehler das Server-Log prüfen.",
+  "audit.log.event.file-purged": "Datei endgültig gelöscht",
   "audit.log.event.custom-field-set": "Benutzerdefiniertes Feld gesetzt",
   "audit.log.event.custom-field-cleared": "Benutzerdefiniertes Feld geleert",
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",

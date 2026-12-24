@@ -6,6 +6,7 @@ import type { EditFieldViewModel, FieldIssue } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { type FieldProps, type TextProps, usePrimitives } from "../primitives.tsx";
 import { HideRequiredMarkerContext } from "../required-marker-context.ts";
+import { RemovedFiles } from "./removed-files.tsx";
 import { listPrintsOwnIssues, renderControl } from "./render-field-control.tsx";
 import { inputId, useFieldIdScope } from "./render-field-meta.ts";
 
@@ -298,6 +299,7 @@ export function RenderField({
         </FillContainer>
       )}
       {counter}
+      <RemovedFiles field={field} />
     </Field>
   );
 }
