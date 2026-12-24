@@ -276,6 +276,12 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
               },
             },
           ],
+          // On a phone the category stands under the title, and the note's own page starts with a
+          // card that opens its detail screen.
+          phoneRow: {
+            summaryField: "category",
+            link: { titleField: "title", screen: "note-detail", entityIdField: "id" },
+          },
         },
         {
           kind: "writeForm",

@@ -167,9 +167,6 @@ export type DataTableProps = {
   /** Ids of the rows whose expansion area is currently open (controlled by
    *  the host; several rows can be open at once). Only meaningful together
    *  with `renderExpandedRow` + `onToggleRowExpanded`. */
-  /** Heading above the sub-list where it stands on the row's detail page. */
-  readonly expandedRowsTitle?: string;
-  readonly phoneRow?: ListPhoneRow;
   readonly expandedRowIds?: ReadonlySet<string>;
   /** User toggled a row's expand control. With `renderExpandedRow` this makes
    *  every row expandable: the renderer adds a toggle (button with
@@ -178,6 +175,9 @@ export type DataTableProps = {
   /** Content of the area under an expanded row. Native renderers implement
    *  the same three props. */
   readonly renderExpandedRow?: (row: ListRowViewModel) => ReactNode;
+  /** Heading above the sub-list where it stands on the row's detail page. */
+  readonly expandedRowsTitle?: string;
+  readonly phoneRow?: ListPhoneRow;
 } & DataTableTableBlock;
 
 export type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;

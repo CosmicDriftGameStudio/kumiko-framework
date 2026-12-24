@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { createStubNav } from "../../testing.ts";
-import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, fireEvent, render, screen, within } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
@@ -32,7 +32,7 @@ const product: ListRowViewModel = {
 const plain: ListRowViewModel = { id: "p2", values: { name: "Archive", status: "Operational" } };
 const part: ListRowViewModel = { id: "c1", values: { name: "API", status: "Down" } };
 
-function addPart(onTrigger = mock((_row: ListRowViewModel) => {})) {
+function addPart(onTrigger: (row: ListRowViewModel) => void | Promise<void> = () => {}) {
   return { id: "add-part", label: "Add part", display: "button" as const, onTrigger };
 }
 
@@ -208,7 +208,9 @@ describe("an expandable native row where rows have a detail page", () => {
     screen.getByTestId("row-p1-expansion");
   });
 
-  async function openProductPage(onTrigger = mock((_row: ListRowViewModel) => {})) {
+  async function openProductPage(
+    onTrigger = mock((_row: ListRowViewModel): void | Promise<void> => {}),
+  ) {
     const table = { ...expandable(false), rowActions: [addPart(onTrigger)] };
     const openInner = mock((_detail: Detail) => {});
     const detail = await openPage(<NativeDataTable {...table} expandedRowsTitle="Parts" />, "p1");
@@ -224,6 +226,27 @@ describe("an expandable native row where rows have a detail page", () => {
     expect(screen.getAllByTestId("row-detail-action-add-part")).toHaveLength(1);
     await userEvent.setup().click(card.getByTestId("row-detail-action-add-part"));
     expect(onTrigger.mock.calls.map(([row]) => row.id)).toEqual(["p1"]);
+  });
+
+  test("a second tap on the add row waits for the running write", async () => {
+    const onTrigger = mock((_row: ListRowViewModel) => new Promise<void>(() => {}));
+    const { card } = await openProductPage(onTrigger);
+    fireEvent.click(card.getByTestId("row-detail-action-add-part"));
+    fireEvent.click(card.getByTestId("row-detail-action-add-part"));
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  test("a row opened under its parent in the list names the parent without leading back", async () => {
+    const rowActions = [{ id: "check", label: "Check", onTrigger: () => {} }];
+    const detail = await openPage(
+      <RowsOpenOwnPageContext value>
+        <NativeDataTable {...expandable(true, { rowActions })} />
+      </RowsOpenOwnPageContext>,
+      "c1",
+    );
+    renderPage(detail);
+    screen.getByText("Belongs to");
+    expect(screen.queryByRole("link", { name: "Belongs to, Portal" })).toBeNull();
   });
 
   test("a sub-list row opens its own page, which names the parent and leads back", async () => {

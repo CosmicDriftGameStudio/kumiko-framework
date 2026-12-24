@@ -547,11 +547,11 @@ type DataTableProps = DataTableTableBlock & {
   hideCountFooter?: boolean; // Drops the "n entries" footer of a `scrollBody` table (a pager stays).
   plainPhoneCards?: boolean; // Phone cards as a plain feed: no sort line, the above-title meta joined with commas, the last meta line in the text colour.
   screenPadding?: boolean; // Uses the shared screen padding (wider bottom inset) instead of the table's symmetric embedded inset — for a table that IS the screen body (entityList/projectionList), so a list screen ends at the same footer distance as a form or custom screen.
-  expandedRowsTitle?: string; // Heading above the sub-list where it stands on the row's detail page.
-  phoneRow?: ListPhoneRow;
-  expandedRowIds?: ReadonlySet<string>;
+  expandedRowIds?: ReadonlySet<string>; // Ids of the rows whose expansion area is currently open (controlled by the host; several rows can be open at once).
   onToggleRowExpanded?: (rowId: string) => void; // User toggled a row's expand control.
   renderExpandedRow?: (row: ListRowViewModel) => ReactNode; // Content of the area under an expanded row.
+  expandedRowsTitle?: string; // Heading above the sub-list where it stands on the row's detail page.
+  phoneRow?: ListPhoneRow;
 };
 interface DateFieldProps extends FieldBase {
   value: string;

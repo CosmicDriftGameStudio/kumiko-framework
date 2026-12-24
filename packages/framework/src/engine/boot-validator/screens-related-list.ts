@@ -8,7 +8,11 @@ import { assertConditionShape } from "./condition-shape.ts";
 import { entityColumnType, validateDateOnlyAfterDays } from "./date-only-after-days.ts";
 import { ENTITY_LIST_RULES } from "./entity-list-screens-rules.ts";
 import { validateListBulkActions } from "./list-bulk-actions.ts";
-import { validateListRowGuidance, validatePhotoGrid } from "./list-row-guidance.ts";
+import {
+  validateListRowGuidance,
+  validatePhoneRow,
+  validatePhotoGrid,
+} from "./list-row-guidance.ts";
 import { rejectSummaryRowOnRelatedList } from "./list-sort-summary.ts";
 import { validateListTableOptions } from "./list-table-options.ts";
 import { screenPlace } from "./place.ts";
@@ -50,6 +54,7 @@ export function validateRelatedListSection(
     undefined,
     where,
   );
+  validatePhoneRow(place, section, featureName, featureMap);
   validateRelatedListColumns(ctx, site, section);
   if (section.rowClick !== undefined) {
     assertRowClickHasDetailScreen(place, section.rowClick.entity, featureMap);

@@ -777,7 +777,8 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
                   label: t("kumiko.list.row.parent"),
                   value: expandedParent,
                   tone: undefined,
-                  leadsBack: true,
+                  // Only in the card is the parent's page the one underneath.
+                  leadsBack: inCard,
                 },
               ]),
           ...detailEntriesOf(props, row, locale, t, Date.now()).filter(

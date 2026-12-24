@@ -11,13 +11,18 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
-import { type ButtonProps, type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
+import {
+  type ButtonProps,
+  type CardProps,
+  type DataTableProps,
+  PrimitivesProvider,
+} from "../../primitives.tsx";
 import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
@@ -88,35 +93,47 @@ function stubDispatcher(): Dispatcher {
 
 // Mirrors the web table's contract: a toggle per row, the expansion rendered
 // under an open row, and row actions as plain buttons.
-const ExpandingTable: ComponentType<DataTableProps> = (props) => (
-  <div>
-    {props.rows.map((row) => (
-      <div key={row.id} data-testid={`row-${row.id}`}>
-        {props.renderExpandedRow !== undefined && (
-          <button
-            type="button"
-            data-testid={`toggle-${row.id}`}
-            aria-expanded={props.expandedRowIds?.has(row.id) === true}
-            onClick={() => props.onToggleRowExpanded?.(row.id)}
-          />
-        )}
-        {(props.rowActions ?? []).map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            data-testid={`action-${row.id}-${action.id}`}
-            onClick={() => {
-              Promise.resolve(action.onTrigger(row)).catch(() => {});
-            }}
-          />
-        ))}
-        {props.expandedRowIds?.has(row.id) === true && (
-          <div data-testid={`expansion-${row.id}`}>{props.renderExpandedRow?.(row)}</div>
-        )}
-      </div>
-    ))}
-  </div>
-);
+// "hold" keeps the sub-list element from the tap, the way a native row's detail page does.
+const ExpandingTable: ComponentType<DataTableProps> = (props) => {
+  const [held, setHeld] = useState<{ readonly content: () => ReactNode }>();
+  return (
+    <div>
+      {held?.content()}
+      {props.rows.map((row) => (
+        <div key={row.id} data-testid={`row-${row.id}`}>
+          {props.renderExpandedRow !== undefined && (
+            <button
+              type="button"
+              data-testid={`toggle-${row.id}`}
+              aria-expanded={props.expandedRowIds?.has(row.id) === true}
+              onClick={() => props.onToggleRowExpanded?.(row.id)}
+            />
+          )}
+          {props.renderExpandedRow !== undefined && (
+            <button
+              type="button"
+              data-testid={`hold-${row.id}`}
+              onClick={() => setHeld({ content: () => props.renderExpandedRow?.(row) })}
+            />
+          )}
+          {(props.rowActions ?? []).map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              data-testid={`action-${row.id}-${action.id}`}
+              onClick={() => {
+                Promise.resolve(action.onTrigger(row)).catch(() => {});
+              }}
+            />
+          ))}
+          {props.expandedRowIds?.has(row.id) === true && (
+            <div data-testid={`expansion-${row.id}`}>{props.renderExpandedRow?.(row)}</div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const noop = (): ReactNode => null;
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
@@ -124,6 +141,13 @@ const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) =
   <button type="button" data-testid={testId} onClick={() => void onClick?.()}>
     {children}
   </button>
+);
+
+const TestCard: ComponentType<CardProps> = ({ children, slots }) => (
+  <>
+    {slots?.headerActions}
+    {children}
+  </>
 );
 
 const testPrimitives = createStubPrimitives({
@@ -134,7 +158,7 @@ const testPrimitives = createStubPrimitives({
   DataTable: ExpandingTable,
   Form: passChildren,
   Section: passChildren,
-  Card: passChildren,
+  Card: TestCard,
   Grid: passChildren,
   GridCell: passChildren,
   Text: passChildren,
@@ -166,6 +190,14 @@ function buildSchema(withExpandableRow: boolean): FeatureSchema {
     type: "entityList",
     entity: "campaign",
     columns: ["name"],
+    rowActions: [
+      {
+        kind: "writeHandler",
+        id: "add-post",
+        label: "Add post",
+        handler: "campaigns:write:campaign:add-post",
+      },
+    ],
     ...(withExpandableRow && {
       expandableRow: {
         kind: "relatedList",
@@ -173,6 +205,14 @@ function buildSchema(withExpandableRow: boolean): FeatureSchema {
         query: CHILD_QN,
         parentFilter: { field: "campaign" },
         columns: [{ field: "datum", label: "Date" }],
+        actions: [
+          {
+            kind: "writeHandler",
+            id: "plan",
+            label: "Plan",
+            handler: "campaigns:write:campaign:plan",
+          },
+        ],
         rowActions: [
           {
             kind: "writeHandler",
@@ -284,6 +324,25 @@ describe("entityList expandableRow", () => {
     await sleep(20);
     expect(callsFor(CHILD_QN)).toHaveLength(childBefore + 1);
     expect(callsFor(PARENT_QN)).toHaveLength(parentBefore + 1);
+  });
+
+  test.each([
+    ["a title action", "render-edit-action-plan"],
+    ["an action of its outer row", "action-campaign-1-add-post"],
+  ])("a sub-list held since the tap refetches after %s", async (_case, actionTestId) => {
+    resetState();
+    renderListScreen();
+    await mountedParentList();
+    fireEvent.click(screen.getByTestId("hold-campaign-1"));
+    const action = await waitFor(() => screen.getByTestId(actionTestId));
+    await waitFor(() => screen.getByTestId("action-post-of-campaign-1-mark-posted"));
+    const childBefore = callsFor(CHILD_QN).length;
+
+    await act(async () => {
+      fireEvent.click(action);
+    });
+
+    await waitFor(() => expect(callsFor(CHILD_QN)).toHaveLength(childBefore + 1));
   });
 
   test("a failed sub-list write refetches neither list", async () => {

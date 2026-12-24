@@ -2,13 +2,16 @@ import type {
   NamedFilterFacetOptions,
   NamedListFilterRef,
 } from "@cosmicdrift/kumiko-types/named-list-filters";
+import type { ListPhoneRow } from "@cosmicdrift/kumiko-types/screen";
 import { normalizeListColumn } from "../screen-helpers.ts";
+import type { FeatureDefinition } from "../types/index.ts";
 import type { ListColumnSpec } from "../types/screen.ts";
 import { type BootRule, bootRuleError } from "./boot-rule.ts";
 import { LIST_ROW_GUIDANCE_RULES } from "./list-row-guidance-rules.ts";
 import { NAMED_FILTER_RULES } from "./named-filter-rules.ts";
 import { listGuidanceFieldRefs } from "./query-output-guidance.ts";
 import { acceptsRowDecorationField, type RowDecorationFields } from "./row-decoration.ts";
+import { validateDashboardPanelLink } from "./screens-dashboard-links.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import { buildUnknownFieldMessage } from "./screens-kind-shared.ts";
 import type { ScreenSite } from "./screens-nav-targets.ts";
@@ -21,6 +24,7 @@ type RowGuidanceScreen = {
   readonly rowToneField?: string;
   readonly rowDecoration?: { readonly query: string };
   readonly rowLink?: { readonly screenField?: string; readonly paramsField?: string };
+  readonly phoneRow?: ListPhoneRow | undefined;
 };
 
 // entityList passes the entity's field names, so row fields can be pinned; a
@@ -128,6 +132,33 @@ export function validatePhotoGrid(
       message: `${where} photoGrid.${option} "${field}" is not one of the section's columns (${[
         ...columnFields,
       ].join(", ")}). Add it to columns or name another field.`,
+    });
+  }
+}
+
+/** The parts of `phoneRow` that name no row field; those are pinned with the other row fields. */
+export function validatePhoneRow(
+  where: string,
+  list: { readonly columns: readonly ListColumnSpec[]; readonly phoneRow?: ListPhoneRow },
+  featureName: string,
+  featureMap: ReadonlyMap<string, FeatureDefinition>,
+): void {
+  const { phoneRow } = list;
+  if (phoneRow === undefined) return;
+  const { link } = phoneRow;
+  validateDashboardPanelLink(
+    `${where} phoneRow.link`,
+    link && { screen: link.screen },
+    featureName,
+    featureMap,
+  );
+  const columnFields = new Set(list.columns.map((col) => normalizeListColumn(col).field));
+  for (const field of phoneRow.hidesOnPage ?? []) {
+    if (columnFields.has(field)) continue;
+    throw bootRuleError(SCREEN_KIND_RULES.unknownFieldReference, {
+      message: `${where} phoneRow.hidesOnPage "${field}" is not one of the list's columns (${[
+        ...columnFields,
+      ].join(", ")}). Name a declared column or remove it.`,
     });
   }
 }

@@ -11,6 +11,7 @@ import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
+import { useSingleFlightRowActions } from "./row-button.tsx";
 import {
   ExpandedParentContext,
   type RowDetail,
@@ -243,7 +244,8 @@ function RelatedCard({
   const theme = useNativeTheme();
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
-  const { add, nav } = related;
+  const { nav } = related;
+  const [add] = useSingleFlightRowActions(related.add === undefined ? [] : [related.add]);
   const disabled = add?.isDisabled?.(detail.row) === true;
   const content = (
     <RowDetailContext value={related.openDetail}>

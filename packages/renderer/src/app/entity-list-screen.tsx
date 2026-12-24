@@ -30,7 +30,7 @@ import { DrawerHost, useDrawerAction } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
-import { EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
+import { createExpansionEpoch, EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
 import { resolveEntityFacetSpecs } from "./entity-list-facet-specs.ts";
 import { FacetCountBridges, FacetValueCountBridges } from "./facet-count-bridge.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
@@ -344,6 +344,7 @@ function useExpandableRows({
   featureName,
   openDrawer,
   onAfterWrite,
+  expansionEpoch,
 }: {
   readonly expandableRow: EntityListScreenDefinition["expandableRow"];
   readonly translate: Translate;
@@ -351,6 +352,7 @@ function useExpandableRows({
   readonly featureName: string;
   readonly openDrawer: OpenDrawer;
   readonly onAfterWrite: () => Promise<void>;
+  readonly expansionEpoch: ReturnType<typeof createExpansionEpoch>;
 }) {
   const expandableSection = useMemo(
     () =>
@@ -363,10 +365,7 @@ function useExpandableRows({
   const toggleRowExpanded = useCallback((rowId: string) => {
     setExpandedRowIds((prev) => toggleSetMember(prev, rowId));
   }, []);
-  // Bumped after a write that ran outside the sub-list (drawer submit,
-  // title-row action) so open sub-lists remount and reload.
-  const [expansionNonce, setExpansionNonce] = useState(0);
-  const invalidateExpansions = useCallback(() => setExpansionNonce((n) => n + 1), []);
+  const invalidateExpansions = expansionEpoch.bump;
   const renderExpandedRow = useCallback(
     (row: ListRowViewModel): ReactNode =>
       expandableSection === undefined ? null : (
@@ -375,7 +374,7 @@ function useExpandableRows({
           row={row}
           featureName={featureName}
           {...(propTranslate !== undefined && { translate: propTranslate })}
-          expansionNonce={expansionNonce}
+          expansionEpoch={expansionEpoch}
           openDrawer={openDrawer}
           onAfterWrite={onAfterWrite}
           onSubListInvalidated={invalidateExpansions}
@@ -385,7 +384,7 @@ function useExpandableRows({
       expandableSection,
       featureName,
       propTranslate,
-      expansionNonce,
+      expansionEpoch,
       openDrawer,
       onAfterWrite,
       invalidateExpansions,
@@ -582,6 +581,13 @@ function EntityListBody({
       screen.createCap === undefined ? undefined : refetchCreateCap(),
     ]);
   }, [refreshFacetCounts, refreshListAfterWrite, refetchCreateCap, screen.createCap]);
+  // Bumped after a write that ran outside the sub-list (drawer submit, title-row
+  // action, an action of the outer row) so open sub-lists remount and reload.
+  const [expansionEpoch] = useState(createExpansionEpoch);
+  const refreshAfterRowAction = useCallback(async () => {
+    expansionEpoch.bump();
+    await refreshRowsAfterWrite();
+  }, [expansionEpoch, refreshRowsAfterWrite]);
   const [entityReferenceFacetOptions, setEntityReferenceFacetOptions] = useState<
     Record<string, ReferenceFacetState>
   >({});
@@ -692,7 +698,7 @@ function EntityListBody({
         dispatcher,
         clientActions,
         navigate: runNavigate,
-        refetch: refreshRowsAfterWrite,
+        refetch: refreshAfterRowAction,
         openDrawer,
         downloadUrl,
       }),
@@ -704,7 +710,7 @@ function EntityListBody({
       dispatcher,
       clientActions,
       runNavigate,
-      refreshRowsAfterWrite,
+      refreshAfterRowAction,
       openDrawer,
     ],
   );
@@ -783,6 +789,7 @@ function EntityListBody({
     featureName,
     openDrawer,
     onAfterWrite: refreshRowsAfterWrite,
+    expansionEpoch,
   });
 
   if (listRows.firstLoad) {

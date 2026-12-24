@@ -18,7 +18,7 @@ import { validateEntityListAggregateOptions } from "./entity-list-aggregate-opti
 import { isSortableRowMetaColumn, LIST_ROW_META_COLUMN_NAMES } from "./entity-list-screens.ts";
 import { ENTITY_LIST_RULES } from "./entity-list-screens-rules.ts";
 import { validateListBulkActions } from "./list-bulk-actions.ts";
-import { validateListRowGuidance } from "./list-row-guidance.ts";
+import { validateListRowGuidance, validatePhoneRow } from "./list-row-guidance.ts";
 import { validateListTableOptions } from "./list-table-options.ts";
 import { validateListToolbarOptions } from "./list-toolbar-options.ts";
 import { acceptsRowDecorationField, resolveRowDecorationFields } from "./row-decoration.ts";
@@ -505,6 +505,7 @@ export function validateEntityListScreen(
     fieldNames: new Set([...fields.columnFieldNames, ...LIST_ROW_META_COLUMN_NAMES]),
     rowDecorationFields: fields.decoration,
   });
+  validatePhoneRow(site.where, screen, ctx.feature.name, ctx.featureMap);
   validateEntityListPaging(site, screen, fields);
   validateEntityListCreateScreen(ctx, site, screen);
   validateEntityListPresentation(ctx, site, screen, fields);

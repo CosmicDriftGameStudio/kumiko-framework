@@ -1,4 +1,5 @@
 import type {
+  ListPhoneRow,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
@@ -35,13 +36,24 @@ export function detailGuidanceFieldRefs(
   ]);
 }
 
+export function phoneRowFieldRefs(phoneRow: ListPhoneRow | undefined): GuidanceFieldRef[] {
+  return definedRefs([
+    { option: "phoneRow.summaryField", field: phoneRow?.summaryField },
+    { option: "phoneRow.pageStatusField", field: phoneRow?.pageStatusField },
+    { option: "phoneRow.link.titleField", field: phoneRow?.link?.titleField },
+    { option: "phoneRow.link.detailField", field: phoneRow?.link?.detailField },
+    { option: "phoneRow.link.entityIdField", field: phoneRow?.link?.entityIdField },
+  ]);
+}
+
 export function listGuidanceFieldRefs(
   screen: Pick<ProjectionListScreenDefinition, "columns" | "rowToneField"> & {
     // Structural: dashboard list panels and projection lists name the same two row fields.
     readonly rowLink?: { readonly screenField?: string; readonly paramsField?: string };
+    readonly phoneRow?: ListPhoneRow | undefined;
   },
 ): readonly GuidanceFieldRef[] {
-  return definedRefs([
+  const refs = definedRefs([
     { option: "rowToneField", field: screen.rowToneField },
     { option: "rowLink.screenField", field: screen.rowLink?.screenField },
     { option: "rowLink.paramsField", field: screen.rowLink?.paramsField },
@@ -65,4 +77,5 @@ export function listGuidanceFieldRefs(
       ];
     }),
   ]);
+  return [...refs, ...phoneRowFieldRefs(screen.phoneRow)];
 }
