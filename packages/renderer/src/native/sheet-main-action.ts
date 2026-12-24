@@ -1,5 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { type ButtonProps, SUBMIT_LABEL_PROP } from "../primitives.tsx";
+import type { ButtonProps } from "../primitives.tsx";
+import { SUBMIT_LABEL_PROP } from "../submit-label-prop.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
 import type { SheetMainAction } from "./sheet-header-context.ts";
 

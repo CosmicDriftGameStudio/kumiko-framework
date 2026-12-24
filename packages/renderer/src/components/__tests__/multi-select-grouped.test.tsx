@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, fireEvent, render } from "../../web/__tests__/test-utils.tsx";
 import { WebGroupedSelection } from "../../web/primitives/grouped-selection.tsx";
 import { GroupedSelectionViewContext, MultiSelectGrouped } from "../multi-select-grouped.tsx";
 
@@ -53,6 +53,6 @@ describe("grouped multi-select on the web", () => {
     fireEvent.click(box("apple"));
     expect(value).toEqual(["pear"]);
     expect(box("fruit").getAttribute("aria-checked")).toBe("mixed");
-    screen.getByTestId("items-members-fruit");
+    expect(container.querySelector("#items-members-fruit")).not.toBeNull();
   });
 });

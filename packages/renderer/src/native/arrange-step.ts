@@ -34,7 +34,8 @@ export function arrangeStep(
     const neighbour = groups[groups.indexOf(moved) + step];
     if (neighbour === undefined) return undefined;
     const lastOfBlock =
-      rows.findLast((row) => row.id === neighbour.id || row.parentId === neighbour.id) ?? neighbour;
+      rows.filter((row) => row.id === neighbour.id || row.parentId === neighbour.id).at(-1) ??
+      neighbour;
     const y = direction === "up" ? neighbour.top : lastOfBlock.top + LAST_OF_ROW;
     return arrangeTargetAt(rows, movedId, y);
   }

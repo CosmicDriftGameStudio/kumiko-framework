@@ -89,10 +89,7 @@ export function WebGroupedSelection({
           className="pl-9"
         />
       </div>
-      <ul
-        data-testid={`${id}-grouped`}
-        className="m-0 list-none divide-y divide-border-row overflow-hidden rounded-[9px] border bg-card p-0"
-      >
+      <ul className="m-0 list-none divide-y divide-border-row overflow-hidden rounded-[9px] border bg-card p-0">
         {groups.length === 0 ? (
           <li className="px-4 py-3 text-sm text-muted-foreground">{t("kumiko.combobox.empty")}</li>
         ) : null}
@@ -128,7 +125,6 @@ export function WebGroupedSelection({
               {group.expanded && hasMembers && (
                 <ul
                   id={membersId}
-                  data-testid={membersId}
                   className="m-0 list-none divide-y divide-border-row border-t border-border-row bg-muted/50 p-0"
                 >
                   {group.members.map((member) => (

@@ -2,9 +2,8 @@
 // surface, while the concrete implementation (HTML) comes from `@cosmicdrift/kumiko-renderer/web`.
 //
 // Renderers (RenderEdit, RenderList, RenderField, KumikoScreen) consume only
-// this context. There is NO default registry here—each app must provide a
-// complete registry; platform packages supply defaultPrimitives, which are
-// passed through by createKumikoApp.
+// this context. There is NO default registry here: platform packages supply
+// defaultPrimitives, which createKumikoApp passes through.
 //
 // Core primitives (used by Kumiko's own components):
 //
@@ -101,9 +100,6 @@ export type FooterActionRole = "back" | "primary" | "inline";
 /** Tells the pinned phone footer which node is Back and which is the primary
  *  action, for buttons that are not `type="submit"` (e.g. the wizard Back). */
 export const FOOTER_ACTION_ROLE_PROP = "kumikoFooterActionRole" as const;
-
-/** Marks a submit button whose text the form itself chose; a header bar shows a short one as text. */
-export const SUBMIT_LABEL_PROP = "kumikoSubmitLabel" as const;
 
 /** Short label a footer action uses instead of its children below `sm`. */
 export const NARROW_LABEL_PROP = "kumikoNarrowLabel" as const;
@@ -384,8 +380,7 @@ export type InputProps =
       readonly id: string;
       readonly name: string;
       readonly value: boolean;
-      /** Partly chosen: a mixed state on top of `value: false`. */
-      readonly indeterminate?: boolean;
+      readonly indeterminate?: boolean; // partly chosen, on top of `value: false`
       readonly onChange: (v: boolean) => void;
       readonly disabled?: boolean;
       readonly required?: boolean;

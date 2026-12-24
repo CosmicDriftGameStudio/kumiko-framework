@@ -1270,6 +1270,7 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
+import { NOTE_TEXTS } from "./note-texts";
 import {
   approvePayloadSchema,
   commentPayloadSchema,
@@ -1279,34 +1280,7 @@ import {
 } from "./schema/note";
 
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
-  r.translations({
-    keys: {
-      "screen:note-edit.title": { en: "Edit note" },
-      "screen:note-detail.title": { en: "Note" },
-      "screen:note-triage.title": { en: "Triage note" },
-      "screen:note-board.title": { en: "Note board" },
-      "note-desk:triage.info-band": { en: "Check the category, then send the note on." },
-      "note-desk:triage.badge-review": { en: "Needs review" },
-      "note-desk:triage.priority-suffix": { en: "pts" },
-      "note-desk:triage.suggest-review": { en: "Suggest a date" },
-      "note-desk:triage.review-window": { en: "Review window (days)" },
-      "note-desk:triage.review-opened": { en: "Opened on" },
-      "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
-      "note-desk:entity:note:field:title": { en: "Title" },
-      "note-desk:entity:note:field:body": { en: "Body" },
-      "note-desk:entity:note:field:category": { en: "Category" },
-      "note-desk:entity:note:field:priority": { en: "Priority" },
-      "note-desk:entity:__write-form-section__:field:title": { en: "Title" },
-      "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
-      "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
-      "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
-      "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
-      "note-desk:entity:__action-form__:field:title": { en: "Title" },
-      "note-desk:entity:__action-form__:field:body": { en: "Body" },
-      "note-desk:entity:__action-form__:field:category": { en: "Category" },
-      "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
-    },
-  });
+  r.translations({ keys: NOTE_TEXTS });
 
   r.crud(noteEntity, { write: open, read: open });
 
@@ -1699,6 +1673,37 @@ export const noteShareFeature = defineFeature("note-share", (r) => {
     access: open.access,
   });
 });
+```
+
+### src/note-texts.ts
+
+```ts
+export const NOTE_TEXTS = {
+  "screen:note-edit.title": { en: "Edit note" },
+  "screen:note-detail.title": { en: "Note" },
+  "screen:note-triage.title": { en: "Triage note" },
+  "screen:note-board.title": { en: "Note board" },
+  "note-desk:triage.info-band": { en: "Check the category, then send the note on." },
+  "note-desk:triage.badge-review": { en: "Needs review" },
+  "note-desk:triage.priority-suffix": { en: "pts" },
+  "note-desk:triage.suggest-review": { en: "Suggest a date" },
+  "note-desk:triage.review-window": { en: "Review window (days)" },
+  "note-desk:triage.review-opened": { en: "Opened on" },
+  "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
+  "note-desk:entity:note:field:title": { en: "Title" },
+  "note-desk:entity:note:field:body": { en: "Body" },
+  "note-desk:entity:note:field:category": { en: "Category" },
+  "note-desk:entity:note:field:priority": { en: "Priority" },
+  "note-desk:entity:__write-form-section__:field:title": { en: "Title" },
+  "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
+  "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
+  "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
+  "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
+  "note-desk:entity:__action-form__:field:title": { en: "Title" },
+  "note-desk:entity:__action-form__:field:body": { en: "Body" },
+  "note-desk:entity:__action-form__:field:category": { en: "Category" },
+  "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
+};
 ```
 
 ### src/schema/note.ts

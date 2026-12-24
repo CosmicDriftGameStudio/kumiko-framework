@@ -4,8 +4,8 @@ import {
   FOOTER_ACTION_ROLE_PROP,
   NARROW_LABEL_PROP,
   STICKY_PRIMARY_ACTION_PROP,
-  SUBMIT_LABEL_PROP,
 } from "../primitives.tsx";
+import { SUBMIT_LABEL_PROP } from "../submit-label-prop.ts";
 import { EditSlotMount } from "./edit-mounts.tsx";
 import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
 import { isSubmitBlockedByLayoutCondition, resolveExtensionEntityId } from "./render-edit-logic.ts";

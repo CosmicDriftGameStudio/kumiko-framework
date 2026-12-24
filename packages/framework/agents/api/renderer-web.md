@@ -971,7 +971,7 @@ type InputProps =
     id: string;
     name: string;
     value: boolean;
-    indeterminate?: boolean; // Partly chosen: a mixed state on top of `value: false`.
+    indeterminate?: boolean;
     onChange: (v: boolean) => void;
     disabled?: boolean;
     required?: boolean;

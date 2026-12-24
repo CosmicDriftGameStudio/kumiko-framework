@@ -242,7 +242,7 @@ const BEHAVIORS: Partial<Record<keyof NativeSystemControls, Behavior>> = {
     test("reports the start, the distance and whether the drag was taken away", () => {
       const handlers = { onStart: mock(), onMove: mock(), onEnd: mock() };
       render(<DragHandle {...handlers}>Griff</DragHandle>);
-      expect(screen.getByText("Griff")).toBeDefined();
+      screen.getByText("Griff");
       panConfig?.onActivate();
       panConfig?.onUpdate({ translationY: 42 });
       panConfig?.onDeactivate({ canceled: true });

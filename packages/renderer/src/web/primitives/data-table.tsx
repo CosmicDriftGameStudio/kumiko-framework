@@ -49,7 +49,6 @@ function renderArrangeHint(m: DataTableModel): ReactNode {
   if (m.arrange?.hint === undefined || m.arrange.parentId !== null) return null;
   return (
     <p
-      data-testid="rows-arrange-hint"
       className={cn("m-0 text-sm text-muted-foreground", m.fillsHeight && "px-6 pb-2 max-md:px-3")}
     >
       {m.arrange.hint}

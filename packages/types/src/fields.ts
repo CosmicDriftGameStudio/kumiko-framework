@@ -385,13 +385,10 @@ export type MultiSelectFieldDef<TOptions extends readonly string[] = readonly st
   /** Default selection. Every entry must occur in `options` (boot validator). */
   readonly default?: readonly TOptions[number][];
   readonly access?: FieldAccess;
-  /** Renderer metadata: `"checkboxes"` renders every option as a visible
-   *  checkbox with a select-all toggle. Default (omitted) stays the combobox
-   *  dropdown; `"chips"` renders toggle chips with a check mark on the chosen ones;
-   *  `"count"` shows only how many values are held, read-only, for an id list handed in by
-   *  a `ListBulkFormAction` (no `options` needed);
-   *  `"grouped"` renders a searchable checklist of groups that fold open, for `optionsQuery` rows that
-   *  name their group in `parent`: ticking a group ticks its members, clearing a member clears its group. */
+  /** Default: combobox dropdown. `"checkboxes"`: every option visible, with a select-all toggle.
+   *  `"chips"`: toggle chips. `"count"`: read-only number of held values, for an id list handed in by a
+   *  `ListBulkFormAction` (no `options` needed). `"grouped"`: searchable checklist of groups, for
+   *  `optionsQuery` rows that name their group in `parent`; a group ticks and clears with its members. */
   readonly display?: "checkboxes" | "chips" | "dropdown" | "count" | "grouped";
   /** Renderer metadata: column count for the `"checkboxes"` grid at the widest
    *  breakpoint; narrow viewports always collapse to one column. Omitted =

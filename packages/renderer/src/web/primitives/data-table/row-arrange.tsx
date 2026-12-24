@@ -375,7 +375,6 @@ export function RowArrangeGrip({
         type="button"
         className="inline-flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing max-md:h-11"
         aria-label={t?.("kumiko.list.arrange.handle", { label }) ?? `Move ${label}`}
-        data-testid={`arrange-handle-${rowId}`}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={onKeyDown}
         onBlur={(event) => {

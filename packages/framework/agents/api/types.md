@@ -4567,7 +4567,7 @@ type MultiSelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldStat
   sensitive?: boolean;
   default?: TOptions[number][]; // Default selection.
   access?: FieldAccess;
-  display?: "checkboxes" | "chips" | "dropdown" | "count" | "grouped"; // Renderer metadata: `"checkboxes"` renders every option as a visible checkbox with a select-all toggle.
+  display?: "checkboxes" | "chips" | "dropdown" | "count" | "grouped"; // Default: combobox dropdown.
   columns?: 1 | 2 | 3 | 4; // Renderer metadata: column count for the `"checkboxes"` grid at the widest breakpoint; narrow viewports always collapse to one column.
   maxRows?: number; // Renderer metadata: how many grid rows stay visible before the `"checkboxes"` grid becomes scrollable.
   optionsAvailabilityQuery?: string; // Query returning `{ rows: { value, disabled?, hint?

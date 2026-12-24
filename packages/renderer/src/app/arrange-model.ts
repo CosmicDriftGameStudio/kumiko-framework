@@ -47,7 +47,7 @@ function memberTargetAt(
   y: number,
 ): ArrangePosition | undefined {
   const others = rows.filter((row) => row.id !== movedId);
-  const over = others.findLast((row) => row.top <= y) ?? others[0];
+  const over = others.filter((row) => row.top <= y).at(-1) ?? others[0];
   if (over === undefined) return undefined;
   if (over.parentId === null) {
     return { parentId: over.id, beforeId: siblingsOf(others, over.id)[0]?.id ?? null };

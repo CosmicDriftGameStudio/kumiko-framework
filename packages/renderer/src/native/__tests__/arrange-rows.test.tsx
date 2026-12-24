@@ -174,8 +174,8 @@ describe("a list whose rows can be arranged", () => {
     renderBoxes(arrangeApi().api);
     fireEvent.click(screen.getByTestId("row-a-toggle"));
     const opened = within(screen.getByTestId("row-a-expansion"));
-    expect(opened.getByTestId("arrange-handle-a1")).toBeDefined();
-    expect(opened.getByText("Nut")).toBeDefined();
+    opened.getByTestId("arrange-handle-a1");
+    opened.getByText("Nut");
     fireEvent.click(screen.getByTestId("row-a-toggle"));
     expect(shows("row-a-expansion")).toEqual([false]);
   });
@@ -268,7 +268,7 @@ describe("dragging at the handle", () => {
     const { api, moves } = arrangeApi();
     renderBoxes(api);
     await pickUp("a");
-    expect(within(screen.getByTestId("arrange-float")).getByText("Alpha")).toBeDefined();
+    within(screen.getByTestId("arrange-float")).getByText("Alpha");
     expect(shows("arrange-gap")).toEqual([true]);
 
     dragBy("a", 3);
@@ -327,7 +327,7 @@ test("the page of a row has the handles on its sub-rows and the hint below them"
     { controls },
   );
   const card = screen.getByTestId("row-detail-related");
-  expect(within(card).getByTestId("arrange-handle-a1")).toBeDefined();
+  within(card).getByTestId("arrange-handle-a1");
   const hint = screen.getByTestId("arrange-hint");
   expect(card.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

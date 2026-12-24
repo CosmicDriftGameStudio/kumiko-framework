@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ArrangeApi, ArrangeProvider } from "../../../app/arrange-context.tsx";
 import type { DataTableProps } from "../../../index.ts";
 import { atViewportWidth } from "../../__tests__/test-utils.tsx";
@@ -34,8 +34,10 @@ function layOutRows(ids: readonly string[]): void {
   });
 }
 
+const GRIP = /arrange.handle|^Move /;
+
 function gripOf(id: string): HTMLElement {
-  const grip = screen.getByTestId(`arrange-handle-${id}`);
+  const grip = within(screen.getByTestId(`row-${id}`)).getByRole("button", { name: GRIP });
   grip.setPointerCapture = () => {};
   grip.releasePointerCapture = () => {};
   grip.hasPointerCapture = () => false;
@@ -50,15 +52,15 @@ function dragTo(grip: HTMLElement, fromY: number, toY: number): void {
 describe("DataTable arranging rows", () => {
   test("without an ArrangeProvider there is no grip", () => {
     render(<DataTable columns={columns} rows={rows} testId="t" />);
-    expect(screen.queryByTestId("arrange-handle-r1")).toBeNull();
-    expect(screen.queryByTestId("rows-arrange-hint")).toBeNull();
+    expect(screen.queryByRole("button", { name: GRIP })).toBeNull();
+    expect(screen.queryByText("Drag to reorder")).toBeNull();
   });
 
   test("every row gets a named grip and the hint stands above the table", () => {
     renderArranged();
     expect(gripOf("r1").getAttribute("aria-label")).toContain("Spring");
     gripOf("r2");
-    expect(screen.getByTestId("rows-arrange-hint").textContent).toBe("Drag to reorder");
+    screen.getByText("Drag to reorder");
   });
 
   test("dragging shows the target before the drop, the drop moves the row there", () => {
@@ -170,7 +172,7 @@ describe("DataTable arranging rows", () => {
       onExpandedRowsChange,
       renderExpandedRow: () => null,
     });
-    fireEvent.click(screen.getByTestId("rows-expand-all"));
+    fireEvent.click(screen.getByRole("button", { name: /expand.all/i }));
     expect(onExpandedRowsChange).toHaveBeenCalledWith(new Set(["r1", "r2"]));
   });
 

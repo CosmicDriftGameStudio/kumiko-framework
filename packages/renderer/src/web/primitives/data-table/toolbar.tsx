@@ -95,7 +95,6 @@ function expandAllOf(m: DataTableModel): ReactNode {
     <UiButton
       type="button"
       variant="outline"
-      data-testid="rows-expand-all"
       onClick={() => onExpandedRowsChange(new Set(allExpanded ? [] : rows.map((row) => row.id)))}
     >
       {m.tableTranslate?.(key) ?? (allExpanded ? "Collapse all" : "Expand all")}
