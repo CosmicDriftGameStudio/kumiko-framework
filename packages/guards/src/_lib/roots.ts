@@ -71,7 +71,7 @@ function manifestAt(dir: string): LoadedRepoManifest | undefined {
   return result;
 }
 
-function git(from: string, args: readonly string[]): string | undefined {
+export function git(from: string, args: readonly string[]): string | undefined {
   if (!existsSync(from)) return undefined;
   try {
     const out = execFileSync("git", [...args], {
@@ -80,7 +80,7 @@ function git(from: string, args: readonly string[]): string | undefined {
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    return out === "" ? undefined : out;
+    return out;
   } catch {
     return undefined;
   }

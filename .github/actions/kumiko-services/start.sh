@@ -115,13 +115,13 @@ runner_broken() {
 probe_postgres() {
   # SSLRequest (length 8, code 80877103): any live server answers one byte, N or S.
   timeout 5 bash -s "$1" "${2:-127.0.0.1}" 2>/dev/null <<'PROBE'
-exec 3<>"/dev/tcp/$2/$1" && printf "\000\000\000\010\004\322\026\057" >&3 && read -r -t 3 -n 1 reply <&3 && { [ "$reply" = N ] || [ "$reply" = S ]; }
+exec 3<>"/dev/tcp/$2/$1" && printf "\000\000\000\010\004\322\026\057" >&3 && read -r -t 3 -n 1 reply <&3 && [[ "$reply" = N || "$reply" = S ]]
 PROBE
 }
 
 probe_redis() {
   timeout 5 bash -s "$1" "${2:-127.0.0.1}" 2>/dev/null <<'PROBE'
-exec 3<>"/dev/tcp/$2/$1" && printf "PING\r\n" >&3 && read -r -t 3 reply <&3 && [ "$(printf %s "$reply" | tr -d "\r")" = "+PONG" ]
+exec 3<>"/dev/tcp/$2/$1" && printf "PING\r\n" >&3 && read -r -t 3 reply <&3 && [[ "$(printf %s "$reply" | tr -d "\r")" = "+PONG" ]]
 PROBE
 }
 
@@ -174,7 +174,7 @@ pg_port="" pg_address="" redis_port="" redis_address="" meili_port="" minio_port
 env_lines=()
 
 # Every container is started before the first readiness wait, so the services boot side by side.
-if [ "${INPUT_POSTGRES}" = true ]; then
+if [[ "${INPUT_POSTGRES}" = true ]]; then
   image=${images[postgres]}
   pg_container="kumiko-ci-pg-$suffix"
   # Throwaway credentials, plain text on purpose: same values as docker-compose and the test defaults.
@@ -235,7 +235,7 @@ if [[ "${INPUT_GREENMAIL:-false}" = true ]]; then
   gm_smtps_port=$(published_port "$gm_container" 3465)
 fi
 
-if [ "${INPUT_POSTGRES}" = true ]; then
+if [[ "${INPUT_POSTGRES}" = true ]]; then
   for _ in $(seq 1 60); do
     [[ "$(docker inspect -f '{{.State.Health.Status}}' "$pg_container" 2>/dev/null)" = healthy ]] && break
     sleep 2

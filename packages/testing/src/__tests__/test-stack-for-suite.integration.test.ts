@@ -10,12 +10,21 @@ describe("setupTestStackForSuite", () => {
   const stack = setupTestStackForSuite(() => ({ features: [] }));
   let answerFromLaterHook: unknown;
 
-  expect(() => stack.db).toThrow("before it has started");
+  let errorBeforeStart: unknown;
+  try {
+    void stack.db;
+  } catch (error) {
+    errorBeforeStart = error;
+  }
 
   beforeAll(async () => {
     [answerFromLaterHook] = await asRawClient(stack.db).unsafe("SELECT 1 AS answer");
     stackOfFirstBlock = stack;
     dbOfFirstBlock = stack.db;
+  });
+
+  test("reading the stack before it has started throws", () => {
+    expect(String(errorBeforeStart)).toContain("before it has started");
   });
 
   test("hooks registered after it reach the started stack", () => {

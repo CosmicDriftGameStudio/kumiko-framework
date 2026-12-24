@@ -1,8 +1,8 @@
 // The frozen export surface: its file format and how it is read, from disk or from the merge-base.
 
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { git } from "./roots";
 
 export const BASELINE_FILE = ".kumiko-public-exports-baseline.json";
 export const BASELINE_FORMAT_VERSION = 1;
@@ -68,11 +68,6 @@ export type BaseBaselineRead =
   | { readonly kind: "ok"; readonly baseline: BaselinePayload }
   | { readonly kind: "error"; readonly detail: string };
 
-function git(args: readonly string[], cwd: string): { ok: true; out: string } | { ok: false } {
-  const res = spawnSync("git", args, { cwd, encoding: "utf-8" });
-  return res.status === 0 ? { ok: true, out: res.stdout } : { ok: false };
-}
-
 export function readBaseBaseline(cwd: string, baseRef: string): BaseBaselineRead {
   if (baseRef === "" || baseRef.startsWith("-")) {
     return {
@@ -80,22 +75,22 @@ export function readBaseBaseline(cwd: string, baseRef: string): BaseBaselineRead
       detail: `--base must be a ref name such as origin/main (got "${baseRef}"); an empty value or a leading "-" would be read as a git option.`,
     };
   }
-  const mergeBase = git(["merge-base", baseRef, "HEAD"], cwd);
-  if (!mergeBase.ok) {
+  const mergeBase = git(cwd, ["merge-base", baseRef, "HEAD"]);
+  if (mergeBase === undefined) {
     return {
       kind: "error",
       detail: `git merge-base ${baseRef} HEAD failed — is ${baseRef} known locally? On shallow checkouts fetch the full history or the ref.`,
     };
   }
-  const commit = mergeBase.out.trim();
-  const listed = git(["ls-tree", "--name-only", commit, "--", BASELINE_FILE], cwd);
-  if (!listed.ok) return { kind: "error", detail: `git ls-tree ${commit} failed.` };
-  if (listed.out.trim() === "") return { kind: "absent" };
-  const shown = git(["show", `${commit}:./${BASELINE_FILE}`], cwd);
-  if (!shown.ok) return { kind: "error", detail: `git show ${commit}:${BASELINE_FILE} failed.` };
+  const listed = git(cwd, ["ls-tree", "--name-only", mergeBase, "--", BASELINE_FILE]);
+  if (listed === undefined) return { kind: "error", detail: `git ls-tree ${mergeBase} failed.` };
+  if (listed === "") return { kind: "absent" };
+  const shown = git(cwd, ["show", `${mergeBase}:./${BASELINE_FILE}`]);
+  if (shown === undefined)
+    return { kind: "error", detail: `git show ${mergeBase}:${BASELINE_FILE} failed.` };
   let raw: unknown;
   try {
-    raw = JSON.parse(shown.out);
+    raw = JSON.parse(shown);
   } catch (e) {
     console.error(
       `  Baseline on ${baseRef} unreadable (${e instanceof Error ? e.message : String(e)}); nothing to ratchet against.`,
