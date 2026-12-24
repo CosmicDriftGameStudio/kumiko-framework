@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { PASSWORD, storedAccount } from "../../__tests__/account-stage.ts";
-import { AuthErrors, AuthHandlers } from "../web/constants.ts";
+import { AuthErrors } from "../web/constants.ts";
 import {
   answerOf,
   answersInTurn,
@@ -96,16 +96,6 @@ describe("the limit for the public mail links, set to 2", () => {
     auth: {
       passwordReset: { hmacSecret, tokenTtlMinutes: 15, appUrl },
       emailVerification: { hmacSecret, tokenTtlMinutes: 60, mode: "strict", appUrl },
-    },
-    authConfig: {
-      passwordReset: {
-        requestHandler: AuthHandlers.requestPasswordReset,
-        confirmHandler: AuthHandlers.resetPassword,
-      },
-      emailVerification: {
-        requestHandler: AuthHandlers.requestEmailVerification,
-        confirmHandler: AuthHandlers.verifyEmail,
-      },
     },
     rateLimit: { auth: { limit: 2, windowSeconds: 60, onFailClosed } },
     trustedProxyHops: 1,

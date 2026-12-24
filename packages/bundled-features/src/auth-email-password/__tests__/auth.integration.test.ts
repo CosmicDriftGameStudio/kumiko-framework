@@ -189,12 +189,6 @@ describe("the login page on a host that resolves no tenant", () => {
   const { stack: apex } = authStackForSuite({
     mails: true,
     auth: { loginMethods: ["password", "code"] },
-    authConfig: {
-      loginCode: {
-        requestHandler: AuthHandlers.requestLoginCode,
-        loginHandler: AuthHandlers.loginWithCode,
-      },
-    },
     anonymousAccess: {},
     trustedProxyHops: 1,
   });

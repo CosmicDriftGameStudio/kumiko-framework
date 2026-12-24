@@ -2,14 +2,9 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  type SessionUser,
-  type TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createLateBoundHolder, expectSuccess } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  type AccountOptions,
   PASSWORD,
   postAnonymously,
   storedAccount,
@@ -37,7 +32,7 @@ import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership, setMembershipRolesViaEventStore } from "../../tenant/testing.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { INITIAL_SIGNUP_ROLES } from "../seeding.ts";
-import { AuthHandlers, AuthQueries } from "../web/constants.ts";
+import { AuthHandlers } from "../web/constants.ts";
 import { answerOf, authStackForSuite, bearer, unusedEmail } from "./auth-stage.ts";
 
 const NEW_PASSWORD = "another-horse-battery-2026";
@@ -46,7 +41,7 @@ const checkMfaStatus = mfaStatusCheckerFromFeature(mfaFeature);
 let nextCheckFails = false;
 const sessions = createLateBoundHolder<SessionCallbacks>("session-callbacks");
 
-const { stack, login, mailedToken } = authStackForSuite({
+const { stack, post, login, mailedToken, accountInNewTenant, switchTenant } = authStackForSuite({
   mails: true,
   features: [createAuthFoundationFeature(), createSessionsFeature(), mfaFeature],
   auth: {
@@ -72,20 +67,6 @@ const { stack, login, mailedToken } = authStackForSuite({
     mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
     mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
     switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
-    invite: {
-      acceptHandler: AuthHandlers.inviteAccept,
-      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      infoHandler: AuthQueries.inviteInfo,
-    },
-    signup: {
-      requestHandler: AuthHandlers.signupRequest,
-      confirmHandler: AuthHandlers.signupConfirm,
-    },
-    passwordReset: {
-      requestHandler: AuthHandlers.requestPasswordReset,
-      confirmHandler: AuthHandlers.resetPassword,
-    },
   },
 });
 
@@ -122,21 +103,12 @@ const SETUP_STEP = { ...NOTHING, mfaSetupRequired: true, tokens: ["string preaut
 const CHALLENGE = { ...NOTHING, mfaRequired: true, tokens: ["string challengeToken"] };
 const SESSION = { answer: "200", tokens: ["string token"], cookies: true };
 
-const post = (path: string, payload: object) =>
-  postAnonymously(stack, `/api/auth/${path}`, payload);
-
 const tokenOf = async (user: SessionUser) =>
   stack.jwt.sign(await withMintedSession(sessions.get().sessionCreator, user));
 
-const switchFrom = async (user: SessionUser, tenantId: TenantId) =>
-  stack.http.raw("POST", "/api/auth/switch-tenant", { tenantId }, bearer(await tokenOf(user)));
-
-const accountIn = async (options?: AccountOptions) =>
-  storedAccount(stack, { tenants: [await storedTenant(stack)], ...options });
-
 /** One account, as a member of its first tenant and as an admin of its second. */
 async function memberAndAdmin() {
-  const member = await accountIn();
+  const member = await accountInNewTenant();
   const admin = { ...member, tenantId: await storedTenant(stack), roles: ["Admin"] };
   await seedTenantMembership(stack.db, { ...admin, userId: admin.id });
   return { member, admin };
@@ -179,7 +151,7 @@ describe("a login without the factor that the tenant demands of everyone", () =>
     ["with", "de-DE"],
     ["without", undefined],
   ])("leads through the setup to a session, %s a stored locale", async (_case, locale) => {
-    const account = await accountIn({ locale });
+    const account = await accountInNewTenant({ locale });
     const { id: userId, tenantId, email } = account;
     const system = createSystemUser(tenantId);
     const policy = requiredPolicy("all");
@@ -203,7 +175,7 @@ describe("a login without the factor that the tenant demands of everyone", () =>
   });
 
   test("counts as fresh once the factor is enrolled", async () => {
-    const { email } = await accountIn({ roles: ["Admin"] });
+    const { email } = await accountInNewTenant({ roles: ["Admin"] });
     expectFreshPasswordSignIn((await enrollAfter(await login(email))).claims);
   });
 });
@@ -212,7 +184,7 @@ describe("a tenant switch", () => {
   // An old session must not renew itself through a switch: no sign-in came before the factor.
   test("to an admin role without a factor asks for the setup and is not fresh", async () => {
     const { member, admin } = await memberAndAdmin();
-    const response = await switchFrom(member, admin.tenantId);
+    const response = await switchTenant(await tokenOf(member), admin.tenantId);
     expect(await handedOut(response)).toEqual(SETUP_STEP);
     const { claims } = await enrollAfter(response);
     expect(claims.tenantId).toBe(admin.tenantId);
@@ -223,7 +195,7 @@ describe("a tenant switch", () => {
     const { member, admin } = await memberAndAdmin();
     const secret = await enrolledSecret(admin);
 
-    const response = await switchFrom(member, admin.tenantId);
+    const response = await switchTenant(await tokenOf(member), admin.tenantId);
 
     expect(await handedOut(response)).toEqual(CHALLENGE);
     const { challengeToken } = await response.json();
@@ -237,12 +209,14 @@ describe("a tenant switch", () => {
 
   test("to a member role gives the session directly", async () => {
     const { member, admin } = await memberAndAdmin();
-    expect(await handedOut(await switchFrom(admin, member.tenantId))).toEqual(SESSION);
+    expect(await handedOut(await switchTenant(await tokenOf(admin), member.tenantId))).toEqual(
+      SESSION,
+    );
   });
 
   test("to a foreign tenant hands out nothing", async () => {
     const { member } = await memberAndAdmin();
-    const response = await switchFrom(member, await storedTenant(stack));
+    const response = await switchTenant(await tokenOf(member), await storedTenant(stack));
     expect(await handedOut(response)).toEqual({ ...NOTHING, answer: "403 not_a_member" });
   });
 
@@ -265,7 +239,7 @@ describe("renewing the session of a device", () => {
   const deviceAfter = async (response: Response) => deviceOf((await response.json()).token);
 
   test("ends when the user gets a role that demands a factor", async () => {
-    const { id: userId, tenantId, email } = await accountIn();
+    const { id: userId, tenantId, email } = await accountInNewTenant();
     const device = await deviceAfter(await login(email));
     const before = await renew(device);
     expect(before.status).toBe(200);
@@ -279,7 +253,7 @@ describe("renewing the session of a device", () => {
   });
 
   test("goes on for an admin who has a factor", async () => {
-    const { email } = await accountIn({ roles: ["Admin"] });
+    const { email } = await accountInNewTenant({ roles: ["Admin"] });
     const { token } = await enrollAfter(await login(email));
     const renewed = await renew(await deviceOf(token));
     expect(renewed.status).toBe(200);
@@ -287,14 +261,14 @@ describe("renewing the session of a device", () => {
   });
 
   test("goes on for an admin who signed in with a passkey", async () => {
-    const admin = await accountIn({ roles: ["Admin"] });
+    const admin = await accountInNewTenant({ roles: ["Admin"] });
     const signedInAt = Math.floor(Date.now() / 1000);
     const token = await tokenOf({ ...admin, signedInAt, signInMethod: "passkey" });
     expect((await renew(await deviceOf(token))).status).toBe(200);
   });
 
   test("works with the same secret after a failed check", async () => {
-    const device = await deviceAfter(await login((await accountIn()).email));
+    const device = await deviceAfter(await login((await accountInNewTenant()).email));
     nextCheckFails = true;
     expect(await answerOf(await renew(device))).toBe("500 internal_error");
     expect((await renew(device)).status).toBe(200);
@@ -303,7 +277,7 @@ describe("renewing the session of a device", () => {
 
 /** The link of an invitation into a new tenant. */
 async function invitationFor(email: string, role = "Admin"): Promise<string> {
-  const inviter = await accountIn({ roles: ["Admin"] });
+  const inviter = await accountInNewTenant({ roles: ["Admin"] });
   await stack.http.writeOk(AuthHandlers.inviteCreate, { email, role }, inviter);
   return mailedToken();
 }
@@ -354,7 +328,7 @@ describe("a new account", () => {
     const email = unusedEmail();
     const payload = { token: await signupFor(email), password: NEW_PASSWORD };
     const write = { type: AuthHandlers.signupConfirm, payload };
-    const signedIn = await stack.http.write(write.type, payload, await accountIn());
+    const signedIn = await stack.http.write(write.type, payload, await accountInNewTenant());
     expect(signedIn.status).toBe(403);
     expect((await postAnonymously(stack, "/api/write", write)).status).toBe(401);
     expect(await usersWith(email)).toHaveLength(0);
@@ -370,7 +344,7 @@ test("accepting an invitation with the password and enrolling counts as fresh", 
 
 describe("a mailed password reset", () => {
   test("gives no session, and the next login still asks for the factor", async () => {
-    const admin = await accountIn({ roles: ["Admin"] });
+    const admin = await accountInNewTenant({ roles: ["Admin"] });
     await enrolledSecret(admin);
     expect((await post("request-password-reset", { email: admin.email })).status).toBe(200);
 
@@ -383,7 +357,7 @@ describe("a mailed password reset", () => {
   test.each(["signup-request", "request-password-reset"])(
     "and a signup do not tell registered addresses: %s",
     async (path) => {
-      const admin = await accountIn({ roles: ["Admin"] });
+      const admin = await accountInNewTenant({ roles: ["Admin"] });
       await enrolledSecret(admin);
       const known = await post(path, { email: admin.email });
       const unknown = await post(path, { email: unusedEmail() });

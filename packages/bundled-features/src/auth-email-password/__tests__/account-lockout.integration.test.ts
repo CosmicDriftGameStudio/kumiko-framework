@@ -4,7 +4,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { postAnonymously, storedAccount } from "../../__tests__/account-stage.ts";
 import { getLockoutState } from "../lockout-store.ts";
 import { signUnlockToken } from "../unlock-token.ts";
-import { AuthErrors, AuthHandlers } from "../web/constants.ts";
+import { AuthErrors } from "../web/constants.ts";
 import { answerOf, answersInTurn, authStackForSuite, REFUSED, unusedEmail } from "./auth-stage.ts";
 
 const MAX_ATTEMPTS = 3;
@@ -18,12 +18,6 @@ const { stack, sentMails, login, signIn } = authStackForSuite({
   auth: {
     accountLockout: { maxFailedAttempts: MAX_ATTEMPTS, lockoutDurationMinutes: LOCK_MINUTES },
     accountUnlock: { hmacSecret: UNLOCK_SECRET, tokenTtlMinutes: 15, appUrl: UNLOCK_URL },
-  },
-  authConfig: {
-    accountUnlock: {
-      requestHandler: AuthHandlers.requestAccountUnlock,
-      confirmHandler: AuthHandlers.confirmAccountUnlock,
-    },
   },
 });
 
