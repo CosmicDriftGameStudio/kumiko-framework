@@ -6,24 +6,17 @@ import type { ReactNode } from "react";
 import { REFERENCE_COMBOBOX_LIMIT } from "../../hooks/reference-limits.ts";
 import { useReferenceLookup } from "../../hooks/use-reference-lookup.ts";
 import { DispatcherProvider } from "../../index.ts";
+import { showForm } from "./_action-form-stage.tsx";
 import { liveEvents } from "./_kumiko-screen-helpers.tsx";
 import { picker, pickerShows } from "./_picker-stage.tsx";
 import { editScreen, entityWith, mount } from "./_render-edit-stage.tsx";
-import {
-  act,
-  click,
-  createMockDispatcher,
-  mountScreen,
-  render,
-  screen,
-  waitFor,
-} from "./test-utils.tsx";
+import { act, click, createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const LIST = "catalog:query:widget:list";
 const OPTIONS = "catalog:query:widget-options";
 const WIDGET_COUNT = REFERENCE_COMBOBOX_LIMIT + 10;
 const LAST = `widget-${WIDGET_COUNT}`;
-const widget = { type: "reference", entity: "catalog:widget", labelField: "name" };
+const widget = { type: "reference", entity: "catalog:widget", labelField: "name" } as const;
 
 type Asked = {
   readonly limit?: number;
@@ -131,23 +124,12 @@ function NameProbe(): ReactNode {
 
 describe("a linked record renamed by someone else", () => {
   test("shows its new name while the open options keep their order", async () => {
-    let page = [
-      { id: "w1", name: "Alpha" },
-      { id: "w2", name: "Beta" },
-      { id: "w3", name: "Gamma" },
-    ];
+    let page = ["Alpha", "Beta", "Gamma"].map((name, index) => ({ id: `w${index + 1}`, name }));
     const live = liveEvents();
-    mountScreen(
+    showForm(
+      { fields: { assignee: widget }, urlPrefillFields: ["assignee"] },
       {
-        id: "assign",
-        type: "actionForm",
-        handler: "app:write:assign",
-        fields: { assignee: { type: "reference", entity: "catalog:widget", labelField: "name" } },
-        layout: { sections: [{ fields: ["assignee"] }] },
-        urlPrefillFields: ["assignee"],
-      },
-      {
-        nav: { searchParams: { assignee: "w2" } },
+        params: { assignee: "w2" },
         frame: live.frame,
         answers: {
           [LIST]: ({ filters }: Asked) =>

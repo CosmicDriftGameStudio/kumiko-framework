@@ -6,14 +6,13 @@ import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
 import { stripDisabledFeaturesFromAppSchema } from "../strip-disabled-features-from-app-schema.ts";
 import { stripUnreadableRelatedLists } from "../strip-unreadable-related-lists.ts";
-import type { DashboardScreenDefinition } from "../types/screen.ts";
+import type { DashboardScreenDefinition as Board } from "../types/screen.ts";
 import { featureOf, idsOf } from "./_schema-fixtures.ts";
-import { listScreen, screenOf, stubQuery, textEntity } from "./boot-fixtures.ts";
+import { listScreen, projectionDetail, screenOf, stubQuery, textEntity } from "./boot-fixtures.ts";
 
-const board = (
-  id: string,
-  rest: Partial<DashboardScreenDefinition> = {},
-): DashboardScreenDefinition => ({ id, type: "dashboard", panels: [], ...rest });
+function board(id: string, rest: Partial<Board> = {}): Board {
+  return { id, type: "dashboard", panels: [], ...rest };
+}
 
 const lockedBoard = (feature: string, fallback: string) =>
   board("locked", {
@@ -85,32 +84,25 @@ describe("stripDisabledFeaturesFromAppSchema", () => {
 });
 
 describe("stripUnreadableRelatedLists", () => {
-  const related = (name: "docs" | "notes") =>
-    ({ kind: "relatedList", query: `akte:query:unit:${name}`, columns: ["id"] }) as const;
+  const related = (id: "docs" | "notes") => {
+    const query = `akte:query:unit:${id}`;
+    return { id, title: id, kind: "relatedList", query, columns: ["id"] } as const;
+  };
+  const metric = (tab: "docs" | "notes") =>
+    ({ field: "openCount", label: `m.${tab}`, navigate: { tab } }) as const;
   const feature = defineFeature("akte", (r) => {
     r.entity(textEntity("unit", ["name"]));
     r.queryHandler(stubQuery("unit:detail"));
     r.queryHandler(stubQuery("unit:docs", { access: { roles: ["Admin"] } }));
     r.queryHandler(stubQuery("unit:notes"));
-    r.screen({
-      id: "unit-detail",
-      type: "projectionDetail",
-      query: "akte:query:unit:detail",
-      metrics: [
-        { field: "openCount", label: "m.docs", navigate: { tab: "docs" } },
-        { field: "openCount", label: "m.notes", navigate: { tab: "notes" } },
-      ],
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "main", title: "Main", fields: ["name"] },
-          { id: "docs", title: "Docs", ...related("docs") },
-          { id: "notes", title: "Notes", ...related("notes") },
-        ],
-      },
-    });
-    const expandableRow = { title: "Docs", ...related("docs") };
-    r.screen(listScreen("unit-list", "unit", ["name"], { expandableRow }));
+    const main = { id: "main", title: "Main", fields: ["name"] };
+    r.screen(
+      projectionDetail("unit-detail", "akte:query:unit:detail", [], {
+        metrics: [metric("docs"), metric("notes")],
+        layout: { mode: "tabs", sections: [main, related("docs"), related("notes")] },
+      }),
+    );
+    r.screen(listScreen("unit-list", "unit", ["name"], { expandableRow: related("docs") }));
   });
   const registry = createRegistry([feature]);
   const schema = buildAppSchema(registry);
@@ -124,10 +116,8 @@ describe("stripUnreadableRelatedLists", () => {
 
     const detail = detailOf(stripped);
     expect(detail.layout.sections.map((section) => section.id)).toStrictEqual(["main", "notes"]);
-    expect(detail.metrics?.map((metric) => metric.navigate)).toStrictEqual([
-      undefined,
-      { tab: "notes" },
-    ]);
+    const metricLinks = detail.metrics?.map(({ navigate }) => navigate);
+    expect(metricLinks).toStrictEqual([undefined, { tab: "notes" }]);
     expect(screenOf(screensOf(stripped), "unit-list", "entityList").expandableRow).toBeUndefined();
     expect(JSON.stringify(schema)).toBe(before);
   });

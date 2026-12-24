@@ -7,7 +7,7 @@ import { hasAccess } from "../../engine/access.ts";
 import { defineFeature } from "../../engine/define-feature.ts";
 import { hostRoleAllowsRead } from "../../engine/entity-list-runtime-options.ts";
 import { createEntity, createTextField } from "../../engine/factories.ts";
-import type { FeatureRegistrar } from "../../engine/index.ts";
+import type { FeatureRegistrar, Registry } from "../../engine/index.ts";
 import { projectQueryLiveEntities } from "../../engine/project-query-live-entities.ts";
 import { createRegistry } from "../../engine/registry.ts";
 import { createTestUser } from "../../seeding/seed-users.ts";
@@ -62,9 +62,13 @@ const demoRegistry = (...queries: readonly Query[]) =>
     });
   });
 
+const liveEntitiesOf = (registry: Registry) => projectQueryLiveEntities(registry, "demo");
+
 const ANONYMOUS = { roles: ["anonymous"] };
 const ADMIN = { roles: ["Admin"] };
+const publicCurrent: Query = { name: "current", access: ANONYMOUS };
 const adminTotal: Query = { name: "total", access: ADMIN, liveSources: [SUMMARY] };
+const publicTotal: Query = { ...adminTotal, access: ANONYMOUS };
 
 describe("signals an anonymous connection receives", () => {
   test.each<[string, Query[], string[]]>([
@@ -75,10 +79,7 @@ describe("signals an anonymous connection receives", () => {
     ],
     [
       "nothing from an entity name in the query name alone",
-      [
-        { name: "thing:list", access: ANONYMOUS },
-        { name: "current", access: ANONYMOUS },
-      ],
+      [{ ...publicCurrent, name: "thing:list" }, publicCurrent],
       [],
     ],
     [
@@ -90,11 +91,7 @@ describe("signals an anonymous connection receives", () => {
       ],
       [],
     ],
-    [
-      "the source of an anonymously callable query",
-      [{ ...adminTotal, access: ANONYMOUS }],
-      [SUMMARY],
-    ],
+    ["the source of an anonymously callable query", [publicTotal], [SUMMARY]],
     ["no source of a signed-in only query", [adminTotal], []],
   ])("%s", (_label, queries, entities) => {
     expect([...collectAnonymousLiveEntities(demoRegistry(...queries))]).toEqual(entities);
@@ -104,7 +101,7 @@ describe("signals an anonymous connection receives", () => {
 describe("live declarations at boot", () => {
   test("names that nothing registered are refused, a registered projection is accepted", () => {
     const liveEntities = ["Thing"];
-    expect(() => demoRegistry({ name: "current", access: ANONYMOUS, liveEntities })).toThrow(
+    expect(() => demoRegistry({ ...publicCurrent, liveEntities })).toThrow(
       /demo:query:current.*liveEntities "Thing"/,
     );
     expect(() => demoRegistry({ ...adminTotal, liveSources: ["summary-typo"] })).toThrow(
@@ -116,9 +113,7 @@ describe("live declarations at boot", () => {
   test("liveIfMounted counts registered names and skips the ones of a feature left out", () => {
     const liveIfMounted = ["thing", SUMMARY, "ticket-of-another-feature"];
     const registry = demoRegistry({ name: "total", access: ADMIN, liveIfMounted });
-    expect(projectQueryLiveEntities(registry, "demo")).toEqual({
-      "demo:query:total": ["thing", SUMMARY],
-    });
+    expect(liveEntitiesOf(registry)).toEqual({ "demo:query:total": ["thing", SUMMARY] });
     expect(collectEntityReadAccess(registry).get(SUMMARY)).toEqual([ADMIN]);
   });
 
@@ -133,9 +128,7 @@ describe("live declarations at boot", () => {
         apply: { [started.name]: async () => {} },
       });
     });
-    expect(projectQueryLiveEntities(registry, "demo")).toEqual({
-      "demo:query:plan": ["subscription"],
-    });
+    expect(liveEntitiesOf(registry)).toEqual({ "demo:query:plan": ["subscription"] });
     expect(collectEntityReadAccess(registry).get("subscription")).toEqual([ADMIN]);
     // No row rule exists for the stream, so no role counts as reading every row of it.
     expect(collectEntityRowReadMaps(registry).get("subscription")).toEqual({});
@@ -162,7 +155,7 @@ describe("the access rules a live source opens", () => {
     const registry = demoRegistry(adminTotal);
     expect(collectEntityReadAccess(registry).get(SUMMARY)).toEqual([ADMIN]);
     expect(collectEntityQueryAccess(registry).has(SUMMARY)).toBe(false);
-    expect(projectQueryLiveEntities(registry, "demo")["demo:query:total"]).toEqual([SUMMARY]);
+    expect(liveEntitiesOf(registry)["demo:query:total"]).toEqual([SUMMARY]);
   });
 
   test("none for a dispatchOnly query", () => {
@@ -176,11 +169,7 @@ describe("entity names that fold to one aggregate type", () => {
   // the implicit projection name, across features it does not.
   const acrossFeatures = (...names: readonly string[]) =>
     createRegistry(
-      names.map((name, index) =>
-        defineFeature(`collide${index}`, (r) => {
-          r.entity(entity(name));
-        }),
-      ),
+      names.map((name, index) => defineFeature(`collide${index}`, (r) => r.entity(entity(name)))),
     );
 
   test("fail loudly, distinct names pass, also when one is camelCase", () => {

@@ -8,23 +8,24 @@ import {
 } from "../../components/form-pending-uploads.tsx";
 import { EmbeddedFileCell } from "../primitives/embedded-file-cell.tsx";
 import { showForm } from "./_action-form-stage.tsx";
+import { submitForm } from "./_render-edit-stage.tsx";
 import { click, fireEvent, mountScreen, render, screen, waitFor } from "./test-utils.tsx";
+
+const texts = {
+  "demo.section.same": "Positionen",
+  "demo:entity:__action-form__:field:lines": "Positionen",
+};
 
 test.each([
   ["screen-reader only when it equals the section title", "demo.section.same", true],
-  ["visible when the section title differs", "demo.section.other", false],
+  ["visible when the section title differs", "Rechnungsinhalt", false],
 ])("the list label is %s", async (_name, title, isScreenReaderOnly) => {
   showForm(
     {
       fields: { lines: { type: "embedded", multiple: true, schema: { text: { type: "text" } } } },
       layout: { sections: [{ title, fields: ["lines"] }] },
     },
-    {
-      translate: (key) => {
-        if (key === "demo.section.other") return "Rechnungsinhalt";
-        return key === "demo.section.same" || key.endsWith("lines") ? "Positionen" : key;
-      },
-    },
+    { texts },
   );
   const label = (await screen.findByTestId("field-lines")).querySelector("label");
   expect(label?.textContent).toContain("Positionen");
@@ -66,12 +67,11 @@ describe("embedded list min-items rejection", () => {
     );
     return screen.findByTestId("field-lines");
   }
-  const submitForm = () => fireEvent.submit(screen.getByTestId("render-edit-form"));
   const minMessagesIn = (field: Element) => field.textContent?.match(/\(minimum: 1\)/g)?.length;
 
   test("empty list: shows once, the derived total outside the layout adds no banner", async () => {
     const field = await showRejectedBy("lines", "netTotal");
-    submitForm();
+    await submitForm();
     await waitFor(() => expect(minMessagesIn(field)).toBe(1));
     expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
   });
@@ -80,7 +80,7 @@ describe("embedded list min-items rejection", () => {
     const field = await showRejectedBy("lines");
     await click(screen.getByTestId(/empty-add$/));
     expect(screen.queryByTestId(/empty-add$/)).toBeNull();
-    submitForm();
+    await submitForm();
     await waitFor(() => expect(minMessagesIn(field)).toBe(1));
   });
 });
