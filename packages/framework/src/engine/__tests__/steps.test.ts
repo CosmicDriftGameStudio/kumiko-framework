@@ -237,6 +237,11 @@ describe("unsafe projection steps", () => {
     ["unsafeProjectionUpsert", entityTable, { on: ["id"], row: { id: "x" } }],
     ["unsafeProjectionUpsert", snapshotsTable, { on: ["id"], row: { id: "x" } }],
     ["unsafeProjectionDelete", projection, { where: { tenantId: otherTenant } }],
+    [
+      "unsafeProjectionUpsert",
+      projection,
+      { on: ["tenantId", "externalId"], row: { tenantId: otherTenant, externalId: "e1" } },
+    ],
   ])(
     "%s refuses an entity table, an event-store table and a foreign tenant",
     async (...testRow) => {
@@ -281,7 +286,7 @@ describe("unsafe projection steps", () => {
 
   test("upsert updates every column but the conflict key", async () => {
     const { ctx, unsafe, statement } = setup("tenant");
-    const args = { on: ["tenantId", "externalId"], row: { ...row, label: "hello" } };
+    const args = { on: ["tenantId", "externalId"], row: { ...row, tenantId, label: "hello" } };
     await runStep("unsafeProjectionUpsert", { table: projection, ...args }, ctx);
 
     expect(unsafe).toHaveBeenCalledTimes(1);
@@ -290,7 +295,7 @@ describe("unsafe projection steps", () => {
     expect(sqlText).toMatch(/ON CONFLICT \("tenant_id", "external_id"\) DO UPDATE SET/);
     expect(sqlText).toMatch(/SET "label" = \$/);
     expect(sqlText).not.toMatch(/SET .*"external_id" = \$/);
-    expect(params).toEqual(["t1", "e1", "hello", "hello"]);
+    expect(params).toEqual([tenantId, "e1", "hello", "hello"]);
   });
 
   test.each([
