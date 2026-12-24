@@ -289,6 +289,34 @@ describe("with encrypted personal data", () => {
     expect(await selectMany(stack.db, noteTable)).toHaveLength(1);
     expect(await search.search(tenantId, body, { filterType: "note" })).toEqual([]);
   });
+
+  // Hooks that look a person up by e-mail find nothing once the key is gone.
+  test("a search outage at the last purge keeps the key, so the next run repeats everything", async () => {
+    const alice = await dueMember();
+    const stranger = userOfNewTenant(["Member"]);
+    await create(notes, stranger, { authorId: alice.id, body: "kept" });
+    let purges = 0;
+    const failing: SearchAdapter = {
+      ...stack.search,
+      removeBatch: async (...args) => {
+        if (args[0] !== stranger.tenantId) return stack.search.removeBatch?.(...args);
+        purges += 1;
+        if (purges === 2) throw new Error("search is down");
+      },
+    };
+    const key = () =>
+      configuredPiiSubjectKms()?.getKey({ kind: "user", userId: alice.id }, { requestId: "test" });
+    const { errors, processedUserIds } = await runForget({ searchAdapter: failing });
+    expect({ purges, failed: errors.length, processedUserIds }).toEqual({
+      purges: 2,
+      failed: 1,
+      processedUserIds: [],
+    });
+    expect(await key()).toBeDefined();
+
+    await forgets(alice, { searchAdapter: failing });
+    await expect(key()).rejects.toBeInstanceOf(KeyErasedError);
+  });
 });
 
 describe("a hook that needs the database of every tenant", () => {

@@ -56,7 +56,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { runInSystemRowLevelSecurityScope } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import {
-  purgeSearchDocumentsAfterKeyErase,
+  purgeSearchDocumentsAfterConsumerTurn,
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
 import type { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -501,18 +501,14 @@ async function forgetUserInTransaction(
       userId,
       eraseReason: "user-data-rights:forget",
     };
-    await kms.eraseKey({ kind: "user", userId }, erasure);
-    // The user's own erasure reaches every tenant, like the hooks above; pii/record-key-one-owner keeps these keys to the user's data.
-    for (const { subject: recordSubject } of ownedRecordSubjects) {
-      await kms.eraseKey(recordSubject, erasure);
-    }
     if (run.searchAdapter) {
-      // eraseSubjectData purged while the key lived; a row the hooks left alone was indexable until now.
+      // A row the hooks left alone was indexable again after the purge of eraseSubjectData. Before the
+      // erase: hooks that look the user up by e-mail find nothing when a failed purge is retried after it.
       for (const subject of [
         { kind: "user", userId } as const,
         ...ownedRecordSubjects.map((owned) => owned.subject),
       ]) {
-        await purgeSearchDocumentsAfterKeyErase(
+        await purgeSearchDocumentsAfterConsumerTurn(
           tx,
           registry.features,
           run.searchAdapter,
@@ -520,6 +516,11 @@ async function forgetUserInTransaction(
           subject,
         );
       }
+    }
+    await kms.eraseKey({ kind: "user", userId }, erasure);
+    // The user's own erasure reaches every tenant, like the hooks above; pii/record-key-one-owner keeps these keys to the user's data.
+    for (const { subject: recordSubject } of ownedRecordSubjects) {
+      await kms.eraseKey(recordSubject, erasure);
     }
   }
 

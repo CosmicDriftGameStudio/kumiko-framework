@@ -7,7 +7,7 @@ export { collectSearchableFieldNames } from "./configure-tenant-index.ts";
 export { createInMemorySearchAdapter } from "./in-memory-adapter.ts";
 export { isEntitySearchable } from "./is-entity-searchable.ts";
 export {
-  purgeSearchDocumentsAfterKeyErase,
+  purgeSearchDocumentsAfterConsumerTurn,
   purgeSearchDocumentsForSubject,
 } from "./purge-subject.ts";
 export { reindexEntity } from "./reindex-entity.ts";

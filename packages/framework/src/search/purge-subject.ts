@@ -187,10 +187,11 @@ export async function purgeSearchDocumentsForSubject(
 }
 
 /**
- * The purge for after `eraseKey`. A turn of the search consumer that decrypted before the erase may
- * still write plaintext, so this waits for it to end; a later turn finds the key erased.
+ * The purge next to `eraseKey`. A turn of the search consumer that decrypted before the erase may
+ * still write plaintext, so this waits for it to end and keeps the next turn waiting until `db`
+ * commits. Run it before the erase when the caller repeats everything after a failed purge.
  */
-export async function purgeSearchDocumentsAfterKeyErase(
+export async function purgeSearchDocumentsAfterConsumerTurn(
   ...args: Parameters<typeof purgeSearchDocumentsForSubject>
 ): Promise<void> {
   const [db] = args;

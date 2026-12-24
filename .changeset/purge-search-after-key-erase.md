@@ -9,6 +9,6 @@ Erased personal data no longer stays findable when the search index was being wr
 feature: framework
 type: fix
 title: No plaintext of an erased person is left in the search index
-detail: The search consumer decrypts first and writes later. When a person's key was erased in between, the purge ran before that write and the plaintext stayed searchable. After the key erase the purge now waits for a running turn of the search consumer (`purgeSearchDocumentsAfterKeyErase`). The cleanup of user-data-rights purged only before the erase; it now purges after it as well.
+detail: The search consumer decrypts first and writes later. When a person's key was erased in between, the purge ran before that write and the plaintext stayed searchable. The purge next to the key erase now waits for a running turn of the search consumer (`purgeSearchDocumentsAfterConsumerTurn`). The cleanup of user-data-rights purges once more right before it erases the key, so a search outage at that point leaves the key and the next run repeats the whole cleanup.
 migration: None. An index that may hold such a document is cleaned by a reindex, which skips fields whose key is erased.
 -->
