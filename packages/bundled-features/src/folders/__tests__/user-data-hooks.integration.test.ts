@@ -1,91 +1,50 @@
-// folderAssignmentExportHook — GDPR export must not surface cleared
-// (soft-deleted) folder-assignment rows. Regression (658/3): the hook read
-// via selectMany without an isDeleted filter — folderAssignmentEntity is
-// softDelete: true, so a cleared assignment (clear-folder) still had a row
-// in read_folder_assignments and rode along in the export.
-//
-// set-folder/clear-folder verify that entityType names a registered entity and
-// that the host row is visible to the caller, so the two credits below are a
-// real registered fixture. The assertion is about the export hook's isDeleted
-// filter, not about ownership — the fixture is deliberately unrestricted.
+import { expect, test } from "bun:test";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  folderAssignmentDeleteHook,
+  folderAssignmentExportHook,
+  folderDeleteHook,
+} from "../user-data-hooks.ts";
+import { foldersStage } from "./folders-stage.ts";
 
-import { beforeAll, describe, expect, test } from "bun:test";
+const { stack, createFolder, filedDoc, folders, stored, unfile } = foldersStage();
 
-import { buildEntityTable, createTenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowsViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
-import { folderAssignmentExportHook } from "../user-data-hooks.ts";
-
-const CREDIT_TABLE = "folders_export_test_credits";
-const creditEntity = createEntity({
-  name: "credit",
-  table: CREDIT_TABLE,
-  fields: {
-    name: createTextField({
-      required: true,
-      maxLength: 64,
-      personal: false,
-      reason: "technical_reference",
-    }),
-  },
-});
-const hostFixturesFeature = defineFeature("folders-export-test-host-fixtures", (r) => {
-  r.entity(creditEntity);
+const hookContext = ({ tenantId, id: userId }: SessionUser) => ({
+  db: createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
+  registry: stack.registry,
+  tenantId,
+  userId,
 });
 
-const CREDIT_KEPT = "d0000000-0000-4000-8000-000000000001";
-const CREDIT_CLEARED = "d0000000-0000-4000-8000-000000000002";
+test("the export holds the filed doc, not the one that was unfiled", async () => {
+  const admin = userOfNewTenant();
+  const folderId = await createFolder(admin);
+  const kept = await filedDoc(admin, folderId);
+  const unfiled = await filedDoc(admin, folderId);
+  expect(await unfile(admin, unfiled)).toBe("200");
 
-const admin = createTestUser({ roles: ["TenantAdmin"] });
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createFoldersFeature({ parents: ["credit"] }), hostFixturesFeature],
-}));
-
-beforeAll(async () => {
-  await seedRowsViaEventStore(stack.db, buildEntityTable(creditEntity), [
-    { id: CREDIT_KEPT, tenantId: admin.tenantId, name: "kept" },
-    { id: CREDIT_CLEARED, tenantId: admin.tenantId, name: "cleared" },
-  ]);
+  const exported = await folderAssignmentExportHook(hookContext(admin));
+  expect(exported?.entity).toBe("folder-assignment");
+  expect(exported?.rows).toMatchObject([{ entityId: kept, folderId }]);
 });
 
-describe("folderAssignmentExportHook", () => {
-  test("excludes a cleared (soft-deleted) assignment from the export", async () => {
-    const folder = await stack.http.writeOk<{ id: string }>(
-      FoldersHandlers.createFolder,
-      { name: "Active loans" },
-      admin,
-    );
+// Folders have no owner column: forgetting one user of a shared tenant keeps the others' folders.
+test.each([
+  ["multi-user", "delete", 1],
+  ["single-user", "anonymize", 1],
+  ["single-user", "delete", 0],
+] as const)("in a %s tenant the strategy %s leaves %d folder", async (tenantModel, how, left) => {
+  const [admin, stranger] = [userOfNewTenant(), userOfNewTenant()];
+  for (const user of [admin, stranger]) await filedDoc(user, await createFolder(user));
 
-    await stack.http.writeOk(
-      FoldersHandlers.setFolder,
-      { folderId: folder.id, entityType: "credit", entityId: CREDIT_KEPT },
-      admin,
-    );
-    await stack.http.writeOk(
-      FoldersHandlers.setFolder,
-      { folderId: folder.id, entityType: "credit", entityId: CREDIT_CLEARED },
-      admin,
-    );
-    // clear-folder soft-deletes the assignment row (isDeleted: true).
-    await stack.http.writeOk(
-      FoldersHandlers.clearFolder,
-      { entityType: "credit", entityId: CREDIT_CLEARED },
-      admin,
-    );
+  const ctx = { ...hookContext(admin), tenantModel };
+  await folderDeleteHook(ctx, how);
+  await folderAssignmentDeleteHook(ctx, how);
 
-    const snippet = await folderAssignmentExportHook({
-      db: createTenantDb({ db: stack.db, tenantId: admin.tenantId, mode: "tenant" }),
-      registry: stack.registry,
-      tenantId: admin.tenantId,
-      userId: admin.id,
-    });
-
-    expect(snippet).not.toBeNull();
-    const entityIds = (snippet?.rows ?? []).map((r) => r["entityId"]);
-    expect(entityIds).toContain(CREDIT_KEPT);
-    expect(entityIds).not.toContain(CREDIT_CLEARED);
-  });
+  expect(await folders(admin)).toHaveLength(left);
+  expect(await stored(admin)).toHaveLength(left);
+  expect(await folders(stranger)).toHaveLength(1);
+  expect(await stored(stranger)).toHaveLength(1);
 });
