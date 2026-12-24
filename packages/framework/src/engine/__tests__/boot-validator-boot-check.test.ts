@@ -1,161 +1,159 @@
-// r.bootCheck(fn) — feature-declared mount invariants, checked at boot.
-// Mirrors the prompt-store trap: a feature with
-// PII-annotated fields was mounted without its required companion feature,
-// and nothing caught it at boot. The conditional-invariant tests below
-// reproduce that shape: the check only fails when the feature actually has
-// PII fields AND the companion is missing — a bare "is X mounted" check
-// would already be covered by r.requires and wouldn't justify this API.
-
 import { describe, expect, test } from "bun:test";
+import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
+import type { FeatureDefinition } from "@cosmicdrift/kumiko-types/feature";
+import * as z from "zod";
+import { table as pgTable, text, uuid } from "../../db/dialect.ts";
 import { BootValidationError } from "../boot-validator/boot-rule.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
+import { defineWriteHandler } from "../define-handler.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import { createRegistry } from "../index.ts";
+import { stepsPipeline } from "../pipeline.ts";
+import { booting, violationsOf } from "./boot-fixtures.ts";
+import { plaintextText } from "./plaintext-fields.ts";
 
-// Messages of the r.bootCheck violations only: the fixtures here are not meant to satisfy every other boot rule.
-function bootCheckMessages(features: Parameters<typeof validateBoot>[0]): string[] {
-  try {
+const boot =
+  (...features: FeatureDefinition[]) =>
+  () =>
     validateBoot(features);
-  } catch (e) {
-    if (e instanceof BootValidationError) {
-      return e.violations.filter((v) => v.check === "runFeatureBootCheck").map((v) => v.message);
-    }
-    throw e;
-  }
-  return [];
-}
-
-const requiresUserDataHook = (features: readonly { readonly name: string }[]) =>
-  features.some((f) => f.name === "user-data-hook");
-
-const promptStore = () =>
-  defineFeature("prompt-store", (r) => {
-    const promptFields = {
-      text: createTextField({
-        personal: "self",
-        find: "none",
-      }),
-    };
-    r.entity(createEntity({ name: "prompt", fields: promptFields }));
-    r.bootCheck(({ features }) => {
-      // Conditional on this feature's own shape (has a pii field), closed
-      // over from setup — r.requires({ features: ["user-data-hook"] }) can't express that.
-      const hasPiiField = Object.values(promptFields).some((field) => field.pii);
-      if (hasPiiField && !requiresUserDataHook(features)) {
-        throw new Error("prompt-store has PII fields but no user-data-hook feature is mounted");
-      }
-    });
+type BootCheck = Parameters<Parameters<Parameters<typeof defineFeature>[1]>[0]["bootCheck"]>[0];
+const checking = (name: string, ...checks: BootCheck[]) =>
+  defineFeature(name, (r) => {
+    for (const check of checks) r.bootCheck(check);
   });
 
-describe("r.bootCheck / validateFeatureBootChecks", () => {
-  test("no bootChecks registered → no-op", () => {
-    const noop = defineFeature("noop", () => {});
-    expect(bootCheckMessages([noop])).toEqual([]);
-  });
+// The fixtures are not meant to satisfy every other boot rule.
+const bootCheckMessages = (...features: FeatureDefinition[]) =>
+  violationsOf(boot(...features))
+    .filter(({ check }) => check === "runFeatureBootCheck")
+    .map(({ message }) => message);
 
-  test("conditional invariant satisfied (companion mounted) → boot succeeds", () => {
-    const userDataHook = defineFeature("user-data-hook", () => {});
-    expect(bootCheckMessages([userDataHook, promptStore()])).toEqual([]);
-  });
+const failing = (message: string) => () => {
+  throw new Error(message);
+};
 
-  test("conditional invariant violated (PII field, no companion) → boot fails with feature-prefixed message", () => {
-    const [message, ...rest] = bootCheckMessages([promptStore()]);
-    expect(rest).toEqual([]);
-    expect(message).toContain("[Feature prompt-store]");
-    expect(message).toContain(
-      "prompt-store has PII fields but no user-data-hook feature is mounted",
-    );
-  });
-
-  test("a message ending in a period gets no doubled punctuation", () => {
-    const feature = defineFeature("period-check", (r) => {
-      r.bootCheck(() => {
-        throw new Error("X is missing.");
-      });
-    });
-    expect(bootCheckMessages([feature])).toEqual([
-      "[Feature period-check] r.bootCheck failed: X is missing.",
-    ]);
-  });
-
-  test("no PII field → boot succeeds even without the companion", () => {
-    const noPiiFields = { text: createTextField({ personal: false, reason: "test_fixture" }) };
-    const noPii = defineFeature("prompt-store-no-pii", (r) => {
-      r.entity(createEntity({ name: "note", fields: noPiiFields }));
+describe("r.bootCheck", () => {
+  // A mount rule that depends on the feature's own shape, which r.requires cannot express.
+  const promptStore = (field: ReturnType<typeof createTextField>) =>
+    defineFeature("prompt-store", (r) => {
+      r.entity(createEntity({ name: "prompt", fields: { text: field } }));
       r.bootCheck(({ features }) => {
-        const hasPiiField = Object.values(noPiiFields).some((field) => field.pii);
-        if (hasPiiField && !requiresUserDataHook(features)) {
-          throw new Error("unreachable in this test");
+        if (field.pii && !features.some(({ name }) => name === "user-data-hook")) {
+          throw new Error("prompt-store has PII fields but no user-data-hook feature is mounted");
         }
       });
     });
-    expect(bootCheckMessages([noPii])).toEqual([]);
+  const piiText = createTextField({ personal: "self", find: "none" });
+  const userDataHook = defineFeature("user-data-hook", () => {});
+
+  test("a conditional mount rule fails only while its condition holds", () => {
+    expect(bootCheckMessages(promptStore(piiText))).toEqual([
+      "[Feature prompt-store] r.bootCheck failed: prompt-store has PII fields but no user-data-hook feature is mounted",
+    ]);
+    expect(bootCheckMessages(userDataHook, promptStore(piiText))).toEqual([]);
+    expect(bootCheckMessages(promptStore(plaintextText))).toEqual([]);
+    expect(bootCheckMessages(userDataHook)).toEqual([]);
   });
 
-  test("every failing bootCheck of a feature is reported, in order", () => {
+  test("every failing check is reported in order, a final period is not doubled", () => {
     const calls: string[] = [];
-    const feature = defineFeature("multi-check", (r) => {
-      r.bootCheck(() => {
-        calls.push("first");
-        throw new Error("first check failed");
-      });
-      r.bootCheck(() => {
-        calls.push("second");
-      });
-      r.bootCheck(() => {
-        calls.push("third");
-        throw new Error("third check failed");
-      });
-    });
-    expect(bootCheckMessages([feature])).toEqual([
-      "[Feature multi-check] r.bootCheck failed: first check failed",
+    const feature = checking(
+      "multi-check",
+      failing("X is missing."),
+      () => calls.push("second"),
+      failing("third check failed"),
+    );
+    expect(bootCheckMessages(feature)).toEqual([
+      "[Feature multi-check] r.bootCheck failed: X is missing.",
       "[Feature multi-check] r.bootCheck failed: third check failed",
     ]);
-    expect(calls).toEqual(["first", "second", "third"]);
+    expect(calls).toEqual(["second"]);
   });
 
-  test("ctx.features exposes every mounted feature, not just the declaring one", () => {
-    const a = defineFeature("feature-a", () => {});
-    let seenNames: string[] = [];
-    const b = defineFeature("feature-b", (r) => {
-      r.bootCheck(({ features }) => {
-        seenNames = features.map((f) => f.name);
-      });
+  test("a check sees every mounted feature", () => {
+    let seen: string[] = [];
+    const declaring = checking("feature-b", ({ features }) => {
+      seen = features.map(({ name }) => name);
     });
-    bootCheckMessages([a, b]);
-    expect(seenNames).toEqual(["feature-a", "feature-b"]);
+    bootCheckMessages(
+      defineFeature("feature-a", () => {}),
+      declaring,
+    );
+    expect(seen).toEqual(["feature-a", "feature-b"]);
   });
-});
 
-describe("r.bootCheck failure classification", () => {
-  test("a TypeError inside a bootCheck surfaces as itself, not as a boot-check finding", () => {
-    const buggy = defineFeature("buggy-check", (r) => {
-      r.bootCheck(() => {
-        const nothing = undefined as unknown as { foo: string };
-        void nothing.foo;
-      });
+  test("a TypeError inside a check surfaces as itself, not as a finding", () => {
+    const buggy = checking("buggy-check", () => {
+      const nothing = undefined as unknown as { foo: string };
+      void nothing.foo;
     });
-    expect(() => validateBoot([buggy])).toThrow(TypeError);
+    expect(boot(buggy)).toThrow(TypeError);
   });
 
   test("a nested BootValidationError keeps its own violations", () => {
-    const nested = new BootValidationError([
-      { ruleId: "nav/screen-unregistered", check: "inner", message: "inner broke" },
-      { ruleId: "nav/screen-unregistered", check: "inner", message: "inner broke too" },
-    ]);
-    const forwarding = defineFeature("forwarding-check", (r) => {
-      r.bootCheck(() => {
-        throw nested;
-      });
+    const violations = ["inner broke", "inner broke too"].map(
+      (message) => ({ ruleId: "nav/screen-unregistered", check: "inner", message }) as const,
+    );
+    const forwarding = checking("forwarding-check", () => {
+      throw new BootValidationError(violations);
     });
-    try {
-      validateBoot([forwarding]);
-    } catch (e) {
-      expect(e).toBeInstanceOf(BootValidationError);
-      if (!(e instanceof BootValidationError)) throw e;
-      expect(e.violations.map((v) => v.message)).toEqual(["inner broke", "inner broke too"]);
-      return;
-    }
-    throw new Error("expected BootValidationError");
+    expect(violationsOf(boot(forwarding))).toEqual(violations);
   });
+});
+
+describe("trigger.catchUp with maxPerTenant", () => {
+  const replaying = (maxPerTenant: JobDefinition["maxPerTenant"]) => () =>
+    createRegistry([
+      defineFeature("replay-cap", (r) => {
+        const ping = r.defineEvent("ping", z.object({}), { piiFields: "none" });
+        r.job({
+          name: "on-ping",
+          trigger: { on: ping.name, catchUp: true },
+          runIn: "worker",
+          maxPerTenant,
+          handler: async () => {},
+        });
+      }),
+    ]);
+
+  test("rejects onLimit skip, which is also what a plain number means", () => {
+    for (const cap of [2, { limit: 2, onLimit: "skip" } as const]) {
+      expect(replaying(cap)).toThrow(/catchUp with maxPerTenant onLimit "skip"/);
+      expect(replaying(cap)).toThrow(/replay must not discard history/);
+    }
+  });
+
+  test("accepts onLimit defer and no cap", () => {
+    expect(replaying({ limit: 2, onLimit: "defer" })).not.toThrow();
+    expect(replaying(undefined)).not.toThrow();
+  });
+});
+
+test("unsafeProjectionUpsert boots only on a table declared via r.requires.projection", () => {
+  const table = pgTable("boot_allowlist_audit_log", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    message: text("message").notNull(),
+  });
+  const writing = (...declared: string[]) =>
+    booting("boot-allowlist", (r) => {
+      for (const name of declared) r.requires.projection(name);
+      r.writeHandler(
+        defineWriteHandler({
+          name: "log",
+          schema: z.object({ msg: z.string() }),
+          access: { roles: ["User"] },
+          perform: stepsPipeline<{ msg: string }, { ok: true }>(({ event, r }) => [
+            r.step.unsafeProjectionUpsert({
+              table,
+              on: ["id"],
+              row: () => ({ message: event.payload.msg }),
+            }),
+            r.step.return({ isSuccess: true as const, data: { ok: true } }),
+          ]),
+        }),
+      );
+    });
+  expect(writing()).toThrow(/did not declare it via r\.requires\.projection/);
+  expect(writing("boot_allowlist_audit_log")).not.toThrow();
 });

@@ -1,7 +1,14 @@
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import type { DashboardScreenDefinition } from "../types/screen.ts";
+import { stubQuery, stubWrite, translate } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
+
+export type Panel = DashboardScreenDefinition["panels"][number];
+export type Extra = Record<string, unknown>;
+
+/** The translation key of a dashboard text, e.g. `text("range:7d")`. */
+export const text = (key: string) => `demo:dashboard:${key}`;
 
 export const STAT_PANEL = {
   kind: "stat",
@@ -11,67 +18,38 @@ export const STAT_PANEL = {
   valueField: "count",
 } as const;
 
+export const LATEST = {
+  id: "latest",
+  label: text("panel:latest"),
+  query: "demo:query:incident:latest",
+} as const;
+
+const TRANSLATED = `panel:open-incidents panel:latest col:name group:net-worth group:net-worth-sub
+  filter:region range:7d range:30d range:1y range:max scope:badge scope:notice chart:subtitle
+  chart:empty chart:empty-hint action:send marker:payoff unit:ms`;
+
+// One cast for all panels, because many cases feed the validator deliberately invalid shapes.
+export const panelOf = (fields: object): Panel => fields as Panel;
+export const stat = (extra: Extra = {}) => panelOf({ ...STAT_PANEL, ...extra });
+export const list = (extra: Extra = {}) =>
+  panelOf({ kind: "list", ...LATEST, columns: ["name"], ...extra });
+export const chart = (kind: string, extra: Extra = {}) =>
+  panelOf({ kind: "chart", ...LATEST, chart: kind, ...extra });
+export const statGroup = (extra: Extra = {}) =>
+  panelOf({ kind: "stat-group", id: "kpis", stats: [STAT_PANEL], ...extra });
+
 export function dashboardFeature(
   panels: DashboardScreenDefinition["panels"],
-  filter?: DashboardScreenDefinition["filter"],
-  extra: Partial<
-    Pick<
-      DashboardScreenDefinition,
-      | "timeRange"
-      | "scope"
-      | "record"
-      | "actions"
-      | "refresh"
-      | "headerSubtitle"
-      | "headerNavigation"
-      | "headerActions"
-    >
-  > = {},
+  extra: Partial<DashboardScreenDefinition> = {},
 ) {
   return defineFeature("demo", (r) => {
     registerStubQueryHandler(r, "folder:list");
-    r.queryHandler({
-      name: "incident:open-count",
-      schema: z.object({}),
-      handler: async () => ({ count: 3 }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.queryHandler({
-      name: "incident:latest",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.writeHandler({
-      name: "recheck",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.screen({
-      id: "overview",
-      type: "dashboard",
-      panels,
-      ...(filter !== undefined && { filter }),
-      ...extra,
-    });
-    r.translations({
-      keys: {
-        "screen:overview.title": { de: "Übersicht", en: "Overview" },
-        "demo:dashboard:panel:open-incidents": { de: "Offene Vorfälle", en: "Open incidents" },
-        "demo:dashboard:panel:latest": { de: "Neueste", en: "Latest" },
-        "demo:dashboard:col:name": { de: "Name", en: "Name" },
-        "demo:dashboard:group:net-worth": { de: "Net Worth", en: "Net Worth" },
-        "demo:dashboard:filter:region": { de: "Region", en: "Region" },
-        "demo:dashboard:range:7d": { de: "7 Tage", en: "7 days" },
-        "demo:dashboard:range:30d": { de: "30 Tage", en: "30 days" },
-        "demo:dashboard:scope:badge": { de: "Alle Tenants", en: "All tenants" },
-        "demo:dashboard:scope:notice": { de: "Hinweis", en: "Notice" },
-        "demo:dashboard:chart:subtitle": { de: "7 Tage", en: "7 days" },
-        "demo:dashboard:chart:empty": { de: "Leer", en: "Empty" },
-        "demo:dashboard:chart:empty-hint": { de: "Später", en: "Later" },
-        "demo:dashboard:action:send": { de: "Senden", en: "Send" },
-      },
-    });
+    r.queryHandler(stubQuery("incident:open-count"));
+    r.queryHandler(stubQuery("incident:latest"));
+    const outputSchema = z.object({ state: z.string() });
+    r.queryHandler(stubQuery("portfolio:state", { outputSchema }));
+    r.writeHandler(stubWrite("recheck"));
+    r.screen({ id: "overview", type: "dashboard", panels, ...extra });
+    translate(r, "screen:overview.title", ...TRANSLATED.split(/\s+/).map(text));
   });
 }
