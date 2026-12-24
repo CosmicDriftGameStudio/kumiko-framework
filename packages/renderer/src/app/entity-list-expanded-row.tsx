@@ -1,8 +1,11 @@
-import type { RowActionDrawer } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  EntityListScreenDefinition,
+  RowActionDrawer,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { RelatedListSection } from "../components/related-list-section.tsx";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
-import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
+import { useOptionalDispatcher, useQueryHub } from "../context/dispatcher-context.tsx";
 import type {
   EditRelatedListSectionViewModel,
   ListRowViewModel,
@@ -16,6 +19,7 @@ import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
 import { useNav } from "./nav.tsx";
 import { buildRecordActions } from "./record-actions.ts";
 import { useReturnHost } from "./return-to.tsx";
+import { refetchAfterWrite } from "./row-actions.ts";
 
 // A native detail page keeps the render function from the tap, so the sub-list
 // subscribes to the epoch itself instead of getting its value as a prop.
@@ -35,6 +39,25 @@ export function createExpansionEpoch() {
       };
     },
   };
+}
+
+// Resolves only once the open sub-lists answered too, an arrange step builds on their order.
+export function useRefreshWithSubLists(
+  expandableRow: EntityListScreenDefinition["expandableRow"],
+  refreshRows: () => Promise<void>,
+): () => Promise<void> {
+  const queryHub = useQueryHub();
+  const subListQuery = expandableRow?.query;
+  return useCallback(async () => {
+    // Both reloads start in the same pass: a sub-list on the outer list's query then joins the
+    // running request instead of replacing it.
+    await Promise.all([
+      refreshRows(),
+      subListQuery === undefined
+        ? undefined
+        : refetchAfterWrite(() => queryHub.reloadType(subListQuery)),
+    ]);
+  }, [refreshRows, subListQuery, queryHub]);
 }
 
 // Content of an entityList row's expansion area: the row's record is the

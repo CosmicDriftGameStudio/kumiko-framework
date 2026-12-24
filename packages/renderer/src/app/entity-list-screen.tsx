@@ -8,7 +8,7 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { ListGroupPageBridges } from "../components/list-group-page-bridges.tsx";
 import { RenderList } from "../components/render-list.tsx";
-import { useOptionalDispatcher, useQueryHub } from "../context/dispatcher-context.tsx";
+import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { useIsEmbeddedScreen } from "../context/embedded-screen-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
@@ -24,7 +24,11 @@ import { useAppFeatures } from "./app-features-context.tsx";
 import { type ArrangeApi, ArrangeProvider, useArrangeApi } from "./arrange-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
-import { createExpansionEpoch, EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
+import {
+  createExpansionEpoch,
+  EntityListExpandedRow,
+  useRefreshWithSubLists,
+} from "./entity-list-expanded-row.tsx";
 import { resolveEntityFacetSpecs } from "./entity-list-facet-specs.ts";
 import {
   displayPropsFor,
@@ -67,7 +71,6 @@ import {
   findRowClickAction,
   isRowActionDisabled,
   navigateActionSearchParams,
-  refetchAfterWrite,
   runDrawerRowAction,
 } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
@@ -263,6 +266,18 @@ function useTrashView({
       ? translate("kumiko.list.trash.retention", { days: retentionDays })
       : undefined;
   return { trashRowActions, trashHint };
+}
+
+// `narrowed` is what the user changed; a default filter hides rows too.
+function listNarrowing(
+  namedFilterActive: boolean,
+  { q, filters }: { readonly q: string; readonly filters: Parameters<typeof isListNarrowed>[1] },
+  defaultFilters: Parameters<typeof isListNarrowed>[2],
+): { readonly narrowed: boolean; readonly hidesRows: boolean } {
+  return {
+    narrowed: namedFilterActive || isListNarrowed(q, filters, defaultFilters),
+    hidesRows: namedFilterActive || isListNarrowed(q, filters),
+  };
 }
 
 // Expandable rows: open state is keyed by row id, so it survives refetch,
@@ -543,19 +558,7 @@ function EntityListBody({
   }, [refreshFacetCounts, refreshListAfterWrite, refetchCreateCap, screen.createCap]);
   // Bumped after a drawer submit or a title-row action so open sub-lists reload.
   const [expansionEpoch] = useState(createExpansionEpoch);
-  const queryHub = useQueryHub();
-  const subListQuery = screen.expandableRow?.query;
-  // Resolves only once the open sub-lists answered too, an arrange step builds on their order.
-  const refreshAfterRowAction = useCallback(async () => {
-    // Both reloads start in the same pass: a sub-list on the outer list's query then joins the
-    // running request instead of replacing it.
-    await Promise.all([
-      refreshRowsAfterWrite(),
-      subListQuery === undefined
-        ? undefined
-        : refetchAfterWrite(() => queryHub.reloadType(subListQuery)),
-    ]);
-  }, [refreshRowsAfterWrite, subListQuery, queryHub]);
+  const refreshAfterRowAction = useRefreshWithSubLists(screen.expandableRow, refreshRowsAfterWrite);
   const [entityReferenceFacetOptions, setEntityReferenceFacetOptions] = useState<
     Record<string, ReferenceFacetState>
   >({});
@@ -744,10 +747,11 @@ function EntityListBody({
     onWriteSuccess: refreshRowsAfterWrite,
   });
 
-  const narrowed =
-    activeNamedFilter !== undefined || isListNarrowed(urlState.q, urlState.filters, defaultFilters);
-  // A default filter hides rows too, although the user narrowed nothing.
-  const hidesRows = activeNamedFilter !== undefined || isListNarrowed(urlState.q, urlState.filters);
+  const { narrowed, hidesRows } = listNarrowing(
+    activeNamedFilter !== undefined,
+    urlState,
+    defaultFilters,
+  );
   const storedOrderShown = showsStoredOrder({
     infinite: useInfinite,
     hasMore: listRows.infinite?.hasMore,
