@@ -450,7 +450,7 @@ describe("writes during a rebuild", () => {
   // Ids are assigned before the commit, so an id BELOW the drained cursor can commit late;
   // the fenced count re-check has to notice and replay the full log again.
   test("one with a lower id committed late is recovered under the fence", async () => {
-    const lateWrite = await heldOpen(stage.db, (tx) =>
+    await using lateWrite = await heldOpen(stage.db, (tx) =>
       stage.append("item.created", { db: tx, payload: { groupId: groupA } }),
     );
     await appendItems(groupB, 1);

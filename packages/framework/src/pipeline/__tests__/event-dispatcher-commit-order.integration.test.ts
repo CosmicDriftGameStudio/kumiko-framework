@@ -28,7 +28,7 @@ const gapsClose = (dispatcher: EventDispatcher, consumer: Observer) =>
 test("an event whose transaction commits late is still delivered", async () => {
   const consumer = observer("commitorder:late");
   const dispatcher = await stage.dispatcherFor([consumer]);
-  const low = await heldOpen(stage.db, (tx) => add("A", tx));
+  await using low = await heldOpen(stage.db, (tx) => add("A", tx));
   await stage.appendWidget("B");
   expect((await dispatcher.runOnce()).processed).toBe(1);
   expect(consumer.seen).toEqual(["B"]);
@@ -82,7 +82,7 @@ test("skipPoisonEvent skips the failed event, not a late writer in a pending gap
   const consumer = observer("commitorder:skip-poison");
   consumer.poison.add("P");
   const dispatcher = await stage.dispatcherFor([consumer], { maxAttempts: 1 });
-  const low = await heldOpen(stage.db, (tx) => add("A", tx));
+  await using low = await heldOpen(stage.db, (tx) => add("A", tx));
   await stage.appendWidget("B");
   expect((await dispatcher.runOnce()).processed).toBe(1);
   expect(await stage.pendingGapsOf(consumer)).not.toEqual([]);

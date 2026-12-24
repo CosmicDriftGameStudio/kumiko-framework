@@ -176,15 +176,12 @@ describe("the rebuilt rows", () => {
 });
 
 test("a lower id still uncommitted during the replay is delivered live, exactly once", async () => {
-  const lowerId = await heldOpen(stage.db, (db) => record(BILLED, "frank", 1_00, { db }));
+  await using lowerId = await heldOpen(stage.db, (db) => record(BILLED, "frank", 1_00, { db }));
   const visible = await record(BILLED, "frank", 100_00);
-  try {
-    expect((await stage.rebuild(BALANCE.name)).lastProcessedEventId).toBe(BigInt(visible.id));
-    expect(await balances()).toEqual([balance("frank", 100_00)]);
-    expect(await stage.pendingGapsOf(BALANCE)).not.toEqual([]);
-  } finally {
-    await lowerId.commit();
-  }
+  expect((await stage.rebuild(BALANCE.name)).lastProcessedEventId).toBe(BigInt(visible.id));
+  expect(await balances()).toEqual([balance("frank", 100_00)]);
+  expect(await stage.pendingGapsOf(BALANCE)).not.toEqual([]);
+  await lowerId.commit();
 
   await waitFor(
     async () => {

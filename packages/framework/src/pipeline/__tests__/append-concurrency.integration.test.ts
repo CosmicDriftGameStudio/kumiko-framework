@@ -66,10 +66,13 @@ describe("ctx.events.unsafeAppend", () => {
     });
     await firstAppended.arrive();
     const second = stage.attempt((ctx) => blindAppend(ctx, "second"));
-    await waitFor(async () => (await writersBlockedOnRowLock()).length > 0, {
-      delays: Array.from({ length: 100 }, () => 50),
-    });
-    firstMayCommit.resolve();
+    try {
+      await waitFor(async () => (await writersBlockedOnRowLock()).length > 0, {
+        delays: Array.from({ length: 100 }, () => 50),
+      });
+    } finally {
+      firstMayCommit.resolve();
+    }
 
     expect((await first).status).toBe(200);
     await expectVersionConflict(await second, 0);

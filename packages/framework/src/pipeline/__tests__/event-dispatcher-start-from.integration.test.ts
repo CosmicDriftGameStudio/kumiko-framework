@@ -59,18 +59,15 @@ describe("EventConsumer.startFrom", () => {
 
   test("'now' next to an uncommitted lower id records a gap and delivers it later", async () => {
     const consumer = observer("test:consumer:now-out-of-order", { startFrom: "now" });
-    const low = await heldOpen(stage.db, (tx) => add("low-id", tx));
+    await using low = await heldOpen(stage.db, (tx) => add("low-id", tx));
     const high = await add("high-id");
 
     const dispatcher = await stage.dispatcherFor([consumer]);
     const pass = async () => (await dispatcher.runOnce()).byConsumer[consumer.name];
-    try {
-      expect((await stage.stateOf(consumer))?.lastProcessedEventId).toBe(BigInt(high.id));
-      expect(await stage.pendingGapsOf(consumer)).not.toEqual([]);
-      expect(await pass()).toEqual({ processed: 0, failed: 0 });
-    } finally {
-      await low.commit();
-    }
+    expect((await stage.stateOf(consumer))?.lastProcessedEventId).toBe(BigInt(high.id));
+    expect(await stage.pendingGapsOf(consumer)).not.toEqual([]);
+    expect(await pass()).toEqual({ processed: 0, failed: 0 });
+    await low.commit();
 
     expect(await pass()).toEqual({ processed: 1, failed: 0 });
     expect(consumer.seen).toEqual(["low-id"]);
@@ -80,19 +77,16 @@ describe("EventConsumer.startFrom", () => {
   test("'now' takes over a consumer's gap and scans the ids above its cursor", async () => {
     const existing = observer("test:consumer:existing", { startFrom: "now" });
     const newcomer = observer("test:consumer:newcomer", { startFrom: "now" });
-    const low = await heldOpen(stage.db, (tx) => add("low", tx));
+    await using low = await heldOpen(stage.db, (tx) => add("low", tx));
     await add("anchor");
     await stage.dispatcherFor([existing]);
     expect(await stage.pendingGapsOf(existing)).toHaveLength(1);
 
-    const above = await heldOpen(stage.db, (tx) => add("above", tx));
+    await using above = await heldOpen(stage.db, (tx) => add("above", tx));
     await add("head");
     const dispatcher = await stage.dispatcherFor([newcomer]);
-    try {
-      expect(await stage.pendingGapsOf(newcomer)).toHaveLength(2);
-    } finally {
-      await Promise.all([low.commit(), above.commit()]);
-    }
+    expect(await stage.pendingGapsOf(newcomer)).toHaveLength(2);
+    await Promise.all([low.commit(), above.commit()]);
 
     await dispatcher.runOnce();
     expect([...newcomer.seen].sort()).toEqual(["above", "low"]);

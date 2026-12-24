@@ -384,10 +384,9 @@ export async function heldOpen(db: DbConnection, write: (tx: DbTx) => Promise<un
     await release.promise;
   });
   await Promise.race([written.promise, committed]);
-  return {
-    async commit(): Promise<void> {
-      release.resolve();
-      await committed;
-    },
+  const commit = async (): Promise<void> => {
+    release.resolve();
+    await committed;
   };
+  return { commit, [Symbol.asyncDispose]: commit };
 }
