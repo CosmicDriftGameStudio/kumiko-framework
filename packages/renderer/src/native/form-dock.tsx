@@ -52,8 +52,8 @@ export function DockArea({ children }: { readonly children: ReactNode }): ReactN
       enabled={Platform.OS === "ios"}
       keyboardVerticalOffset={Platform.OS === "ios" && Platform.isPad ? pageTop / 2 : pageTop}
       onLayout={({ nativeEvent: { layout } }) =>
-        // Its lower edge stays put when the keyboard pads it, so the first measure holds.
-        setBottomEdge((edge) => edge ?? layout.y + layout.height)
+        // The first layouts of a rising sheet are still too short; the keyboard's padding never moves this edge.
+        setBottomEdge((edge) => Math.max(edge ?? 0, layout.y + layout.height))
       }
     >
       <View testID="form-dock" style={[styles.dock, { paddingBottom: 8 + bottomInset }]}>
