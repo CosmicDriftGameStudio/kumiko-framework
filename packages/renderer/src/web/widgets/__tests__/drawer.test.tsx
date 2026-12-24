@@ -1,7 +1,19 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+// Drawer: panel classes per side and variant, width and resizing, phone layout, modality, focus.
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import { act, atViewportWidth, fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
+import {
+  act,
+  fireEvent,
+  render,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+} from "../../__tests__/test-utils.tsx";
 import { Drawer, type DrawerPanelProps } from "../drawer.tsx";
+import { stubsRestoredAfterEach } from "./_widget-stage.tsx";
+
+restoreViewportWidthAfterEach();
+const stubProperty = stubsRestoredAfterEach();
 
 type Props = Partial<DrawerPanelProps>;
 
@@ -27,6 +39,7 @@ const valueNow = () => screen.getByRole("separator").getAttribute("aria-valuenow
 const sized = (defaultWidthPx: number) => ({ defaultWidthPx, minWidthPx: 300, maxWidthPx: 500 });
 const RADIUS = "rounded-[2rem]";
 const HEADER_VAR = "--shell-header-height";
+const PHONE = 500;
 
 describe("Drawer", () => {
   test("renders title + content when open", () => {
@@ -68,7 +81,7 @@ describe("Drawer", () => {
       maximizeButton();
     });
 
-    test("the header keeps clear of the corner buttons, maximize moves into the free corner", () => {
+    test("the header clears the corner buttons, maximize moves into the free corner", () => {
       const header = () => document.querySelector('[data-slot="sheet-header"]');
       const { unmount } = render(drawer({ title: "Mail", resize: {} }));
       expect(maximizeButton().className).toContain("right-14");
@@ -196,18 +209,16 @@ describe("Drawer", () => {
       ["has a 600px minimum on a narrow viewport", 800, {}, "600"],
       ["defaultWidthPx beats the viewport formula", 3000, { defaultWidthPx: 600 }, "600"],
     ])("initial width %s", (_name, viewport, resize, expected) => {
-      atViewportWidth(viewport, () => {
-        renderDrawer({ side: "right", resize });
-        expect(valueNow()).toBe(expected);
-      });
+      setViewportWidth(viewport);
+      renderDrawer({ side: "right", resize });
+      expect(valueNow()).toBe(expected);
     });
 
     test("initial width is clamped to the max width when 37.5vw exceeds it", () => {
-      atViewportWidth(8000, () => {
-        renderDrawer({ side: "right", resize: {} });
-        expect(screen.getByRole("separator").getAttribute("aria-valuemax")).toBe("1000");
-        expect(valueNow()).toBe("1000");
-      });
+      setViewportWidth(8000);
+      renderDrawer({ side: "right", resize: {} });
+      expect(screen.getByRole("separator").getAttribute("aria-valuemax")).toBe("1000");
+      expect(valueNow()).toBe("1000");
     });
 
     test("side='right': ArrowLeft grows, ArrowRight shrinks", () => {
@@ -234,9 +245,9 @@ describe("Drawer", () => {
       const handle = screen.getByRole("separator");
       fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
       expect(valueNow()).toBe("500");
-      for (let i = 0; i < 20; i++) {
-        fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
-      }
+      Array.from({ length: 20 }, () =>
+        fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true }),
+      );
       expect(valueNow()).toBe("300");
     });
 
@@ -290,34 +301,6 @@ describe("Drawer", () => {
   });
 
   describe("narrow viewport", () => {
-    // Restore the exact descriptor, otherwise the mock leaks into later test files.
-    let originalDescriptor: PropertyDescriptor | undefined;
-
-    function mockMatchMedia(matches: boolean): void {
-      Object.defineProperty(window, "matchMedia", {
-        configurable: true,
-        writable: true,
-        value: (query: string) => ({
-          matches,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }),
-      });
-    }
-
-    beforeEach(() => {
-      originalDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
-    });
-
-    afterEach(() => {
-      if (originalDescriptor) {
-        Object.defineProperty(window, "matchMedia", originalDescriptor);
-      } else {
-        delete (window as unknown as { matchMedia?: unknown }).matchMedia;
-      }
-    });
-
     test.each<[string, Props, string[], string[]]>([
       [
         "full-screen classes replace the floating panel treatment",
@@ -338,19 +321,19 @@ describe("Drawer", () => {
         [HEADER_VAR],
       ],
     ])("narrow: %s", (_name, props, present, absent) => {
-      mockMatchMedia(true);
+      setViewportWidth(PHONE);
       expectClasses(renderDrawer(props), present, absent);
     });
 
     test('narrow with variant="flush": fullscreen unaffected, no inline width', () => {
-      mockMatchMedia(true);
+      setViewportWidth(PHONE);
       const content = renderDrawer({ side: "right", variant: "flush", width: 420 });
       expectClasses(content, ["inset-0", "w-full"], [RADIUS, "inset-y-8", "border-l"]);
       expect(content.style.width).toBe("");
     });
 
     test("narrow: panelClassName reaches the bottom sheet, not a full-screen panel", () => {
-      mockMatchMedia(true);
+      setViewportWidth(PHONE);
       const panelClassName = "max-h-[60vh]";
       const { rerender } = render(drawer({ side: "bottom", panelClassName }));
       expect(screen.getByTestId("drawer").className).toContain(panelClassName);
@@ -359,14 +342,13 @@ describe("Drawer", () => {
     });
 
     test("narrow with resize set: no inline width, no resize handle, no maximize button", () => {
-      mockMatchMedia(true);
+      setViewportWidth(PHONE);
       expect(renderDrawer({ side: "right", resize: {} }).style.width).toBe("");
       expect(screen.queryByRole("separator")).toBeNull();
       expect(screen.queryByRole("button", { name: maximize })).toBeNull();
     });
 
     test("wide (regression clamp): inline width and handle still present with resize set", () => {
-      mockMatchMedia(false);
       expect(renderDrawer({ side: "right", resize: sized(400) }).style.width).toBe("400px");
       screen.getByRole("separator");
     });
@@ -429,73 +411,30 @@ describe("Drawer", () => {
   describe("content inset of a non-modal side drawer", () => {
     const INSET_RIGHT = "--kumiko-drawer-inset-right";
     const INSET_LEFT = "--kumiko-drawer-inset-left";
-    const originals = new Map<string, PropertyDescriptor | undefined>();
-    let observerCallbacks: Array<() => void> = [];
+    let resizeSheet = (): void => {};
 
-    function stub(target: object, name: string, value: unknown): void {
-      originals.set(name, Object.getOwnPropertyDescriptor(target, name));
-      Object.defineProperty(target, name, { configurable: true, writable: true, value });
-    }
-
-    function restore(target: object, name: string): void {
-      const original = originals.get(name);
-      if (original) Object.defineProperty(target, name, original);
-      else delete (target as Record<string, unknown>)[name];
-    }
-
-    function mockLayout(narrow: boolean, layout: { left: number; width: number }): void {
-      stub(window, "matchMedia", (query: string) => ({
-        matches: narrow,
-        media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }));
-      stub(window, "innerWidth", 1280);
-      stub(HTMLElement.prototype, "offsetLeft", undefined);
-      Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
-        configurable: true,
-        get: () => layout.left,
-      });
-      Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
-        configurable: true,
-        get: () => layout.width,
-      });
+    function mockLayout(layout: { left: number; width: number }): void {
+      setViewportWidth(1280);
+      stubProperty(HTMLElement.prototype, "offsetLeft", { get: () => layout.left });
+      stubProperty(HTMLElement.prototype, "offsetWidth", { get: () => layout.width });
     }
 
     beforeEach(() => {
-      observerCallbacks = [];
-      stub(
-        globalThis,
-        "ResizeObserver",
-        class {
-          constructor(callback: () => void) {
-            observerCallbacks.push(callback);
-          }
-          observe(): void {}
-          disconnect(): void {}
-        },
-      );
-      originals.set(
-        "offsetWidth",
-        Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
-      );
-    });
-
-    afterEach(() => {
-      restore(window, "matchMedia");
-      restore(window, "innerWidth");
-      restore(globalThis, "ResizeObserver");
-      restore(HTMLElement.prototype, "offsetLeft");
-      restore(HTMLElement.prototype, "offsetWidth");
-      document.documentElement.style.removeProperty(INSET_RIGHT);
-      document.documentElement.style.removeProperty(INSET_LEFT);
+      const value = class {
+        constructor(callback: () => void) {
+          resizeSheet = callback;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      };
+      stubProperty(globalThis, "ResizeObserver", { writable: true, value });
     });
 
     const insetOf = (property: string): string =>
       document.documentElement.style.getPropertyValue(property);
 
     test("an open non-modal right drawer publishes its occupied width, closing removes it", () => {
-      mockLayout(false, { left: 880, width: 400 });
+      mockLayout({ left: 880, width: 400 });
       const view = render(drawer({ side: "right", modal: false }));
       expect(insetOf(INSET_RIGHT)).toBe("400px");
       expect(insetOf(INSET_LEFT)).toBe("");
@@ -506,35 +445,32 @@ describe("Drawer", () => {
 
     test("a resize of the sheet republishes the width, unmount removes it", () => {
       const layout = { left: 880, width: 400 };
-      mockLayout(false, layout);
+      mockLayout(layout);
       const view = render(drawer({ side: "right", modal: false }));
       layout.left = 780;
-      act(() => {
-        for (const callback of observerCallbacks) callback();
-      });
+      act(() => resizeSheet());
       expect(insetOf(INSET_RIGHT)).toBe("500px");
       view.unmount();
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
 
     test("a left drawer publishes the left inset", () => {
-      mockLayout(false, { left: 0, width: 360 });
+      mockLayout({ left: 0, width: 360 });
       renderDrawer({ side: "left", modal: false });
       expect(insetOf(INSET_LEFT)).toBe("360px");
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
 
-    test.each<[string, boolean, { left: number; width: number }, Props]>([
-      ["a modal drawer never publishes an inset", false, { left: 880, width: 400 }, {}],
-      [
-        "a narrow viewport keeps overlaying and publishes no inset",
-        true,
-        { left: 0, width: 1280 },
-        { modal: false },
-      ],
-    ])("%s", (_name, narrow, layout, props) => {
-      mockLayout(narrow, layout);
-      renderDrawer({ side: "right", ...props });
+    test("a modal drawer never publishes an inset", () => {
+      mockLayout({ left: 880, width: 400 });
+      renderDrawer({ side: "right" });
+      expect(insetOf(INSET_RIGHT)).toBe("");
+    });
+
+    test("on a narrow viewport the drawer overlays the page and publishes no inset", () => {
+      mockLayout({ left: 0, width: PHONE });
+      setViewportWidth(PHONE);
+      renderDrawer({ side: "right", modal: false });
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
   });

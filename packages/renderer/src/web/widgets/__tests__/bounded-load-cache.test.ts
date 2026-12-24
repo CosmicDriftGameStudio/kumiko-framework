@@ -1,30 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import { createBoundedLoadCache } from "../bounded-load-cache.ts";
 
+function cacheOf(maximum: number) {
+  const disposed: string[] = [];
+  const cache = createBoundedLoadCache<string>(maximum, (value) => disposed.push(value));
+  const load = (key: string) => cache.load(key, () => Promise.resolve(key));
+  const loadAndRelease = async (key: string) => {
+    await load(key);
+    cache.retain(key)();
+  };
+  return { cache, disposed, load, loadAndRelease };
+}
+
 describe("createBoundedLoadCache", () => {
   test("keeps two different sources side by side and reuses a cached load", async () => {
-    const disposed: string[] = [];
+    const { cache, disposed } = cacheOf(4);
     let loads = 0;
-    const { load: get } = createBoundedLoadCache<string>(4, (value) => disposed.push(value));
     const load = (value: string) => () => {
       loads += 1;
       return Promise.resolve(value);
     };
-    expect(await get("a", load("A"))).toBe("A");
-    expect(await get("b", load("B"))).toBe("B");
-    expect(await get("a", load("A2"))).toBe("A");
+    expect(await cache.load("a", load("A"))).toBe("A");
+    expect(await cache.load("b", load("B"))).toBe("B");
+    expect(await cache.load("a", load("A2"))).toBe("A");
     expect(loads).toBe(2);
     expect(disposed).toEqual([]);
   });
 
   test("a fifth source evicts and disposes only the oldest idle one", async () => {
-    const disposed: string[] = [];
-    const cache = createBoundedLoadCache<string>(4, (value) => disposed.push(value));
-    for (const key of ["a", "b", "c", "d"]) {
-      await cache.load(key, () => Promise.resolve(key));
-      cache.retain(key)();
-    }
-    await cache.load("e", () => Promise.resolve("e"));
+    const { cache, disposed, load, loadAndRelease } = cacheOf(4);
+    await loadAndRelease("a");
+    await loadAndRelease("b");
+    await loadAndRelease("c");
+    await loadAndRelease("d");
+    await load("e");
     await Promise.resolve();
     expect(disposed).toEqual(["a"]);
     let reloads = 0;
@@ -36,16 +45,13 @@ describe("createBoundedLoadCache", () => {
   });
 
   test("a retained entry is not evicted or disposed until its last user releases it", async () => {
-    const disposed: string[] = [];
-    const cache = createBoundedLoadCache<string>(2, (value) => disposed.push(value));
-    await cache.load("a", () => Promise.resolve("a"));
+    const { cache, disposed, load, loadAndRelease } = cacheOf(2);
+    await load("a");
     const releaseFirst = cache.retain("a");
     const releaseSecond = cache.retain("a");
-    for (const key of ["b", "c"]) {
-      await cache.load(key, () => Promise.resolve(key));
-      cache.retain(key)();
-    }
-    await cache.load("d", () => Promise.resolve("d"));
+    await loadAndRelease("b");
+    await loadAndRelease("c");
+    await load("d");
     await Promise.resolve();
     expect(disposed).not.toContain("a");
     expect(disposed).toEqual(["b", "c"]);
@@ -55,30 +61,30 @@ describe("createBoundedLoadCache", () => {
     expect(disposed).not.toContain("a");
 
     releaseSecond();
-    await cache.load("e", () => Promise.resolve("e"));
+    await load("e");
     await Promise.resolve();
     expect(disposed).toEqual(["b", "c", "a"]);
   });
 
-  test("documents loaded in one commit survive until their consumers have retained them", async () => {
-    const disposed: string[] = [];
-    const cache = createBoundedLoadCache<string>(4, (value) => disposed.push(value));
+  test("documents loaded in one commit survive until their consumers retain them", async () => {
+    const { cache, disposed, load } = cacheOf(4);
     const keys = ["a", "b", "c", "d", "e"];
-    await Promise.all(keys.map((key) => cache.load(key, () => Promise.resolve(key))));
+    await Promise.all(keys.map(load));
     await Promise.resolve();
     expect(disposed).toEqual([]);
 
-    for (const key of keys) cache.retain(key);
+    keys.map(cache.retain);
     await Promise.resolve();
     expect(disposed).toEqual([]);
   });
 
   test("entries nobody ever retained are still bounded at twice the maximum", async () => {
-    const disposed: string[] = [];
-    const cache = createBoundedLoadCache<string>(2, (value) => disposed.push(value));
-    for (const key of ["a", "b", "c", "d", "e"]) {
-      await cache.load(key, () => Promise.resolve(key));
-    }
+    const { disposed, load } = cacheOf(2);
+    await load("a");
+    await load("b");
+    await load("c");
+    await load("d");
+    await load("e");
     await Promise.resolve();
     expect(disposed).toEqual(["a"]);
   });

@@ -1,12 +1,9 @@
+// PhotoSlots: filled and empty slots, upload per slot, rejected files, camera capture.
 import { describe, expect, mock, test } from "bun:test";
-import { fireEvent, render, screen, waitFor } from "../../__tests__/test-utils.tsx";
+import type { ComponentProps } from "react";
+import { render, screen, waitFor } from "../../__tests__/test-utils.tsx";
 import { type PhotoSlotSpec, PhotoSlots } from "../photo-slots.tsx";
-import { UploadZone } from "../upload-zone.tsx";
-
-function pick(input: HTMLElement, files: readonly File[]): void {
-  Object.defineProperty(input, "files", { value: files, configurable: true });
-  fireEvent.change(input);
-}
+import { pick } from "./_widget-stage.tsx";
 
 const SLOTS: readonly PhotoSlotSpec[] = [
   { id: "front", label: "Front schräg", previewUrl: "blob:front", badge: "Titelbild" },
@@ -14,16 +11,13 @@ const SLOTS: readonly PhotoSlotSpec[] = [
   { id: "interior", label: "Innenraum" },
 ];
 
+const photos = (props: Partial<ComponentProps<typeof PhotoSlots>> = {}) => (
+  <PhotoSlots slots={SLOTS} onUpload={async () => {}} testId="photos" {...props} />
+);
+
 describe("PhotoSlots", () => {
   test("a filled slot shows its thumbnail and badge, an empty slot its shot label and hint", () => {
-    render(
-      <PhotoSlots
-        slots={SLOTS}
-        onUpload={async () => {}}
-        pickHint="Kamera oder Galerie"
-        testId="photos"
-      />,
-    );
+    render(photos({ pickHint: "Kamera oder Galerie" }));
     const front = screen.getByTestId("photos-slot-front");
     expect(front.getAttribute("data-filled")).toBe("true");
     expect(screen.getByRole("img", { name: "Front schräg" }).getAttribute("src")).toBe(
@@ -38,7 +32,7 @@ describe("PhotoSlots", () => {
   });
 
   test("the first slot spans the full row", () => {
-    render(<PhotoSlots slots={SLOTS} onUpload={async () => {}} testId="photos" />);
+    render(photos());
     expect(screen.getByTestId("photos-slot-front").parentElement?.className).toContain(
       "col-span-2",
     );
@@ -49,10 +43,10 @@ describe("PhotoSlots", () => {
 
   test("picking a photo uploads it for exactly that slot", async () => {
     const onUpload = mock(async (_slotId: string, _file: File) => {});
-    render(<PhotoSlots slots={SLOTS} onUpload={onUpload} testId="photos" />);
+    render(photos({ onUpload }));
     const photo = new File(["jpeg"], "side.jpg", { type: "image/jpeg" });
 
-    pick(screen.getByTestId("photos-slot-side-input"), [photo]);
+    pick(screen.getByTestId("photos-slot-side-input"), photo);
 
     await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(1));
     expect(onUpload.mock.calls[0]?.[0]).toBe("side");
@@ -60,18 +54,12 @@ describe("PhotoSlots", () => {
   });
 
   test("a failed upload shows the error under that slot only", async () => {
-    render(
-      <PhotoSlots
-        slots={SLOTS}
-        onUpload={async () => {
-          throw new Error("photo_limit_reached");
-        }}
-        testId="photos"
-      />,
-    );
-    pick(screen.getByTestId("photos-slot-interior-input"), [
-      new File(["jpeg"], "in.jpg", { type: "image/jpeg" }),
-    ]);
+    const onUpload = async () => {
+      throw new Error("photo_limit_reached");
+    };
+    render(photos({ onUpload }));
+    const photo = new File(["jpeg"], "in.jpg", { type: "image/jpeg" });
+    pick(screen.getByTestId("photos-slot-interior-input"), photo);
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("photo_limit_reached");
@@ -80,34 +68,21 @@ describe("PhotoSlots", () => {
 
   test("a non-image file is rejected before any upload", async () => {
     const onUpload = mock(async () => {});
-    render(<PhotoSlots slots={SLOTS} onUpload={onUpload} testId="photos" />);
-    pick(screen.getByTestId("photos-slot-side-input"), [
-      new File(["pdf"], "doc.pdf", { type: "application/pdf" }),
-    ]);
+    render(photos({ onUpload }));
+    const pdf = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
+    pick(screen.getByTestId("photos-slot-side-input"), pdf);
 
     expect((await screen.findByRole("alert")).textContent).toBe("File type not allowed");
     expect(onUpload).not.toHaveBeenCalled();
   });
 
   test("capture is forwarded only when set, so the gallery stays available by default", () => {
-    const { rerender } = render(
-      <PhotoSlots slots={SLOTS} onUpload={async () => {}} testId="photos" />,
-    );
-    expect(screen.getByTestId("photos-slot-side-input").hasAttribute("capture")).toBe(false);
-    rerender(
-      <PhotoSlots slots={SLOTS} onUpload={async () => {}} capture="environment" testId="photos" />,
-    );
+    const { rerender } = render(photos());
+    const input = screen.getByTestId("photos-slot-side-input");
+    expect(input.hasAttribute("capture")).toBe(false);
+    rerender(photos({ capture: "environment" }));
     expect(screen.getByTestId("photos-slot-side-input").getAttribute("capture")).toBe(
       "environment",
     );
-  });
-});
-
-describe("UploadZone capture", () => {
-  test("forwards capture to the file input", () => {
-    render(
-      <UploadZone title="Fotos" onUpload={async () => {}} capture="environment" testId="zone" />,
-    );
-    expect(screen.getByTestId("zone-input").getAttribute("capture")).toBe("environment");
   });
 });

@@ -1,25 +1,17 @@
+// AiTextField and AiTextArea: typing, ghost text, correct action, end action.
 import { describe, expect, mock, test } from "bun:test";
-import { type ReactElement, useState } from "react";
-import { DispatcherProvider } from "../../../index.ts";
+import { useState } from "react";
 import {
   createMockDispatcher,
   fireEvent,
   type MockQueryHandler,
-  render,
   screen,
   waitFor,
 } from "../../__tests__/test-utils.tsx";
 import { AiTextArea, AiTextField, type AiTextFieldProps } from "../ai-text-field.tsx";
+import { failure, renderWithDispatcher, success } from "./_widget-stage.tsx";
 
-function renderWithDispatcher(ui: ReactElement, query: MockQueryHandler) {
-  const dispatcher = createMockDispatcher({ query });
-  return render(<DispatcherProvider dispatcher={dispatcher}>{ui}</DispatcherProvider>);
-}
-
-// Real controlled-component loop: onChange feeds back into `value` so
-// Tab-accept sees the actually-typed text, not a stale prop. Plain
-// `mock()`-only setups (no state) can't exercise this — that's a test
-// bug we hit and fixed once already (see git history), keep it this way.
+// onChange feeds back into `value`, so Tab-accept sees the text actually typed, not a stale prop.
 function ControlledAiTextField(
   props: Omit<AiTextFieldProps, "value" | "onChange"> & {
     readonly initialValue: string;
@@ -54,19 +46,14 @@ function renderField(props: FieldProps, query: MockQueryHandler) {
       onChangeSpy={onChangeSpy}
       {...props}
     />,
-    query,
+    createMockDispatcher({ query }),
   );
   return onChangeSpy;
 }
 
-const textReply = (text: string) => async () => ({
-  isSuccess: true as const,
-  data: { type: "text", text, usage: { inputTokens: 1, outputTokens: 1 } },
-});
-const failing = async () => ({
-  isSuccess: false as const,
-  error: { code: "internal", httpStatus: 500, i18nKey: "errors.internal", message: "kaputt" },
-});
+const textReply = (text: string) => async () =>
+  success({ type: "text", text, usage: { inputTokens: 1, outputTokens: 1 } });
+const failing = async () => failure;
 
 const input = () => screen.getByTestId("title-input") as HTMLInputElement;
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
@@ -116,7 +103,7 @@ describe("AiTextField", () => {
     screen.getByTestId("title-input");
   });
 
-  test("correct action: opens dialog, runs immediately, apply calls onChange with the result", async () => {
+  test("correct action opens the dialog, runs at once and applies the result", async () => {
     const query = async (_type: string, payload: unknown) => {
       const mode = (payload as { mode: string }).mode;
       if (mode !== "correct") throw new Error(`unexpected mode ${mode}`);
@@ -146,18 +133,16 @@ describe("AiTextField ghost-text overlay — scroll sync", () => {
   const scrollInputTo = (left: number) =>
     Object.defineProperty(input(), "scrollLeft", { value: left, writable: true });
 
-  test("Tab/Escape aside: overlay mirrors the input's scrollLeft on an interactive scroll", async () => {
+  test("overlay mirrors the input's scrollLeft on an interactive scroll", async () => {
     const overlay = await renderGhostOverlay();
-    // Interactive scroll (e.g. arrow-key caret move) — caught by the onScroll handler.
     scrollInputTo(50);
     fireEvent.scroll(input());
     expect(overlay.scrollLeft).toBe(50);
   });
 
-  test("overlay resyncs on typing even without a `scroll` event (Chrome doesn't fire one for caret-follow auto-scroll)", async () => {
+  test("overlay resyncs on typing even without a scroll event", async () => {
     const overlay = await renderGhostOverlay();
-    // Chrome auto-scrolls to reveal the caret WITHOUT a `scroll` event; only the
-    // value/suggestion-keyed layout effect (not onScroll) can catch this.
+    // Chrome auto-scrolls to the caret WITHOUT a `scroll` event; only the layout effect catches it.
     scrollInputTo(120);
     type("the quick brown f");
     await shown("fox");
@@ -180,7 +165,7 @@ describe("AiTextArea", () => {
         completion={false}
         testId="body"
       />,
-      async () => ({ isSuccess: true, data: {} }),
+      createMockDispatcher({ query: async () => success({}) }),
     );
     const el = screen.getByTestId("body-input") as HTMLTextAreaElement;
     expect(el.tagName).toBe("TEXTAREA");
@@ -191,7 +176,7 @@ describe("AiTextArea", () => {
 describe("AiTextField endAction", () => {
   const dictate = { icon: <svg data-testid="mic" />, ariaLabel: "Dictate", onClick: () => {} };
 
-  test("renders an icon button inside the control and fires onClick without touching the value", () => {
+  test("an icon button inside the control fires onClick without touching the value", () => {
     const onClick = mock(() => {});
     const onChangeSpy = renderField(
       { ...PLAIN, initialValue: "Termin", endAction: { ...dictate, onClick } },
