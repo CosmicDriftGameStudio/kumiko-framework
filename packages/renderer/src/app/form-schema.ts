@@ -217,15 +217,17 @@ export function buildFormSchema(
     });
 }
 
-// Both schemas run on the same values and their issues are merged, so a
-// caller-supplied schema adds rules instead of replacing the field-derived ones.
+// Both schemas run on the same values: a caller-supplied schema adds rules instead of
+// replacing the field-derived ones. A field both report shows only the field-derived message:
+// for a cleared required field the caller's one usually repeats it as a length rule.
 // Not z.intersection: that would fail when the two parsed outputs cannot merge.
-export function allOfSchemas(first: z.ZodType, second: z.ZodType): z.ZodType {
+export function allOfSchemas(callerSchema: z.ZodType, fieldSchema: z.ZodType): z.ZodType {
   return z.unknown().superRefine((values, ctx) => {
-    for (const schema of [first, second]) {
-      const parsed = schema.safeParse(values);
-      if (parsed.success) continue;
-      for (const issue of parsed.error.issues) ctx.addIssue(asCustomIssue(issue));
-    }
+    const fieldIssues = fieldSchema.safeParse(values).error?.issues ?? [];
+    const reportedPaths = new Set(fieldIssues.map(({ path }) => path.join(".")));
+    const callerIssues = (callerSchema.safeParse(values).error?.issues ?? []).filter(
+      ({ path }) => !reportedPaths.has(path.join(".")),
+    );
+    for (const issue of [...callerIssues, ...fieldIssues]) ctx.addIssue(asCustomIssue(issue));
   });
 }
