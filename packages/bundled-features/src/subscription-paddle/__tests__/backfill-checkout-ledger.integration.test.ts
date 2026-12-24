@@ -1,259 +1,117 @@
 // The backfill-checkout-ledger job takes over Paddle checkouts opened by the release before the
 // checkout ledger: it ledgers the ones still carrying the old tenantBinding, keeps sweeping for an
-// hour after the first completed sweep, then stops calling Paddle. Paddle's API is the plugin's
-// `send` seam; the rest is the real stack with an injected clock.
+// hour after the first completed sweep, then stops calling Paddle.
 
-import { beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { expect, test } from "bun:test";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   createManualClock,
-  createTestEnvelopeCipher,
-  setupTestStackForSuite,
+  runJob,
+  storedEvents,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   paymentAggregateId,
   subscriptionAggregateId,
 } from "../../billing-foundation/aggregate-id.ts";
 import { CHECKOUT_OPENED_EVENT_QN } from "../../billing-foundation/events.ts";
-import { createBillingFoundationFeature } from "../../billing-foundation/feature.ts";
-import { paymentsProjectionTable } from "../../billing-foundation/projection.ts";
-import { createSubscriptionWebhookRoute } from "../../billing-foundation/webhook-handler.ts";
-import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
-import { createSubscriptionPaddleFeature } from "../feature.ts";
-import {
-  createSendMock,
-  envelope,
-  TEST_API_KEY,
-  TEST_WEBHOOK_SECRET,
-  webhookHeaders,
-} from "./paddle-test-kit.ts";
+import { ONE_OFF_PRICE, paddleSuite, purchase } from "./paddle-stage.ts";
 
-const JOB = "subscription-paddle:job:backfill-checkout-ledger";
-const PRICE_TO_TIER = { pri_pro: "pro" };
-const ONE_OFF_PRICE = "pri_topup";
 const clock = createManualClock(getTemporal().Now.instant());
-
-const legacySubscriptionTenant = testTenantId(9201);
-const legacyOneOffTenant = testTenantId(9202);
-const modernTenant = testTenantId(9203);
-
-const openTransactions = [
-  {
-    id: "txn_legacy_sub",
-    custom_data: {
-      tenantId: legacySubscriptionTenant,
-      tenantBinding: "binding-1",
-      consentId: "consent-9201",
-    },
-    items: [{ price: { id: "pri_pro" } }],
-  },
-  {
-    id: "txn_legacy_topup",
-    custom_data: { tenantId: legacyOneOffTenant, tenantBinding: "binding-2" },
-    items: [{ price: { id: ONE_OFF_PRICE } }],
-  },
-  {
-    id: "txn_modern",
-    custom_data: { tenantId: modernTenant },
-    items: [{ price: { id: "pri_pro" } }],
-  },
-];
-
-const paddle = createSendMock((call) =>
-  call.method === "GET" && new URL(call.url).pathname.endsWith("/transactions")
-    ? { body: { data: openTransactions, meta: { pagination: { has_more: false } } } }
-    : { body: {} },
-);
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  const resolver = createConfigResolver({ cipher: encryption });
-  const masterKeyProvider = createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-    },
-  });
-
-  return {
-    features: [
-      ...tenantLifecycleFeatures(),
-      createSecretsFeature(),
-      createBillingFoundationFeature({ baseUrl: "https://app.example.com" }),
-      createSubscriptionPaddleFeature({
-        apiKey: TEST_API_KEY,
-        webhookSecret: TEST_WEBHOOK_SECRET,
-        priceToTier: PRICE_TO_TIER,
-        oneOffPriceIds: [ONE_OFF_PRICE],
-        send: paddle.send,
-      }),
-    ],
-    masterKeyProvider,
-    extraContext: ({ db, registry }) => ({
-      configResolver: resolver,
-      configEncryption: encryption,
-      configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      secrets: createSecretsContext({ db, masterKeyProvider, registry }),
-      clock,
-    }),
-    jobs: { consumerLane: "worker" },
-    extraRoutes: [createSubscriptionWebhookRoute()],
-  };
+const { stack, as, listed, calls, transactions, deliver } = paddleSuite({
+  context: { clock },
+  jobs: { consumerLane: "worker" },
 });
 
-beforeEach(() => {
-  paddle.calls.length = 0;
+const sweep = () => runJob(stack, "subscription-paddle:job:backfill-checkout-ledger", {});
+
+async function ledgerOf(tenantId: string) {
+  const events = await storedEvents(stack.db, { tenantId, type: CHECKOUT_OPENED_EVENT_QN });
+  return events.map(({ aggregateId, payload }) => ({ aggregateId, payload }));
+}
+
+test("a legacy checkout paid before the first sweep gets a retryable 503, then is processed", async () => {
+  const buyer = as();
+  const custom_data = { tenantId: buyer.tenantId, tenantBinding: "binding" };
+  const paid = purchase("txn_legacy_topup", custom_data);
+  listed.push(paid);
+  const redelivered = { eventId: "evt_legacy" };
+  expect((await deliver("transaction.completed", paid, redelivered)).status).toBe(503);
+  expect(await buyer.payments()).toEqual([]);
+
+  await sweep();
+  const response = await deliver("transaction.completed", paid, redelivered);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ processed: true });
+  expect(await buyer.payments()).toHaveLength(1);
 });
 
-async function runJob(): Promise<void> {
-  await stack.jobRunner?.dispatch(JOB, {});
-  await stack.drainJobs();
-}
+test("a checkout nobody ledgered and that has no tenantBinding is a 200 ignore", async () => {
+  const { tenantId, payments } = as();
+  const forged = purchase("txn_forged", { tenantId });
+  expect((await deliver("transaction.completed", forged)).status).toBe(200);
+  expect(await payments()).toEqual([]);
+});
 
-async function ledgerEntries(aggregateId: string, tenantId: string) {
-  const events = await loadAggregate(stack.db, aggregateId, tenantId);
-  return events.filter((event) => event.type === CHECKOUT_OPENED_EVENT_QN);
-}
-
-const transactionListCalls = () =>
-  paddle.calls.filter((call) => new URL(call.url).pathname.endsWith("/transactions"));
-
-function postCompletedTransaction(eventId: string, transactionId: string, tenantId: string) {
-  const body = envelope(
-    "transaction.completed",
-    {
-      id: transactionId,
-      subscription_id: null,
-      customer_id: "ctm_legacy",
-      custom_data: { tenantId, tenantBinding: "binding-2" },
-      items: [{ price: { id: ONE_OFF_PRICE } }],
-    },
-    eventId,
+test("ledgers each legacy checkout once with the mode of its price, skips unbound ones", async () => {
+  const [{ tenantId: subscriber }, { tenantId: buyer }, { tenantId: modern }] = [
+    userOfNewTenant(),
+    userOfNewTenant(),
+    userOfNewTenant(),
+  ];
+  const items = [{ price: { id: "pri_pro" } }];
+  const consentId = "consent-of-the-subscriber";
+  const legacy = { tenantId: subscriber, tenantBinding: "binding-1", consentId };
+  listed.push(
+    { id: "txn_legacy_sub", custom_data: legacy, items },
+    purchase("txn_legacy_topup", { tenantId: buyer, tenantBinding: "binding-2" }),
+    { id: "txn_modern", custom_data: { tenantId: modern }, items },
   );
-  const timestamp = String(Math.floor(getTemporal().Now.instant().epochMilliseconds / 1000));
-  return stack.app.request("/api/subscription/webhook/paddle", {
-    method: "POST",
-    body,
-    headers: { ...webhookHeaders({ timestamp, body }), "content-type": "application/json" },
-  });
-}
+  await sweep();
+  await sweep();
 
-describe("a legacy checkout that completes before the first sweep", () => {
-  test("its webhook is answered with a retryable 503; once the sweep ledgered it, the redelivery is processed", async () => {
-    const early = await postCompletedTransaction(
-      "evt_legacy_1",
-      "txn_legacy_topup",
-      legacyOneOffTenant,
-    );
-    expect(early.status).toBe(503);
-    expect(
-      await selectMany(stack.db, paymentsProjectionTable, { tenantId: legacyOneOffTenant }),
-    ).toHaveLength(0);
+  const query = new URL(transactions("GET")[0]?.url ?? "").searchParams;
+  expect(query.get("status")).toBe("draft,ready,billed,paid,completed");
+  expect(query.get("origin")).toBe("api");
+  const sevenDaysAgo = clock.now().subtract({ hours: 7 * 24 }).epochMilliseconds;
+  const since = Date.parse(query.get("created_at[GTE]") ?? "");
+  expect(Math.abs(sevenDaysAgo - since)).toBeLessThan(1000);
 
-    await runJob();
-
-    const redelivered = await postCompletedTransaction(
-      "evt_legacy_1",
-      "txn_legacy_topup",
-      legacyOneOffTenant,
-    );
-    expect(redelivered.status).toBe(200);
-    expect(await redelivered.json()).toMatchObject({ processed: true });
-    expect(
-      await selectMany(stack.db, paymentsProjectionTable, { tenantId: legacyOneOffTenant }),
-    ).toHaveLength(1);
-  });
-
-  test("a checkout the sweep does not know and that has no tenantBinding is still a 200 ignore", async () => {
-    const body = envelope(
-      "transaction.completed",
-      {
-        id: "txn_forged",
-        subscription_id: null,
-        customer_id: "ctm_forged",
-        custom_data: { tenantId: modernTenant },
-        items: [{ price: { id: ONE_OFF_PRICE } }],
-      },
-      "evt_forged",
-    );
-    const timestamp = String(Math.floor(getTemporal().Now.instant().epochMilliseconds / 1000));
-    const res = await stack.app.request("/api/subscription/webhook/paddle", {
-      method: "POST",
-      body,
-      headers: { ...webhookHeaders({ timestamp, body }), "content-type": "application/json" },
-    });
-    expect(res.status).toBe(200);
-  });
-});
-
-describe("backfill-checkout-ledger job", () => {
-  test("ledgers legacy checkouts with the mode their price implies, skips ones without a tenantBinding, and is idempotent", async () => {
-    await runJob();
-
-    const query = new URL(transactionListCalls()[0]?.url ?? "").searchParams;
-    expect(query.get("status")).toBe("draft,ready,billed,paid,completed");
-    expect(query.get("origin")).toBe("api");
-    const since = Date.parse(query.get("created_at[GTE]") ?? "");
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    expect(Math.abs(clock.now().epochMilliseconds - sevenDaysMs - since)).toBeLessThan(1000);
-
-    const subscriptionEntries = await ledgerEntries(
-      subscriptionAggregateId(legacySubscriptionTenant),
-      legacySubscriptionTenant,
-    );
-    expect(subscriptionEntries.map((entry) => entry.payload)).toEqual([
-      {
-        providerName: "paddle",
+  const providerName = "paddle";
+  expect(await ledgerOf(subscriber)).toEqual([
+    {
+      aggregateId: subscriptionAggregateId(subscriber),
+      payload: {
+        providerName,
         providerCheckoutId: "txn_legacy_sub",
         priceId: "pri_pro",
         mode: "subscription",
-        consentId: "consent-9201",
+        consentId,
       },
-    ]);
-    const paymentEntries = await ledgerEntries(
-      paymentAggregateId(legacyOneOffTenant),
-      legacyOneOffTenant,
-    );
-    expect(paymentEntries.map((entry) => entry.payload)).toEqual([
-      {
-        providerName: "paddle",
+    },
+  ]);
+  expect(await ledgerOf(buyer)).toEqual([
+    {
+      aggregateId: paymentAggregateId(buyer),
+      payload: {
+        providerName,
         providerCheckoutId: "txn_legacy_topup",
         priceId: ONE_OFF_PRICE,
         mode: "payment",
       },
-    ]);
-    expect(await ledgerEntries(subscriptionAggregateId(modernTenant), modernTenant)).toHaveLength(
-      0,
-    );
+    },
+  ]);
+  expect(await ledgerOf(modern)).toEqual([]);
+});
 
-    await runJob();
-    expect(
-      await ledgerEntries(
-        subscriptionAggregateId(legacySubscriptionTenant),
-        legacySubscriptionTenant,
-      ),
-    ).toHaveLength(1);
-    expect(
-      await ledgerEntries(paymentAggregateId(legacyOneOffTenant), legacyOneOffTenant),
-    ).toHaveLength(1);
-  });
+test("keeps sweeping inside the hour after the first sweep, then never calls Paddle again", async () => {
+  await sweep();
+  clock.advance({ minutes: 59 });
+  await sweep();
+  expect(transactions("GET")).toHaveLength(2);
 
-  test("keeps sweeping inside the hour after the first sweep, then never calls Paddle again", async () => {
-    clock.advance({ minutes: 59 });
-    await runJob();
-    expect(transactionListCalls().length).toBeGreaterThan(0);
-
-    paddle.calls.length = 0;
-    clock.advance({ minutes: 2 });
-    await runJob();
-    expect(paddle.calls).toHaveLength(0);
-  });
+  calls.length = 0;
+  clock.advance({ minutes: 2 });
+  await sweep();
+  expect(calls).toEqual([]);
 });

@@ -1,374 +1,260 @@
-// kumiko-lint-ignore-file test-stack-drift the seed runner is boot-time code — dispatcher.write runs
-// immediately before entrypoint.start() (run-prod-app pattern), so no HTTP route is needed.
-//
-// Integration test against real Postgres and the real dispatcher. Verifies:
-// - The marker is written to kumiko_es_operations after success
-// - Idempotency: the second boot skips applied seeds
-// - Transaction rollback on failure (no marker is written)
-// - systemWriteAs reaches the real handler in the SYSTEM_TENANT stream
-// - WriteResult{isSuccess:false} aborts the run (no marker is written)
-//
-// createDispatcher is used instead of setupTestStack/HTTP because the seed runner is
-// boot-time code that calls dispatcher.write immediately before entrypoint.start()
-// (see run-prod-app.ts), not an HTTP route. A real esopstest feature provides the
-// handlers targeted by the seeds; nothing is mocked.
+// Seeds run against real Postgres and the real dispatcher, as an app does while it boots.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { testDatabaseUrl, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { createTestDb } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createDbConnection, type DbConnectionOptions } from "../../db/connection.ts";
+import { createDbConnection } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, insertOne, selectMany } from "../../db/query.ts";
+import { tableExists } from "../../db/schema-inspection.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import {
   createEntity,
-  createRegistry,
   createTextField,
   defineFeature,
   SYSTEM_TENANT_ID,
 } from "../../engine/index.ts";
 import { VersionConflictError } from "../../errors/index.ts";
-import { createDispatcher, type Dispatcher } from "../../pipeline/index.ts";
-import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
-import { createSeedMigrationContext } from "../context.ts";
+import { eventsTable } from "../../event-store/index.ts";
 import { createEsOperationsTable, esOperationsTable } from "../operations-schema.ts";
-import { runPendingSeedMigrations } from "../runner.ts";
+import { seedingApp } from "./seed-stage.ts";
 
-// Minimal real feature whose handlers the seeds target. probe:create emits a
-// real event through the real dispatcher; probe:fail returns a failed
-// WriteResult (via a thrown VersionConflictError) so the isSuccess:false path
-// is exercised against the production write-pipeline, not a stubbed return.
 const probeEntity = createEntity({
   name: "esops-probe",
   table: "read_esops_probes",
   fields: { label: createTextField({ personal: false, reason: "test_fixture", required: true }) },
 });
-type EsOperationRow = {
-  readonly id: string;
-  readonly operationType: string;
-  readonly appliedBy: string;
-};
-
-const probeTable = buildEntityTable(probeEntity);
-const probeExecutor = createEventStoreExecutor(probeTable, probeEntity, {
+const probes = createEventStoreExecutor(buildEntityTable(probeEntity), probeEntity, {
   entityName: "esops-probe",
 });
+const openToAll = { reason: "test handler callable by any signed-in test user" };
 
-const seedTestFeature = defineFeature("esopstest", (r) => {
-  r.entity(probeEntity);
-  // openToAll: reachable by the seed's system user (roles ["system"]) —
-  // hasAccess has no system-bypass, so a role-gated handler would be denied.
-  r.writeHandler({
-    name: "probe:create",
-    schema: z.object({ label: z.string().min(1) }),
-    handler: async (event, ctx) => probeExecutor.create(event.payload, event.user, ctx.db),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.writeHandler({
-    name: "probe:fail",
-    schema: z.object({ label: z.string() }),
-    handler: async () => {
-      throw new VersionConflictError({
-        entityId: "esops-probe",
-        expectedVersion: 1,
-        currentVersion: 2,
-      });
-    },
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  // Role-gated handler (no openToAll): the bare system actor has no bypass
-  // for explicit role gates — only systemWriteAs' extraRoles reaches it.
-  r.writeHandler({
-    name: "probe:admin-only",
-    schema: z.object({ label: z.string().min(1) }),
-    handler: async (event, ctx) => probeExecutor.create(event.payload, event.user, ctx.db),
-    access: { roles: ["SystemAdmin"] },
-  });
-});
-
-type RunOptions = Parameters<typeof runPendingSeedMigrations>[0];
-
-let testDb: TestDb;
-let dispatcher: Dispatcher;
-let registry: ReturnType<typeof createRegistry>;
-
-beforeAll(async () => {
-  await ensureTemporalPolyfill();
-  testDb = await createTestDb();
-  await createEsOperationsTable(testDb.db);
-  await unsafeCreateEntityTable(testDb.db, probeEntity, "esops-probe");
-  registry = createRegistry([seedTestFeature]);
-  dispatcher = createDispatcher(registry, {
-    db: testDb.db,
-    // The seed-migration path does not use redis — undefined
-    // is safe here; the `as never` cast only suppresses the required types.
-    redis: undefined as never,
-    registry,
-  });
-});
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-beforeEach(async () => {
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_es_operations, kumiko_events, read_esops_probes RESTART IDENTITY`,
-    ),
-  );
-});
-
-// Each entry is `<migration id>: <source of its run function>`.
-type Seeds = Record<string, string>;
-
-function writeSeed(dir: string, id: string, run: string, imports = ""): void {
-  writeFileSync(
-    join(dir, `${id}.ts`),
-    `${imports}\nexport default { description: "${id}", run: ${run} };`,
-  );
-}
-
-async function withSeeds(seeds: Seeds, check: (dir: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "es-ops-integration-"));
-  try {
-    for (const [id, run] of Object.entries(seeds)) writeSeed(dir, id, run);
-    await check(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const writes = (handler: string, label: string) =>
-  `async (ctx) => { await ctx.systemWriteAs("esopstest:write:${handler}", { label: "${label}" }); }`;
-
-const runSeeds = (seedsDir: string, overrides: Partial<RunOptions> = {}) =>
-  runPendingSeedMigrations({
-    db: testDb.db,
-    seedsDir,
-    appliedBy: "boot",
-    registry,
-    createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-    logger: () => {},
-    ...overrides,
-  });
-
-const selectMarkers = () => selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-const markerIds = async () => (await selectMarkers()).map((m) => m.id);
-
-async function selectEvents(): Promise<readonly { type: string; tenant_id: string }[]> {
-  return (await asRawClient(testDb.db).unsafe(
-    `SELECT type, tenant_id::text AS tenant_id FROM kumiko_events ORDER BY id`,
-  )) as unknown as readonly { type: string; tenant_id: string }[];
-}
-
-async function expectOneSystemTenantProbe() {
-  const events = await selectEvents();
-  expect(events).toHaveLength(1);
-  expect(events[0]?.type).toBe("esops-probe.created");
-  expect(events[0]?.tenant_id).toBe(SYSTEM_TENANT_ID);
-}
-
-describe("runPendingSeedMigrations (integration)", () => {
-  test("first run: applies pending + writes marker, second run: skips applied", async () => {
-    await withSeeds({ "2026-05-20-noop": "async () => {}" }, async (dir) => {
-      expect((await runSeeds(dir)).appliedIds).toEqual(["2026-05-20-noop"]);
-
-      const markers = await selectMarkers();
-      expect(markers).toHaveLength(1);
-      expect(markers[0]?.id).toBe("2026-05-20-noop");
-      expect(markers[0]?.operationType).toBe("seed-migration");
-      expect(markers[0]?.appliedBy).toBe("boot");
-
-      expect((await runSeeds(dir)).appliedIds).toEqual([]);
-      expect(await selectMarkers()).toHaveLength(1);
+const app = seedingApp(
+  defineFeature("esopstest", (r) => {
+    const schema = z.object({ label: z.string().min(1) });
+    r.entity(probeEntity);
+    // The seed's system user has roles ["system"] and no bypass of a role gate, so this one is open.
+    r.writeHandler({
+      name: "probe:create",
+      schema,
+      handler: async (event, ctx) => probes.create(event.payload, event.user, ctx.db),
+      access: { openToAll },
     });
-  });
-
-  test("seed throws → Tx rollback, no marker written", async () => {
-    const fails = `async () => { throw new Error("boom"); }`;
-    await withSeeds({ "2026-05-20-fails": fails }, async (dir) => {
-      await expect(runSeeds(dir)).rejects.toThrow(/boom/);
-      expect(await selectMarkers()).toHaveLength(0);
+    r.writeHandler({
+      name: "probe:admin-only",
+      schema,
+      handler: async (event, ctx) => probes.create(event.payload, event.user, ctx.db),
+      access: { roles: ["SystemAdmin"] },
     });
+    r.writeHandler({
+      name: "probe:fail",
+      schema,
+      handler: async () => {
+        throw new VersionConflictError({
+          entityId: "esops-probe",
+          expectedVersion: 1,
+          currentVersion: 2,
+        });
+      },
+      access: { openToAll },
+    });
+  }),
+);
+
+const NOOP = "async () => {}";
+const throws = (message: string) => `async () => { throw new Error("${message}"); }`;
+const writes = (handler: string, extraRoles?: string) => `async (ctx) => {
+  await ctx.systemWriteAs(
+    "esopstest:write:probe:${handler}", { label: "seeded" }, undefined, ${extraRoles},
+  );
+}`;
+
+/** Every stored event as `[type, tenantId]`. */
+async function events(): Promise<string[][]> {
+  const rows = await selectMany<{ type: string; tenantId: string }>(app.stack.db, eventsTable);
+  return rows.map(({ type, tenantId }) => [type, tenantId]);
+}
+const ONE_SYSTEM_PROBE = [["esops-probe.created", SYSTEM_TENANT_ID]];
+
+describe("runPendingSeedMigrations", () => {
+  test("first boot applies pending seeds and writes the marker, second boot skips them", async () => {
+    app.seed("2026-05-20-noop", NOOP);
+    expect((await app.boot()).appliedIds).toEqual(["2026-05-20-noop"]);
+    const markers = await selectMany(app.stack.db, esOperationsTable);
+    expect(markers).toMatchObject([
+      { id: "2026-05-20-noop", operationType: "seed-migration", appliedBy: "boot" },
+    ]);
+
+    expect((await app.boot()).appliedIds).toEqual([]);
+    expect(await selectMany(app.stack.db, esOperationsTable)).toEqual(markers);
   });
 
-  // No tenantIdOverride → createSystemUser(SYSTEM_TENANT_ID); the event in that stream proves
-  // the write routed through the dispatcher AND ran as the system user.
+  test("seeds run in chronological order and halt on the first failure, which leaves no marker", async () => {
+    app.seed("2026-05-19-first", NOOP);
+    app.seed("2026-05-20-fails", throws("stop here"));
+    app.seed("2026-05-21-never", NOOP);
+    await expect(app.boot()).rejects.toThrow(/stop here/);
+    expect(await app.markerIds()).toEqual(["2026-05-19-first"]);
+  });
+
+  // The event in the system tenant's stream proves that the write went through the dispatcher and
+  // ran as the system user.
   test("systemWriteAs dispatches to the real handler in the SYSTEM_TENANT stream", async () => {
-    const seeds = { "2026-05-20-uses-dispatcher": writes("probe:create", "bar") };
-    await withSeeds(seeds, async (dir) => {
-      await runSeeds(dir);
-      await expectOneSystemTenantProbe();
-    });
+    app.seed("2026-05-20-uses-dispatcher", writes("create"));
+    await app.boot();
+    expect(await events()).toEqual(ONE_SYSTEM_PROBE);
   });
 
-  test("systemWriteAs without extraRoles → access_denied for role-gated handler, with extraRoles → proceeds", async () => {
-    const denied = { "2026-05-20-denied": writes("probe:admin-only", "denied") };
-    await withSeeds(denied, async (dir) => {
-      await expect(runSeeds(dir)).rejects.toThrow(/access_denied/);
-      expect(await selectEvents()).toHaveLength(0);
-    });
+  test("a role-gated handler is denied to systemWriteAs until extraRoles names the role", async () => {
+    app.seed("2026-05-20-gated", writes("admin-only"));
+    await expect(app.boot()).rejects.toThrow(/access_denied/);
+    expect(await events()).toEqual([]);
 
-    const allowed = `async (ctx) => {
-      await ctx.systemWriteAs(
-        "esopstest:write:probe:admin-only", { label: "allowed" }, undefined, ["SystemAdmin"],
-      );
-    }`;
-    await withSeeds({ "2026-05-20-allowed": allowed }, async (dir) => {
-      await runSeeds(dir);
-      await expectOneSystemTenantProbe();
-    });
+    app.seed("2026-05-19-allowed", writes("admin-only", `["SystemAdmin"]`));
+    await expect(app.boot()).rejects.toThrow(/access_denied/);
+    expect(await app.markerIds()).toEqual(["2026-05-19-allowed"]);
+    expect(await events()).toEqual(ONE_SYSTEM_PROBE);
   });
 
   // Otherwise a silently failed write would mark the seed as "applied", preventing a retry on
   // the next boot and leaving database drift undetected.
-  test("WriteResult{isSuccess:false} → throw + marker not written", async () => {
-    const seeds = { "2026-05-20-write-fails": writes("probe:fail", "bar") };
-    await withSeeds(seeds, async (dir) => {
-      const logLines: string[] = [];
-      await expect(runSeeds(dir, { logger: (line) => logLines.push(line) })).rejects.toThrow(
-        /version_conflict/,
-      );
+  test("WriteResult{isSuccess:false} throws and writes no marker", async () => {
+    app.seed("2026-05-20-write-fails", writes("fail"));
+    const logLines: string[] = [];
+    const logger = (line: string) => logLines.push(line);
+    await expect(app.boot({ logger })).rejects.toThrow(/version_conflict/);
 
-      // The runner's own logger already carries the es-ops/seed-migration namespace.
-      const failureLine = logLines.find((line) => line.startsWith("✗"));
-      expect(failureLine).toContain("systemWriteAs(");
-      expect(failureLine).not.toContain("[es-ops/seed-migration]");
-
-      expect(await selectMarkers()).toHaveLength(0);
-      expect(await selectEvents()).toHaveLength(0);
-    });
+    // The runner's own logger already carries the es-ops/seed-migration namespace.
+    const failureLine = logLines.find((line) => line.startsWith("✗"));
+    expect(failureLine).toContain("systemWriteAs(");
+    expect(failureLine).not.toContain("[es-ops/seed-migration]");
+    expect(await app.markerIds()).toEqual([]);
+    expect(await events()).toEqual([]);
   });
 
-  // Documented limitation: systemWriteAs runs through the app dispatcher, which opens its own
-  // transaction (the runner's outer one is not passed through). The runner transaction protects
-  // only the marker insert and direct dbRunner reads, so seeds must be idempotent: the committed
-  // write survives the rollback and the seed runs again on the next boot.
-  test("documented limitation: dispatcher writes before throw remain committed (idempotency requirement for seeds)", async () => {
-    const writeThenThrow = `async (ctx) => {
-      await ctx.systemWriteAs("esopstest:write:probe:create", { label: "step1" });
-      throw new Error("post-write failure");
-    }`;
-    await withSeeds({ "2026-05-20-write-then-throw": writeThenThrow }, async (dir) => {
-      await expect(runSeeds(dir)).rejects.toThrow(/post-write failure/);
-
-      const events = await selectEvents();
-      expect(events).toHaveLength(1);
-      expect(events[0]?.type).toBe("esops-probe.created");
-      expect(await selectMarkers()).toHaveLength(0);
-    });
+  // systemWriteAs runs through the app dispatcher, which opens its own transaction. The runner's
+  // transaction protects only the marker and direct dbRunner reads, so seeds must be idempotent.
+  test("documented limitation: dispatcher writes before a throw stay committed", async () => {
+    app.seed(
+      "2026-05-20-write-then-throw",
+      `async (ctx) => { await (${writes("create")})(ctx); throw new Error("post-write failure"); }`,
+    );
+    await expect(app.boot()).rejects.toThrow(/post-write failure/);
+    expect(await events()).toEqual(ONE_SYSTEM_PROBE);
+    expect(await app.markerIds()).toEqual([]);
   });
 
-  // Covers only the loadAppliedIds filter (pending = files \ applied), the common path. The
-  // advisory lock and in-transaction re-check against parallel pods need lock coordination that
-  // a single-process test does not have.
-  test("applied-set filter: entries already in kumiko_es_operations are skipped", async () => {
-    const mustNotRun = `async () => { throw new Error("MUST NOT BE CALLED — re-check should skip"); }`;
-    await withSeeds({ "2026-05-20-race": mustNotRun }, async (dir) => {
-      // Pre-seed a marker as if a parallel pod had already completed.
-      await insertOne(testDb.db, esOperationsTable, {
-        id: "2026-05-20-race",
-        operationType: "seed-migration",
-        durationMs: 42,
-        appliedBy: "boot",
-        notes: "applied by simulated parallel-pod",
-      });
-
-      await runSeeds(dir);
-
-      expect(await selectEvents()).toHaveLength(0);
-      expect(await selectMarkers()).toHaveLength(1); // only the pre-seeded marker
+  test("a seed that another pod already marked as applied does not run", async () => {
+    app.seed("2026-05-20-race", throws("MUST NOT BE CALLED"));
+    await insertOne(app.stack.db, esOperationsTable, {
+      id: "2026-05-20-race",
+      operationType: "seed-migration",
+      durationMs: 42,
+      appliedBy: "boot",
+      notes: "applied by simulated parallel-pod",
     });
+    await app.boot();
+    expect(await app.markerIds()).toEqual(["2026-05-20-race"]);
   });
 
-  test("multiple seeds: apply in chronological order, halt on first failure", async () => {
-    const seeds = {
-      "2026-05-19-first": "async () => {}",
-      "2026-05-20-fails": `async () => { throw new Error("stop here"); }`,
-      "2026-05-21-never": "async () => {}",
-    };
-    await withSeeds(seeds, async (dir) => {
-      await expect(runSeeds(dir)).rejects.toThrow(/stop here/);
-      expect(await markerIds()).toEqual(["2026-05-19-first"]);
-    });
+  test("a skippable seed is skipped without a marker while its env flag is set, so the next boot runs it", async () => {
+    app.seed("2026-05-20-skip-via-env", writes("create"), { skippable: true });
+    const skipped = await withEnv({ KUMIKO_SKIP_ES_OPS_2026_05_20_SKIP_VIA_ENV: "1" }, () =>
+      app.boot(),
+    );
+    expect(skipped).toEqual({ appliedIds: [], skippedIds: ["2026-05-20-skip-via-env"] });
+    expect(await app.markerIds()).toEqual([]);
+    expect(await events()).toEqual([]);
+
+    expect(await app.boot()).toEqual({ appliedIds: ["2026-05-20-skip-via-env"], skippedIds: [] });
+    expect(await app.markerIds()).toEqual(["2026-05-20-skip-via-env"]);
   });
 
   test("two runners booting in parallel: exactly one runs the seed, the other race-skips", async () => {
-    await withSeeds({}, async (dir) => {
-      const counterFile = join(dir, "runs.log");
-      // Slow enough for the second runner to wait on the lock.
-      writeSeed(
-        dir,
-        "2026-05-22-slow",
-        `async () => {
-           appendFileSync(${JSON.stringify(counterFile)}, "run\\n");
-           await new Promise((resolve) => setTimeout(resolve, 400));
-         }`,
-        `import { appendFileSync } from "node:fs";`,
-      );
-      const logs: string[] = [];
-      const runOnce = () => runSeeds(dir, { logger: (line) => logs.push(line) });
+    const counterFile = app.seedsPath("runs.log");
+    // Slow enough for the second runner to wait on the lock.
+    app.seed(
+      "2026-05-22-slow",
+      `async () => {
+        appendFileSync(${JSON.stringify(counterFile)}, "run\\n");
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }`,
+      { imports: `import { appendFileSync } from "node:fs";` },
+    );
+    const logs: string[] = [];
+    const logger = (line: string) => logs.push(line);
+    const [first, second] = await Promise.all([app.boot({ logger }), app.boot({ logger })]);
 
-      const [first, second] = await Promise.all([runOnce(), runOnce()]);
-
-      const runs = readFileSync(counterFile, "utf8").split("\n").filter(Boolean);
-      expect(runs).toHaveLength(1);
-      expect(first.appliedIds.length + second.appliedIds.length).toBe(1);
-      expect(logs.some((line) => line.includes("race-skip"))).toBe(true);
-      expect(await markerIds()).toEqual(["2026-05-22-slow"]);
-    });
+    expect(readFileSync(counterFile, "utf8")).toBe("run\n");
+    expect(first.appliedIds.length + second.appliedIds.length).toBe(1);
+    expect(logs.some((line) => line.includes("race-skip"))).toBe(true);
+    expect(await app.markerIds()).toEqual(["2026-05-22-slow"]);
   });
-});
 
-describe("runPendingSeedMigrations on a capped app pool (integration)", () => {
-  // Keeps the app transaction busy for longer than the idle timeout.
-  const busy = `async (ctx) => {
-    for (let i = 0; i < 6; i++) await ctx.findUserByEmail("nobody@example.test");
-  }`;
-
-  async function expectBusySeedApplied(poolOptions: DbConnectionOptions) {
-    const dbUrl = new URL(testDatabaseUrl());
-    dbUrl.pathname = `/${testDb.dbName}`;
-    const capped = createDbConnection({ url: dbUrl.toString(), ...poolOptions });
+  // The seed keeps the app transaction busy for longer than the idle timeout of the first pool.
+  test.each([
+    {
+      pool: "longer than idle_in_transaction_session_timeout",
+      options: { maxConnections: 2, idleInTransactionSessionTimeoutMs: 400 },
+    },
+    {
+      pool: "on a single-connection pool (DATABASE_POOL_MAX=1)",
+      options: {
+        maxConnections: 1,
+        statementTimeoutMs: 60_000,
+        idleInTransactionSessionTimeoutMs: 300_000,
+      },
+    },
+  ])("a seed running $pool keeps its lock and writes the marker", async ({ options }) => {
+    app.seed(
+      "2026-06-01-busy",
+      `async (ctx) => {
+        for (let i = 0; i < 6; i++) await ctx.findUserByEmail("nobody@example.test");
+      }`,
+    );
+    const [current] = await asRawClient(app.stack.db).unsafe<{ name: string }>(
+      "SELECT current_database() AS name",
+    );
+    const url = new URL(testDatabaseUrl());
+    url.pathname = `/${current?.name}`;
+    const capped = createDbConnection({ url: url.toString(), ...options });
     try {
-      await withSeeds({ "2026-06-01-busy": busy }, async (dir) => {
-        const result = await runSeeds(dir, {
-          db: capped.db,
-          createContext: (dbRunner) => ({
-            ...createSeedMigrationContext({ dispatcher, dbRunner }),
-            findUserByEmail: async () => {
-              await asRawClient(dbRunner).unsafe("SELECT pg_sleep(0.15)");
-              return null;
-            },
-          }),
-        });
-        expect(result.appliedIds).toEqual(["2026-06-01-busy"]);
+      const { appliedIds } = await app.boot({
+        db: capped.db,
+        createContext: (dbRunner) => ({
+          ...app.contextOn(dbRunner),
+          findUserByEmail: async () => {
+            await asRawClient(dbRunner).unsafe("SELECT pg_sleep(0.15)");
+            return null;
+          },
+        }),
       });
+      expect(appliedIds).toEqual(["2026-06-01-busy"]);
     } finally {
       await capped.close();
     }
-  }
-
-  test("a seed running longer than idle_in_transaction_session_timeout keeps its lock and writes the marker", async () => {
-    await expectBusySeedApplied({ maxConnections: 2, idleInTransactionSessionTimeoutMs: 400 });
-    expect(await markerIds()).toEqual(["2026-06-01-busy"]);
-  });
-
-  test("a single-connection app pool (DATABASE_POOL_MAX=1) does not deadlock the lock transaction", async () => {
-    await expectBusySeedApplied({
-      maxConnections: 1,
-      statementTimeoutMs: 60_000,
-      idleInTransactionSessionTimeoutMs: 300_000,
-    });
+    expect(await app.markerIds()).toEqual(["2026-06-01-busy"]);
   });
 });
+
+// API pods and workers of one app boot at the same time against a database that has no
+// kumiko_es_operations yet; every process creates it on its first boot.
+test.each([
+  { poolMax: 8, callers: 8 },
+  { poolMax: 1, callers: 1 },
+  { poolMax: 2, callers: 4 },
+])(
+  "createEsOperationsTable: $callers concurrent callers on a pool of $poolMax all succeed",
+  async ({ poolMax, callers }) => {
+    const { db, cleanup } = await createTestDb({ poolMax });
+    try {
+      await asRawClient(db).unsafe(`DROP TABLE IF EXISTS "kumiko_es_operations"`);
+      await Promise.all(Array.from({ length: callers }, () => createEsOperationsTable(db)));
+      expect(await tableExists(db, "public.kumiko_es_operations")).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  },
+);

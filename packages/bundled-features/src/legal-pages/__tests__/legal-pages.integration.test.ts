@@ -1,190 +1,103 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import type {
-  TemplateResolverApi,
-  TemplateResource,
-} from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { describe, expect, test } from "bun:test";
+import { createTemplateResolverApi } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  createTemplateResolverApi,
-  createTemplateResolverFeature,
-  TEXT_BLOCK_KIND,
-  TemplateNotFoundError,
-} from "@cosmicdrift/kumiko-bundled-features/template-resolver";
-import { seedTextBlock } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import { createRegistry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStackForSuite, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createLegalPagesFeature, runLegalPagesBootCheck } from "../feature.ts";
+  createLegalPagesFeature,
+  type LegalPagesBootCheckCtx,
+  runLegalPagesBootCheck,
+} from "../feature.ts";
 import { renderMarkdownToHtml, wrapInLayout } from "../markdown.ts";
+import { type LegalPagesOptions, legalSuite } from "./legal-stage.ts";
 
-const textFeature = createTemplateResolverFeature();
-const legalFeature = createLegalPagesFeature();
+const OTHER_TENANT = testTenantId(2);
+const { stack, seed, page } = legalSuite();
 
-type LegalPagesOptions = NonNullable<Parameters<typeof createLegalPagesFeature>[0]>;
-type TestStack = Awaited<ReturnType<typeof setupTestStack>>;
-
-// legal-pages needs anonymousAccess (the /legal/* routes run without JWT) and
-// extraContext.templateResolver (boot check and cross-feature lookup).
-const resolverContext: NonNullable<Parameters<typeof setupTestStack>[0]["extraContext"]> = ({
-  db,
-  registry,
-}) => ({ templateResolver: createTemplateResolverApi(db, registry) });
-
-const stack = setupTestStackForSuite(() => ({
-  features: [textFeature, legalFeature],
-  anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-  extraContext: resolverContext,
-}));
-
-async function withLegalStack(
-  options: LegalPagesOptions,
-  run: (custom: TestStack) => Promise<void>,
-): Promise<void> {
-  const custom = await setupTestStack({
-    features: [createTemplateResolverFeature(), createLegalPagesFeature(options)],
-    anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-    extraContext: resolverContext,
-  });
-  try {
-    await run(custom);
-  } finally {
-    await custom.cleanup();
-  }
-}
-
-type SystemBlock = [slug: string, locale: string, title: string, content: string | null];
-
-const seedSystemBlock = (
-  [slug, locale, title, content]: SystemBlock,
-  { db = stack.db, ifExists }: { db?: TestStack["db"]; ifExists?: "update" } = {},
-) =>
-  seedTextBlock(db, {
-    tenantId: SYSTEM_TENANT_ID,
-    slug,
-    locale,
-    title,
-    content,
-    ...(ifExists && { ifExists }),
-  });
-
-beforeAll(async () => {
-  await seedSystemBlock([
-    "imprint",
-    "de",
-    "Impressum",
-    "## Angaben gemäß § 5 TMG\n\n**Alex Morgan**\n\nMusterstraße 1, Musterstadt",
-  ]);
-  await seedSystemBlock([
-    "privacy",
-    "de",
-    "Datenschutzerklärung",
-    "## 1. Überblick\n\nWir verarbeiten **keine Tracking-Cookies**.",
-  ]);
-  await seedSystemBlock([
-    "imprint",
-    "en",
-    "Imprint",
-    "## Provider\n\n**Alex Morgan**\n\nMusterstadt, Germany",
-  ]);
+const esRoute = (path: string, slug = "imprint", titleFallback = "Aviso") => ({
+  path,
+  slug,
+  lang: "es",
+  titleFallback,
 });
 
-describe("legal-pages :: rendered routes", () => {
+describe("legal-pages :: default routes", () => {
   test.each([
-    // <h2> is the markdown-rendered ## heading, <strong> the markdown bold.
-    ["/legal/impressum", ["<title>Impressum</title>", 'lang="de"', "Alex Morgan", "<h2>"]],
-    ["/legal/datenschutz", ["<title>Datenschutzerklärung</title>", "Tracking-Cookies", "<strong>"]],
-    ["/legal/imprint", ['lang="en"', "Musterstadt"]],
-  ])("GET %s returns the rendered HTML", async (path, fragments) => {
-    const res = await stack.app.request(path);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/html");
-    const body = await res.text();
-    for (const fragment of fragments) expect(body).toContain(fragment);
-  });
-});
+    ["/legal/impressum", "imprint", "de", "Impressum"],
+    ["/legal/datenschutz", "privacy", "de", "Datenschutzerklärung"],
+    ["/legal/imprint", "imprint", "en", "Imprint"],
+  ])("GET %s returns the rendered text", async (path, slug, locale, title) => {
+    await seed(slug, locale, title, "## Angaben\n\n**Alex Morgan**\n\nMusterstadt");
 
-describe("legal-pages :: GET /legal/privacy (EN, not seeded)", () => {
-  test("returns 404 with helpful message when block missing", async () => {
-    const res = await stack.app.request("/legal/privacy");
-    expect(res.status).toBe(404);
-    const body = await res.text();
-    expect(body).toContain("Privacy Policy");
-    expect(body).toContain("Tenant-Admin");
-  });
-});
+    const { status, header, html } = await page(path);
 
-describe("legal-pages :: edge-cases", () => {
+    expect(status).toBe(200);
+    expect(header("content-type")).toContain("text/html");
+    expect(html).toContain(`<title>${title}</title>`);
+    expect(html).toContain(`lang="${locale}"`);
+    expect(html).toContain("<h2>Angaben</h2>");
+    expect(html).toContain("<strong>Alex Morgan</strong>");
+    expect(html).toContain("Musterstadt");
+  });
+
   // content=null is a legitimate stub; serving it as an empty page would falsely present a
   // GDPR-required page as existing.
-  test("Block exists with body=null → route returns 404 instead of empty HTML", async () => {
-    await seedSystemBlock(["imprint", "fr", "Mentions légales", null]);
-    // No fr route is registered, so the behavior is proven on the privacy-en block.
-    await seedSystemBlock(["privacy", "en", "Privacy Policy", null]);
-    const res = await stack.app.request("/legal/privacy");
-    expect(res.status).toBe(404);
-    expect(await res.text()).toContain("Tenant-Admin");
+  test("without a text, or with one that has no content, a page answers 404", async () => {
+    const missing = await page("/legal/privacy");
+    expect(missing.status).toBe(404);
+    expect(missing.html).toContain("Privacy Policy");
+    expect(missing.html).toContain("Tenant-Admin");
+
+    await seed("privacy", "en", "Privacy Policy", null);
+    expect(await page("/legal/privacy")).toMatchObject({ status: 404, html: missing.html });
   });
 
   // Untrusted tenant authors: raw HTML in the Markdown body is escaped as text.
-  test("Markdown body containing <script> is escaped (XSS hardening)", async () => {
-    const content = "## XSS-Test\n\n<script>window.x=1</script>\n\nDanach.";
-    await seedSystemBlock(["imprint", "de", "Impressum", content], { ifExists: "update" });
-    const res = await stack.app.request("/legal/impressum");
-    expect(res.status).toBe(200);
-    const html = await res.text();
+  test("a <script> in the text is escaped", async () => {
+    await seed("imprint", "de", "Impressum", "## XSS\n\n<script>window.x=1</script>\n\nDanach.");
+    const { status, html } = await page("/legal/impressum");
+    expect(status).toBe(200);
     expect(html).not.toContain("<script>window.x=1</script>");
     expect(html).toContain("&lt;script&gt;");
   });
-});
 
-describe("legal-pages :: cache-control", () => {
-  const etagOf = async (path: string) => (await stack.app.request(path)).headers.get("etag");
+  test("a page is revalidated by etag, which changes with the text", async () => {
+    await seed("imprint", "de", "Impressum", "Alt");
+    const first = await page("/legal/impressum");
+    const etag = first.header("etag") ?? "";
+    expect(etag).not.toBe("");
+    expect(first.header("cache-control")).toBe("public, max-age=60, must-revalidate");
 
-  test("sets revalidate cache header + etag", async () => {
-    const res = await stack.app.request("/legal/impressum");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=60, must-revalidate");
-    expect(res.headers.get("etag")).toBeTruthy();
+    const head = await page("/legal/impressum", { method: "HEAD" });
+    expect([head.status, head.html, head.header("etag")]).toEqual([200, "", etag]);
+    const known = { headers: { "if-none-match": etag } };
+    expect((await page("/legal/impressum", known)).status).toBe(304);
+
+    await seed("imprint", "de", "Impressum", "Neu gefasst");
+    const edited = await page("/legal/impressum", known);
+    expect(edited.status).toBe(200);
+    expect(edited.header("etag")).toBeTruthy();
+    expect(edited.header("etag")).not.toBe(etag);
   });
 
-  test("If-None-Match → 304 when content unchanged", async () => {
-    const etag = await etagOf("/legal/impressum");
-    expect(etag).toBeTruthy();
-    const second = await stack.app.request("/legal/impressum", {
-      headers: { "if-none-match": etag ?? "" },
-    });
-    expect(second.status).toBe(304);
+  test("a page carries CSP and hardening headers", async () => {
+    await seed("imprint", "de", "Impressum", "Text");
+    const { header } = await page("/legal/impressum");
+    for (const directive of ["script-src 'none'", "default-src 'none'", "form-action 'none'"]) {
+      expect(header("content-security-policy")).toContain(directive);
+    }
+    expect(header("x-content-type-options")).toBe("nosniff");
+    expect(header("x-frame-options")).toBe("SAMEORIGIN");
+    expect(header("referrer-policy")).toBe("strict-origin-when-cross-origin");
   });
 
-  test("etag changes once the block was edited", async () => {
-    const before = await etagOf("/legal/datenschutz");
-    const content = "**Tracking-Cookies** neu gefasst";
-    await seedSystemBlock(["privacy", "de", "Datenschutzerklärung", content], {
-      ifExists: "update",
-    });
-    const after = await etagOf("/legal/datenschutz");
-    expect(before).toBeTruthy();
-    expect(after).toBeTruthy();
-    expect(after).not.toBe(before);
-  });
-
-  test("HEAD → 200 without body, etag present", async () => {
-    const res = await stack.app.request("/legal/impressum", { method: "HEAD" });
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("");
-    expect(res.headers.get("etag")).toBeTruthy();
-  });
-});
-
-describe("legal-pages :: security headers", () => {
-  test("server-gerenderte Pages tragen CSP + Hardening-Header", async () => {
-    const res = await stack.app.request("/legal/impressum");
-    const csp = res.headers.get("content-security-policy");
-    expect(csp).toContain("script-src 'none'");
-    expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("form-action 'none'");
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
-    expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
-  });
+  test.each(["GET", "HEAD"])(
+    "%s on the slash form of a route redirects with 301, query string kept",
+    async (method) => {
+      const { status, header } = await page("/legal/impressum/?utm=1", { method });
+      expect([status, header("location")]).toEqual([301, "/legal/impressum?utm=1"]);
+    },
+  );
 });
 
 describe("markdown render helpers", () => {
@@ -194,360 +107,196 @@ describe("markdown render helpers", () => {
     expect(html).toContain("<strong>bold</strong>");
   });
 
-  test("wrapInLayout produces valid HTML5 with title + lang", () => {
-    const html = wrapInLayout({ title: "Test", bodyHtml: "<p>x</p>", lang: "de" });
+  test("wrapInLayout produces HTML5 with lang and an escaped title", () => {
+    const html = wrapInLayout({ title: "<script>1</script>", bodyHtml: "<p>x</p>", lang: "de" });
     expect(html).toContain("<!doctype html>");
     expect(html).toContain('lang="de"');
-    expect(html).toContain("<title>Test</title>");
+    expect(html).toContain("<title>&lt;script&gt;1&lt;/script&gt;</title>");
     expect(html).toContain("<p>x</p>");
   });
-
-  test("wrapInLayout escapes title to prevent XSS", () => {
-    const html = wrapInLayout({
-      title: "<script>alert(1)</script>",
-      bodyHtml: "x",
-      lang: "en",
-    });
-    expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain("&lt;script&gt;");
-  });
 });
 
-describe("legal-pages :: boot gate wiring", () => {
-  // The abort behaviour itself is proven in the framework's job-runner
-  // integration tests ("boot gates"); this only pins that legal-pages is
-  // wired onto that path and not onto the fire-and-forget runOnBoot one.
-  test("boot check is declared as a bootGate, not as runOnBoot", () => {
-    const registry = createRegistry([textFeature, legalFeature]);
-    const job = registry.getJob("legal-pages:job:legal-pages-boot-check");
-    expect(job).toBeDefined();
-    expect(job?.bootGate).toBe(true);
-    expect(job?.runOnBoot).toBeUndefined();
-  });
-});
 // publicstatus resolves the tenant from the host; legal-pages must still query SYSTEM_TENANT,
 // otherwise tenant-x.example.com/legal/impressum hits tenant-x's empty block and returns 404.
-describe("legal-pages :: SYSTEM_TENANT-routing (production-bug-regression)", () => {
-  test("legal-pages serve SYSTEM_TENANT text even when tenantResolver returns a different tenant", async () => {
-    const otherTenantId = "22222222-2222-4222-8222-222222222222";
-    const hostScopedStack = await setupTestStack({
-      features: [createTemplateResolverFeature(), createLegalPagesFeature()],
-      anonymousAccess: {
-        tenantResolver: () => otherTenantId,
-        // Host-derived tenant cannot be forged, so it is trusted over any client-supplied one.
-        resolverTrust: "authoritative",
-        tenantExists: async (id) => id === otherTenantId || id === SYSTEM_TENANT_ID,
-      },
-      extraContext: resolverContext,
-    });
-    try {
-      const block: SystemBlock = [
-        "imprint",
-        "de",
-        "System-Impressum",
-        "## Plattform\n\nAlex Morgan",
-      ];
-      await seedSystemBlock(block, { db: hostScopedStack.db });
+describe("legal-pages :: SYSTEM_TENANT routing", () => {
+  const hostScoped = legalSuite(
+    {},
+    {
+      tenantResolver: () => OTHER_TENANT,
+      // Host-derived tenant cannot be forged, so it is trusted over any client-supplied one.
+      resolverTrust: "authoritative",
+      tenantExists: async (id) => id === OTHER_TENANT || id === SYSTEM_TENANT_ID,
+    },
+  );
 
-      const res = await hostScopedStack.app.request("/legal/impressum");
-      expect(res.status).toBe(200);
-      const body = await res.text();
-      expect(body).toContain("System-Impressum");
-      expect(body).toContain("Alex Morgan");
-    } finally {
-      await hostScopedStack.cleanup();
-    }
+  test("the host of another tenant still serves the text of the system tenant", async () => {
+    await hostScoped.seed("imprint", "de", "System-Impressum", "## Plattform\n\nAlex Morgan");
+    await hostScoped.seed("imprint", "de", "Fremd", "Fremder Text", OTHER_TENANT);
+    const { status, html } = await hostScoped.page("/legal/impressum");
+    expect(status).toBe(200);
+    expect(html).toContain("System-Impressum");
+    expect(html).toContain("Alex Morgan");
   });
 });
 
-describe("legal-pages :: wrapLayout receives route.slug", () => {
-  test("custom wrapLayout receives the matching slug per route, not always imprint", async () => {
-    const seenSlugs: (string | undefined)[] = [];
-    const wrapLayout: LegalPagesOptions["wrapLayout"] = (opts) => {
-      seenSlugs.push(opts.slug);
-      return `<html data-slug="${opts.slug ?? ""}">${opts.bodyHtml}</html>`;
-    };
-    await withLegalStack({ wrapLayout }, async ({ app, db }) => {
-      await seedSystemBlock(["imprint", "de", "Impressum", "Body"], { db });
-      await seedSystemBlock(["privacy", "de", "Datenschutzerklärung", "Body"], { db });
-
-      const imprintRes = await app.request("/legal/impressum");
-      expect(imprintRes.status).toBe(200);
-      expect(await imprintRes.text()).toContain('data-slug="imprint"');
-
-      const privacyRes = await app.request("/legal/datenschutz");
-      expect(privacyRes.status).toBe(200);
-      expect(await privacyRes.text()).toContain('data-slug="privacy"');
-
-      expect(seenSlugs).toEqual(["imprint", "privacy"]);
-    });
-  });
-});
-
-const esRoute = (path: string, slug = "imprint", titleFallback = "Aviso") => ({
-  path,
-  slug,
-  lang: "es",
-  titleFallback,
-});
-
-describe("legal-pages :: configurable routes/requiredBlocks (non-DACH apps)", () => {
-  test("custom route (es) serves the seeded Spanish text-block", async () => {
-    const options: LegalPagesOptions = {
-      routes: [esRoute("/legal/aviso-legal", "imprint", "Aviso legal")],
-      requiredBlocks: [{ slug: "imprint", lang: "es" }],
-    };
-    await withLegalStack(options, async ({ app, db }) => {
-      const content = "## Datos del titular\n\n**Alex Morgan**";
-      await seedSystemBlock(["imprint", "es", "Aviso legal", content], { db });
-
-      const res = await app.request("/legal/aviso-legal");
-      expect(res.status).toBe(200);
-      const body = await res.text();
-      expect(body).toContain('lang="es"');
-      expect(body).toContain("<title>Aviso legal</title>");
-      expect(body).toContain("Datos del titular");
-
-      // Default DACH routes are gone once `routes` is overridden.
-      const dachRes = await app.request("/legal/impressum");
-      expect(dachRes.status).toBe(404);
-    });
-  });
-
-  test("titleHeading prepends an escaped <h1> with the title; default leaves the body unchanged", async () => {
-    const route = { slug: "terms", lang: "en", titleFallback: "Terms" };
-    const options: LegalPagesOptions = {
-      routes: [
-        { ...route, path: "/legal/with-heading", titleHeading: true },
-        { ...route, path: "/legal/without-heading" },
-      ],
-      requiredBlocks: [],
-    };
-    await withLegalStack(options, async ({ app, db }) => {
-      await seedSystemBlock(["terms", "en", "Terms <b>& Conditions</b>", "Body text"], { db });
-
-      const withHeading = await (await app.request("/legal/with-heading")).text();
-      expect(withHeading).toContain(
-        "<h1>Terms &lt;b&gt;&amp; Conditions&lt;/b&gt;</h1><p>Body text</p>",
-      );
-
-      const withoutHeading = await (await app.request("/legal/without-heading")).text();
-      expect(withoutHeading).not.toContain("<h1>");
-      expect(withoutHeading).toContain("<p>Body text</p>");
-    });
-  });
-
-  test.each([
-    [
-      "duplicate route path",
-      [esRoute("/legal/aviso-legal"), esRoute("/legal/aviso-legal", "privacy", "Privacidad")],
-      /duplicate route path/,
+describe("legal-pages :: app options", () => {
+  const heading = { slug: "terms", lang: "en", titleFallback: "Terms" };
+  const custom = legalSuite({
+    routes: [
+      esRoute("/legal/aviso-legal", "imprint", "Aviso legal"),
+      { ...heading, path: "/legal/with-heading", titleHeading: true },
+      { ...heading, path: "/legal/without-heading" },
+      { ...heading, path: "/legal/terms/" },
     ],
-    ["empty path/slug/lang", [esRoute("")], /missing a required field/],
+    requiredBlocks: [{ slug: "imprint", lang: "es" }],
+  });
+  const wrapLayout: LegalPagesOptions["wrapLayout"] = ({ slug, bodyHtml }) =>
+    `<html data-slug="${slug}">${bodyHtml}</html>`;
+  const ownLayout = legalSuite({ wrapLayout });
+
+  test("custom routes replace the default ones", async () => {
+    await custom.seed("imprint", "es", "Aviso legal", "## Datos del titular");
+    await custom.seed("imprint", "de", "Impressum", "Text");
+    const { status, html } = await custom.page("/legal/aviso-legal");
+    expect(status).toBe(200);
+    expect(html).toContain('lang="es"');
+    expect(html).toContain("<title>Aviso legal</title>");
+    expect(html).toContain("Datos del titular");
+    expect((await custom.page("/legal/impressum")).status).toBe(404);
+  });
+
+  test("titleHeading prepends an escaped <h1>; default leaves the body unchanged", async () => {
+    await custom.seed("terms", "en", "Terms <b>& Conditions</b>", "Body text");
+    expect((await custom.page("/legal/with-heading")).html).toContain(
+      "<h1>Terms &lt;b&gt;&amp; Conditions&lt;/b&gt;</h1><p>Body text</p>",
+    );
+    const { html } = await custom.page("/legal/without-heading");
+    expect(html).not.toContain("<h1>");
+    expect(html).toContain("<p>Body text</p>");
+  });
+
+  test("a path configured with a trailing slash is the target for the form without it", async () => {
+    const { status, header } = await custom.page("/legal/terms?a=b");
+    expect([status, header("location")]).toEqual([301, "/legal/terms/?a=b"]);
+  });
+
+  test("wrapLayout receives the slug of the route, not always imprint", async () => {
+    await ownLayout.seed("imprint", "de", "Impressum", "Body");
+    await ownLayout.seed("privacy", "de", "Datenschutzerklärung", "Body");
+    const imprint = await ownLayout.page("/legal/impressum");
+    const privacy = await ownLayout.page("/legal/datenschutz");
+    expect([imprint.status, privacy.status]).toEqual([200, 200]);
+    expect(imprint.html).toContain('data-slug="imprint"');
+    expect(privacy.html).toContain('data-slug="privacy"');
+  });
+
+  const aviso = esRoute("/legal/aviso-legal");
+  test.each([
+    ["a duplicate path", [aviso, { ...aviso, slug: "privacy" }], /duplicate route path/],
+    ["an empty path", [esRoute("")], /missing a required field/],
     ["a path not starting with /", [esRoute("legal/aviso-legal")], /must start with/],
-  ])("createLegalPagesFeature throws on %s", (_case, routes, message) => {
+    ["no route for a default required block", [aviso], /without `requiredBlocks`/],
+  ])("%s is refused", (_case, routes, message) => {
     expect(() => createLegalPagesFeature({ routes })).toThrow(message);
   });
 
-  test("createLegalPagesFeature throws when custom routes cover no default required block and requiredBlocks is omitted", () => {
-    const routes = [esRoute("/legal/aviso-legal")];
-    expect(() => createLegalPagesFeature({ routes })).toThrow(/without `requiredBlocks`/);
-    expect(() =>
-      createLegalPagesFeature({ routes, requiredBlocks: [{ slug: "imprint", lang: "es" }] }),
-    ).not.toThrow();
-  });
-
-  test("empty routes array is allowed (boot-check only, no public routes)", () => {
+  test("own required blocks and an empty route list are allowed", () => {
+    const requiredBlocks = [{ slug: "imprint", lang: "es" }];
+    expect(() => createLegalPagesFeature({ routes: [aviso], requiredBlocks })).not.toThrow();
     expect(() => createLegalPagesFeature({ routes: [] })).not.toThrow();
   });
 });
 
-// The boot-check logic is tested with constructed contexts; r.job() is only a thin shell.
-describe("legal-pages :: runLegalPagesBootCheck (direct unit-tests)", () => {
-  type Block = { slug: string; lang: string; title: string; content: string | null };
+describe("legal-pages :: boot check", () => {
+  const requiredInSpanish = ["imprint", "privacy"].map((slug) => ({ slug, lang: "es" }));
+  const resolverContext = () => {
+    const templateResolver = createTemplateResolverApi(stack.db, stack.registry);
+    return { services: { extensions: { templateResolver } } };
+  };
 
-  function fakeTemplateResolver(blocks: readonly Block[]): {
-    api: TemplateResolverApi;
-    calls: { tenantId: string; slug: string; lang: string }[];
-  } {
-    const calls: { tenantId: string; slug: string; lang: string }[] = [];
-    const find = (slug: string, locale: string): TemplateResource | null => {
-      const block = blocks.find((b) => b.slug === slug && b.lang === locale);
-      if (!block) return null;
-      return {
-        id: `${block.slug}-${block.lang}`,
-        version: 1,
-        tenantId: SYSTEM_TENANT_ID,
-        slug: block.slug,
-        kind: TEXT_BLOCK_KIND,
-        locale: block.lang,
-        title: block.title,
-        folder: null,
-        content: block.content ?? "",
-        contentFormat: "markdown",
-        variableSchema: {},
-        linkedResources: {},
-        meta: null,
-        scope: "system",
-        parentTemplateId: null,
-        status: "active",
-        modifiedAt: null,
-      };
+  /** The logged lines, or the message the check aborts the boot with. */
+  function bootCheck(nodeEnv: "production" | "development", required?: typeof requiredInSpanish) {
+    const lines: string[] = [];
+    const log: NonNullable<LegalPagesBootCheckCtx["obs"]>["log"] = {
+      info: (message) => lines.push(`info ${message}`),
+      warn: (message) => lines.push(`warn ${message}`),
     };
-    return {
-      calls,
-      api: {
-        findExact: async ({ tenantId, slug, locale }) => {
-          calls.push({ tenantId, slug, lang: locale });
-          return find(slug, locale);
-        },
-        resolveTemplate: async ({ slug, kind, locale }) => {
-          const found = find(slug, locale);
-          if (!found) throw new TemplateNotFoundError({ slug, kind, locale });
-          return found;
-        },
-        resolveLayout: async ({ slug, kind, locale }) => {
-          throw new TemplateNotFoundError({ slug, kind, locale });
-        },
-      },
-    };
+    return withEnv({ NODE_ENV: nodeEnv }, async () => {
+      await runLegalPagesBootCheck({ ...resolverContext(), obs: { log } }, required);
+      return lines;
+    });
   }
 
-  const block = (slug: string, lang: string, content: string | null = "x"): Block => ({
-    slug,
-    lang,
-    title: "T",
-    content,
-  });
-  const dachBlocks = [block("imprint", "de"), block("privacy", "de")];
-  const esRequired = [
-    { slug: "imprint", lang: "es" },
-    { slug: "privacy", lang: "es" },
-  ];
-  const contextFor = (api: TemplateResolverApi) => ({
-    services: { extensions: { templateResolver: api } },
+  test("all required texts present → one info line", async () => {
+    await seed("imprint", "de", "T", "x");
+    await seed("privacy", "de", "T", "x");
+    expect(await bootCheck("production")).toEqual([
+      expect.stringMatching(/^info .*alle Pflicht-Blocks vorhanden/),
+    ]);
   });
 
-  test("all required blocks present → log.info, no throw", async () => {
-    const { api } = fakeTemplateResolver(dachBlocks);
-    const infos: string[] = [];
-    const warns: string[] = [];
-    await expect(
-      runLegalPagesBootCheck({
-        ...contextFor(api),
-        obs: { log: { info: (m) => infos.push(m), warn: (m) => warns.push(m) } },
-      }),
-    ).resolves.toBeUndefined();
-    expect(infos).toHaveLength(1);
-    expect(infos[0]).toContain("alle Pflicht-Blocks vorhanden");
-    expect(warns).toHaveLength(0);
+  test("texts of another tenant do not count: production aborts, development warns", async () => {
+    await seed("imprint", "de", "T", "x", OTHER_TENANT);
+    await seed("privacy", "de", "T", "x", OTHER_TENANT);
+    await expect(bootCheck("production")).rejects.toThrow(
+      /Boot-Validation failed.*imprint\/de.*privacy\/de/s,
+    );
+    expect(await bootCheck("development")).toEqual([
+      expect.stringMatching(
+        /^warn .*missing 2 required text-block\(s\).*imprint\/de.*privacy\/de/s,
+      ),
+    ]);
   });
 
-  test("missing blocks + NODE_ENV=production → throws with slug list", async () => {
-    const { api } = fakeTemplateResolver([]);
-    await withEnv({ NODE_ENV: "production" }, async () => {
-      await expect(runLegalPagesBootCheck(contextFor(api))).rejects.toThrow(
-        /Boot-Validation failed.*imprint\/de.*privacy\/de/s,
-      );
-    });
+  test("a text without content counts as missing", async () => {
+    await seed("imprint", "de", "T", null);
+    await seed("privacy", "de", "T", "x");
+    const [warning, ...others] = await bootCheck("development");
+    expect(others).toEqual([]);
+    expect(warning).toContain("missing 1 required text-block(s)");
+    expect(warning).toContain("imprint/de");
+    expect(warning).not.toContain("privacy/de");
   });
 
-  test("missing blocks + NODE_ENV!=production → log.warn, no throw", async () => {
-    const { api } = fakeTemplateResolver([]);
-    const warns: string[] = [];
-    await withEnv({ NODE_ENV: "development" }, async () => {
-      await expect(
-        runLegalPagesBootCheck({
-          ...contextFor(api),
-          obs: { log: { warn: (m) => warns.push(m) } },
-        }),
-      ).resolves.toBeUndefined();
-      expect(warns).toHaveLength(1);
-      expect(warns[0]).toContain("missing 2 required text-block(s)");
-      expect(warns[0]).toContain("imprint/de");
-      expect(warns[0]).toContain("privacy/de");
-    });
+  test("own required texts are checked instead of the German ones", async () => {
+    await seed("imprint", "es", "T", "x");
+    await expect(bootCheck("production", requiredInSpanish)).rejects.toThrow(
+      /Boot-Validation failed.*privacy\/es/s,
+    );
+    await seed("privacy", "es", "T", "x");
+    expect(await bootCheck("production", requiredInSpanish)).toHaveLength(1);
   });
 
-  test("ctx without templateResolver → InternalError with wiring hint", async () => {
+  test("a missing templateResolver names the wiring", async () => {
     await expect(runLegalPagesBootCheck({ services: { extensions: {} } })).rejects.toThrow(
       /templateResolver missing.*extraContext/s,
     );
   });
 
-  test("Block exists but content is null → counted as missing", async () => {
-    const { api } = fakeTemplateResolver([block("imprint", "de", null), block("privacy", "de")]);
-    const warns: string[] = [];
-    await withEnv({ NODE_ENV: "development" }, async () => {
-      await runLegalPagesBootCheck({
-        ...contextFor(api),
-        obs: { log: { warn: (m) => warns.push(m) } },
-      });
-      expect(warns[0]).toContain("missing 1 required text-block(s)");
-      expect(warns[0]).toContain("imprint/de");
-      expect(warns[0]).not.toContain("privacy/de");
-    });
+  // The abort itself is proven by the framework's job-runner tests ("boot gates"); runOnBoot
+  // would be fire-and-forget.
+  test("the check is registered as a bootGate, not as runOnBoot", () => {
+    const job = stack.registry.getJob("legal-pages:job:legal-pages-boot-check");
+    expect(job).toBeDefined();
+    expect(job?.bootGate).toBe(true);
+    expect(job?.runOnBoot).toBeUndefined();
   });
 
-  test("all lookups are performed against SYSTEM_TENANT_ID (never tenant-scoped)", async () => {
-    const { api, calls } = fakeTemplateResolver(dachBlocks);
-    await runLegalPagesBootCheck(contextFor(api));
-    expect(calls.map((call) => call.tenantId)).toEqual([SYSTEM_TENANT_ID, SYSTEM_TENANT_ID]);
-  });
-
-  test("custom requiredBlock (es privacy) is missing → throws in production", async () => {
-    const { api } = fakeTemplateResolver([block("imprint", "es")]);
-    await withEnv({ NODE_ENV: "production" }, async () => {
-      await expect(runLegalPagesBootCheck(contextFor(api), esRequired)).rejects.toThrow(
-        /Boot-Validation failed.*privacy\/es/s,
-      );
-    });
-  });
-
-  test("custom requiredBlock (es privacy) present → no throw", async () => {
-    const { api } = fakeTemplateResolver([block("imprint", "es"), block("privacy", "es")]);
-    await withEnv({ NODE_ENV: "production" }, async () => {
-      await expect(runLegalPagesBootCheck(contextFor(api), esRequired)).resolves.toBeUndefined();
-    });
-  });
-
-  // Goes through the registered job: DE blocks exist, so a job still checking the hardcoded DE
-  // default would resolve instead of rejecting on the missing es block.
-  test("createLegalPagesFeature threads requiredBlocks into the boot-check job, not the DACH default", async () => {
-    const { api } = fakeTemplateResolver(dachBlocks);
-    const feature = createLegalPagesFeature({
-      requiredBlocks: [{ slug: "privacy", lang: "es" }],
-    });
+  // The German texts exist, so a job still checking the default would not reject.
+  test("requiredBlocks reach the registered job", async () => {
+    await seed("imprint", "de", "T", "x");
+    await seed("privacy", "de", "T", "x");
+    const feature = createLegalPagesFeature({ requiredBlocks: [{ slug: "privacy", lang: "es" }] });
     const job = feature.jobs["legal-pages-boot-check"];
     if (!job) throw new Error("legal-pages-boot-check job not registered");
     // @cast-boundary test-only — job.handler is typed against the full
     // JobContext; runLegalPagesBootCheck only reads templateResolver off it.
     const handler = job.handler as unknown as (
       payload: Record<string, unknown>,
-      ctx: { services: { extensions: { templateResolver: TemplateResolverApi } } },
+      ctx: LegalPagesBootCheckCtx,
     ) => Promise<void>;
     await withEnv({ NODE_ENV: "production" }, async () => {
-      await expect(handler({}, contextFor(api))).rejects.toThrow(/privacy\/es/);
-    });
-  });
-});
-
-describe("legal-pages :: trailing-slash redirect", () => {
-  test.each(["GET", "HEAD"])(
-    "%s on the slash form of a route redirects with 301, query string kept",
-    async (method) => {
-      const res = await stack.app.request("/legal/impressum/?utm=1", { method });
-      expect(res.status).toBe(301);
-      expect(res.headers.get("location")).toBe("/legal/impressum?utm=1");
-    },
-  );
-
-  test("a path configured with a trailing slash is the target for the form without it", async () => {
-    const routes = [{ path: "/legal/terms/", slug: "imprint", lang: "de", titleFallback: "Terms" }];
-    await withLegalStack({ routes }, async ({ app }) => {
-      const res = await app.request("/legal/terms?a=b");
-      expect(res.status).toBe(301);
-      expect(res.headers.get("location")).toBe("/legal/terms/?a=b");
+      await expect(handler({}, resolverContext())).rejects.toThrow(/privacy\/es/);
     });
   });
 });

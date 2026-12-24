@@ -1,84 +1,58 @@
-// Drives runCli in-process — captures stdout/stderr via the injected
-// Output, exercises the 3-command-walkthrough end-to-end (new app +
-// add feature) into a tmp directory.
-
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { runCli } from "../index";
-
-function readPackageVersion(): string {
-  const manifest = JSON.parse(
-    readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf-8"),
-  ) as { version: string };
-  return manifest.version;
-}
-
-type Captured = { logs: string[]; errs: string[] };
-
-function capture(): {
-  out: { log: (s: string) => void; err: (s: string) => void };
-  captured: Captured;
-} {
-  const captured: Captured = { logs: [], errs: [] };
-  return {
-    captured,
-    out: {
-      log: (s) => captured.logs.push(s),
-      err: (s) => captured.errs.push(s),
-    },
-  };
-}
+import packageManifest from "../../package.json";
+import { runKumiko, temporaryDirectory } from "./cli-stage";
 
 describe("kumiko cli", () => {
-  let tmp: string;
-
-  beforeEach(() => {
-    tmp = mkdtempSync(join(tmpdir(), "kumiko-cli-"));
-  });
-  afterEach(() => {
-    rmSync(tmp, { recursive: true, force: true });
-  });
+  const workspace = temporaryDirectory();
+  const kumiko = (...argv: string[]) => runKumiko(workspace, argv);
+  const missingFiles = (directory: string, files: readonly string[]) =>
+    files.filter((file) => !existsSync(join(directory, file)));
 
   test("--help prints commands + docs link", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["--help"], out });
+    const { code, logs } = await kumiko("--help");
     expect(code).toBe(0);
-    const joined = captured.logs.join("\n");
-    expect(joined).toContain("kumiko new app");
-    expect(joined).toContain("kumiko add feature");
-    expect(joined).toContain("docs.kumiko.rocks");
-    expect(joined).toContain(`kumiko v${readPackageVersion()}`);
+    expect(logs).toContain("kumiko new app");
+    expect(logs).toContain("kumiko add feature");
+    expect(logs).toContain("docs.kumiko.rocks");
+    expect(logs).toContain(`kumiko v${packageManifest.version}`);
   });
 
   test("no args prints help", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: [], out });
+    const { code, logs } = await kumiko();
     expect(code).toBe(0);
-    expect(captured.logs.join("\n")).toContain("kumiko new app");
+    expect(logs).toContain("kumiko new app");
   });
 
   test("--version prints the package.json version", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["--version"], out });
-    expect(code).toBe(0);
-    expect(captured.logs).toEqual([readPackageVersion()]);
+    expect(await kumiko("--version")).toMatchObject({ code: 0, logs: packageManifest.version });
   });
 
-  test("unknown command exits 1", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["bogus"], out });
+  test.each([
+    ["bogus", "unknown command"],
+    ["new feature x", 'only "new app <name>"'],
+    ["add app x", 'only "add feature <name>"'],
+    ["new app", "missing <name>"],
+    ["add feature", "missing <name>"],
+  ])("%s exits 1 with %s", async (command, message) => {
+    const { code, errors } = await kumiko(...command.split(" "));
     expect(code).toBe(1);
-    expect(captured.errs.join("\n")).toContain("unknown command");
+    expect(errors).toContain(message);
   });
 
-  test("new app <name> scaffolds the walkthrough files", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["new", "app", "my-notes"], cwd: tmp, out });
+  test("new app rejects a name with spaces", async () => {
+    const { code, errors } = await kumiko("new", "app", "My Notes");
+    expect(code).toBe(1);
+    expect(errors).toContain("kebab-case");
+  });
+
+  test("new app scaffolds the walkthrough files and the test template", async () => {
+    const { code, logs } = await kumiko("new", "app", "my-notes");
     expect(code).toBe(0);
-    const appRoot = join(tmp, "my-notes");
-    for (const f of [
+    expect(logs).toContain("my-notes scaffolded");
+    const app = join(workspace, "my-notes");
+    const expectedFiles = [
       "package.json",
       "tsconfig.json",
       "src/run-config.ts",
@@ -89,88 +63,42 @@ describe("kumiko cli", () => {
       "README.md",
       "AGENTS.md",
       "CLAUDE.md",
-    ]) {
-      expect(() => readFileSync(join(appRoot, f), "utf-8")).not.toThrow();
-    }
-    expect(captured.logs.join("\n")).toContain("my-notes scaffolded");
-    expect(readFileSync(join(appRoot, "src/run-config.ts"), "utf-8")).toContain(
+      "playwright.config.ts",
+      "e2e/smoke.spec.ts",
+      "bunfig.integration.toml",
+    ];
+    expect(missingFiles(app, expectedFiles)).toEqual([]);
+    expect(readFileSync(join(app, "src/run-config.ts"), "utf-8")).toContain(
       "createDeliveryFeature",
     );
-  });
-
-  test("new app writes the test template with a version-pinned testing devDependency", async () => {
-    const { out } = capture();
-    const code = await runCli({ argv: ["new", "app", "my-notes"], cwd: tmp, out });
-    expect(code).toBe(0);
-    const appRoot = join(tmp, "my-notes");
-    for (const f of ["playwright.config.ts", "e2e/smoke.spec.ts", "bunfig.integration.toml"]) {
-      expect(() => readFileSync(join(appRoot, f), "utf-8")).not.toThrow();
-    }
-    const pkg = JSON.parse(readFileSync(join(appRoot, "package.json"), "utf-8")) as {
-      scripts: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(pkg.scripts["e2e"]).toBeDefined();
-    expect(pkg.scripts["test:integration"]).toContain("--parallel");
-    expect(pkg.devDependencies["@cosmicdrift/kumiko-testing"]).toMatch(/^\d+\.\d+\.\d+$/);
-  });
-
-  test("new app rejects bad name", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["new", "app", "My Notes"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(captured.errs.join("\n")).toContain("kebab-case");
-  });
-
-  test("new rejects a non-'app' subject", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["new", "feature", "x"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(captured.errs.join("\n")).toContain('only "new app <name>"');
-  });
-
-  test("add rejects a non-'feature' subject", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["add", "app", "x"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(captured.errs.join("\n")).toContain('only "add feature <name>"');
+    expect(JSON.parse(readFileSync(join(app, "package.json"), "utf-8"))).toMatchObject({
+      scripts: {
+        e2e: expect.any(String),
+        "test:integration": expect.stringContaining("--parallel"),
+      },
+      devDependencies: {
+        "@cosmicdrift/kumiko-testing": expect.stringMatching(/^\d+\.\d+\.\d+$/),
+      },
+    });
   });
 
   test("new app --dest scaffolds into the given directory", async () => {
-    const { out } = capture();
-    const dest = join(tmp, "apps", "my-shop");
-    const code = await runCli({ argv: ["new", "app", "my-shop", "--dest", dest], cwd: tmp, out });
-    expect(code).toBe(0);
-    expect(() => readFileSync(join(dest, "package.json"), "utf-8")).not.toThrow();
-    expect(() => readFileSync(join(tmp, "my-shop", "package.json"), "utf-8")).toThrow();
-  });
-
-  test("new app without name exits 1 with usage hint", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["new", "app"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(captured.errs.join("\n")).toContain("missing <name>");
+    const dest = join(workspace, "apps", "my-shop");
+    expect((await kumiko("new", "app", "my-shop", "--dest", dest)).code).toBe(0);
+    expect(missingFiles(dest, ["package.json"])).toEqual([]);
+    expect(existsSync(join(workspace, "my-shop", "package.json"))).toBe(false);
   });
 
   test("add feature mounts into scaffolded app", async () => {
-    const { out: out1 } = capture();
-    await runCli({ argv: ["new", "app", "my-notes"], cwd: tmp, out: out1 });
-    const appRoot = join(tmp, "my-notes");
-
-    const { out: out2, captured } = capture();
-    const code = await runCli({ argv: ["add", "feature", "notes"], cwd: appRoot, out: out2 });
+    await kumiko("new", "app", "my-journal");
+    const app = join(workspace, "my-journal");
+    const { code, logs } = await runKumiko(app, ["add", "feature", "notes"]);
     expect(code).toBe(0);
-
-    const runConfig = readFileSync(join(appRoot, "src/run-config.ts"), "utf-8");
-    expect(runConfig).toContain(`import { notesFeature } from "./features/notes";`);
-    expect(runConfig).toContain("notesFeature");
-    expect(captured.logs.join("\n")).toContain("auto-mounted");
-  });
-
-  test("add feature without name exits 1", async () => {
-    const { out, captured } = capture();
-    const code = await runCli({ argv: ["add", "feature"], cwd: tmp, out });
-    expect(code).toBe(1);
-    expect(captured.errs.join("\n")).toContain("missing <name>");
+    expect(logs).toContain("auto-mounted");
+    const [importLine, ...rest] = readFileSync(join(app, "src/run-config.ts"), "utf-8")
+      .split("\n")
+      .filter((line) => line.includes("notesFeature"));
+    expect(importLine).toBe(`import { notesFeature } from "./features/notes";`);
+    expect(rest).not.toEqual([]);
   });
 });
