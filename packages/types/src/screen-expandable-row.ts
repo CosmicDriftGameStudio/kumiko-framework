@@ -7,7 +7,8 @@ export type ExpandableRowGrouping = Omit<ListTableGrouping, "field" | "userChoic
 };
 
 /** Rows and their sub-rows carry a drag handle: rows change their order, sub-rows also their parent row.
- *  Needs `pagination: false` on the list (the default pages it) and rows sorted by the stored order. */
+ *  Needs rows sorted by the stored order; the handles show once every row is loaded, so set a
+ *  `pageSize` the list rarely exceeds. */
 export type EntityListArrange = {
   /** Write handler with the payload `{ id, parentId, beforeId }`: put record `id` under `parentId`
    *  (null = top level) right before sibling `beforeId` (null = at the end). The client undoes a move

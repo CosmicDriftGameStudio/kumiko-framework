@@ -786,7 +786,11 @@ function EntityListBody({
   });
 
   // Dragging sets the stored order, so it needs the whole list in exactly that order.
+  const showsWholeList = useInfinite
+    ? listRows.infinite?.hasMore !== true
+    : urlState.page === 1 && listRows.rows.length < limit;
   const showsStoredOrder =
+    showsWholeList &&
     !trashActive &&
     listTable.groupField === undefined &&
     activeNamedFilter === undefined &&

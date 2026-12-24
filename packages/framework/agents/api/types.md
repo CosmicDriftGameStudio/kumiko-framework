@@ -2139,6 +2139,7 @@ type DataTableRowAction = {
   confirmLabel?: string; // Translated confirm-button label in the dialog.
   confirmTitle?: string | ((row: ListRowViewModel) => string); // Translated heading of the confirm dialog, or a function of the row for per-row params.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
+  opensDrawer?: boolean; // Opens a form over the page instead of doing its work at once.
   onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
   isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
   isDisabled?: (row: ListRowViewModel) => boolean;

@@ -278,10 +278,7 @@ describe("validateBoot — entityList.expandableRow", () => {
     label: "Mark posted",
     handler: "campaigns:write:mark-posted",
   } as const;
-  const expanding = (
-    override: Row,
-    screen: Partial<EntityListScreenDefinition> = { pagination: false },
-  ) =>
+  const expanding = (override: Row) =>
     booting("campaigns", (r) => {
       const launched = createDerivedField({
         valueType: "boolean",
@@ -304,7 +301,7 @@ describe("validateBoot — entityList.expandableRow", () => {
         rowActions: [markPosted],
         ...override,
       };
-      r.screen(listScreen("campaign-list", "campaign", ["name"], { ...screen, expandableRow }));
+      r.screen(listScreen("campaign-list", "campaign", ["name"], { expandableRow }));
     });
   const toolbar = (field: string, eq: string | boolean): Row => ({
     toolbarActions: [{ ...markPosted, visible: { field, eq } }],
@@ -354,15 +351,6 @@ describe("validateBoot — entityList.expandableRow", () => {
     ],
   ])("%p", (message, override) => {
     expect(expanding(override)).toThrow(message);
-  });
-
-  test.each<[string, Partial<EntityListScreenDefinition>]>([
-    ["unset", {}],
-    ['"pages"', { pagination: "pages" }],
-    ['"infinite"', { pagination: "infinite" }],
-  ])("arrange with pagination %s throws", (_name, screen) => {
-    const arranged = { arrange: { handler: "campaigns:write:mark-posted" } };
-    expect(expanding(arranged, screen)).toThrow(/sets expandableRow\.arrange on a paged list/);
   });
 });
 

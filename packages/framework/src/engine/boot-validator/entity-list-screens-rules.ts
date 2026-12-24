@@ -1,11 +1,6 @@
 import type { BootRuleTable } from "./boot-rule.ts";
 
 export const ENTITY_LIST_RULES = {
-  arrangeWithPages: {
-    id: "entity-list/arrange-with-pages",
-    summary: "A list with expandableRow.arrange sets pagination: false.",
-    fix: "Set pagination: false or remove expandableRow.arrange.",
-  },
   searchableFalse: {
     id: "entity-list/searchable-false",
     summary: "Operator lists are searchable unless they are on the searchable-false whitelist.",

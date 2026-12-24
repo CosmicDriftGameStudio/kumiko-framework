@@ -6,6 +6,7 @@ import { Fragment, type ReactNode, useState } from "react";
 import type { DataTableProps } from "../../primitives.tsx";
 import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
 import { act, fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { useArrange } from "../arrange-context.tsx";
 import {
   failedWrite,
   listScreen,
@@ -40,6 +41,11 @@ function HoldingTable(props: DataTableProps): ReactNode {
       ))}
     </>
   );
+}
+
+function ArrangeableTable({ rows }: DataTableProps): ReactNode {
+  const arrangeable = useArrange() !== undefined;
+  return <p data-testid="arrangeable">{rows.length > 0 && (arrangeable ? "yes" : "no")}</p>;
 }
 
 describe("entityList expandableRow", () => {
@@ -82,6 +88,25 @@ describe("entityList expandableRow", () => {
       counts: () => ({ rents: loads(RENTS).length, posts: loads(POSTS).length }),
     };
   }
+
+  test.each([
+    ["every row is loaded", 3, "yes"],
+    ["the list has more rows than one page", 2, "no"],
+  ])("rows can be arranged while %s", async (_name, pageSize, expected) => {
+    const arrange = { handler: "app:write:post:arrange" };
+    const expandableRow = {
+      kind: "relatedList",
+      title: "",
+      query: POSTS,
+      columns: [],
+      arrange,
+    } as const;
+    showScreen(listScreen({ pageSize, expandableRow }), {
+      primitives: { DataTable: ArrangeableTable },
+      answers: { [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }] },
+    });
+    await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
+  });
 
   test("a screen without expandableRow offers no toggle", async () => {
     await open({}, false);
