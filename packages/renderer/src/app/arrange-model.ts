@@ -91,12 +91,13 @@ const JUST_BELOW_MIDDLE = 0.75;
 const LAST_OF_ROW = 0.99;
 
 /** One place up or down for people who cannot drag; undefined at the end of the way.
- *  `rows` come in display order, each of height one. */
+ *  Counted in rows of height one, whatever their height on screen. */
 export function arrangeStep(
-  rows: readonly ArrangeRow[],
+  shown: readonly ArrangeRow[],
   movedId: string,
   direction: "up" | "down",
 ): ArrangePosition | undefined {
+  const rows = byTop(shown).map((row, index) => ({ ...row, top: index, height: 1 }));
   const moved = rows.find((row) => row.id === movedId);
   if (moved === undefined) return undefined;
   const step = direction === "up" ? -1 : 1;

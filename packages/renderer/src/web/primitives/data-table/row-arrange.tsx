@@ -338,11 +338,7 @@ export function RowArrangeGrip({
     if (board === null) return;
     const rows = board.rows();
     const from = arrangePositionOf(rows, rowId);
-    // arrangeStep counts in rows of height one, whatever their height on screen.
-    const ordered = rows
-      .toSorted((a, b) => a.top - b.top)
-      .map((row, index) => ({ ...row, top: index, height: 1 }));
-    const to = arrangeStep(ordered, rowId, event.key === "ArrowUp" ? "up" : "down");
+    const to = arrangeStep(rows, rowId, event.key === "ArrowUp" ? "up" : "down");
     if (from === undefined || to === undefined || board.moving.current) return;
     board.focusId.current = rowId;
     // A folded group shows no sub-rows: the moved one would vanish together with its focus.

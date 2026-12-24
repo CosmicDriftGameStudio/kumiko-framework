@@ -141,28 +141,25 @@ export function QueryOptionsSelect({
   // radio/dropdown by option count and jump once the rows arrive.
   const display =
     field.display === "radio" || field.display === "dropdown" ? field.display : "dropdown";
-  const input = (
-    <Input
-      kind="select"
-      id={id}
-      name={field.field}
-      disabled={field.readOnly || loading}
-      required={field.required}
-      hasError={hasError}
-      value={current}
-      onChange={(v) => onChange(v)}
-      options={options}
-      display={display}
-      {...(field.emptyLabel !== undefined && { emptyLabel: field.emptyLabel })}
-      {...(display === "radio" &&
-        field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
-      {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
-    />
-  );
   return (
     <>
       {failure}
-      {input}
+      <Input
+        kind="select"
+        id={id}
+        name={field.field}
+        disabled={field.readOnly || loading}
+        required={field.required}
+        hasError={hasError}
+        value={current}
+        onChange={(v) => onChange(v)}
+        options={options}
+        display={display}
+        {...(field.emptyLabel !== undefined && { emptyLabel: field.emptyLabel })}
+        {...(display === "radio" &&
+          field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
+        {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
+      />
     </>
   );
 }
