@@ -9,7 +9,7 @@ import {
 } from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { EditExtensionSectionViewModel, EditSectionViewModel } from "../headless/index.ts";
-import { type StickyPrimaryActionMarker, usePrimitives } from "../primitives.tsx";
+import { usePrimitives } from "../primitives.tsx";
 
 // Resolves an extension-section's `{ react: { __component: "X" } }` marker
 // to a registered React component via ExtensionSectionsProvider (filled in
@@ -161,7 +161,7 @@ export function EditSlotMount({
   readonly hasUnsavedChanges?: boolean;
   readonly wizardStep?: { readonly index: number; readonly isLast: boolean };
   readonly activeTabId?: string;
-} & StickyPrimaryActionMarker): ReactNode {
+}): ReactNode {
   const name = useExtensionSectionName(slot);
   const { Component, hint } = useMountableSlot(slot);
   useEffect(() => {

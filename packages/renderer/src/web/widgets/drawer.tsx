@@ -55,12 +55,9 @@ export type DrawerPanelProps = {
     readonly maxWidthPx?: number;
   };
   /** Backdrop behind the panel. A drawer exists so the content behind it
-   *  stays readable, so the blur is off by default. Ignored when
+   *  stays readable, so it is dimmed and never blurred. Ignored when
    *  `modal={false}` — there is no overlay to style then. */
-  readonly backdrop?: {
-    readonly blurPx?: number;
-    readonly dimPercent?: number;
-  };
+  readonly backdrop?: { readonly dimPercent?: number };
   /** `false` runs the drawer as a panel beside the page instead of over it:
    *  no overlay, no focus trap, and the page behind stays interactive, so
    *  text there can be selected and copied. Escape closes in both modes, a

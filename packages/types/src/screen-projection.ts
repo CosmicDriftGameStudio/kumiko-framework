@@ -2,13 +2,7 @@ import type { FieldCondition } from "./field-state-conditions.ts";
 import type { SelectOptionTone } from "./fields.ts";
 import type { NamedFilterFacetOptions, NamedListFilterRef } from "./named-list-filters.ts";
 import type { IconKey, NavIconKey } from "./nav-icon.ts";
-import type {
-  FormatSpec,
-  PlatformComponent,
-  ScreenFillHeight,
-  ScreenFrame,
-  ScreenSlots,
-} from "./screen.ts";
+import type { FormatSpec, ScreenFillHeight, ScreenFrame, ScreenSlots } from "./screen.ts";
 import type { DashboardListRowLink, DashboardStatTone } from "./screen-dashboard.ts";
 import type {
   EditLayout,
@@ -146,7 +140,6 @@ export type ProjectionListScreenDefinition = ScreenFrame &
     readonly mutedRowField?: string;
     /** Computed row fields from an app query, merged into the query rows; see `ListRowDecoration`. */
     readonly rowDecoration?: ListRowDecoration;
-    readonly rowRenderer?: PlatformComponent;
     readonly rowActions?: readonly ListRowAction[];
     /** A tap or click anywhere on a row opens the screen the row names in `screenField` (qualified screen name), parametrized by the row's `paramsField` object like a column's `linkScreenField`. A row without a screen does nothing. Beats the app-wide `onRowClick`; not combined with a rowAction marked `rowClick: true`. */
     readonly rowLink?: Pick<

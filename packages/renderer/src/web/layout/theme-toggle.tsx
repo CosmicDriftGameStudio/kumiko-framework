@@ -12,8 +12,6 @@ export type ThemeToggleProps = {
   readonly lightIcon?: ReactNode;
   /** Icon for the step to dark mode. Default: ☾ */
   readonly darkIcon?: ReactNode;
-  /** Icon for the step to auto mode. Default: ◐ */
-  readonly autoIcon?: ReactNode;
   /** Title/aria-label for the step to light mode. Default: i18n `kumiko.theme.light` */
   readonly titleInDark?: string;
   /** Title/aria-label for the step to dark mode. Default: i18n `kumiko.theme.dark` */
@@ -26,7 +24,6 @@ export type ThemeToggleProps = {
 export function ThemeToggle({
   lightIcon = "☀",
   darkIcon = "☾",
-  autoIcon = "◐",
   titleInDark,
   titleInLight,
   titleForAuto,
@@ -38,7 +35,7 @@ export function ThemeToggle({
     titleInLight,
     titleForAuto,
   });
-  const icon = { light: lightIcon, dark: darkIcon, auto: autoIcon }[nextPreference];
+  const icon = { light: lightIcon, dark: darkIcon, auto: "◐" }[nextPreference];
   if (inOverflowMenu) {
     return (
       <button

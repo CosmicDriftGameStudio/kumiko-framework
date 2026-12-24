@@ -34,14 +34,14 @@ describe("workspace visibility and start value", () => {
   });
 
   test("the declared default starts, else the first non-footer workspace", () => {
-    expect(resolveDefaultId([ADMIN, WORK], undefined)).toBe("work");
-    expect(resolveDefaultId([SETTINGS, ADMIN], undefined)).toBe("admin");
-    expect(resolveDefaultId([], undefined)).toBeUndefined();
+    expect(resolveDefaultId([ADMIN, WORK])).toBe("work");
+    expect(resolveDefaultId([SETTINGS, ADMIN])).toBe("admin");
+    expect(resolveDefaultId([])).toBeUndefined();
   });
 
   test("a chosen workspace holds while visible and falls back when it vanishes", () => {
-    expect(resolveActiveWorkspaceId([ADMIN, WORK], "admin", undefined)).toBe("admin");
-    expect(resolveActiveWorkspaceId([WORK], "admin", undefined)).toBe("work");
+    expect(resolveActiveWorkspaceId([ADMIN, WORK], "admin")).toBe("admin");
+    expect(resolveActiveWorkspaceId([WORK], "admin")).toBe("work");
   });
 });
 

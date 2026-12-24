@@ -72,11 +72,10 @@ export function synthesizeProjectionEntity(
 
 function rowPresentation(
   screen: ProjectionListScreenDefinition,
-): Pick<EntityListScreenDefinition, "rowToneField" | "mutedRowField" | "rowRenderer"> {
+): Pick<EntityListScreenDefinition, "rowToneField" | "mutedRowField"> {
   return {
     ...(screen.rowToneField !== undefined && { rowToneField: screen.rowToneField }),
     ...(screen.mutedRowField !== undefined && { mutedRowField: screen.mutedRowField }),
-    ...(screen.rowRenderer !== undefined && { rowRenderer: screen.rowRenderer }),
   };
 }
 

@@ -260,9 +260,9 @@ export function FormTitleBlock({
 // with the submit-type Next/Finish button inside one Fragment — only the
 // submit one is the "primary" action that needs pinned above a
 // virtual keyboard. Back reads as `type="button"`, same as `secondaryActions`
-// (Cancel/Delete/…), so it can safely join that group on mobile. A footer-slot
-// mount can't expose `type="submit"` (its button is opaque app code), so it
-// opts in via `STICKY_PRIMARY_ACTION_PROP` instead (`ScreenSlots.footerPrimary`).
+// (Cancel/Delete/…), so it can safely join that group on mobile. A
+// primary button that must not submit (save-and-close) opts in via
+// `STICKY_PRIMARY_ACTION_PROP`.
 function isPrimaryStickyAction(node: ReactNode): boolean {
   if (!isValidElement(node)) return false;
   const props = node.props as { readonly type?: string } & StickyPrimaryActionMarker;

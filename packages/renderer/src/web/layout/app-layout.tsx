@@ -23,8 +23,6 @@ export type AppLayoutProps = {
   /** Optional classes appended to the root (for a custom background, etc.).
    *  Extends the defaults rather than replacing them (`cn` merge). */
   readonly className?: string;
-  /** Optionaler Klassen-Append an `<main>`. */
-  readonly mainClassName?: string;
 };
 
 export function AppLayout({
@@ -34,7 +32,6 @@ export function AppLayout({
   testId,
   fill = true,
   className,
-  mainClassName,
 }: AppLayoutProps): ReactNode {
   return (
     <div
@@ -61,11 +58,7 @@ export function AppLayout({
            action bars can span edge-to-edge without negative-margin tricks that conflict with
            `position: sticky`. */}
         <main
-          className={cn(
-            "flex-1 overflow-auto print:overflow-visible",
-            fill === true && "min-h-0",
-            mainClassName,
-          )}
+          className={cn("flex-1 overflow-auto print:overflow-visible", fill === true && "min-h-0")}
         >
           {children}
         </main>

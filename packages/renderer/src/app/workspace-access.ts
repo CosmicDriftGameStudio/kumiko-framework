@@ -26,19 +26,11 @@ export function filterByAccess(
     .sort(byOrderThenInsertion);
 }
 
-export function resolveDefaultId(
-  visible: readonly WorkspaceSchema[],
-  preferredShortId: string | undefined,
-): string | undefined {
-  // 1. Caller-pinned preference (URL or test prop) wins if it's accessible.
-  if (preferredShortId !== undefined) {
-    const match = visible.find((ws) => ws.definition.id === preferredShortId);
-    if (match !== undefined) return match.definition.id;
-  }
-  // 2. Engine-declared default if accessible.
+export function resolveDefaultId(visible: readonly WorkspaceSchema[]): string | undefined {
+  // 1. Engine-declared default if accessible.
   const defaulted = visible.find((ws) => ws.definition.default === true);
   if (defaulted !== undefined) return defaulted.definition.id;
-  // 3. First workspace the user can see; footer workspaces are only entered on purpose.
+  // 2. First workspace the user can see; footer workspaces are only entered on purpose.
   return (visible.find((ws) => !isFooterWorkspace(ws)) ?? visible[0])?.definition.id;
 }
 
@@ -46,12 +38,11 @@ export function resolveDefaultId(
 export function resolveActiveWorkspaceId(
   visible: readonly WorkspaceSchema[],
   chosenId: string | undefined,
-  initialId: string | undefined,
 ): string | undefined {
   if (chosenId !== undefined && visible.some((ws) => ws.definition.id === chosenId)) {
     return chosenId;
   }
-  return resolveDefaultId(visible, initialId);
+  return resolveDefaultId(visible);
 }
 
 /** Nav entries that may show for the active workspace. `undefined` means no filter (the schema

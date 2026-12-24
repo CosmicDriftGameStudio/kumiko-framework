@@ -15,7 +15,6 @@ export const MAX_WIDTH_PX = 1000;
 // around 720px instead of being stuck at 600px alongside a 1280px window.
 const DEFAULT_WIDTH_MIN_PX = 600;
 const DEFAULT_WIDTH_VIEWPORT_RATIO = 0.375;
-const DEFAULT_BLUR_PX = 0;
 const DEFAULT_DIM_PERCENT = 20;
 
 export function defaultWidthFromViewport(): number {
@@ -29,19 +28,10 @@ function normalizeWidth(width: number | string): string {
 }
 
 export function buildOverlayStyle(
-  backdrop:
-    | {
-        readonly blurPx?: number;
-        readonly dimPercent?: number;
-      }
-    | undefined,
+  backdrop: { readonly dimPercent?: number } | undefined,
 ): CSSProperties {
-  const blurPx = backdrop?.blurPx ?? DEFAULT_BLUR_PX;
   const dimPercent = backdrop?.dimPercent ?? DEFAULT_DIM_PERCENT;
-  return {
-    backgroundColor: `rgb(0 0 0 / ${dimPercent}%)`,
-    ...(blurPx > 0 ? { backdropFilter: `blur(${blurPx}px)` } : {}),
-  };
+  return { backgroundColor: `rgb(0 0 0 / ${dimPercent}%)` };
 }
 
 type SheetStyleInput = {

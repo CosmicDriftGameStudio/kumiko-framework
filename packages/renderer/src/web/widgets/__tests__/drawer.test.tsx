@@ -94,11 +94,6 @@ describe("Drawer", () => {
       expect(overlayStyle().backgroundColor).toBe("rgb(0 0 0 / 20%)");
     });
 
-    test("backdrop={{ blurPx: 4 }}: backdrop-filter blur(4px)", () => {
-      renderDrawer({ title: "Mail", backdrop: { blurPx: 4 } });
-      expect(overlayStyle().backdropFilter).toBe("blur(4px)");
-    });
-
     test("backdrop={{ dimPercent: 0 }}: no dimming", () => {
       renderDrawer({ title: "Mail", backdrop: { dimPercent: 0 } });
       expect(overlayStyle().backgroundColor).toBe("rgb(0 0 0 / 0%)");

@@ -22,7 +22,6 @@ export type PdfViewerToolbarProps = {
   readonly onToggleSearch: () => void;
   readonly onTermChange: (term: string) => void;
   readonly onStepMatch: (direction: 1 | -1) => void;
-  readonly hideSearch?: boolean;
 };
 
 const INPUT_CLASS =
@@ -122,7 +121,7 @@ export function PdfViewerToolbar(props: PdfViewerToolbarProps): ReactNode {
         {t("kumiko.widget.pdf-preview.pageCount", { pages: props.pageCount })}
       </span>
       <span className="grow" />
-      {props.search.open && props.hideSearch !== true && (
+      {props.search.open && (
         <SearchControls
           search={props.search}
           onTermChange={props.onTermChange}
@@ -153,18 +152,16 @@ export function PdfViewerToolbar(props: PdfViewerToolbarProps): ReactNode {
       >
         +
       </Button>
-      {props.hideSearch !== true && (
-        <Button
-          size="icon"
-          variant="secondary"
-          className={TOOL_BUTTON_CLASS}
-          pressed={props.search.open}
-          ariaLabel={t("kumiko.widget.pdf-preview.search")}
-          onClick={props.onToggleSearch}
-        >
-          <DrawnSearch aria-hidden="true" className="size-3.5" />
-        </Button>
-      )}
+      <Button
+        size="icon"
+        variant="secondary"
+        className={TOOL_BUTTON_CLASS}
+        pressed={props.search.open}
+        ariaLabel={t("kumiko.widget.pdf-preview.search")}
+        onClick={props.onToggleSearch}
+      >
+        <DrawnSearch aria-hidden="true" className="size-3.5" />
+      </Button>
     </div>
   );
 }

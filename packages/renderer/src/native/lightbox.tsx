@@ -63,7 +63,7 @@ function clampedIndex(requested: number, total: number): number {
 }
 
 export function NativeLightbox(props: LightboxProps): ReactNode {
-  const { open, onOpenChange, testId, actions, showPosition = true } = props;
+  const { open, onOpenChange, testId, actions } = props;
   const t = useTranslation();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -180,13 +180,11 @@ export function NativeLightbox(props: LightboxProps): ReactNode {
             >
               <Text style={styles.controlText}>›</Text>
             </Pressable>
-            {showPosition && (
-              <View style={[styles.position, { bottom: insets.bottom + 16 }]}>
-                <Text style={styles.positionText}>
-                  {t("kumiko.lightbox.position", { current: index + 1, total })}
-                </Text>
-              </View>
-            )}
+            <View style={[styles.position, { bottom: insets.bottom + 16 }]}>
+              <Text style={styles.positionText}>
+                {t("kumiko.lightbox.position", { current: index + 1, total })}
+              </Text>
+            </View>
           </>
         )}
       </View>

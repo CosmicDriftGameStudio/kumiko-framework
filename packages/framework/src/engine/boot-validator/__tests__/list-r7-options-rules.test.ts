@@ -86,7 +86,6 @@ describe("options of entityList and projectionList", () => {
       entityList({ columns: [{ field: "name", emptyPlaceholder: false }] }),
     ],
     ["createCap with a create button", entityList({ createCap: "tasks" })],
-    ["createPlacement with a create button", entityList({ createPlacement: "toolbar" })],
     ["rowLink on fields of the query output", rowLink({ screenField: "name", paramsField: "id" })],
     [
       "an empty state query with a description",
@@ -111,11 +110,6 @@ describe("options of entityList and projectionList", () => {
       "createCap without a create button",
       "entity-list/create-cap-without-create",
       entityList({ createCap: "tasks", allowCreate: false }),
-    ],
-    [
-      "createPlacement without a create button",
-      "entity-list/create-placement-without-create",
-      entityList({ createPlacement: "toolbar", allowCreate: false }),
     ],
     [
       "rowLink with an empty screenField",

@@ -741,7 +741,7 @@ export function ListRow({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
+  const rowTestId = `row-${row.id}`;
   const { locale, actions, title, detailOpener, open, preview } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;

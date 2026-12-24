@@ -1,10 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { niceCeil } from "../../app/chart-scale.ts";
 import { cn } from "../lib/cn.ts";
-import {
-  NARROW_VIEWPORT_BREAKPOINT_PX,
-  useIsViewportBelow,
-} from "../primitives/use-narrow-viewport.ts";
+import { useIsNarrowViewport } from "../primitives/use-narrow-viewport.ts";
 import {
   bucketTimes,
   type ChartMarker,
@@ -191,10 +188,8 @@ export type TimeseriesYAxis = {
   readonly label?: string;
 };
 
-/** Pixel height, or one height per viewport class. `narrowBelowPx` defaults
- *  to the shared narrow-viewport breakpoint (768). */
-export type TimeseriesHeight =
-  number | { readonly narrow: number; readonly wide: number; readonly narrowBelowPx?: number };
+/** Pixel height, or one height per viewport class (narrow below 768px). */
+export type TimeseriesHeight = number | { readonly narrow: number; readonly wide: number };
 
 export type TimeseriesXAxis = {
   readonly format: (atMs: number) => string;
@@ -310,11 +305,7 @@ export function TimeseriesChart({
 }): ReactNode {
   const gradientId = useId();
   const descId = useId();
-  const isNarrow = useIsViewportBelow(
-    typeof height === "object"
-      ? (height.narrowBelowPx ?? NARROW_VIEWPORT_BREAKPOINT_PX)
-      : NARROW_VIEWPORT_BREAKPOINT_PX,
-  );
+  const isNarrow = useIsNarrowViewport();
   const heightPx = typeof height === "object" ? (isNarrow ? height.narrow : height.wide) : height;
   const plotHeight =
     heightPx === undefined

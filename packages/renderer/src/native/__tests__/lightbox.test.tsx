@@ -64,19 +64,6 @@ describe("Lightbox native", () => {
     expect(onIndexChange).toHaveBeenCalledWith(1);
   });
 
-  test("showPosition false hides the counter but keeps stepping", () => {
-    renderLightbox({
-      open: true,
-      onOpenChange: () => {},
-      images: IMAGES,
-      index: 0,
-      onIndexChange: () => {},
-      showPosition: false,
-    });
-    expect(screen.queryByText("1 / 3")).toBeNull();
-    screen.getByRole("button", { name: "Next image" });
-  });
-
   test("a stale index after the set shrinks is clamped to the last image", () => {
     renderLightbox({
       open: true,

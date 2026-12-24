@@ -514,8 +514,8 @@ describe("stat tone warn", () => {
   });
 
   test("MiniStat and the icon chip use the warn surface", () => {
-    render(<MiniStat label="Rate" value="1" tone="warn" valueTestId="mini-value" />);
-    expect(screen.getByTestId("mini-value").className).toContain("text-status-warn");
+    render(<MiniStat label="Rate" value="1" tone="warn" />);
+    expect(screen.getByText("1").className).toContain("text-status-warn");
     const { container } = render(<StatCard label="Offen" value="3" tone="warn" icon={<span />} />);
     expect(container.innerHTML).toContain("bg-status-warn-surface");
   });
@@ -697,8 +697,7 @@ describe("TimeseriesChart axes and height", () => {
   describe("responsive height", () => {
     let originalDescriptor: PropertyDescriptor | undefined;
 
-    // Evaluates `(max-width: Npx)` queries against a fixed viewport width, so
-    // a custom breakpoint changes the outcome like a real browser would.
+    // Evaluates `(max-width: Npx)` queries against a fixed viewport width, like a real browser.
     function mockViewportWidth(width: number): void {
       Object.defineProperty(window, "matchMedia", {
         configurable: true,
@@ -732,24 +731,14 @@ describe("TimeseriesChart axes and height", () => {
       return container.querySelector("svg")?.getAttribute("style") ?? "";
     }
 
-    test("uses the narrow height below the default 768px breakpoint", () => {
+    test("uses the narrow height below the 768px breakpoint", () => {
       mockViewportWidth(500);
       expect(renderedHeight({ narrow: 110, wide: 200 })).toContain("height: 110px");
     });
 
-    test("uses the wide height at and above the default breakpoint", () => {
+    test("uses the wide height at and above the 768px breakpoint", () => {
       mockViewportWidth(768);
       expect(renderedHeight({ narrow: 110, wide: 200 })).toContain("height: 200px");
-    });
-
-    test("narrowBelowPx moves the breakpoint", () => {
-      mockViewportWidth(700);
-      expect(renderedHeight({ narrow: 110, wide: 200, narrowBelowPx: 640 })).toContain(
-        "height: 200px",
-      );
-      expect(renderedHeight({ narrow: 110, wide: 200, narrowBelowPx: 800 })).toContain(
-        "height: 110px",
-      );
     });
   });
 

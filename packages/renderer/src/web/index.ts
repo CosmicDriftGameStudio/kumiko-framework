@@ -115,7 +115,6 @@ export type { CreateKumikoAppOptions } from "./app/create-app.tsx";
 export { createKumikoApp } from "./app/create-app.tsx";
 export type { CreatePublicSurfaceOptions, PublicRoute } from "./app/create-public-surface.tsx";
 export { createPublicSurface } from "./app/create-public-surface.tsx";
-export type { CreateBrowserDraftStorageOptions } from "./app/draft-storage.ts";
 export { createBrowserDraftStorage } from "./app/draft-storage.ts";
 export type { KumikoLinkProps } from "./app/nav.tsx";
 export { KumikoLink, useBrowserNavApi } from "./app/nav.tsx";

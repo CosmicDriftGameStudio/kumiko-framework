@@ -8,29 +8,22 @@
 
 import type { DraftStorage } from "../../index.ts";
 
-export type CreateBrowserDraftStorageOptions = {
-  /** sessionStorage-key prefix, one entry per screenId gets appended.
-   *  Default: `"kumiko:draft-id:"`. */
-  readonly storagePrefix?: string;
-};
+const KEY_PREFIX = "kumiko:draft-id:";
 
-function keyFor(prefix: string, screenId: string): string {
-  return `${prefix}${screenId}`;
+function keyFor(screenId: string): string {
+  return `${KEY_PREFIX}${screenId}`;
 }
 
 /** Default DraftStorage when createKumikoApp boots without one. Guards every
  *  sessionStorage call — Safari private mode and storage-disabled browsers
  *  throw on access, and a lost draftId just falls back to the `list` resume
  *  path (same UX as a genuinely cleared storage), not a broken form. */
-export function createBrowserDraftStorage(
-  options: CreateBrowserDraftStorageOptions = {},
-): DraftStorage {
-  const prefix = options.storagePrefix ?? "kumiko:draft-id:";
+export function createBrowserDraftStorage(): DraftStorage {
   return {
     getDraftId: (screenId) => {
       if (typeof sessionStorage === "undefined") return null;
       try {
-        return sessionStorage.getItem(keyFor(prefix, screenId));
+        return sessionStorage.getItem(keyFor(screenId));
       } catch {
         return null;
       }
@@ -40,7 +33,7 @@ export function createBrowserDraftStorage(
       // draftId just stays in-memory-only for this render.
       if (typeof sessionStorage === "undefined") return;
       try {
-        sessionStorage.setItem(keyFor(prefix, screenId), draftId);
+        sessionStorage.setItem(keyFor(screenId), draftId);
       } catch {
         // Persistence failure isn't fatal — the draft stays usable in the
         // current tab, only a reload would lose the draftId.
@@ -50,7 +43,7 @@ export function createBrowserDraftStorage(
       // skip: no sessionStorage in this environment — nothing to clear.
       if (typeof sessionStorage === "undefined") return;
       try {
-        sessionStorage.removeItem(keyFor(prefix, screenId));
+        sessionStorage.removeItem(keyFor(screenId));
       } catch {
         // skip: nothing to clean up if storage is unreachable.
       }

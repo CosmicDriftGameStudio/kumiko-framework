@@ -246,14 +246,6 @@ export type ScreenSlots = {
    *  it renders under the sections. Receives the live form values. */
   readonly sidebar?: PlatformComponent;
   readonly footer?: PlatformComponent;
-  /** entityEdit wizard: marks `footer` as the sticky-footer primary action
-   *  (pinned `max-sm:fixed` group on mobile) instead of the
-   *  non-sticky secondary bucket it falls into by default alongside
-   *  Back/Cancel. Set this when `footer` renders the screen's actual
-   *  submit-type action (e.g. a custom "Publish" button standing in for, or
-   *  beside, the built-in Finish/Save) — the renderer can't infer that from
-   *  the slot's arbitrary rendered output, only from this declaration. */
-  readonly footerPrimary?: boolean;
   readonly toolbar?: PlatformComponent;
 };
 

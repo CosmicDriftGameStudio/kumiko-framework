@@ -66,10 +66,7 @@ describe("LanguageSwitcher", () => {
   test.each([
     ["by default icon and code", "de", {}, "🌐de"],
     ["as chip the bare uppercase code", "de", { variant: "chip", icon: "X" }, "DE"],
-    ["as label the language", "de", { triggerContent: "label", icon: "*" }, "*Deutsch"],
-    ["as label the code of an unknown one", "fr", { triggerContent: "label", icon: "*" }, "*fr"],
-    ["as code the code", "de", { triggerContent: "code", icon: "*" }, "*de"],
-    ["as icon-only the icon", "de", { triggerContent: "icon-only", icon: "*" }, "*"],
+    ["the code of an unknown language", "fr", { icon: "*" }, "*fr"],
   ] as const)("the trigger shows %s", (_what, locale, props, text) => {
     mountSwitcher(makeStatefulResolver(locale), props);
     expect(screen.getByTestId("lang").textContent).toBe(text);
@@ -78,8 +75,8 @@ describe("LanguageSwitcher", () => {
   test.each([
     ["de", "Sprache"],
     ["en", "Language"],
-  ])("in %s the trigger is named %s even without text", (locale, name) => {
-    mountSwitcher(makeStatefulResolver(locale), { triggerContent: "icon-only" });
+  ])("in %s the trigger is named %s", (locale, name) => {
+    mountSwitcher(makeStatefulResolver(locale));
     expect(screen.getByTestId("lang").getAttribute("aria-label")).toBe(name);
     expect(screen.getByTestId("lang").getAttribute("title")).toBe(name);
   });

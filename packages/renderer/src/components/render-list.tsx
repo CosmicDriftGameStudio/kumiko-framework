@@ -144,11 +144,7 @@ export function RenderList(props: RenderListProps): ReactNode {
   const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
   const pageHeaderCompact = usePageHeaderCompact();
   const createInToolbar = useListCreateInToolbar();
-  const pageHeaderOffersCreate = onCreate !== undefined && pageHeaderSlotAvailable;
-  // Compact means below md (not sm): components stay platform-agnostic, so the toolbar button
-  // starts at md, and between sm and md the compact header keeps its "+".
-  const createInPageHeader =
-    pageHeaderOffersCreate && (screen.createPlacement !== "toolbar" || pageHeaderCompact);
+  const createInPageHeader = onCreate !== undefined && pageHeaderSlotAvailable;
   // Promoted actions that moved into the phone header's overflow menu have no button of
   // their own, so their busy and error state lives here.
   const [menuActionBusyId, setMenuActionBusyId] = useState<string | null>(null);
@@ -242,7 +238,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     defaultFilterActive: defaultFilterActiveProp && onShowAll !== undefined,
     onShowAll,
     translate,
-    createInPageHeader: pageHeaderOffersCreate,
+    createInPageHeader,
     createInToolbar,
     effectiveCreateLabel,
     createIcon: createIconOf(screen),

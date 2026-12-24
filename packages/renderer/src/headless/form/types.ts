@@ -268,8 +268,7 @@ export type FormControllerOptions<TValues extends FormValues, TCtx = unknown> = 
 //                 buildInitialValues gives controlled optional inputs)
 //                 are stripped from the payload before it's sent, because
 //                 `.optional()` server schemas accept `undefined` but not
-//                 `""`. Set `stripEmptySeeds: false` on SubmitConfig to
-//                 opt out and send those fields as `""` unchanged.
+//                 `""`.
 //   - "changes" — send only the `changes` delta. Right for update
 //                 handlers; noop when the form is un-dirty (submit
 //                 short-circuits into a no-network success).
@@ -286,12 +285,6 @@ export type SubmitConfig<TValues extends FormValues = FormValues> = {
   // Qualified write-handler name (e.g. "orders:write:order:create").
   readonly type: string;
   readonly payloadMode?: SubmitPayloadMode;
-  /** Only applies to payloadMode "values". Controls whether untouched
-   *  empty-string fields (still equal to their initial "" seed) are
-   *  stripped from the payload before dispatch — see SubmitPayloadMode's
-   *  "values" doc for why the stripping exists. Default `true` (current
-   *  behavior). Set `false` to send those fields as `""` unchanged. */
-  readonly stripEmptySeeds?: boolean;
   /** Top-level payload keys removed right before dispatch, for fields that
    *  are shown or validated but must not reach the write handler. Applied
    *  to the built payload only when it is a plain object; skipped when

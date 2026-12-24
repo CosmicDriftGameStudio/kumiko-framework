@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { type ChartTone, chartToneColor } from "./chart-data.ts";
+import { chartToneColor } from "./chart-data.ts";
 
 export type DivergingBarRow = {
   readonly key: string;
@@ -11,10 +11,6 @@ export type DivergingBarRow = {
 export type DivergingBarChartProps = {
   readonly rows: readonly DivergingBarRow[];
   readonly formatValue?: (value: number) => string;
-  /** Default: "positive". */
-  readonly positiveTone?: ChartTone;
-  /** Default: "negative". */
-  readonly negativeTone?: ChartTone;
   readonly ariaLabel: string;
   readonly testId?: string;
 };
@@ -23,8 +19,6 @@ export type DivergingBarChartProps = {
 export function DivergingBarChart({
   rows,
   formatValue = String,
-  positiveTone = "positive",
-  negativeTone = "negative",
   ariaLabel,
   testId,
 }: DivergingBarChartProps): ReactNode {
@@ -50,7 +44,7 @@ export function DivergingBarChart({
                 className="absolute inset-y-0.5 rounded-sm"
                 style={{
                   width: `${halfWidth}%`,
-                  backgroundColor: chartToneColor(negative ? negativeTone : positiveTone),
+                  backgroundColor: chartToneColor(negative ? "negative" : "positive"),
                   ...(negative ? { right: "50%" } : { left: "50%" }),
                 }}
               />

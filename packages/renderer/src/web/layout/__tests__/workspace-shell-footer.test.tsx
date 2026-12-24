@@ -102,10 +102,7 @@ describe("WorkspaceShell sidebar-footer workspace", () => {
 
   test("the default fallback never picks a footer workspace", () => {
     expect(
-      resolveDefaultId(
-        [settings, { ...work, definition: { id: "work", label: "Arbeit" } }],
-        undefined,
-      ),
+      resolveDefaultId([settings, { ...work, definition: { id: "work", label: "Arbeit" } }]),
     ).toBe("work");
   });
 });
