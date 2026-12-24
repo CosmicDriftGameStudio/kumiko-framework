@@ -53,8 +53,6 @@ const ALLOWLIST: readonly RegExp[] = [
   // The guard's own fixtures and the Biome plugin fixtures of the same rule.
   /^packages\/guards\/src\/__tests__\//,
   /^packages\/framework\/src\/presets\/__tests__\//,
-  // Stands in for the handover move, which itself writes directly.
-  /^packages\/bundled-features\/src\/files-tenant-data\/__tests__\/hooks\.integration\.test\.ts$/,
   // Corrupts ciphertext on the projection to exercise the skip path.
   /^packages\/bundled-features\/src\/inbound-mail-foundation\/__tests__\/watch-supervisor\.integration\.test\.ts$/,
   // Proves the database rejects raw event-store writes, so it has to issue them.
