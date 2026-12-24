@@ -47,4 +47,17 @@ describe("NativeLink with opensFile", () => {
       ],
     ]);
   });
+
+  test("is disabled where the app cannot open files", async () => {
+    render(
+      <NativeLink
+        href="/api/files/f1/deleted"
+        opensFile={{ name: "offer.pdf", mimeType: "application/pdf" }}
+      >
+        View
+      </NativeLink>,
+    );
+
+    expect(screen.getByRole("link").getAttribute("aria-disabled")).toBe("true");
+  });
 });

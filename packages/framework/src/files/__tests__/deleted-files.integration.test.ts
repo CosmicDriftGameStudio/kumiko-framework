@@ -35,6 +35,12 @@ import {
   tenantsWithJobs,
 } from "./files-stage.ts";
 
+class UnreachableKms extends InMemoryKmsAdapter {
+  override async getKey(): Promise<never> {
+    throw new Error("simulated key service outage");
+  }
+}
+
 const dossierEntity = createEntity({
   name: "dossier",
   table: "deleted_files_dossiers",
@@ -245,7 +251,7 @@ describe("listing and viewing removed files", () => {
     expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
   });
 
-  test("hides a file moved into a field the caller may not read, though it stays bound to the open one", async () => {
+  test("brings a file moved into a field the caller may not read back into that field only", async () => {
     const { admin, clerk } = people();
     const otherAdmin = colleagueOf(admin, ["Admin"]);
     const vaultId = await vaults.create(admin, { label: "Lease" });
@@ -264,7 +270,7 @@ describe("listing and viewing removed files", () => {
     await saveVault({ cover: file.id });
     await saveVault({ cover: null, secret: file.id });
     await saveVault({ secret: null });
-    expect((await files.fileRow(file.id))?.fieldName).toBe("cover");
+    expect((await files.fileRow(file.id))?.fieldName).toBe("secret");
 
     const listedFor = async (user: SessionUser) =>
       (
@@ -280,7 +286,35 @@ describe("listing and viewing removed files", () => {
     expect((await restoreErr(clerk, file.id)).httpStatus).toBe(404);
     expect((await purgeErr(otherAdmin, file.id)).httpStatus).toBe(404);
     expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
-    expect(await listedFor(admin)).toMatchObject([{ id: file.id }]);
+    expect(await listedFor(admin)).toMatchObject([{ id: file.id, fieldName: "secret" }]);
+
+    await restore(admin, file.id);
+    expect(await vaults.detail(admin, vaultId)).toMatchObject({ cover: null, secret: file.id });
+    expect(JSON.stringify(await vaults.detail(clerk, vaultId))).not.toContain(file.id);
+  });
+
+  test("restores a file deleted while a restricted field still named it into no other field", async () => {
+    const { admin, clerk } = people();
+    const vaultId = await vaults.create(admin, { label: "Lease" });
+    const file = await files.uploaded(admin, pngFile("salary.png"), {
+      entityType: "vault",
+      entityId: vaultId,
+      fieldName: "cover",
+    });
+    const version = async () => Number((await vaults.detail(admin, vaultId))["version"]);
+    await vaults.update(admin, vaultId, { cover: file.id }, await version());
+    await vaults.update(admin, vaultId, { cover: null, secret: file.id }, await version());
+    expect((await files.request(admin, file.id, { method: "DELETE" })).ok).toBe(true);
+
+    const listed = await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
+      DELETED_QUERY,
+      { entityType: "vault", entityId: vaultId },
+      admin,
+    );
+    expect(listed.rows).toMatchObject([{ id: file.id, fieldName: "secret" }]);
+    await restore(admin, file.id);
+    expect(await vaults.detail(admin, vaultId)).toMatchObject({ cover: null, secret: file.id });
+    expect(JSON.stringify(await vaults.detail(clerk, vaultId))).not.toContain(file.id);
   });
 
   test("another tenant learns nothing and changes nothing", async () => {
@@ -471,6 +505,22 @@ describe("deleting a removed file for good", () => {
       reason: "file_still_in_use",
     });
     expect(files.storage.keys()).toContain(file.storageKey);
+  });
+
+  test("keeps the bytes when the log entry cannot be written", async () => {
+    const { admin } = people();
+    const { dossierId, file } = await removedCover(admin);
+    // The reason is encrypted with the purger's key, so a key service outage fails the append.
+    configurePiiSubjectKms(new UnreachableKms());
+    try {
+      expect((await purgeErr(admin, file.id)).httpStatus).toBeGreaterThanOrEqual(500);
+    } finally {
+      resetPiiSubjectKmsForTests();
+    }
+
+    expect(files.storage.keys()).toContain(file.storageKey);
+    expect(await listed(admin, dossierId)).toMatchObject([{ id: file.id }]);
+    expect((await purgeEvents()).filter((e) => e.payload["entityId"] === dossierId)).toEqual([]);
   });
 
   test("does not report success while the bytes are still there", async () => {

@@ -8,8 +8,8 @@ import { getFileRefExecutor } from "./create-file-ref.ts";
 import { fileRefIdsInField, holdsFileRefs } from "./file-field-slots.ts";
 import { FILE_REF_ENTITY_NAME } from "./file-ref-entity.ts";
 
-// The bound fieldName may differ from the field the id was removed from: an id
-// moved A -> B stays bound to A (binding never re-targets).
+// The bound fieldName may differ from the field the id is removed from: a save that moves an id
+// A -> B leaves the binding at A until the id is removed from the record.
 function isBoundToRecord(
   row: Readonly<Record<string, unknown>>,
   entityName: string,
@@ -40,7 +40,8 @@ function fileRefIdsStoredInAnyField(
 // An update that drops or replaces a file id leaves the fileRef readable to
 // everyone who may read the record. Deleting it goes through the same executor
 // path as DELETE /files/:id (soft delete, bytes kept until retention), so
-// record readers get 404 afterwards. Only fileRefs bound to exactly this
+// record readers get 404 afterwards. The binding is first moved to the field the id was removed
+// from, so a restore cannot put it into a field with other read rules. Only fileRefs bound to exactly this
 // record are touched: an id that is pending, shared or bound
 // elsewhere is not this save's to dispose. The authority is the caller's write
 // right on the record (the fileRef entity declares no write access of its own).
@@ -71,6 +72,14 @@ export async function disposeRemovedFileRefs(args: {
       if (keptAnywhere.has(fileRefId)) continue;
       const row = await executor.detail({ id: fileRefId }, user, db);
       if (row === null || !isBoundToRecord(row, entityName, entityId, entity.fields)) continue;
+      if (row["fieldName"] !== fieldName) {
+        const rebound = await executor.update(
+          { id: fileRefId, version: Number(row["version"]), changes: { fieldName } },
+          user,
+          db,
+        );
+        if (!rebound.isSuccess) throw reraiseAsKumikoError(rebound.error);
+      }
       const removed = await executor.delete({ id: fileRefId }, user, db);
       if (!removed.isSuccess) throw reraiseAsKumikoError(removed.error);
     }

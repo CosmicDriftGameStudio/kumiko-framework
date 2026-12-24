@@ -70,7 +70,7 @@ export function deletedFileOwnerOf(
 }
 
 // The deleted id is gone from the record, so the record's detail output cannot answer this. A save
-// may move an id between the record's file fields while the binding stays at the upload field (see
+// may move an id between the record's file fields without moving the binding (see
 // recordShowsFile), so one read rule on any of them requires reading all of them. A sub-field rule
 // reads an embedded row that is no longer known, hence the empty row.
 function mayReadFileFields(
@@ -103,6 +103,23 @@ function fieldBlocker(
   return held.length >= capacity ? "field_full" : null;
 }
 
+// DELETE /files/:id leaves the id in the record, possibly moved away from the bound field.
+function fieldOfRemovedFile(
+  entity: EntityDefinition,
+  entry: Readonly<Record<string, unknown>>,
+  fileRefId: string,
+  boundFieldName: string | null,
+): string | null {
+  const holding = Object.entries(entity.fields)
+    .filter(
+      ([name, def]) =>
+        holdsFileRefs(def) && fileRefIdsInField(def, entry[name]).includes(fileRefId),
+    )
+    .map(([name]) => name);
+  if (boundFieldName !== null && holding.includes(boundFieldName)) return boundFieldName;
+  return holding[0] ?? boundFieldName;
+}
+
 /**
  * The one decision behind listing, viewing, restoring and purging a deleted file. Undefined means
  * the caller must not learn that the file exists.
@@ -117,7 +134,7 @@ export async function deletedFileRights(
   if (owner === undefined || typeof fileRefId !== "string") return undefined;
   if (row["isDeleted"] !== true || row["tenantId"] !== user.tenantId) return undefined;
   if (isAnonymousSessionUser(user)) return undefined;
-  const { entityType, entityId, fieldName } = owner;
+  const { entityType, entityId } = owner;
   if (!(await ctx.canReadRecord({ entityType, entityId, user }))) return undefined;
   const entity = ctx.registry.getEntity(entityType);
   const table = findImplicitEntityTable(ctx.registry, entityType);
@@ -125,6 +142,7 @@ export async function deletedFileRights(
   const load = () => ctx.db.fetchOne<Record<string, unknown>>(table, { id: entityId });
   const entry = await (ctx.loadEntry?.(entityType, entityId, load) ?? load());
   if (!entry) return undefined;
+  const fieldName = fieldOfRemovedFile(entity, entry, fileRefId, owner.fieldName);
   const field = fieldName === null ? undefined : entity.fields[fieldName];
   if (!mayReadFileFields(entity, user, entry)) return undefined;
   // An app's own guard may be stricter than the record; it can only narrow here.
@@ -147,5 +165,6 @@ export async function deletedFileRights(
     user.roles.some((role) => FILE_PURGE_ROLES.includes(role)) &&
     (await ctx.accessGuard?.({ fileRef: fileRefOfRow(row), user, operation: "delete" })) !== "deny";
   if (!canPurge && !canRestore && restoreBlockedBy === null) return undefined;
-  return { canRestore, restoreBlockedBy, canPurge, owner, entry };
+  const effectiveOwner = { entityType, entityId, fieldName };
+  return { canRestore, restoreBlockedBy, canPurge, owner: effectiveOwner, entry };
 }

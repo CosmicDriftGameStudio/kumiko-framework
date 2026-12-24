@@ -76,14 +76,17 @@ export function NativeLink({
     variant === "muted" ? styles.muted : undefined,
     variant === "button" ? styles.buttonText : undefined,
   ];
+  const cannotOpen = opensFile !== undefined && opener === undefined;
   return (
     <Pressable
       role="link"
       onPress={press}
+      disabled={cannotOpen}
       testID={testId}
       style={[styles.base, variant === "button" ? styles.button : undefined]}
     >
       {download === undefined ? null : <ReportGap name="Link download" />}
+      {cannotOpen ? <ReportGap name="Link file" /> : null}
       {asText(children, textStyle)}
     </Pressable>
   );

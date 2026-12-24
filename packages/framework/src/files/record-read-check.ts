@@ -51,7 +51,7 @@ export function createRecordReadCheck(registry: Registry, query: QueryAsUser): R
 // The detail query strips the fields the caller may not read, so once the entity has a
 // read-restricted file field, a file opens only while some file field of the returned record
 // still carries it. That field, not file_refs.fieldName, decides: a save may move an id between
-// the record's own file fields and the binding stays at the field it was uploaded for. Entities
+// the record's own file fields while the binding stays where it was. Entities
 // without such a field stay open to every record reader, whatever shape their detail query has.
 function recordShowsFile(
   registry: Registry,

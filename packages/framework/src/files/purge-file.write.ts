@@ -77,10 +77,8 @@ export const purgeFileWrite = defineWriteHandler({
       throw new UnprocessableError("file_still_in_use", { i18nKey: "errors.file.stillInUse" });
     }
 
-    const outcome = await purgeFileRef({ db: ctx.db, user, files: ctx.services.files }, fileRefId);
-    if (outcome.kind !== "purged") {
-      throw new UnprocessableError("not_purged", { i18nKey: "errors.file.notPurged" });
-    }
+    // Logged first: a failing append must not leave the bytes gone and nothing recorded. A purge
+    // that fails afterwards rolls the event back.
     await ctx.events.unsafeAppend({
       aggregateId: generateId(),
       aggregateType: FILE_PURGE_AGGREGATE_TYPE,
@@ -99,6 +97,10 @@ export const purgeFileWrite = defineWriteHandler({
       },
       expectedVersion: 0,
     });
+    const outcome = await purgeFileRef({ db: ctx.db, user, files: ctx.services.files }, fileRefId);
+    if (outcome.kind !== "purged") {
+      throw new UnprocessableError("not_purged", { i18nKey: "errors.file.notPurged" });
+    }
     return { isSuccess: true as const, data: { id: fileRefId } };
   },
 });

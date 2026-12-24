@@ -24,6 +24,8 @@ detail: |
   a purge names the record and the reason, and tells the file by size, upload and removal (people and
   times, never its name): files:event:file-purged carries size, uploadedAt, uploadedBy, removedAt and
   removedBy.
+  When a save takes a file id out of the record, the fileRef's fieldName now first moves to the field
+  it was removed from (a fileRef.updated event), so a restore never lands in the upload field.
   An app's accessGuard that denies `delete` also removes the permanent delete of a removed file.
   The purge reason is stored under the tenant's key; the audit log shows event payload fields
   declared `personal: "tenant"` in clear text to readers of that tenant.
