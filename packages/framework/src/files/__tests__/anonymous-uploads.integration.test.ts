@@ -80,6 +80,12 @@ const intakeFeature = defineFeature("intake", (r) => {
     handler: ({ payload, user }, ctx) => photos.create(payload, user, ctx.db),
   });
   r.writeHandler({
+    name: "send-photo",
+    schema: photoFiles,
+    access,
+    handler: ({ payload }, ctx) => ctx.dispatch.write("intake:write:create-photo", payload),
+  });
+  r.writeHandler({
     name: "update-photo",
     schema: z.object({ id: z.string(), version: z.number(), changes: photoFiles }),
     access,
@@ -323,7 +329,7 @@ describe("a file a visitor uploaded", () => {
     expect(await boundTo(id)).toBeNull();
   });
 
-  test.each([CREATE_PHOTO, CREATE_PHOTO_AS_SYSTEM])(
+  test.each([CREATE_PHOTO, CREATE_PHOTO_AS_SYSTEM, "intake:write:send-photo"])(
     "is bound by its handle, and the claim is stored nowhere (%s)",
     async (type) => {
       const { id, handle, user, save, photos } = await uploadedPhoto();

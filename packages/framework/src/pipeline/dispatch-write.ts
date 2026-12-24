@@ -98,9 +98,9 @@ function publishConfigWrite(command: WriteCommand, result: SuccessfulWrite): voi
   command.ctx.cacheSync?.publish(CACHE_SYNC_TOPICS.tenantConfig, message);
 }
 
-// A systemScope handler may hand on the result of the write it dispatched. Its own database is closed
-// to the files, and the dispatched write settled them. Any other handler settles them again, which
-// checks them for its own caller too.
+// A handler may hand on the result of the write it dispatched, which bound and disposed of the files.
+// The outer handler only checks them for its own caller. A systemScope handler cannot even do that:
+// its database is closed to the files.
 const savesWithSettledFiles = new WeakSet<SaveContext>();
 
 async function settleSaveFileRefs(
@@ -110,11 +110,14 @@ async function settleSaveFileRefs(
   user: SessionUser,
 ): Promise<void> {
   const { registry } = handlerContext;
+  const isSettled = savesWithSettledFiles.has(result);
   // skip: the dispatched write settled them
-  if (registry.isHandlerSystemScoped(type) && savesWithSettledFiles.has(result)) return;
+  if (isSettled && registry.isHandlerSystemScoped(type)) return;
   const fileRefArgs = { registry, result, user, db: handlerContext.db };
   const fileRefRows = await loadSaveFileRefs(fileRefArgs);
   assertFileRefsBelongToTenant({ ...fileRefArgs, fileRefRows });
+  // skip: a second bind would refuse the claim the dispatched write used up
+  if (isSettled) return;
   await bindPendingFileRefs({ ...fileRefArgs, fileRefRows });
   await disposeRemovedFileRefs(fileRefArgs);
   savesWithSettledFiles.add(result);
