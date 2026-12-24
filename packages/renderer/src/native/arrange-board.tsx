@@ -240,11 +240,14 @@ export function ArrangeBoard(props: ArrangeBoardProps): ReactNode {
     }
     const others = rows.filter((row) => row.id !== running.id);
     const speed = scrollSpeedOf(top, top + shown.height, latest.current.windowHeight);
+    // A row taken hold of near an edge scrolls only once it is dragged towards that edge.
+    const isDraggedToEdge = speed * running.translation > 0;
     const reachedStart = Math.min(...others.map((row) => row.top)) >= SCROLL_ZONE_TOP;
     const reachedEnd =
       Math.max(...others.map((row) => row.top + row.height)) <=
       latest.current.windowHeight - SCROLL_ZONE_BOTTOM;
-    if ((speed < 0 && !reachedStart) || (speed > 0 && !reachedEnd)) latest.current.scroll.by(speed);
+    if (isDraggedToEdge && !(speed < 0 ? reachedStart : reachedEnd))
+      latest.current.scroll.by(speed);
   }, [measure, floatTop, show]);
 
   const stopLoop = useCallback((): void => {

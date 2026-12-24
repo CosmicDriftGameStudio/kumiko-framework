@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import type { ArrangeApi, ArrangeMove } from "../../app/arrange-context.tsx";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
@@ -292,6 +292,24 @@ describe("dragging at the handle", () => {
     await drop("a1");
     await waitFor(() => expect(moves).toHaveLength(1));
     expect(moves[0]).toMatchObject({ to: { parentId: "b", beforeId: "b1" }, parentLabel: "Beta" });
+  });
+
+  test("a row at the lower edge scrolls the list only once it is dragged down", async () => {
+    setWindowSize(PHONE_WIDTH, 300);
+    const scrolled = spyOn(HTMLElement.prototype, "scroll").mockImplementation(() => {});
+    try {
+      renderBoxes(arrangeApi().api);
+      await pickUp("b");
+      dragBy("b", -0.2);
+      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+      expect(scrolled).not.toHaveBeenCalled();
+
+      dragBy("b", 0.2);
+      await waitFor(() => expect(scrolled).toHaveBeenCalled());
+      await drop("b");
+    } finally {
+      scrolled.mockRestore();
+    }
   });
 
   test.each<[string, boolean, number]>([
