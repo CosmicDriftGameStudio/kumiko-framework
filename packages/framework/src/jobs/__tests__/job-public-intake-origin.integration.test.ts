@@ -55,9 +55,7 @@ const writing =
 
 const insertSecret = writing((value, ctx) => ctx.db.insertOne(secretDirectTable, { value }));
 
-// ctx.services.jobRunner is typed as the narrow JobRunnerRef (handleEvent only);
-// manual dispatch from a handler/job is a dynamic context extension, same
-// cast as setup-test-stack-jobs.integration.test.ts.
+// JobRunnerRef declares dispatch as optional; the test stack always has a runner that carries it.
 type ManualDispatchRef = {
   dispatch: (name: string, payload: Record<string, unknown>) => Promise<string>;
 };
