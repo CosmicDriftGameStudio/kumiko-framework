@@ -1,5 +1,6 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
+import { NavOverrideProvider } from "../app/nav.tsx";
 import { useHeaderBridge } from "./header-bridge.ts";
 import { RowDetailView } from "./row-detail.tsx";
 import type { RowDetailStore } from "./row-detail-store.ts";
@@ -9,6 +10,7 @@ import {
   ScreenHeaderContext,
   withHeadingFont,
 } from "./screen-header.ts";
+import { SheetStackHost } from "./system-sheet.tsx";
 import { useNativeTheme } from "./theme.tsx";
 
 type RowDetailNavigation = {
@@ -44,16 +46,42 @@ export function RowDetailScreen({
   useEffect(() => {
     if (title !== undefined) navigation.setOptions(rowDetailTitleOptions(title, headingFont));
   }, [navigation, title, headingFont]);
+  // A sheet of an action on this record leaves the page outdated; one that only adds a sub-row does not.
+  const leavesAfterSheet = useRef(false);
   if (detail === undefined) return null;
+  const { origin } = detail;
   // An action that navigated has left this page on its own; only one that stayed puts it back.
-  return (
-    <ScreenHeaderContext value={header}>
+  const leave = (): void => {
+    if (navigation.isFocused()) navigation.goBack();
+  };
+  const page = (
+    <SheetStackHost
+      covers={origin?.sheets}
+      onSheetDone={() => {
+        if (leavesAfterSheet.current) leave();
+        leavesAfterSheet.current = false;
+      }}
+    >
       <RowDetailView
         detail={detail}
-        onActionDone={() => {
-          if (navigation.isFocused()) navigation.goBack();
-        }}
+        onActionDone={leave}
+        onSheetOpened={
+          origin?.sheets === undefined
+            ? undefined
+            : () => {
+                leavesAfterSheet.current = true;
+              }
+        }
       />
+    </SheetStackHost>
+  );
+  return (
+    <ScreenHeaderContext value={header}>
+      {origin?.nav === undefined ? (
+        page
+      ) : (
+        <NavOverrideProvider value={origin.nav}>{page}</NavOverrideProvider>
+      )}
     </ScreenHeaderContext>
   );
 }

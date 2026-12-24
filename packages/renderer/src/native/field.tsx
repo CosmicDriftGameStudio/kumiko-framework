@@ -14,6 +14,10 @@ import {
 } from "../components/multi-select-checkboxes.tsx";
 import { MultiSelectCount } from "../components/multi-select-count.tsx";
 import { MultiSelectGrouped } from "../components/multi-select-grouped.tsx";
+import {
+  QueryOptionsMultiSelect,
+  QueryOptionsSelect,
+} from "../components/query-options-select.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -134,6 +138,7 @@ type ShapeInputs = Pick<
 type ControlProps = {
   readonly kind?: unknown;
   readonly display?: unknown;
+  readonly field?: { readonly display?: unknown };
 };
 
 // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -144,7 +149,9 @@ function findControl(children: ShapeInputs["children"]): ReactNode {
       (node.type === NativeInput ||
         node.type === ReferenceInput ||
         node.type === MultiSelectCheckboxes ||
-        node.type === MultiSelectGrouped),
+        node.type === MultiSelectGrouped ||
+        node.type === QueryOptionsSelect ||
+        node.type === QueryOptionsMultiSelect),
   );
 }
 
@@ -180,8 +187,14 @@ function shapeOf(field: ShapeInputs): FieldShape | undefined {
   if (!isValidElement<ControlProps>(control)) return undefined;
   if (control.type === ReferenceInput) return "choice";
   if (control.type === MultiSelectCheckboxes) return "group";
-  if (control.type === MultiSelectGrouped) return "cards";
-  const { kind, display } = control.props;
+  if (control.type === MultiSelectGrouped) return "group";
+  const { kind, display, field: queried } = control.props;
+  if (control.type === QueryOptionsMultiSelect) {
+    return display === "grouped" || display === "checkboxes" ? "group" : undefined;
+  }
+  if (control.type === QueryOptionsSelect) {
+    return queried?.display === "radio" ? "cards" : "choice";
+  }
   if (kind === "select" && display === "radio") return "cards";
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }

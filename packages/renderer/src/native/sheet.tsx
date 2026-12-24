@@ -1,4 +1,4 @@
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import {
   Modal,
   Platform,
@@ -13,6 +13,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { useTranslation } from "../i18n.tsx";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
+import { DockArea, SheetDockContext } from "./form-dock.tsx";
 import type { HeaderSearchSpec } from "./header-bridge.ts";
 import { KeyboardRoomContext } from "./keyboard-room.tsx";
 import { fontFamilyStyle } from "./palette.ts";
@@ -102,6 +103,7 @@ function DrawnSheet({
   const styles = useThemedStyles(sheetStyles);
   const t = useTranslation();
   // The full-height Android modal draws under the status bar; the context read tolerates a missing provider.
+  const [docked, setDocked] = useState<ReactNode>(null);
   const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
   const rootStyle =
     Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
@@ -138,10 +140,13 @@ function DrawnSheet({
           {/* A form in here keeps its own buttons: the header it would reach belongs to the sheet below. */}
           <KeyboardRoomContext value={false}>
             <SheetHeaderContext value={undefined}>
-              <ScreenHeaderContext value={undefined}>{children}</ScreenHeaderContext>
+              <ScreenHeaderContext value={undefined}>
+                <SheetDockContext value={setDocked}>{children}</SheetDockContext>
+              </ScreenHeaderContext>
             </SheetHeaderContext>
           </KeyboardRoomContext>
         </ScrollView>
+        <DockArea>{docked}</DockArea>
         {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
       </View>
     </Modal>

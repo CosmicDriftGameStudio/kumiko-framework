@@ -170,6 +170,8 @@ type QueryOptionsMultiSelectProps = {
   readonly row: Readonly<Record<string, unknown>>;
   readonly values: readonly string[];
   readonly onChange: (value: unknown) => void;
+  /** Not used here: the native field frame reads it to know what the options are drawn as. */
+  readonly display?: string | undefined;
   readonly children: (options: readonly SelectOptionEntry[]) => ReactNode;
 };
 

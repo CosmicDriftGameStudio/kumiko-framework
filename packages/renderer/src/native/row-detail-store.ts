@@ -3,6 +3,7 @@ import type { ArrangeApi } from "../app/arrange-context.tsx";
 import type { NavApi } from "../app/nav.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
+import type { SheetStack } from "./sheet-stack.ts";
 import type { NativeToneName } from "./tone-colors.ts";
 
 export type RowDetailEntry = {
@@ -22,6 +23,8 @@ export type RowDetail = {
   readonly row: ListRowViewModel;
   readonly entries: readonly RowDetailEntry[];
   readonly actions: readonly DataTableRowAction[];
+  /** Where the row was opened: its navigation, and the sheets its actions open there. */
+  readonly origin?: { readonly nav: NavApi | undefined; readonly sheets: SheetStack | undefined };
   readonly status?: { readonly text: string; readonly tone: NativeToneName | undefined };
   readonly link?: {
     readonly title: string;
@@ -34,8 +37,7 @@ export type RowDetail = {
     readonly title: string | undefined;
     readonly content: () => ReactNode;
     readonly add: DataTableRowAction | undefined;
-    /** The list's own navigation and opener: the page is drawn outside both. */
-    readonly nav: NavApi | undefined;
+    /** The list's own opener: the page is drawn outside it. */
     readonly openDetail: (detail: RowDetail) => void;
     /** Set when the sub-rows can be arranged; the page is drawn outside the list's own context. */
     readonly arrange?: ArrangeApi | undefined;

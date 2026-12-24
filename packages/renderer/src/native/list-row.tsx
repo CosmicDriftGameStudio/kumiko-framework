@@ -53,6 +53,7 @@ import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
 import { isSystemLook } from "./system-look.ts";
+import { useSheetStack } from "./system-sheet.tsx";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import {
@@ -767,6 +768,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const opener = rowOpener(row);
   const openDetail = useContext(RowDetailContext);
   const nav = useOptionalNav();
+  const sheets = useSheetStack();
   const inCard = useContext(RelatedCardContext);
   const opensOwnPage = useContext(RowsOpenOwnPageContext);
   const expansion = resolveRowExpansion(props);
@@ -796,6 +798,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
       openDetail({
         title,
         row,
+        origin: { nav, sheets },
         ...(pageStatus !== "" && {
           status: {
             text: pageStatus,
@@ -808,7 +811,6 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
             title: props.expandedRowsTitle,
             content: () => expansion.renderExpandedRow(row),
             add,
-            nav,
             openDetail,
             arrange,
           },

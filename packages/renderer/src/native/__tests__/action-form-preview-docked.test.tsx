@@ -1,7 +1,7 @@
 // preview.placement "docked": the panel leaves the scrolling fields and stands below them.
 
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { previewSlotProps } from "../../app/action-form-preview.tsx";
 import { PrimitivesProvider } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -11,6 +11,7 @@ mockSafeAreaContext();
 await import("../test-setup/react-native-web-alias.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeForm } = await import("../form.tsx");
+const { DockArea, SheetDockContext } = await import("../form-dock.tsx");
 
 afterEach(cleanup);
 
@@ -22,6 +23,18 @@ function formWith(children: ReactNode) {
   );
 }
 
+function Sheet({ children }: { readonly children: ReactNode }): ReactNode {
+  const [docked, setDocked] = useState<ReactNode>(null);
+  return (
+    <>
+      <div data-testid="sheet-scroll">
+        <SheetDockContext value={setDocked}>{children}</SheetDockContext>
+      </div>
+      <DockArea>{docked}</DockArea>
+    </>
+  );
+}
+
 describe("a docked preview", () => {
   const slots = previewSlotProps({ query: "q", placement: "docked" }, () => (
     <span>Two items will be grouped</span>
@@ -30,6 +43,13 @@ describe("a docked preview", () => {
   test("is drawn in the dock below the fields", () => {
     render(formWith(slots.belowSections?.({})));
     expect(screen.getByTestId("form-dock").textContent).toBe("Two items will be grouped");
+  });
+
+  test("in a sheet, which scrolls the whole form, it stands below the sheet's content", () => {
+    render(<Sheet>{formWith(slots.belowSections?.({}))}</Sheet>);
+    const dock = screen.getByTestId("form-dock");
+    expect(dock.textContent).toBe("Two items will be grouped");
+    expect(screen.getByTestId("sheet-scroll").contains(dock)).toBe(false);
   });
 
   test("leaves no dock behind once it is gone", () => {

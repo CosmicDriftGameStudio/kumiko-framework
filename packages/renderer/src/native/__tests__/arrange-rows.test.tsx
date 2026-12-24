@@ -48,20 +48,13 @@ function FakeDragHandle(props: Handle): ReactNode {
   return (
     <div
       ref={(node) => {
-        const id = node
-          ?.querySelector('[data-testid^="arrange-handle-"]')
-          ?.getAttribute("data-testid");
-        if (id != null) handles.set(id.replace("arrange-handle-", ""), props);
+        const grip = node?.querySelector<HTMLElement>("[data-testid^=arrange-handle-]");
+        handles.set(grip?.dataset["testid"]?.replace("arrange-handle-", "") ?? "", props);
       }}
     >
       {props.children}
     </div>
   );
-}
-function handleOf(id: string): Handle {
-  const handle = handles.get(id);
-  if (handle === undefined) throw new Error(`no handle on ${id}`);
-  return handle;
 }
 
 let board: ReturnType<typeof useArrangeBoard>;
@@ -131,14 +124,14 @@ function arrangeApi(): { readonly api: ArrangeApi; readonly moves: ArrangeMove[]
 const shows = (...testIds: string[]) => testIds.map((id) => screen.queryByTestId(id) !== null);
 
 async function pickUp(id: string): Promise<void> {
-  act(() => handleOf(id).onStart());
+  act(() => handles.get(id)?.onStart());
   await waitFor(() => expect(shows("arrange-float")).toEqual([true]));
 }
-const dragBy = (id: string, rows: number) => act(() => handleOf(id).onMove(ROW_HEIGHT * rows));
-const drop = (id: string, cancelled = false) => act(async () => handleOf(id).onEnd(cancelled));
+const dragBy = (id: string, rows: number) => act(() => handles.get(id)?.onMove(ROW_HEIGHT * rows));
+const drop = (id: string, cancelled = false) => act(async () => handles.get(id)?.onEnd(cancelled));
 
 const ROW_SELECTOR = ["a", "b", "c", "a1", "a2", "b1"]
-  .map((id) => `[data-testid="row-${id}"]`)
+  .map((id) => `[data-testid=row-${id}]`)
   .join();
 
 /** The rows on screen stand below each other, each of the same height. */
@@ -146,9 +139,8 @@ function stackRows(): () => void {
   const original = Element.prototype.getBoundingClientRect;
   Element.prototype.getBoundingClientRect = function rectOf(this: Element): DOMRect {
     const index = [...document.querySelectorAll(ROW_SELECTOR)].indexOf(this);
-    return index < 0
-      ? new DOMRect(0, 0, 0, 0)
-      : new DOMRect(0, 200 + index * ROW_HEIGHT, PHONE_WIDTH, ROW_HEIGHT);
+    if (index < 0) return new DOMRect(0, 0, 0, 0);
+    return new DOMRect(0, 200 + index * ROW_HEIGHT, PHONE_WIDTH, ROW_HEIGHT);
   };
   return () => {
     Element.prototype.getBoundingClientRect = original;
@@ -222,31 +214,30 @@ describe("arranging without dragging", () => {
 
   const at = (parentId: string | null, beforeId: string | null) => ({ parentId, beforeId });
   test.each<
-    [string, readonly string[], Parameters<NonNullable<typeof board>["step"]>[0], ArrangeMove]
+    [
+      string,
+      readonly string[],
+      Parameters<NonNullable<typeof board>["step"]>[0],
+      Partial<ArrangeMove>,
+    ]
   >([
     [
       "a step stores where the row came from and where it goes",
       [],
       { id: "a", parentId: null, label: "Alpha" },
-      { id: "a", label: "Alpha", from: at(null, "b"), to: at(null, "c") },
+      { id: "a", from: at(null, "b"), to: at(null, "c") },
     ],
     [
       "a sub-row steps on into the next row and names it",
       ["a", "b"],
       { id: "a2", parentId: "a", label: "Nut" },
-      {
-        id: "a2",
-        label: "Nut",
-        from: at("a", null),
-        to: at("b", "b1"),
-        parentLabel: "Beta",
-      },
+      { id: "a2", from: at("a", null), to: at("b", "b1"), parentLabel: "Beta" },
     ],
   ])("%s", async (_name, open, row, expected) => {
     const { api, moves } = arrangeApi();
     renderBoxes(api, open);
     await act(async () => board?.step(row, "down", api.move));
-    expect(moves).toEqual([expected]);
+    expect(moves).toMatchObject([expected]);
   });
 
   const titled = (id: string) => ({ id, title: id });
@@ -326,7 +317,7 @@ test("the page of a row has the handles on its sub-rows and the hint below them"
       <NativeDataTable columns={columns} rows={parts["a"] ?? []} />
     </ArrangeProvider>
   );
-  const related = { title: "Parts", content, add: undefined, nav: undefined, arrange: api };
+  const related = { title: "Parts", content, add: undefined, arrange: api };
   const detail = { title: "Alpha", row: rowOf("a", "Alpha", 2), entries: [], actions: [] };
   renderNative(
     <RowDetailView

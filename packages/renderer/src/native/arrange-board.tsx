@@ -170,7 +170,6 @@ type ArrangeBoardProps = {
 const boardStyles = StyleSheet.create({
   // Above what follows on the page: the floating row may reach over it.
   board: { zIndex: 1 },
-  fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, top: 0 },
 });
 
@@ -461,25 +460,38 @@ export function ArrangeBoard(props: ArrangeBoardProps): ReactNode {
     return () => clearTimeout(handle);
   }, [opensId, expand]);
 
+  const float =
+    drag === undefined || drag.landed ? null : (
+      <Animated.View
+        pointerEvents="none"
+        testID="arrange-float"
+        style={[boardStyles.float, { transform: [{ translateY: floatTop }] }]}
+      >
+        {props.float}
+      </Animated.View>
+    );
   return (
     <BoardContext value={board}>
       <DragContext value={drag}>
-        <View
-          ref={boardRef}
-          collapsable={false}
-          style={[boardStyles.board, props.fill === true && boardStyles.fill]}
-        >
-          {props.children}
-          {drag === undefined || drag.landed ? null : (
-            <Animated.View
+        {props.fill === true ? (
+          // Beside the list, not around it: iOS collapses the large title only over a list that is the screen's first view.
+          <>
+            {props.children}
+            <View
+              ref={boardRef}
+              collapsable={false}
               pointerEvents="none"
-              testID="arrange-float"
-              style={[boardStyles.float, { transform: [{ translateY: floatTop }] }]}
+              style={StyleSheet.absoluteFill}
             >
-              {props.float}
-            </Animated.View>
-          )}
-        </View>
+              {float}
+            </View>
+          </>
+        ) : (
+          <View ref={boardRef} collapsable={false} style={boardStyles.board}>
+            {props.children}
+            {float}
+          </View>
+        )}
       </DragContext>
     </BoardContext>
   );

@@ -16,6 +16,16 @@ export type SheetStack = {
   readonly routesRemovedOutside: (stateIds: readonly string[]) => void;
   /** Hands the navigation the sheets it was not ready for before. */
   readonly applyPending: () => void;
+  /** A page pushed over this stack's page shows its sheets until the returned function runs: iOS presents nothing from a covered page. */
+  readonly coverWith: (page: CoveringPage) => () => void;
+  /** The page on top: this stack's own, or the one that covers it. */
+  readonly top: () => CoveringPage;
+};
+
+export type CoveringPage = {
+  readonly stack: SheetStack;
+  /** A sheet did its work there and closed by itself, not by the user. */
+  readonly onSheetDone?: () => void;
 };
 
 /** Open sheets of one screen in stacking order; every change in one tick reaches `apply` as one step. `apply` returns whether the navigation took the step. */
@@ -25,6 +35,7 @@ export function createSheetStack(apply: (ids: readonly string[]) => boolean): Sh
   let open: readonly string[] = [];
   let applied: readonly string[] = [];
   let flushQueued = false;
+  let cover: CoveringPage | undefined;
 
   const notify = (id: string): void => {
     for (const listener of listeners.get(id) ?? []) listener();
@@ -41,7 +52,18 @@ export function createSheetStack(apply: (ids: readonly string[]) => boolean): Sh
     queueMicrotask(flush);
   };
 
-  return {
+  const stack: SheetStack = {
+    coverWith: (page) => {
+      cover = page;
+      return () => {
+        if (cover === page) cover = undefined;
+      };
+    },
+    top: () => {
+      if (cover === undefined) return { stack };
+      const above = cover.stack.top();
+      return above.stack === cover.stack ? cover : above;
+    },
     show: (id, entry) => {
       entries.set(id, entry);
       if (!open.includes(id)) {
@@ -89,4 +111,5 @@ export function createSheetStack(apply: (ids: readonly string[]) => boolean): Sh
       for (const id of removed) entries.get(id)?.onClose();
     },
   };
+  return stack;
 }

@@ -18,10 +18,17 @@ const groupedStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     root: { gap: 8 },
     search: {
-      minHeight: 36,
-      borderRadius: 18,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      minHeight: FIELD_MIN_HEIGHT,
+      borderRadius: FIELD_MIN_HEIGHT / 2,
       paddingHorizontal: ROW_INSET,
       backgroundColor: colors.secondary,
+    },
+    searchInput: {
+      flex: 1,
+      minHeight: FIELD_MIN_HEIGHT,
       fontSize: FIELD_FONT_SIZE,
       color: colors.foreground,
       ...font,
@@ -29,7 +36,7 @@ const groupedStyles = createThemedStyles((colors) => {
     card: { backgroundColor: colors.card, ...fieldCardShape(colors), overflow: "hidden" },
     row: { flexDirection: "row", alignItems: "center" },
     member: { paddingLeft: MARKER_SIZE + 12 },
-    selected: { backgroundColor: colors.secondary },
+    selected: { backgroundColor: colors.statusActiveSurface },
     choose: {
       flex: 1,
       flexDirection: "row",
@@ -136,15 +143,18 @@ export function NativeGroupedSelection({
   const searchLabel = t("kumiko.list.search-placeholder");
   return (
     <View style={styles.root}>
-      <TextInput
-        accessibilityLabel={searchLabel}
-        placeholder={searchLabel}
-        placeholderTextColor={theme.mutedForeground}
-        value={query}
-        onChangeText={onQueryChange}
-        autoCorrect={false}
-        style={styles.search}
-      />
+      <View style={styles.search}>
+        <ControlSymbol name="search" size={18} color={theme.mutedForeground} />
+        <TextInput
+          accessibilityLabel={searchLabel}
+          placeholder={searchLabel}
+          placeholderTextColor={theme.mutedForeground}
+          value={query}
+          onChangeText={onQueryChange}
+          autoCorrect={false}
+          style={styles.searchInput}
+        />
+      </View>
       <View testID={`${id}-grouped`} style={styles.card}>
         {groups.length === 0 ? (
           <Text style={[styles.description, styles.empty]}>{t("kumiko.combobox.empty")}</Text>

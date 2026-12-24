@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, type ViewProps } from "react-native";
 import { useArrange, useArrangeParentId } from "../app/arrange-context.tsx";
 import { useTranslation } from "../i18n.tsx";
 import { type ArrangeDrag, useArrangeBoard, useArrangeDrag } from "./arrange-board.tsx";
+import { InlineRowsContext } from "./embedded-rows-context.ts";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -47,8 +48,8 @@ const arrangeStyles = createThemedStyles((colors) => {
     away: { height: 0, overflow: "hidden", opacity: 0 },
     gap: { flexDirection: "row", alignItems: "center", backgroundColor: colors.primaryContainer },
     gapLanded: { backgroundColor: colors.card },
-    gapOfCard: { marginHorizontal: CARD_INSET },
-    gapAlone: { borderRadius: radii.xl + 6, marginBottom: CARD_GAP },
+    gapOfCard: { marginHorizontal: CARD_INSET, borderRadius: radii.xl + 6 },
+    gapAlone: { marginBottom: CARD_GAP },
     alone: { marginBottom: CARD_GAP },
     target: {
       position: "absolute",
@@ -72,6 +73,7 @@ const arrangeStyles = createThemedStyles((colors) => {
       shadowOffset: { width: 0, height: 6 },
       elevation: 8,
     },
+    floatInner: { marginLeft: CARD_INSET + INNER_ROW_INDENT },
     destination: {
       flexShrink: 0,
       maxWidth: "50%",
@@ -156,7 +158,12 @@ export function ArrangeHandle({
   if (DragHandle === undefined) return handle;
   return (
     <DragHandle
-      onStart={() => board.start({ ...row, content }, arrange.move)}
+      onStart={() =>
+        board.start(
+          { ...row, content: <InlineRowsContext value={inner}>{content}</InlineRowsContext> },
+          arrange.move,
+        )
+      }
       onMove={(translation) => board.drag(rowId, translation)}
       onEnd={(cancelled) => board.end(rowId, cancelled)}
     >
@@ -220,8 +227,10 @@ export function ArrangeItem({
   return (
     <>
       {drag !== undefined && side === "before" ? <ArrangeGap drag={drag} alone={alone} /> : null}
-      {/* Stays mounted: the handle under the finger belongs to it. */}
-      <View style={drag?.id === rowId ? styles.away : undefined}>{children}</View>
+      {/* Stays mounted, and never flattened: a new native parent would end the gesture of the handle in it. */}
+      <View collapsable={false} style={drag?.id === rowId ? styles.away : undefined}>
+        {children}
+      </View>
       {drag !== undefined && side === "after" ? <ArrangeGap drag={drag} alone={alone} /> : null}
     </>
   );
@@ -276,8 +285,9 @@ export function ArrangeFloat(): ReactNode {
   if (drag === undefined) return null;
   const { parentId } = drag.target;
   const parent = parentId === drag.parentId ? undefined : board?.titleOf(parentId);
+  const nested = board?.titleOf(drag.parentId) !== undefined;
   return (
-    <View style={[styles.float, { height: drag.height }]}>
+    <View style={[styles.float, nested && styles.floatInner, { height: drag.height }]}>
       <LiftedRow drag={drag} />
       {parent === undefined ? null : (
         <Text numberOfLines={1} testID="arrange-destination" style={styles.destination}>

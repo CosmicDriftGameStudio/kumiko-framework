@@ -424,6 +424,7 @@ export function buildRowAction(
     ...(opensRecord && action.rowClick === true && { rowClick: true as const }),
     ...(opensRecord && action.inMenu !== undefined && { inMenu: action.inMenu }),
     onTrigger,
+    ...(action.kind === "drawer" && { opensDrawer: true }),
     ...rowVisibility(action.visible),
     ...rowDisabledPredicate(action, translate),
     ...("active" in action && rowActivePredicate(action.active)),

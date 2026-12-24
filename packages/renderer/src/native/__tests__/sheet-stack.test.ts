@@ -16,6 +16,22 @@ function setup() {
   return { stack, applied };
 }
 
+describe("a page over the page of a stack", () => {
+  test("the uppermost page shows its sheets, until it leaves", () => {
+    const [list, product, component] = [setup().stack, setup().stack, setup().stack];
+    const onSheetDone = (): void => {};
+    expect(list.top().stack).toBe(list);
+    const leaveProduct = list.coverWith({ stack: product, onSheetDone });
+    expect(list.top()).toEqual({ stack: product, onSheetDone });
+    const leaveComponent = product.coverWith({ stack: component });
+    expect(list.top().stack).toBe(component);
+    leaveComponent();
+    expect(list.top().stack).toBe(product);
+    leaveProduct();
+    expect(list.top().stack).toBe(list);
+  });
+});
+
 describe("createSheetStack", () => {
   test("sheets open in the order they were shown, one step per tick", async () => {
     const { stack, applied } = setup();

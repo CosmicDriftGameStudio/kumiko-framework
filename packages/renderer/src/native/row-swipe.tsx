@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
+import { useArrange } from "../app/arrange-context.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
@@ -26,7 +27,8 @@ function useRestFill(): string {
   const theme = useNativeTheme();
   const inset = useInsetList();
   const inCard = useContext(RelatedCardContext);
-  return inset || inCard ? theme.card : theme.background;
+  const arranged = useArrange() !== undefined;
+  return inset || inCard || arranged ? theme.card : theme.background;
 }
 
 /**

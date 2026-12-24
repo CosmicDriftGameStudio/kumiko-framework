@@ -72,6 +72,7 @@ export function renderMultiSelectInput(args: RenderInputArgs, shared: SharedInpu
       <QueryOptionsMultiSelect
         query={field.selectOptionsQuery.query}
         payload={field.selectOptionsQuery.payload}
+        display={field.display}
         row={args.row ?? { [field.field]: field.value }}
         values={arrayValue}
         onChange={args.onChange}

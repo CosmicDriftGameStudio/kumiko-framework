@@ -9,7 +9,6 @@ import {
   View,
 } from "react-native";
 import { ArrangeProvider } from "../app/arrange-context.tsx";
-import { NavOverrideProvider } from "../app/nav.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { ArrangeBoard, useArrangeScroll } from "./arrange-board.tsx";
@@ -258,7 +257,6 @@ function RelatedCard({
   const theme = useNativeTheme();
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
-  const { nav } = related;
   const [add] = useSingleFlightRowActions(related.add === undefined ? [] : [related.add]);
   const disabled = add?.isDisabled?.(detail.row) === true;
   const content = (
@@ -280,11 +278,7 @@ function RelatedCard({
         </Text>
       )}
       <View testID="row-detail-related" style={styles.group}>
-        {nav === undefined ? (
-          content
-        ) : (
-          <NavOverrideProvider value={nav}>{content}</NavOverrideProvider>
-        )}
+        {content}
         {add === undefined ? null : (
           <>
             <HairlineRule />
@@ -321,10 +315,13 @@ export function ActionGroup({
   actions,
   detail,
   onDone,
+  onSheetOpened,
 }: {
   readonly actions: readonly DataTableRowAction[];
   readonly detail: RowDetail;
   readonly onDone: () => void;
+  /** Runs instead of `onDone` when the action opens a sheet over this page. */
+  readonly onSheetOpened?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const t = useTranslation();
@@ -347,7 +344,17 @@ export function ActionGroup({
               disabled={disabled}
               testID={`row-detail-action-${action.id}`}
               style={[styles.row, styles.actionRow, disabled && styles.dim]}
-              onPress={() => triggerWithConfirm(action, detail.row, t, reportFailure, onDone)}
+              onPress={() =>
+                triggerWithConfirm(
+                  action,
+                  detail.row,
+                  t,
+                  reportFailure,
+                  action.opensDrawer === true && onSheetOpened !== undefined
+                    ? onSheetOpened
+                    : onDone,
+                )
+              }
             >
               {SymbolControl === undefined || action.icon === undefined ? null : (
                 <SymbolControl name={action.icon} size={20} color={textColor} />
@@ -367,9 +374,12 @@ export function ActionGroup({
 export function RowDetailView({
   detail,
   onActionDone,
+  onSheetOpened,
 }: {
   readonly detail: RowDetail;
   readonly onActionDone: () => void;
+  /** Absent where a sheet cannot rise over this page. */
+  readonly onSheetOpened?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const rememberedScroll = useRememberedScroll();
@@ -444,11 +454,13 @@ export function RowDetailView({
         actions={rowActions.filter((action) => action.style !== "danger")}
         detail={detail}
         onDone={onActionDone}
+        onSheetOpened={onSheetOpened}
       />
       <ActionGroup
         actions={rowActions.filter((action) => action.style === "danger")}
         detail={detail}
         onDone={onActionDone}
+        onSheetOpened={onSheetOpened}
       />
     </ScrollView>
   );
