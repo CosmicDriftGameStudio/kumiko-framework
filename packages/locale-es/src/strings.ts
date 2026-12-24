@@ -2063,6 +2063,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptMessage":
     "No has cambiado nada. Los correos siguen llegando como hasta ahora.",
   "mail.unsubscribe.topicDoneTitle": "Listo. {topic} ya no llega por correo.",
+  "mail.unsubscribe.topicDoneElsewhereTitle":
+    "Guardado. {topic} sigue llegando desde esta administración.",
   "mail.unsubscribe.undoButtonImmediate": "Volver a activar",
   "mail.unsubscribe.undoButtonWhenUnread": "Volver a activar como antes: solo si no se ha leído",
   "mail.unsubscribe.undoButtonPrevious": "Volver a activar como antes",

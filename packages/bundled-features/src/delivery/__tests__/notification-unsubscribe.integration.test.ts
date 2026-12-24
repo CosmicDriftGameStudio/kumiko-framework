@@ -131,6 +131,7 @@ const APP_STAYS = "In the app everything stays as before.";
 const KEEP_COMING = "These emails keep coming";
 const STOPS_HERE = "You will no longer get these emails";
 const DONE = "Done. Duties no longer comes by email.";
+const SAVED = "Saved. Duties keeps coming from this workspace.";
 const STATEMENTS = new RegExp(
   [
     "(?:From this|In another) workspace [^<]*?everyone\\.",
@@ -138,7 +139,7 @@ const STATEMENTS = new RegExp(
     "In the app [^.<]*\\.",
     KEEP_COMING,
     STOPS_HERE,
-    "Done\\. [^<]*",
+    "(?:Done|Saved)\\. [^<]*",
     "You have been unsubscribed",
     "on your phone",
   ].join("|"),
@@ -232,7 +233,7 @@ describe("the page names where the link works and where not", () => {
 
     const done = await statementsOf(await confirmPage(await linkOf(anna, here)));
 
-    expect(done).toEqual(says(DONE, DONE, LOCKED_HERE, STOPPED_ELSEWHERE, APP_STAYS));
+    expect(done).toEqual(says(SAVED, SAVED, LOCKED_HERE, STOPPED_ELSEWHERE, APP_STAYS));
     expect(await storedChoices(anna, there)).toEqual({ [TOPIC]: "off" });
     expect(await storedChoices(anna, here)).toEqual({});
     expect(await storedChoices(stranger.anna, stranger.here)).toEqual({});
@@ -259,7 +260,7 @@ describe("the page names where the link works and where not", () => {
 
     expect(await statementsOf(await openPage(token))).toEqual(says(LOCKED_HERE, MIXED, APP_STAYS));
     expect(await statementsOf(await confirmPage(token))).toEqual(
-      says(DONE, DONE, LOCKED_HERE, MIXED_DONE, APP_STAYS),
+      says(SAVED, SAVED, LOCKED_HERE, MIXED_DONE, APP_STAYS),
     );
     expect(await storedChoices(anna, there)).toEqual({ [TOPIC]: "off" });
     expect(await storedChoices(anna, third)).toEqual({});
