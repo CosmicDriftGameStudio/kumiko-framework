@@ -83,6 +83,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.field.id": "Ereignis-ID",
   "audit.log.detail.field.record": "Eintrag",
   "audit.log.detail.field.reason": "Begründung",
+  "audit.log.detail.field.purgedFile": "Gelöschte Datei",
   "audit.log.detail.metadata": "Metadaten",
   "audit.log.detail.payload": "Ereignis-Payload",
   "audit.log.description": "Alle Ereignisse dieses Mandanten. Eine Zeile öffnet die Details.",
@@ -1081,6 +1082,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.showMany": "{count} entfernte Dateien anzeigen",
   "kumiko.removedFiles.hide": "Entfernte Dateien ausblenden",
   "kumiko.removedFiles.uploaded": "Hochgeladen am {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Hier passt nur eine Datei. Entferne zuerst die jetzige, sie lässt sich danach {days} Tage lang hier zurückholen.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "Hier passen höchstens {max} Dateien. Entferne zuerst eine, sie lässt sich danach {days} Tage lang hier zurückholen.",
   "kumiko.removedFiles.uploadedBy": "Hochgeladen am {date} von {name} · {size}",
   "kumiko.removedFiles.removed": "Entfernt am {date}",
   "kumiko.removedFiles.removedBy": "Entfernt am {date} von {name}",
@@ -1102,15 +1107,16 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogText":
     "„{name}“ verschwindet für immer, auch ihre Vorschaubilder. Das lässt sich nicht rückgängig machen.",
   "kumiko.removedFiles.dialogKeeps":
-    "Der Eintrag und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
+    "Gelöscht wird nur diese Datei an diesem Eintrag. Ob sie noch woanders hochgeladen wurde, wird nicht geprüft. In Sicherungskopien kann sie noch liegen, bis diese ablaufen.",
   "kumiko.removedFiles.dialogKeepsNamed":
-    "Der Eintrag „{record}“ und seine anderen Dateien bleiben. In Sicherungskopien kann die Datei noch liegen, bis diese ablaufen.",
-  "kumiko.removedFiles.kept": "Bleibt erhalten, solange der Eintrag aufbewahrt werden muss",
+    "Gelöscht wird nur diese Datei am Eintrag „{record}“. Ob sie noch woanders hochgeladen wurde, wird nicht geprüft. In Sicherungskopien kann sie noch liegen, bis diese ablaufen.",
+  "kumiko.removedFiles.kept":
+    "Wird nicht automatisch gelöscht, solange der Eintrag aufbewahrt werden muss",
   "kumiko.removedFiles.retained":
     "Dieser Eintrag muss aufbewahrt werden, und seine Belege auch. Lösche nur Dateien, die nicht hierher gehören.",
   "kumiko.removedFiles.reason": "Begründung",
   "kumiko.removedFiles.reasonHint":
-    "Die Begründung steht im Protokoll, der Dateiname nicht. Bitte keine Namen, Gesundheits- oder Gehaltsangaben.",
+    "Die Begründung steht im Protokoll, der Dateiname nicht. Nenne zum Beispiel das Datum des Löschverlangens, aber keine Namen, Gesundheits- oder Gehaltsangaben.",
   "kumiko.removedFiles.notPurged": "Noch nicht gelöscht.",
   "kumiko.list.trash.toggle": "Papierkorb",
   "kumiko.list.trash.retention": "Wird nach {days} Tagen endgültig gelöscht",

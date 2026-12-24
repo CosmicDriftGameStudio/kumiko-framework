@@ -94,7 +94,11 @@ const files = filesStage({
     })),
   ],
   routes: {
-    accessGuard: ({ fileRef }) => (fileRef.fileName === "guarded.png" ? "deny" : "allow"),
+    accessGuard: ({ fileRef, operation }) =>
+      fileRef.fileName === "guarded.png" ||
+      (fileRef.fileName === "undeletable.png" && operation === "delete")
+        ? "deny"
+        : "allow",
   },
   provider,
 });
@@ -224,6 +228,20 @@ describe("listing and viewing removed files", () => {
     expect(await files.statuses(`${file.id}/deleted`, admin)).toEqual([404]);
     expect((await restoreErr(admin, file.id)).httpStatus).toBe(404);
     expect((await purgeErr(admin, file.id)).httpStatus).toBe(404);
+    expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
+  });
+
+  test("an app guard that denies only the delete shows the file but takes the purge away", async () => {
+    const { admin } = people();
+    const dossierId = await newDossier(admin);
+    const file = await attach(admin, dossierId, "cover", "undeletable.png");
+    await save(admin, dossierId, { cover: file.id });
+    await save(admin, dossierId, { cover: null });
+
+    expect(await listed(admin, dossierId)).toMatchObject([
+      { id: file.id, canRestore: true, canPurge: false },
+    ]);
+    expect((await purgeErr(admin, file.id)).httpStatus).toBe(403);
     expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
   });
 
@@ -401,6 +419,11 @@ describe("deleting a removed file for good", () => {
         fieldName: "cover",
         reason: REASON,
         purgedBy: admin.id,
+        size: pngBytes().length,
+        uploadedAt: expect.any(String),
+        uploadedBy: clerk.id,
+        removedAt: expect.any(String),
+        removedBy: clerk.id,
       },
     ]);
     expect(events[0]).toHaveProperty("createdAt");

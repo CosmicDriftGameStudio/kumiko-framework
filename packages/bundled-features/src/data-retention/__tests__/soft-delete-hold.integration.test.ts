@@ -353,3 +353,19 @@ test("the system-wide run holds rows of a global entity the same way", async () 
 
   expect(await labels(globalEntity)).toEqual(["held"]);
 });
+
+// Last: its live global row would show up in every other listing of the entity.
+test("a receipt bound to a kept record of a global entity stays", async () => {
+  const { seed, receipt, deleteFile, emptyTrash } = tenantWithTrash();
+  const id = await seed(globalEntity, { label: "owner" });
+  const { fileRefId, fileLeft } = await receipt("global", {
+    entityType: globalEntity.name,
+    entityId: id,
+    fieldName: "cover",
+  });
+  await deleteFile(fileRefId);
+
+  await emptyTrash();
+
+  expect(await fileLeft()).toEqual([true, 1]);
+});

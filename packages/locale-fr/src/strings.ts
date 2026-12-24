@@ -84,6 +84,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.field.id": "ID de l'événement",
   "audit.log.detail.field.record": "Fiche",
   "audit.log.detail.field.reason": "Motif",
+  "audit.log.detail.field.purgedFile": "Fichier supprimé",
   "audit.log.detail.metadata": "Métadonnées",
   "audit.log.detail.payload": "Payload de l'événement",
   "audit.log.description": "Tous les événements de ce locataire. Une ligne ouvre les détails.",
@@ -1093,6 +1094,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.showMany": "Afficher {count} fichiers retirés",
   "kumiko.removedFiles.hide": "Masquer les fichiers retirés",
   "kumiko.removedFiles.uploaded": "Importé le {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Un seul fichier tient ici. Retirez d'abord l'actuel ; vous pourrez ensuite le récupérer ici pendant {days} jours.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "{max} fichiers au maximum ici. Retirez-en d'abord un ; vous pourrez ensuite le récupérer ici pendant {days} jours.",
   "kumiko.removedFiles.uploadedBy": "Importé le {date} par {name} · {size}",
   "kumiko.removedFiles.removed": "Retiré le {date}",
   "kumiko.removedFiles.removedBy": "Retiré le {date} par {name}",
@@ -1115,15 +1120,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogText":
     "« {name} » disparaîtra pour toujours, avec ses aperçus. Cette action est irréversible.",
   "kumiko.removedFiles.dialogKeeps":
-    "La fiche et ses autres fichiers sont conservés. Des copies de sauvegarde peuvent encore contenir le fichier jusqu’à leur expiration.",
+    "Seul ce fichier de cette fiche est supprimé. Il n'est pas vérifié s'il a aussi été importé ailleurs. Des sauvegardes peuvent encore le contenir jusqu'à leur expiration.",
   "kumiko.removedFiles.dialogKeepsNamed":
-    "La fiche « {record} » et ses autres fichiers sont conservés. Des copies de sauvegarde peuvent encore contenir le fichier jusqu’à leur expiration.",
-  "kumiko.removedFiles.kept": "Conservé tant que la fiche doit être gardée",
+    "Seul ce fichier de la fiche « {record} » est supprimé. Il n'est pas vérifié s'il a aussi été importé ailleurs. Des sauvegardes peuvent encore le contenir jusqu'à leur expiration.",
+  "kumiko.removedFiles.kept":
+    "N'est pas supprimé automatiquement tant que la fiche doit être gardée",
   "kumiko.removedFiles.retained":
     "Cet enregistrement doit être conservé, ses justificatifs aussi. Ne supprimez que des fichiers qui n’ont rien à faire ici.",
   "kumiko.removedFiles.reason": "Motif",
   "kumiko.removedFiles.reasonHint":
-    "Le motif figure dans le journal, pas le nom du fichier. N’indiquez ni noms ni informations de santé ou de salaire.",
+    "Le motif figure dans le journal, pas le nom du fichier. Indiquez par exemple la date de la demande d'effacement, mais aucun nom ni donnée de santé ou de salaire.",
   "kumiko.removedFiles.notPurged": "Pas encore supprimé.",
   "kumiko.list.trash.toggle": "Corbeille",
   "kumiko.list.trash.retention": "Supprimé définitivement après {days} jours",

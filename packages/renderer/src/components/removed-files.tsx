@@ -7,6 +7,7 @@ import { applyFormatSpec, type EditFieldViewModel } from "../headless/index.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
+import { isFileFieldType } from "./render-field-meta.ts";
 
 /** What the surrounding record form tells the removed-files list of its file fields. */
 export type RecordHost = {
@@ -17,7 +18,6 @@ export type RecordHost = {
 export const RecordHostContext = createContext<RecordHost>({ dirty: false, reload: undefined });
 
 const MIN_REASON_LENGTH = 10;
-const FILE_FIELD_TYPES: readonly string[] = ["file", "image", "files", "images"];
 
 type RemovedFile = {
   readonly id: string;
@@ -48,7 +48,8 @@ type RecordField = {
 /** The files taken out of one file field of a saved record; renders nothing without any. */
 export function RemovedFiles({ field }: { readonly field: EditFieldViewModel }): ReactNode {
   const dispatcher = useOptionalDispatcher();
-  if (dispatcher === undefined || !FILE_FIELD_TYPES.includes(field.type)) return null;
+  const holdsFiles = isFileFieldType(field.type) || field.type === "embedded";
+  if (dispatcher === undefined || !holdsFiles) return null;
   const { entityType, entityId, fieldName, value } = field;
   if (entityType === undefined || entityId === undefined || fieldName === undefined) return null;
   const capacity = field.type === "files" || field.type === "images" ? field.maxCount : 1;
@@ -61,6 +62,12 @@ function useFileTexts() {
   return {
     t,
     date: (instant: string): string => applyFormatSpec({ format: "date", locale }, instant, t),
+    dateTime: (instant: string): string =>
+      applyFormatSpec(
+        { format: "timestamp", locale, dateStyle: "medium", timeStyle: "short" },
+        instant,
+        t,
+      ),
     size: (bytes: number): string => {
       const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
       return bytes < 1_000_000
@@ -85,6 +92,7 @@ function RemovedFilesList({
   const query = useQuery<{
     readonly rows: readonly RemovedFile[];
     readonly recordTitle: string | null;
+    readonly restoreDays: number;
   }>("files:query:deleted-files", {
     entityType,
     entityId,
@@ -145,6 +153,7 @@ function RemovedFilesList({
                 key={file.id}
                 file={file}
                 capacity={capacity}
+                restoreDays={query.data?.restoreDays}
                 dirty={host.dirty}
                 restoring={restoring === file.id}
                 onRestore={() => void restore(file)}
@@ -172,15 +181,22 @@ function RemovedFilesList({
 }
 
 /** Who added the file and who took it out, one line each. */
-function FileHistory({ file }: { readonly file: RemovedFile }): ReactNode {
+export function FileHistory({
+  file,
+}: {
+  readonly file: Pick<
+    RemovedFile,
+    "insertedAt" | "insertedByName" | "size" | "deletedAt" | "deletedByName"
+  >;
+}): ReactNode {
   const { Text } = usePrimitives();
-  const { t, date, size } = useFileTexts();
+  const { t, date, dateTime, size } = useFileTexts();
   const uploaded = {
     date: date(file.insertedAt),
     name: file.insertedByName,
     size: size(file.size),
   };
-  const removed = { date: date(file.deletedAt), name: file.deletedByName };
+  const removed = { date: dateTime(file.deletedAt), name: file.deletedByName };
   return (
     <>
       <Text variant="muted">
@@ -196,6 +212,7 @@ function FileHistory({ file }: { readonly file: RemovedFile }): ReactNode {
 function RemovedFileRow({
   file,
   capacity,
+  restoreDays,
   dirty,
   restoring,
   onRestore,
@@ -203,12 +220,13 @@ function RemovedFileRow({
 }: {
   readonly file: RemovedFile;
   readonly capacity: number | undefined;
+  readonly restoreDays: number | undefined;
   readonly dirty: boolean;
   readonly restoring: boolean;
   readonly onRestore: () => void;
   readonly onPurge: () => void;
 }): ReactNode {
-  const { Button, FillContainer, Grid, Link, Text } = usePrimitives();
+  const { Button, Card, FillContainer, Grid, Link, Text } = usePrimitives();
   const { t, date } = useFileTexts();
   const offersRestore = file.canRestore || file.restoreBlockedBy !== null;
   let restoreHint: string | undefined;
@@ -217,46 +235,61 @@ function RemovedFileRow({
       file.restoreBlockedBy === "field_full" && capacity === 1
         ? "field_taken"
         : file.restoreBlockedBy;
-    restoreHint = t(`kumiko.removedFiles.blocked.${blocker}`, { max: capacity ?? 0 });
+    // A held record has no expiry, so there is no number of days to promise for the current file.
+    const timed =
+      (blocker === "field_full" || blocker === "field_taken") &&
+      file.purgeAt !== null &&
+      restoreDays !== undefined &&
+      restoreDays > 1;
+    restoreHint = t(`kumiko.removedFiles.blocked.${blocker}${timed ? "_days" : ""}`, {
+      max: capacity ?? 0,
+      days: restoreDays ?? 0,
+    });
   } else if (file.canRestore && dirty) {
     restoreHint = t("kumiko.removedFiles.saveFirst");
   }
   return (
-    <FillContainer className="w-full flex-col items-start gap-1" testId={`removed-file-${file.id}`}>
-      <Text>{file.fileName}</Text>
-      <FileHistory file={file} />
-      <Text variant="muted">
-        {file.purgeAt === null
-          ? t("kumiko.removedFiles.kept")
-          : t("kumiko.removedFiles.purgeAt", { date: date(file.purgeAt) })}
-      </Text>
-      <Grid columns="auto" tight>
-        <Link
-          href={fileDeletedPath(file.id)}
-          target="_blank"
-          opensFile={{ name: file.fileName, mimeType: file.mimeType }}
-        >
-          {t("kumiko.removedFiles.view")}
-        </Link>
-        {offersRestore && (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!file.canRestore || dirty}
-            loading={restoring}
-            onClick={onRestore}
+    // Framed, so a removed file does not read like a current attachment.
+    <Card options={{ radius: "lg" }}>
+      <FillContainer
+        className="w-full flex-col items-start gap-1"
+        testId={`removed-file-${file.id}`}
+      >
+        <Text>{file.fileName}</Text>
+        <FileHistory file={file} />
+        <Text variant="muted">
+          {file.purgeAt === null
+            ? t("kumiko.removedFiles.kept")
+            : t("kumiko.removedFiles.purgeAt", { date: date(file.purgeAt) })}
+        </Text>
+        <Grid columns="auto" tight>
+          <Link
+            href={fileDeletedPath(file.id)}
+            target="_blank"
+            opensFile={{ name: file.fileName, mimeType: file.mimeType }}
           >
-            {t("kumiko.actions.restore")}
-          </Button>
-        )}
-        {file.canPurge && (
-          <Button variant="danger-ghost" size="sm" onClick={onPurge}>
-            {t("kumiko.removedFiles.purge")}
-          </Button>
-        )}
-      </Grid>
-      {restoreHint !== undefined && <Text variant="muted">{restoreHint}</Text>}
-    </FillContainer>
+            {t("kumiko.removedFiles.view")}
+          </Link>
+          {offersRestore && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!file.canRestore || dirty}
+              loading={restoring}
+              onClick={onRestore}
+            >
+              {t("kumiko.actions.restore")}
+            </Button>
+          )}
+          {file.canPurge && (
+            <Button variant="danger-ghost" size="sm" onClick={onPurge}>
+              {t("kumiko.removedFiles.purge")}
+            </Button>
+          )}
+        </Grid>
+        {restoreHint !== undefined && <Text variant="muted">{restoreHint}</Text>}
+      </FillContainer>
+    </Card>
   );
 }
 

@@ -1,5 +1,4 @@
 import * as z from "zod";
-import { tenantDbRunner } from "../db/tenant-db-runner.ts";
 import { defineQueryHandler } from "../engine/index.ts";
 import { loadRecordLabel } from "../engine/record-label.ts";
 import {
@@ -11,7 +10,7 @@ import { InternalError, NotFoundError } from "../errors/index.ts";
 import { getFileRefExecutor } from "./create-file-ref.ts";
 import { deletedFileRights, type RestoreBlocker } from "./deleted-file-access.ts";
 import { deletedFileRightsContextOf, userDisplayNamesOf } from "./deleted-file-handler-context.ts";
-import { fileHeldByRetention } from "./file-held-by-retention.ts";
+import { boundRecordHeld, fileFieldHolderHeld } from "./file-held-by-retention.ts";
 
 export type DeletedFileEntry = {
   readonly id: string;
@@ -50,7 +49,7 @@ export const deletedFilesQuery = defineQueryHandler({
     const graceDays = await readSoftDeleteGraceDays(ctx.config);
     // The same check the cleanup runs before it removes a file.
     const retention = {
-      db: tenantDbRunner(ctx.db),
+      db: ctx.db,
       registry: ctx.registry,
       tenantId: user.tenantId,
       holds: await loadRetentionHolds({
@@ -65,6 +64,11 @@ export const deletedFilesQuery = defineQueryHandler({
       { field: "entityId", op: "eq" as const, value: entityId },
     ];
     const rows: Omit<DeletedFileEntry, "insertedByName" | "deletedByName">[] = [];
+    let recordHeld: Promise<boolean> | undefined;
+    const heldByRetention = async (fileRefId: string): Promise<boolean> => {
+      recordHeld ??= boundRecordHeld(retention, entityType, entityId);
+      return (await recordHeld) || (await fileFieldHolderHeld(retention, fileRefId));
+    };
     let cursor: string | undefined;
     do {
       const page = await getFileRefExecutor().list(
@@ -92,11 +96,7 @@ export const deletedFilesQuery = defineQueryHandler({
           insertedById: row["insertedById"],
           deletedAt,
           deletedById: row["deletedById"],
-          purgeAt: (await fileHeldByRetention(retention, {
-            id: String(row["id"]),
-            entityType,
-            entityId,
-          }))
+          purgeAt: (await heldByRetention(String(row["id"])))
             ? null
             : deletedAt.add(softDeleteGracePeriod(graceDays)),
           canRestore: allowed.canRestore,
@@ -114,6 +114,7 @@ export const deletedFilesQuery = defineQueryHandler({
     const nameOf = (id: unknown): string | null =>
       typeof id === "string" ? (names.get(id) ?? null) : null;
     return {
+      restoreDays: graceDays,
       recordTitle:
         rows.length === 0
           ? null

@@ -40,6 +40,12 @@ export type DeletedFileRightsContext = {
   readonly canReadRecord: RecordReadCheck;
   readonly canWriteRecord: RecordWriteCheck;
   readonly accessGuard?: FileRoutesOptions["accessGuard"];
+  /** Lets a caller that judges many files of one record read that record once. */
+  readonly loadEntry?: (
+    entityType: string,
+    entityId: string,
+    load: () => Promise<Record<string, unknown> | undefined>,
+  ) => Promise<Record<string, unknown> | undefined>;
 };
 
 export async function loadDeletedFileRow(
@@ -116,7 +122,8 @@ export async function deletedFileRights(
   const entity = ctx.registry.getEntity(entityType);
   const table = findImplicitEntityTable(ctx.registry, entityType);
   if (!entity || !table) return undefined;
-  const entry = await ctx.db.fetchOne<Record<string, unknown>>(table, { id: entityId });
+  const load = () => ctx.db.fetchOne<Record<string, unknown>>(table, { id: entityId });
+  const entry = await (ctx.loadEntry?.(entityType, entityId, load) ?? load());
   if (!entry) return undefined;
   const field = fieldName === null ? undefined : entity.fields[fieldName];
   if (!mayReadFileFields(entity, user, entry)) return undefined;
@@ -136,7 +143,9 @@ export async function deletedFileRights(
     restoreBlockedBy = fieldBlocker(field, entry[fieldName ?? ""], fileRefId);
   }
   const canRestore = decision === RecordWriteDecisions.writable && restoreBlockedBy === null;
-  const canPurge = user.roles.some((role) => FILE_PURGE_ROLES.includes(role));
+  const canPurge =
+    user.roles.some((role) => FILE_PURGE_ROLES.includes(role)) &&
+    (await ctx.accessGuard?.({ fileRef: fileRefOfRow(row), user, operation: "delete" })) !== "deny";
   if (!canPurge && !canRestore && restoreBlockedBy === null) return undefined;
   return { canRestore, restoreBlockedBy, canPurge, owner, entry };
 }

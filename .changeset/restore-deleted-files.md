@@ -21,7 +21,10 @@ detail: |
   (the user feature exports resolveUserDisplayNames), and the audit log labels the purge event.
   A removed file stays in the trash, with its bytes, as long as the record it belongs to has to be
   kept under a blockDelete retention; an admin can still delete it for good. The audit log detail of
-  a purge names the record and the reason.
+  a purge names the record and the reason, and tells the file by size, upload and removal (people and
+  times, never its name): files:event:file-purged carries size, uploadedAt, uploadedBy, removedAt and
+  removedBy.
+  An app's accessGuard that denies `delete` also removes the permanent delete of a removed file.
   The purge reason is stored under the tenant's key; the audit log shows event payload fields
   declared `personal: "tenant"` in clear text to readers of that tenant.
   DialogProps gains confirmDisabled, LinkProps gains opensFile.

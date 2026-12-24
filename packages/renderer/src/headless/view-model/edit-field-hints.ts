@@ -220,6 +220,14 @@ function fileFieldHints({
   entityId,
   actionFormScreenQn,
 }: FieldHintInput) {
+  // The rows of an embedded field hold files too; the removed ones are listed at the field.
+  if (fieldDef.type === "embedded") {
+    const holdsFiles = Object.values(fieldDef.schema).some(
+      (sub) => sub.type === "images" || sub.type === "files",
+    );
+    if (!holdsFiles || actionFormScreenQn !== undefined || entityId === undefined) return {};
+    return { entityType: entityName, fieldName: normalized.field, entityId };
+  }
   if (!isFileFieldType(fieldDef)) return {};
   const list = fieldDef.type === "files" || fieldDef.type === "images" ? fieldDef : undefined;
   const accept = effectiveFileFieldAccept(fieldDef);

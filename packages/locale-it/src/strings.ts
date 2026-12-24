@@ -84,6 +84,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.field.id": "ID evento",
   "audit.log.detail.field.record": "Voce",
   "audit.log.detail.field.reason": "Motivo",
+  "audit.log.detail.field.purgedFile": "File eliminato",
   "audit.log.detail.metadata": "Metadati",
   "audit.log.detail.payload": "Payload dell'evento",
   "audit.log.description": "Tutti gli eventi di questa organizzazione. Una riga apre i dettagli.",
@@ -1073,6 +1074,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.showMany": "Mostra {count} file rimossi",
   "kumiko.removedFiles.hide": "Nascondi i file rimossi",
   "kumiko.removedFiles.uploaded": "Caricato il {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Qui entra un solo file. Rimuovi prima quello attuale; poi potrai recuperarlo qui per {days} giorni.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "Qui entrano al massimo {max} file. Rimuovine prima uno; poi potrai recuperarlo qui per {days} giorni.",
   "kumiko.removedFiles.uploadedBy": "Caricato il {date} da {name} · {size}",
   "kumiko.removedFiles.removed": "Rimosso il {date}",
   "kumiko.removedFiles.removedBy": "Rimosso il {date} da {name}",
@@ -1095,15 +1100,16 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogText":
     "«{name}» sparirà per sempre, comprese le anteprime. L’operazione non si può annullare.",
   "kumiko.removedFiles.dialogKeeps":
-    "La voce e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
+    "Viene eliminato solo questo file di questa voce. Non si controlla se è stato caricato anche altrove. Le copie di backup possono contenerlo finché non scadono.",
   "kumiko.removedFiles.dialogKeepsNamed":
-    "La voce «{record}» e gli altri file restano. Le copie di backup possono ancora contenere il file finché non scadono.",
-  "kumiko.removedFiles.kept": "Resta finché la voce deve essere conservata",
+    "Viene eliminato solo questo file della voce «{record}». Non si controlla se è stato caricato anche altrove. Le copie di backup possono contenerlo finché non scadono.",
+  "kumiko.removedFiles.kept":
+    "Non viene eliminato automaticamente finché la voce deve essere conservata",
   "kumiko.removedFiles.retained":
     "Questa voce deve essere conservata, e anche i suoi documenti giustificativi. Elimina solo file che non appartengono qui.",
   "kumiko.removedFiles.reason": "Motivo",
   "kumiko.removedFiles.reasonHint":
-    "Il motivo resta nel registro, il nome del file no. Non inserire nomi né dati sanitari o sullo stipendio.",
+    "Il motivo compare nel registro, il nome del file no. Indica per esempio la data della richiesta di cancellazione, ma nessun nome né dati sulla salute o sullo stipendio.",
   "kumiko.removedFiles.notPurged": "Non ancora eliminato.",
   "kumiko.list.trash.toggle": "Cestino",
   "kumiko.list.trash.retention": "Eliminato definitivamente dopo {days} giorni",

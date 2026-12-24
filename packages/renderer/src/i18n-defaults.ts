@@ -855,6 +855,10 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.removedFiles.showMany": "Show {count} removed files",
     "kumiko.removedFiles.hide": "Hide removed files",
     "kumiko.removedFiles.uploaded": "Uploaded on {date} · {size}",
+    "kumiko.removedFiles.blocked.field_taken_days":
+      "Only one file fits here. Remove the current one first; you can bring it back here for {days} days afterwards.",
+    "kumiko.removedFiles.blocked.field_full_days":
+      "This takes at most {max} files. Remove one first; you can bring it back here for {days} days afterwards.",
     "kumiko.removedFiles.uploadedBy": "Uploaded on {date} by {name} · {size}",
     "kumiko.removedFiles.removed": "Removed on {date}",
     "kumiko.removedFiles.removedBy": "Removed on {date} by {name}",
@@ -876,15 +880,15 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.removedFiles.dialogText":
       "“{name}” will disappear forever, including its preview images. This cannot be undone.",
     "kumiko.removedFiles.dialogKeeps":
-      "The entry and its other files stay. Backup copies may still contain the file until they expire.",
+      "Only this file at this entry is deleted. Whether it was uploaded elsewhere too is not checked. Backups can still hold it until they expire.",
     "kumiko.removedFiles.dialogKeepsNamed":
-      "The entry “{record}” and its other files stay. Backup copies may still contain the file until they expire.",
-    "kumiko.removedFiles.kept": "Stays as long as the entry has to be kept",
+      "Only this file at the entry “{record}” is deleted. Whether it was uploaded elsewhere too is not checked. Backups can still hold it until they expire.",
+    "kumiko.removedFiles.kept": "Is not deleted automatically as long as the entry has to be kept",
     "kumiko.removedFiles.retained":
       "This entry has to be kept, and so do its documents. Only delete files that do not belong here.",
     "kumiko.removedFiles.reason": "Reason",
     "kumiko.removedFiles.reasonHint":
-      "The reason is kept in the activity log, the file name is not. Please do not enter names, health or salary details.",
+      "The reason goes into the log, the file name does not. State the date of the deletion request, for example, but no names, health or salary details.",
     "kumiko.removedFiles.notPurged": "Not deleted yet.",
     "kumiko.list.trash.toggle": "Trash",
     "kumiko.list.trash.retention": "Permanently deleted after {days} days",

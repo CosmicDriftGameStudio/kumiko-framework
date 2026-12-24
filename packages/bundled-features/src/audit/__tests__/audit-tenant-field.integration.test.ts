@@ -141,7 +141,13 @@ describe("audit detail of a file deleted for good", () => {
       recordEntityType: "lease",
       recordTitle: "Lease Lindenstraße",
       reason: REASON,
+      purgedFile: {
+        size: png.length,
+        insertedAt: expect.any(String),
+        deletedAt: expect.any(String),
+      },
     });
+    expect(Bun.inspect(await detail())).not.toContain("scan.png");
     expect(await detail(colleagueOf(admin.user, ["TenantAdmin"]))).toMatchObject({
       recordEntityType: "lease",
       recordTitle: null,

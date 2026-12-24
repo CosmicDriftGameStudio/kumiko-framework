@@ -9,6 +9,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { isPlainObject } from "@cosmicdrift/kumiko-framework/utils";
 import { decryptStoredPii, visibleParentRowIds } from "../../shared/index.ts";
+import { resolveUserDisplayNames } from "../../user/index.ts";
 
 const FILE_PURGED_EVENT_TYPE = "files:event:file-purged";
 
@@ -65,10 +66,26 @@ export async function purgedFileFields(
     (await visibleParentRowIds(registry, entityType, [entityId], user, db)).has(entityId);
   return {
     reason,
+    purgedFile: await purgedFileOf(db, event.payload),
     recordEntityType: entityType,
     recordNounKey: nounKeyOf(entityType),
     recordTitle: mayRead
       ? ((await loadRecordLabel(registry, db, user, entityType, entityId)) ?? null)
       : null,
+  };
+}
+
+// Names are read now, like the record's title; the event stores ids only.
+async function purgedFileOf(db: TenantDb, payload: Readonly<Record<string, unknown>>) {
+  const { size, uploadedAt, uploadedBy, removedAt, removedBy } = payload;
+  const ids = [uploadedBy, removedBy].filter((id): id is string => typeof id === "string");
+  const names = await resolveUserDisplayNames(db, [...new Set(ids)]);
+  const nameOf = (id: unknown) => (typeof id === "string" ? (names.get(id) ?? null) : null);
+  return {
+    size,
+    insertedAt: uploadedAt,
+    insertedByName: nameOf(uploadedBy),
+    deletedAt: removedAt,
+    deletedByName: nameOf(removedBy),
   };
 }

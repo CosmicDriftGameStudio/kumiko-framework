@@ -1,7 +1,11 @@
 // Column renderers of the audit log, registered via `auditClient()`'s `columnRenderers`
 // (screens.ts references them by name). The list frame stays the generic projectionList.
 
-import { type ColumnRendererProps, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  type ColumnRendererProps,
+  FileHistory,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
 import { auditEntityLabel, isAuditEventAction } from "./audit-event-labels.ts";
 
@@ -30,4 +34,13 @@ export function AuditRecordCell({ row }: ColumnRendererProps): ReactNode {
   });
   const title = row["recordTitle"];
   return typeof title === "string" ? `${kind}: ${title}` : (kind ?? "");
+}
+
+/** Which file a purge removed, told by size, people and times; its name is gone with it. */
+export function AuditPurgedFileCell({ value }: ColumnRendererProps): ReactNode {
+  return isPurgedFile(value) ? <FileHistory file={value} /> : null;
+}
+
+function isPurgedFile(value: unknown): value is Parameters<typeof FileHistory>[0]["file"] {
+  return typeof value === "object" && value !== null && "insertedAt" in value;
 }

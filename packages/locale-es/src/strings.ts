@@ -83,6 +83,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.field.id": "ID del evento",
   "audit.log.detail.field.record": "Registro",
   "audit.log.detail.field.reason": "Motivo",
+  "audit.log.detail.field.purgedFile": "Archivo eliminado",
   "audit.log.detail.metadata": "Metadatos",
   "audit.log.detail.payload": "Payload del evento",
   "audit.log.description": "Todos los eventos de este inquilino. Una fila abre los detalles.",
@@ -1070,6 +1071,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.showMany": "Mostrar {count} archivos quitados",
   "kumiko.removedFiles.hide": "Ocultar archivos quitados",
   "kumiko.removedFiles.uploaded": "Subido el {date} · {size}",
+  "kumiko.removedFiles.blocked.field_taken_days":
+    "Aquí solo cabe un archivo. Quita primero el actual; después podrás recuperarlo aquí durante {days} días.",
+  "kumiko.removedFiles.blocked.field_full_days":
+    "Aquí caben como máximo {max} archivos. Quita primero uno; después podrás recuperarlo aquí durante {days} días.",
   "kumiko.removedFiles.uploadedBy": "Subido el {date} por {name} · {size}",
   "kumiko.removedFiles.removed": "Quitado el {date}",
   "kumiko.removedFiles.removedBy": "Quitado el {date} por {name}",
@@ -1092,15 +1097,15 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.removedFiles.dialogText":
     "«{name}» desaparecerá para siempre, incluidas sus miniaturas. No se puede deshacer.",
   "kumiko.removedFiles.dialogKeeps":
-    "El registro y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
+    "Solo se elimina este archivo en este registro. No se comprueba si también se subió en otro sitio. Puede seguir en las copias de seguridad hasta que caduquen.",
   "kumiko.removedFiles.dialogKeepsNamed":
-    "El registro «{record}» y sus demás archivos se conservan. Las copias de seguridad pueden contener el archivo hasta que caduquen.",
-  "kumiko.removedFiles.kept": "Se conserva mientras el registro deba guardarse",
+    "Solo se elimina este archivo en el registro «{record}». No se comprueba si también se subió en otro sitio. Puede seguir en las copias de seguridad hasta que caduquen.",
+  "kumiko.removedFiles.kept": "No se elimina automáticamente mientras el registro deba guardarse",
   "kumiko.removedFiles.retained":
     "Este registro debe conservarse, y sus justificantes también. Elimina solo archivos que no correspondan aquí.",
   "kumiko.removedFiles.reason": "Motivo",
   "kumiko.removedFiles.reasonHint":
-    "El motivo queda en el registro de actividad, el nombre del archivo no. No escribas nombres ni datos de salud o salario.",
+    "El motivo queda en el historial, el nombre del archivo no. Indica, por ejemplo, la fecha de la solicitud de supresión, pero no nombres ni datos de salud o salario.",
   "kumiko.removedFiles.notPurged": "Todavía no se ha eliminado.",
   "kumiko.list.trash.toggle": "Papelera",
   "kumiko.list.trash.retention": "Se eliminará definitivamente tras {days} días",

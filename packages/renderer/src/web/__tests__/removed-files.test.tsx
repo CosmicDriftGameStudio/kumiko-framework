@@ -28,9 +28,10 @@ function show(
   rows: readonly object[],
   options: MockDispatcherOptions = {},
   recordTitle: string | null = null,
+  type = "file",
 ) {
   const dispatcher = createMockDispatcher({
-    query: async () => ({ isSuccess: true, data: { rows, recordTitle } }),
+    query: async () => ({ isSuccess: true, data: { rows, recordTitle, restoreDays: 30 } }),
     ...options,
   });
   render(
@@ -39,7 +40,7 @@ function show(
         field={{
           field: "attachment",
           label: "Attachment",
-          type: "file",
+          type,
           value: null,
           visible: true,
           readOnly: false,
@@ -84,13 +85,31 @@ describe("RemovedFiles", () => {
     ]);
   });
 
-  test("says why a file cannot be restored", async () => {
+  test.each([
+    [removed.purgeAt, /you can bring it back here for 30 days afterwards\./],
+    [null, /it can be restored here afterwards\./],
+  ])("says why a file cannot be restored: %p", async (purgeAt, text) => {
     const user = userEvent.setup();
-    show([{ ...removed, canRestore: false, restoreBlockedBy: "field_full" }]);
+    show([{ ...removed, purgeAt, canRestore: false, restoreBlockedBy: "field_full" }]);
     await user.click(await toggle());
 
     expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true);
-    screen.getByText(/This field holds only one file\./);
+    screen.getByText(text);
+  });
+
+  test("a file of a table row can be deleted for good but not restored", async () => {
+    const user = userEvent.setup();
+    show(
+      [{ ...removed, canRestore: false, restoreBlockedBy: "not_in_a_plain_field", canPurge: true }],
+      {},
+      null,
+      "embedded",
+    );
+    await user.click(await toggle());
+
+    expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true);
+    screen.getByText(/belonged to a table row/);
+    screen.getByRole("button", { name: "Delete for good" });
   });
 
   test("a refused purge keeps the dialog and the reason", async () => {
@@ -127,15 +146,15 @@ describe("RemovedFiles", () => {
     show([{ ...removed, purgeAt, canPurge: true }]);
     await user.click(await toggle());
 
-    expect(screen.queryAllByText(/^Stays as long as the entry/)).toHaveLength(kept);
+    expect(screen.queryAllByText(/^Is not deleted automatically/)).toHaveLength(kept);
     expect(screen.queryAllByText(/^Will be deleted for good on/)).toHaveLength(1 - kept);
     await user.click(screen.getByRole("button", { name: "Delete for good" }));
     expect(screen.queryAllByText(/This entry has to be kept/)).toHaveLength(kept);
   });
 
   test.each([
-    ["Lease Lindenstraße", /The entry “Lease Lindenstraße” and its other files stay\./],
-    [null, /The entry and its other files stay\./],
+    ["Lease Lindenstraße", /Only this file at the entry “Lease Lindenstraße” is deleted\./],
+    [null, /Only this file at this entry is deleted\./],
   ])("names the record in the dialog when it has a title: %p", async (title, text) => {
     const user = userEvent.setup();
     show([{ ...removed, canPurge: true }], {}, title);

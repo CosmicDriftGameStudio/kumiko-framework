@@ -261,7 +261,7 @@ async function purgeExpiredSet(target: PurgeTarget, expired: ExpiredRows): Promi
     if (!registry)
       throw new InternalError({ message: "soft-delete cleanup: ctx.registry missing" });
     const holdArgs = {
-      db: tenantDbRunner(writer.db),
+      db: writer.db,
       registry,
       tenantId: writer.user.tenantId,
       holds,

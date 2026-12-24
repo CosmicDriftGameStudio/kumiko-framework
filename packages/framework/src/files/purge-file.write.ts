@@ -26,7 +26,17 @@ export const filePurgedSchema = z.object({
   fieldName: z.string().nullable(),
   reason: z.string().min(10),
   purgedBy: z.string().min(1),
+  // Which file it was, without its name: ids and times only.
+  size: z.number().int().nonnegative(),
+  uploadedAt: z.string(),
+  uploadedBy: z.string().nullable(),
+  removedAt: z.string(),
+  removedBy: z.string().nullable(),
 });
+
+function userIdOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
 
 export const purgeFileWrite = defineWriteHandler({
   name: "purge-file",
@@ -44,7 +54,7 @@ export const purgeFileWrite = defineWriteHandler({
     await lockSourceRow(ctx, owner);
     const row = await loadDeletedFileRow(ctx.db, fileRefId, user.tenantId);
     const rights = row && (await deletedFileRights(deletedFileRightsContextOf(ctx), row, user));
-    if (rights === undefined) throw new NotFoundError(FILE_REF_ENTITY_NAME, fileRefId);
+    if (!row || !rights) throw new NotFoundError(FILE_REF_ENTITY_NAME, fileRefId);
     if (!rights.canPurge) throw new AccessDeniedError({ message: "purge-file: admins only" });
     const { entityType, entityId, fieldName } = rights.owner;
 
@@ -75,7 +85,18 @@ export const purgeFileWrite = defineWriteHandler({
       aggregateId: generateId(),
       aggregateType: FILE_PURGE_AGGREGATE_TYPE,
       type: `files:event:${FILE_PURGED_EVENT}`,
-      payload: { entityType, entityId, fieldName, reason, purgedBy: user.id },
+      payload: {
+        entityType,
+        entityId,
+        fieldName,
+        reason,
+        purgedBy: user.id,
+        size: Number(row["size"]),
+        uploadedAt: String(row["insertedAt"]),
+        uploadedBy: userIdOrNull(row["insertedById"]),
+        removedAt: String(row["deletedAt"]),
+        removedBy: userIdOrNull(row["deletedById"]),
+      },
       expectedVersion: 0,
     });
     return { isSuccess: true as const, data: { id: fileRefId } };

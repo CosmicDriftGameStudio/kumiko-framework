@@ -142,4 +142,5 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.detail.field.id": { en: "Event ID" },
   "audit.log.detail.field.record": { en: "Entry" },
   "audit.log.detail.field.reason": { en: "Reason" },
+  "audit.log.detail.field.purgedFile": { en: "Deleted file" },
 };

@@ -961,6 +961,8 @@ describe("computeEditViewModel — conditional fields and file cells", () => {
       accept: ["jpg"],
     });
     expect(field?.embeddedListUploadTarget).toMatchObject({ fieldName: "checkpoints" });
+    expect(field).toMatchObject({ fieldName: "checkpoints", entityId: "e1" });
+    expect(field?.entityType).toBeDefined();
   });
 });
 

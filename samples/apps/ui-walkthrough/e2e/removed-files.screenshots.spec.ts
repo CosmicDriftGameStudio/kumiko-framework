@@ -109,7 +109,7 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
   await toggle(page, /2 entfernte Dateien anzeigen/).click();
   await expect(page.getByText(`von ${INVOICE_CLERK.name} ·`).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Endgültig löschen" })).toHaveCount(0);
-  await expect(page.getByText(/^Bleibt erhalten, solange/)).toHaveCount(2);
+  await expect(page.getByText(/^Wird nicht automatisch gelöscht, solange/)).toHaveCount(2);
   await expect(page.getByText(/Wird am .* endgültig gelöscht/)).toHaveCount(0);
   await expect(toggle(page, /Entfernte Dateien ausblenden/)).toBeVisible();
   await shoot(page, "b-sachbearbeitung");
@@ -169,6 +169,10 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
     page.getByText("„Scan_0034.pdf“ ist endgültig gelöscht", { exact: true }),
   ).toBeVisible();
   await expect(page.getByTestId("removed-files")).toHaveCount(0);
+  await captureScreenshot(page, "h-geloescht-1280", { fit: "fullPage" });
+  await page.setViewportSize(PHONE);
+  await captureScreenshot(page, "h-geloescht-390", { fit: "fullPage" });
+  await page.setViewportSize(DESKTOP);
   expect((await page.request.get(`/api/files/${scan}/deleted`)).status()).toBe(404);
   expect((await page.request.get(`/api/files/${scan}`)).status()).toBe(404);
 
@@ -179,6 +183,7 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
   await page.getByRole("row", { name: /Datei endgültig gelöscht/ }).click();
   await expect(page.getByText("Rechnung: Heizungswartung Lindenstraße 14")).toBeVisible();
   await expect(page.getByText(PURGE_REASON).first()).toBeVisible();
+  await expect(page.getByText(/^Hochgeladen am .* · /)).toBeVisible();
   await shoot(page, "g-protokoll");
 });
 
@@ -204,7 +209,7 @@ test("an occupied single field blocks restoring", async ({ page }) => {
   await page.goto(`/house-quote-edit/${id}`);
   await toggle(page, /1 entfernte Datei anzeigen/).click();
   await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeDisabled();
-  await expect(page.getByText(/^Hier passt nur eine Datei\./)).toBeVisible();
+  await expect(page.getByText(/^Hier passt nur eine Datei\..*30 Tage lang/)).toBeVisible();
   await expect(page.getByText(/Wird am .* endgültig gelöscht/)).toBeVisible();
   await shoot(page, "f-feld-belegt");
 });
