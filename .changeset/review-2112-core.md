@@ -4,8 +4,6 @@
 "@cosmicdrift/kumiko-types": patch
 ---
 
-Review fixes in the framework core, personal access tokens and data retention.
-
 <!-- kumiko-changes
 feature: personal-access-tokens
 type: breaking
@@ -26,7 +24,7 @@ migration: A route that needs larger bodies has to move to an extra route with i
 <!-- kumiko-changes
 feature: framework
 type: fix
-title: A second job scheduler collision no longer fails the boot when the schedule is already there
+title: An already stored job schedule no longer fails the boot
 detail: If the stored schedule has the same pattern, the collision is logged and the boot goes on.
 -->
 
@@ -34,7 +32,7 @@ detail: If the stored schedule has the same pattern, the collision is logged and
 feature: framework
 type: breaking
 title: A delivery proof for security messages needs a stated reason
-detail: A security message can carry codes or sign-in links that must not stay readable in a stored proof. Mandatory mails without them declare that on the catalog entry.
+detail: Security mails can carry codes or sign-in links that must not stay readable in a stored proof.
 migration: Catalog entries of kind `security` with `proof` need `proof: { noCredentials: { reason: "why this mail carries no code and no sign-in link" } }`; boot fails otherwise.
 affects: NotificationCatalogEntry
 -->
@@ -43,7 +41,7 @@ affects: NotificationCatalogEntry
 feature: data-retention
 type: fix
 title: A slow failing purge backend no longer keeps one run busy for hours
-detail: Row operations of one entity stop after one minute per run; the run then reports `time_budget_exhausted` for that entity. Rows that fail fast are paged past and no longer block the expired rows behind them; a backend that fails slowly can use up the minute before those rows are reached, and the next run starts from the beginning again. `runRetentionCleanup` accepts a `clock` for measuring that budget.
+detail: Row operations of one entity stop after one minute per run; the run then reports `time_budget_exhausted` for that entity. Fast-failing rows no longer block the expired rows behind them; a slowly failing backend can use up the minute before those are reached, and the next run starts over. `runRetentionCleanup` accepts a `clock` for measuring that budget.
 -->
 
 <!-- kumiko-changes
@@ -65,5 +63,5 @@ detail: `credentialsChangedSince(redis, userId, sinceMs)` from `@cosmicdrift/kum
 feature: auth-foundation
 type: fix
 title: A password or MFA change marks the moment before it revokes
-detail: `revokeAllUserCredentials` now stamps the per-user "credentials changed" marker before the revokers run, not only after. A grant that commits after a revoker looked for it (an authorization code, a login in flight) carries an issue time from before the marker and is refused when redeemed.
+detail: `revokeAllUserCredentials` now stamps the per-user "credentials changed" marker before the revokers run, not only after. A grant committed after a revoker looked for it (an authorization code, a login in flight) predates the marker and is refused when redeemed.
 -->

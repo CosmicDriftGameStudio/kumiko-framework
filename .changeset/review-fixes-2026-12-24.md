@@ -8,8 +8,6 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Fixes for data retention, explicit opt-ins, seeding, purge logging, mail button and sign-in texts, and for lists, option fields and action forms.
-
 <!-- kumiko-changes
 feature: data-retention
 type: fix
@@ -49,7 +47,7 @@ detail: The button of the reset mail reads "Set password". The first-time link o
 feature: renderer
 type: fix
 title: Arranging only with the whole list
-detail: The drag handles stay away while a default filter hides rows and come back once it is cleared, in lists and related lists alike.
+detail: In lists and related lists, drag handles stay away while a default filter hides rows.
 -->
 
 <!-- kumiko-changes
