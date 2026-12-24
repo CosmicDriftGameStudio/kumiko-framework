@@ -1,220 +1,109 @@
-// Regression guard: tenant-timezone-config-key.ts hardcodes the literal
-// "tenant:config:timezone" (TENANT_TIMEZONE_CONFIG_KEY) since framework/pipeline
-// can't import the bundled `tenant` feature. tz-resolution.integration.test.ts
-// exercises that literal against a standalone probe feature, which can't see a
-// drift to the REAL tenant feature's key name — this test boots the actual
-// createTenantFeature() instead.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+// ctx.tz.tenant against the real tenant feature. framework/pipeline hardcodes the literal
+// "tenant:config:timezone" because it cannot import this feature; its own test probes a stand-in
+// and would miss a renamed key. The resolved value is cached per tenant.
+
+import { describe, expect, test } from "bun:test";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { setupTestStackForSuite, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
+import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createTenantFeature } from "../feature.ts";
 
+const TIMEZONE = "tenant:config:timezone";
+const probeAccess = {
+  openToAll: { reason: "test handler callable by any signed-in test user" },
+} as const;
 const probeFeature = defineFeature("tz-probe", (r) => {
   r.requires({ features: ["tenant"] });
+  const name = "read-tz";
+  const schema = z.object({});
   r.writeHandler({
-    name: "read-tz",
-    schema: z.object({}),
+    name,
+    schema,
     handler: async (_event, ctx) => ({ isSuccess: true, data: { tenant: ctx.tz.tenant } }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    access: probeAccess,
   });
-});
-
-// Query (not write) probe for the caching tests below: dispatcher.query()
-// never opens a transaction, which is the hot path targeted and the
-// only path buildHandlerContext is allowed to populate the cache from.
-const queryProbeFeature = defineFeature("tz-cache-probe", (r) => {
-  r.requires({ features: ["tenant"] });
+  // Only a query fills the cache: dispatcher.query() never opens a transaction.
   r.queryHandler({
-    name: "read-tz",
-    schema: z.object({}),
+    name,
+    schema,
     handler: async (_query, ctx) => ({ tenant: ctx.tz.tenant }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    access: probeAccess,
   });
 });
 
-describe("ctx.tz.tenant against the real tenant feature", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    const resolver = createConfigResolver();
-    stack = await setupTestStack({
-      features: [createConfigFeature(), createTenantFeature(), probeFeature],
-      extraContext: ({ registry }) => ({
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-      }),
-    });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
-
-  test("ctx.tz.tenant reflects tenant:config:timezone set via the real tenant feature", async () => {
-    const admin = createTestUser({ id: 20, roles: ["Admin"] });
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "tenant:config:timezone", value: "Asia/Tokyo" },
-      admin,
-    );
-    const res = await stack.http.writeOk<{ tenant: string }>("tz-probe:write:read-tz", {}, admin);
-    expect(res.tenant).toBe("Asia/Tokyo");
-  });
+// A cache hit never reaches the config accessor, so its calls count the resolves.
+let resolves = 0;
+const stack = setupTestStackForSuite(() => {
+  const configResolver = createConfigResolver();
+  return {
+    features: [createConfigFeature(), createTenantFeature(), probeFeature],
+    extraContext: ({ registry }) => {
+      const realFactory = createConfigAccessorFactory(registry, configResolver);
+      const configAccessorFactory: typeof realFactory = (args) => {
+        const accessor = realFactory(args);
+        // The probe only calls the qualified-string-key overload; the cast sidesteps re-declaring
+        // ConfigAccessor's generic handle overload for a test-only wrapper.
+        return ((key: string) => {
+          resolves++;
+          return accessor(key);
+        }) as typeof accessor; // @cast-boundary test-helper
+      };
+      return { configResolver, configAccessorFactory };
+    },
+  };
 });
 
-// handler-context.ts now caches the resolved tenant:config:timezone
-// value per tenant instead of resolving it on every dispatch. These tests
-// prove the cache is actually consulted (config() isn't re-invoked on a
-// repeat read) and that config:write:set/reset correctly invalidate it —
-// own stack per describe so cache state never leaks across test files.
-describe("tenant:config:timezone dispatch cache", () => {
-  let stack: TestStack;
-  let configCallCount: number;
+const newAdmin = () => userOfNewTenant(["Admin"]);
+const timezoneOf = async (user: SessionUser) =>
+  (await stack.http.queryOk<{ tenant: string }>("tz-probe:query:read-tz", {}, user)).tenant;
+const setTimezone = (user: SessionUser, value: string, scope?: "system") =>
+  stack.http.writeOk(ConfigHandlers.set, { key: TIMEZONE, value, ...(scope && { scope }) }, user);
 
-  beforeAll(async () => {
-    const resolver = createConfigResolver();
-    stack = await setupTestStack({
-      features: [createConfigFeature(), createTenantFeature(), queryProbeFeature],
-      extraContext: ({ registry }) => {
-        const realFactory = createConfigAccessorFactory(registry, resolver);
-        // Counts calls through the config accessor — a cache hit in
-        // handler-context.ts's buildHandlerContext never reaches this
-        // wrapper, so the count is a direct proxy for "did we re-resolve
-        // tenant:config:timezone instead of serving it from cache".
-        const countingFactory: typeof realFactory = (args) => {
-          const accessor = realFactory(args);
-          // Probe only ever calls the qualified-string-key overload — the
-          // cast sidesteps re-declaring ConfigAccessor's generic handle
-          // overload for a test-only wrapper.
-          return ((key: string) => {
-            configCallCount++;
-            return accessor(key);
-          }) as typeof accessor; // @cast-boundary test-helper
-        };
-        return {
-          configResolver: resolver,
-          configAccessorFactory: countingFactory,
-        };
-      },
-    });
+test("ctx.tz.tenant is the configured tenant:config:timezone", async () => {
+  const admin = newAdmin();
+  await setTimezone(admin, "Asia/Tokyo");
+  const read = await stack.http.writeOk("tz-probe:write:read-tz", {}, admin);
+  expect(read).toMatchObject({ tenant: "Asia/Tokyo" });
+});
+
+describe("the cache per tenant", () => {
+  test("repeated reads are served from it", async () => {
+    const admin = newAdmin();
+    resolves = 0;
+    await timezoneOf(admin);
+    expect(resolves).toBe(1);
+    await timezoneOf(admin);
+    await timezoneOf(admin);
+    expect(resolves).toBe(1);
   });
 
-  afterAll(async () => {
-    await stack.cleanup();
+  test("config:write:set drops the entry of the written tenant", async () => {
+    const admin = newAdmin();
+    resolves = 0;
+    expect(await timezoneOf(admin)).not.toBe("Asia/Tokyo");
+    expect(resolves).toBe(1);
+    await setTimezone(admin, "Asia/Tokyo");
+    expect(await timezoneOf(admin)).toBe("Asia/Tokyo");
+    expect(resolves).toBe(2);
   });
 
-  test("repeat reads for the same tenant are served from cache, not re-resolved", async () => {
-    configCallCount = 0;
-    const tenantId = testTenantId(101);
-    const admin = createTestUser({ id: 21, tenantId, roles: ["Admin"] });
-
-    await stack.http.queryOk("tz-cache-probe:query:read-tz", {}, admin);
-    expect(configCallCount).toBe(1);
-
-    await stack.http.queryOk("tz-cache-probe:query:read-tz", {}, admin);
-    await stack.http.queryOk("tz-cache-probe:query:read-tz", {}, admin);
-    expect(configCallCount).toBe(1);
+  test("config:write:reset drops the entry of the written tenant", async () => {
+    const admin = newAdmin();
+    await setTimezone(admin, "Asia/Singapore");
+    expect(await timezoneOf(admin)).toBe("Asia/Singapore");
+    await stack.http.writeOk(ConfigHandlers.reset, { key: TIMEZONE }, admin);
+    expect(await timezoneOf(admin)).not.toBe("Asia/Singapore");
   });
 
-  test("config:write:set invalidates the cache for the written tenant", async () => {
-    configCallCount = 0;
-    const tenantId = testTenantId(102);
-    const admin = createTestUser({ id: 22, tenantId, roles: ["Admin"] });
-
-    const before = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      admin,
-    );
-    expect(configCallCount).toBe(1);
-
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "tenant:config:timezone", value: "Asia/Tokyo" },
-      admin,
-    );
-    expect(before.tenant).not.toBe("Asia/Tokyo");
-
-    const after = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      admin,
-    );
-    expect(after.tenant).toBe("Asia/Tokyo");
-    // The cache entry was dropped by the write, so the read after it is a
-    // fresh resolve — a second config() call, not a stale cache hit.
-    expect(configCallCount).toBe(2);
-  });
-
-  test("config:write:reset invalidates the cache for the written tenant", async () => {
-    configCallCount = 0;
-    const tenantId = testTenantId(103);
-    const admin = createTestUser({ id: 23, tenantId, roles: ["Admin"] });
-
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "tenant:config:timezone", value: "Asia/Singapore" },
-      admin,
-    );
-    const before = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      admin,
-    );
-    expect(before.tenant).toBe("Asia/Singapore");
-
-    await stack.http.writeOk("config:write:reset", { key: "tenant:config:timezone" }, admin);
-
-    const after = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      admin,
-    );
-    expect(after.tenant).not.toBe("Asia/Singapore");
-  });
-
-  test("a system-scope write invalidates every tenant's cached entry, not just the writer's", async () => {
-    const tenantA = testTenantId(104);
-    const tenantB = testTenantId(105);
-    const userA = createTestUser({ id: 24, tenantId: tenantA, roles: ["Admin"] });
-    const userB = createTestUser({ id: 25, tenantId: tenantB, roles: ["Admin"] });
-    const systemAdmin = createTestUser({ id: 26, tenantId: tenantA, roles: ["SystemAdmin"] });
-
-    // Warm both tenants' cache entries with neither having its own override.
-    const beforeA = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      userA,
-    );
-    const beforeB = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      userB,
-    );
-    expect(beforeA.tenant).not.toBe("Australia/Sydney");
-    expect(beforeB.tenant).not.toBe("Australia/Sydney");
-
-    await stack.http.writeOk(
-      "config:write:set",
-      { key: "tenant:config:timezone", value: "Australia/Sydney", scope: "system" },
-      systemAdmin,
-    );
-
-    const afterA = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      userA,
-    );
-    const afterB = await stack.http.queryOk<{ tenant: string }>(
-      "tz-cache-probe:query:read-tz",
-      {},
-      userB,
-    );
-    expect(afterA.tenant).toBe("Australia/Sydney");
-    expect(afterB.tenant).toBe("Australia/Sydney");
+  // The system value outlives this test, so no other one expects a certain default.
+  test("a system-scope write drops every tenant's entry, not just the writer's", async () => {
+    const admins = [newAdmin(), newAdmin()];
+    const [first = newAdmin()] = admins;
+    for (const admin of admins) expect(await timezoneOf(admin)).not.toBe("Australia/Sydney");
+    await setTimezone({ ...first, roles: ["SystemAdmin"] }, "Australia/Sydney", "system");
+    for (const admin of admins) expect(await timezoneOf(admin)).toBe("Australia/Sydney");
   });
 });

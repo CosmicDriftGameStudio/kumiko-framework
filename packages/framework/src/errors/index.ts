@@ -22,6 +22,7 @@ export { subjectErasedConflict } from "./subject-erased.ts";
 export { retryOnVersionConflict } from "./version-conflict-retry.ts";
 export type { WriteErrorInfo, WriteFailure } from "./write-error-info.ts";
 export {
+  failField,
   failNotFound,
   failTransition,
   failUnprocessable,

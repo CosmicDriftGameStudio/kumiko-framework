@@ -8,6 +8,7 @@ import {
   useLocale,
   useOnKeyChange,
   usePrimitives,
+  useSubmit,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useCallback, useRef, useState } from "react";
@@ -239,31 +240,21 @@ function NewLinkOffer({
 }): ReactNode {
   const t = useTranslation();
   const { Button, Link } = usePrimitives();
-  const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting: sending, error, submit } = useSubmit(t("auth.errors.unknownError"));
 
   const send = (): void => {
     if (sending) return;
-    setSending(true);
-    setError(null);
-    void requestLoginLinkByToken(token, source).then(
-      (res) => {
-        setSending(false);
-        if (res.ok) setSent(true);
-        else {
-          setError(
-            res.error.reason === "rate_limited"
-              ? t("auth.errors.rateLimited")
-              : t("auth.errors.unknownError"),
-          );
-        }
-      },
-      () => {
-        setSending(false);
-        setError(t("auth.errors.unknownError"));
-      },
-    );
+    void submit(async () => {
+      const res = await requestLoginLinkByToken(token, source);
+      if (res.ok) {
+        setSent(true);
+        return null;
+      }
+      return res.error.reason === "rate_limited"
+        ? t("auth.errors.rateLimited")
+        : t("auth.errors.unknownError");
+    });
   };
 
   return (

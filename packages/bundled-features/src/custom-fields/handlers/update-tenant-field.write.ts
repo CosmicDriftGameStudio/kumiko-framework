@@ -1,11 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { defineWriteHandler, isSystemTenant } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  failNotFound,
-  failUnprocessable,
-  ValidationError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { failField, failNotFound, failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { fieldDefinitionAggregateId } from "../aggregate-id.ts";
 import { fieldDefinitionExecutor } from "../executor.ts";
@@ -118,17 +113,7 @@ export function createUpdateTenantFieldHandler(opts: UpdateTenantFieldOptions = 
         !hasCheckedEmbeddedSubFields(serializedField) &&
         !keepsStoredEmbeddedSubFields(serializedField, existing["serializedField"])
       ) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "serializedField",
-                code: "custom",
-                i18nKey: "errors.validation.custom",
-              },
-            ],
-          }),
-        );
+        return failField("serializedField", "custom", "errors.validation.custom");
       }
 
       // entityName/fieldKey define the identity and must not be included in changes.

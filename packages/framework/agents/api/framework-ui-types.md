@@ -173,21 +173,12 @@ type ConfigEditPreviewLine = { // One line of a configEdit preview: the non-empt
   emphasis?: "strong";
   labeled?: true; // Prefixes each value with its field label (e.g. "IBAN DE89 ...").
 };
-type CustomScreenDefinition = {
-  id: string;
+type CustomScreenDefinition = ScreenFrame & {
   type: "custom";
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
   renderer: PlatformComponent;
   routes?: CustomScreenRoute[];
   native?: "web-only" | "implemented"; // Native shell status of this hand-built screen.
   listScreenId?: string; // Parent list screen for breadcrumb when this detail is not in nav.
-  access?: AccessRule;
-  dormant?: boolean; // This screen is registered without a self-owned `r.nav()` entry by design — an app opts in by navving it explicitly (e.g. a settings-area self-service screen).
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
 };
 type DashboardChartMarkerKind = { // Look of the markers whose `kind` matches: a dashed guide line through the plot plus a colored pin.
   tone?: DashboardChartTone;
@@ -358,17 +349,9 @@ type DashboardScopeDefinition = {
   badge: string;
   notice?: string;
 };
-type DashboardScreenDefinition = {
-  id: string;
+type DashboardScreenDefinition = ScreenFrame & {
   type: "dashboard";
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
   headerSubtitle?: DashboardHeaderSubtitle; // Subtitle under the title from a query, e.g. "Accepted quotes from Lantek · November 2026".
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   panels: DashboardPanelDefinition[];
   layout?: DashboardLayout; // Panel arrangement, see DashboardLayout.
   sideWidth?: "wide"; // Only with `layout: "main-side"`: "wide" gives the side column 2/5 of the width (main 3/5) instead of 1/3.
@@ -383,7 +366,6 @@ type DashboardScreenDefinition = {
   showUpdatedAt?: boolean; // Show today's date (server clock, weekday and day, no time) in the top bar next to the title; hidden below `sm`.
   showTitle?: boolean; // Show the screen title (`screen:<id>.title`) as the page heading, with `headerSubtitle` directly below it.
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type DashboardScreenPanel = DashboardPanelNarrow & {
   kind: "screen";
@@ -508,9 +490,7 @@ type DerivedCellRoundingTarget = {
   type: EmbeddedSubFieldDef["type"];
   scale?: number;
 };
-type EditChartSection = EditSectionPresentation & { // Chart fed from one field of the detail query, same look and data shape as a dashboard chart panel (`DashboardChartSpec`).
-  id?: string;
-  visibleWhen?: Exclude<FieldCondition, boolean>;
+type EditChartSection = EditSectionShared & { // Chart fed from one field of the detail query, same look and data shape as a dashboard chart panel (`DashboardChartSpec`).
   kind: "chart";
   title: string;
   subtitle?: string; // i18n key under the title.
@@ -519,9 +499,7 @@ type EditChartSection = EditSectionPresentation & { // Chart fed from one field 
   chart: DashboardChartSpec;
   actions?: RowAction[]; // Buttons in the chart card's title row, top right (e.g. "Change size" next to a usage chart).
 };
-type EditExtensionSection = EditSectionPresentation & {
-  id?: string; // Kebab-case tab id, used as the `?tab=` value.
-  visibleWhen?: Exclude<FieldCondition, boolean>; // projectionDetail only: shows the section (and its tab) only while the loaded record matches, same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`.
+type EditExtensionSection = EditSectionShared & {
   kind: "extension";
   title: string;
   description?: string; // Wizard layouts only: intro text above the step, same slot as `EditFieldsSection.description`.
@@ -554,9 +532,7 @@ type EditLayout = {
     submitDisabledWhen?: FieldCondition; // Disables the finish button (and blocks the submit) while the condition holds on the form values.
   }; // Wizard layouts only.
 };
-type EditStepListSection = EditSectionPresentation & { // Vertical numbered step list (circles joined by a line), fed from one field of the detail query.
-  id?: string;
-  visibleWhen?: Exclude<FieldCondition, boolean>;
+type EditStepListSection = EditSectionShared & { // Vertical numbered step list (circles joined by a line), fed from one field of the detail query.
   kind: "stepList";
   title?: string;
   placement?: "above-tabs"; // `"above-tabs"` draws the list above the tab strip, below the banner and steps panel, instead of inside its tab; it then shows on every tab while `visibleWhen` holds.
@@ -856,7 +832,6 @@ type RecordStepsSpec = {
   narrowLimit?: number; // Below `sm` only the first n steps show; the rest sits behind a "k more steps" toggle.
   narrowMoreLabel?: string; // Plural base key for the toggle of the hidden rest: define `<key>.one` and `<key>.other` (the latter with `{count}`).
   moreActionsLabel?: string; // i18n key of a short label before each step's further actions ("Clarify first?").
-  disabledReasonVisible?: true;
   visibleWhen?: Exclude<FieldCondition, boolean>; // The whole panel is drawn only while the condition holds on the record.
   actions?: RecordGuidanceAction[];
 };
@@ -881,67 +856,22 @@ type RelatedListRowTone = Exclude<FieldCondition, boolean> & { // Row tint rule:
   fill?: true; // Light background in the tone color in addition to the left stripe.
   tone: SelectOptionTone;
 };
-type RelatedListToolbarAction = (Extract<ToolbarAction, { kind: "navigate"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "writeHandler"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "drawer"; }> & { visible?: FieldCondition; params?: RowFieldExtractor; }) | (Extract<ToolbarAction, { kind: "exportCsv"; }> & { visible?: FieldCondition; params?: undefined; }) | (Extract<ToolbarAction, { kind: "download"; …;
+type RelatedListToolbarAction = ToolbarAction & (({ kind: "navigate" | "writeHandler" | "drawer"; } & RecordPrefill) | { kind: "exportCsv" | "download"; params?: undefined; }) & { // A relatedList toolbar sits inside a record, so it can also read that parent record.
+  visible?: FieldCondition; // Conditional visibility, evaluated against the relatedList's parent record.
+};
 type RowActionActive = { // Draws an inline row-action button as pressed (`aria-pressed`) while the row matches `when`.
   when: Exclude<FieldCondition, boolean>;
   style?: "danger";
 };
-type RowActionClientAction = {
+type RowActionClientAction = RecordAction & ActionStyle & RecordPayload & ActionConfirm<string | RowI18nRef, TypeToConfirm> & { // Runs a handler the client app registered (ClientFeatureDefinition.clientActions), for browser-side work.
   kind: "clientAction";
-  id: string;
-  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
-  action: string; // Registered client handler name, `<feature>:<kebab>`, e.g. "auth-email-password:request-password-reset".
-  payload?: RowFieldExtractor; // Payload handed to the handler, picked from the row (or the shown record).
-  confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
-  typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
-  confirmLabel?: string; // i18n key for the confirm button, default `label`.
-  confirmTitle?: string | RowI18nRef; // i18n key for the confirm dialog heading, default `label`.
-  visible?: FieldCondition; // Conditional visibility per row.
-  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
-  showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
-  style?: "primary" | "secondary" | "danger"; // Visual style.
-  icon?: IconKey; // Overrides the id-based default icon, see `RowActionWriteHandler.icon`.
-  display?: RowActionDisplay; // Inline render form in the row-action column — see `RowActionDisplay`.
-  successMessage?: string | false; // i18n key of the toast shown after the handler reported `{ ok: true }` (default `kumiko.clientAction.success`); `false` shows no toast.
+  action: string; // Registered client handler name, `<feature>:<kebab>`; an unregistered name shows an error toast.
+  successMessage?: string | false; // i18n key of the toast shown after `{ ok: true }` (default `kumiko.clientAction.success`); `false` shows none.
 };
 type RowActionDisplay = "button" | "link" | "icon" | "responsive" | "text"; // How a row action renders inline in the row-action column.
-type RowActionDownload = { // Runs `query` and downloads the file it returns.
-  kind: "download";
-  display?: RowActionDisplay;
-  id: string;
-  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` fills placeholders from the record.
-  query: string; // Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path).
-  payload?: RowFieldExtractor; // Query payload picked from the shown record (header action) or the row (row action).
-  visible?: FieldCondition; // Conditional visibility against the shown record.
-  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled.
-  showOnTabs?: string[]; // Shown while one of these tab (section) ids is active.
-  style?: "primary" | "secondary";
-  icon?: IconKey; // Overrides the id-based default icon (default `download`).
-  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
-};
-type RowActionDrawer = {
-  kind: "drawer";
-  id: string;
-  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
-  screen: string; // Short, unqualified id of an `actionForm` or `projectionDetail` screen in the same feature.
-  width?: "wide" | "popup"; // `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin like a large popup.
-  back?: true; // The drawer header shows a back arrow left of the title instead of the close cross; it closes only this drawer, returning to the one underneath.
-  params?: RowFieldExtractor; // Declarative prefill extracted from the clicked row.
-  visible?: FieldCondition; // Per-row conditional visibility.
-  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
-  active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
-  showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
-  style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
-  icon?: IconKey; // Overrides the id-based default icon (see ACTION_ICON_BY_ID in kumiko-renderer) — closed IconKey vocabulary into the ICONS registry (renderer/web), analogous to EditFieldSpec.icon.
-  display?: RowActionDisplay; // Inline render form in the row-action column — see `RowActionDisplay`.
-  title?: string; // Drawer heading (i18n key) instead of the action `label`.
-  subtitle?: string; // Line under the drawer heading (i18n key or a bare `{name}` template), resolved like `title`.
-  headingFields?: string[]; // Row fields that only feed `{name}` placeholders in `title` and `subtitle`.
-  rowClick?: boolean; // Clicking the row opens this drawer with that row's `params`.
-  inMenu?: boolean; // `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it.
+type RowActionDownload = RecordAction & SafeActionStyle & RecordPayload & DownloadSource; // Fetches a file for one record.
+type RowActionDrawer = RecordAction & ActionStyle & Pressable & RowClickTarget & RecordPrefill & DrawerTarget & { // Opens a form or record in a drawer without leaving the screen.
+  back?: true; // The drawer header shows a back arrow instead of the close cross; it returns to the drawer underneath.
 };
 type RowActionMode = "adaptive" | "inline" | "menu"; // Row-action column layout.
 type RowActionNavigate = RowActionNavigateBase & ({ screen: string; entity?: never; } | { entity: string; screen?: never; }); // Exactly one of `screen` / `entity` — mutual exclusivity is type-enforced (boot validator still rejects both/neither for untyped schemas).
@@ -981,23 +911,14 @@ type SecretMintConfirmStep = { // Post-reveal proof-of-receipt step.
   submitLabel?: string;
   doneMessage?: string; // i18n key for the banner shown after a successful confirm when the screen declares no `redirect`.
 };
-type SecretsEditScreenDefinition = {
-  id: string;
+type SecretsEditScreenDefinition = ScreenFrame & {
   type: "secretsEdit";
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   secretKeys: Readonly<Record<string, string>>; // field id -> qualified secret name (`<feature>:secret:<kebab>`).
   fieldLabels: Readonly<Record<string, string>>; // field id -> i18n key for the label.
   fieldHints?: Readonly<Record<string, string>>; // field id -> i18n key for the hint, only where the declaration carries one.
   requiredFields?: string[]; // field ids whose declaration set `required: true`.
   fieldAccess?: Readonly<Record<string, AccessRule>>; // field id -> write access derived from the key's `writeRoles`.
   sections: SecretsEditSection[];
-  access?: AccessRule;
 };
 type SelectOptionTone = (typeof SELECT_OPTION_TONES)[number];
 type StepListItem = { // One step of an `EditStepListSection`; `status` renders as a pill in `statusTone`.
@@ -1041,16 +962,8 @@ type TimelineLane = {
   query: string; // Qualified query name `<feature>:query:<short>`.
   tone?: SelectOptionTone; // Default tone of the lane's entries; an entry's own `tone` wins.
 };
-type TimelineScreenDefinition = {
-  id: string;
+type TimelineScreenDefinition = ScreenFrame & {
   type: "timeline";
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design; exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility;
-  fallback?: ScreenFallback;
   lanes: TimelineLane[];
   defaultView?: TimelineView; // Default: "quarter".
   filter?: TimelineFilter;
@@ -1058,7 +971,6 @@ type TimelineScreenDefinition = {
   actions?: RowAction[]; // Buttons at the right of the screen header, next to the navigation and the view switch (writeHandler, navigate, clientAction; no drawer, no rowClick); they run on an empty row unless `actionsRecordQuery` answers one.
   actionsRecordQuery?: string; // Qualified query name; gets the lanes' payload (from, to and the filter value) and its answer is the row `actions` read their payload, params and gates from.
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type TimelineView = (typeof TIMELINE_VIEWS)[number];
 type TranslationValue = string | PluralForms;

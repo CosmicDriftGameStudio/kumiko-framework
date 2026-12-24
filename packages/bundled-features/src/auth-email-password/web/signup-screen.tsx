@@ -16,6 +16,7 @@ import {
   useOptionalDispatcher,
   usePrimitives,
   useQuery,
+  useSubmit,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -69,14 +70,13 @@ function SignupScreenView({
   const [email, setEmail] = useState("");
   const [marketingConsent, setMarketingConsent] = useState(false);
   const consentToSend = consentLabelKey === undefined ? undefined : marketingConsent;
-  const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, error, submit } = useSubmit(t("auth.errors.unknownError"));
 
-  const doSubmit = async (): Promise<void> => {
-    setSubmitting(true);
-    setError(null);
-    try {
+  // Also the resend: the server returns the existing token from Redis and sends a second email with
+  // the SAME activation link, so the old email remains valid.
+  const doSubmit = (): Promise<void> =>
+    submit(async () => {
       const res = await requestSignup(
         email,
         undefined,
@@ -86,42 +86,22 @@ function SignupScreenView({
       );
       if (res.ok) {
         setDone(true);
-      } else if (res.error.reason === "rate_limited") {
-        const minutes = retryAfterMinutes(res.error.retryAfterSeconds);
-        setError(
-          minutes !== undefined
-            ? t("auth.errors.rateLimitedRetry", { minutes })
-            : t("auth.errors.rateLimited"),
-        );
-      } else {
-        setError(t("auth.errors.unknownError"));
+        return null;
       }
-    } catch {
-      setError(t("auth.errors.unknownError"));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      if (res.error.reason !== "rate_limited") return t("auth.errors.unknownError");
+      const minutes = retryAfterMinutes(res.error.retryAfterSeconds);
+      return minutes !== undefined
+        ? t("auth.errors.rateLimitedRetry", { minutes })
+        : t("auth.errors.rateLimited");
+    });
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
     void doSubmit();
   };
 
-  const onResend = async (): Promise<void> => {
-    // Resend uses the same endpoint: the server returns the existing
-    // token from Redis and sends a second email with the SAME
-    // activation link, so the old email remains valid.
-    setSubmitting(true);
-    setError(null);
-    try {
-      await requestSignup(email, undefined, resolveReturnTo(returnTo), consentToSend, locale);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const effectiveTitle = title ?? t("auth.signup.title");
+  const errorNotice = error !== null && <AuthNotice tone="error">{error}</AuthNotice>;
 
   if (registrationOpen === "unknown") {
     return (
@@ -158,7 +138,8 @@ function SignupScreenView({
               )}
             </p>
           </AuthNotice>
-          <Button variant="secondary" onClick={onResend} disabled={submitting}>
+          {errorNotice}
+          <Button variant="secondary" onClick={doSubmit} disabled={submitting}>
             {t("auth.signup.resend")}
           </Button>
           <HaveAccountLine loginHref={loginHref} />
@@ -193,7 +174,7 @@ function SignupScreenView({
                 />
               </Field>
             )}
-            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
+            {errorNotice}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t("auth.signup.submitting") : t("auth.signup.submit")}
             </Button>

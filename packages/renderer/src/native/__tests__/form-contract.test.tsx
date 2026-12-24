@@ -105,7 +105,7 @@ function describeFormContract(name: string, { Form, Section, Field, Button, Text
         <Form
           onSubmit={() => {}}
           secondaryActions={<Button>Delete</Button>}
-          topBanner={<Text>Could not save</Text>}
+          errorBanner={<Text>Could not save</Text>}
           headerRegion={<Text>Header region</Text>}
         >
           <Text>Body</Text>

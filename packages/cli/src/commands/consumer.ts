@@ -37,6 +37,7 @@ export const consumerCommand: CliCommand = {
       listConsumersWithState,
       restartConsumer,
       skipPoisonEvent,
+      FORGOTTEN_KEYS_CONSUMER_NAME,
       SEARCH_CONSUMER_NAME,
       SSE_BROADCAST_CONSUMER_NAME,
     } = await import("@cosmicdrift/kumiko-framework/pipeline");
@@ -45,6 +46,7 @@ export const consumerCommand: CliCommand = {
     const registeredConsumerNames = [
       SSE_BROADCAST_CONSUMER_NAME,
       SEARCH_CONSUMER_NAME,
+      FORGOTTEN_KEYS_CONSUMER_NAME,
       ...registry.getAllMultiStreamProjections().keys(),
     ];
     const { runInSystemRowLevelSecurityScope } = await import(

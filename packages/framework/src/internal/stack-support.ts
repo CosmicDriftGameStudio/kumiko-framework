@@ -2,6 +2,7 @@
 
 export { isClosedConnectionError } from "../db/closed-connection.ts";
 export { createDbConnection } from "../db/connection.ts";
+export { knownTablesOfMetas } from "../db/known-table-names.ts";
 export { isEventStoreTableName } from "../db/queries/es-maintenance.ts";
 export {
   acquireSessionAdvisoryLock,
@@ -13,10 +14,15 @@ export {
   renameDatabase,
   transferDatabaseOwnership,
   transferPublicSchemaOwnership,
+  truncateTablesContinueIdentity,
   truncateTablesRestartIdentity,
 } from "../db/queries/test-stack.ts";
 export type { AnyDb } from "../db/query.ts";
-export { columnNamesOf } from "../db/schema-inspection.ts";
+export {
+  columnNamesByPublicTable,
+  columnNamesOf,
+  relationNamesInPublicSchema,
+} from "../db/schema-inspection.ts";
 export { schemaTableName } from "../db/table-introspection.ts";
 export {
   addMissingColumns,
@@ -33,4 +39,5 @@ export { validateOwnershipBoot } from "../engine/boot-validator/ownership.ts";
 export { validateReadModelFieldReadRules } from "../engine/boot-validator/read-model-field-access.ts";
 export { featureHasI18nSurface, requiredKeysFromFeature } from "../i18n/required-surface-keys.ts";
 export type { Lifecycle } from "../lifecycle/index.ts";
+export { getSharedConsumerStates } from "../pipeline/event-dispatcher-admin.ts";
 export { createRateLimitResolver } from "../rate-limit/index.ts";

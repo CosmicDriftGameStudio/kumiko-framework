@@ -1,10 +1,7 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  InternalError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { invalidUnlockToken } from "../errors.ts";
 import { clearLockoutState } from "../lockout-store.ts";
 import { verifyUnlockToken } from "../unlock-token.ts";
@@ -34,11 +31,7 @@ export function createConfirmAccountUnlockHandler(opts: ConfirmAccountUnlockOpti
     agent: { expose: false },
     handler: async (event, ctx) => {
       if (!opts.hmacSecret) {
-        return writeFailure(
-          new UnprocessableError(AuthErrors.unlockNotConfigured, {
-            i18nKey: "auth.errors.unlockNotConfigured",
-          }),
-        );
+        return unprocessable(AuthErrors.unlockNotConfigured, "auth.errors.unlockNotConfigured");
       }
       if (!ctx.services.redis) {
         return writeFailure(

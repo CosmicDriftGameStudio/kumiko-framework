@@ -95,3 +95,21 @@ export async function columnNamesOf(
   }
   return names;
 }
+
+export async function columnNamesByPublicTable(
+  db: DbConnection | DbTx,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const unsafe = resolveUnsafeClient(db);
+  const rows = await unsafe(
+    "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'",
+  );
+  const columnsByTable = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const table = row["table_name"];
+    const column = row["column_name"];
+    if (typeof table !== "string" || typeof column !== "string") continue;
+    const columns = columnsByTable.get(table) ?? new Set<string>();
+    columnsByTable.set(table, columns.add(column));
+  }
+  return columnsByTable;
+}

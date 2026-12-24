@@ -1,8 +1,4 @@
-import {
-  ValidationError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { failField, type WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { passwordSchema } from "../password-policy.ts";
 
 // Handlers that create an account take the password as optional input: whether it is
@@ -22,11 +18,7 @@ export function newAccountPassword(
   if (supplied === undefined) {
     return {
       ok: false,
-      failure: writeFailure(
-        new ValidationError({
-          fields: [{ path: "password", code: "required", i18nKey: "errors.validation.required" }],
-        }),
-      ),
+      failure: failField("password", "required", "errors.validation.required"),
     };
   }
   return { ok: true, password: supplied };

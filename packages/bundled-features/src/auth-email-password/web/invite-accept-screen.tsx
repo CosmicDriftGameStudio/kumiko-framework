@@ -19,6 +19,7 @@ import {
   useOptionalDispatcher,
   usePrimitives,
   useQuery,
+  useSubmit,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
@@ -161,8 +162,7 @@ function InviteAcceptBody({
   const [password, setPassword] = useState("");
   const [codeRequestId, setCodeRequestId] = useState<string | null>(null);
   const [code, setCode] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, error, setError, submit } = useSubmit(t("auth.errors.unknownError"));
   const invitedEmail = inviteInfo.kind === "ready" ? inviteInfo.info.email : null;
   const email = invitedEmail ?? typedEmail;
   const defaultMode: Mode =
@@ -191,54 +191,50 @@ function InviteAcceptBody({
     );
   };
 
-  const postInviteAccept = async (path: string, body: Record<string, string>): Promise<void> => {
-    setSubmitting(true);
-    setError(null);
-    // biome-ignore lint/plugin: not yet converted to the framework hook set
-    const res = await fetch(path, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", ...csrfHeader() },
-      body: JSON.stringify(body),
+  const postInviteAccept = (path: string, body: Record<string, string>): Promise<void> =>
+    submit(async () => {
+      // biome-ignore lint/plugin: not yet converted to the framework hook set
+      const res = await fetch(path, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...csrfHeader() },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        // @cast-boundary engine-payload — auth route JSON
+        const data = (await res.json()) as InviteAcceptResponse;
+        finishAccept(data);
+        return null;
+      }
+      const failure = await failureFromResponse(res);
+      const { key, params } =
+        failure.reason === "validation_error"
+          ? {
+              // Only signup-complete validates a new password; the other paths reject a bad email or token.
+              key:
+                path === SIGNUP_COMPLETE_PATH
+                  ? "auth.errors.passwordRejected"
+                  : "auth.errors.invalidBody",
+              params: undefined,
+            }
+          : reasonToKey(failure, "auth.errors.unknownError");
+      return t(key, params);
     });
-    setSubmitting(false);
-    if (res.ok) {
-      // @cast-boundary engine-payload — auth route JSON
-      const data = (await res.json()) as InviteAcceptResponse;
-      finishAccept(data);
-      return;
-    }
-    const failure = await failureFromResponse(res);
-    const { key, params } =
-      failure.reason === "validation_error"
-        ? {
-            // Only signup-complete validates a new password; the other paths reject a bad email or token.
-            key:
-              path === SIGNUP_COMPLETE_PATH
-                ? "auth.errors.passwordRejected"
-                : "auth.errors.invalidBody",
-            params: undefined,
-          }
-        : reasonToKey(failure, "auth.errors.unknownError");
-    setError(t(key, params));
-  };
 
   const acceptLoggedIn = (): Promise<void> =>
     postInviteAccept("/api/auth/invite-accept", { token });
 
-  const sendLoginCode = async (): Promise<void> => {
-    setSubmitting(true);
-    setError(null);
-    const res = await requestLoginCode(email);
-    setSubmitting(false);
-    if (res.ok) {
-      setCode("");
-      setCodeRequestId(res.requestId);
-      return;
-    }
-    const { key, params } = reasonToKey(res.error, "auth.errors.unknownError");
-    setError(t(key, params));
-  };
+  const sendLoginCode = (): Promise<void> =>
+    submit(async () => {
+      const res = await requestLoginCode(email);
+      if (res.ok) {
+        setCode("");
+        setCodeRequestId(res.requestId);
+        return null;
+      }
+      const { key, params } = reasonToKey(res.error, "auth.errors.unknownError");
+      return t(key, params);
+    });
 
   const acceptAnonExisting = (): Promise<void> => {
     if (!passwordless) {

@@ -1,4 +1,4 @@
-import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
+import { configuredPiiSubjectKms, PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import { computeCutoff } from "../data-retention/index.ts";
 import { isPastInstant, listSigners, type SignerRow } from "./lib.ts";
@@ -13,12 +13,13 @@ const UNFINISHED_REQUEST_STATUSES = [
   SIGNATURE_REQUEST_STATUS.Cancelled,
 ] as const;
 
-// Anonymized and key-shredded signers read back as the anonymized name or the erased sentinel.
+// With subject keys a readable "anonymized" means the key outlived the erasure, e.g. because another
+// signer of the same run failed; the signer is erased again until the key is gone.
 function isErasedSigner(signer: SignerRow): boolean {
   return (
     signer.name === null ||
-    signer.name === ANONYMIZED_SIGNER_NAME ||
-    signer.name === PII_ERASED_SENTINEL
+    signer.name === PII_ERASED_SENTINEL ||
+    (signer.name === ANONYMIZED_SIGNER_NAME && !configuredPiiSubjectKms())
   );
 }
 

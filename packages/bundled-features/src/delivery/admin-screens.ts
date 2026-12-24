@@ -27,7 +27,6 @@ const LIFT_ACTION = {
   handler: DeliveryHandlers.liftAddressBlock,
   payload: { pick: ["addressHash", "tenantId"] },
   confirm: { key: "delivery.address.lift.confirm", params: { workspace: "tenantName" } },
-  confirmLabel: i18nKey("delivery.address.lift"),
   successMessage: i18nKey("delivery.address.lift.done"),
   visible: { field: "canLift", eq: true },
 } as const;
@@ -217,7 +216,6 @@ function searchScreen(roles: readonly string[]): ActionFormScreenDefinition {
     fieldDescriptions: { reason: i18nKey("delivery.search.help.reason") },
     submitLabel: i18nKey("delivery.search.submit"),
     redirect: { screen: DeliveryScreens.addressHistory, idFrom: "addressHash" },
-    cancelInDrawer: true,
     access: { roles },
     dormant: true,
   };
@@ -467,7 +465,6 @@ function holdFormScreen(): ActionFormScreenDefinition {
     submitLabel: i18nKey("delivery.holdForm.submit"),
     successMessage: i18nKey("delivery.holdForm.done"),
     redirect: DeliveryScreens.holds,
-    cancelInDrawer: true,
     access: { roles: access.systemAdmin },
     dormant: true,
   };

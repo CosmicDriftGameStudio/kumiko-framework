@@ -40,66 +40,9 @@ function renderTable(props: {
         defaultFilterValues: props.defaultFilterValues,
       })}
       onFilterChange={props.onFilterChange ?? (() => {})}
-      onFilterReset={() => {}}
     />,
   );
 }
-
-describe("reset button against defaultFilterValues", () => {
-  test("is hidden while only the default selection is active", () => {
-    renderTable({ filterValues: { language: ["de"] }, defaultFilterValues: { language: ["de"] } });
-    expect(screen.queryByTestId("facet-reset")).toBeNull();
-  });
-
-  test("stays hidden when only a facet without an All chip leaves its default", () => {
-    renderTable({ filterValues: { language: ["en"] }, defaultFilterValues: { language: ["de"] } });
-    expect(screen.queryByTestId("facet-reset")).toBeNull();
-  });
-
-  test("a filter key without a visible facet still counts as a deviation", () => {
-    renderTable({
-      filterValues: { language: ["de"], hidden: ["x"] },
-      defaultFilterValues: { language: ["de"] },
-    });
-    expect(screen.queryByTestId("facet-reset")).not.toBeNull();
-  });
-
-  test("shows once another facet leaves its default, even next to a mandatory one", () => {
-    render(
-      <DataTable
-        columns={[]}
-        rows={[]}
-        testId="tbl"
-        filterFacets={[
-          chipFacet,
-          {
-            field: "status",
-            label: "Status",
-            options: [
-              { value: "open", label: "Open" },
-              { value: "done", label: "Done" },
-            ],
-            chips: [
-              { id: "all", label: "All", values: [] },
-              { id: "open", label: "Open", values: ["open"] },
-              { id: "done", label: "Done", values: ["done"] },
-            ],
-          },
-        ]}
-        filterValues={{ language: ["en"], status: ["done"] }}
-        defaultFilterValues={{ language: ["de"] }}
-        onFilterChange={() => {}}
-        onFilterReset={() => {}}
-      />,
-    );
-    expect(screen.queryByTestId("facet-reset")).not.toBeNull();
-  });
-
-  test("without defaults any selection shows it", () => {
-    renderTable({ filterValues: { language: ["en"] } });
-    expect(screen.queryByTestId("facet-reset")).not.toBeNull();
-  });
-});
 
 describe("chip facet without an All chip", () => {
   test("pressing the active chip clears the selection when the field has no default", () => {

@@ -1,90 +1,27 @@
-// Session-scoped SSE revocation (kumiko-framework "session-scoped-revoke").
-//
-// enable-confirm (and disable/regenerate-recovery) call
-// the credentialRevoker, which appends sessions:event:session-revoked with
-// an optional `keptSessionId` set to the caller's own sid — the ONE sid this
-// write deliberately does NOT revoke. Before this fix,
-// createAccessInvalidationEventConsumer ignored that and called
-// sseBroker.publishAccessInvalidation USERWIDE, which closed the caller's
-// own just-opened SSE stream along with every other session's — the exact
-// bug this test proves fixed: studio's live MFA-status panel never saw the
-// state flip because its own stream died with everyone else's.
-//
-// This is a KEEP-list (spare exactly keptSessionId), not a kill-list
-// (scope to the revoked sessionIds) — the first test below proves why: a
-// third session (C) that was already logged out through the real
-// /api/auth/logout endpoint BEFORE enable-confirm runs never appears in any
-// session-revoked event's sessionIds (logout revokes via the raw
-// sessionRevoker callback with no event at all). A kill-list keyed on
-// sessionIds would silently leave C's still-open stream running; the
-// keep-list closes it like every other non-kept stream, exactly as the
-// pre-scoping userwide invalidation always did.
-//
-// Real stack throughout: setupTestStack + real HTTP (createLiveDispatcher for
-// the SSE streams, stack.http for the writes), never createTestDispatcher.
-
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import type { SessionCreator } from "@cosmicdrift/kumiko-framework/api";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
-import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createLiveDispatcher } from "@cosmicdrift/kumiko-renderer/live";
-import {
-  createLateBoundHolder,
-  createTestEnvelopeCipher,
-  resetTestTables,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { createLateBoundHolder } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
-import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
-import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { userTable } from "../../user/schema/user.ts";
-import { base32Decode } from "../base32.ts";
-import { createAuthMfaFeature } from "../feature.ts";
-import { currentTotpCode } from "../totp.ts";
+import { sessionCallbacksFromLateBound } from "../../sessions/testing.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
+import { confirmationOf, mfaStackForSuite, PASSWORD } from "./mfa-stage.ts";
 
-let stack: TestStack;
-let h: ReturnType<typeof makeSessionHelpers>;
-let sessionCreator: SessionCreator;
-const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
-
-const encryptionKey = randomBytes(32).toString("base64");
-const SETUP_TOKEN_SECRET = "test-mfa-setup-token-secret-at-least-32-bytes!!";
 const TENANT = testTenantId(1);
 
-const chunkGates = new Map<string, { promise: Promise<void>; release: () => void }>();
-
-function createGate(gateId: string): () => void {
-  let release!: () => void;
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  chunkGates.set(gateId, { promise, release });
-  return release;
-}
-
+const gates = new Map<string, PromiseWithResolvers<void>>();
 const streamProbeFeature = defineFeature("stream-probe", (r) => {
   r.streamHandler({
     name: "probe:tail",
     schema: z.object({ gateId: z.string().min(1) }),
-    handler: async function* (event) {
+    handler: async function* ({ payload }) {
       yield { phase: "open" as const };
-      const gate = chunkGates.get(event.payload.gateId);
-      if (!gate) throw new Error(`missing gate ${event.payload.gateId}`);
+      const gate = gates.get(payload.gateId);
+      if (!gate) throw new Error(`missing gate ${payload.gateId}`);
       await gate.promise;
       yield { phase: "survived" as const };
     },
@@ -92,159 +29,72 @@ const streamProbeFeature = defineFeature("stream-probe", (r) => {
   });
 });
 
-function buildLiveFetch(authJwt: string): {
-  readonly fetch: typeof fetch;
-  readonly csrfToken: string;
-} {
-  const csrfToken = generateToken();
-  const cookieHeader = `kumiko_auth=${authJwt}; kumiko_csrf=${csrfToken}`;
-  const fetchImpl = (async (url: unknown, init: RequestInit | undefined) => {
-    const reqInit: RequestInit = {
-      ...(init ?? {}),
-      headers: {
-        ...(init?.headers ?? {}),
-        Cookie: cookieHeader,
-      },
-    };
-    return stack.app.request(String(url), reqInit);
-  }) as unknown as typeof fetch;
-  return { fetch: fetchImpl, csrfToken };
-}
+const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
+const authConfig = sessionCallbacksFromLateBound(callbacks).asAuthConfig();
+const { stack } = mfaStackForSuite({ authConfig, features: () => [streamProbeFeature] });
+beforeAll(() => callbacks.set(createSessionCallbacks({ db: stack.db })));
+const http = makeSessionHelpers(stack, TENANT, authConfig.sessionCreator);
 
-async function openProbeStream(token: string): Promise<{
-  iter: AsyncIterator<{ phase: string }>;
-  release: () => void;
-}> {
+/** A stream over real HTTP that has delivered its first chunk and waits for `release`. */
+async function openStream({ token }: { token: string }) {
   const gateId = generateToken();
-  const release = createGate(gateId);
-  const { fetch, csrfToken } = buildLiveFetch(token);
-  const dispatcher = createLiveDispatcher({ fetch, readCsrf: () => csrfToken });
-  const iter = dispatcher
+  const gate = Promise.withResolvers<void>();
+  gates.set(gateId, gate);
+  const csrfToken = generateToken();
+  const Cookie = `kumiko_auth=${token}; kumiko_csrf=${csrfToken}`;
+  const fetchAsBrowser = (async (url: unknown, init: RequestInit | undefined) =>
+    stack.app.request(String(url), {
+      ...init,
+      headers: { ...init?.headers, Cookie },
+    })) as unknown as typeof fetch;
+  const chunks = createLiveDispatcher({ fetch: fetchAsBrowser, readCsrf: () => csrfToken })
     .stream<{ phase: string }>("stream-probe:stream:probe:tail", { gateId })
     [Symbol.asyncIterator]();
-  const first = await iter.next();
-  expect(first.done).toBe(false);
-  expect(first.value).toEqual({ phase: "open" });
-  return { iter, release };
+  expect(await chunks.next()).toEqual({ done: false, value: { phase: "open" } });
+  return { next: () => chunks.next(), release: gate.resolve };
 }
 
-beforeAll(async () => {
-  const encryption = createTestEnvelopeCipher(encryptionKey);
-  configureEntityFieldEncryption(encryption);
-  const resolver = createConfigResolver({ cipher: encryption });
-  const bound = sessionCallbacksFromLateBound(callbacks);
-  const mfaFeature = createAuthMfaFeature({
-    setupTokenSecret: SETUP_TOKEN_SECRET,
-    issuer: "Kumiko Test",
-    challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
-  });
-
-  stack = await setupTestStack({
-    features: [
-      ...identityFeatures(),
-      createAuthEmailPasswordFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      mfaFeature,
-      streamProbeFeature,
-    ],
-    extraContext: { configResolver: resolver, configEncryption: encryption },
-    authConfig: {
-      ...bound.asAuthConfig(),
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-    },
-  });
-  callbacks.set(createSessionCallbacks({ db: stack.db }));
-
-  h = makeSessionHelpers(stack, TENANT, bound.asAuthConfig().sessionCreator);
-  const boundSessionCreator = bound.asAuthConfig().sessionCreator;
-  if (!boundSessionCreator) throw new Error("sessionCreator not bound — check setup order");
-  sessionCreator = boundSessionCreator;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantMembershipsTable,
-    userSessionTable,
-    eventsTable,
-  ]);
-  chunkGates.clear();
-});
-
-describe("session-scoped SSE revoke (enable-confirm keeps the caller's own stream open)", () => {
-  test("enable-confirm from session A keeps A's stream alive, closes B's, and also closes C's even though C was already logged out through the eventless /api/auth/logout path", async () => {
-    await h.seedUser("mfa-scope-a@example.com", "pw-long-enough");
-    const sessionA = await h.login("mfa-scope-a@example.com", "pw-long-enough");
-    const sessionB = await h.login("mfa-scope-a@example.com", "pw-long-enough");
-    const sessionC = await h.login("mfa-scope-a@example.com", "pw-long-enough");
-
-    const streamA = await openProbeStream(sessionA.token);
-    const streamB = await openProbeStream(sessionB.token);
-    const streamC = await openProbeStream(sessionC.token);
-
-    // C logs out through the REAL endpoint — sessionRevoker (session-
-    // callbacks.ts) revokes the row directly, no session-revoked event at
-    // all. C's sid therefore never appears in any later event's sessionIds.
-    const logoutRes = await h.authedPost("/api/auth/logout", sessionC.token);
-    expect(logoutRes.status).toBe(200);
-
-    const start = await h.authedPost("/api/write", sessionA.token, {
-      type: AuthMfaHandlers.enableStart,
-      payload: { accountLabel: "mfa-scope-a@example.com" },
-    });
-    expect(start.status).toBe(200);
-    const startBody = (await start.json()) as {
-      data: { setupToken: string; otpauthUri: string };
+describe("which live streams end when a member's sessions are revoked", () => {
+  // The event names the one session to keep, not the ones to close: a plain logout revokes without
+  // an event, so a list of revoked sessions would leave the stream of session C open.
+  test("enabling MFA keeps the caller's stream, closes even a logged-out session's", async () => {
+    const email = "mfa-scope-a@example.com";
+    await http.seedUser(email, PASSWORD);
+    const sessionA = await http.login(email, PASSWORD);
+    const sessionB = await http.login(email, PASSWORD);
+    const sessionC = await http.login(email, PASSWORD);
+    const streamA = await openStream(sessionA);
+    const streamB = await openStream(sessionB);
+    const streamC = await openStream(sessionC);
+    const writeAsA = async (type: string, payload: unknown) => {
+      const response = await http.authedPost("/api/write", sessionA.token, { type, payload });
+      expect(response.status).toBe(200);
+      return (await response.json()).data;
     };
-    const secretParam =
-      new URLSearchParams(startBody.data.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
 
-    const confirm = await h.authedPost("/api/write", sessionA.token, {
-      type: AuthMfaHandlers.enableConfirm,
-      payload: { setupToken: startBody.data.setupToken, code: currentTotpCode(secret) },
-    });
-    expect(confirm.status).toBe(200);
-
+    expect((await http.authedPost("/api/auth/logout", sessionC.token)).status).toBe(200);
+    const start = await writeAsA(AuthMfaHandlers.enableStart, { accountLabel: email });
+    await writeAsA(AuthMfaHandlers.enableConfirm, confirmationOf(start));
     await stack.eventDispatcher?.runOnce();
 
-    // Assert B and C first, without releasing A's gate: their rejections are
-    // proof the publish already reached every listener (they fire from the
-    // same publish loop), so a still-pending A cannot pass "by being slow".
-    await expect(streamB.iter.next()).rejects.toMatchObject({ code: "access_denied" });
-    await expect(streamC.iter.next()).rejects.toMatchObject({ code: "access_denied" });
-
+    // B and C first: their rejection proves the publish reached every listener, so A cannot pass
+    // merely by being slow.
+    await expect(streamB.next()).rejects.toMatchObject({ code: "access_denied" });
+    await expect(streamC.next()).rejects.toMatchObject({ code: "access_denied" });
     streamA.release();
-    const survivedChunk = await streamA.iter.next();
-    expect(survivedChunk.done).toBe(false);
-    expect(survivedChunk.value).toEqual({ phase: "survived" });
+    expect(await streamA.next()).toEqual({ done: false, value: { phase: "survived" } });
   });
 
-  test("an invalidation reason with no keptSessionId (role change) still closes every session's stream, unscoped", async () => {
-    const { userId } = await h.seedUser("mfa-scope-b@example.com", "pw-long-enough");
-    const sessionA = await h.login("mfa-scope-b@example.com", "pw-long-enough");
-    const sessionB = await h.login("mfa-scope-b@example.com", "pw-long-enough");
+  test("a role change names no session to keep and closes every stream", async () => {
+    const email = "mfa-scope-b@example.com";
+    const { userId } = await http.seedUser(email, PASSWORD);
+    const streamA = await openStream(await http.login(email, PASSWORD));
+    const streamB = await openStream(await http.login(email, PASSWORD));
 
-    const streamA = await openProbeStream(sessionA.token);
-    const streamB = await openProbeStream(sessionB.token);
-
-    const admin = await withMintedSession(sessionCreator, TestUsers.systemAdmin);
-    const result = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId, tenantId: TENANT, roles: ["Admin"] },
-      admin,
-    );
-    expect(result).toBeTruthy();
-
+    await http.updateMemberRoles(userId, ["Admin"]);
     await stack.eventDispatcher?.runOnce();
 
-    await expect(streamA.iter.next()).rejects.toMatchObject({ code: "access_denied" });
-    await expect(streamB.iter.next()).rejects.toMatchObject({ code: "access_denied" });
+    await expect(streamA.next()).rejects.toMatchObject({ code: "access_denied" });
+    await expect(streamB.next()).rejects.toMatchObject({ code: "access_denied" });
   });
 });

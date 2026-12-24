@@ -60,6 +60,21 @@ describe("SignupScreen", () => {
     screen.getByRole("button", { name: /Send email again/i });
   });
 
+  test("a failed resend shows the error and leaves the button usable", async () => {
+    renderWithProviders(<SignupScreen />);
+    fillEmail("new@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send activation link" }));
+    const resend = await screen.findByRole("button", { name: /Send email again/i });
+
+    globalThis.fetch = mock(
+      async () => new Response(null, { status: 500 }),
+    ) as unknown as typeof fetch;
+    fireEvent.click(resend);
+
+    expect((await screen.findByRole("alert")).textContent).toContain("wrong");
+    await waitFor(() => expect((resend as HTMLButtonElement).disabled).toBe(false));
+  });
+
   test("rate_limited with retryAfterSeconds → interpolated minutes", async () => {
     const errBody = JSON.stringify({
       error: { code: "rate_limited", details: { retryAfterSeconds: 120 } },

@@ -86,7 +86,7 @@ export function executorFieldCrypto(entity: EntityDefinition, options: EventStor
   // that as its outer layer). Decrypt must peel the OUTER layer first: PII
   // unwrap before envelope decrypt, or the envelope cipher chokes on a
   // still-PII-wrapped string (auth-mfa.totpSecret/recoveryCodes combine both
-  // markers; see pii-subject-encryption.integration.test.ts).
+  // markers; see totp-factor.integration.test.ts).
   const decryptForRead: ExecutorContext["decryptForRead"] = async (row, opts) => {
     let out = row;
     const kms = piiKms();

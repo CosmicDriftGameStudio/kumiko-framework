@@ -9,7 +9,8 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
 import { UserQueries } from "@cosmicdrift/kumiko-bundled-features/user";
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { unprocessable } from "../shared/index.ts";
+
 import {
   checkMailboxLogin,
   connectMailboxSchema,
@@ -45,7 +46,7 @@ export const createConnectMyMailboxHandler = ({ memberRoles }: InboundMailRoles)
       );
       if (!(await isOwnLoginAddress(ownUser, event.payload.address))) {
         const { reason, i18nKey } = InboundMailConnectErrors.personalAddressNotOwn;
-        return writeFailure(new UnprocessableError(reason, { i18nKey }));
+        return unprocessable(reason, i18nKey);
       }
       return checkMailboxLogin(credentialDocumentOf(event.payload), ctx);
     },

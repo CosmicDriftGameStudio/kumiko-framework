@@ -1,12 +1,13 @@
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  NotFoundError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { AuthHandlers } from "../../auth-email-password/index.ts";
-import { decryptStoredPii, freshSignInFailure, normalizeEmail } from "../../shared/index.ts";
+import {
+  decryptStoredPii,
+  freshSignInFailure,
+  normalizeEmail,
+  unprocessable,
+} from "../../shared/index.ts";
 import { UserErrors, UserQueries } from "../../user/index.ts";
 import { UserProfileErrors } from "../web/constants.ts";
 
@@ -48,10 +49,9 @@ export const changeEmailWrite = defineWriteHandler({
 
     // Without a confirmation mail the new address would count unproven, so there is no fallback.
     if (ctx.registry.getWriteHandler(AuthHandlers.requestEmailChange) === undefined) {
-      return writeFailure(
-        new UnprocessableError(UserProfileErrors.emailChangeUnavailable, {
-          i18nKey: "profile.errors.emailChangeUnavailable",
-        }),
+      return unprocessable(
+        UserProfileErrors.emailChangeUnavailable,
+        "profile.errors.emailChangeUnavailable",
       );
     }
 
@@ -68,22 +68,14 @@ export const changeEmailWrite = defineWriteHandler({
     const { newEmail } = event.payload;
     const currentEmail = await decryptStoredPii(me.email, "email", "user-profile:change-email");
     if (newEmail === normalizeEmail(currentEmail)) {
-      return writeFailure(
-        new UnprocessableError(UserProfileErrors.emailUnchanged, {
-          i18nKey: "profile.errors.emailUnchanged",
-        }),
-      );
+      return unprocessable(UserProfileErrors.emailUnchanged, "profile.errors.emailUnchanged");
     }
 
     const existing = await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
       email: newEmail,
     });
     if (existing !== null) {
-      return writeFailure(
-        new UnprocessableError(UserErrors.emailAlreadyExists, {
-          i18nKey: "user.errors.emailAlreadyExists",
-        }),
-      );
+      return unprocessable(UserErrors.emailAlreadyExists, "user.errors.emailAlreadyExists");
     }
 
     return ctx.dispatch.writeAs(systemUser, AuthHandlers.requestEmailChange, {

@@ -5,7 +5,9 @@ import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import { deleteMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { tableExists } from "../db/schema-inspection.ts";
-import { withExecutorManagedWrites } from "../db/tenant-db.ts";
+import { type TenantDb, withExecutorManagedWrites } from "../db/tenant-db.ts";
+import { isBoundTenantDb, tenantDbWriteRunner } from "../db/tenant-db-runner.ts";
+import { InternalError } from "../errors/index.ts";
 import { groupStreamIds } from "./group-stream-ids.ts";
 import { snapshotsTable } from "./snapshot.ts";
 
@@ -56,18 +58,24 @@ export async function deleteSnapshotsReachingSubject(
 
 // Targeted variant for callers that already know the stream, so no event-log scan is needed.
 export async function deleteSnapshotsOfAggregate(
-  db: DbRunner,
+  db: TenantDb | DbRunner,
   stream: {
     readonly tenantId: string;
     readonly aggregateType: string;
     readonly aggregateId: string;
   },
 ): Promise<void> {
-  if (!(await tableExists(db, "kumiko_snapshots"))) return;
+  if (isBoundTenantDb(db) && db.mode === "tenant" && db.tenantId !== stream.tenantId) {
+    throw new InternalError({
+      message: `deleteSnapshotsOfAggregate: the db handle of tenant ${db.tenantId} cannot delete snapshots of tenant ${stream.tenantId}`,
+    });
+  }
+  const runner = isBoundTenantDb(db) ? tenantDbWriteRunner(db, "deleteSnapshotsOfAggregate") : db;
+  if (!(await tableExists(runner, "kumiko_snapshots"))) return;
   await runInSystemRowLevelSecurityScope(
     "snapshot erase of one aggregate whose subject key was destroyed",
     () =>
-      withEsMaintenance(db, async (tx) => {
+      withEsMaintenance(runner, async (tx) => {
         await deleteMany(withExecutorManagedWrites(tx), snapshotsTable, {
           tenantId: stream.tenantId,
           aggregateType: stream.aggregateType,

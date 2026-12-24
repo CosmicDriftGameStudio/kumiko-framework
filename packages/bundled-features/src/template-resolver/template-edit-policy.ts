@@ -7,7 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   AccessDeniedError,
-  ValidationError,
+  failField,
   type WriteFailure,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
@@ -120,16 +120,10 @@ export function refuseReservedSystemLayoutSlug(
 // System layouts must not take a slug from the tenant namespace.
 export function refuseReservedLayoutSlug(target: EditTarget, path: string): WriteFailure | null {
   if (!isTenantLayout(target)) return null;
-  return writeFailure(
-    new ValidationError({
-      fields: [
-        {
-          path,
-          code: "reserved_layout_slug",
-          i18nKey: "templateResolver.errors.template.reservedLayoutSlug",
-          params: { prefix: TENANT_LAYOUT_SLUG_PREFIX },
-        },
-      ],
-    }),
+  return failField(
+    path,
+    "reserved_layout_slug",
+    "templateResolver.errors.template.reservedLayoutSlug",
+    { prefix: TENANT_LAYOUT_SLUG_PREFIX },
   );
 }

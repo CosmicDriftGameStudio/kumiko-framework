@@ -18,38 +18,13 @@
 // fsync/synchronous_commit/full_page_writes off — numbers aren't comparable to a
 // default-config Postgres.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
-import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
-import { asRawClient } from "../../db/query.ts";
-import type { TenantId } from "../../engine/types/index.ts";
-import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
+import { describe, expect, test } from "bun:test";
 import { generateId as uuid } from "../../utils/index.ts";
-import { append, loadAggregate } from "../index.ts";
 import { loadAggregateWithSnapshot, saveSnapshot } from "../snapshot.ts";
+import { eventStoreStage, tenantA, userA } from "./event-store-stage.ts";
 
 const WRITE_P95_BUDGET_MS = 30;
-
-let testDb: BunTestDb;
-const tenantId = uuid() as TenantId;
-const userId = uuid();
-
-beforeAll(async () => {
-  await ensureTemporalPolyfill();
-  testDb = await createTestDb();
-});
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-beforeEach(async () => {
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, kumiko_snapshots, kumiko_archived_streams RESTART IDENTITY CASCADE`,
-    ),
-  );
-});
+const stage = eventStoreStage();
 
 function percentile(sorted: readonly number[], p: number): number {
   const idx = Math.ceil(sorted.length * p) - 1;
@@ -64,15 +39,15 @@ async function measure<T>(op: () => Promise<T>): Promise<number> {
 
 // Version 0 creates the stream, every later version is an update.
 const appendTask = (aggregateId: string, title: string, expectedVersion = 0) =>
-  append(testDb.db, {
-    aggregateId,
-    aggregateType: "task",
-    tenantId,
-    expectedVersion,
-    type: expectedVersion === 0 ? "task.created" : "task.updated",
+  stage.add(aggregateId, expectedVersion, expectedVersion === 0 ? "task.created" : "task.updated", {
     payload: { title },
-    metadata: { userId },
   });
+
+async function sample(count: number, op: (index: number) => Promise<unknown>): Promise<number[]> {
+  const samples: number[] = [];
+  for (let index = 0; index < count; index++) samples.push(await measure(() => op(index)));
+  return samples;
+}
 
 // Sorts `samples` in place; `text` is the stats part of the log line.
 function latencyStats(samples: number[]) {
@@ -87,20 +62,17 @@ function latencyStats(samples: number[]) {
 
 describe("event-store performance — Gate A", () => {
   test("write-latency p95 < 30ms over 200 sequential appends", async () => {
-    const samples: number[] = [];
-
     // Warm-up — Connection-Pool + Drizzle-Prepare-Overhead
     for (let i = 0; i < 10; i++) await appendTask(uuid(), `warm ${i}`);
 
-    for (let i = 0; i < 200; i++) {
-      const aggregateId = uuid();
-      samples.push(await measure(() => appendTask(aggregateId, `sample ${i}`)));
-    }
+    const ids = Array.from({ length: 200 }, () => uuid());
+    const samples = await sample(200, (i) => appendTask(String(ids[i]), `sample ${i}`));
 
     const { p95, p99, text, top5 } = latencyStats(samples);
     const overBudgetCount = samples.filter((s) => s >= WRITE_P95_BUDGET_MS).length;
     console.log(
-      `  Write-latency: ${text} (n=200) over${WRITE_P95_BUDGET_MS}ms=${overBudgetCount} top5=${top5}`,
+      `  Write-latency: ${text} (n=200)`,
+      `over${WRITE_P95_BUDGET_MS}ms=${overBudgetCount} top5=${top5}`,
     );
 
     expect(p95).toBeLessThan(WRITE_P95_BUDGET_MS);
@@ -111,22 +83,13 @@ describe("event-store performance — Gate A", () => {
 
   test("read-latency p95 < 25ms for loadAggregate detail reads", async () => {
     // Seed 200 single-event aggregates
-    const ids: string[] = [];
-    for (let i = 0; i < 200; i++) {
-      const aggregateId = uuid();
-      await appendTask(aggregateId, `read ${i}`);
-      ids.push(aggregateId);
-    }
+    const ids = Array.from({ length: 200 }, () => uuid());
+    for (const [i, id] of ids.entries()) await appendTask(id, `read ${i}`);
 
     // Warm-up
-    for (const id of ids.slice(0, 10)) {
-      await loadAggregate(testDb.db, id, tenantId);
-    }
+    for (const id of ids.slice(0, 10)) await stage.load(id);
 
-    const samples: number[] = [];
-    for (const id of ids) {
-      samples.push(await measure(() => loadAggregate(testDb.db, id, tenantId)));
-    }
+    const samples = await sample(ids.length, (i) => stage.load(String(ids[i])));
 
     const { p95, p99, text, top5 } = latencyStats(samples);
     console.log(`  Read-latency:  ${text} (n=${ids.length}) top5=${top5}`);
@@ -143,20 +106,11 @@ describe("event-store performance — Gate A", () => {
     // path is heavier than a simple create and adds an index lookup.
     const aggregateId = uuid();
     await appendTask(aggregateId, "target");
-    let version = 1;
 
     // Warm-up
-    for (let i = 0; i < 10; i++) {
-      await appendTask(aggregateId, `warm ${i}`, version);
-      version++;
-    }
+    for (let i = 0; i < 10; i++) await appendTask(aggregateId, `warm ${i}`, 1 + i);
 
-    const samples: number[] = [];
-    for (let i = 0; i < 200; i++) {
-      const current = version;
-      samples.push(await measure(() => appendTask(aggregateId, `sample ${i}`, current)));
-      version++;
-    }
+    const samples = await sample(200, (i) => appendTask(aggregateId, `sample ${i}`, 11 + i));
 
     const { p95, p99, text, top5 } = latencyStats(samples);
     console.log(`  Update-latency: ${text} (n=200) top5=${top5}`);
@@ -171,32 +125,21 @@ describe("event-store performance — Gate A", () => {
     // loadAggregateWithSnapshot performance on a finished stream, not
     // the seed phase.
     const aggregateId = uuid();
-    await asRawClient(testDb.db).unsafe(
-      `
-      INSERT INTO kumiko_events (aggregate_id, aggregate_type, tenant_id, version, type, payload, metadata, created_by)
-      SELECT $1::uuid, 'task', $2::uuid, 1, 'task.created',
-             jsonb_build_object('title', 'v1'),
-             jsonb_build_object('userId', $3::text),
-             $4::text;
-    `,
-      [aggregateId, tenantId, userId, userId],
-    );
-    await asRawClient(testDb.db).unsafe(
-      `
-      INSERT INTO kumiko_events (aggregate_id, aggregate_type, tenant_id, version, type, payload, metadata, created_by)
-      SELECT $1::uuid, 'task', $2::uuid, gs.v, 'task.updated',
-             jsonb_build_object('title', 'v' || gs.v),
-             jsonb_build_object('userId', $3::text),
-             $4::text
-        FROM generate_series(2, 1000) gs(v);
-    `,
-      [aggregateId, tenantId, userId, userId],
+    await stage.sql(
+      `INSERT INTO kumiko_events
+         (aggregate_id, aggregate_type, tenant_id, version, type, payload, metadata, created_by)
+       SELECT $1::uuid, 'task', $2::uuid, gs.v,
+              CASE gs.v WHEN 1 THEN 'task.created' ELSE 'task.updated' END,
+              jsonb_build_object('title', 'v' || gs.v),
+              jsonb_build_object('userId', $3::text), $3::text
+         FROM generate_series(1, 1000) gs(v)`,
+      [aggregateId, tenantA, userA],
     );
 
     // Snapshot @ version 900 — typische Policy: snapshot every N events
-    await saveSnapshot(testDb.db, {
+    await saveSnapshot(stage.db, {
       aggregateId,
-      tenantId,
+      tenantId: tenantA,
       aggregateType: "task",
       version: 900,
       state: { title: "v900", version: 900 },
@@ -208,33 +151,29 @@ describe("event-store performance — Gate A", () => {
       title: (evt.payload["title"] as string) ?? state.title,
     });
 
-    // Warm-up
-    await loadAggregateWithSnapshot<TaskState>(testDb.db, aggregateId, tenantId, reducer, {
-      title: "",
-      version: 0,
-    });
+    const load = () =>
+      loadAggregateWithSnapshot<TaskState>(stage.db, aggregateId, tenantA, reducer, {
+        title: "",
+        version: 0,
+      });
 
-    const samples: number[] = [];
-    for (let i = 0; i < 10; i++) {
-      const start = performance.now();
-      const result = await loadAggregateWithSnapshot<TaskState>(
-        testDb.db,
-        aggregateId,
-        tenantId,
-        reducer,
-        { title: "", version: 0 },
-      );
-      samples.push(performance.now() - start);
-      expect(result.snapshotHit).toBe(true);
-      expect(result.version).toBe(1000);
-      expect(result.state.title).toBe("v1000");
-    }
+    // Warm-up
+    await load();
+
+    const samples = await sample(10, async () => {
+      expect(await load()).toMatchObject({
+        snapshotHit: true,
+        version: 1000,
+        state: { title: "v1000" },
+      });
+    });
 
     samples.sort((a, b) => a - b);
     const medianMs = samples[Math.floor(samples.length / 2)] ?? 0;
     const p95Ms = samples[Math.floor(samples.length * 0.95)] ?? medianMs;
     console.log(
-      `  Snapshot-load (1000-event aggregate, 100 delta events): median=${medianMs.toFixed(1)}ms p95=${p95Ms.toFixed(1)}ms`,
+      "  Snapshot-load (1000-event aggregate, 100 delta events):",
+      `median=${medianMs.toFixed(1)}ms p95=${p95Ms.toFixed(1)}ms`,
     );
 
     expect(medianMs).toBeLessThan(50);

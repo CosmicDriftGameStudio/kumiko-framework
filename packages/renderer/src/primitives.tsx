@@ -724,7 +724,7 @@ export type FormSectionNavItem = {
 export type FormProps = {
   readonly onSubmit: (e?: FormEvent) => void;
   /** Bumped by the host each time a submit fails; the form then moves focus to
-   *  its first invalid control, or scrolls to the error banner when no field is invalid. */
+   *  its first invalid control, or brings an error banner into view when no field is invalid. */
   readonly focusFirstErrorKey?: number;
   readonly children: ReactNode;
   readonly title?: ReactNode;
@@ -780,8 +780,8 @@ export type FormProps = {
   readonly hasUnsavedChanges?: boolean;
   /** Drawer-hosted forms: context box above the fields. */
   readonly summary?: { readonly title: string; readonly subtitle?: string };
-  /** Rendered above everything else in the form body (above `summary`), e.g. the submit error. */
-  readonly topBanner?: ReactNode;
+  /** The form-wide error (refused save or delete), kept next to the action bar: outside the scrolling part where the bar is pinned, else directly above the buttons and scrolled into view when it appears. */
+  readonly errorBanner?: ReactNode;
   /** Notice that must stay in view while the form scrolls: web renders it directly above the action bar, native at the top (above the bar on Android with a pinned bottom bar). */
   readonly liveNotice?: ReactNode;
   /** Titled sections for the "on this page" navigation next to a

@@ -1,16 +1,15 @@
 import type { ListBulkAction, ToolbarAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import { MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ToolbarActionButton } from "../components/render-list.tsx";
 import type { DataTableBulkFormAction } from "../data-table-bulk-types.ts";
 import { rendererWarn } from "../dev-console.ts";
 import { isHttpOrSameOriginUrl } from "../headless/format/escape.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
+import { toolbarButton } from "./action-parts.ts";
 import { exportCsvPayloadOf } from "./export-csv-toolbar-action.ts";
 import type { UrlDownloader } from "./text-file-saver-context.tsx";
-import { toolbarDisabledProps } from "./toolbar-disabled-props.ts";
-import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
+import { successOrThrow } from "./write-failed-error.ts";
 
 function downloadFileOf(
   data: unknown,
@@ -34,10 +33,7 @@ export async function runDownloadQuery(
   translate: Translate,
   downloadUrl: UrlDownloader,
 ): Promise<void> {
-  const result = await dispatcher.query(query, payload);
-  if (!result.isSuccess) {
-    throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
-  }
+  const result = successOrThrow(await dispatcher.query(query, payload), translate);
   const { fileName, url } = downloadFileOf(result.data, translate);
   downloadUrl(fileName, url);
 }
@@ -49,23 +45,15 @@ export function buildDownloadToolbarAction(
   listPayload: Readonly<Record<string, unknown>>,
   downloadUrl: UrlDownloader,
 ): ToolbarActionButton {
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  return {
-    id: action.id,
-    label: translate(action.label),
-    ...(action.style !== undefined && { style: action.style }),
-    confirmRequired: false,
-    icon: actionIcon ?? "download",
-    ...toolbarDisabledProps(action, translate),
-    onTrigger: () =>
-      runDownloadQuery(
-        dispatcher,
-        action.query,
-        exportCsvPayloadOf(listPayload),
-        translate,
-        downloadUrl,
-      ),
-  };
+  return toolbarButton(action, translate, () =>
+    runDownloadQuery(
+      dispatcher,
+      action.query,
+      exportCsvPayloadOf(listPayload),
+      translate,
+      downloadUrl,
+    ),
+  );
 }
 
 /** Rejects (the selection bar shows the message) when the query fails or answers without a usable url. */

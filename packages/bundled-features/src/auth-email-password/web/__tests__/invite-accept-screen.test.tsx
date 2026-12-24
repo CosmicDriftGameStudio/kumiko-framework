@@ -374,3 +374,17 @@ describe("InviteAcceptScreen — invite-info lookup", () => {
     expect(buttonType("I don't have an account yet")).toBe("button");
   });
 });
+
+describe("InviteAcceptScreen: request that never reaches the server", () => {
+  test("shows a message and releases the button for another try", async () => {
+    globalThis.fetch = mock(async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+    renderAuthenticated();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    await expectAlert("Something went wrong. Please try again.");
+    expect(screen.getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(false);
+  });
+});

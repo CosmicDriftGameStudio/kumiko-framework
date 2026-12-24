@@ -93,6 +93,18 @@ export {
 } from "./shared-entities.ts";
 export { readSseFrames, type SseFrame } from "./sse-frames.ts";
 export { createTestStoredEvent } from "./stored-event-fixture.ts";
+export {
+  colleagueOf,
+  emptyStackBeforeEachTest,
+  outcomeOf,
+  probeWriteHandler,
+  runJob,
+  type StoredTestEvent,
+  storedEvents,
+  subjectKeysForEachTest,
+  userOfNewTenant,
+  writtenAt,
+} from "./suite-stage.ts";
 export { setupTestStackForSuite } from "./test-stack-for-suite.ts";
 export { sleep } from "./utils.ts";
 export { waitFor } from "./wait-for.ts";

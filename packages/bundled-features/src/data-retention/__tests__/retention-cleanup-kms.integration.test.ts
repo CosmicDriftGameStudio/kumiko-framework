@@ -1,716 +1,379 @@
-// hardDelete must crypto-shred the purged row's own
-// KMS subject key AFTER the forget, mirroring run-forget-cleanup.ts:477-503's
-// forget → eraseKey → nullBlindIndexesForSubject ordering. Only recordOwned
-// and self-pii subjects belong to the row being deleted; a userOwned field's
-// subject is the REFERENCED user, whose key may still protect that user's
-// other live rows elsewhere — hardDelete of one row must never erase it.
-
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
+  configuredPiiSubjectKms,
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
   isPiiCiphertext,
-  KeyErasedError,
   PII_ERASED_SENTINEL,
 } from "@cosmicdrift/kumiko-framework/crypto";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  asRawClient,
-  buildEntityTable,
-  createEventStoreExecutor,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
-import {
-  createEntity,
-  createSystemUser,
   createTextField,
   defineFeature,
+  type EntityDefinition,
+  SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  eventsTable,
-  runSeedWritesAt,
-  SEED_MODE_ENV,
-  snapshotsTable,
-} from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import { snapshotsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
-  resetPiiSubjectKmsForTests,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-  withEnv,
+  createTenantDb,
+  probeWriteHandler,
+  storedEvents,
+  subjectKeysForEachTest,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
+import {
+  createNotesHistoryFeature,
+  NotesHistoryHandlers,
+  noteEntryExecutor,
+} from "../../notes-history/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
-import { createDataRetentionFeature } from "../feature.ts";
-import { runRetentionCleanup } from "../run-retention-cleanup.ts";
+import {
+  ANONYMIZED,
+  anonymized,
+  businessText,
+  daysFromNow,
+  EXPIRED,
+  FRESH,
+  keptFor30Days,
+  retentionSuite,
+  skipsOf,
+} from "./retention-stage.ts";
 
-// Entity A: `personal: { of: "id" }` → recordOwned — the row IS its own
-// subject. hardDelete must erase this key.
-const recordOwnedEntity = createEntity({
-  name: "c9-record-owned",
-  table: "read_c9_record_owned",
-  fields: {
-    note: createTextField({ required: true, personal: { of: "id" }, find: "none" }),
-  },
-  retention: { keepFor: "30d", strategy: "hardDelete" },
-});
+const ownNote = () => createTextField({ required: true, personal: { of: "id" }, find: "none" });
+const optionalText = () => createTextField({ personal: false, reason: "technical_reference" });
 
-// Entity B: `personal: { of: "ownerUserId" }` → userOwned — the subject is
-// the REFERENCED user, not this row. hardDelete of this row must NEVER
-// erase the owner's key (they may own other, still-live rows).
-const userOwnedEntity = createEntity({
-  name: "c9-user-owned",
-  table: "read_c9_user_owned",
-  fields: {
-    ownerUserId: createTextField({
-      required: true,
-      personal: false,
-      reason: "technical_reference",
-    }),
-    note: createTextField({ required: true, personal: { of: "ownerUserId" }, find: "none" }),
-  },
-  retention: { keepFor: "30d", strategy: "hardDelete" },
+const recordOwnedEntity = keptFor30Days("c9-record-owned", "hardDelete", { note: ownNote() });
+const userOwnedEntity = keptFor30Days("c9-user-owned", "hardDelete", {
+  ownerUserId: businessText(),
+  note: createTextField({ required: true, personal: { of: "ownerUserId" }, find: "none" }),
 });
-
-// Entity C: whenAbsent "self" → an ownerless row is keyed on itself (erased by
-// hardDelete), a row with an owner sits under the owner's key (left alone).
-const selfFallbackEntity = createEntity({
-  name: "c9-self-fallback",
-  table: "read_c9_self_fallback",
-  fields: {
-    ownerUserId: createTextField({ personal: "ref" }),
-    note: createTextField({
-      personal: { of: "ownerUserId", whenAbsent: "self" },
-      find: "none",
-    }),
-  },
-  retention: { keepFor: "30d", strategy: "hardDelete" },
+const selfFallbackEntity = keptFor30Days("c9-self-fallback", "hardDelete", {
+  ownerUserId: createTextField({ personal: "ref" }),
+  note: createTextField({ personal: { of: "ownerUserId", whenAbsent: "self" }, find: "none" }),
 });
-
-// Entity D: anonymize strategy over an encrypted PII field. The stored value is ciphertext, so the
-// "already anonymized" diff must compare the decrypted value.
-const anonPiiEntity = createEntity({
-  name: "c9-anon-pii",
-  table: "read_c9_anon_pii",
-  fields: {
-    note: {
-      ...createTextField({ required: true, personal: { of: "id" }, find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-  },
-  retention: { keepFor: "30d", strategy: "anonymize" },
+const anonEntity = keptFor30Days("c9-anon-pii", "anonymize", { note: anonymized(ownNote()) });
+const heldEntity = keptFor30Days("c9-block-anon", "blockDelete", {
+  note: anonymized(ownNote()),
+  amount: optionalText(),
 });
-const anonPiiTable = buildEntityTable(anonPiiEntity);
-const anonPiiExecutor = createEventStoreExecutor(anonPiiTable, anonPiiEntity, {
-  entityName: "c9-anon-pii",
+// memo shares the row key, so erasing the key would wipe it.
+const memoEntity = keptFor30Days("c9-anon-memo", "anonymize", {
+  note: anonymized(ownNote()),
+  memo: createTextField({ personal: { of: "id" }, find: "none" }),
 });
-
-const blockDeleteAnonEntity = createEntity({
-  name: "c9-block-anon",
-  table: "read_c9_block_anon",
-  fields: {
-    note: {
-      ...createTextField({ required: true, personal: { of: "id" }, find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-    amount: createTextField({ personal: false, reason: "technical_reference" }),
-  },
-  retention: { keepFor: "30d", strategy: "blockDelete" },
+const withOwnerEntity = keptFor30Days("c9-anon-owner", "anonymize", {
+  ownerUserId: optionalText(),
+  note: anonymized(ownNote()),
+  ownerNote: anonymized(createTextField({ personal: { of: "ownerUserId" }, find: "none" })),
 });
-
-// A second record-keyed field without anonymize shares the row key, so erasing it would wipe memo.
-const memoWithoutAnonymizeEntity = createEntity({
-  name: "c9-anon-memo",
-  table: "read_c9_anon_memo",
-  fields: {
-    note: {
-      ...createTextField({ required: true, personal: { of: "id" }, find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-    memo: createTextField({ personal: { of: "id" }, find: "none" }),
-  },
-  retention: { keepFor: "30d", strategy: "anonymize" },
+const selfEntity = keptFor30Days("c9-anon-self", "anonymize", {
+  email: anonymized(createTextField({ personal: "self", find: "none" })),
 });
-
-const anonWithOwnerEntity = createEntity({
-  name: "c9-anon-owner",
-  table: "read_c9_anon_owner",
-  fields: {
-    ownerUserId: createTextField({ personal: false, reason: "technical_reference" }),
-    note: {
-      ...createTextField({ required: true, personal: { of: "id" }, find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-    ownerNote: {
-      ...createTextField({ personal: { of: "ownerUserId" }, find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-  },
-  retention: { keepFor: "30d", strategy: "anonymize" },
+const plainLabelEntity = keptFor30Days("c9-anon-plain", "anonymize", {
+  note: anonymized(ownNote()),
+  label: anonymized(optionalText()),
 });
-
-// personal: "self" is keyed on user:<rowId>, which may protect data elsewhere: never destroyed here.
-const anonSelfEntity = createEntity({
-  name: "c9-anon-self",
-  table: "read_c9_anon_self",
-  fields: {
-    email: {
-      ...createTextField({ personal: "self", find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-  },
-  retention: { keepFor: "30d", strategy: "anonymize" },
-});
-
-// label stays plaintext and is writable after the anonymization.
-const anonPlainEntity = createEntity({
-  name: "c9-anon-plain",
-  table: "read_c9_anon_plain",
-  fields: {
-    note: {
-      ...createTextField({ required: true, personal: { of: "id" }, find: "none" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-    label: {
-      ...createTextField({ personal: false, reason: "technical_reference" }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-  },
-  retention: { keepFor: "30d", strategy: "anonymize" },
-});
-
-// The period runs from the deletion: rows in use never expire, deleted ones do.
-const deletedRowEntity = createEntity({
-  name: "c9-deleted-row",
-  table: "read_c9_deleted_row",
-  softDelete: true,
-  fields: {
+const deletedRowEntity = keptFor30Days(
+  "c9-deleted-row",
+  "blockDelete",
+  {
     note: {
       ...createTextField({ personal: { of: "id" }, find: "none" }),
       anonymize: () => null,
     },
   },
-  retention: { keepFor: "30d", strategy: "blockDelete", reference: "deletedAt" },
+  { softDelete: true, reference: "deletedAt" },
+);
+const scopedDocEntity = keptFor30Days("c9-scoped-doc", "hardDelete", { title: businessText() });
+const globalDocEntity = keptFor30Days(
+  "c9-global-doc",
+  "hardDelete",
+  { title: businessText() },
+  { tenancy: "global", systemStream: true },
+);
+
+const { stack, as } = retentionSuite({
+  features: [
+    createNotesHistoryFeature({ parents: [scopedDocEntity.name, globalDocEntity.name] }),
+    defineFeature("c9-fixtures", (r) => {
+      for (const entity of [recordOwnedEntity, userOwnedEntity, selfFallbackEntity, anonEntity]) {
+        r.entity(entity);
+      }
+      for (const entity of [heldEntity, memoEntity, withOwnerEntity, selfEntity]) r.entity(entity);
+      for (const entity of [plainLabelEntity, deletedRowEntity, scopedDocEntity, globalDocEntity]) {
+        r.entity(entity);
+      }
+      r.writeHandler(
+        probeWriteHandler(
+          "take-snapshot",
+          z.object({ aggregateId: z.string(), aggregateType: z.string() }),
+          (ctx, stream) => ctx.events.snapshot({ ...stream, version: 1, state: { note: "pii" } }),
+        ),
+      );
+    }),
+  ],
+});
+const { keyState } = subjectKeysForEachTest();
+
+const recordKey = ({ name }: EntityDefinition, id: string) =>
+  ({ kind: "record", entity: name, id }) as const;
+const keyOfRow = (entity: EntityDefinition, id: string) => keyState(recordKey(entity, id));
+const keyOfUser = (userId: string) => keyState({ kind: "user", userId });
+
+const snapshotCount = async (aggregateId: string) =>
+  (await selectMany(stack.db, snapshotsTable, { aggregateId })).length;
+const takeSnapshot = ({ user }: ReturnType<typeof as>, { name }: EntityDefinition, id: string) =>
+  stack.http.writeOk(
+    "c9-fixtures:write:take-snapshot",
+    { aggregateId: id, aggregateType: name },
+    user,
+  );
+
+describe("anonymize destroys the row's own key", () => {
+  test.each([
+    ["anonymize", anonEntity, {}],
+    ["blockDelete", heldEntity, { amount: "42.00" }],
+  ])("%s: the old event is unreadable, other fields stay, a rerun is silent", async (...row) => {
+    const [, entity, otherFields] = row;
+    const { seed, cleanup, rows, eventCount } = as();
+    const id = await seed(entity, { note: "secret", ...otherFields });
+    const [created] = await storedEvents(stack.db, { aggregateId: id, version: 1 });
+    const inEvent = created?.payload["note"];
+    expect(isPiiCiphertext(inEvent)).toBe(true);
+    const read = (value: unknown) => decryptStoredPii(String(value), "note", "test");
+    expect(await read(inEvent)).toBe("secret");
+
+    expect((await cleanup()).anonymized).toBe(1);
+
+    expect(await keyOfRow(entity, id)).toBe("erased");
+    expect(await read(inEvent)).toBe(PII_ERASED_SENTINEL);
+    const [stored] = await rows(entity, { id });
+    // The replacement value sits under the destroyed key too, so it reads back as erased.
+    expect(await read(stored?.["note"])).toBe(PII_ERASED_SENTINEL);
+    expect(stored).toMatchObject(otherFields);
+
+    const eventsAfterFirst = await eventCount(entity);
+    expect((await cleanup()).anonymized).toBe(0);
+    expect(await eventCount(entity)).toBe(eventsAfterFirst);
+  });
+
+  test("a row whose key was already erased counts as done and appends no event", async () => {
+    const { seed, cleanup, eventCount } = as();
+    const id = await seed(anonEntity, { note: "secret" });
+    await configuredPiiSubjectKms()?.eraseKey(recordKey(anonEntity, id), { requestId: "test" });
+    expect(await keyOfRow(anonEntity, id)).toBe("erased");
+    const eventsBefore = await eventCount(anonEntity);
+
+    expect((await cleanup()).anonymized).toBe(0);
+    expect(await eventCount(anonEntity)).toBe(eventsBefore);
+  });
+
+  test("a period from the deletion: the deleted row is blanked, a row in use is kept", async () => {
+    const { seed, remove, cleanup, rows } = as();
+    const deletedId = await seed(deletedRowEntity, { note: "secret" });
+    const usedId = await seed(deletedRowEntity, { note: "still needed" });
+    await remove(deletedRowEntity, deletedId);
+    const later = { now: daysFromNow(EXPIRED) };
+
+    expect((await cleanup(later)).anonymized).toBe(1);
+
+    const deletedRows = await rows(deletedRowEntity, { id: deletedId });
+    expect(deletedRows).toMatchObject([{ note: null, isDeleted: true }]);
+    expect(await keyOfRow(deletedRowEntity, deletedId)).toBe("erased");
+    expect(await keyOfRow(deletedRowEntity, usedId)).toBe("usable");
+    expect((await cleanup(later)).anonymized).toBe(0);
+  });
+
+  test("snapshots of the row are deleted and a projection rebuild still completes", async () => {
+    const tenant = as();
+    const id = await tenant.seed(anonEntity, { note: "secret" });
+    await takeSnapshot(tenant, anonEntity, id);
+    expect(await snapshotCount(id)).toBe(1);
+
+    await tenant.cleanup();
+    expect(await snapshotCount(id)).toBe(0);
+
+    const projection = [...stack.registry.getAllProjections().values()].find(
+      ({ isImplicit, source }) => isImplicit === true && source === anonEntity.name,
+    );
+    if (!projection) throw new Error("implicit projection of c9-anon-pii not found");
+    await rebuildProjection(projection.name, { db: stack.db, registry: stack.registry });
+    expect(await tenant.rows(anonEntity)).toHaveLength(1);
+  });
+
+  test("a record-keyed field without anonymize keeps the key and is reported", async () => {
+    const { seed, cleanup } = as();
+    const id = await seed(memoEntity, { note: "secret", memo: "keep me" });
+
+    const result = await cleanup();
+
+    expect(result.anonymized).toBe(1);
+    expect(skipsOf(result, memoEntity)).toEqual(["record_key_field_without_anonymize"]);
+    expect(await keyOfRow(memoEntity, id)).toBe("usable");
+  });
+
+  test("a personal: self field never destroys the user key of the row id", async () => {
+    const { seed, cleanup } = as();
+    const id = await seed(selfEntity, { email: "a@example.com" });
+    expect(await keyOfUser(id)).toBe("usable");
+
+    expect((await cleanup()).anonymized).toBe(1);
+    expect(await keyOfUser(id)).toBe("usable");
+  });
+
+  test("the key of the owning user in the same row stays", async () => {
+    const { seed, cleanup } = as();
+    const ownerUserId = generateId();
+    const values = { ownerUserId, note: "secret", ownerNote: "owner secret" };
+    const id = await seed(withOwnerEntity, values);
+    expect(await keyOfUser(ownerUserId)).toBe("usable");
+
+    expect((await cleanup()).anonymized).toBe(1);
+    expect(await keyOfRow(withOwnerEntity, id)).toBe("erased");
+    expect(await keyOfUser(ownerUserId)).toBe("usable");
+  });
+
+  test("a plaintext field changed afterwards is anonymized without the erased field", async () => {
+    const { seed, update, cleanup, labels } = as();
+    const id = await seed(plainLabelEntity, { note: "secret", label: "first" });
+    expect((await cleanup()).anonymized).toBe(1);
+
+    await update(plainLabelEntity, id, { label: "changed again" });
+    expect(await labels(plainLabelEntity)).toEqual(["changed again"]);
+
+    expect((await cleanup()).anonymized).toBe(1);
+    expect(await labels(plainLabelEntity)).toEqual([ANONYMIZED]);
+  });
 });
 
-class EraseThenFailKms extends InMemoryKmsAdapter {
-  failNextErase = false;
+describe("anonymize with a failing KMS", () => {
+  class EraseThenFailKms extends InMemoryKmsAdapter {
+    private failNextErase = true;
 
-  override async eraseKey(...args: Parameters<InMemoryKmsAdapter["eraseKey"]>): Promise<void> {
-    await super.eraseKey(...args);
-    if (this.failNextErase) {
+    override async eraseKey(...args: Parameters<InMemoryKmsAdapter["eraseKey"]>): Promise<void> {
+      await super.eraseKey(...args);
+      if (!this.failNextErase) return;
       this.failNextErase = false;
       throw new Error("kms connection lost after the erase");
     }
   }
-}
-
-class UnreachableKms extends InMemoryKmsAdapter {
-  override async eraseKey(): Promise<void> {
-    throw new Error("kms unreachable");
-  }
-}
-
-const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
-  r.entity(anonPiiEntity);
-  r.entity(blockDeleteAnonEntity);
-  r.entity(memoWithoutAnonymizeEntity);
-  r.entity(anonWithOwnerEntity);
-  r.entity(anonSelfEntity);
-  r.entity(anonPlainEntity);
-  r.entity(deletedRowEntity);
-  r.entity(selfFallbackEntity);
-  r.entity(recordOwnedEntity);
-  r.entity(userOwnedEntity);
-  r.writeHandler({
-    name: "take-snapshot",
-    schema: z.object({ id: z.string(), note: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.snapshot({
-        aggregateId: event.payload.id,
-        aggregateType: "c9-anon-pii",
-        version: 1,
-        state: { note: event.payload.note },
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { roles: ["TenantAdmin"] },
-  });
-  r.writeHandler({
-    name: "take-record-owned-snapshot",
-    schema: z.object({ id: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.events.snapshot({
-        aggregateId: event.payload.id,
-        aggregateType: "c9-record-owned",
-        version: 1,
-        state: { note: "pii" },
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { roles: ["TenantAdmin"] },
-  });
-});
-
-let kms: InMemoryKmsAdapter;
-let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
-let pastIso: string;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createDataRetentionFeature(), c9Feature],
-}));
-
-beforeAll(async () => {
-  now = getTemporal().Now.instant();
-  pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60 days old, past the cutoff
-});
-
-beforeEach(async () => {
-  await resetEventStore(stack, [
-    "read_c9_record_owned",
-    "read_c9_user_owned",
-    "read_c9_self_fallback",
-    "read_c9_anon_pii",
-    "read_c9_block_anon",
-    "read_c9_anon_memo",
-    "read_c9_anon_owner",
-    "read_c9_anon_self",
-    "read_c9_anon_plain",
-    "read_c9_deleted_row",
-  ]);
-  kms = new InMemoryKmsAdapter();
-  configurePiiSubjectKms(kms);
-});
-
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
-});
-
-// The create event is back-dated so the row lands past the cutoff; encrypting its note creates the
-// subject key (getOrCreateDek), so eraseKey's effect is observable via getKey.
-async function seedExpiredRow(
-  entity: Parameters<typeof buildEntityTable>[0],
-  values: Readonly<Record<string, unknown>>,
-  insertedAtIso: string,
-): Promise<string> {
-  const id = crypto.randomUUID();
-  await withEnv({ [SEED_MODE_ENV]: "1" }, () =>
-    runSeedWritesAt(getTemporal().Instant.from(insertedAtIso), () =>
-      seedRowViaEventStore(stack.db, buildEntityTable(entity), { id, ...values }),
-    ),
-  );
-  return id;
-}
-
-function seedRecordOwned(tenantId: string, insertedAtIso: string): Promise<string> {
-  return seedExpiredRow(recordOwnedEntity, { tenantId, note: "pii" }, insertedAtIso);
-}
-
-function seedUserOwned(
-  tenantId: string,
-  ownerUserId: string,
-  insertedAtIso: string,
-): Promise<string> {
-  return seedExpiredRow(userOwnedEntity, { tenantId, ownerUserId, note: "pii" }, insertedAtIso);
-}
-
-describe("runRetentionCleanup :: anonymize over encrypted PII", () => {
-  const tenantId = testTenantId(9);
-
-  async function createEncryptedRow(): Promise<string> {
-    const result = await anonPiiExecutor.create(
-      { note: "secret" },
-      createSystemUser(tenantId),
-      createTenantDb({
-        db: stack.db,
-        tenantId,
-        mode: "system",
-        reason: "test writes an encrypted row of an explicit tenant",
-      }),
-    );
-    if (!result.isSuccess) throw new Error(`create failed: ${result.error.code}`);
-    return String(result.data["id"]);
-  }
-
-  async function anonymizeEventCount(): Promise<number> {
-    const events = await selectMany(stack.db, eventsTable, { aggregateType: "c9-anon-pii" });
-    return events.length;
-  }
-
-  // The rows are fresh, so the cleanup runs 60 days ahead to put them past the cutoff.
-  const runCleanup = () =>
-    runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId,
-      preloadedTenantPreset: null,
-      now: now.add({ hours: 60 * 24 }),
-    });
-
-  test("a second run appends no anonymize event for an already anonymized encrypted field", async () => {
-    await createEncryptedRow();
-
-    expect((await runCleanup()).anonymized).toBe(1);
-    const eventsAfterFirst = await anonymizeEventCount();
-    expect((await runCleanup()).anonymized).toBe(0);
-    expect(await anonymizeEventCount()).toBe(eventsAfterFirst);
-  });
-
-  test("a row whose subject key was erased counts as anonymized and appends no event", async () => {
-    const rowId = await createEncryptedRow();
-    await kms.eraseKey({ kind: "record", entity: "c9-anon-pii", id: rowId });
-    const eventsBefore = await anonymizeEventCount();
-
-    expect((await runCleanup()).anonymized).toBe(0);
-    expect(await anonymizeEventCount()).toBe(eventsBefore);
-  });
-});
-
-describe("runRetentionCleanup :: anonymize crypto-shredding of the row's own key", () => {
-  const tenantId = testTenantId(9);
-  const runCleanup = () =>
-    runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId,
-      preloadedTenantPreset: null,
-      now: now.add({ hours: 60 * 24 }),
-    });
-
-  async function createRow(
-    entity: Parameters<typeof buildEntityTable>[0],
-    data: Record<string, unknown>,
-  ): Promise<string> {
-    const result = await createEventStoreExecutor(buildEntityTable(entity), entity, {
-      entityName: entity.name,
-    }).create(
-      data,
-      createSystemUser(tenantId),
-      createTenantDb({
-        db: stack.db,
-        tenantId,
-        mode: "system",
-        reason: "test writes an encrypted row of an explicit tenant",
-      }),
-    );
-    if (!result.isSuccess) throw new Error(`create failed: ${result.error.code}`);
-    return String(result.data["id"]);
-  }
-
-  async function eventCount(entityName: string): Promise<number> {
-    return (await selectMany(stack.db, eventsTable, { aggregateType: entityName })).length;
-  }
-
-  async function createdEventNote(entityName: string, field: string): Promise<string> {
-    const events = await selectMany<{ payload: Record<string, unknown>; version: number }>(
-      stack.db,
-      eventsTable,
-      { aggregateType: entityName, version: 1 },
-    );
-    const value = events[0]?.payload[field];
-    if (typeof value !== "string" || !isPiiCiphertext(value)) {
-      throw new Error(`expected ciphertext in the create event, got ${JSON.stringify(value)}`);
+  class UnreachableKms extends InMemoryKmsAdapter {
+    override async eraseKey(): Promise<void> {
+      throw new Error("kms unreachable");
     }
-    return value;
   }
 
-  for (const [strategy, entity] of [
-    ["anonymize", anonPiiEntity],
-    ["blockDelete", blockDeleteAnonEntity],
-  ] as const) {
-    test(`${strategy}: the old event is unreadable, the row keeps its other fields, a rerun is silent`, async () => {
-      const rowId = await createRow(
-        entity,
-        entity === blockDeleteAnonEntity ? { note: "secret", amount: "42.00" } : { note: "secret" },
-      );
-      const before = await createdEventNote(entity.name, "note");
-      expect(await decryptStoredPii(before, "note", "test")).toBe("secret");
-
-      expect((await runCleanup()).anonymized).toBe(1);
-
-      await expect(kms.getKey({ kind: "record", entity: entity.name, id: rowId })).rejects.toThrow(
-        KeyErasedError,
-      );
-      expect(await decryptStoredPii(before, "note", "test")).toBe(PII_ERASED_SENTINEL);
-      const table = entity === blockDeleteAnonEntity ? "read_c9_block_anon" : "read_c9_anon_pii";
-      const stored = await asRawClient(stack.db).unsafe(`SELECT note FROM ${table} WHERE id = $1`, [
-        rowId,
-      ]);
-      // The replacement value sits under the destroyed key too, so it reads back as erased.
-      expect(await decryptStoredPii(String(propertyOf(stored[0], "note")), "note", "test")).toBe(
-        PII_ERASED_SENTINEL,
-      );
-      if (entity === blockDeleteAnonEntity) {
-        const rows = await asRawClient(stack.db).unsafe(
-          `SELECT amount FROM read_c9_block_anon WHERE id = $1`,
-          [rowId],
-        );
-        expect(propertyOf(rows[0], "amount")).toBe("42.00");
-      }
-
-      const eventsAfterFirst = await eventCount(entity.name);
-      expect((await runCleanup()).anonymized).toBe(0);
-      expect(await eventCount(entity.name)).toBe(eventsAfterFirst);
-    });
+  async function twoRowsUnder(kms: InMemoryKmsAdapter) {
+    configurePiiSubjectKms(kms);
+    const tenant = as();
+    await tenant.seed(plainLabelEntity, { note: "one", label: "a" });
+    await tenant.seed(plainLabelEntity, { note: "two", label: "b" });
+    return tenant;
   }
 
-  test("a soft-deleted row is blanked, loses its key and stays deleted, a row in use keeps both", async () => {
-    const table = buildEntityTable(deletedRowEntity);
-    const deletedId = await createRow(deletedRowEntity, { note: "secret" });
-    const usedId = await createRow(deletedRowEntity, { note: "still needed" });
-    const deleted = await createEventStoreExecutor(table, deletedRowEntity, {
-      entityName: deletedRowEntity.name,
-    }).delete(
-      { id: deletedId },
-      createSystemUser(tenantId),
-      createTenantDb({
-        db: stack.db,
-        tenantId,
-        mode: "system",
-        reason: "test soft-deletes a row of an explicit tenant",
-      }),
-    );
-    expect(deleted.isSuccess).toBe(true);
+  test("a failure after the erase leaves that row for the next run, not the others", async () => {
+    const { cleanup, labels } = await twoRowsUnder(new EraseThenFailKms());
 
-    expect((await runCleanup()).anonymized).toBe(1);
-
-    const [deletedRow] = await selectMany(stack.db, table, { id: deletedId });
-    expect(deletedRow).toMatchObject({ note: null, isDeleted: true });
-    await expect(
-      kms.getKey({ kind: "record", entity: deletedRowEntity.name, id: deletedId }),
-    ).rejects.toThrow(KeyErasedError);
-    await expect(
-      kms.getKey({ kind: "record", entity: deletedRowEntity.name, id: usedId }),
-    ).resolves.toBeInstanceOf(Buffer);
-    expect((await runCleanup()).anonymized).toBe(0);
+    expect((await cleanup()).anonymized).toBe(1);
+    expect((await cleanup()).anonymized).toBe(1);
+    expect(await labels(plainLabelEntity)).toEqual([ANONYMIZED, ANONYMIZED]);
+    expect((await cleanup()).anonymized).toBe(0);
   });
 
-  test("a projection rebuild after the shredding completes", async () => {
-    await createRow(anonPiiEntity, { note: "secret" });
-    await runCleanup();
-    const projection = [...stack.registry.getAllProjections().values()].find(
-      (candidate) => candidate.isImplicit === true && candidate.source === anonPiiEntity.name,
-    );
-    if (!projection) throw new Error("implicit projection of c9-anon-pii not found");
+  test("rows that keep failing are reported once per entity", async () => {
+    const { cleanup } = await twoRowsUnder(new UnreachableKms());
 
-    await rebuildProjection(projection.name, { db: stack.db, registry: stack.registry });
-
-    const rows = await asRawClient(stack.db).unsafe(`SELECT id FROM read_c9_anon_pii`, []);
-    expect(rows).toHaveLength(1);
-  });
-
-  test("a record-keyed field without anonymize keeps the key and is reported", async () => {
-    const rowId = await createRow(memoWithoutAnonymizeEntity, { note: "secret", memo: "keep me" });
-
-    const result = await runCleanup();
-
-    expect(result.anonymized).toBe(1);
-    expect(result.skipped).toContainEqual({
-      entityName: memoWithoutAnonymizeEntity.name,
-      reason: "record_key_field_without_anonymize",
-    });
-    await expect(
-      kms.getKey({ kind: "record", entity: memoWithoutAnonymizeEntity.name, id: rowId }),
-    ).resolves.toBeInstanceOf(Buffer);
-  });
-
-  test("a personal: self field never destroys the user key of the row id", async () => {
-    const rowId = await createRow(anonSelfEntity, { email: "a@example.com" });
-    await expect(kms.getKey({ kind: "user", userId: rowId })).resolves.toBeInstanceOf(Buffer);
-
-    expect((await runCleanup()).anonymized).toBe(1);
-
-    await expect(kms.getKey({ kind: "user", userId: rowId })).resolves.toBeInstanceOf(Buffer);
-  });
-
-  test("a plaintext field changed after the anonymization is anonymized without touching the erased field", async () => {
-    const rowId = await createRow(anonPlainEntity, { note: "secret", label: "first" });
-    expect((await runCleanup()).anonymized).toBe(1);
-
-    const changed = await createEventStoreExecutor(
-      buildEntityTable(anonPlainEntity),
-      anonPlainEntity,
-      { entityName: anonPlainEntity.name },
-    ).update(
-      { id: rowId, changes: { label: "changed again" } },
-      createSystemUser(tenantId),
-      createTenantDb({
-        db: stack.db,
-        tenantId,
-        mode: "system",
-        reason: "test rewrites a plaintext field of an explicit tenant",
-      }),
-      { skipOptimisticLock: true },
-    );
-    expect(changed.isSuccess).toBe(true);
-
-    expect((await runCleanup()).anonymized).toBe(1);
-    const rows = await asRawClient(stack.db).unsafe(
-      `SELECT label FROM read_c9_anon_plain WHERE id = $1`,
-      [rowId],
-    );
-    expect(propertyOf(rows[0], "label")).toBe("[ANONYMIZED]");
-  });
-
-  test("a failure after the key erase leaves the row for the next run and does not stop the others", async () => {
-    const flaky = new EraseThenFailKms();
-    configurePiiSubjectKms(flaky);
-    await createRow(anonPlainEntity, { note: "one", label: "a" });
-    await createRow(anonPlainEntity, { note: "two", label: "b" });
-    flaky.failNextErase = true;
-
-    const first = await runCleanup();
-    expect(first.anonymized).toBe(1);
-
-    const retry = await runCleanup();
-    expect(retry.anonymized).toBe(1);
-    const labels = await asRawClient(stack.db).unsafe(`SELECT label FROM read_c9_anon_plain`, []);
-    expect(labels.map((row) => propertyOf(row, "label"))).toEqual(["[ANONYMIZED]", "[ANONYMIZED]"]);
-    expect((await runCleanup()).anonymized).toBe(0);
-  });
-
-  test("rows that keep failing are reported as anonymize_failed, once per entity", async () => {
-    configurePiiSubjectKms(new UnreachableKms());
-    await createRow(anonPlainEntity, { note: "one", label: "a" });
-    await createRow(anonPlainEntity, { note: "two", label: "b" });
-
-    const result = await runCleanup();
+    const result = await cleanup();
 
     expect(result.anonymized).toBe(0);
-    expect(
-      result.skipped.filter(
-        (skip) => skip.entityName === anonPlainEntity.name && skip.reason === "anonymize_failed",
-      ),
-    ).toHaveLength(1);
-  });
-
-  test("the snapshots of the anonymized row are deleted", async () => {
-    const rowId = await createRow(anonPiiEntity, { note: "secret" });
-    await stack.http.writeOk(
-      "c9-retention-kms-fixtures:write:take-snapshot",
-      { id: rowId, note: "secret" },
-      createTestUser({ tenantId, roles: ["TenantAdmin"] }),
-    );
-    const snapshots = () => selectMany(stack.db, snapshotsTable, { aggregateId: rowId });
-    expect(await snapshots()).toHaveLength(1);
-
-    await runCleanup();
-
-    expect(await snapshots()).toHaveLength(0);
-  });
-
-  test("the key of the owning user in the same row stays", async () => {
-    const ownerUserId = crypto.randomUUID();
-    const rowId = await createRow(anonWithOwnerEntity, {
-      ownerUserId,
-      note: "secret",
-      ownerNote: "owner secret",
-    });
-    await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
-
-    expect((await runCleanup()).anonymized).toBe(1);
-
-    await expect(
-      kms.getKey({ kind: "record", entity: anonWithOwnerEntity.name, id: rowId }),
-    ).rejects.toThrow(KeyErasedError);
-    await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
+    expect(skipsOf(result, plainLabelEntity)).toEqual(["anonymize_failed"]);
   });
 });
 
-describe("runRetentionCleanup :: hardDelete crypto-shredding", () => {
-  test("erases a recordOwned row's own key, leaves a userOwned row's owner key untouched", async () => {
-    const tenantId = testTenantId(9);
-    const ownerUserId = crypto.randomUUID();
-    const recordRowId = await seedRecordOwned(tenantId, pastIso);
-    const userRowId = await seedUserOwned(tenantId, ownerUserId, pastIso);
-
-    // Sanity: both keys exist and are readable before cleanup runs.
-    await expect(
-      kms.getKey({ kind: "record", entity: "c9-record-owned", id: recordRowId }),
-    ).resolves.toBeInstanceOf(Buffer);
-    await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
-
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId,
-      preloadedTenantPreset: null,
-      now,
+// The key of a referenced user may protect other live rows, so only the row's own key goes.
+describe("hardDelete destroys the row's own key", () => {
+  test("a record key is erased, the key of a referenced owner stays", async () => {
+    const { seed, cleanup, rows } = as();
+    const [owner, fallbackOwner] = [generateId(), generateId()];
+    const recordOwned = await seed(recordOwnedEntity, { note: "pii" });
+    await seed(userOwnedEntity, { ownerUserId: owner, note: "pii" });
+    const ownerless = await seed(selfFallbackEntity, { ownerUserId: null, note: "pii" });
+    await seed(selfFallbackEntity, { ownerUserId: fallbackOwner, note: "pii" });
+    const keys = async () => ({
+      recordOwned: await keyOfRow(recordOwnedEntity, recordOwned),
+      ownerless: await keyOfRow(selfFallbackEntity, ownerless),
+      owner: await keyOfUser(owner),
+      fallbackOwner: await keyOfUser(fallbackOwner),
     });
+    const owners = { owner: "usable", fallbackOwner: "usable" } as const;
+    expect(await keys()).toEqual({ recordOwned: "usable", ownerless: "usable", ...owners });
 
-    expect(result.hardDeleted).toBe(2);
+    expect((await cleanup()).hardDeleted).toBe(4);
 
-    const recordRows = await asRawClient(stack.db).unsafe(
-      `SELECT id FROM read_c9_record_owned WHERE tenant_id = $1`,
-      [tenantId],
-    );
-    expect(recordRows).toHaveLength(0);
-    await expect(
-      kms.getKey({ kind: "record", entity: "c9-record-owned", id: recordRowId }),
-    ).rejects.toThrow(KeyErasedError);
-
-    const userRows = await asRawClient(stack.db).unsafe(
-      `SELECT id FROM read_c9_user_owned WHERE tenant_id = $1`,
-      [tenantId],
-    );
-    expect(userRows).toHaveLength(0);
-    expect(userRowId).toBeTruthy();
-    // The owner's key must survive — it is not this row's own subject.
-    await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
-  });
-
-  test("deletes the snapshots of the purged row and leaves the snapshots of a neighbour row", async () => {
-    const tenantId = testTenantId(9);
-    const purgedId = await seedRecordOwned(tenantId, pastIso);
-    const neighbourId = await seedRecordOwned(tenantId, now.toString());
-    for (const id of [purgedId, neighbourId]) {
-      await stack.http.writeOk(
-        "c9-retention-kms-fixtures:write:take-record-owned-snapshot",
-        { id },
-        createTestUser({ tenantId, roles: ["TenantAdmin"] }),
-      );
+    for (const entity of [recordOwnedEntity, userOwnedEntity, selfFallbackEntity]) {
+      expect(await rows(entity)).toEqual([]);
     }
-    const snapshots = (aggregateId: string) =>
-      selectMany(stack.db, snapshotsTable, { aggregateId });
-    expect(await snapshots(purgedId)).toHaveLength(1);
-
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId,
-      preloadedTenantPreset: null,
-      now,
-    });
-
-    expect(result.hardDeleted).toBe(1);
-    expect(await snapshots(purgedId)).toHaveLength(0);
-    expect(await snapshots(neighbourId)).toHaveLength(1);
+    expect(await keys()).toEqual({ recordOwned: "erased", ownerless: "erased", ...owners });
   });
 
-  test("whenAbsent self: erases the record key of an ownerless row, leaves the owner key of an owned row", async () => {
-    const tenantId = testTenantId(9);
-    const ownerUserId = crypto.randomUUID();
-    const insert = (owner: string | null): Promise<string> =>
-      seedExpiredRow(selfFallbackEntity, { tenantId, ownerUserId: owner, note: "pii" }, pastIso);
-    const ownerlessId = await insert(null);
-    await insert(ownerUserId);
+  test("the snapshots of the purged row go, those of a neighbour stay", async () => {
+    const tenant = as();
+    const purged = await tenant.seed(recordOwnedEntity, { note: "pii" });
+    const neighbour = await tenant.seed(recordOwnedEntity, { note: "pii" }, 0);
+    for (const id of [purged, neighbour]) await takeSnapshot(tenant, recordOwnedEntity, id);
+    expect(await snapshotCount(purged)).toBe(1);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId,
-      preloadedTenantPreset: null,
-      now,
-    });
+    expect((await tenant.cleanup()).hardDeleted).toBe(1);
+    expect(await snapshotCount(purged)).toBe(0);
+    expect(await snapshotCount(neighbour)).toBe(1);
+  });
+});
 
-    expect(result.hardDeleted).toBe(2);
-    await expect(
-      kms.getKey({ kind: "record", entity: "c9-self-fallback", id: ownerlessId }),
-    ).rejects.toThrow(KeyErasedError);
-    await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
+// Note bodies are keyed per note, so the parent's own key never reaches them.
+describe("hardDelete takes the notes on the row along", () => {
+  function noteWriter() {
+    const writer = as(userOfNewTenant(["TenantMember", "SystemAdmin"]));
+    const { user } = writer;
+    return {
+      ...writer,
+      addNote: async ({ name }: EntityDefinition, entityId: string, body: string) => {
+        const note = { entityType: name, entityId, body };
+        return (await stack.http.writeOk<{ id: string }>(NotesHistoryHandlers.addNote, note, user))
+          .id;
+      },
+      async bodyOf(id: string) {
+        const tenantDb = createTenantDb({
+          db: stack.db,
+          tenantId: user.tenantId,
+          mode: "system",
+          reason: "test inspects note rows across tenants after retention",
+        });
+        return (await noteEntryExecutor.detail({ id }, user, tenantDb))?.["body"];
+      },
+    };
+  }
+
+  test("a tenant's row loses its note bodies, notes on other rows stay", async () => {
+    const { seed, cleanup, addNote, bodyOf } = noteWriter();
+    const expired = await seed(scopedDocEntity, { title: "old" });
+    const live = await seed(scopedDocEntity, { title: "kept" }, FRESH);
+    const onExpired = await addNote(scopedDocEntity, expired, "about the old doc");
+    const onLive = await addNote(scopedDocEntity, live, "about the kept doc");
+
+    expect((await cleanup()).hardDeleted).toBe(1);
+    expect(await bodyOf(onExpired)).toBe(PII_ERASED_SENTINEL);
+    expect(await bodyOf(onLive)).toBe("about the kept doc");
+  });
+
+  test("a global row swept in the system tenant takes notes of a customer tenant", async () => {
+    const { seed, cleanup, addNote, bodyOf } = noteWriter();
+    const expired = await seed(globalDocEntity, { title: "old" });
+    const note = await addNote(globalDocEntity, expired, "operator note");
+
+    expect((await cleanup({ tenantId: SYSTEM_TENANT_ID })).hardDeleted).toBe(1);
+    expect(await bodyOf(note)).toBe(PII_ERASED_SENTINEL);
   });
 });

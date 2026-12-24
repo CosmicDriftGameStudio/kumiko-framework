@@ -1,10 +1,6 @@
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  FrameworkReasons,
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { FrameworkReasons, type WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { unprocessable } from "./unprocessable.ts";
 
 export const FRESH_SIGN_IN_MAX_AGE_SECONDS = 300;
 
@@ -14,11 +10,10 @@ const CLOCK_SKEW_TOLERANCE_SECONDS = 60;
 // session) and every token principal count as not fresh.
 export function freshSignInFailure(user: SessionUser): WriteFailure | null {
   if (user.pat === undefined && isFreshSignIn(user.signedInAt)) return null;
-  return writeFailure(
-    new UnprocessableError(FrameworkReasons.freshSignInRequired, {
-      i18nKey: "errors.freshSignInRequired",
-      ...(user.signInMethod !== undefined && { details: { signInMethod: user.signInMethod } }),
-    }),
+  return unprocessable(
+    FrameworkReasons.freshSignInRequired,
+    "errors.freshSignInRequired",
+    user.signInMethod === undefined ? undefined : { signInMethod: user.signInMethod },
   );
 }
 

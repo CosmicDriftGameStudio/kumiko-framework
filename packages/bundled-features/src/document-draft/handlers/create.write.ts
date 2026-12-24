@@ -1,9 +1,6 @@
 import { type AccessRule, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  ValidationError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { unprocessable } from "../../shared/index.ts";
 import {
   createTemplateResolverApi,
   documentViolationsToFieldIssues,
@@ -60,11 +57,11 @@ export function createCreateHandler(
       } catch (e) {
         if (!(e instanceof TemplateNotFoundError)) throw e;
         if (variant !== undefined) return variantUnknown(variant);
-        return writeFailure(
-          new UnprocessableError(DOCUMENT_DRAFT_ERROR.TemplateNotFound, {
-            i18nKey: "documentDraft.errors.templateNotFound",
-            i18nParams: { slug: templateSlug },
-          }),
+        return unprocessable(
+          DOCUMENT_DRAFT_ERROR.TemplateNotFound,
+          "documentDraft.errors.templateNotFound",
+          undefined,
+          { slug: templateSlug },
         );
       }
       if (variant !== undefined && readVariantOf(resource.meta) !== templateSlug) {
@@ -113,10 +110,10 @@ export function createCreateHandler(
 }
 
 function variantUnknown(variant: string) {
-  return writeFailure(
-    new UnprocessableError(VARIANT_UNKNOWN_REASON, {
-      i18nKey: "templateResolver.errors.variantUnknown",
-      i18nParams: { variant },
-    }),
+  return unprocessable(
+    VARIANT_UNKNOWN_REASON,
+    "templateResolver.errors.variantUnknown",
+    undefined,
+    { variant },
   );
 }

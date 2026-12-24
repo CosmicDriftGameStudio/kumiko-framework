@@ -34,6 +34,7 @@ import {
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import type { ReservationRelease } from "@cosmicdrift/kumiko-types/handlers";
+import { unprocessable } from "../shared/index.ts";
 import { buildDocumentDraftPdfRequest } from "./document-pdf.ts";
 import { printDocumentPdf } from "./document-pdf-print.ts";
 import { PuppeteerUnavailableError } from "./errors.ts";
@@ -203,11 +204,11 @@ export async function renderPdfBytes(
 ): Promise<WriteResult<RenderedPdfBytes>> {
   const tenantId = ctx.user.tenantId;
   if (await isUnknownVariant(ctx, args)) {
-    return writeFailure(
-      new UnprocessableError(VARIANT_UNKNOWN_REASON, {
-        i18nKey: "templateResolver.errors.variantUnknown",
-        i18nParams: { variant: args.variant ?? args.slug },
-      }),
+    return unprocessable(
+      VARIANT_UNKNOWN_REASON,
+      "templateResolver.errors.variantUnknown",
+      undefined,
+      { variant: args.variant ?? args.slug },
     );
   }
   const renderedSlug = renderedSlugOf(args);

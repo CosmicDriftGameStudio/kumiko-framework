@@ -1,5 +1,5 @@
 import type {
-  RowAction,
+  ListRowAction,
   RowActionClientAction,
   RowActionDownload,
   RowActionDrawer,
@@ -7,7 +7,6 @@ import type {
   RowActionWriteHandler,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import type { IconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
 import {
@@ -16,6 +15,13 @@ import {
 } from "../components/write-form-registry.ts";
 import { rendererError } from "../dev-console.ts";
 import type { Dispatcher, Translate } from "../headless/index.ts";
+import {
+  actionConfirm,
+  actionFace,
+  actionIconOf,
+  isConfirmableAction,
+  resolveRowText,
+} from "./action-parts.ts";
 import { type ClientActionRuntime, runClientAction } from "./client-actions.tsx";
 import { runDownloadQuery } from "./download-actions.ts";
 import type { NavApi } from "./nav.tsx";
@@ -26,12 +32,11 @@ import {
   headingValuesOf,
   navigateActionSearchParams,
   type OpenDrawer,
-  resolveRowText,
   screenTargetWithId,
   typeToConfirmText,
 } from "./row-actions.ts";
 import type { UrlDownloader } from "./text-file-saver-context.tsx";
-import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
+import { successOrThrow } from "./write-failed-error.ts";
 
 export type DiscardChanges = {
   readonly confirm: string;
@@ -39,7 +44,7 @@ export type DiscardChanges = {
 };
 
 function recordActionDisabled(
-  action: RowAction | RowActionDownload,
+  action: ListRowAction,
   record: Readonly<Record<string, unknown>>,
   translate: Translate,
 ): { readonly disabled?: true; readonly disabledReason?: string } {
@@ -52,61 +57,26 @@ function recordActionDisabled(
   };
 }
 
-function recordActionBase(
-  action: RowAction | RowActionDownload,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-) {
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, options.translate, options.record),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-  };
-}
+type PressHandler = RenderEditAction["onPress"];
 
-function buildNavigateRecordAction(
+function navigatePress(
   action: RowActionNavigate,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction | undefined {
-  const { record, nav, host } = options;
+  { record, nav, host, sameEntityScreenId, defaultScreenTargetEntityId }: RecordActionOptions,
+): PressHandler | undefined {
   const { entity, screen } = action;
   const ownEntityId =
     action.entityId !== undefined ? String(record[action.entityId] ?? "") : undefined;
-  const base = () => ({
-    ...recordActionBase(action, options, actionIcon),
-    confirmRequired: false,
-  });
   const navigateTo = (target: Parameters<typeof navigateWithReturnTo>[1]): void =>
     navigateWithReturnTo(nav, target, host, navigateActionSearchParams(action, record));
   if (entity !== undefined) {
-    const id = ownEntityId ?? "";
-    return {
-      ...base(),
-      onPress: () => {
-        // No entityId on record (id === "") → nothing to navigate to.
-        if (id !== "") navigateTo({ entity, id });
-      },
+    return () => {
+      // No entityId on record → nothing to navigate to.
+      if (ownEntityId) navigateTo({ entity, id: ownEntityId });
     };
   }
   if (screen === undefined) return undefined;
-  const fallback = options.sameEntityScreenId?.(screen) ?? options.defaultScreenTargetEntityId;
-  const navEntityId = ownEntityId ?? fallback;
-  return { ...base(), onPress: () => navigateTo(screenTargetWithId(screen, navEntityId)) };
-}
-
-// The action's own confirm text stays first; the discard hint follows after a
-// blank line so both show in the single confirm dialog.
-function withDiscardHint(
-  ownConfirm: string | undefined,
-  discardChanges: DiscardChanges | undefined,
-): string | undefined {
-  if (discardChanges === undefined) return ownConfirm;
-  return ownConfirm === undefined
-    ? discardChanges.confirm
-    : `${ownConfirm}\n\n${discardChanges.confirm}`;
+  const navEntityId = ownEntityId ?? sameEntityScreenId?.(screen) ?? defaultScreenTargetEntityId;
+  return () => navigateTo(screenTargetWithId(screen, navEntityId));
 }
 
 function noOtherFormIsDirty(
@@ -116,82 +86,62 @@ function noOtherFormIsDirty(
   return [...(dirtyWriteForms ?? [])].every((dirtyKey) => dirtyKey === formKey);
 }
 
-function buildDrawerRecordAction(
+function drawerPress(
   action: RowActionDrawer,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction {
-  const { record, writeForms, dirtyWriteForms } = options;
-  const openDrawer: OpenDrawer = options.openDrawer;
-  const takesFooterValues = options.footerActionIds?.has(action.id) === true;
-  // The opened form carries the footer's typed input, so only other unsent input is at risk.
-  const sendsAllDirtyInput =
-    takesFooterValues && noOtherFormIsDirty(dirtyWriteForms, FOOTER_WRITE_FORM_DIRTY_KEY);
-  const discardChanges = sendsAllDirtyInput ? undefined : options.discardChanges;
-  return {
-    ...recordActionBase(action, options, actionIcon),
-    confirmRequired: false,
-    ...(discardChanges !== undefined && {
-      confirm: discardChanges.confirm,
-      confirmLabel: discardChanges.confirmLabel,
-    }),
-    onPress: () => {
-      const ownValues =
-        action.params !== undefined ? evalRowExtractor(action.params, record) : undefined;
-      const footerForm = takesFooterValues ? writeForms?.get(action.id) : undefined;
-      const initialValues =
-        footerForm === undefined ? ownValues : { ...ownValues, ...footerForm.getValues() };
-      openDrawer(action, initialValues, undefined, headingValuesOf(action, record));
-    },
+  { record, writeForms, footerActionIds, openDrawer }: RecordActionOptions,
+): PressHandler {
+  return () => {
+    const ownValues =
+      action.params !== undefined ? evalRowExtractor(action.params, record) : undefined;
+    const footerForm =
+      footerActionIds?.has(action.id) === true ? writeForms?.get(action.id) : undefined;
+    const initialValues =
+      footerForm === undefined ? ownValues : { ...ownValues, ...footerForm.getValues() };
+    openDrawer(action, initialValues, undefined, headingValuesOf(action, record));
   };
 }
 
-function confirmablePressAction(
-  action: RowActionClientAction | RowActionWriteHandler,
+// Set while the action would drop typed input. An action that sends or carries over a form's input
+// asks only when another writeForm on the page holds input the reload would drop.
+function discardChangesOf(
+  action: ListRowAction,
   options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-  discardChanges: DiscardChanges | undefined,
-) {
+): DiscardChanges | undefined {
+  const { discardChanges, footerActionIds, submitWithIds, dirtyWriteForms } = options;
+  if (action.kind === "navigate" || action.kind === "download") return undefined;
+  if (action.kind === "clientAction") return discardChanges;
+  const isFooterAction = footerActionIds?.has(action.id) === true;
+  const sendsForm = action.kind === "drawer" ? isFooterAction : submitWithIds?.has(action.id);
+  const ownDirtyKey = isFooterAction ? FOOTER_WRITE_FORM_DIRTY_KEY : action.id;
+  const sendsAllDirtyInput = sendsForm === true && noOtherFormIsDirty(dirtyWriteForms, ownDirtyKey);
+  return sendsAllDirtyInput ? undefined : discardChanges;
+}
+
+function recordConfirm(action: ListRowAction, options: RecordActionOptions) {
   const { record, translate } = options;
-  const confirm = withDiscardHint(
-    action.confirm !== undefined ? resolveRowText(action.confirm, translate, record) : undefined,
-    discardChanges,
-  );
-  // The discard label wins: the action then also throws away the unsaved input.
-  const confirmLabel =
-    discardChanges?.confirmLabel ??
-    (action.confirmLabel !== undefined ? translate(action.confirmLabel) : undefined);
+  const own: Pick<RenderEditAction, "confirm" | "confirmLabel" | "confirmTitle"> =
+    isConfirmableAction(action)
+      ? actionConfirm(action, translate, (text) => resolveRowText(text, translate, record))
+      : {};
+  const discard = discardChangesOf(action, options);
+  if (discard === undefined) return own;
   return {
-    ...recordActionBase(action, options, actionIcon),
-    ...(confirm !== undefined && { confirm }),
-    ...(confirmLabel !== undefined && { confirmLabel }),
-    ...(action.confirmTitle !== undefined && {
-      confirmTitle: resolveRowText(action.confirmTitle, translate, record),
-    }),
-    ...(action.typeToConfirm !== undefined && {
-      typeToConfirm: typeToConfirmText(action.typeToConfirm, record),
-    }),
+    ...own,
+    // The action's own confirm text stays first; both show in the single confirm dialog.
+    confirm: own.confirm === undefined ? discard.confirm : `${own.confirm}\n\n${discard.confirm}`,
+    // The discard label wins: the action then also throws away the unsaved input.
+    confirmLabel: discard.confirmLabel,
   };
 }
 
-function buildDownloadRecordAction(
+function downloadPress(
   action: RowActionDownload,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction | undefined {
-  const { record, translate, dispatcher, downloadUrl } = options;
+  { record, translate, dispatcher, downloadUrl, defaultWritePayloadId }: RecordActionOptions,
+): PressHandler | undefined {
   // Without a browser download (native) or a dispatcher the action is not shown.
   if (dispatcher === undefined || downloadUrl === undefined) return undefined;
-  const payload = actionPayload(
-    action.payload,
-    record,
-    options.defaultWritePayloadId ?? record["id"],
-  );
-  return {
-    ...recordActionBase(action, options, actionIcon ?? "download"),
-    confirmRequired: false,
-    onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
-  };
+  const payload = actionPayload(action.payload, record, defaultWritePayloadId ?? record["id"]);
+  return () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl);
 }
 
 // Entity delete handler QN: `<feature>:write:<entity>:delete` (see
@@ -231,53 +181,31 @@ function validatedWriteForm(
   return form;
 }
 
-// An action that submits a writeForm sends that form's typed input, so it asks only when another
-// writeForm on the page holds input the reload would drop.
-function writeDiscardChanges(
+function writePress(
   action: RowActionWriteHandler,
   options: RecordActionOptions,
-): DiscardChanges | undefined {
-  const ownDirtyKey =
-    options.footerActionIds?.has(action.id) === true ? FOOTER_WRITE_FORM_DIRTY_KEY : action.id;
-  const sendsAllDirtyInput =
-    options.submitWithIds?.has(action.id) === true &&
-    noOtherFormIsDirty(options.dirtyWriteForms, ownDirtyKey);
-  return sendsAllDirtyInput ? undefined : options.discardChanges;
-}
-
-function buildWriteHandlerRecordAction(
-  action: RowActionWriteHandler,
-  options: RecordActionOptions,
-  dispatcher: Dispatcher,
-  actionIcon: IconKey | undefined,
-): RenderEditAction {
-  const { record, translate, onWriteSuccess, onRecordLeft } = options;
-  const discardChanges = writeDiscardChanges(action, options);
+): PressHandler | undefined {
+  const { record, translate, dispatcher, onWriteSuccess, onRecordLeft } = options;
+  if (dispatcher === undefined) return undefined;
   const shownRecordId = options.defaultWritePayloadId ?? record["id"];
-  return {
-    ...confirmablePressAction(action, options, actionIcon, discardChanges),
-    onPress: async () => {
-      const ownPayload = actionPayload(action.payload, record, shownRecordId);
-      const form = validatedWriteForm(action, options);
-      const payload = form === undefined ? ownPayload : { ...ownPayload, ...form.getValues() };
-      const result = await dispatcher.write(action.handler, payload);
-      if (!result.isSuccess) {
-        throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
-      }
-      if (action.successMessage !== undefined) {
-        options.clientActions?.notify?.({
-          tone: "success",
-          text: resolveRowText(action.successMessage, translate, record),
-        });
-      }
-      form?.rebase();
-      const deletedShownRecord = deletesShownRecord(action, payload, shownRecordId);
-      if (onRecordLeft !== undefined && (action.redirect !== undefined || deletedShownRecord)) {
-        onRecordLeft(action, result.data, deletedShownRecord);
-      } else {
-        await onWriteSuccess();
-      }
-    },
+  return async () => {
+    const ownPayload = actionPayload(action.payload, record, shownRecordId);
+    const form = validatedWriteForm(action, options);
+    const payload = form === undefined ? ownPayload : { ...ownPayload, ...form.getValues() };
+    const result = successOrThrow(await dispatcher.write(action.handler, payload), translate);
+    if (action.successMessage !== undefined) {
+      options.clientActions?.notify?.({
+        tone: "success",
+        text: resolveRowText(action.successMessage, translate, record),
+      });
+    }
+    form?.rebase();
+    const deletedShownRecord = deletesShownRecord(action, payload, shownRecordId);
+    if (onRecordLeft !== undefined && (action.redirect !== undefined || deletedShownRecord)) {
+      onRecordLeft(action, result.data, deletedShownRecord);
+    } else {
+      await onWriteSuccess();
+    }
   };
 }
 
@@ -287,51 +215,47 @@ export type RecordLeftHandler = (
   deletedShownRecord: boolean,
 ) => void;
 
-function buildClientRecordAction(
+function clientPress(
   action: RowActionClientAction,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction {
-  const { record, translate, onWriteSuccess, defaultWritePayloadId, clientActions } = options;
-  return {
-    ...confirmablePressAction(action, options, actionIcon, options.discardChanges),
-    onPress: async () => {
-      const succeeded = await runClientAction({
-        action,
-        payload: actionPayload(action.payload, record, defaultWritePayloadId ?? record["id"]),
-        runtime: clientActions,
-        translate,
-      });
-      if (succeeded) await onWriteSuccess();
-    },
+  { record, translate, onWriteSuccess, defaultWritePayloadId, clientActions }: RecordActionOptions,
+): PressHandler {
+  return async () => {
+    const succeeded = await runClientAction({
+      action,
+      payload: actionPayload(action.payload, record, defaultWritePayloadId ?? record["id"]),
+      runtime: clientActions,
+      translate,
+    });
+    if (succeeded) await onWriteSuccess();
   };
 }
 
-function buildRecordAction(
-  action: RowAction | RowActionDownload,
+function pressHandlerOf(
+  action: ListRowAction,
   options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction | undefined {
-  if (action.kind === "navigate") return buildNavigateRecordAction(action, options, actionIcon);
-  if (action.kind === "drawer") return buildDrawerRecordAction(action, options, actionIcon);
-  if (action.kind === "download") return buildDownloadRecordAction(action, options, actionIcon);
-  if (action.kind === "clientAction") return buildClientRecordAction(action, options, actionIcon);
-  // writeHandler — skip without a dispatcher instead of crashing.
-  if (options.dispatcher === undefined) return undefined;
-  return buildWriteHandlerRecordAction(action, options, options.dispatcher, actionIcon);
+): PressHandler | undefined {
+  switch (action.kind) {
+    case "navigate":
+      return navigatePress(action, options);
+    case "drawer":
+      return drawerPress(action, options);
+    case "download":
+      return downloadPress(action, options);
+    case "clientAction":
+      return clientPress(action, options);
+    default:
+      return writePress(action, options);
+  }
 }
 
 type RecordActionOptions = {
-  readonly actions: readonly (RowAction | RowActionDownload)[];
+  readonly actions: readonly ListRowAction[];
   readonly record: Readonly<Record<string, unknown>>;
   readonly translate: Translate;
   readonly nav: NavApi;
   readonly host: ReturnHost | undefined;
   readonly dispatcher: Dispatcher | undefined;
-  readonly openDrawer: (
-    action: RowActionDrawer,
-    initialValues: Readonly<Record<string, unknown>> | undefined,
-  ) => void;
+  readonly openDrawer: OpenDrawer;
   /** Called after a writeHandler action succeeds (refetch/reload). */
   readonly onWriteSuccess: () => void | Promise<void>;
   /** Called INSTEAD of `onWriteSuccess` when a writeHandler action succeeds
@@ -373,12 +297,13 @@ type RecordActionOptions = {
 };
 
 function recordActionIcon(
-  action: RowAction | RowActionDownload,
+  action: ListRowAction,
   declaredIconsOnly: boolean | undefined,
 ): IconKey | undefined {
   const textOnly =
     declaredIconsOnly === true && action.icon === undefined && action.display !== "icon";
-  return textOnly ? undefined : resolveActionIcon(action.id, action.icon);
+  if (!textOnly) return actionIconOf(action);
+  return action.kind === "download" ? "download" : undefined;
 }
 
 // Shared builder for a RowAction[] evaluated against one "record"
@@ -393,10 +318,21 @@ export function buildRecordActions(
   const { record, translate, declaredIconsOnly } = options;
   const out = options.actions.flatMap((action): RenderEditAction[] => {
     if (action.visible !== undefined && !evalFieldCondition(action.visible, record)) return [];
-    const actionIcon = recordActionIcon(action, declaredIconsOnly);
-    const built = buildRecordAction(action, options, actionIcon);
-    if (built === undefined) return [];
-    return [{ ...built, ...recordActionDisabled(action, record, translate) }];
+    const onPress = pressHandlerOf(action, options);
+    if (onPress === undefined) return [];
+    const label = resolveRowText(action.label, translate, record);
+    return [
+      {
+        ...actionFace(action, label, recordActionIcon(action, declaredIconsOnly)),
+        ...recordConfirm(action, options),
+        ...(isConfirmableAction(action) &&
+          action.typeToConfirm !== undefined && {
+            typeToConfirm: typeToConfirmText(action.typeToConfirm, record),
+          }),
+        onPress,
+        ...recordActionDisabled(action, record, translate),
+      },
+    ];
   });
   return out.length > 0 ? out : undefined;
 }

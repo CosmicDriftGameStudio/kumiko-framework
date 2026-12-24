@@ -179,6 +179,7 @@ export function createSignatureSignerEntity(
     table: "read_signature_signers",
     description:
       "One person who has to sign a signature request, with their way of signing (in person or link), the signature image and the audit values stored when they signed or declined; name, email, image, IP address and user agent are the signer's personal data.",
+    keyDiesWithRow: true,
     retention: { keepFor: retention.keepFor, strategy: "hardDelete", reference: "createdAt" },
     fields: {
       requestId: createTextField({

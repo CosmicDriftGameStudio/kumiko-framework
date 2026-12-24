@@ -18,11 +18,10 @@ import {
   type HandlerContext,
   type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { normalizeEmail, resolveHandlerMailLocale } from "../../shared/index.ts";
+import { normalizeEmail, resolveHandlerMailLocale, unprocessable } from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
 import { type AuthUserRow, parseAuthUserRow } from "../auth-user-row.ts";
 import { AUTH_EMAIL_PAYLOAD_RATE_LIMITS } from "../email-rate-limits.ts";
@@ -137,11 +136,7 @@ export function createTokenRequestHandler<TName extends string, TSuccessKind ext
       if (!opts.hmacSecret) {
         // Feature-factory guards this at boot; defensive here for lazy-
         // provided secrets that show up empty at runtime.
-        return writeFailure(
-          new UnprocessableError(spec.notConfiguredError, {
-            i18nKey: spec.notConfiguredI18nKey,
-          }),
-        );
+        return unprocessable(spec.notConfiguredError, spec.notConfiguredI18nKey);
       }
 
       const systemUser = createSystemUser(event.user.tenantId);

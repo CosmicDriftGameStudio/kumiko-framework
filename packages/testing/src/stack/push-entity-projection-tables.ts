@@ -1,11 +1,11 @@
 // @runtime dev
 import type { ColumnMeta, DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { tableExists } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import {
   addMissingColumns,
   addMissingIndexes,
-  columnNamesOf,
+  columnNamesByPublicTable,
+  relationNamesInPublicSchema,
   schemaTableName,
   tableToMeta,
   unsafePushTables,
@@ -21,13 +21,22 @@ function ddlDbOf(stack: DbHolder): DbConnection {
 // biome-ignore lint/suspicious/noConsole: stack-internal status logging
 const logInfo = (msg: string): void => console.log(msg);
 
+// Postgres cuts longer identifiers, so the catalog only knows the cut name.
+const MAX_IDENTIFIER_LENGTH = 63;
+const catalogName = (name: string): string => name.slice(0, MAX_IDENTIFIER_LENGTH);
+
+type LiveSchema = {
+  readonly columnsByTable: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly relationNames: ReadonlySet<string>;
+};
+
 /**
  * Push all implicit-projection tables — one per `r.entity()` — that the
  * registry knows about. setupTestStack already handles explicit
  * projections, MSPs, and `r.storeTable()` declarations in its own loop;
  * implicit projections are the missing piece for a fresh boot.
  *
- * Idempotent via `tableExists` so a persistent dev DB
+ * Idempotent via a schema lookup so a persistent dev DB
  * (`KUMIKO_DEV_DB_NAME`) reuses existing tables on reboot. One batched
  * push at the end so drizzle-kit's `generateMigration` runs once over
  * the whole missing set.
@@ -44,17 +53,22 @@ export async function pushEntityProjectionTables(
 ): Promise<void> {
   const seen = new Set<unknown>();
   const missing: Record<string, unknown> = {};
+  const [columnsByTable, relationNames] = await Promise.all([
+    columnNamesByPublicTable(ddlDbOf(stack)),
+    relationNamesInPublicSchema(ddlDbOf(stack)),
+  ]);
+  const live: LiveSchema = { columnsByTable, relationNames };
 
   for (const [projName, proj] of registry.getAllProjections()) {
     if (!proj.isImplicit) continue;
     if (seen.has(proj.table)) continue;
     seen.add(proj.table);
     const physical = schemaTableName(proj.table) ?? tableToMeta(proj.table).tableName;
-    if (!(await tableExists(ddlDbOf(stack), `public.${physical}`))) {
+    if (!live.relationNames.has(catalogName(physical))) {
       missing[projName] = proj.table;
       continue;
     }
-    await syncExistingProjectionTable(stack, physical, proj.table);
+    await syncExistingProjectionTable(stack, live, physical, proj.table);
   }
 
   if (Object.keys(missing).length > 0) {
@@ -71,14 +85,18 @@ function isUnsafeToAutoAdd(col: ColumnMeta): boolean {
 // stays a boot error instead.
 async function syncExistingProjectionTable(
   stack: DbHolder,
+  live: LiveSchema,
   physical: string,
   table: unknown,
 ): Promise<void> {
   const meta = tableToMeta(table);
-  const liveColumns = await columnNamesOf(ddlDbOf(stack), physical);
+  const liveColumns = live.columnsByTable.get(catalogName(physical)) ?? new Set<string>();
+  const missingIndexes = meta.indexes.filter(
+    (idx) => !live.relationNames.has(catalogName(idx.name)),
+  );
   const missingColumns = meta.columns.filter((c) => !liveColumns.has(c.name));
   if (missingColumns.length === 0) {
-    await addMissingIndexes(ddlDbOf(stack), physical, meta.indexes);
+    await addMissingIndexes(ddlDbOf(stack), physical, missingIndexes);
     return;
   }
 
@@ -101,5 +119,5 @@ async function syncExistingProjectionTable(
       `${missingColumns.map((c) => `"${c.name}"`).join(", ")} — adding`,
   );
   await addMissingColumns(ddlDbOf(stack), physical, missingColumns);
-  await addMissingIndexes(ddlDbOf(stack), physical, meta.indexes);
+  await addMissingIndexes(ddlDbOf(stack), physical, missingIndexes);
 }

@@ -1,30 +1,16 @@
-// forget-subject also removes the files bound to the forgotten subject: bytes,
-// derivatives and file_refs rows behind its personal file fields. The entity row
-// stays (crypto-shredding is not deletion); failures fail closed and roll the whole forget back.
+// forget-subject also removes the files bound to the subject: bytes, derivatives and file_refs
+// rows behind its personal file fields. The entity row stays; a failure rolls the forget back.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-
-import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import {
-  createEventStoreExecutor,
-  executeRawQuery,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { executeRawQuery, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { variantSuffix } from "@cosmicdrift/kumiko-framework/derivatives";
 import {
   createEntity,
   createFileField,
   createFilesField,
-  createSystemUser,
   createTextField,
-  defineEntityCreateHandler,
-  defineEntityDeleteHandler,
-  defineEntityDetailHandler,
-  defineEntityUpdateHandler,
   defineFeature,
-  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   bindPendingFileRef,
   createFilesFeature,
@@ -34,88 +20,54 @@ import {
   fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   buildMultipartBody,
+  colleagueOf,
   patchFileInstanceofForBunTest,
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
-  setupTestStackForSuite,
+  updateRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { PURGE_CANDIDATE_PAGE_SIZE } from "../../shared/purge-files-reaching-subject.ts";
-import { SUBJECT_FORGOTTEN_EVENT_NAME } from "../constants.ts";
-import { createCryptoShreddingFeature } from "../feature.ts";
+import { dpo, forgetSuite, forgotten, recordSubject, userSubject } from "./forget-stage.ts";
 
-const FORGET = "crypto-shredding:write:forget-subject";
-const CREATE_DOSSIER = "ff-probe:write:dossier:create";
-const UPDATE_DOSSIER = "ff-probe:write:dossier:update";
-const DETAIL_DOSSIER = "ff-probe:query:dossier:detail";
-const CREATE_KEEPER = "ff-probe:write:keeper:create";
-const CREATE_OWNED = "ff-probe:write:owned-doc:create";
-const CREATE_SOFT_OWNED = "ff-probe:write:soft-owned-doc:create";
-const DELETE_SOFT_OWNED = "ff-probe:write:soft-owned-doc:delete";
 const INTAKE_FORM = "ff-probe:screen:intake-form";
-const KEEP_AS_COVER = "ff-probe:write:keep-as-cover";
-const REASON = "authority request (Art. 17 file purge)";
-const ROLES = { access: { roles: ["Admin", "DataProtectionOfficer"] } } as const;
+const access = { roles: ["Admin", "DataProtectionOfficer"] };
 
-// passport/scans hang off the row's own subject (recordOwned); cover is deliberately not personal.
-const dossierEntity = createEntity({
-  name: "dossier",
-  table: "read_ff_dossier",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    passport: createFileField({ personal: { of: "id" } }),
-    scans: createFilesField({ personal: { of: "id" } }),
-    cover: createFileField(),
-  },
+const label = () => createTextField({ required: true, personal: false, reason: "test_fixture" });
+const ownedFields = () => ({
+  ownerId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
+  contract: createFileField({ personal: { of: "ownerId" } }),
 });
 
-// contract belongs to the user named by ownerId (userOwned); files may come from other uploaders.
-const ownedDocEntity = createEntity({
-  name: "owned-doc",
-  table: "read_ff_owned_doc",
-  fields: {
-    ownerId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
-    contract: createFileField({ personal: { of: "ownerId" } }),
-  },
-});
+const entities = {
+  // passport and scans belong to the row's own subject; cover is deliberately not personal.
+  dossier: createEntity({
+    name: "dossier",
+    table: "read_ff_dossier",
+    fields: {
+      label: label(),
+      passport: createFileField({ personal: { of: "id" } }),
+      scans: createFilesField({ personal: { of: "id" } }),
+      cover: createFileField(),
+    },
+  }),
+  "owned-doc": createEntity({ name: "owned-doc", fields: ownedFields() }),
+  // A soft-deleted row keeps holding its file until it is forgotten for good.
+  "soft-owned-doc": createEntity({
+    name: "soft-owned-doc",
+    softDelete: true,
+    fields: ownedFields(),
+  }),
+  keeper: createEntity({
+    name: "keeper",
+    fields: { label: label(), attachment: createFileField() },
+  }),
+};
 
-// A soft-deleted row keeps holding its file until it is forgotten for good.
-const softOwnedDocEntity = createEntity({
-  name: "soft-owned-doc",
-  table: "read_ff_soft_owned_doc",
-  softDelete: true,
-  fields: {
-    ownerId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
-    contract: createFileField({ personal: { of: "ownerId" } }),
-  },
-});
-
-// Live holder of a file another record is forgotten for; deliberately not personal.
-const keeperEntity = createEntity({
-  name: "keeper",
-  table: "read_ff_keeper",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    attachment: createFileField(),
-  },
-});
-
-const probeFeature = defineFeature("ff-probe", (r) => {
-  r.entity(keeperEntity);
-  r.writeHandler(defineEntityCreateHandler("keeper", keeperEntity, ROLES));
-  r.entity(dossierEntity);
-  r.entity(ownedDocEntity);
-  r.entity(softOwnedDocEntity);
-  r.writeHandler(defineEntityCreateHandler("soft-owned-doc", softOwnedDocEntity, ROLES));
-  r.writeHandler(defineEntityDeleteHandler("soft-owned-doc", softOwnedDocEntity, ROLES));
-  r.writeHandler(defineEntityCreateHandler("dossier", dossierEntity, ROLES));
-  r.writeHandler(defineEntityUpdateHandler("dossier", dossierEntity, ROLES));
-  r.queryHandler(defineEntityDetailHandler("dossier", dossierEntity, ROLES));
-  r.writeHandler(defineEntityCreateHandler("owned-doc", ownedDocEntity, ROLES));
+const probe = defineFeature("ff-probe", (r) => {
+  for (const entity of Object.values(entities)) {
+    r.crud(entity, { write: { access }, read: { access } });
+  }
   r.screen({
     id: "intake-form",
     type: "actionForm",
@@ -124,11 +76,11 @@ const probeFeature = defineFeature("ff-probe", (r) => {
     fields: { attachments: createFilesField() },
     layout: { sections: [{ fields: ["attachments"] }] },
   });
-  // What an actionForm handler does with a kept upload: move it onto the entity's non-personal cover.
+  // What an actionForm handler does with a kept upload: move it onto the non-personal cover.
   r.writeHandler({
     name: "keep-as-cover",
     schema: z.object({ fileRefId: z.string(), entityId: z.string() }),
-    access: { roles: ["Admin", "DataProtectionOfficer"] },
+    access,
     handler: async (event, ctx) => {
       const outcome = await bindPendingFileRef({
         fileRefId: event.payload.fileRefId,
@@ -145,575 +97,310 @@ const probeFeature = defineFeature("ff-probe", (r) => {
   });
 });
 
-const TENANT: TenantId = testTenantId(31);
-const dpo = {
-  id: "dddddddd-dddd-4ddd-8ddd-000000000001",
-  tenantId: TENANT,
-  roles: ["Admin", "DataProtectionOfficer"],
-};
-const foreignUploader = {
-  id: "dddddddd-dddd-4ddd-8ddd-000000000002",
-  tenantId: TENANT,
-  roles: ["Admin"],
-};
-const ownerUserId = "dddddddd-dddd-4ddd-8ddd-000000000003";
-
 const memory = createInMemoryFileProvider();
-let failDeletes = false;
-let failDeletesOfKey: string | undefined;
-// Wraps the in-memory store so a test can make byte deletion (and derivative listing) fail.
+let deleteFails: (key: string) => boolean = () => false;
 const flakyProvider: FileStorageProvider = {
   ...memory,
   delete: async (key) => {
-    if (failDeletes || key === failDeletesOfKey) throw new Error("AccessDenied");
+    if (deleteFails(key)) throw new Error("AccessDenied");
     return memory.delete(key);
   },
 };
 
-const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
-  entityName: "fileRef",
+patchFileInstanceofForBunTest();
+const suite = forgetSuite({
+  probe,
+  features: [createFilesFeature()],
+  files: { storageProvider: flakyProvider },
 });
+const { auditTrail, create, detail, forget, refusal, stack } = suite;
 
-function tableOf(source: string) {
-  for (const proj of stack.registry.getAllProjections().values()) {
-    if (proj.source === source && proj.table) return proj.table;
-  }
-  throw new Error(`${source} table is not registered`);
-}
-
-const stack = setupTestStackForSuite(() => {
-  patchFileInstanceofForBunTest();
-
-  return {
-    features: [createCryptoShreddingFeature(), createFilesFeature(), probeFeature],
-    files: { storageProvider: flakyProvider },
-  };
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [
-    eventsTable,
-    "read_ff_dossier",
-    "read_ff_owned_doc",
-    "read_ff_soft_owned_doc",
-    "read_ff_keeper",
-    fileRefsTable,
-  ]);
+beforeEach(() => {
   memory.clear();
-  failDeletes = false;
-  failDeletesOfKey = undefined;
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
+  deleteFails = () => false;
 });
 
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
-});
+const uploader = colleagueOf(dpo, ["Admin"]);
+const owner = userSubject(crypto.randomUUID());
+const otherOwner = userSubject(crypto.randomUUID());
 
-type Uploader = typeof dpo;
+type StoredFile = { readonly id: string; readonly key: string };
 
-async function upload(
-  as: Uploader,
-  entityType: string | undefined,
-  fieldName?: string,
-  actionForm?: string,
-): Promise<string> {
+const fileRef = (id: string) => fetchOne<{ storageKey: string }>(stack.db, fileRefsTable, { id });
+
+async function upload(form: Record<string, string>, as = uploader): Promise<StoredFile> {
+  const formData = new FormData();
+  for (const [name, value] of Object.entries(form)) formData.append(name, value);
+  const pdf = new File([Buffer.from("%PDF-1.4 minimal")], "doc.pdf", { type: "application/pdf" });
+  formData.append("file", pdf);
+  const { body, contentType } = await buildMultipartBody(formData);
   const token = await stack.jwt.sign(as);
-  const fd = new FormData();
-  if (entityType !== undefined) fd.append("entityType", entityType);
-  if (actionForm !== undefined) fd.append("actionForm", actionForm);
-  if (fieldName !== undefined) fd.append("fieldName", fieldName);
-  fd.append(
-    "file",
-    new File([Buffer.from("%PDF-1.4 minimal")], "doc.pdf", { type: "application/pdf" }),
-  );
-  const { body, contentType } = await buildMultipartBody(fd);
-  const res = await stack.app.request("/api/files", {
+  const response = await stack.app.request("/api/files", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
     body,
   });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { id: string }).id;
+  expect(response.status).toBe(201);
+  const { id }: { id: string } = await response.json();
+  return { id, key: String((await fileRef(id))?.storageKey) };
 }
 
-async function storageKeyOf(fileRefId: string): Promise<string> {
-  const rows = await selectMany<{ storageKey: string }>(stack.db, fileRefsTable, { id: fileRefId });
-  return String(rows[0]?.storageKey);
+const uploadContract = (as = uploader) =>
+  upload({ entityType: "owned-doc", fieldName: "contract" }, as);
+
+async function stateOf({ id, key }: StoredFile): Promise<string> {
+  const bytes = await memory.exists(key);
+  const row = Boolean(await fileRef(id));
+  if (bytes && row) return "kept";
+  if (bytes) return "bytes without row";
+  return row ? "row without bytes" : "gone";
 }
 
-async function fileRefExists(id: string): Promise<boolean> {
-  return (await selectMany(stack.db, fileRefsTable, { id })).length > 0;
-}
-
-type SeededDossier = {
-  readonly id: string;
-  readonly passportId: string;
-  readonly scanId: string;
-  readonly coverId: string;
-  readonly passportKey: string;
-  readonly scanKey: string;
-  readonly coverKey: string;
-  readonly thumbKey: string;
-};
-
-async function seedDossier(label: string): Promise<SeededDossier> {
-  const passportId = await upload(dpo, "dossier", "passport");
-  const scanId = await upload(dpo, "dossier", "scans");
-  const coverId = await upload(dpo, "dossier", "cover");
-  const created = await stack.http.writeOk<{ id: string }>(
-    CREATE_DOSSIER,
-    { label, passport: passportId, scans: [scanId], cover: coverId },
-    dpo,
+const statesOf = async (files: Readonly<Record<string, StoredFile>>) =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(files).map(async ([name, file]) => [name, await stateOf(file)] as const),
+    ),
   );
-  const passportKey = await storageKeyOf(passportId);
-  const thumbKey = deriveKey(passportKey, variantSuffix("thumb", { maxEdge: 256 }));
-  await memory.write(thumbKey, new Uint8Array([9]), "image/jpeg");
-  return {
-    id: created.id,
-    passportId,
-    scanId,
-    coverId,
-    passportKey,
-    scanKey: await storageKeyOf(scanId),
-    coverKey: await storageKeyOf(coverId),
-    thumbKey,
-  };
-}
 
-function forgetRecord(id: string, as: Uploader = dpo) {
-  return {
-    name: FORGET,
-    payload: { subject: { kind: "record", entity: "dossier", id }, reason: REASON },
-    as,
-  };
-}
+/** Points a stored row at another file, which its own save would refuse as already bound. */
+const repoint = (entityName: keyof typeof entities, id: string, changes: object) =>
+  updateRowViaEventStore(
+    stack.db,
+    { table: suite.tableOf(entityName), entity: entities[entityName], entityName },
+    { id },
+    { ...changes },
+    { tenantId: dpo.tenantId },
+  );
 
-async function forgottenEvents(): Promise<Array<{ payload: Record<string, unknown> }>> {
-  return (await selectMany(stack.db, eventsTable, {
-    type: SUBJECT_FORGOTTEN_EVENT_NAME,
-  })) as Array<{ payload: Record<string, unknown> }>;
-}
+describe("forget-subject for a record removes its files", () => {
+  async function seedDossier() {
+    const uploadTo = (fieldName: string) => upload({ entityType: "dossier", fieldName }, dpo);
+    const [passport, scan, cover] = [
+      await uploadTo("passport"),
+      await uploadTo("scans"),
+      await uploadTo("cover"),
+    ];
+    const id = await create("dossier", {
+      label: "dossier",
+      passport: passport.id,
+      scans: [scan.id],
+      cover: cover.id,
+    });
+    const thumb = {
+      id: passport.id,
+      key: deriveKey(passport.key, variantSuffix("thumb", { maxEdge: 256 })),
+    };
+    await memory.write(thumb.key, new Uint8Array([9]), "image/jpeg");
+    return { id, subject: recordSubject("dossier", id), files: { passport, thumb, scan, cover } };
+  }
 
-describe("crypto-shredding :: forget-subject removes the subject's files", () => {
-  test("record subject: personal single + multi field files, derivative and file_refs rows are gone; non-personal field and other records stay", async () => {
-    const target = await seedDossier("target");
-    const other = await seedDossier("other");
+  const ALL_KEPT = { passport: "kept", thumb: "kept", scan: "kept", cover: "kept" };
+  // The cover field is not tied to the subject: that file belongs to the record, not its person.
+  const PERSONAL_GONE = { passport: "gone", thumb: "gone", scan: "gone", cover: "kept" };
 
-    const spec = forgetRecord(target.id);
-    await stack.http.writeOk(spec.name, spec.payload, spec.as);
+  test("personal files and derivatives go; the cover, the row and other records stay", async () => {
+    const target = await seedDossier();
+    const other = await seedDossier();
 
-    expect(await memory.exists(target.passportKey)).toBe(false);
-    expect(await memory.exists(target.thumbKey)).toBe(false);
-    expect(await memory.exists(target.scanKey)).toBe(false);
-    expect(await fileRefExists(target.passportId)).toBe(false);
-    expect(await fileRefExists(target.scanId)).toBe(false);
+    const subjectKey = await forget(target.subject);
 
-    // Same row, field not tied to the subject: the files belong to the record, not its person.
-    expect(await memory.exists(target.coverKey)).toBe(true);
-    expect(await fileRefExists(target.coverId)).toBe(true);
-
-    for (const key of [other.passportKey, other.thumbKey, other.scanKey, other.coverKey]) {
-      expect(await memory.exists(key)).toBe(true);
-    }
-    expect(await fileRefExists(other.passportId)).toBe(true);
-    expect(await fileRefExists(other.scanId)).toBe(true);
-
-    const events = await forgottenEvents();
-    expect(events).toHaveLength(1);
-    expect(events[0]?.payload["subjectKey"]).toBe(`record:dossier:${target.id}`);
-    expect(events[0]?.payload["cleanupError"]).toBeUndefined();
-
-    // The entity row stays: record what the single-file column and a detail read give afterwards.
-    const detail = await stack.http.queryOk<{ id: string; passport: unknown }>(
-      DETAIL_DOSSIER,
-      { id: target.id },
-      dpo,
-    );
-    expect(detail.id).toBe(target.id);
+    expect(subjectKey).toBe(`record:dossier:${target.id}`);
+    expect(await statesOf(target.files)).toEqual(PERSONAL_GONE);
+    expect(await statesOf(other.files)).toEqual(ALL_KEPT);
+    expect(await auditTrail()).toEqual([forgotten(subjectKey)]);
+    expect((await detail("dossier", target.id))["id"]).toBe(target.id);
   });
 
-  test("a purged file that another record's live file column still holds survives and is rebound to that holder", async () => {
-    const target = await seedDossier("target");
-    const ownKeeperFileId = await upload(dpo, "keeper", "attachment");
-    const keeper = await stack.http.writeOk<{ id: string }>(
-      CREATE_KEEPER,
-      { label: "keeper", attachment: ownKeeperFileId },
-      dpo,
-    );
-    const [keeperRow] = await selectMany<{ version: number }>(stack.db, tableOf("keeper"), {
-      id: keeper.id,
-    });
-    const tdb = createTenantDb({
-      db: stack.db,
-      tenantId: TENANT,
-      mode: "system",
-      reason: "test points a live record at a file the forgotten record's field was bound to",
-    });
-    const keeperExecutor = createEventStoreExecutor(tableOf("keeper"), keeperEntity, {
-      entityName: "keeper",
-    });
-    const repointed = await keeperExecutor.update(
-      { id: keeper.id, version: keeperRow?.version, changes: { attachment: target.passportId } },
-      createSystemUser(TENANT),
-      tdb,
-    );
-    expect(repointed.isSuccess).toBe(true);
+  test("a file that another live record also holds stays and is bound to that record", async () => {
+    const { subject, files } = await seedDossier();
+    const attachment = await upload({ entityType: "keeper", fieldName: "attachment" }, dpo);
+    const keeperId = await create("keeper", { label: "keeper", attachment: attachment.id });
+    await repoint("keeper", keeperId, { attachment: files.passport.id });
 
-    const spec = forgetRecord(target.id);
-    await stack.http.writeOk(spec.name, spec.payload, spec.as);
+    await forget(subject);
 
-    expect(await memory.exists(target.passportKey)).toBe(true);
-    const [ref] = await selectMany(stack.db, fileRefsTable, { id: target.passportId });
-    expect(ref).toMatchObject({
+    expect(await stateOf(files.passport)).toBe("kept");
+    expect(await fileRef(files.passport.id)).toMatchObject({
       entityType: "keeper",
-      entityId: keeper.id,
+      entityId: keeperId,
       fieldName: "attachment",
     });
   });
 
-  test("after forget the record still saves, with or without the purged file field sent back", async () => {
-    const target = await seedDossier("target");
-    const spec = forgetRecord(target.id);
-    await stack.http.writeOk(spec.name, spec.payload, spec.as);
-    expect(await fileRefExists(target.passportId)).toBe(false);
+  test("the record still saves, with or without the purged files sent back", async () => {
+    const { id, subject, files } = await seedDossier();
+    await forget(subject);
+    expect(await stateOf(files.passport)).toBe("gone");
 
-    const currentVersion = async (): Promise<number> =>
-      (await stack.http.queryOk<{ version: number }>(DETAIL_DOSSIER, { id: target.id }, dpo))
-        .version;
-    await stack.http.writeOk(
-      UPDATE_DOSSIER,
-      { id: target.id, version: await currentVersion(), changes: { label: "renamed" } },
-      dpo,
-    );
-    await stack.http.writeOk(
-      UPDATE_DOSSIER,
-      {
-        id: target.id,
-        version: await currentVersion(),
-        changes: { label: "renamed again", passport: target.passportId, scans: [target.scanId] },
-      },
-      dpo,
-    );
-    const detail = await stack.http.queryOk<{ label: string }>(
-      DETAIL_DOSSIER,
-      { id: target.id },
-      dpo,
-    );
-    expect(detail.label).toBe("renamed again");
+    for (const changes of [
+      { label: "renamed" },
+      { label: "renamed again", passport: files.passport.id, scans: [files.scan.id] },
+    ]) {
+      const version = Number((await detail("dossier", id))["version"]);
+      expect((await suite.update("dossier", id, version, changes)).status).toBe(200);
+      expect((await detail("dossier", id))["label"]).toBe(changes.label);
+    }
   });
 
-  test("a storage error fails closed (fileRef and entity row stay, no audit event, handler errors); a retry with working storage finishes the purge", async () => {
-    const target = await seedDossier("target");
-    failDeletes = true;
+  test("a storage error keeps everything and records nothing; a retry finishes", async () => {
+    const { subject, files } = await seedDossier();
+    deleteFails = () => true;
 
-    const spec = forgetRecord(target.id);
-    const err = await stack.http.writeErr(spec.name, spec.payload, spec.as);
-    expect(err.httpStatus).toBeGreaterThanOrEqual(500);
+    expect(await refusal(subject)).toStartWith("50");
+    expect(await statesOf(files)).toEqual(ALL_KEPT);
+    expect(await auditTrail()).toEqual([]);
 
-    expect(await fileRefExists(target.passportId)).toBe(true);
-    expect(await fileRefExists(target.scanId)).toBe(true);
-    expect(await memory.exists(target.passportKey)).toBe(true);
-
-    expect(await forgottenEvents()).toHaveLength(0);
-
-    failDeletes = false;
-    await stack.http.writeOk(spec.name, spec.payload, spec.as);
-    expect(await forgottenEvents()).toHaveLength(1);
-
-    expect(await memory.exists(target.passportKey)).toBe(false);
-    expect(await memory.exists(target.thumbKey)).toBe(false);
-    expect(await memory.exists(target.scanKey)).toBe(false);
-    expect(await fileRefExists(target.passportId)).toBe(false);
-    expect(await fileRefExists(target.scanId)).toBe(false);
-    expect(await memory.exists(target.coverKey)).toBe(true);
+    deleteFails = () => false;
+    const subjectKey = await forget(subject);
+    expect(await statesOf(files)).toEqual(PERSONAL_GONE);
+    expect(await auditTrail()).toEqual([forgotten(subjectKey)]);
   });
 
-  test("a failing owner lookup of the record row fails the forget without an audit event", async () => {
-    const target = await seedDossier("target");
+  test("a failing lookup of the row's owner fails the forget and records nothing", async () => {
+    const { subject, files } = await seedDossier();
     // The lookup reads tenant_id; a missing column stands in for any database error there.
-    await executeRawQuery(
-      stack.db,
-      'ALTER TABLE "read_ff_dossier" RENAME COLUMN "tenant_id" TO "tenant_id_moved"',
-      [],
-    );
-    try {
-      const spec = forgetRecord(target.id);
-      const err = await stack.http.writeErr(spec.name, spec.payload, spec.as);
-      expect(err.httpStatus).toBeGreaterThanOrEqual(500);
-    } finally {
-      await executeRawQuery(
+    const renameColumn = (from: string, to: string) =>
+      executeRawQuery(
         stack.db,
-        'ALTER TABLE "read_ff_dossier" RENAME COLUMN "tenant_id_moved" TO "tenant_id"',
+        `ALTER TABLE "read_ff_dossier" RENAME COLUMN "${from}" TO "${to}"`,
         [],
       );
+    await renameColumn("tenant_id", "tenant_id_moved");
+    try {
+      expect(await refusal(subject)).toStartWith("50");
+    } finally {
+      await renameColumn("tenant_id_moved", "tenant_id");
     }
 
-    expect(await forgottenEvents()).toHaveLength(0);
+    expect(await auditTrail()).toEqual([]);
+    expect(await statesOf(files)).toEqual(ALL_KEPT);
+  });
+});
+
+describe("forget-subject for a user removes the files they own or never bound", () => {
+  const forgetUploader = () => forget(userSubject(uploader.id));
+
+  const createOwned = (
+    { userId: ownerId }: typeof owner,
+    contract: StoredFile,
+    entity = "owned-doc",
+  ) => create(entity, { ownerId, contract: contract.id }, uploader);
+
+  test("a file someone else uploaded for the user goes, files of other users stay", async () => {
+    const files = { own: await uploadContract(), other: await uploadContract() };
+    await createOwned(owner, files.own);
+    await createOwned(otherOwner, files.other);
+
+    await forget(owner);
+
+    expect(await statesOf(files)).toEqual({ own: "gone", other: "kept" });
   });
 
-  test("user subject: a userOwned file uploaded by someone else is removed with the owner's forget; other users' files stay", async () => {
-    const contractId = await upload(foreignUploader, "owned-doc", "contract");
-    const otherContractId = await upload(foreignUploader, "owned-doc", "contract");
-    await stack.http.writeOk(
-      CREATE_OWNED,
-      { ownerId: ownerUserId, contract: contractId },
-      foreignUploader,
-    );
-    await stack.http.writeOk(
-      CREATE_OWNED,
-      { ownerId: "dddddddd-dddd-4ddd-8ddd-0000000000ff", contract: otherContractId },
-      foreignUploader,
-    );
-    const contractKey = await storageKeyOf(contractId);
-    const otherKey = await storageKeyOf(otherContractId);
-
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: ownerUserId }, reason: REASON },
-      dpo,
-    );
-
-    expect(await memory.exists(contractKey)).toBe(false);
-    expect(await fileRefExists(contractId)).toBe(false);
-    expect(await memory.exists(otherKey)).toBe(true);
-    expect(await fileRefExists(otherContractId)).toBe(true);
-  });
-
-  test("user subject: the user's uploads never bound to a record are removed, bound files and other users' pending uploads stay", async () => {
-    const pendingId = await upload(foreignUploader, "owned-doc", "contract");
-    const otherPendingId = await upload(dpo, "owned-doc", "contract");
-    const boundId = await upload(foreignUploader, "owned-doc", "contract");
-    await stack.http.writeOk(
-      CREATE_OWNED,
-      { ownerId: "dddddddd-dddd-4ddd-8ddd-0000000000ff", contract: boundId },
-      foreignUploader,
-    );
-    const pendingKey = await storageKeyOf(pendingId);
-    const otherPendingKey = await storageKeyOf(otherPendingId);
-    const boundKey = await storageKeyOf(boundId);
-
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: foreignUploader.id }, reason: REASON },
-      dpo,
-    );
-
-    expect(await memory.exists(pendingKey)).toBe(false);
-    expect(await fileRefExists(pendingId)).toBe(false);
-    expect(await memory.exists(otherPendingKey)).toBe(true);
-    expect(await fileRefExists(otherPendingId)).toBe(true);
-    expect(await memory.exists(boundKey)).toBe(true);
-    expect(await fileRefExists(boundId)).toBe(true);
-  });
-
-  test("user subject: a pending upload whose bytes cannot be deleted does not keep the user's other pending uploads", async () => {
-    const uploadPending = async () =>
-      storageKeyOf(await upload(foreignUploader, "owned-doc", "contract"));
-    const keys = [await uploadPending(), await uploadPending(), await uploadPending()];
-    const [stuckKey, ...otherKeys] = keys;
-    failDeletesOfKey = stuckKey;
-    const forget = {
-      subject: { kind: "user", userId: foreignUploader.id },
-      reason: REASON,
+  test("uploads the user never bound go; everything in use or of others stays", async () => {
+    const formUpload = () => upload({ fieldName: "attachments", actionForm: INTAKE_FORM });
+    const files = {
+      pending: await uploadContract(),
+      pendingOfDpo: await uploadContract(dpo),
+      bound: await uploadContract(),
+      // No entity field as origin, like a config logo or a server-made file: not a pending upload.
+      withoutOrigin: await upload({}),
+      namedByRow: await uploadContract(),
+      pendingInForm: await formUpload(),
+      movedFromForm: await formUpload(),
     };
+    await createOwned(otherOwner, files.bound);
+    await createOwned(otherOwner, files.namedByRow);
+    await updateRowViaEventStore(
+      stack.db,
+      { table: fileRefsTable, entity: fileRefEntity, entityName: "fileRef" },
+      { id: files.namedByRow.id },
+      { entityId: null },
+      { tenantId: dpo.tenantId },
+    );
+    await stack.http.writeOk(
+      "ff-probe:write:keep-as-cover",
+      { fileRefId: files.movedFromForm.id, entityId: crypto.randomUUID() },
+      uploader,
+    );
 
-    const err = await stack.http.writeErr(FORGET, forget, dpo);
-    expect(err.httpStatus).toBeGreaterThanOrEqual(500);
-    expect(await Promise.all(keys.map((key) => memory.exists(key)))).toEqual([
-      true,
-      ...otherKeys.map(() => false),
-    ]);
+    await forgetUploader();
 
-    failDeletesOfKey = undefined;
-    await stack.http.writeOk(FORGET, forget, dpo);
-    expect(await Promise.all(keys.map((key) => memory.exists(key)))).toEqual(keys.map(() => false));
+    expect(await statesOf(files)).toEqual({
+      pending: "gone",
+      pendingOfDpo: "kept",
+      bound: "kept",
+      withoutOrigin: "kept",
+      namedByRow: "kept",
+      pendingInForm: "gone",
+      movedFromForm: "kept",
+    });
   });
 
-  test("user subject: an unbound upload without an entity field origin (config logo, server-made file) is not a pending upload and stays", async () => {
-    const configOriginId = await upload(foreignUploader, undefined);
-    const pendingFieldId = await upload(foreignUploader, "owned-doc", "contract");
-    const configOriginKey = await storageKeyOf(configOriginId);
-    const pendingFieldKey = await storageKeyOf(pendingFieldId);
+  test("one pending upload that cannot be deleted does not keep the others", async () => {
+    const files = {
+      stuck: await uploadContract(),
+      second: await uploadContract(),
+      third: await uploadContract(),
+    };
+    deleteFails = (key) => key === files.stuck.key;
 
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: foreignUploader.id }, reason: REASON },
-      dpo,
-    );
+    expect(await refusal(userSubject(uploader.id))).toStartWith("50");
+    expect(await statesOf(files)).toEqual({
+      stuck: "kept",
+      second: "row without bytes",
+      third: "row without bytes",
+    });
 
-    expect(await memory.exists(configOriginKey)).toBe(true);
-    expect(await fileRefExists(configOriginId)).toBe(true);
-    expect(await memory.exists(pendingFieldKey)).toBe(false);
-    expect(await fileRefExists(pendingFieldId)).toBe(false);
+    deleteFails = () => false;
+    await forgetUploader();
+    expect(await statesOf(files)).toEqual({ stuck: "gone", second: "gone", third: "gone" });
   });
 
-  test("user subject: an unbound ref that a record's single file column still names is in use and stays", async () => {
-    const heldId = await upload(foreignUploader, "owned-doc", "contract");
-    await stack.http.writeOk(
-      CREATE_OWNED,
-      { ownerId: "dddddddd-dddd-4ddd-8ddd-0000000000ff", contract: heldId },
-      foreignUploader,
-    );
-    const [row] = await selectMany<{ version: number }>(stack.db, fileRefsTable, { id: heldId });
-    const unbound = await fileRefExecutor.update(
-      { id: heldId, version: row?.version, changes: { entityId: null } },
-      createSystemUser(TENANT),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT,
-        mode: "system",
-        reason: "test inspects file rows of the forgotten subject's tenant",
-      }),
-    );
-    expect(unbound.isSuccess).toBe(true);
-    const heldKey = await storageKeyOf(heldId);
-
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: foreignUploader.id }, reason: REASON },
-      dpo,
-    );
-
-    expect(await memory.exists(heldKey)).toBe(true);
-    expect(await fileRefExists(heldId)).toBe(true);
-  });
-
-  test("user subject: an unbound actionForm upload of the user is removed, one the handler moved to a non-personal field stays", async () => {
-    const pendingId = await upload(foreignUploader, undefined, "attachments", INTAKE_FORM);
-    const keptId = await upload(foreignUploader, undefined, "attachments", INTAKE_FORM);
-    await stack.http.writeOk(
-      KEEP_AS_COVER,
-      { fileRefId: keptId, entityId: crypto.randomUUID() },
-      foreignUploader,
-    );
-    const pendingKey = await storageKeyOf(pendingId);
-    const keptKey = await storageKeyOf(keptId);
-
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: foreignUploader.id }, reason: REASON },
-      dpo,
-    );
-
-    expect(await memory.exists(pendingKey)).toBe(false);
-    expect(await fileRefExists(pendingId)).toBe(false);
-    expect(await memory.exists(keptKey)).toBe(true);
-    expect(await fileRefExists(keptId)).toBe(true);
-  });
-  test("user subject: a user owning more records than one candidate page loses every file, not only the first page", async () => {
-    const total = PURGE_CANDIDATE_PAGE_SIZE + 5;
-    const seeded: Array<{ id: string; key: string }> = [];
-    for (let start = 0; start < total; start += 25) {
-      const batch = await Promise.all(
-        Array.from({ length: Math.min(25, total - start) }, async () => {
-          const id = await upload(foreignUploader, "owned-doc", "contract");
-          await stack.http.writeOk(
-            CREATE_OWNED,
-            { ownerId: ownerUserId, contract: id },
-            foreignUploader,
-          );
-          return { id, key: await storageKeyOf(id) };
-        }),
-      );
-      seeded.push(...batch);
+  test("a user with more records than one candidate page loses every file", async () => {
+    const files: StoredFile[] = [];
+    while (files.length < PURGE_CANDIDATE_PAGE_SIZE + 5) {
+      const batch = await Promise.all(Array.from({ length: 25 }, () => uploadContract()));
+      await Promise.all(batch.map((file) => createOwned(owner, file)));
+      files.push(...batch);
     }
 
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: ownerUserId }, reason: REASON },
-      dpo,
-    );
+    await forget(owner);
 
-    for (const { id, key } of seeded) {
-      expect(await memory.exists(key)).toBe(false);
-      expect(await fileRefExists(id)).toBe(false);
-    }
+    expect(new Set(await Promise.all(files.map(stateOf)))).toEqual(new Set(["gone"]));
   });
 
-  const LIVE_OWNED = { name: "owned-doc", entity: ownedDocEntity, create: CREATE_OWNED } as const;
-  const SOFT_OWNED = {
-    name: "soft-owned-doc",
-    entity: softOwnedDocEntity,
-    create: CREATE_SOFT_OWNED,
-  } as const;
-
-  async function createOwnedSharing(
-    ownerIds: readonly [string, string],
-    target: typeof LIVE_OWNED | typeof SOFT_OWNED = LIVE_OWNED,
-  ) {
-    const sharedId = await upload(foreignUploader, target.name, "contract");
-    await stack.http.writeOk(
-      target.create,
-      { ownerId: ownerIds[0], contract: sharedId },
-      foreignUploader,
-    );
-    const ownFileId = await upload(foreignUploader, target.name, "contract");
-    const second = await stack.http.writeOk<{ id: string }>(
-      target.create,
-      { ownerId: ownerIds[1], contract: ownFileId },
-      foreignUploader,
-    );
-    const table = tableOf(target.name);
-    const [secondRow] = await selectMany<{ version: number }>(stack.db, table, { id: second.id });
-    const repointed = await createEventStoreExecutor(table, target.entity, {
-      entityName: target.name,
-    }).update(
-      { id: second.id, version: secondRow?.version, changes: { contract: sharedId } },
-      createSystemUser(TENANT),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT,
-        mode: "system",
-        reason: "test points a second record at the first record's file",
-      }),
-    );
-    expect(repointed.isSuccess).toBe(true);
-    return { sharedId, secondId: second.id };
+  /** Two records holding the same file; the second belongs to `secondOwner`. */
+  async function shareFile(secondOwner: typeof owner, entity: "owned-doc" | "soft-owned-doc") {
+    const uploadTo = () => upload({ entityType: entity, fieldName: "contract" });
+    const shared = await uploadTo();
+    await createOwned(owner, shared, entity);
+    const secondId = await createOwned(secondOwner, await uploadTo(), entity);
+    await repoint(entity, secondId, { contract: shared.id });
+    return { shared, secondId };
   }
 
-  test("user subject: a file held by two of the user's records, one of them soft-deleted, is purged with the erasure", async () => {
-    const { sharedId, secondId } = await createOwnedSharing([ownerUserId, ownerUserId], SOFT_OWNED);
-    await stack.http.writeOk(DELETE_SOFT_OWNED, { id: secondId }, foreignUploader);
-    const sharedKey = await storageKeyOf(sharedId);
+  test("a file held by two records of the user goes, also if one is soft-deleted", async () => {
+    const live = await shareFile(owner, "owned-doc");
+    const deleted = await shareFile(owner, "soft-owned-doc");
+    const response = await suite.delete("soft-owned-doc", deleted.secondId, uploader);
+    expect(response.status).toBe(200);
 
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: ownerUserId }, reason: REASON },
-      dpo,
-    );
+    await forget(owner);
 
-    expect(await memory.exists(sharedKey)).toBe(false);
-    expect(await fileRefExists(sharedId)).toBe(false);
+    expect(await statesOf({ live: live.shared, deleted: deleted.shared })).toEqual({
+      live: "gone",
+      deleted: "gone",
+    });
   });
 
-  test("user subject: a file held by two live records of the user is purged with the erasure", async () => {
-    const { sharedId } = await createOwnedSharing([ownerUserId, ownerUserId]);
-    const sharedKey = await storageKeyOf(sharedId);
+  test("a file also held by another user's record stays and is bound to that record", async () => {
+    const { shared, secondId } = await shareFile(otherOwner, "owned-doc");
 
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: ownerUserId }, reason: REASON },
-      dpo,
-    );
+    await forget(owner);
 
-    expect(await memory.exists(sharedKey)).toBe(false);
-    expect(await fileRefExists(sharedId)).toBe(false);
-  });
-
-  test("user subject: a file also held by another user's record stays and is bound to that record", async () => {
-    const otherOwnerId = "dddddddd-dddd-4ddd-8ddd-000000000004";
-    const { sharedId, secondId } = await createOwnedSharing([ownerUserId, otherOwnerId]);
-    const sharedKey = await storageKeyOf(sharedId);
-
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: ownerUserId }, reason: REASON },
-      dpo,
-    );
-
-    expect(await memory.exists(sharedKey)).toBe(true);
-    const [ref] = await selectMany(stack.db, fileRefsTable, { id: sharedId });
-    expect(ref).toMatchObject({
+    expect(await stateOf(shared)).toBe("kept");
+    expect(await fileRef(shared.id)).toMatchObject({
       entityType: "owned-doc",
       entityId: secondId,
       fieldName: "contract",

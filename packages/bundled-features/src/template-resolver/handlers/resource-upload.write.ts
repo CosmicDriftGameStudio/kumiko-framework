@@ -3,18 +3,14 @@ import {
   defineWriteHandler,
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  NotFoundError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import {
   FileRefTooLargeError,
   fileContextForTenant,
   readFileRefContent,
 } from "../../file-foundation/index.ts";
-import { attachmentFileNameSchema } from "../../shared/index.ts";
+import { attachmentFileNameSchema, unprocessable } from "../../shared/index.ts";
 import {
   type PreparedTemplateFile,
   prepareTemplateResourceBeforeTransaction,
@@ -80,11 +76,10 @@ export function makeResourceUploadWrite(policy: TemplateEditPolicy) {
       const attachmentTarget =
         purpose === "attachment" ? attachmentTargetOf({ templateId, key, fileName }) : null;
       if (purpose === "attachment" && attachmentTarget === null) {
-        return writeFailure(
-          new UnprocessableError(TemplateResolverErrors.attachmentInvalid, {
-            i18nKey: "templateResolver.errors.attachment.invalid",
-            details: { code: "target_required" },
-          }),
+        return unprocessable(
+          TemplateResolverErrors.attachmentInvalid,
+          "templateResolver.errors.attachment.invalid",
+          { code: "target_required" },
         );
       }
       const refused = await refuseTemplateEditById(
@@ -113,11 +108,10 @@ export function makeResourceUploadWrite(policy: TemplateEditPolicy) {
         });
       } catch (cause) {
         if (cause instanceof FileRefTooLargeError) {
-          return writeFailure(
-            new UnprocessableError(TemplateResolverErrors.resourceTooLarge, {
-              i18nKey: "templateResolver.errors.resource.tooLarge",
-              details: { maxBytes, size: cause.size },
-            }),
+          return unprocessable(
+            TemplateResolverErrors.resourceTooLarge,
+            "templateResolver.errors.resource.tooLarge",
+            { maxBytes, size: cause.size },
           );
         }
         throw cause;

@@ -43,16 +43,13 @@ function createLiveFeed(): { subscribe: LiveEventSubscriber; emit: (entity: stri
 
 const nav = { searchParams: {} } as unknown as NavApi;
 
-function screenWith(live: boolean | undefined): ProjectionDetailScreenDefinition {
-  return {
-    id: "run",
-    type: "projectionDetail",
-    query: "readiness:query:probe-run:latest-summary",
-    singleton: true,
-    ...(live !== undefined && { live }),
-    layout: { sections: [] },
-  };
-}
+const runScreen: ProjectionDetailScreenDefinition = {
+  id: "run",
+  type: "projectionDetail",
+  query: "readiness:query:probe-run:latest-summary",
+  singleton: true,
+  layout: { sections: [] },
+};
 
 async function advance(ms: number): Promise<void> {
   await act(async () => {
@@ -60,7 +57,7 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
-function renderDetail(live: boolean | undefined) {
+function renderDetail() {
   let calls = 0;
   const dispatcher = createMockDispatcher({
     query: (async () => {
@@ -77,7 +74,7 @@ function renderDetail(live: boolean | undefined) {
   const hook = renderHook(
     () =>
       useProjectionDetailData({
-        screen: screenWith(live),
+        screen: runScreen,
         nav,
         effectiveEntityId: undefined,
       }),
@@ -94,8 +91,8 @@ describe("projectionDetail live", () => {
     jest.useRealTimers();
   });
 
-  test("by default an entity event refetches the record and reloads the related lists", async () => {
-    const { hook, feed, calls } = renderDetail(undefined);
+  test("an entity event refetches the record and reloads the related lists", async () => {
+    const { hook, feed, calls } = renderDetail();
     await advance(0);
     expect(hook.result.current.reloadNonce).toBe(0);
 
@@ -121,7 +118,7 @@ describe("projectionDetail live", () => {
       () => {
         renders += 1;
         return useProjectionDetailData({
-          screen: screenWith(true),
+          screen: runScreen,
           nav,
           effectiveEntityId: undefined,
         });
@@ -147,19 +144,8 @@ describe("projectionDetail live", () => {
     expect(renders).toBe(rendersBefore);
   });
 
-  test("with live: false an entity event changes nothing", async () => {
-    const { hook, feed, calls } = renderDetail(false);
-    await advance(0);
-
-    feed.emit("probe-run");
-    await advance(LIVE_REFETCH_COALESCE_MS);
-
-    expect(calls()).toBe(1);
-    expect(hook.result.current.reloadNonce).toBe(0);
-  });
-
-  test("with live: false a reload after a write refetches the record and reloads the related lists once", async () => {
-    const { hook, calls } = renderDetail(false);
+  test("a reload after a write refetches the record and reloads the related lists once", async () => {
+    const { hook, calls } = renderDetail();
     await advance(0);
 
     await act(async () => {
@@ -171,7 +157,7 @@ describe("projectionDetail live", () => {
     expect(hook.result.current.reloadNonce).toBe(1);
   });
 
-  test("with live: false a record another hook on the same query loads reseeds the form", async () => {
+  test("a record another hook on the same query loads reseeds the form", async () => {
     let calls = 0;
     const dispatcher = createMockDispatcher({
       query: (async () => {
@@ -179,14 +165,13 @@ describe("projectionDetail live", () => {
         return { isSuccess: true, data: { id: "r1", okCount: calls } } as unknown as QueryResult;
       }) as unknown as QueryFn,
     });
-    const screen = screenWith(false);
     const wrapper = ({ children }: { readonly children: ReactNode }) => (
       <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
     );
     const hook = renderHook(
       () => ({
-        detail: useProjectionDetailData({ screen, nav, effectiveEntityId: undefined }),
-        sibling: useQuery(screen.query, {}),
+        detail: useProjectionDetailData({ screen: runScreen, nav, effectiveEntityId: undefined }),
+        sibling: useQuery(runScreen.query, {}),
       }),
       { wrapper },
     );

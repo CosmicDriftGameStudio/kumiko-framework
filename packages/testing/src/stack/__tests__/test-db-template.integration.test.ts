@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { asRawClient, type DbConnection, tableExists } from "@cosmicdrift/kumiko-framework/db";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  asRawClient,
+  collectTableMetas,
+  type DbConnection,
+  tableExists,
+  writeSnapshotJson,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   createDbConnection,
   listDatabaseNamesWithPrefix,
 } from "@cosmicdrift/kumiko-framework/internal/stack-support";
 import { noteFeature } from "../../__tests__/note-feature.ts";
 import { withEnv } from "../../helpers/with-env.ts";
-import { runWithTestRun } from "../../integration-runner.ts";
+import { runWithAppSchema, runWithTestRun } from "../../integration-runner.ts";
 import {
   adminUrlOf,
   buildTestDbTemplate,
@@ -18,6 +27,7 @@ import {
   testDbTemplatePrefix,
 } from "../db.ts";
 import { setupTestStack } from "../test-stack.ts";
+import { alphaFeature, betaFeature, widerAlphaFeature } from "./app-template-features.ts";
 
 async function templateNamesOfRun(runId: string): Promise<readonly string[]> {
   const admin = createDbConnection({
@@ -82,6 +92,94 @@ describe("setupTestStack inside an integration run", () => {
     } finally {
       await stack.cleanup();
     }
+  });
+});
+
+// A run the size of a real app, started in a directory whose migration snapshot lists alpha and beta.
+async function withAppRun(fileCount: number, run: (runId: string) => Promise<void>): Promise<void> {
+  const cwd = mkdtempSync(join(tmpdir(), "kumiko-app-config-"));
+  const migrations = join(cwd, "kumiko", "migrations");
+  mkdirSync(migrations, { recursive: true });
+  writeSnapshotJson(join(migrations, ".snapshot.json"), {
+    version: 1,
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    tables: collectTableMetas([alphaFeature, betaFeature]),
+  });
+  const files = Array.from({ length: fileCount }, (_, i) => `${i}.integration.test.ts`);
+  try {
+    await runWithTestRun(() =>
+      runWithAppSchema(cwd, files, async () => {
+        await run(runIdOfCurrentRun());
+        return 0;
+      }),
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+async function tablesOfStack(
+  options: Parameters<typeof setupTestStack>[0],
+): Promise<{ readonly alpha: boolean; readonly beta: boolean }> {
+  const stack = await setupTestStack(options);
+  try {
+    return {
+      alpha: await tableExists(stack.db, "public.read_apptpl_alphas"),
+      beta: await tableExists(stack.db, "public.read_apptpl_betas"),
+    };
+  } finally {
+    await stack.cleanup();
+  }
+}
+
+describe("setupTestStack with the app template of a large run", () => {
+  test("stacks with different parts of the app clone one template with the whole schema", async () => {
+    await withAppRun(20, async (runId) => {
+      expect(await tablesOfStack({ features: [alphaFeature] })).toEqual({
+        alpha: true,
+        beta: true,
+      });
+      expect(await tablesOfStack({ features: [betaFeature] })).toEqual({
+        alpha: true,
+        beta: true,
+      });
+      expect(await templateNamesOfRun(runId)).toHaveLength(1);
+    });
+  });
+
+  test("a table that differs from the app or is missing there gets its own template", async () => {
+    await withAppRun(20, async (runId) => {
+      await tablesOfStack({ features: [alphaFeature] });
+      expect(await tablesOfStack({ features: [widerAlphaFeature] })).toEqual({
+        alpha: true,
+        beta: false,
+      });
+      expect(await tablesOfStack({ features: [noteFeature] })).toEqual({
+        alpha: false,
+        beta: false,
+      });
+      expect(await templateNamesOfRun(runId)).toHaveLength(3);
+    });
+  });
+
+  test("entityTables: false stays without the app's entity tables", async () => {
+    await withAppRun(20, async () => {
+      expect(await tablesOfStack({ features: [alphaFeature], entityTables: false })).toEqual({
+        alpha: false,
+        beta: false,
+      });
+    });
+  });
+
+  test("a run below the file threshold builds one template per table list", async () => {
+    await withAppRun(19, async (runId) => {
+      expect(await tablesOfStack({ features: [alphaFeature] })).toEqual({
+        alpha: true,
+        beta: false,
+      });
+      await tablesOfStack({ features: [betaFeature] });
+      expect(await templateNamesOfRun(runId)).toHaveLength(2);
+    });
   });
 });
 

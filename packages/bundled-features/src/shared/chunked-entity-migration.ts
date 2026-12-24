@@ -8,8 +8,9 @@
 //   - nextBatch() returning an empty array ends the run ("done"). Callers
 //     whose batch query re-evaluates (WHERE kek_version != current) converge
 //     naturally; full-scan callers return their one batch, then [].
-//   - migrateRow returns "migrated" | "skipped" (already current, lost a
-//     version_conflict race) | "failed" (counted against maxFailures);
+//   - migrateRow returns "migrated" | "skipped" (already current or deleted, also
+//     after a lost write race, confirmed by reading the row again) | "failed" (counted
+//     against maxFailures);
 //     throws count as "failed" too and go through onRowError.
 //   - Rows that keep failing MAY be re-served by a re-evaluating nextBatch —
 //     the circuit-breaker (maxFailures) is what terminates that loop, same

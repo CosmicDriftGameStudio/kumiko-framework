@@ -104,7 +104,6 @@ function contentForm(
     ),
     successMessage: i18nKey("broadcasts.form.saved"),
     redirect: BroadcastScreens.list,
-    cancelInDrawer: true,
     access: operator,
     dormant: true,
     ...extra,
@@ -147,7 +146,6 @@ function reasonForm(
     submitLabel: i18nKey(`broadcasts.${field}Form.submit`),
     successMessage: i18nKey(`broadcasts.${field}Form.done`),
     redirect: BroadcastScreens.list,
-    cancelInDrawer: true,
     access: operator,
     dormant: true,
   };

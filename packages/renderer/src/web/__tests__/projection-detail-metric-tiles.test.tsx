@@ -1,4 +1,4 @@
-// metricsStyle "tiles": the metrics render as dashboard KPI tiles whose icon chip carries the tone.
+// The metrics render as dashboard KPI tiles whose icon chip carries the tone.
 
 import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -17,7 +17,6 @@ const tilesScreen: ProjectionDetailScreenDefinition = {
   type: "projectionDetail",
   query: "checks:query:run:detail",
   idParam: "id",
-  metricsStyle: "tiles",
   metrics: [
     { field: "okCount", label: "Passed", tone: "ok", icon: "check-circle" },
     { field: "failedCount", label: "Failed", tone: "negative", icon: "x-circle" },

@@ -1,5 +1,5 @@
 import { type AccessRule, defineWriteHandler, isUuid } from "@cosmicdrift/kumiko-framework/engine";
-import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField } from "@cosmicdrift/kumiko-framework/errors";
 import { decryptStoredPii, denyUnlessJoinRowParentVisible } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { USER_FEATURE, userTable } from "../../user/index.ts";
@@ -46,11 +46,7 @@ export function createAddNoteHandler(access: AccessRule, entryExecutor: typeof n
         });
         const memberIds = new Set(memberRows.map((row) => row.userId));
         if (mentionedUserIds.some((userId) => !memberIds.has(userId))) {
-          return writeFailure(
-            new ValidationError({
-              fields: [{ path: "mentions", code: "custom", i18nKey: "errors.validation.custom" }],
-            }),
-          );
+          return failField("mentions", "custom", "errors.validation.custom");
         }
       }
 

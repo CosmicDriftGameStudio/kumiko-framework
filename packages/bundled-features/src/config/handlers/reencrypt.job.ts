@@ -35,7 +35,7 @@ import {
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, VERSION_CONFLICT_CODE } from "@cosmicdrift/kumiko-framework/errors";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createEscapeHatchReporter } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
@@ -157,7 +157,6 @@ export const reencryptJob: JobHandlerFn = async (rawPayload, ctx): Promise<void>
     key: string;
     value: string | null;
     tenantId: string;
-    version: number;
   };
 
   let alreadyCurrent = 0;
@@ -204,6 +203,12 @@ export const reencryptJob: JobHandlerFn = async (rawPayload, ctx): Promise<void>
     return [];
   }
 
+  async function rereadRow(tenantId: TenantId, rowId: string) {
+    const stored = await tdbFor(tenantId).fetchOne<ConfigRow>(configValuesTable, { id: rowId });
+    if (typeof stored?.value !== "string") return "gone";
+    return classifyStoredEnvelope(stored.value, targetVersion);
+  }
+
   async function migrateRow({
     tenantId,
     row,
@@ -236,15 +241,18 @@ export const reencryptJob: JobHandlerFn = async (rawPayload, ctx): Promise<void>
 
     const actor: SessionUser = { id: "system", tenantId, roles: SYSTEM_ROLES };
     const result = await executor.update(
-      { id: row.id, version: row.version, changes: { value: reencrypted } },
+      { id: row.id, changes: { value: reencrypted } },
       actor,
       tdbFor(tenantId),
+      // Earlier events of the row may sit in another tenant's stream, so row.version can miss this
+      // stream's version. `expect` still rejects the write when a config:set changed the value.
+      { skipOptimisticLock: true, expect: { value: row.value } },
     );
 
-    // version_conflict == a concurrent config:set beat us; the row now
-    // holds a fresh envelope written by the set handler — already fine.
     if (!result.isSuccess) {
-      if (result.error.code === VERSION_CONFLICT_CODE) return "skipped";
+      const stored = await rereadRow(tenantId, row.id);
+      if (stored === "current") alreadyCurrent++;
+      if (stored === "current" || stored === "gone") return "skipped";
       ctx.obs.log?.warn?.(`[config:reencrypt] executor rejected row ${row.id}`, {
         code: result.error.code,
       });

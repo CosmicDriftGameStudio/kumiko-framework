@@ -3,6 +3,7 @@
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   schemaTableName,
+  truncateTablesContinueIdentity,
   truncateTablesRestartIdentity,
 } from "@cosmicdrift/kumiko-framework/internal/stack-support";
 import type { EventDispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
@@ -24,7 +25,7 @@ function tableNameOf(table: unknown): string {
  * rebuilding it.
  */
 export async function resetEventStore(
-  stack: { db: DbConnection; eventDispatcher?: EventDispatcher },
+  stack: { db: DbConnection; eventDispatcher?: EventDispatcher; jobRunner?: unknown },
   extraTables: readonly (unknown | string)[] = [],
 ): Promise<void> {
   const frameworkTables = [
@@ -36,7 +37,11 @@ export async function resetEventStore(
   ];
   const extraNames = extraTables.map((t) => (typeof t === "string" ? t : tableNameOf(t)));
   const truncateAndReregister = async (): Promise<void> => {
-    await truncateTablesRestartIdentity(stack.db, [...frameworkTables, ...extraNames]);
+    // A job queue silently drops an event-triggered job whose event id it has seen before.
+    const truncate = stack.jobRunner
+      ? truncateTablesContinueIdentity
+      : truncateTablesRestartIdentity;
+    await truncate(stack.db, [...frameworkTables, ...extraNames]);
     await stack.eventDispatcher?.ensureRegistered();
   };
   // The dispatcher's own timer/LISTEN must not start a pass between the

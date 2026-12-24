@@ -1,7 +1,8 @@
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { isSelfPiiField } from "../../crypto/is-self-pii-field.ts";
 import { isRecordKeyedField } from "../../crypto/subject-resolver.ts";
-import type { ResolvedPiiFlags } from "../types/fields.ts";
+import { parseRefTargetEntityName } from "../parse-ref-target.ts";
+import type { EntityDefinition, ResolvedPiiFlags } from "../types/fields.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { ENTITY_DECLARATION_RULES } from "./entity-declaration-rules.ts";
@@ -125,14 +126,17 @@ export function validateEntityTenantRef(feature: FeatureDefinition): void {
   }
 }
 
+function hasOwnKey(entity: EntityDefinition): boolean {
+  return Object.values(entity.fields).some(
+    (field) => isSelfPiiField(field) || isRecordKeyedField(field),
+  );
+}
+
 export function validateForgetWithSubject(feature: FeatureDefinition): void {
   for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
     if (entity.forgetWithSubject !== true) continue;
 
-    const hasSubjectField = Object.values(entity.fields).some(
-      (field) => isSelfPiiField(field) || isRecordKeyedField(field),
-    );
-    if (!hasSubjectField) {
+    if (!hasOwnKey(entity)) {
       throw bootRuleError(ENTITY_DECLARATION_RULES.forgetWithSubjectWithoutSubjectField, {
         message: `[Feature ${feature.name}] entity "${entityName}" declares forgetWithSubject but has no personal: "self" or record-keyed field — no forget can name its row as a subject. Give the entity a personal: "self" or personal: { of: "id" } field, or remove forgetWithSubject.`,
       });
@@ -141,6 +145,53 @@ export function validateForgetWithSubject(feature: FeatureDefinition): void {
     if (entity.retention?.strategy === "blockDelete") {
       throw bootRuleError(ENTITY_DECLARATION_RULES.forgetWithSubjectBlockDelete, {
         message: `[Feature ${feature.name}] entity "${entityName}" declares forgetWithSubject and retention.strategy "blockDelete" — a forget would have to delete a row the retention policy forbids deleting. Remove forgetWithSubject, or choose a retention strategy that allows deleting the row.`,
+      });
+    }
+  }
+}
+
+// Fields encrypted under user:<id of a row of entityName>. Only a reference names its target entity.
+function fieldsKeyedByRowOf(
+  entityName: string,
+  features: readonly FeatureDefinition[],
+): readonly string[] {
+  return features.flatMap((feature) =>
+    Object.entries(feature.entities ?? {}).flatMap(([holderName, { fields }]) =>
+      Object.entries(fields).flatMap(([fieldName, field]) => {
+        const ownerField = "userOwned" in field ? field.userOwned?.ownerField : undefined;
+        const owner = ownerField === undefined ? undefined : fields[ownerField];
+        return owner?.type === "reference" && parseRefTargetEntityName(owner.entity) === entityName
+          ? [
+              `[Feature ${feature.name}] entity "${holderName}" field "${fieldName}" (personal: { of: "${ownerField}" })`,
+            ]
+          : [];
+      }),
+    ),
+  );
+}
+
+export function validateKeyDiesWithRow(
+  feature: FeatureDefinition,
+  features: readonly FeatureDefinition[],
+): void {
+  for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
+    if (entity.keyDiesWithRow !== true) continue;
+    const where = `[Feature ${feature.name}] entity "${entityName}" declares keyDiesWithRow`;
+
+    if (!hasOwnKey(entity)) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.keyDiesWithRowWithoutOwnKey, {
+        message: `${where} but has no personal: "self" or record-keyed field, so its row has no key that could be destroyed. Give the entity a personal: "self" or personal: { of: "id" } field, or remove keyDiesWithRow.`,
+      });
+    }
+    if (entity.retention?.strategy === "blockDelete") {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.keyDiesWithRowBlockDelete, {
+        message: `${where} and retention.strategy "blockDelete", but destroying the key makes the data unreadable that the retention policy keeps. Remove keyDiesWithRow, or choose a retention strategy that allows deleting the row.`,
+      });
+    }
+    const sharedWith = fieldsKeyedByRowOf(entityName, features);
+    if (sharedWith.length > 0) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.keyDiesWithRowSharedKey, {
+        message: `${where}, but its key "user:<id>" also encrypts ${sharedWith.join(", ")}. Forgetting the row would make that data unreadable. Remove keyDiesWithRow, or give those fields another personal stance.`,
       });
     }
   }

@@ -26,6 +26,8 @@ type ScreenListTableArgs = {
   readonly translate: Translate;
   /** Columns that name records of other entities: a grouped list compares when one of them changes. */
   readonly referenceLinks?: readonly ReferenceLink[];
+  /** List state outside the URL that "reset all" covers too. */
+  readonly local?: { readonly atDefault: boolean; readonly reset: () => void };
 };
 
 export type ScreenListTable = {
@@ -47,6 +49,7 @@ export function useScreenListTable({
   paging,
   translate,
   referenceLinks,
+  local,
 }: ScreenListTableArgs): ScreenListTable {
   const { id: screenId, table, columns } = screen;
   const store = useListStateStore();
@@ -70,6 +73,7 @@ export function useScreenListTable({
     table,
     schemaColumns,
     url: { screenId },
+    ...(local !== undefined && { local }),
     exportSource,
   });
   const aggregates = useListAggregates({

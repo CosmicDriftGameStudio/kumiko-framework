@@ -11,6 +11,7 @@ function buildMultipartBody(fd: FormData): Promise<{ body: BodyInit; contentType
 function burst(stack: { dbPoolMax: number; }, count: number, request: (index: number) => Promise<Response>): Promise<BurstResult>;
 function captureClosedConnectionError(url?: string): Promise<unknown>;
 function clearTables(db: AnyDb, tables: ClearableTable[]): Promise<void>; // Delete all rows from each table (order preserved — FK-sensitive callers order explicitly).
+function colleagueOf(user: SessionUser, roles?: string[]): SessionUser; // Another user in the tenant of `user`.
 function consoleCallsFromNamespace(spy: ConsoleSpyLike, namespace: string): ReadonlyArray<ReadonlyArray<unknown>>;
 function consoleCallsMentioning(spy: ConsoleSpyLike, fragment: string): ReadonlyArray<ReadonlyArray<unknown>>;
 function createBarrier(options: { expected: number; timeoutMs?: number; }): Barrier;
@@ -37,6 +38,7 @@ function deleteRowViaEventStore(db: DbConnection, target: EventStoreWriteTarget,
 function deleteRows(db: AnyDb, table: SeedTable, where: WhereObject, options?: SeedOptions): Promise<number>;
 function deleteRowsViaEventStore(db: DbConnection, target: EventStoreWriteTarget, where: WhereObject, scope?: EventStoreWriteScope): Promise<void>; // Deletes every row matching `where`, each through its own event-store delete.
 function describeFileProviderContract(name: string, factory: () => FileStorageProvider | Promise<FileStorageProvider>): void;
+function emptyStackBeforeEachTest(stack: TestStack): void; // Empties the event store and every projection and store table before each test.
 function expectError(result: WriteResult, matcher?: string): asserts result is { isSuccess: false; error: WriteErrorInfo; };
 function expectErrorIncludes(err: WriteErrorInfo | string | null | undefined, substring: string): void;
 function expectRoleRestrictedHandlersDenyForeignRole(stack: Pick<TestStack, "registry" | "http">, options?: { minimumHandlerCount?: number; probeUser?: SessionUser; }): Promise<CheckedHandlerCounts>; // Contract test: every role-restricted write/query handler in the stack rejects a signed-in caller who holds none of its roles with 403 access_denied, over real HTTP.
@@ -50,30 +52,37 @@ function getSetCookies(res: Response): Map<string, ParsedSetCookie>;
 function isRealProviderRun(env?: Readonly<Record<string, string | undefined>>): boolean;
 function liveMeiliConnection(): LiveMeiliConnection;
 function meiliAvailable(): Promise<boolean>;
+function outcomeOf(response: Response): Promise<string>; // "200", or the status with the refusal: "429 cap_exceeded", "422 already_settled".
 function patchFileInstanceofForBunTest(): void; // Patches File[Symbol.hasInstance] so that cross-realm Blob objects returned by Hono's parseBody() pass `instanceof File` checks in bun:test.
+function probeWriteHandler<S extends z.ZodType>(name: string, schema: S, run: (ctx: Parameters<WriteHandlerDef["handler"]>[1], payload: z.infer<S>, user: SessionUser) => Promise<unknown>, roles?: string[]): WriteHandlerDef; // A write handler that only runs `run` and answers with what it returns.
 function readSseFrames(response: Response, options: ReadSseFramesOptions): Promise<SseFrame[]>;
 function requireRealProviders(): void;
 function resetTestTables(db: AnyDb, tables: ClearableTable[]): Promise<void>; // Alias — same as clearTables, reads better in beforeEach.
 function rolesOf(access: AccessRule | undefined): string[];
 function runInRowLevelSecurityScope<T>(scope: RowLevelSecurityScope, fn: () => T): T;
 function runInSystemRowLevelSecurityScope<T>(reason: string, fn: () => T): T;
+function runJob(stack: TestStack, name: string, payload?: Record<string, unknown>, meta?: JobMeta): Promise<void>; // Starts a job of a stack set up with `jobs` and waits until it and everything it triggered is done.
 function seedRow<TRow = unknown>(db: AnyDb, table: SeedTable, values: Record<string, unknown>, options?: SeedOptions): Promise<TRow | undefined>;
 function seedRowViaEventStore(db: DbConnection, table: EventStoreWriteTarget["table"], values: Readonly<Record<string, unknown>>): Promise<void>;
 function seedRows<TRow = unknown>(db: AnyDb, table: SeedTable, rows: ReadonlyArray<Record<string, unknown>>, options?: SeedOptions): Promise<TRow[]>;
 function seedRowsViaEventStore(db: DbConnection, table: EventStoreWriteTarget["table"], rows: ReadonlyArray<Readonly<Record<string, unknown>>>): Promise<void>;
 function setupTestStackForSuite(options: () => TestStackOptions | Promise<TestStackOptions>): TestStack;
 function sleep(ms: number): Promise<unknown>;
+function storedEvents(db: DbRunner, where: WhereObject): Promise<StoredTestEvent[]>; // Stored events, oldest first, e.g. `storedEvents(stack.db, { aggregateId })`.
+function subjectKeysForEachTest(): { createKey: (subject: SubjectId) => Promise<void>; keyState(subject: SubjectId): Promise<"usable" | "erased">; }; // Subject keys in memory, new for every test and switched off after it.
 function tenantRowLevelSecurityScope(tenantId: TenantId): RowLevelSecurityScope;
 function terminateBackendsByApplicationName(admin: AdminClient, applicationName: string): Promise<void>;
 function testDatabaseUrl(): string;
 function updateRowViaEventStore(db: DbConnection, target: EventStoreWriteTarget, where: WhereObject, changes: Readonly<Record<string, unknown>>, scope?: EventStoreWriteScope): Promise<void>;
 function updateRows<TRow = unknown>(db: AnyDb, table: SeedTable, set: Record<string, unknown>, where: WhereObject, options?: SeedOptions): Promise<TRow[]>;
+function userOfNewTenant(roles?: string[]): SessionUser; // A user in a tenant of its own per call: tests share one stack and never see each other's rows.
 function waitFor(fn: () => void | boolean | Promise<void | boolean>, options?: { delays?: number[]; }): Promise<void>; // Polls a condition with escalating timeouts.
 function withBootValidatorFixture(features: FeatureDefinition[]): FeatureDefinition[]; // Test-fixture helper: satisfy entityList + i18n boot rules without bloating every makeFeature.
 function withEnv<T>(overrides: EnvOverrides, run: () => T | Promise<T>): Promise<T>;
 function withEnvForEachTest(overrides: EnvOverrides): void;
 function withEnvForSuite(overrides: EnvOverrides): void;
 function withoutAmbientTemporal<T>(fn: () => T | Promise<T>): Promise<T>; // Run `fn` with `globalThis.Temporal` deleted, then restore.
+function writtenAt<T>(instant: Temporal.Instant, write: () => Promise<T>): Promise<T>; // Runs `write` as if at `instant`: its events are stored with that date.
 function zipWithEntries(...entryNames: string[]): Uint8Array;
 ```
 
@@ -216,5 +225,11 @@ type SseFrame = {
   event: string | undefined;
   data: string;
   id: string | undefined;
+};
+type StoredTestEvent = {
+  type: string;
+  aggregateId: string;
+  version: number;
+  payload: Record<string, unknown>;
 };
 ```

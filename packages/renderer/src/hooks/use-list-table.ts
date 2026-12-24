@@ -14,13 +14,13 @@ const NO_TABLE_OPTIONS: ListTableOptions = {};
 
 type ListTableArgs = {
   readonly storeKey: string;
-  /** Undefined: the list has no `table` block; only the default keyboard row navigation is active. */
+  /** Undefined: the list has no `table` block. */
   readonly table: ListTableOptions | undefined;
   /** Must be referentially stable across renders. */
   readonly schemaColumns: readonly ListViewSchemaColumn[];
   /** URL-backed list (entityList, projectionList): reset clears the `<screenId>.*` keys. */
   readonly url?: { readonly screenId: string };
-  /** List with component-local state (relatedList): the owner resets it. */
+  /** State the URL does not hold (all of a relatedList, the trash view of an entityList): the owner resets it. */
   readonly local?: { readonly atDefault: boolean; readonly reset: () => void };
   /** Screen identity and current list payload; used only when `table.export.xlsx` is on. */
   readonly exportSource?: {
@@ -31,8 +31,8 @@ type ListTableArgs = {
 };
 
 export type ListTableProps = {
-  readonly view?: DataTableViewOptions;
-  readonly resetAll?: DataTableResetAll;
+  readonly view: DataTableViewOptions;
+  readonly resetAll: DataTableResetAll;
   readonly exportList?: DataTableExport;
   readonly compactHeader?: boolean;
   readonly frame?: ListTableFrame;
@@ -63,9 +63,8 @@ export function useListTable({
   const localAtDefault = local?.atDefault;
   const localReset = local?.reset;
   const atDefault =
-    urlScreenId !== undefined
-      ? isListStateAtDefault(urlParams, urlScreenId)
-      : (localAtDefault ?? true);
+    (urlScreenId === undefined || isListStateAtDefault(urlParams, urlScreenId)) &&
+    (localAtDefault ?? true);
 
   // The remembered view (columns, density) survives: "reset view" is its own action.
   const onReset = useCallback(() => {
@@ -76,9 +75,9 @@ export function useListTable({
     else store.write(storeKey, kept);
   }, [nav, urlParams, urlScreenId, localReset, store, storeKey]);
 
-  const resetAll = useMemo<DataTableResetAll | undefined>(
-    () => (options.resetAll === true ? { active: !atDefault, onReset } : undefined),
-    [options.resetAll, atDefault, onReset],
+  const resetAll = useMemo<DataTableResetAll>(
+    () => ({ active: !atDefault, onReset }),
+    [atDefault, onReset],
   );
 
   // Without a column picker a hidden column only backs a facet: it stays out of the table, and
@@ -90,47 +89,35 @@ export function useListTable({
         : undefined,
     [schemaColumns],
   );
-  const keyboardNavigation = options.keyboardNavigation !== false;
-  const hasView =
-    options.columnPicker === true ||
-    options.density !== undefined ||
-    options.pinning === true ||
-    options.resizing === true ||
-    keyboardNavigation ||
-    viewState.groupByFields !== undefined ||
-    fixedColumns !== undefined;
-  const view = useMemo<DataTableViewOptions | undefined>(
-    () =>
-      hasView
-        ? {
-            ...(viewState.columns !== undefined
-              ? { columns: viewState.columns, onColumnsChange: viewState.setColumns }
-              : fixedColumns !== undefined && { columns: fixedColumns }),
-            density: viewState.density,
-            ...(viewState.userChoosesDensity && { onDensityChange: viewState.setDensity }),
-            ...(viewState.pins !== undefined && {
-              pins: viewState.pins,
-              onPinsChange: viewState.setPins,
-            }),
-            ...(viewState.widths !== undefined &&
-              viewState.minWidths !== undefined && {
-                widths: viewState.widths,
-                minWidths: viewState.minWidths,
-                onWidthChange: viewState.setWidth,
-              }),
-            ...(keyboardNavigation && { keyboardNavigation: true }),
-            ...(viewState.groupByFields !== undefined && {
-              groupBy: {
-                value: viewState.groupBy,
-                fields: viewState.groupByFields,
-                onChange: viewState.setGroupBy,
-              },
-            }),
-            viewIsDefault: viewState.viewIsDefault,
-            onViewReset: viewState.resetView,
-          }
-        : undefined,
-    [hasView, viewState, fixedColumns, keyboardNavigation],
+  const view = useMemo<DataTableViewOptions>(
+    () => ({
+      ...(viewState.columns !== undefined
+        ? { columns: viewState.columns, onColumnsChange: viewState.setColumns }
+        : fixedColumns !== undefined && { columns: fixedColumns }),
+      density: viewState.density,
+      ...(viewState.userChoosesDensity && { onDensityChange: viewState.setDensity }),
+      ...(viewState.pins !== undefined && {
+        pins: viewState.pins,
+        onPinsChange: viewState.setPins,
+      }),
+      ...(viewState.widths !== undefined &&
+        viewState.minWidths !== undefined && {
+          widths: viewState.widths,
+          minWidths: viewState.minWidths,
+          onWidthChange: viewState.setWidth,
+        }),
+      keyboardNavigation: true,
+      ...(viewState.groupByFields !== undefined && {
+        groupBy: {
+          value: viewState.groupBy,
+          fields: viewState.groupByFields,
+          onChange: viewState.setGroupBy,
+        },
+      }),
+      viewIsDefault: viewState.viewIsDefault,
+      onViewReset: viewState.resetView,
+    }),
+    [viewState, fixedColumns],
   );
 
   const exportEnabled = options.export?.xlsx === true;
@@ -145,8 +132,8 @@ export function useListTable({
 
   const props = useMemo<ListTableProps>(
     () => ({
-      ...(view !== undefined && { view }),
-      ...(resetAll !== undefined && { resetAll }),
+      view,
+      resetAll,
       ...(exportList !== undefined && { exportList }),
       ...(options.compactHeader === true && { compactHeader: true }),
       ...(options.frame !== undefined && { frame: options.frame }),

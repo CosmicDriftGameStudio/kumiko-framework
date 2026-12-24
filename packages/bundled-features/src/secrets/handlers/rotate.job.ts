@@ -15,7 +15,8 @@
 // Concurrency-guard shifts from the pre-ES `WHERE kek_version = old`
 // check to the executor's stream-version check; a parallel secrets.set
 // that landed the row on the new kekVersion first surfaces here as a
-// version_conflict error (counted as "skipped", not "failed").
+// version_conflict error; the row is read again and only counts as "skipped"
+// when it is on the current kekVersion or deleted, otherwise as "failed".
 
 import {
   createEventStoreExecutor,
@@ -23,7 +24,7 @@ import {
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import type { JobContext, SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, VERSION_CONFLICT_CODE } from "@cosmicdrift/kumiko-framework/errors";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import {
   decodeStoredEnvelope,
@@ -131,11 +132,11 @@ export async function rotateJob(
       tdbFor(row.tenantId as TenantId),
     );
 
-    // version_conflict == another writer (secrets.set or a parallel
-    // rotation worker) beat us — the row is already in a valid state,
-    // potentially even past target.
     if (!result.isSuccess) {
-      if (result.error.code === VERSION_CONFLICT_CODE) return "skipped";
+      const stored = await tdbFor(actor.tenantId).fetchOne<SecretRow>(tenantSecretsTable, {
+        id: row.id,
+      });
+      if (!stored || stored.kekVersion === provider.currentVersion()) return "skipped";
       ctx.obs.log?.warn?.(`[secrets:rotate] executor rejected row ${row.id}`, {
         code: result.error.code,
       });

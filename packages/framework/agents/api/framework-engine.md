@@ -36,7 +36,7 @@ function createDecimalField<R extends true | false = false>(config: { precision:
 function createDerivedField(spec: DerivedFieldDef): DerivedFieldDef; // Read-time computed field for `EntityDefinition.derivedFields` (NOT `fields`), never persisted.
 function createEmbeddedField(schema: EmbeddedFieldDef["schema"], overrides?: Partial<Omit<EmbeddedFieldDef, "type" | "schema" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): EmbeddedFieldDef;
 function createEmbeddedListField(schema: EmbeddedFieldDef["schema"], overrides?: Partial<Omit<EmbeddedFieldDef, "type" | "schema" | "multiple" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): EmbeddedFieldDef & { multiple: true; };
-function createEntity<const F, const T extends EntityTenancy = "tenant">(def: { name: string; table?: string; fields: F; description?: string; softDelete?: boolean; systemStream?: boolean; systemRowsReadable?: boolean; webhookEvents?: boolean; eventVersion?: number; eventMigrations?: EntityDefinition["eventMigrations"]; searchWeight?: number; defaultCurrency?: string; transitions?: Readonly<Record<string, Readonly<Record<string, string[]>>>>; verbs?: EntityDefinition["verbs"]; lockedWhen?: EntityDefinition["lockedWhen"]; indexes?: EntityIndexDef[]; idType?: "serial" | "uuid"; access?: EntityDefinition["access"]; parentRef?: EntityDefinition["parentRef"]; readGate?: EntityDefinition["readGate"]; retention?: RetentionDef; streamRetention?: EntityDefinition["streamRetention"]; forgetWithSubject?: true; tenantRef?: string; derivedFields?: EntityDefinition["derivedFields"]; namedFilters?: EntityDefinition["namedFilters"]; tenancy?: T; transferable?: boolean; attachedFileAccess?: EntityDefinition["attachedFileAccess"]; crossTenantFileRead?: EntityDefinition["crossTenantFileRead"]; }): F extends FieldsMap ? EntityDefinition<F, T> : never;
+function createEntity<const F, const T extends EntityTenancy = "tenant">(def: { name: string; table?: string; fields: F; description?: string; softDelete?: boolean; systemStream?: boolean; systemRowsReadable?: boolean; webhookEvents?: boolean; eventVersion?: number; eventMigrations?: EntityDefinition["eventMigrations"]; searchWeight?: number; defaultCurrency?: string; transitions?: Readonly<Record<string, Readonly<Record<string, string[]>>>>; verbs?: EntityDefinition["verbs"]; lockedWhen?: EntityDefinition["lockedWhen"]; indexes?: EntityIndexDef[]; idType?: "serial" | "uuid"; access?: EntityDefinition["access"]; parentRef?: EntityDefinition["parentRef"]; readGate?: EntityDefinition["readGate"]; retention?: RetentionDef; streamRetention?: EntityDefinition["streamRetention"]; forgetWithSubject?: true; keyDiesWithRow?: true; tenantRef?: string; derivedFields?: EntityDefinition["derivedFields"]; namedFilters?: EntityDefinition["namedFilters"]; tenancy?: T; transferable?: boolean; attachedFileAccess?: EntityDefinition["attachedFileAccess"]; crossTenantFileRead?: EntityDefinition["crossTenantFileRead"]; }): F extends FieldsMap ? EntityDefinition<F, T> : never;
 function createEntityExecutor<E extends EntityDefinition>(entity: E): { table: EntityTable<E>; executor: EntityExecutorOf<E>; };
 function createFileField(overrides?: Partial<Omit<FileFieldDef, "type" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): FileFieldDef;
 function createFilesField(overrides?: Partial<Omit<FilesFieldDef, "type" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): FilesFieldDef;
@@ -273,17 +273,8 @@ class ProbeFailure extends Error {
 
 ```ts
 type AccessRule = RoleAccessRule | OpenToAllAccessRule;
-type ActionFormScreenDefinition = {
-  id: string;
+type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "actionForm";
-  fillHeight?: boolean; // Default true: the screen fills the shell content height, its body scrolls inside and the pager / action bar stays pinned.
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   urlPrefillFields?: string[]; // Derived by buildAppSchema from navigate `params` and handOff redirects — see EntityEditScreenDefinition.urlPrefillFields.
   linkPrefillFields?: string[]; // Fields a plain link may fill from its URL query (`?userCode=...`), for forms no navigate action leads to, such as a code from a device flow.
   writeExcludedFields?: string[]; // Derived by buildAppSchema from the `excludedFields` of the called `handler`; the form shows these fields read-only, not required and never in the payload.
@@ -306,7 +297,6 @@ type ActionFormScreenDefinition = {
   fieldDescriptions?: Readonly<Record<string, FieldTextRef>>; // Help text under a field (field name -> i18n key).
   infoBand?: string; // i18n key of a short note in a banner above the fields, with a sparkles icon (e.g. "the AI prepared everything, read the text, then send").
   fieldBadges?: Readonly<Record<string, { label: string; tone: SelectOptionTone; }>>; // Badge next to a field's label (field name -> `{ label: i18n key, tone }`), e.g. "price source open" in `warn`.
-  formErrorOnTop?: boolean; // Shows a failed submit's error banner above the fields instead of below them.
   submitStyle?: "primary" | "danger"; // Visual style of the submit button.
   successMessage?: string; // i18n key of a confirmation shown above the form after a successful submit when the screen stays put (no `redirect`, not drawer-hosted).
   redirect?: string | ActionFormRedirect; // Navigate to this screen ID after a successful submit: either a short ID (e.g. "item-list" — same feature, the nav-router resolves to the full path) or a fully-qualified cross-feature QN (`<feature>:screen:<id>`).
@@ -319,10 +309,8 @@ type ActionFormScreenDefinition = {
   resetOnSuccess?: boolean; // Reset the form to its initial values after a successful submit (prefill kept, typed values cleared).
   load?: ActionFormLoad; // Load the initial values from a query.
   cancelTarget?: string | false; // Target of the Cancel button.
-  cancelInDrawer?: true; // Opened in a drawer, show a Cancel button that closes it with the unsaved-input prompt (like the close button and Esc).
   listScreenId?: string; // Parent list screen (short id) for breadcrumb + nav highlighting when this screen has no nav entry of its own.
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type AdminNavArea = "tenant" | "platform";
 type AgentEffect = "proposal" | "outbound"; // "proposal": the write only changes a suggestion that a person still approves elsewhere, so the agent may run it without its own approval step.
@@ -413,17 +401,9 @@ type ConfigCascadeLevel = {
   isActive: boolean;
   hasValue: boolean;
 };
-type ConfigEditScreenDefinition = {
-  id: string;
+type ConfigEditScreenDefinition = ScreenFrame & {
   type: "configEdit";
   fillHeight?: boolean; // Default true: the form fills the shell content height with a pinned footer.
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   scope: "tenant" | "system" | "user"; // scope for config:write:set calls.
   configKeys: Readonly<Record<string, string>>; // Map: form field name (short, as referenced in the layout) → fully qualified config key (`<feature>:config:<short>`).
   secretKeys?: Readonly<Record<string, string>>; // Field name → qualified secret key (`<feature>:secret:<short>`), tenant or system scope (system: platform-wide, SystemAdmin only), never user scope.
@@ -437,7 +417,6 @@ type ConfigEditScreenDefinition = {
   preview?: ConfigEditPreview; // Live preview card beside the form.
   actions?: ConfigEditAction[]; // Handler buttons drawn as their own row after `afterField` (settings-list layout).
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type ConfigKeyDefinition<T extends ConfigKeyType = ConfigKeyType> = {
   type: T;
@@ -577,9 +556,7 @@ type EditFieldSpec =
     prefill?: EditFieldPrefill; // Fills an empty value when the create form opens; the update form and values from URL params or a handoff are never touched.
   }
 ;
-type EditRelatedListSection = EditSectionPresentation & {
-  id?: string; // Kebab-case tab id, used as the `?tab=` value.
-  visibleWhen?: Exclude<FieldCondition, boolean>; // projectionDetail only: shows the section (and its tab) only while the loaded record matches, same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`.
+type EditRelatedListSection = EditSectionShared & {
   kind: "relatedList";
   title: string;
   testId?: string; // Test id of the section's outer element, for e2e selectors that must not depend on the title or the parent id.
@@ -666,9 +643,10 @@ type EntityDefinition<F extends FieldsMap = FieldsMap, T extends EntityTenancy =
   }; // Row-level ownership rules (H.2).
   parentRef?: ParentRefDef; // Join-row carrier reference.
   readGate?: ReadGateDef; // Declarative read gate for rows readable only through other rows (a link to a visible host, a file whose owner is readable).
-  retention?: RetentionDef; // Default retention policy for this entity.
+  retention?: RetentionDef; // Default retention policy; tenant administrators can override it through compliance profiles and tenant overrides.
   streamRetention?: StreamRetentionDef; // Prunes whole event streams of this entity once their newest event is older than keepFor.
   forgetWithSubject?: true; // crypto-shredding:write:forget-subject forgets this entity's row when its own subject is forgotten (`record:<entity>:<id>`, or `user:<id>` with a `personal: "self"` field).
+  keyDiesWithRow?: true; // The keys of this row (`user:<id>`, `record:<entity>:<id>`) encrypt nothing that has to outlive it: once the row is forgotten both are destroyed for good, also for rows forgotten in the past.
   tenantRef?: string; // Field holding the id of the tenant a row is ABOUT; destroying it forgets the row and erases its keys.
   derivedFields?: DerivedFieldsMap; // Read-time computed fields, keyed by name.
   namedFilters?: Readonly<Record<string, NamedListFilterDef>>; // Named work-queue rules keyed by id, selected via `namedFilter`; function-valued, never in the client schema.
@@ -680,17 +658,8 @@ type EntityDefinition<F extends FieldsMap = FieldsMap, T extends EntityTenancy =
     reason: string;
   }; // Files of this entity may be read from another tenant when `query`, run with `{ id: <entityId> }` as the requesting user, returns the record with that id.
 };
-type EntityEditScreenDefinition = {
-  id: string;
+type EntityEditScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "entityEdit";
-  fillHeight?: boolean; // Default true: the screen fills the shell content height, its body scrolls inside and the pager / action bar stays pinned.
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   urlPrefillFields?: string[]; // Derived by buildAppSchema from the navigate `params` targeting this screen — the only URL query keys the create form prefills.
   writeExcludedFields?: EntityWriteExcludedFields; // Derived by buildAppSchema from the entity's create/update write handlers (`excludeFields`): create hides these fields, update shows them read-only.
   entity: string;
@@ -709,21 +678,11 @@ type EntityEditScreenDefinition = {
   fieldTextEntities?: Readonly<Record<string, string>>; // Field name -> entity whose label and option keys the field uses instead of `entity`.
   actions?: EntityEditAction[]; // Record actions.
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type EntityId = number | string;
-type EntityListScreenDefinition = {
-  id: string;
+type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "entityList";
-  fillHeight?: boolean; // Default true: the screen fills the shell content height, its body scrolls inside and the pager / action bar stays pinned.
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
   notice?: ListNotice; // Full-width note above the table.
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   entity: string;
   createScreen?: string; // Short screen id (same feature) the create button opens instead of the entity's default edit screen.
   createUnavailable?: boolean; // Set by the role projection when `createScreen` is not reachable for the role: the renderer then shows no create button instead of falling back to the entity's edit screen.
@@ -765,7 +724,6 @@ type EntityListScreenDefinition = {
   searchPlaceholder?: string; // i18n key for the search field placeholder (default `kumiko.list.search-placeholder`).
   searchable?: boolean;
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type EscapeHatchAuditSink = (event: EscapeHatchUseEvent) => Promise<void>;
 type EscapeHatchDeclaration<TGrant extends EscapeHatchGrant = EscapeHatchGrant> = {
@@ -1242,11 +1200,9 @@ type ListPageRequest = {
 };
 type ListTableOptions = { // Table behaviour of a list.
   rememberState?: boolean; // Keeps search, sort, page size, facets and date range for the browser session and restores them when the screen is opened without list parameters in the URL.
-  resetAll?: boolean; // Replaces the facet reset with one button that resets search, sort, page size, facets and date range, and drops the remembered list parameters (column and density choices stay).
   columnPicker?: boolean; // Lets the user hide and reorder columns in the view menu.
   pinning?: boolean; // Lets the user pin columns left or right in the view menu; columns may start pinned via `pinned`.
   resizing?: boolean; // Switches the table to table-layout fixed; the user drags or uses the arrow keys on the header edge to resize.
-  keyboardNavigation?: boolean; // Rows become one tab stop; ArrowUp/ArrowDown move, Home/End jump, Enter runs the row click.
   compactHeader?: boolean; // Renders the header row smaller (12px) and semibold.
   frame?: ListTableFrame; // "card": from `sm` up the table, summary row and pager sit in one bordered, rounded card (toolbar and description stay above it); below `sm` the cards of the card layout are bordered, rounded cards with a gap.
   density?: {
@@ -1536,28 +1492,17 @@ type ProjectionDefinition = {
   apply: Readonly<Record<string, SingleStreamApplyFn>>;
   isImplicit?: boolean;
 };
-type ProjectionDetailScreenDefinition = {
-  id: string;
+type ProjectionDetailScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "projectionDetail";
-  fillHeight?: boolean; // Default true: the screen fills the shell content height, its body scrolls inside and the pager / action bar stays pinned.
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   query: string;
   recordTitleField?: string; // Query output field whose value titles the page header (breadcrumb) when no `header` is set.
   focus?: boolean; // Focused shell while the record is open: the app header actions leave the shell header, and on phones a top bar with the record title, a back arrow to the parent list and the page-header overflow menu replaces it.
   idParam?: string; // Query-payload key for the row-id.
   singleton?: boolean; // The server determines the shown row from the caller's session/context instead of a row id in the path — a self-service screen ("my profile", "my data") that has no row to link to (unlike `EntityEditScreenDefinition.
-  live?: boolean; // The record and its relatedList sections refetch when an entity the query names in `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes.
   layout: EditLayout;
   fieldLabels?: Readonly<Record<string, string>>; // Optional per-field label i18n key (field name → key), analogous to entityEdit.fieldLabels.
   header?: RecordHeaderSpec; // Record header above the layout — title/subtitle/status name columns in the query row (not literals).
   metrics?: MetricSpec[]; // Metric band above the layout — column names in the query row, each with its own i18n `label`.
-  metricsStyle?: "band" | "tiles"; // "tiles" draws the metrics as the dashboard KPI tiles (StatCard) instead of the plain band.
   metricsPlacement?: {
     narrow?: "after-guidance" | "before-steps";
     wide?: "after-guidance"; // `"after-guidance"` also on md and wider: the band leaves the header and sits below the summary, banner and steps, ahead of the tabs, so a banner is read before the figures.
@@ -1572,7 +1517,6 @@ type ProjectionDetailScreenDefinition = {
   progress?: RecordProgressSpec; // Process chains the record is part of, drawn as step bars between the banner and the steps panel.
   listScreenId?: string; // Parent list screen (short id) for a "back" navigation.
   slots?: ScreenSlots;
-  access?: AccessRule;
   pageHelp?: PageHelpSpec; // General help of the page, plus the help sections of its relatedList sections; a status section needs `entity` here.
   actions?: ProjectionDetailAction[]; // Header action buttons.
   primaryAction?: string; // Id of the action that stays the visible header button when the actions collapse into a menu (and the one that keeps the phone icon slot when it has an icon and no confirm).
@@ -1582,19 +1526,10 @@ type ProjectionDetailScreenDefinition = {
   initialTab?: ProjectionDetailInitialTab[]; // Tab that opens first when the URL names none: the first rule whose condition holds on the record wins, else the first visible tab.
   valueDisplay?: "form" | "text"; // How head fields render.
 };
-type ProjectionListScreenDefinition = {
-  id: string;
+type ProjectionListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "projectionList";
-  fillHeight?: boolean; // Default true: the screen fills the shell content height, its body scrolls inside and the pager / action bar stays pinned.
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
   notice?: ListNotice; // Full-width note above the table.
   footnote?: string; // i18n key of a muted line drawn under the table; `{total}` is the hit count.
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   query: string;
   columns: ListColumnSpec[];
   rowToneField?: string; // Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned.
@@ -1629,7 +1564,6 @@ type ProjectionListScreenDefinition = {
   namedFilterFacet?: NamedFilterFacetOptions; // Presentation of `namedFilters` in the toolbar; needs `namedFilters`.
   defaultNamedFilter?: string; // Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected.
   slots?: ScreenSlots;
-  access?: AccessRule;
 };
 type QueryEvent<TPayload = unknown> = {
   type: string;
@@ -1803,30 +1737,14 @@ type RoleAccessRule = {
   personalData?: RoleAccessPersonalData;
   anySignedIn?: true;
 };
-type RowAction = (RowActionWriteHandler | RowActionNavigate | RowActionDrawer | RowActionClientAction) & {
+type RowAction = (RowActionWriteHandler | RowActionNavigate | RowActionDrawer | RowActionClientAction) & { // An action on a record.
   align?: "start"; // projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer.
-  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
 };
-type RowActionWriteHandler = {
-  kind?: "writeHandler"; // Default for RowActions without an explicitly set `kind` — backwards-compatible form.
-  id: string; // Stable id per screen — kebab-case, unique within the action set.
-  label: string | RowI18nRef; // Display text (i18n key).
+type RowActionWriteHandler = RecordAction & ActionStyle & Pressable & RecordPayload & ActionConfirm<string | RowI18nRef, TypeToConfirm> & {
+  kind?: "writeHandler";
   handler: string; // Qualified name of the server handler, e.g. "publicstatus:write:maintenance:start".
-  payload?: RowFieldExtractor; // Declarative payload per row.
-  confirm?: string | RowI18nRef; // i18n key for the confirm dialog description.
-  typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
-  confirmLabel?: string; // i18n key for the confirm button text in the dialog.
-  confirmTitle?: string | RowI18nRef; // i18n key for the confirm dialog heading.
-  successMessage?: string | RowI18nRef; // i18n key of the toast shown after the handler succeeded; default no toast.
-  visible?: FieldCondition; // Conditional visibility per row.
-  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
-  active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
-  showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
-  style?: "primary" | "secondary" | "danger"; // Visual style.
-  icon?: IconKey; // Overrides the id-based default icon (see ACTION_ICON_BY_ID in kumiko-renderer) — closed IconKey vocabulary into the ICONS registry (renderer/web), analogous to EditFieldSpec.icon.
-  display?: RowActionDisplay; // Inline render form in the row-action column — see `RowActionDisplay`.
-  redirect?: string | ActionFormRedirect; // Where to go after the write succeeded instead of staying on the shown record.
+  successMessage?: string | RowI18nRef; // i18n key of the toast shown after success; default no toast.
+  redirect?: string | ActionFormRedirect; // Where to go after the write instead of staying on the shown record, same forms as entityEdit `redirect`; a valid `returnTo` wins under the same rule.
 };
 type SaveContext = {
   kind: "save";
@@ -1859,16 +1777,8 @@ type SecretKeyDefinition = {
 type SecretKeyHandle = {
   name: string;
 };
-type SecretMintScreenDefinition = { // Mint form → one-time reveal → explicit confirm.
-  id: string;
+type SecretMintScreenDefinition = ScreenFrame & { // Mint form → one-time reveal → explicit confirm.
   type: "secretMint";
-  nav?: ScreenNavSugar;
-  detailFor?: string;
-  description?: string;
-  agent?: AgentScreenHints;
-  dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
-  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
-  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   urlPrefillFields?: string[]; // Derived by buildAppSchema — see EntityEditScreenDefinition.urlPrefillFields.
   fieldDescriptions?: Readonly<Record<string, FieldTextRef>>; // Help text under a field (field name -> i18n key), same as `ActionFormScreenDefinition.fieldDescriptions`.
   load?: {
@@ -1881,7 +1791,6 @@ type SecretMintScreenDefinition = { // Mint form → one-time reveal → explici
   redirect?: string; // Navigate here after the reveal is confirmed.
   cancelTarget?: string | false;
   listScreenId?: string;
-  access?: AccessRule;
   reveal: SecretReveal;
   submitLabel?: string; // i18n-key for the mint button.
   submitStyle?: "primary" | "secondary"; // Visual style of the mint button.
@@ -2000,13 +1909,7 @@ type TierResolverPlugin = { // Plugin shape for the tier-resolver extension.
   build: (deps: { db: DbConnection; registry: Registry; cacheSync?: CacheSyncBus; }) => Promise<EffectiveFeaturesResolver>;
 };
 type ToggleReader = (featureName: string) => boolean | undefined;
-type ToolbarAction = ({ kind: "navigate"; id: string; label: string; screen: string; tab?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "writeHandler"; id: string; label: string; handler: string; payload?: Record<string, unknown>; confirm?: string; typeToConfirm?: TypeToConfirmValue; confirmLabel?: string; confirmTitle?: string; style?: "primary" | "secondary" | "danger"; } | { kind: "drawer"; id: string; label: string; screen: string; style?: "primary" | "secondary" | "danger"; title?: string; subtitle?: string; headingFields?: string[]; width?: "wide" | "popup"; } | { kind: "exportCsv"; id: string; label: string; query: string; style?: "primary" | "secondary"; } | { kind: "download"; id: string; label: string; query: string; style?: "primary" | "secondary"; }) & {
-  icon?: IconKey; // Icon of the button, in every list (entityList, projectionList, relatedList).
-  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
-  visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
-  disabled?: true | DashboardPanelVisibility; // Shown but not clickable.
-  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip while `disabled` holds.
-};
+type ToolbarAction = ListHeaderAction & ((ActionStyle & { kind: "navigate"; screen: string; tab?: string; }) | (ActionStyle & ActionConfirm<string, TypeToConfirmValue> & { kind: "writeHandler"; handler: string; payload?: Record<string, unknown>; }) | (ActionStyle & DrawerTarget) | (SafeActionStyle & { kind: "exportCsv"; query: string; }) | (SafeActionStyle & DownloadSource)); // A button in a list header.
 type TransferAdjacency = ReadonlyMap<string, TransferEdge[]>; // Outgoing edges per type: keyed by the type an edge hangs off, so the mover can ask "what hangs off the rows I just moved" for any type it reaches, at any depth, as often as it reaches it.
 type TransferEdge = {
   entityName: string;

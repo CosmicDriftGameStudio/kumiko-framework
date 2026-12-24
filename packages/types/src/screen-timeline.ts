@@ -1,10 +1,8 @@
 import type { SelectOptionTone } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { NavIconKey } from "./nav-icon.ts";
-import type { ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { DashboardStatGroupPanel, ScreenVisibility } from "./screen-dashboard.ts";
+import type { ScreenFrame, ScreenSlots } from "./screen.ts";
+import type { DashboardStatGroupPanel } from "./screen-dashboard.ts";
 import type { RowAction } from "./screen-entity-list.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 
 export const TIMELINE_VIEWS = ["month", "quarter", "year"] as const;
 export type TimelineView = (typeof TIMELINE_VIEWS)[number];
@@ -37,17 +35,8 @@ export type TimelineFilter = {
   readonly allLabel?: string;
 };
 
-export type TimelineScreenDefinition = {
-  readonly id: string;
+export type TimelineScreenDefinition = ScreenFrame & {
   readonly type: "timeline";
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design; exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  readonly visibleWhen?: ScreenVisibility;
-  readonly fallback?: ScreenFallback;
   readonly lanes: readonly TimelineLane[];
   /** Default: "quarter". */
   readonly defaultView?: TimelineView;
@@ -59,5 +48,4 @@ export type TimelineScreenDefinition = {
   /** Qualified query name; gets the lanes' payload (from, to and the filter value) and its answer is the row `actions` read their payload, params and gates from. Actions stay disabled while it loads. */
   readonly actionsRecordQuery?: string;
   readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
 };

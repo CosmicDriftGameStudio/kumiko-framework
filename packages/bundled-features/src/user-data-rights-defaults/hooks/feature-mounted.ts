@@ -5,6 +5,9 @@ import type { UserDataHookCtx } from "@cosmicdrift/kumiko-framework/engine";
 // and the export runner has no try/catch around hooks — a query against a
 // missing table would kill the whole export job. Every gated hook must
 // early-return on this check before touching the source's tables.
-export function featureMounted(ctx: UserDataHookCtx, featureName: string): boolean {
+export function featureMounted(
+  ctx: Pick<UserDataHookCtx, "registry">,
+  featureName: string,
+): boolean {
   return ctx.registry.getFeature(featureName) !== undefined;
 }

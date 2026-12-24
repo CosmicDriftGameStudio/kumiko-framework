@@ -8,6 +8,7 @@ import {
   CSRF_COOKIE_NAME,
   captureScreenshot,
   expect,
+  loginViaApi,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
@@ -59,10 +60,7 @@ async function switchTenantViaApi(context: BrowserContext, tenantId: string): Pr
 }
 
 async function signIn(context: BrowserContext, tenantId: string): Promise<void> {
-  const res = await context.request.post("/api/auth/login", {
-    data: { email: LINKED_PERSON.email, password: LINKED_PASSWORD },
-  });
-  expect(res.ok(), await res.text()).toBe(true);
+  await loginViaApi(context.request, { email: LINKED_PERSON.email, password: LINKED_PASSWORD });
   await switchTenantViaApi(context, tenantId);
 }
 

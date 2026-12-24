@@ -1,4 +1,4 @@
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useSubmit, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { AuthTokenResult } from "./auth-client.ts";
 import { AuthCard, AuthNotice } from "./auth-form-primitives.tsx";
@@ -40,36 +40,22 @@ export function EmailRequestScreen({
   const t = useTranslation();
   const { Form, Field, Input, Button, Link } = usePrimitives();
   const [email, setEmail] = useState(initialEmail);
-  const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, error, submit } = useSubmit(t("auth.errors.unknownError"));
 
-  const doSubmit = async (): Promise<void> => {
-    setSubmitting(true);
-    setError(null);
-    try {
+  const doSubmit = (): Promise<void> =>
+    submit(async () => {
       const res = await submitEmail(email);
       if (res.ok) {
         setDone(true);
-      } else if (res.error.reason === "rate_limited") {
-        const minutes =
-          res.error.retryAfterSeconds !== undefined
-            ? Math.ceil(res.error.retryAfterSeconds / 60)
-            : undefined;
-        setError(
-          minutes !== undefined
-            ? t(textKeys.rateLimitedWithMinutes, { minutes })
-            : t("auth.errors.rateLimited"),
-        );
-      } else {
-        setError(t("auth.errors.unknownError"));
+        return null;
       }
-    } catch {
-      setError(t("auth.errors.unknownError"));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      if (res.error.reason !== "rate_limited") return t("auth.errors.unknownError");
+      const { retryAfterSeconds } = res.error;
+      return retryAfterSeconds !== undefined
+        ? t(textKeys.rateLimitedWithMinutes, { minutes: Math.ceil(retryAfterSeconds / 60) })
+        : t("auth.errors.rateLimited");
+    });
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();

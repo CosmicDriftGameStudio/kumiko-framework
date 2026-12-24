@@ -1,10 +1,15 @@
 import type { FieldIconKey } from "./field-icon.ts";
 import type { FieldCondition, FieldDefinition, SelectOptionTone } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { IconKey } from "./nav-icon.ts";
-import type { FieldRenderer, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
+import type {
+  FieldRenderer,
+  PlatformComponent,
+  ScreenFillHeight,
+  ScreenFrame,
+  ScreenSlots,
+} from "./screen.ts";
 import type { ActionFormRedirect, ActionFormSuccessFact } from "./screen-action-form.ts";
-import type { DashboardChartSpec, ScreenVisibility } from "./screen-dashboard.ts";
+import type { DashboardChartSpec } from "./screen-dashboard.ts";
 import type {
   ListColumnSpec,
   ListPhoneRow,
@@ -15,7 +20,6 @@ import type {
   RowActionMode,
   RowFieldExtractor,
 } from "./screen-entity-list.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 import type { ListBulkAction } from "./screen-list-bulk.ts";
 import type { ListTableGrouping, ListTableOptions } from "./screen-list-table.ts";
 import type { ListFacetSpec } from "./screen-projection.ts";
@@ -231,6 +235,16 @@ export type EditSectionPresentation = {
   readonly stackWithPrevious?: true;
 };
 
+type EditSectionShared = EditSectionPresentation & {
+  /** Kebab-case tab id, used as the `?tab=` value. Required by the
+   *  boot-validator when the enclosing `EditLayout.mode` is "tabs". */
+  readonly id?: string;
+  /** projectionDetail only: shows the section (and its tab) only while the loaded record matches,
+   *  same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`. `field` must be an
+   *  output field of the detail query. */
+  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+};
+
 // A section is a normal field-grid (default — `kind` omitted keeps every
 // existing screen-def working), an extension slot that mounts a feature-
 // provided component, or a related-list of other records. The extension
@@ -247,14 +261,7 @@ export type EditSectionSpec =
   | EditStepListSection
   | EditChartSection;
 
-type EditFieldsSectionBase = EditSectionPresentation & {
-  /** Kebab-case tab id, used as the `?tab=` value. Required by the
-   *  boot-validator when the enclosing `EditLayout.mode` is "tabs". */
-  readonly id?: string;
-  /** projectionDetail only: shows the section (and its tab) only while the loaded record matches,
-   *  same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`. `field` must be an
-   *  output field of the detail query. */
-  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+type EditFieldsSectionBase = EditSectionShared & {
   readonly kind?: "fields";
   /** Optional. Without a title the section only renders its fields (no h3
    *  heading) — for flat forms (card title + fields directly, a single
@@ -328,9 +335,7 @@ export type StepListItem = {
 /** Vertical numbered step list (circles joined by a line), fed from one field of the detail
  *  query. Only supported on projectionDetail. Several sections sharing one `id` stack inside one
  *  tab, e.g. fields, relatedList and stepList under "Overview". */
-export type EditStepListSection = EditSectionPresentation & {
-  readonly id?: string;
-  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+export type EditStepListSection = EditSectionShared & {
   readonly kind: "stepList";
   readonly title?: string;
   /** `"above-tabs"` draws the list above the tab strip, below the banner and steps panel, instead of inside its tab; it then shows on every tab while `visibleWhen` holds. Needs projectionDetail; the section drops out of the tab strip. */
@@ -350,9 +355,7 @@ export type EditStepListSection = EditSectionPresentation & {
 /** Chart fed from one field of the detail query, same look and data shape as a dashboard chart panel
  *  (`DashboardChartSpec`). Only supported on projectionDetail. Several sections sharing one `id` stack
  *  inside one tab, like `EditStepListSection`. */
-export type EditChartSection = EditSectionPresentation & {
-  readonly id?: string;
-  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+export type EditChartSection = EditSectionShared & {
   readonly kind: "chart";
   readonly title: string;
   /** i18n key under the title. */
@@ -366,14 +369,7 @@ export type EditChartSection = EditSectionPresentation & {
   readonly actions?: readonly RowAction[];
 };
 
-export type EditExtensionSection = EditSectionPresentation & {
-  /** Kebab-case tab id, used as the `?tab=` value. Required by the
-   *  boot-validator when the enclosing `EditLayout.mode` is "tabs". */
-  readonly id?: string;
-  /** projectionDetail only: shows the section (and its tab) only while the loaded record matches,
-   *  same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`. `field` must be an
-   *  output field of the detail query. */
-  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+export type EditExtensionSection = EditSectionShared & {
   readonly kind: "extension";
   readonly title: string;
   /** Wizard layouts only: intro text above the step, same slot as `EditFieldsSection.description`. */
@@ -478,14 +474,7 @@ export type ListEmptyStateSpec = {
 // projectionDetail screen showing e.g. a tenant's payments below the
 // tenant's own fields. Only supported on projectionDetail; the
 // boot-validator rejects it on entityEdit/configEdit/actionForm.
-export type EditRelatedListSection = EditSectionPresentation & {
-  /** Kebab-case tab id, used as the `?tab=` value. Required by the
-   *  boot-validator when the enclosing `EditLayout.mode` is "tabs". */
-  readonly id?: string;
-  /** projectionDetail only: shows the section (and its tab) only while the loaded record matches,
-   *  same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`. `field` must be an
-   *  output field of the detail query. */
-  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+export type EditRelatedListSection = EditSectionShared & {
   readonly kind: "relatedList";
   readonly title: string;
   /** Test id of the section's outer element, for e2e selectors that must not depend on the title or the parent id. Default derived from the title. */
@@ -682,14 +671,7 @@ export type RelatedListEmptyStateSpec = ListEmptyStateSpec & {
 // `EditFieldsSection.fields`. Only supported on projectionDetail — the
 // boot-validator rejects it on entityEdit/configEdit/actionForm, same as
 // `relatedList`.
-type EditWriteFormShared = EditSectionPresentation & {
-  /** Kebab-case tab id, used as the `?tab=` value. Required by the
-   *  boot-validator when the enclosing `EditLayout.mode` is "tabs". */
-  readonly id?: string;
-  /** projectionDetail only: shows the section (and its tab) only while the loaded record matches,
-   *  same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`. `field` must be an
-   *  output field of the detail query. */
-  readonly visibleWhen?: Exclude<FieldCondition, boolean>;
+type EditWriteFormShared = EditSectionShared & {
   readonly kind: "writeForm";
   readonly title?: string;
   readonly description?: string;
@@ -795,123 +777,106 @@ export type EntityWriteExcludedFields = {
   readonly update?: readonly string[];
 };
 
-export type EntityEditScreenDefinition = {
-  readonly id: string;
-  readonly type: "entityEdit";
-  /** Default true: the screen fills the shell content height, its body scrolls
-   *  inside and the pager / action bar stays pinned. `false` restores page
-   *  scroll (table grows with its rows, pager below the last row, form footer
-   *  in the flow). */
-  readonly fillHeight?: boolean;
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
-  /** Derived by buildAppSchema from the navigate `params` targeting this
-   *  screen — the only URL query keys the create form prefills. An authored
-   *  value is overwritten. */
-  readonly urlPrefillFields?: readonly string[];
-  /** Derived by buildAppSchema from the entity's create/update write handlers
-   *  (`excludeFields`): create hides these fields, update shows them read-only.
-   *  An authored value is overwritten. */
-  readonly writeExcludedFields?: EntityWriteExcludedFields;
-  readonly entity: string;
-  /** Entity field whose value names the loaded record in the header breadcrumb (edit mode only). */
-  readonly recordTitleField?: string;
-  /** Focused shell while the record is open: the app header actions leave the shell header, and on phones a top bar with the record title, a back arrow to the parent list and the page-header overflow menu replaces it. Default off. */
-  readonly focus?: boolean;
-  /** Screen title (i18n key) with `{field}` placeholders filled from the
-   *  current form values, so the title follows what the user types (create
-   *  wizard: "Add {make} {model}"). Falls back to the plain title while the
-   *  placeholders are still empty. */
-  readonly titleTemplate?: string;
-  /** Shows a saved record read-only while the condition holds for the loaded
-   *  record (not for unsaved form values): all fields disabled, no save, discard
-   *  or delete button; record `actions` stay. The title uses
-   *  `screen:<id>.view.title`, then `screen:<id>.title`. Never applies to create.
-   *  The entity's `lockedWhen` always applies as well; set this only to add a
-   *  UI-only condition (either one shows the view).
-   *  UI only: the update handler still has to enforce access. */
-  readonly readOnly?: FieldCondition;
-  readonly layout: EditLayout;
-  /** Optional i18n key (or raw string) for the submit button. Default
-   *  `kumiko.actions.save`. Lets the auto-edit screen show domain-specific
-   *  CTAs ("Save Address", "Create item") instead of a generic "Save". */
-  readonly submitLabel?: string;
-  /** Default true. `false` for entities whose create runs through its own
-   *  lifecycle write (e.g. incident:open with event stream + joins) instead
-   *  of `<entity>:create`: suppresses the automatic "+ New" button on
-   *  entityList screens of this entity and renders the create branch (call
-   *  without entityId) as an error instead of a form whose submit would hit
-   *  an unregistered handler. */
-  readonly allowCreate?: boolean;
-  /** Default true. `false` when no `<entity>:delete` handler exists
-   *  (history/audit retention): suppresses the delete button in the
-   *  update form. */
-  readonly allowDelete?: boolean;
-  /** Default false. `true` for singleton entities (exactly one record per
-   *  tenant: organization, settings, tenant profile). A call without an
-   *  `entityId` first resolves the existing record via `<entity>:list`
-   *  (limit 1) and renders the update branch with prefill on a hit,
-   *  instead of blindly creating another one. The create branch only
-   *  fires when the table is empty (and `allowCreate: false` still
-   *  applies there). */
-  readonly singleton?: boolean;
-  /** Navigate to this screen ID after a successful save (create or update).
-   *  Either a same-feature short screen-ID, or a fully-qualified
-   *  cross-feature screen QN (`<feature>:screen:<id>`) — the nav-router
-   *  resolves both against the schema; boot-validator checks the target
-   *  resolves to a registered screen. Overrides the default post-save
-   *  target (the entity's list screen); delete is unaffected and still
-   *  always navigates to the list. A cross-feature QN hard-couples this
-   *  feature to the target at boot time — an app that doesn't mount the
-   *  target feature fails the boot-validator; only use this form in a
-   *  reusable feature when the target feature is guaranteed to be
-   *  mounted alongside it.
-   *
-   *  The object form additionally names the success-payload field the
-   *  navigation id comes from (`ActionFormRedirect.idFrom`) — needed when
-   *  the edited record is a child and the target screen is the parent's
-   *  detail screen. Update falls back to the loaded record when the
-   *  success payload doesn't carry that field flatly; create falls back
-   *  to the submitted form values. */
-  readonly redirect?: string | ActionFormRedirect;
-  /** Parent list screen (short id) for breadcrumb + nav highlighting when
-   *  this screen has no nav entry of its own. Same field/semantics as on
-   *  `custom`/`projectionDetail`; an explicit value here wins over the
-   *  entity-list heuristic (rowAction target / same-entity entityList). */
-  readonly listScreenId?: string;
-  /** Optional per-field label i18n key (field name → key), overrides the
-   *  default convention `<feature>:entity:<entity>:field:<name>`.
-   *  Primarily for configEdit: its pseudo entity `__config-edit__` has no
-   *  natural field namespace — the settings hub injects the config key's
-   *  `mask.title` label here. A missing entry falls back to the
-   *  convention. */
-  readonly fieldLabels?: Readonly<Record<string, FieldTextRef>>;
-  /** Field name -> entity whose label and option keys the field uses instead of `entity`.
-   *  Set by the actionForm shim from `labelEntity`. */
-  readonly fieldTextEntities?: Readonly<Record<string, string>>;
-  /** Record actions. Reuses `RowAction` — analogous to
-   *  `ProjectionDetailScreenDefinition.actions` (the loaded record stands
-   *  in for the "row"). `rowClick` has no target here and is rejected by
-   *  the boot-validator, same as on projectionDetail. Not rendered in
-   *  create mode — every action targets an existing record, which the
-   *  create branch doesn't have yet. By default an action renders with the
-   *  secondary form actions (footer, next to copy-link/delete/cancel);
-   *  `placement: "menu"` moves it into the header "…" menu, ahead of
-   *  copy-link/delete. Without a header menu (drawer, card form, shell
-   *  without a header slot) a "menu" action falls back to inline. */
-  readonly actions?: readonly EntityEditAction[];
-  readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
-};
+export type EntityEditScreenDefinition = ScreenFrame &
+  ScreenFillHeight & {
+    readonly type: "entityEdit";
+    /** Derived by buildAppSchema from the navigate `params` targeting this
+     *  screen — the only URL query keys the create form prefills. An authored
+     *  value is overwritten. */
+    readonly urlPrefillFields?: readonly string[];
+    /** Derived by buildAppSchema from the entity's create/update write handlers
+     *  (`excludeFields`): create hides these fields, update shows them read-only.
+     *  An authored value is overwritten. */
+    readonly writeExcludedFields?: EntityWriteExcludedFields;
+    readonly entity: string;
+    /** Entity field whose value names the loaded record in the header breadcrumb (edit mode only). */
+    readonly recordTitleField?: string;
+    /** Focused shell while the record is open: the app header actions leave the shell header, and on phones a top bar with the record title, a back arrow to the parent list and the page-header overflow menu replaces it. Default off. */
+    readonly focus?: boolean;
+    /** Screen title (i18n key) with `{field}` placeholders filled from the
+     *  current form values, so the title follows what the user types (create
+     *  wizard: "Add {make} {model}"). Falls back to the plain title while the
+     *  placeholders are still empty. */
+    readonly titleTemplate?: string;
+    /** Shows a saved record read-only while the condition holds for the loaded
+     *  record (not for unsaved form values): all fields disabled, no save, discard
+     *  or delete button; record `actions` stay. The title uses
+     *  `screen:<id>.view.title`, then `screen:<id>.title`. Never applies to create.
+     *  The entity's `lockedWhen` always applies as well; set this only to add a
+     *  UI-only condition (either one shows the view).
+     *  UI only: the update handler still has to enforce access. */
+    readonly readOnly?: FieldCondition;
+    readonly layout: EditLayout;
+    /** Optional i18n key (or raw string) for the submit button. Default
+     *  `kumiko.actions.save`. Lets the auto-edit screen show domain-specific
+     *  CTAs ("Save Address", "Create item") instead of a generic "Save". */
+    readonly submitLabel?: string;
+    /** Default true. `false` for entities whose create runs through its own
+     *  lifecycle write (e.g. incident:open with event stream + joins) instead
+     *  of `<entity>:create`: suppresses the automatic "+ New" button on
+     *  entityList screens of this entity and renders the create branch (call
+     *  without entityId) as an error instead of a form whose submit would hit
+     *  an unregistered handler. */
+    readonly allowCreate?: boolean;
+    /** Default true. `false` when no `<entity>:delete` handler exists
+     *  (history/audit retention): suppresses the delete button in the
+     *  update form. */
+    readonly allowDelete?: boolean;
+    /** Default false. `true` for singleton entities (exactly one record per
+     *  tenant: organization, settings, tenant profile). A call without an
+     *  `entityId` first resolves the existing record via `<entity>:list`
+     *  (limit 1) and renders the update branch with prefill on a hit,
+     *  instead of blindly creating another one. The create branch only
+     *  fires when the table is empty (and `allowCreate: false` still
+     *  applies there). */
+    readonly singleton?: boolean;
+    /** Navigate to this screen ID after a successful save (create or update).
+     *  Either a same-feature short screen-ID, or a fully-qualified
+     *  cross-feature screen QN (`<feature>:screen:<id>`) — the nav-router
+     *  resolves both against the schema; boot-validator checks the target
+     *  resolves to a registered screen. Overrides the default post-save
+     *  target (the entity's list screen); delete is unaffected and still
+     *  always navigates to the list. A cross-feature QN hard-couples this
+     *  feature to the target at boot time — an app that doesn't mount the
+     *  target feature fails the boot-validator; only use this form in a
+     *  reusable feature when the target feature is guaranteed to be
+     *  mounted alongside it.
+     *
+     *  The object form additionally names the success-payload field the
+     *  navigation id comes from (`ActionFormRedirect.idFrom`) — needed when
+     *  the edited record is a child and the target screen is the parent's
+     *  detail screen. Update falls back to the loaded record when the
+     *  success payload doesn't carry that field flatly; create falls back
+     *  to the submitted form values. */
+    readonly redirect?: string | ActionFormRedirect;
+    /** Parent list screen (short id) for breadcrumb + nav highlighting when
+     *  this screen has no nav entry of its own. Same field/semantics as on
+     *  `custom`/`projectionDetail`; an explicit value here wins over the
+     *  entity-list heuristic (rowAction target / same-entity entityList). */
+    readonly listScreenId?: string;
+    /** Optional per-field label i18n key (field name → key), overrides the
+     *  default convention `<feature>:entity:<entity>:field:<name>`.
+     *  Primarily for configEdit: its pseudo entity `__config-edit__` has no
+     *  natural field namespace — the settings hub injects the config key's
+     *  `mask.title` label here. A missing entry falls back to the
+     *  convention. */
+    readonly fieldLabels?: Readonly<Record<string, FieldTextRef>>;
+    /** Field name -> entity whose label and option keys the field uses instead of `entity`.
+     *  Set by the actionForm shim from `labelEntity`. */
+    readonly fieldTextEntities?: Readonly<Record<string, string>>;
+    /** Record actions. Reuses `RowAction` — analogous to
+     *  `ProjectionDetailScreenDefinition.actions` (the loaded record stands
+     *  in for the "row"). `rowClick` has no target here and is rejected by
+     *  the boot-validator, same as on projectionDetail. Not rendered in
+     *  create mode — every action targets an existing record, which the
+     *  create branch doesn't have yet. By default an action renders with the
+     *  secondary form actions (footer, next to copy-link/delete/cancel);
+     *  `placement: "menu"` moves it into the header "…" menu, ahead of
+     *  copy-link/delete. Without a header menu (drawer, card form, shell
+     *  without a header slot) a "menu" action falls back to inline. */
+    readonly actions?: readonly EntityEditAction[];
+    readonly slots?: ScreenSlots;
+  };
 
 export type EntityEditActionPlacement = "inline" | "menu";
 

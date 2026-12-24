@@ -5,7 +5,12 @@
 // Session contract: confirm mints cookie+JWT, but this component does not refresh the session. The
 // caller must do that in onSuccess, otherwise the app stays "unauthenticated" until a reload.
 
-import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  useOnKeyChange,
+  usePrimitives,
+  useSubmit,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
@@ -302,8 +307,12 @@ export function MfaSetupPreauthScreen({
   const [step, setStep] = useState<SetupStep | null>(null);
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<LoginFailure | null>(null);
+  const {
+    submitting: busy,
+    error,
+    setError,
+    submit,
+  } = useSubmit<LoginFailure>({ reason: "setup_failed" });
   const incompleteCode = useIncompleteCodeFeedback("auth.mfa.errors.codeIncomplete");
   const sendWait = useSendWait();
   // The server decides which factors it offers; null until its answer arrives.
@@ -314,17 +323,11 @@ export function MfaSetupPreauthScreen({
     });
   });
 
-  const run = async (action: () => Promise<void>): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    try {
+  const run = (action: () => Promise<void>): Promise<void> =>
+    submit(async () => {
       await action();
-    } catch {
-      setError({ reason: "setup_failed" });
-    } finally {
-      setBusy(false);
-    }
-  };
+      return null;
+    });
 
   const startEmail = async (): Promise<void> => {
     const res = await startMfaEmailSetupPreauth(preauthSetupToken);

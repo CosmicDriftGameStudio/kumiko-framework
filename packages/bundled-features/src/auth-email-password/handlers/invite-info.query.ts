@@ -9,9 +9,12 @@ import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { decryptStoredPii } from "../../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import invite-flow lives in auth-email-password (Magic-Link), DB-row-owner belongs to the tenant feature
-import { INVITATION_STATUS, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
+import {
+  INVITATION_STATUS,
+  readInvitationEmail,
+  tenantInvitationsTable,
+} from "../../tenant/invitation-table.ts";
 // kumiko-lint-ignore cross-feature-import login-style account lookup, same as invite-accept-with-login
 import { userTable } from "../../user/schema/user.ts";
 import { getInvitationIdForToken } from "../invite-token-store.ts";
@@ -76,7 +79,11 @@ export const inviteInfoQuery = defineQueryHandler({
       throwInvalidInviteToken();
     }
 
-    const invitationEmail = await decryptStoredPii(invitation.email, "email", "auth:invite-info");
+    const invitationEmail = await readInvitationEmail(
+      invitationId,
+      invitation.email,
+      "auth:invite-info",
+    );
 
     const userRow = await ctx.db.global(userTable).fetchOne<UserRow>({
       email: invitationEmail,

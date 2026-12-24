@@ -410,8 +410,6 @@ export const orderDetailScreen: ScreenDefinition = {
     narrowLimit: 3,
     title: "order-desk.steps.title",
     emptyLabel: "order-desk.steps.empty",
-    // The lock reason of a disabled step action shows as a line, not only as a tooltip.
-    disabledReasonVisible: true,
     actions: [
       {
         kind: "navigate",
@@ -443,7 +441,6 @@ export const orderDetailScreen: ScreenDefinition = {
     ],
   },
   mobileSummary: "mobileLine",
-  metricsStyle: "tiles",
   // Wide screens read the banner and steps before the figures too.
   metricsPlacement: { narrow: "before-steps", wide: "after-guidance" },
   metrics: [

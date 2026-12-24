@@ -493,7 +493,6 @@ See the [record detail layout recipe](/en/samples/recipes-record-detail-layout/)
 |---|---|---|
 | `fieldDescriptions` | actionForm | help text under a field (field name to i18n key) |
 | `fieldLabels`, `fieldDescriptions` | actionForm | an entry may be `{ key, params: { placeholder: "fieldName" } }`: the `{placeholder}` in the text is filled from the form values, hidden fields included. A description whose param value is empty is not shown. Boot rejects params that name no field of the form |
-| `formErrorOnTop` | actionForm | shows a failed submit's error banner above the fields |
 | `infoBand` | actionForm | i18n key of a short banner with a sparkles icon above the fields |
 | `fieldBadges` | actionForm | `{ field: { label, tone } }`: badge next to the field's label |
 | `summary.paramsFromLoad` | actionForm | fields of the `load` result that fill the summary `{name}` placeholders (static `params` win). Needs `load`; boot requires each field in the load query's `outputSchema` |

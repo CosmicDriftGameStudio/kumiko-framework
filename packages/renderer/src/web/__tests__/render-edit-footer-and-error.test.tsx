@@ -26,7 +26,12 @@ const SCREEN: EntityEditScreenDefinition = {
   layout: { sections: [{ title: "Offer", fields: ["title", "note"] }] },
 };
 
-describe("RenderEdit footer actions", () => {
+const failingWrite: MockWriteHandler = async () => ({
+  isSuccess: false,
+  error: { code: "boom", httpStatus: 500, i18nKey: "errors.internal", message: "Could not save" },
+});
+
+describe("RenderEdit footer", () => {
   test("actions sit in the footer and an align: start action is set apart on the left", () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher()}>
@@ -54,21 +59,8 @@ describe("RenderEdit footer actions", () => {
     expect(start.getAttribute("data-footer-align")).toBe("start");
     expect(screen.getByTestId("render-edit-action-discard").className).toContain("max-sm:flex-1");
   });
-});
 
-describe("RenderEdit formErrorOnTop", () => {
-  const failingWrite: MockWriteHandler = async () => ({
-    isSuccess: false,
-    error: {
-      code: "boom",
-      httpStatus: 500,
-      i18nKey: "errors.internal",
-      message: "Could not save",
-      details: {},
-    },
-  });
-
-  async function submitAndGetFormHtml(formErrorOnTop: boolean): Promise<string> {
+  test("the error banner sits between the fields and the buttons", async () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher({ write: failingWrite })}>
         <RenderEdit
@@ -77,7 +69,6 @@ describe("RenderEdit formErrorOnTop", () => {
           featureName="demo"
           initial={{ title: "t", note: "n" }}
           writeCommand="offer:create"
-          {...(formErrorOnTop && { formErrorOnTop: true })}
         />
       </DispatcherProvider>,
     );
@@ -85,17 +76,10 @@ describe("RenderEdit formErrorOnTop", () => {
     await user.type(screen.getAllByRole("textbox")[0] as HTMLElement, "x");
     await user.click(screen.getByTestId("render-edit-submit"));
     await waitFor(() => screen.getByTestId("render-edit-form-error"));
-    return screen.getByTestId("render-edit-form").innerHTML;
-  }
-
-  test("the banner comes before the fields when set", async () => {
-    const html = await submitAndGetFormHtml(true);
-    expect(html.indexOf("render-edit-form-error")).toBeLessThan(html.indexOf("field-title"));
-  });
-
-  test("the banner stays below the fields by default", async () => {
-    const html = await submitAndGetFormHtml(false);
-    expect(html.indexOf("render-edit-form-error")).toBeGreaterThan(html.indexOf("field-note"));
+    const html = screen.getByTestId("render-edit-form").innerHTML;
+    const banner = html.indexOf("render-edit-form-error");
+    expect(banner).toBeGreaterThan(html.indexOf("field-title"));
+    expect(banner).toBeLessThan(html.indexOf("render-edit-submit"));
   });
 });
 

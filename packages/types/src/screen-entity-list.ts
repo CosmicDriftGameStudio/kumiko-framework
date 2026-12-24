@@ -1,6 +1,5 @@
 import type { ActionIntent } from "./action-intent.ts";
 import type { FieldCondition } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type {
   ListSortDir,
   ListSortOption,
@@ -9,12 +8,17 @@ import type {
   NamedListFilterRef,
 } from "./named-list-filters.ts";
 import type { IconKey } from "./nav-icon.ts";
-import type { FieldRenderer, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
+import type {
+  FieldRenderer,
+  PlatformComponent,
+  ScreenFillHeight,
+  ScreenFrame,
+  ScreenSlots,
+} from "./screen.ts";
 import type { ActionFormRedirect } from "./screen-action-form.ts";
-import type { DashboardPanelVisibility, ScreenVisibility } from "./screen-dashboard.ts";
+import type { DashboardPanelVisibility } from "./screen-dashboard.ts";
 import type { ListEmptyStateSpec, PageHelpSpec } from "./screen-entity-edit.ts";
 import type { EntityListExpandableRow } from "./screen-expandable-row.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 import type { ListBulkAction } from "./screen-list-bulk.ts";
 import type {
   ListColumnPin,
@@ -291,25 +295,116 @@ export type RowActionDisplay = "button" | "link" | "icon" | "responsive" | "text
  *  cards draw no kebab when the row opens, a card without a row target keeps it. */
 export type RowActionMode = "adaptive" | "inline" | "menu";
 
-// RowAction — per-row button/dropdown item that triggers a write handler
-// or navigates to another screen.
-//
-// Pattern: row-level lifecycle operations (maintenance start/cancel/
-// complete, incident resolve, order ship, etc.) — things that have no
-// fitting verb in a CRUD update but exist as write handlers.
-//
-// Discriminated union on `kind`:
-//   - "writeHandler" (default): dispatches a write handler with a
-//     per-row payload.
-//   - "navigate": navigates to another screen, optionally with
-//     URL search params from `params`. Use case: "Edit",
-//     "View Audit-Log", "Open in actionForm" etc.
-//   - "drawer": mounts an actionForm in a Drawer without leaving
-//     the list/detail screen, prefilled from the clicked row via `params`.
-//     Row-level pendant to ToolbarAction's "drawer" variant.
-//   - "clientAction": runs a handler the client app registered under a
-//     `<feature>:<kebab>` name (ClientFeatureDefinition.clientActions) — for
-//     actions that need browser-side work or an unauthenticated endpoint.
+/** The parts every action shares, whatever it does and wherever it sits. */
+export type ActionFace = {
+  /** Stable id, kebab-case, unique within the action set. */
+  readonly id: string;
+  /** Overrides the id-derived default icon (see ACTION_ICON_BY_ID; a download falls back to `download`). */
+  readonly icon?: IconKey;
+  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from `style` and the id. */
+  readonly intent?: ActionIntent;
+};
+
+/** An action bound to a record: a clicked row, or the shown record for header, section and banner actions. */
+type RecordAction = ActionFace & {
+  /** Display text (i18n key). A `RowI18nRef` fills placeholders from the record; only valid on record and banner actions, a list-row action is rejected at boot. */
+  readonly label: string | RowI18nRef;
+  readonly visible?: FieldCondition;
+  /** Shown but not clickable while the condition holds. */
+  readonly disabled?: FieldCondition;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint. Needs `disabled`. */
+  readonly disabledReason?: string | RowI18nRef;
+  /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
+  readonly showOnTabs?: readonly string[];
+  /** Inline render form in the row-action column, see `RowActionDisplay`. */
+  readonly display?: RowActionDisplay;
+};
+
+/** An action above a list. A toolbar has no record, so its gates are query-based. */
+type ListHeaderAction = ActionFace & {
+  readonly label: string;
+  /** Shown only while the query's `field` equals `eq` (live, empty payload). Hidden while the query loads and when it fails. */
+  readonly visibleWhen?: DashboardPanelVisibility;
+  /** Shown but not clickable. `true` locks it for good; a query gate locks it while the query's `field` equals `eq`
+   *  (live, empty payload) and, fail-closed, while the query loads or fails. */
+  readonly disabled?: true | DashboardPanelVisibility;
+  /** i18n key of the sentence that says why the action is disabled; shown as tooltip. Needs `disabled`. */
+  readonly disabledReason?: string;
+};
+
+type ActionStyle = {
+  /** "danger" forces a confirm dialog on an action that acts at once (writeHandler, clientAction). On navigate and
+   *  drawer it is colour only: the target form is the confirmation. */
+  readonly style?: "primary" | "secondary" | "danger";
+};
+/** A download destroys nothing, so there is no danger form. */
+type SafeActionStyle = { readonly style?: "primary" | "secondary" };
+
+type ActionConfirm<TText, TTyped> = {
+  /** i18n key of the confirm dialog text; the action then asks before it runs. */
+  readonly confirm?: TText;
+  /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
+  readonly typeToConfirm?: TTyped;
+  /** i18n key of the confirm button; default `label`. */
+  readonly confirmLabel?: string;
+  /** i18n key of the dialog heading; default `label`. Needs `confirm` or `style: "danger"`. The bulk confirm built from
+   *  a row action has no row and falls back to `label` for a `RowI18nRef`. */
+  readonly confirmTitle?: TText;
+};
+
+/** An action that opens a record; only these may claim the row click, a click must not trigger an unconfirmed write. */
+type RowClickTarget = {
+  /** A click on the whole row triggers this action. At most one per list (boot-validated); rejected on projectionDetail header actions. */
+  readonly rowClick?: boolean;
+  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. `true` on the `rowClick` action keeps it in the row menu although the row click runs it too (dropped there by default). */
+  readonly inMenu?: boolean;
+};
+
+type Pressable = {
+  /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
+  readonly active?: RowActionActive;
+};
+
+type DrawerTarget = {
+  readonly kind: "drawer";
+  /** Short, unqualified id of an `actionForm` screen in the same feature; a record action may also name a
+   *  `projectionDetail`, which opens the clicked row's record (its `id` is the record id, `params` is not needed). Boot-validated. */
+  readonly screen: string;
+  /** Drawer heading (i18n key) instead of `label`. `{name}` placeholders resolve from the prefill (`params`) and `headingFields`. */
+  readonly title?: string;
+  /** Line under the heading (i18n key or a bare `{name}` template), resolved like `title`. */
+  readonly subtitle?: string;
+  /** Record fields that only feed `{name}` placeholders; never prefilled into the form or sent. A prefill param of the
+   *  same name wins, a missing value renders as an empty string. A toolbar has a record only in a relatedList (the parent). */
+  readonly headingFields?: readonly string[];
+  /** `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a
+   *  24px margin. Narrow viewports keep the full-screen drawer. */
+  readonly width?: "wide" | "popup";
+};
+
+type DownloadSource = {
+  readonly kind: "download";
+  /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s)
+   *  or a same-origin path). Not shown on platforms without a browser download (native). A toolbar sends the list's
+   *  current filter input, in a relatedList also the parent pin. */
+  readonly query: string;
+};
+
+type RecordPayload = {
+  /** Picked from the record. Default `{ id: record.id }`; on a list-row download `{ ids: [row.id] }`. */
+  readonly payload?: RowFieldExtractor;
+};
+
+type RecordPrefill = {
+  /** Values picked from the record that prefill the target form (URL search params on navigate). An entityEdit update ignores them. */
+  readonly params?: RowFieldExtractor;
+};
+
+/** An action on a record. `kind` says what it does:
+ *  - "writeHandler" (default): runs a server handler with a payload picked from the record, e.g. "Cancel", "Resolve".
+ *  - "navigate": opens another screen, e.g. "Edit", "View audit log".
+ *  - "drawer": opens a form or record in a drawer without leaving the screen.
+ *  - "clientAction": runs a handler the client app registered, for browser-side work. */
 export type RowAction = (
   | RowActionWriteHandler
   | RowActionNavigate
@@ -318,8 +413,6 @@ export type RowAction = (
 ) & {
   /** projectionDetail `footerActions` only: "start" sets the button apart on the left of the footer. */
   readonly align?: "start";
-  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from `style` and the id. */
-  readonly intent?: ActionIntent;
 };
 
 /** A row action of a projectionList or relatedList: any `RowAction`, or a `download` that fetches the row's file. */
@@ -345,135 +438,86 @@ export type RowActionActive = {
   readonly style?: "danger";
 };
 
-export type RowActionWriteHandler = {
-  /** Default for RowActions without an explicitly set `kind` —
-   *  backwards-compatible form. Can also be set explicitly. */
-  readonly kind?: "writeHandler";
-  /** Stable id per screen — kebab-case, unique within the action set. */
-  readonly id: string;
-  /** Display text (i18n key). A `RowI18nRef` fills placeholders from the record; only valid on record and banner actions, a list-row action is rejected at boot. */
-  readonly label: string | RowI18nRef;
-  /** Qualified name of the server handler, e.g.
-   *  "publicstatus:write:maintenance:start". Dispatched via
-   *  useDispatcher. */
-  readonly handler: string;
-  /** Declarative payload per row. Default = `{ id: row.id }`.
-   *  `pick` extracts fields of the same name; `map` renames. */
-  readonly payload?: RowFieldExtractor;
-  /** i18n key for the confirm dialog description. When set, a modal opens
-   *  before execution — the user must confirm explicitly. Together with
-   *  `style: "danger"` this is the standard safety guard for destructive
-   *  actions. */
-  readonly confirm?: string | RowI18nRef;
-  /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
-  readonly typeToConfirm?: TypeToConfirm;
-  /** i18n key for the confirm button text in the dialog. Default = `label`
-   *  (so "Delete" → "Delete" button in the confirm). Set it when the action
-   *  has a long name ("Mark Subscription as Cancelled") and the button
-   *  should be shorter ("Cancel Subscription"). */
-  readonly confirmLabel?: string;
-  /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. A `RowI18nRef` fills placeholders from the row; the bulk confirm built from this action has no row, so it uses a plain string heading and falls back to `label` for a `RowI18nRef`. */
-  readonly confirmTitle?: string | RowI18nRef;
-  /** i18n key of the toast shown after the handler succeeded; default no toast. A `RowI18nRef` fills placeholders from the row, so the toast can name what was changed. */
-  readonly successMessage?: string | RowI18nRef;
-  /** Conditional visibility per row. */
-  readonly visible?: FieldCondition;
-  /** Shown but not clickable while the condition holds. */
-  readonly disabled?: FieldCondition;
-  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string | RowI18nRef;
-  /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
-  readonly active?: RowActionActive;
-  /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
-  readonly showOnTabs?: readonly string[];
-  /** Visual style. "danger" renders red + forces a confirm dialog (even
-   *  without an explicit `confirm` key). */
-  readonly style?: "primary" | "secondary" | "danger";
-  /** Overrides the id-based default icon (see ACTION_ICON_BY_ID in
-   *  kumiko-renderer) — closed IconKey vocabulary into the ICONS registry
-   *  (renderer/web), analogous to EditFieldSpec.icon. */
-  readonly icon?: IconKey;
-  /** Inline render form in the row-action column — see `RowActionDisplay`. */
-  readonly display?: RowActionDisplay;
-  /** Where to go after the write succeeded instead of staying on the shown
-   *  record. Same forms as entityEdit `redirect`. Honored on record actions
-   *  (projectionDetail header/section actions, entityEdit header/section
-   *  actions); a valid `returnTo` wins under the same rule as
-   *  entityEdit.redirect. Not used by list row actions. Without it, an action
-   *  deleting the shown record (`<feature>:write:<entity>:delete` with that
-   *  record's id) leaves to `returnTo`/the list; any other action refetches. */
-  readonly redirect?: string | ActionFormRedirect;
-};
+export type RowActionWriteHandler = RecordAction &
+  ActionStyle &
+  Pressable &
+  RecordPayload &
+  ActionConfirm<string | RowI18nRef, TypeToConfirm> & {
+    readonly kind?: "writeHandler";
+    /** Qualified name of the server handler, e.g. "publicstatus:write:maintenance:start". */
+    readonly handler: string;
+    /** i18n key of the toast shown after success; default no toast. A `RowI18nRef` fills placeholders from the row. */
+    readonly successMessage?: string | RowI18nRef;
+    /** Where to go after the write instead of staying on the shown record, same forms as entityEdit `redirect`; a valid
+     *  `returnTo` wins under the same rule. Record actions only. Without it, an action deleting the shown record
+     *  (`<feature>:write:<entity>:delete` with that record's id) leaves to `returnTo`/the list; any other refetches. */
+    readonly redirect?: string | ActionFormRedirect;
+  };
 
-export type RowActionNavigateBase = {
-  readonly kind: "navigate";
-  readonly id: string;
-  /** Display text (i18n key); a `RowI18nRef` only on record and banner actions. */
-  readonly label: string | RowI18nRef;
-  /** Field name whose value is embedded as entityId in the URL path
-   *  (`/<workspace>/<screen>/<entityId>`). entityEdit reads the id
-   *  EXCLUSIVELY from the path. Default: "id" if the target screen is an
-   *  entityEdit OR if `entity` (instead of `screen`) is set. */
-  readonly entityId?: string;
-  /** Declarative URL search params extracted from the clicked row.
-   *  Both actionForm and entityEdit-create targets read `params` as
-   *  initial values (pre-filling the form). entityEdit-update does
-   *  not — the existing record's values take precedence.
-   *  `pick` extracts fields of the same name; `map` renames them. */
-  readonly params?: RowFieldExtractor;
-  /** Opens the target list screen with one facet already selected (visible and removable there):
-   *  `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).
-   *  A field the target does not declare is ignored. The target may be of another feature: use its qualified id `<feature>:screen:<id>`. */
-  readonly filter?: {
-    readonly field: string;
-    /** Chip text as plain text (not translated), or a row field (`labelField`); without either the chip shows the value. */
-    readonly label?: string;
-    readonly labelField?: string;
-  } & (
-    | {
-        /** Fixed value. */
-        readonly value: string;
-        readonly valueField?: never;
-      }
-    | {
-        /** Row field holding the value; an empty row value sets no filter. */
-        readonly valueField: string;
-        readonly value?: never;
-      }
-  );
-  /** Section id of the tab to activate on the target projectionDetail
-   *  (layout.mode "tabs"); merged into the navigate search params next to
-   *  returnTo. Boot validator checks the id exists on the target. */
-  readonly tab?: string;
-  /** The target screen may belong to a feature that is not mounted: boot does not reject a missing `screen`
-   *  target, and the action is dropped from the schema the client gets. Without it a missing target fails boot. */
-  readonly optional?: boolean;
-  /** Conditional visibility per row. */
-  readonly visible?: FieldCondition;
-  /** Shown but not clickable while the condition holds. */
-  readonly disabled?: FieldCondition;
-  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string | RowI18nRef;
-  /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
-  readonly showOnTabs?: readonly string[];
-  /** Visual style only — unlike the writeHandler variants, "danger" does not
-   *  force a confirm dialog here: the target form is the confirmation. */
-  readonly style?: "primary" | "secondary" | "danger";
-  /** When true, a click on the whole row (not just the action menu) triggers
-   *  this navigate action. At most one per list (the boot validator checks).
-   *  Only on navigate — a row click must not trigger a (possibly destructive,
-   *  unconfirmed) write, hence not on writeHandler actions. */
-  readonly rowClick?: boolean;
-  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. `true` on the `rowClick` action keeps it in the row menu although the row click runs it too (dropped there by default). */
-  readonly inMenu?: boolean;
-  /** Overrides the id-based default icon (see ACTION_ICON_BY_ID in
-   *  kumiko-renderer) — closed IconKey vocabulary into the ICONS registry
-   *  (renderer/web), analogous to EditFieldSpec.icon. `false` draws no icon at all, not even the
-   *  id-derived default (a plain text button). */
-  readonly icon?: IconKey | false;
-  /** Inline render form in the row-action column — see `RowActionDisplay`. */
-  readonly display?: RowActionDisplay;
-};
+/** Runs a handler the client app registered (ClientFeatureDefinition.clientActions), for browser-side work. */
+export type RowActionClientAction = RecordAction &
+  ActionStyle &
+  RecordPayload &
+  ActionConfirm<string | RowI18nRef, TypeToConfirm> & {
+    readonly kind: "clientAction";
+    /** Registered client handler name, `<feature>:<kebab>`; an unregistered name shows an error toast. */
+    readonly action: string;
+    /** i18n key of the toast shown after `{ ok: true }` (default `kumiko.clientAction.success`); `false` shows none. */
+    readonly successMessage?: string | false;
+  };
+
+/** Opens a form or record in a drawer without leaving the screen. */
+export type RowActionDrawer = RecordAction &
+  ActionStyle &
+  Pressable &
+  RowClickTarget &
+  RecordPrefill &
+  DrawerTarget & {
+    /** The drawer header shows a back arrow instead of the close cross; it returns to the drawer underneath. */
+    readonly back?: true;
+  };
+
+/** Fetches a file for one record. */
+export type RowActionDownload = RecordAction & SafeActionStyle & RecordPayload & DownloadSource;
+
+export type RowActionNavigateBase = Omit<RecordAction, "icon"> &
+  ActionStyle &
+  RowClickTarget &
+  RecordPrefill & {
+    readonly kind: "navigate";
+    /** Like every action icon; `false` draws none, not even the id-derived default. */
+    readonly icon?: IconKey | false;
+    /** Field whose value becomes the entityId in the URL path (`/<workspace>/<screen>/<entityId>`); entityEdit reads the id only from the path. Default "id" if the
+     *  target is an entityEdit or `entity` is set. */
+    readonly entityId?: string;
+    /** Opens the target list screen with one facet already selected (visible and removable there):
+     *  `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).
+     *  A field the target does not declare is ignored. The target may be of another feature: use its qualified id `<feature>:screen:<id>`. */
+    readonly filter?: {
+      readonly field: string;
+      /** Chip text as plain text (not translated), or a row field (`labelField`); without either the chip shows the value. */
+      readonly label?: string;
+      readonly labelField?: string;
+    } & (
+      | {
+          /** Fixed value. */
+          readonly value: string;
+          readonly valueField?: never;
+        }
+      | {
+          /** Row field holding the value; an empty row value sets no filter. */
+          readonly valueField: string;
+          readonly value?: never;
+        }
+    );
+    /** Section id of the tab to activate on the target projectionDetail
+     *  (layout.mode "tabs"); merged into the navigate search params next to
+     *  returnTo. Boot validator checks the id exists on the target. */
+    readonly tab?: string;
+    /** The target screen may belong to a feature that is not mounted: boot does not reject a missing `screen`
+     *  target, and the action is dropped from the schema the client gets. Without it a missing target fails boot. */
+    readonly optional?: boolean;
+  };
 
 /** Exactly one of `screen` / `entity` — mutual exclusivity is type-enforced
  *  (boot validator still rejects both/neither for untyped schemas). */
@@ -494,270 +538,44 @@ export type RowActionNavigate = RowActionNavigateBase &
       }
   );
 
-export type RowActionDrawer = {
-  readonly kind: "drawer";
-  readonly id: string;
-  /** Display text (i18n key); a `RowI18nRef` only on record and banner actions. */
-  readonly label: string | RowI18nRef;
-  /** Short, unqualified id of an `actionForm` or `projectionDetail` screen in
-   *  the same feature. A projectionDetail target opens that record's detail
-   *  (tabs, related lists, actions) in the drawer; the clicked row's `id` is
-   *  the record id, `params` is not needed. Boot validator rejects a missing
-   *  screen and any other screen type (see
-   *  docs/plans/bundled-features-screen-standardisierung.md §2.6c). */
-  readonly screen: string;
-  /** `"wide"` opens a broad panel (up to 1280px) instead of the standard
-   *  width; `"popup"` fills the viewport minus a 24px margin like a large popup.
-   *  Narrow viewports keep the full-screen drawer. */
-  readonly width?: "wide" | "popup";
-  /** The drawer header shows a back arrow left of the title instead of the close cross; it closes only
-   *  this drawer, returning to the one underneath. */
-  readonly back?: true;
-  /** Declarative prefill extracted from the clicked row. `pick` extracts
-   *  fields of the same name; `map` renames them. */
-  readonly params?: RowFieldExtractor;
-  /** Per-row conditional visibility. */
+/** A button in a list header. Without a record it carries a static payload and query-based gates. */
+export type ToolbarAction = ListHeaderAction &
+  (
+    | (ActionStyle & {
+        readonly kind: "navigate";
+        /** Screen id (short, unqualified) to navigate to. */
+        readonly screen: string;
+        /** Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); boot-validated. */
+        readonly tab?: string;
+      })
+    | (ActionStyle &
+        ActionConfirm<string, TypeToConfirmValue> & {
+          readonly kind: "writeHandler";
+          readonly handler: string;
+          /** Static payload without row context. Default `{}`. */
+          readonly payload?: Record<string, unknown>;
+        })
+    | (ActionStyle & DrawerTarget)
+    | (SafeActionStyle & {
+        readonly kind: "exportCsv";
+        /** Qualified name of a query. It receives the list's current filter input (facets, search, date range) without
+         *  paging and sorting and returns `{ fileName: string; csv: string }`. entityList and projectionList toolbars
+         *  only; elsewhere, and on platforms without a file download (native), the action is not shown. */
+        readonly query: string;
+      })
+    | (SafeActionStyle & DownloadSource)
+  );
+
+/** A relatedList toolbar sits inside a record, so it can also read that parent record. `params` replace the implicit
+ *  `{ [parentParam]: parentId }` prefill on navigate and win over the static `payload` on writeHandler; without a
+ *  parent record a writeHandler or drawer with `params` stays hidden. exportCsv is only here so a plain ToolbarAction stays assignable. */
+export type RelatedListToolbarAction = ToolbarAction & {
+  /** Conditional visibility, evaluated against the relatedList's parent record. */
   readonly visible?: FieldCondition;
-  /** Shown but not clickable while the condition holds. */
-  readonly disabled?: FieldCondition;
-  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string | RowI18nRef;
-  /** Pressed look for an inline button while the row matches; keeps its full colour when also disabled. */
-  readonly active?: RowActionActive;
-  /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
-  readonly showOnTabs?: readonly string[];
-  /** Visual style only — unlike the writeHandler variants, "danger" does not
-   *  force a confirm dialog here: the target form is the confirmation. */
-  readonly style?: "primary" | "secondary" | "danger";
-  /** Overrides the id-based default icon (see ACTION_ICON_BY_ID in
-   *  kumiko-renderer) — closed IconKey vocabulary into the ICONS registry
-   *  (renderer/web), analogous to EditFieldSpec.icon. */
-  readonly icon?: IconKey;
-  /** Inline render form in the row-action column — see `RowActionDisplay`. */
-  readonly display?: RowActionDisplay;
-  /** Drawer heading (i18n key) instead of the action `label`. `{name}`
-   *  placeholders resolve from the drawer prefill (`params`), formatted for
-   *  display like `ActionFormScreenDefinition.summary`. */
-  readonly title?: string;
-  /** Line under the drawer heading (i18n key or a bare `{name}` template),
-   *  resolved like `title`. */
-  readonly subtitle?: string;
-  /** Row fields that only feed `{name}` placeholders in `title` and `subtitle`. Unlike
-   *  `params` they are never prefilled into the target form or sent in a payload, so the
-   *  target does not need to declare them. A prefill param of the same name wins. A
-   *  missing or empty value renders as an empty string. */
-  readonly headingFields?: readonly string[];
-  /** Clicking the row opens this drawer with that row's `params`. At most one
-   *  `rowClick` action (navigate or drawer) per list; rejected on
-   *  projectionDetail header actions, like navigate's. */
-  readonly rowClick?: boolean;
-  /** `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it. Ignored on lists with editable cells, where the menu is the only keyboard path to the action. `true` on the `rowClick` action keeps it in the row menu although the row click runs it too (dropped there by default). */
-  readonly inMenu?: boolean;
-};
-
-export type RowActionClientAction = {
-  readonly kind: "clientAction";
-  readonly id: string;
-  /** Display text (i18n key); a `RowI18nRef` only on record and banner actions. */
-  readonly label: string | RowI18nRef;
-  /** Registered client handler name, `<feature>:<kebab>`, e.g.
-   *  "auth-email-password:request-password-reset". Resolved when the action is
-   *  triggered; a name no client feature registered shows an error toast. */
-  readonly action: string;
-  /** Payload handed to the handler, picked from the row (or the shown record).
-   *  Default `{ id: row.id }`, like a writeHandler. */
-  readonly payload?: RowFieldExtractor;
-  /** i18n key for the confirm dialog description. */
-  readonly confirm?: string | RowI18nRef;
-  /** The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly. Needs `confirm`. */
-  readonly typeToConfirm?: TypeToConfirm;
-  /** i18n key for the confirm button, default `label`. */
-  readonly confirmLabel?: string;
-  /** i18n key for the confirm dialog heading, default `label`. Needs `confirm` or `style: "danger"`. A `RowI18nRef` fills placeholders from the row. */
-  readonly confirmTitle?: string | RowI18nRef;
-  /** Conditional visibility per row. */
-  readonly visible?: FieldCondition;
-  /** Shown but not clickable while the condition holds. */
-  readonly disabled?: FieldCondition;
-  /** i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string | RowI18nRef;
-  /** projectionDetail header action only: shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
-  readonly showOnTabs?: readonly string[];
-  /** Visual style. "danger" forces a confirm dialog, like a writeHandler. */
-  readonly style?: "primary" | "secondary" | "danger";
-  /** Overrides the id-based default icon, see `RowActionWriteHandler.icon`. */
-  readonly icon?: IconKey;
-  /** Inline render form in the row-action column — see `RowActionDisplay`. */
-  readonly display?: RowActionDisplay;
-  /** i18n key of the toast shown after the handler reported `{ ok: true }`
-   *  (default `kumiko.clientAction.success`); `false` shows no toast. */
-  readonly successMessage?: string | false;
-};
-
-/** Runs `query` and downloads the file it returns. A projectionDetail header action sends a payload from the shown record; a row action of an entityList, projectionList or relatedList sends `{ ids: [row.id] }` like a bulk download. */
-export type RowActionDownload = {
-  readonly kind: "download";
-  readonly display?: RowActionDisplay;
-  readonly id: string;
-  /** Display text (i18n key); a `RowI18nRef` fills placeholders from the record. */
-  readonly label: string | RowI18nRef;
-  /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path). On platforms without a browser download (native) the action is not shown. */
-  readonly query: string;
-  /** Query payload picked from the shown record (header action) or the row (row action). Default `{ id: record.id }` on a header action, `{ ids: [row.id] }` on a row action. */
-  readonly payload?: RowFieldExtractor;
-  /** Conditional visibility against the shown record. */
-  readonly visible?: FieldCondition;
-  /** Shown but not clickable while the condition holds. */
-  readonly disabled?: FieldCondition;
-  /** i18n key of the sentence that says why the action is disabled. Needs `disabled`. */
-  readonly disabledReason?: string | RowI18nRef;
-  /** Shown while one of these tab (section) ids is active. Needs `layout.mode: "tabs"`; default every tab. */
-  readonly showOnTabs?: readonly string[];
-  readonly style?: "primary" | "secondary";
-  /** Overrides the id-based default icon (default `download`). */
-  readonly icon?: IconKey;
-  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from the id. */
-  readonly intent?: ActionIntent;
-};
-
-// ToolbarAction — button in the list header. Four variants: navigate to
-// another screen (e.g. a full-page actionForm), dispatch a handler directly
-// (e.g. "Sync All" without a form), mount an actionForm in a Drawer
-// without leaving the list, or download the filtered list as a CSV file.
-export type ToolbarAction = (
-  | {
-      readonly kind: "navigate";
-      readonly id: string;
-      readonly label: string;
-      /** Screen id (short, unqualified) to navigate to. */
-      readonly screen: string;
-      /** Section id of the tab to activate on the target projectionDetail
-       *  (layout.mode "tabs"); merged into the navigate search params next to
-       *  returnTo. Boot validator checks the id exists on the target. */
-      readonly tab?: string;
-      /** Visual style only — unlike the writeHandler variant, "danger" does
-       *  not force a confirm dialog here: the target form is the
-       *  confirmation. */
-      readonly style?: "primary" | "secondary" | "danger";
-    }
-  | {
-      readonly kind: "writeHandler";
-      readonly id: string;
-      readonly label: string;
-      readonly handler: string;
-      /** Static payload without row context. Default = `{}`. */
-      readonly payload?: Record<string, unknown>;
-      /** i18n key for the confirm dialog description. When set AND/OR
-       *  style="danger": modal before execution. */
-      readonly confirm?: string;
-      /** The confirm dialog also asks to type this fixed value; confirming stays locked until the input matches exactly. Needs `confirm`. */
-      readonly typeToConfirm?: TypeToConfirmValue;
-      /** i18n key for the confirm button text in the dialog. Default = `label`. */
-      readonly confirmLabel?: string;
-      /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. */
-      readonly confirmTitle?: string;
-      readonly style?: "primary" | "secondary" | "danger";
-    }
-  | {
-      readonly kind: "drawer";
-      readonly id: string;
-      readonly label: string;
-      /** Short, unqualified id of an `actionForm` screen in the same
-       *  feature. Boot validator rejects a missing screen and a screen
-       *  whose `type` isn't `actionForm` — the caller decides full-page
-       *  vs. drawer, not the form (see docs/plans/bundled-features-screen-
-       *  standardisierung.md §2.6c). */
-      readonly screen: string;
-      /** Visual style only — unlike the writeHandler variant, "danger" does
-       *  not force a confirm dialog here: the target form is the
-       *  confirmation. */
-      readonly style?: "primary" | "secondary" | "danger";
-      /** Drawer heading (i18n key) instead of `label`. */
-      readonly title?: string;
-      /** Line under the drawer heading (i18n key or a bare `{name}` template); `{name}` placeholders resolve from `headingFields`. */
-      readonly subtitle?: string;
-      /** Fields of the enclosing record that only feed `{name}` placeholders in `title` and `subtitle`; never prefilled into the form or sent. Only a relatedList toolbar has an enclosing record (the parent record); elsewhere the placeholders render empty. A missing value renders as an empty string. */
-      readonly headingFields?: readonly string[];
-      /** `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin. */
-      readonly width?: "wide" | "popup";
-    }
-  | {
-      readonly kind: "exportCsv";
-      readonly id: string;
-      readonly label: string;
-      /** Qualified name of a query. It receives the list's current filter
-       *  input (facets, search, date range) without paging and sorting and
-       *  returns `{ fileName: string; csv: string }`. entityList and
-       *  projectionList toolbars only; elsewhere, and on platforms without a
-       *  file download (native), the action is not shown. */
-      readonly query: string;
-      readonly style?: "primary" | "secondary";
-    }
-  | {
-      readonly kind: "download";
-      readonly id: string;
-      readonly label: string;
-      /** Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url. It receives the list's current filter input like `exportCsv`, in a relatedList also the parent pin. On platforms without a browser download (native) the action is not shown. */
-      readonly query: string;
-      readonly style?: "primary" | "secondary";
-    }
-) & {
-  /** Icon of the button, in every list (entityList, projectionList, relatedList). Without it the id-derived default applies (`create` → plus). */
-  readonly icon?: IconKey;
-  /** Kind of the action for native shells; the web ignores it. Without it `resolveActionIntent` derives it from `style` and the id. */
-  readonly intent?: ActionIntent;
-  /** Shown only while the query's `field` equals `eq` (live, empty payload). Hidden while the
-   *  query loads and when it fails. Named like the screen and panel gates because it is
-   *  query-based; a list toolbar has no record to evaluate a row condition against. */
-  readonly visibleWhen?: DashboardPanelVisibility;
-  /** Shown but not clickable. `true` locks it for good; a query gate locks it while the query's `field` equals `eq`
-   *  (live, empty payload) and, fail-closed, while the query loads or fails. */
-  readonly disabled?: true | DashboardPanelVisibility;
-  /** i18n key of the sentence that says why the action is disabled; shown as tooltip while `disabled` holds. Needs `disabled`. */
-  readonly disabledReason?: string;
-};
-
-// relatedList-only extension of ToolbarAction:
-// a relatedList section's toolbar renders inside a projectionDetail, which
-// has a record to evaluate against — a plain entityList/projectionList
-// toolbar does not, so `visible`/`params` live here instead of on the base
-// union. `visible` uses the same FieldCondition as header actions/
-// RowAction; `params` reuses RowActionNavigate's RowFieldExtractor, applied
-// to the enclosing record instead of a clicked row. Every field is optional,
-// so a plain ToolbarAction is already a valid RelatedListToolbarAction —
-// callers pass either type without a cast.
-export type RelatedListToolbarAction =
-  | (Extract<ToolbarAction, { readonly kind: "navigate" }> & {
-      /** Conditional visibility, evaluated against the relatedList's parent
-       *  record (the "Akte"). */
-      readonly visible?: FieldCondition;
-      /** Declarative URL search params extracted from the parent record,
-       *  prefilling the target screen. Replaces the implicit
-       *  `{ [parentParam]: parentId }` default when set. */
-      readonly params?: RowFieldExtractor;
-    })
-  | (Extract<ToolbarAction, { readonly kind: "writeHandler" }> & {
-      readonly visible?: FieldCondition;
-      /** Values extracted from the parent record, merged over the static
-       *  `payload` (extracted values win). Without a parent record the action
-       *  stays hidden. */
-      readonly params?: RowFieldExtractor;
-    })
-  | (Extract<ToolbarAction, { readonly kind: "drawer" }> & {
-      readonly visible?: FieldCondition;
-      /** Values extracted from the parent record, prefilling the drawer's
-       *  actionForm. Without a parent record the action stays hidden. */
-      readonly params?: RowFieldExtractor;
-    })
-  // Present only so a plain ToolbarAction stays assignable; a relatedList has no list filter to export, so the renderer drops it.
-  | (Extract<ToolbarAction, { readonly kind: "exportCsv" }> & {
-      readonly visible?: FieldCondition;
-      readonly params?: undefined;
-    })
-  | (Extract<ToolbarAction, { readonly kind: "download" }> & {
-      readonly visible?: FieldCondition;
-      readonly params?: undefined;
-    });
+} & (
+    | ({ readonly kind: "navigate" | "writeHandler" | "drawer" } & RecordPrefill)
+    | { readonly kind: "exportCsv" | "download"; readonly params?: undefined }
+  );
 
 /** An extra choice on a facet next to the field's own options: a named
  *  bundle of values ("Running" = several statuses) or "no filter" (`values:
@@ -824,136 +642,119 @@ export type ListPhoneRow = {
   };
 };
 
-export type EntityListScreenDefinition = {
-  readonly id: string;
-  readonly type: "entityList";
-  /** Default true: the screen fills the shell content height, its body scrolls
-   *  inside and the pager / action bar stays pinned. `false` restores page
-   *  scroll (table grows with its rows, pager below the last row, form footer
-   *  in the flow). */
-  readonly fillHeight?: boolean;
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  /** Full-width note above the table. */
-  readonly notice?: ListNotice;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
-  readonly entity: string;
-  /** Short screen id (same feature) the create button opens instead of the entity's default edit screen. */
-  readonly createScreen?: string;
-  /** Set by the role projection when `createScreen` is not reachable for the role: the renderer then shows no create button instead of falling back to the entity's edit screen. Not for app authors. */
-  readonly createUnavailable?: boolean;
-  /** `false` hides this list's "+ New" button (and the empty-state create CTA) while the entity's edit screen keeps its create branch for other entry points, e.g. a prefilled action. Default `true`. */
-  readonly allowCreate?: boolean;
-  /** `false` suppresses the auto-generated "Edit" row action; declared `rowActions` are unaffected. Default `true`. */
-  readonly allowEdit?: boolean;
-  readonly columns: readonly ListColumnSpec[];
-  /** Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned. */
-  readonly rowToneField?: string;
-  /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
-  readonly mutedRowField?: string;
-  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces. */
-  readonly trash?: EntityListTrash;
-  /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
-  readonly rowDecoration?: ListRowDecoration;
-  // Row renderer (Desktop) — when omitted, renderer draws the default table
-  // from `columns`. Compact layouts draw cards from the column roles.
-  readonly rowRenderer?: PlatformComponent;
-  /** Per-row actions, rendered as an actions column on the right.
-   *  Adaptive (default, see `rowActionMode`): the primary action as a link,
-   *  the rest in the kebab menu; actions with an explicit `display` stay
-   *  inline. Array order is UI order. */
-  readonly rowActions?: readonly ListRowAction[];
-  /** Layout of the row-action column — see `RowActionMode`. */
-  readonly rowActionMode?: RowActionMode;
-  /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */
-  readonly bulkActions?: readonly ListBulkAction[];
-  /** Toolbar actions (list header). "Open Incident", "Schedule Maintenance"
-   *  etc. — next to "+ New" if present. Array order = UI order,
-   *  primary-style links. */
-  readonly toolbarActions?: readonly ToolbarAction[];
-  /** Expandable area under each row: a relatedList of the row's record
-   *  (parentId = the row's `id`). Rows get a toggle button; several rows can
-   *  be open at once. Its own row actions run against the sub-list rows, and
-   *  a successful write also reloads this list. */
-  readonly expandableRow?: EntityListExpandableRow;
-  /** How a row and its detail page read on a phone; other renderers ignore it. */
-  readonly phoneRow?: ListPhoneRow;
-  /** Server-side filter, fixed on the screen — three buckets of the same
-   *  entity without custom pages (e.g. "Upcoming" / "Active" / "Past"
-   *  Maintenance). The user-side q search runs ON the filtered set on top.
-   *  The boot validator pins that the field exists in the entity. */
-  readonly filter?: ScreenFilter;
-  // Pagination mode (default "pages"). Determines the UI (pager vs scroll
-  // sentinel) and whether the server has to return `total`.
-  readonly pagination?: ListPaginationMode;
-  // Page size. Default 50 — a good compromise between "lots visible" and
-  // "DB responds quickly". Apps with expensive reads (joins, computed
-  // fields) go lower; power-user lists (e.g. internal analytics) go
-  // higher.
-  readonly pageSize?: number;
-  /** Opt-in table behaviour: remembered state, reset, column picker, density. */
-  readonly table?: ListTableOptions;
-  // Default sort on first mount. If the URL param `?sort=…` is set, that
-  // wins; otherwise RenderList uses this default. `field` must be
-  // sortable: true in the entity — the boot validator pins that.
-  readonly defaultSort?: ListSortSpec;
-  /** Choices of the "Sorted by" select in the toolbar (and the narrow-width sort control) instead of one entry per column; every field must be sortable. */
-  readonly sortOptions?: readonly ListSortOption[];
-  /** Initial facet selection, per filterable field: option values (string
-   *  facets) or a boolean. Applies only while the URL carries no value for
-   *  that field, so a link or the user's own choice wins; picking "no filter"
-   *  (an `extraOptions` entry with `values: []`, or clearing the facet) is
-   *  remembered in the URL and is not overridden again. */
-  readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
-  /** Per-facet display options for the entity's `filterable` fields, keyed by
-   *  field name. `false` hides the facet's control (its filter stays usable
-   *  through `defaultFilters` and the URL). Fields without an entry keep the
-   *  default dropdown. */
-  readonly facets?: Readonly<Record<string, EntityListFacetConfig | false>>;
-  /** Named work-queue rules offered on this list: ids declared in `EntityDefinition.namedFilters`,
-   *  `label` an i18n key. Selected through the `<screenId>.filter` URL key; a dashboard stat's
-   *  `navigate.namedFilter` links here. While one is active `defaultFilters` are not applied. */
-  readonly namedFilters?: readonly NamedListFilterRef[];
-  /** Presentation of `namedFilters` in the toolbar; needs `namedFilters`. */
-  readonly namedFilterFacet?: NamedFilterFacetOptions;
-  /** Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected. The user switches to another chip; the default itself cannot be switched off. While it applies, `defaultFilters` are not applied. */
-  readonly defaultNamedFilter?: string;
-  /** Replaces the default empty-list title/hint; the create button stays when the list can create. */
-  readonly emptyState?: ListEmptyStateSpec;
-  /** i18n key for the primary create button label (default `kumiko.actions.create`). */
-  readonly createLabel?: string;
-  /** Icon of the create button, default "plus". */
-  readonly createIcon?: IconKey;
-  /** `CapSpec.id` of a `cap-overview` cap this list's create counts against. While its usage has reached its limit, the create button is disabled and says "Limit reached" instead of opening a form that only fails on save; the start page's create menu disables the entry the same way. Fits only a cap without tolerance (a hard slot count or a hard own count): with `burstable`, `storage` or `egress` the server still accepts writes over the limit. A cap with `showLimit: false` never locks: `caps:usage` sends no limit for it. Without `usageVisibleTo` on `createCapOverviewFeature` only admin roles may read the usage, so the button stays enabled for other members. Without `cap-overview`, or while the usage is unknown, the button stays enabled and the server still rejects. */
-  readonly createCap?: string;
-  /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
-  readonly createVariant?: "primary" | "secondary";
-  /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */
-  readonly createPlacement?: "header" | "toolbar";
-  /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. */
-  readonly toolbarSort?: true;
-  /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
-  readonly narrowFacets?: ListNarrowFacets;
-  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
-  readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
-  /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
-  readonly pageHelp?: PageHelpSpec;
-  /** i18n key of the plural noun for the list size in the phone sort line (`{count}` pluralised). Default `<feature>:entity:<entity>:noun`. */
-  readonly itemNounKey?: string;
-  /** i18n key for the search field placeholder (default `kumiko.list.search-placeholder`). */
-  readonly searchPlaceholder?: string;
-  // Search toolbar in the UI on/off. Server search ALWAYS goes through the
-  // SearchAdapter (Meilisearch) — no DB-ILIKE drift. Default true if the
-  // entity has searchable fields, otherwise false.
-  readonly searchable?: boolean;
-  readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
-};
+export type EntityListScreenDefinition = ScreenFrame &
+  ScreenFillHeight & {
+    readonly type: "entityList";
+    /** Full-width note above the table. */
+    readonly notice?: ListNotice;
+    readonly entity: string;
+    /** Short screen id (same feature) the create button opens instead of the entity's default edit screen. */
+    readonly createScreen?: string;
+    /** Set by the role projection when `createScreen` is not reachable for the role: the renderer then shows no create button instead of falling back to the entity's edit screen. Not for app authors. */
+    readonly createUnavailable?: boolean;
+    /** `false` hides this list's "+ New" button (and the empty-state create CTA) while the entity's edit screen keeps its create branch for other entry points, e.g. a prefilled action. Default `true`. */
+    readonly allowCreate?: boolean;
+    /** `false` suppresses the auto-generated "Edit" row action; declared `rowActions` are unaffected. Default `true`. */
+    readonly allowEdit?: boolean;
+    readonly columns: readonly ListColumnSpec[];
+    /** Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned. */
+    readonly rowToneField?: string;
+    /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
+    readonly mutedRowField?: string;
+    /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces. */
+    readonly trash?: EntityListTrash;
+    /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
+    readonly rowDecoration?: ListRowDecoration;
+    // Row renderer (Desktop) — when omitted, renderer draws the default table
+    // from `columns`. Compact layouts draw cards from the column roles.
+    readonly rowRenderer?: PlatformComponent;
+    /** Per-row actions, rendered as an actions column on the right.
+     *  Adaptive (default, see `rowActionMode`): the primary action as a link,
+     *  the rest in the kebab menu; actions with an explicit `display` stay
+     *  inline. Array order is UI order. */
+    readonly rowActions?: readonly ListRowAction[];
+    /** Layout of the row-action column — see `RowActionMode`. */
+    readonly rowActionMode?: RowActionMode;
+    /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */
+    readonly bulkActions?: readonly ListBulkAction[];
+    /** Toolbar actions (list header). "Open Incident", "Schedule Maintenance"
+     *  etc. — next to "+ New" if present. Array order = UI order,
+     *  primary-style links. */
+    readonly toolbarActions?: readonly ToolbarAction[];
+    /** Expandable area under each row: a relatedList of the row's record
+     *  (parentId = the row's `id`). Rows get a toggle button; several rows can
+     *  be open at once. Its own row actions run against the sub-list rows, and
+     *  a successful write also reloads this list. */
+    readonly expandableRow?: EntityListExpandableRow;
+    /** How a row and its detail page read on a phone; other renderers ignore it. */
+    readonly phoneRow?: ListPhoneRow;
+    /** Server-side filter, fixed on the screen — three buckets of the same
+     *  entity without custom pages (e.g. "Upcoming" / "Active" / "Past"
+     *  Maintenance). The user-side q search runs ON the filtered set on top.
+     *  The boot validator pins that the field exists in the entity. */
+    readonly filter?: ScreenFilter;
+    // Pagination mode (default "pages"). Determines the UI (pager vs scroll
+    // sentinel) and whether the server has to return `total`.
+    readonly pagination?: ListPaginationMode;
+    // Page size. Default 50 — a good compromise between "lots visible" and
+    // "DB responds quickly". Apps with expensive reads (joins, computed
+    // fields) go lower; power-user lists (e.g. internal analytics) go
+    // higher.
+    readonly pageSize?: number;
+    /** Opt-in table behaviour: remembered state, reset, column picker, density. */
+    readonly table?: ListTableOptions;
+    // Default sort on first mount. If the URL param `?sort=…` is set, that
+    // wins; otherwise RenderList uses this default. `field` must be
+    // sortable: true in the entity — the boot validator pins that.
+    readonly defaultSort?: ListSortSpec;
+    /** Choices of the "Sorted by" select in the toolbar (and the narrow-width sort control) instead of one entry per column; every field must be sortable. */
+    readonly sortOptions?: readonly ListSortOption[];
+    /** Initial facet selection, per filterable field: option values (string
+     *  facets) or a boolean. Applies only while the URL carries no value for
+     *  that field, so a link or the user's own choice wins; picking "no filter"
+     *  (an `extraOptions` entry with `values: []`, or clearing the facet) is
+     *  remembered in the URL and is not overridden again. */
+    readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
+    /** Per-facet display options for the entity's `filterable` fields, keyed by
+     *  field name. `false` hides the facet's control (its filter stays usable
+     *  through `defaultFilters` and the URL). Fields without an entry keep the
+     *  default dropdown. */
+    readonly facets?: Readonly<Record<string, EntityListFacetConfig | false>>;
+    /** Named work-queue rules offered on this list: ids declared in `EntityDefinition.namedFilters`,
+     *  `label` an i18n key. Selected through the `<screenId>.filter` URL key; a dashboard stat's
+     *  `navigate.namedFilter` links here. While one is active `defaultFilters` are not applied. */
+    readonly namedFilters?: readonly NamedListFilterRef[];
+    /** Presentation of `namedFilters` in the toolbar; needs `namedFilters`. */
+    readonly namedFilterFacet?: NamedFilterFacetOptions;
+    /** Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected. The user switches to another chip; the default itself cannot be switched off. While it applies, `defaultFilters` are not applied. */
+    readonly defaultNamedFilter?: string;
+    /** Replaces the default empty-list title/hint; the create button stays when the list can create. */
+    readonly emptyState?: ListEmptyStateSpec;
+    /** i18n key for the primary create button label (default `kumiko.actions.create`). */
+    readonly createLabel?: string;
+    /** Icon of the create button, default "plus". */
+    readonly createIcon?: IconKey;
+    /** `CapSpec.id` of a `cap-overview` cap this list's create counts against. While its usage has reached its limit, the create button is disabled and says "Limit reached" instead of opening a form that only fails on save; the start page's create menu disables the entry the same way. Fits only a cap without tolerance (a hard slot count or a hard own count): with `burstable`, `storage` or `egress` the server still accepts writes over the limit. A cap with `showLimit: false` never locks: `caps:usage` sends no limit for it. Without `usageVisibleTo` on `createCapOverviewFeature` only admin roles may read the usage, so the button stays enabled for other members. Without `cap-overview`, or while the usage is unknown, the button stays enabled and the server still rejects. */
+    readonly createCap?: string;
+    /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
+    readonly createVariant?: "primary" | "secondary";
+    /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */
+    readonly createPlacement?: "header" | "toolbar";
+    /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. */
+    readonly toolbarSort?: true;
+    /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
+    readonly narrowFacets?: ListNarrowFacets;
+    /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
+    readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
+    /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
+    readonly pageHelp?: PageHelpSpec;
+    /** i18n key of the plural noun for the list size in the phone sort line (`{count}` pluralised). Default `<feature>:entity:<entity>:noun`. */
+    readonly itemNounKey?: string;
+    /** i18n key for the search field placeholder (default `kumiko.list.search-placeholder`). */
+    readonly searchPlaceholder?: string;
+    // Search toolbar in the UI on/off. Server search ALWAYS goes through the
+    // SearchAdapter (Meilisearch) — no DB-ILIKE drift. Default true if the
+    // entity has searchable fields, otherwise false.
+    readonly searchable?: boolean;
+    readonly slots?: ScreenSlots;
+  };

@@ -173,7 +173,6 @@ export const itemActiveScreen: EntityListScreenDefinition = {
   type: "entityList",
   entity: "item",
   columns: ["title", "status", "isDone", "dueDate"],
-  pagination: "pages",
   pageSize: 50,
   defaultSort: { field: "title", dir: "asc" },
   searchable: true,

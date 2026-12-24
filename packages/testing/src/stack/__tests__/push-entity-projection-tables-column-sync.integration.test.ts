@@ -100,34 +100,39 @@ describe("pushEntityProjectionTables — persistent dev DB column sync", () => {
     );
   });
 
-  test("a unique index declared after the first boot is created on the existing table", async () => {
-    const table = "colsync_unique_widgets";
-    const v1 = createEntity({ name: "widget", table, fields: { name: requiredName } });
-    const v2 = createEntity({
-      name: "widget",
-      table,
-      fields: { name: requiredName, code: optionalText },
-      indexes: [{ columns: ["code"], unique: true }],
-    });
+  // The index comes with the second boot, on a column the first boot had or did not have.
+  test.each([
+    ["unique", "together with its column", { name: requiredName }],
+    ["index", "on a column the table already has", { name: requiredName, code: optionalText }],
+  ] as const)(
+    "a unique index declared after the first boot is created (%s: %s)",
+    async (tag, _case, firstFields) => {
+      const table = `colsync_${tag}_widgets`;
+      const featureName = `colsync-${tag}`;
+      const v1 = createEntity({ name: "widget", table, fields: firstFields });
+      const v2 = createEntity({
+        name: "widget",
+        table,
+        fields: { name: requiredName, code: optionalText },
+        indexes: [{ columns: ["code"], unique: true }],
+      });
 
-    await withSecondBoot(
-      freshDbName("colsync_unique"),
-      entityFeature("colsync-unique", v1),
-      creatableWidgetFeature("colsync-unique", v2),
-      async (secondBoot) => {
-        await pushEntityProjectionTables(secondBoot, secondBoot.registry);
-        await secondBoot.http.writeOk(
-          "colsync-unique:write:widget:create",
-          { name: "first", code: "dup" },
-          TestUsers.admin,
-        );
-        const second = await secondBoot.http.writeErr(
-          "colsync-unique:write:widget:create",
-          { name: "second", code: "dup" },
-          TestUsers.admin,
-        );
-        expect(second.code).toBe("unique_violation");
-      },
-    );
-  });
+      await withSecondBoot(
+        freshDbName(`colsync_${tag}`),
+        entityFeature(featureName, v1),
+        creatableWidgetFeature(featureName, v2),
+        async (secondBoot) => {
+          await pushEntityProjectionTables(secondBoot, secondBoot.registry);
+          const create = `${featureName}:write:widget:create`;
+          await secondBoot.http.writeOk(create, { name: "first", code: "dup" }, TestUsers.admin);
+          const second = await secondBoot.http.writeErr(
+            create,
+            { name: "second", code: "dup" },
+            TestUsers.admin,
+          );
+          expect(second.code).toBe("unique_violation");
+        },
+      );
+    },
+  );
 });

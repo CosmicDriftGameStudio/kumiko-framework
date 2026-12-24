@@ -47,6 +47,7 @@ import {
   exportDownloadTokenDeleteHook,
   exportDownloadTokenExportHook,
 } from "./hooks/export-download-token.userdata-hook.ts";
+import { featureMounted } from "./hooks/feature-mounted.ts";
 import { fileRefDeleteHook, fileRefExportHook } from "./hooks/file-ref.userdata-hook.ts";
 import {
   inAppMessageDeleteHook,
@@ -62,6 +63,7 @@ import {
   notificationPreferenceExportHook,
 } from "./hooks/notification-preference.userdata-hook.ts";
 import {
+  eraseLeftoverInvitationKeys,
   tenantInvitationDeleteHook,
   tenantInvitationExportHook,
 } from "./hooks/tenant-invitation.userdata-hook.ts";
@@ -94,7 +96,7 @@ import {
 export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
   return defineFeature("user-data-rights-defaults", (r) => {
     r.describe(
-      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-hold` and `notification-address-block` (only the id of the operator who set, released or lifted is removed), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted), `delivery-quiet-hours` (the person's own quiet hours, hard-delete), `delivery-proof` (the stored text of mails sent to the person is deleted, the log line stays) and `delivery-absence` (absences of the person, or naming them as substitute, are forgotten; the name of who entered one is removed), `broadcast-recipient` (the row stays with its outcome, the person's id is replaced) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
+      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized and its key destroyed, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-hold` and `notification-address-block` (only the id of the operator who set, released or lifted is removed), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted), `delivery-quiet-hours` (the person's own quiet hours, hard-delete), `delivery-proof` (the stored text of mails sent to the person is deleted, the log line stays) and `delivery-absence` (absences of the person, or naming them as substitute, are forgotten; the name of who entered one is removed), `broadcast-recipient` (the row stays with its outcome, the person's id is replaced) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
     );
     r.uiHints({
       displayLabel: "User Data Rights · Default Hooks",
@@ -261,6 +263,24 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "job-run",
       export: jobRunExportHook,
       delete: jobRunDeleteHook,
+    });
+
+    r.job({
+      name: "erase-keys-of-forgotten-invitations",
+      trigger: { manual: true },
+      runOnBoot: true,
+      perTenant: true,
+      includeSystemTenant: true,
+      retries: 3,
+      irreversibleWithoutEntryHandler: "high-risk-or-cron-pipeline",
+      handler: async (_payload, ctx) => {
+        // skip: tenant not mounted — its table doesn't exist, no invitation was ever erased.
+        if (!featureMounted(ctx, "tenant")) return;
+        const erasedKeys = await eraseLeftoverInvitationKeys(ctx.db);
+        ctx.obs.log.info(
+          `[user-data-rights-defaults:erase-keys-of-forgotten-invitations] destroyed ${erasedKeys} leftover keys`,
+        );
+      },
     });
   });
 }

@@ -38,6 +38,24 @@ test.describe("failed write", () => {
     await expect(banner).toContainText(FAILING_WRITE_REQUEST_ID);
     await page.screenshot({ path: testInfo.outputPath("action-error-reference.png") });
   });
+
+  test("the error stays above the buttons and does not cover the last field", async ({ page }) => {
+    await page.addInitScript(seedThing);
+    await page.setViewportSize({ width: 1000, height: 360 });
+    await page.goto("/thing-edit-failing/thing-1");
+    const form = page.getByTestId("render-edit-form-scroll");
+    const lastField = form.locator('[data-testid^="field-"]').last();
+    await form.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await expect(lastField).toBeInViewport({ ratio: 1 });
+
+    await page.getByRole("button", { name: "Explode" }).click();
+
+    const banner = page.getByTestId("render-edit-action-error");
+    await expect(banner).toBeInViewport({ ratio: 1 });
+    await expect(lastField).toBeInViewport({ ratio: 1 });
+    await form.evaluate((element) => element.scrollTo(0, 0));
+    await expect(banner).toBeInViewport({ ratio: 1 });
+  });
 });
 
 test.describe("crashed app", () => {

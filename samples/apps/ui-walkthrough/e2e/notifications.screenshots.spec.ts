@@ -5,8 +5,10 @@
 // The tests build on each other (Thomas's fixed default, Anna's choices), so they run in order.
 
 import {
+  CLIENT_IP_HEADER,
   captureScreenshot,
   expect,
+  syntheticClientIpFor,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import type { APIRequestContext, Browser, BrowserContext, Page } from "@playwright/test";
@@ -63,6 +65,7 @@ type LoggedIn = { readonly userId: string; readonly csrf: string };
 async function login(request: APIRequestContext, email: string): Promise<LoggedIn> {
   const res = await request.post("/api/auth/login", {
     data: { email, password: NOTICES_PASSWORD },
+    headers: { [CLIENT_IP_HEADER]: syntheticClientIpFor(email) },
   });
   expect(res.ok()).toBe(true);
   const body: { user: { id: string } } = await res.json();

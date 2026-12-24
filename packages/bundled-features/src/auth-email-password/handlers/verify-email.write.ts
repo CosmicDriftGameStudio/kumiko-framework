@@ -1,6 +1,6 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { invalidVerificationToken } from "../errors.ts";
 import { verifyVerificationToken } from "../verification-token.ts";
 import { AuthErrors } from "../web/constants.ts";
@@ -37,10 +37,9 @@ export function createVerifyEmailHandler(opts: VerifyEmailOptions) {
     agent: { expose: false },
     handler: async (event, ctx) => {
       if (!opts.hmacSecret) {
-        return writeFailure(
-          new UnprocessableError(AuthErrors.verificationNotConfigured, {
-            i18nKey: "auth.errors.verificationNotConfigured",
-          }),
+        return unprocessable(
+          AuthErrors.verificationNotConfigured,
+          "auth.errors.verificationNotConfigured",
         );
       }
 

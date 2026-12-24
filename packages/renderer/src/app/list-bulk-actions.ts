@@ -13,15 +13,11 @@ import type {
   DataTableBulkWriteAction,
 } from "../data-table-bulk-types.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
+import { resolveRowText } from "./action-parts.ts";
 import { buildBulkDownloadAction } from "./download-actions.ts";
 import { useNavigateWithInitialValues } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
-import {
-  isWriteHandlerRowAction,
-  refetchAfterWrite,
-  resolveRowText,
-  writeRowAction,
-} from "./row-actions.ts";
+import { isWriteHandlerRowAction, refetchAfterWrite, writeRowAction } from "./row-actions.ts";
 import { type UrlDownloader, useUrlDownloader } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 

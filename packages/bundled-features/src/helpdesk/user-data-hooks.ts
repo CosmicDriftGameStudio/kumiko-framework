@@ -1,4 +1,3 @@
-import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { deleteStoredFileAndDerivatives } from "@cosmicdrift/kumiko-framework/derivatives";
 import type {
@@ -10,6 +9,7 @@ import { listAllPages, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/en
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { fileRefEntity, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import {
+  createTenantDb,
   systemTenantReadDb,
   systemTenantWriteRunner,
 } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
@@ -27,6 +27,8 @@ const PII_DECRYPT_REASON = "helpdesk:user-data";
 const ERASE_REASON = "helpdesk:user-data-forget";
 const NOTE_ERASE_WRITE_REASON =
   "erases the note bodies SystemAdmins wrote in the system tenant on a request of an erased subject";
+const FILE_REF_ERASE_WRITE_REASON =
+  "erases the file refs in the system tenant of files attached to a request of an erased subject";
 
 async function findRequests(ctx: UserDataHookCtx) {
   const byUser = await listAllPages((page) =>
@@ -98,9 +100,14 @@ export async function purgeAttachmentsWith(
     }
   }
   const failures: string[] = [];
+  // Like the lookup: on the subject's own tenant db the row is "not found", which counts as erased.
+  const systemTenantDb = createTenantDb({
+    db: systemTenantWriteRunner(ctx.db, FILE_REF_ERASE_WRITE_REASON),
+    tenantId: SYSTEM_TENANT_ID,
+  });
   for (const attachment of attachments) {
     collectErasureFailure(
-      await fileRefExecutor.forget({ id: attachment.id }, platformActor(), ctx.db),
+      await fileRefExecutor.forget({ id: attachment.id }, platformActor(), systemTenantDb),
       "fileRef",
       attachment.id,
       failures,
@@ -182,40 +189,20 @@ export const helpdeskExportHook: UserDataExportHook = async (ctx) => {
 };
 
 // Requests and replies carry no statutory retention duty, so both strategies erase: rows are
-// purged through the executor (replays on rebuild) and the record subject keys are shredded so
-// the event log's ciphertext becomes unreadable. Replies go with their request.
+// purged through the executor (replays on rebuild) and the forgotten-keys consumer shreds their own
+// keys, so the event log's ciphertext becomes unreadable. Replies go with their request.
 export const helpdeskDeleteHook: UserDataDeleteHook = async (ctx) => {
-  const kms = configuredPiiSubjectKms();
   const failures: string[] = [];
-  const erase = async (
-    entity: string,
-    id: string,
-    forgotten: Parameters<typeof collectErasureFailure>[0],
-  ) => {
-    collectErasureFailure(forgotten, entity, id, failures);
-    if (forgotten.isSuccess && kms) {
-      await kms.eraseKey(
-        { kind: "record", entity, id },
-        { requestId: ERASE_REASON, userId: ctx.userId, eraseReason: ERASE_REASON },
-      );
-    }
-  };
   for (const request of await findRequests(ctx)) {
     for (const reply of await findReplies(ctx, request.id)) {
       await purgeAttachments(ctx, HELPDESK_REPLY_ENTITY, reply.id);
-      await erase(
-        HELPDESK_REPLY_ENTITY,
-        reply.id,
-        await replyExecutor.forget({ id: reply.id }, platformActor(), ctx.db),
-      );
+      const forgotten = await replyExecutor.forget({ id: reply.id }, platformActor(), ctx.db);
+      collectErasureFailure(forgotten, HELPDESK_REPLY_ENTITY, reply.id, failures);
     }
     await eraseNotesOnRequest(ctx, HELPDESK_REQUEST_ENTITY, request.id, ctx.userId);
     await purgeAttachments(ctx, HELPDESK_REQUEST_ENTITY, request.id);
-    await erase(
-      HELPDESK_REQUEST_ENTITY,
-      request.id,
-      await requestExecutor.forget({ id: request.id }, platformActor(), ctx.db),
-    );
+    const forgotten = await requestExecutor.forget({ id: request.id }, platformActor(), ctx.db);
+    collectErasureFailure(forgotten, HELPDESK_REQUEST_ENTITY, request.id, failures);
   }
   throwIfErasureFailed(failures);
 };

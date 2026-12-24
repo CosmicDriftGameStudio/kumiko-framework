@@ -1,10 +1,7 @@
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import type { CrossTenantReads } from "@cosmicdrift/kumiko-types/tenant-db-types";
+import { unprocessable } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { isSystemAdminActor } from "./is-admin-actor.ts";
 
@@ -26,9 +23,8 @@ export async function denyIfMemberOfOtherTenants(
   const mayInspectMemberships = isSystemAdminActor(actor) || tenantIds.has(actor.tenantId);
   if (!mayInspectMemberships || tenantIds.size < 2) return undefined;
 
-  return writeFailure(
-    new UnprocessableError(MEMBER_OF_OTHER_TENANTS, {
-      i18nKey: "userDataRights.members.errors.memberOfOtherTenants",
-    }),
+  return unprocessable(
+    MEMBER_OF_OTHER_TENANTS,
+    "userDataRights.members.errors.memberOfOtherTenants",
   );
 }

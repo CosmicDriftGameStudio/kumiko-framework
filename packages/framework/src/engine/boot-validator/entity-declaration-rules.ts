@@ -175,6 +175,24 @@ export const ENTITY_DECLARATION_RULES = {
       'An entity with forgetWithSubject: true does not declare retention.strategy "blockDelete".',
     fix: "Remove forgetWithSubject, or choose a retention strategy that allows deleting the row.",
   },
+  keyDiesWithRowWithoutOwnKey: {
+    id: "pii/key-dies-with-row-without-own-key",
+    summary:
+      'An entity with keyDiesWithRow: true has a personal: "self" or record-keyed field, so its row has a key of its own.',
+    fix: 'Give the entity a personal: "self" or personal: { of: "id" } field, or remove keyDiesWithRow.',
+  },
+  keyDiesWithRowBlockDelete: {
+    id: "pii/key-dies-with-row-block-delete",
+    summary:
+      'An entity with keyDiesWithRow: true does not declare retention.strategy "blockDelete".',
+    fix: "Remove keyDiesWithRow, or choose a retention strategy that allows deleting the row.",
+  },
+  keyDiesWithRowSharedKey: {
+    id: "pii/key-dies-with-row-shared-key",
+    summary:
+      'No personal: { of: "<field>" } field of the app points through a reference at an entity that has keyDiesWithRow: true, because the field is encrypted under user:<id of the row>, which is destroyed with the row.',
+    fix: "Remove keyDiesWithRow from the referenced entity, or give the pointing field another personal stance.",
+  },
   tenantRefFieldInvalid: {
     id: "pii/tenant-ref-field-invalid",
     summary:

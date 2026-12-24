@@ -1,8 +1,9 @@
 // @runtime dev
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { getEventsHighWaterMark } from "@cosmicdrift/kumiko-framework/event-store";
+import { getSharedConsumerStates } from "@cosmicdrift/kumiko-framework/internal/stack-support";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
-import { type EventDispatcher, getConsumerState } from "@cosmicdrift/kumiko-framework/pipeline";
+import type { EventDispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 
 // Gap between idle-checks while waiting for a job hook to fire. Short enough
@@ -82,9 +83,10 @@ async function describeLaggingConsumers(
   // skip: no shared consumers wired — nothing to catch up on.
   if (consumerNames.length === 0) return [];
   const target = await getEventsHighWaterMark(db);
+  const states = await getSharedConsumerStates(db, consumerNames);
   const lagging: string[] = [];
   for (const name of consumerNames) {
-    const state = await getConsumerState(db, name);
+    const state = states.get(name);
     if (state && state.lastProcessedEventId < target) {
       lagging.push(
         `${name} (status=${state.status}, lastProcessedEventId=${state.lastProcessedEventId}, target=${target})`,
@@ -114,9 +116,10 @@ async function sharedConsumersCaughtUp(
   // skip: no shared consumers wired — nothing to catch up on.
   if (consumerNames.length === 0) return true;
   const target = await getEventsHighWaterMark(db);
+  const states = await getSharedConsumerStates(db, consumerNames);
   let allCaughtUp = true;
   for (const name of consumerNames) {
-    const state = await getConsumerState(db, name);
+    const state = states.get(name);
     if (!state) {
       throw new Error(`drainJobs: consumer "${name}" not registered or per-instance`);
     }

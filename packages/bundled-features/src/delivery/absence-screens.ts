@@ -52,9 +52,7 @@ function absencesScreen(): ProjectionListScreenDefinition {
         id: "end",
         label: i18nKey("delivery.absence.end"),
         handler: DeliveryHandlers.endAbsence,
-        payload: { pick: ["id"] },
         confirm: { key: "delivery.absence.end.confirm", params: {} },
-        confirmLabel: i18nKey("delivery.absence.end"),
         successMessage: i18nKey("delivery.absence.end.done"),
         visible: { field: "canEnd", eq: true },
       },
@@ -109,7 +107,6 @@ function absenceFormScreen(): ActionFormScreenDefinition {
     submitLabel: i18nKey("delivery.absence.submit"),
     successMessage: i18nKey("delivery.absence.done"),
     redirect: DeliveryScreens.absences,
-    cancelInDrawer: true,
     access: MEMBER_ACCESS,
     dormant: true,
   };

@@ -286,3 +286,16 @@ const subscriberEntity = createEntity({
   fields: { email: createTextField({ personal: "self", find: "exact", format: "email" }) },
 });
 ```
+
+## Destroying the key with its row: `keyDiesWithRow`
+
+The opposite direction: the row is forgotten first, for example by a purge, a user-data hook or the emptied trash, and its key should follow. By default it does not, and the row's old events stay decryptable. An entity opts in with `keyDiesWithRow: true`; the consumer `system:consumer:forgotten-keys` then destroys the row's keys (`user:<id>` and, for record-keyed fields, `record:<entity>:<id>`) and its snapshots shortly after the forget has committed. `user:<id>` always goes, because mail about the row that names it as `recipientId` stores the shortened address and a kept mail text under that key. It reads the event log from the start, so rows of the entity forgotten earlier are covered as well. In the framework `waitlistEntry`, `helpdesk-request`, `helpdesk-reply`, `document-draft`, `signature-signer`, `tenant-invitation` and `fileRef` declare it.
+
+Declare it only when nothing that has to outlive the row is encrypted under its id, because a destroyed key cannot be restored. A contact whose tickets use `personal: { of: "contactId" }` must not declare it: the tickets share `user:<contact id>` and would become unreadable while they are still in use. Boot rejects that case when `contactId` is a `reference` to the contact, and it also rejects the declaration on an entity without a key of its own and on one with `retention.strategy: "blockDelete"`. It cannot see a plain text id, a personal event field or an own encryption call that uses the row's id; check those yourself. A tenant's own `blockDelete` retention override is not seen either.
+
+```ts illustration
+const visitorPassEntity = createEntity({
+  keyDiesWithRow: true,
+  fields: { visitorName: createTextField({ personal: "self", find: "none" }) },
+});
+```

@@ -11,13 +11,9 @@ import {
   isEncryptedAtRest,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  InternalError,
-  isKumikoError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { InternalError, isKumikoError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { requireConfigEncryption, requireConfigResolver } from "../feature.ts";
 import { MASKED } from "../read-redaction.ts";
 import { configValueEntity, configValuesTable } from "../table.ts";
@@ -81,12 +77,11 @@ export const setWrite = defineWriteHandler({
     // requestedScope <= definedScope) — system-row has no subject.
     const piiScope = keyDef.piiEncrypted && scope !== ConfigScopes.system ? scope : undefined;
     if (keyDef.piiEncrypted && piiScope === undefined) {
-      return writeFailure(
-        new UnprocessableError("invalid_scope", {
-          i18nKey: "config.errors.invalidScope",
-          details: { key: event.payload.key, definedScope: keyDef.scope, requestedScope: scope },
-        }),
-      );
+      return unprocessable("invalid_scope", "config.errors.invalidScope", {
+        key: event.payload.key,
+        definedScope: keyDef.scope,
+        requestedScope: scope,
+      });
     }
 
     const typeError = validateType(event.payload.value, keyDef);
@@ -236,7 +231,8 @@ export const setWrite = defineWriteHandler({
         },
         event.user,
         db,
-        { skipOptimisticLock: true },
+        // The row's own stream, not the operator's: the key rotation writes there and has to notice this write.
+        { skipOptimisticLock: true, streamTenantId: tenantId },
       );
       if (!result.isSuccess) return result;
     } else {
@@ -249,6 +245,7 @@ export const setWrite = defineWriteHandler({
         },
         event.user,
         db,
+        { streamTenantId: tenantId },
       );
       if (!result.isSuccess) return result;
     }

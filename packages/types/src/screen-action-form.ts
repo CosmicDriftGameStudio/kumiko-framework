@@ -1,10 +1,7 @@
 import type { FormFieldDefinition, SelectOptionTone } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { IconKey } from "./nav-icon.ts";
-import type { ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { ScreenVisibility } from "./screen-dashboard.ts";
+import type { ScreenFillHeight, ScreenFrame, ScreenSlots } from "./screen.ts";
 import type { EditLayout, FieldTextRef } from "./screen-entity-edit.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 
 // --- actionForm ---
 
@@ -47,175 +44,153 @@ export type ActionFormFieldDefinition = FormFieldDefinition & {
   readonly markRequired?: true;
 };
 
-export type ActionFormScreenDefinition = {
-  readonly id: string;
-  readonly type: "actionForm";
-  /** Default true: the screen fills the shell content height, its body scrolls
-   *  inside and the pager / action bar stays pinned. `false` restores page
-   *  scroll (table grows with its rows, pager below the last row, form footer
-   *  in the flow). */
-  readonly fillHeight?: boolean;
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
-  /** Derived by buildAppSchema from navigate `params` and handOff redirects — see EntityEditScreenDefinition.urlPrefillFields. An authored value is rejected at boot; use `linkPrefillFields` for fields a plain link may fill. */
-  readonly urlPrefillFields?: readonly string[];
-  /** Fields a plain link may fill from its URL query (`?userCode=...`), for forms no navigate action leads to, such as a code from a device flow. Only these names; each value is coerced by its field, nothing is submitted by the link. */
-  readonly linkPrefillFields?: readonly string[];
-  /** Derived by buildAppSchema from the `excludedFields` of the called `handler`; the form
-   *  shows these fields read-only, not required and never in the payload. An authored value is overwritten. */
-  readonly writeExcludedFields?: readonly string[];
-  /** Submit is enabled without edits: values seeded from navigate `params` count as the
-   *  user's intent. Every required field the layout hides with `visible: false` must hold a
-   *  value, otherwise submit stays disabled (boot-checked against navigate `params`). */
-  readonly submitPrefilled?: boolean;
-  /** Write-handler QN called on submit. The form object lands 1:1 as the
-   *  payload — the handler schema (Zod) keeps validating. */
-  readonly handler: string;
-  /** Form shape: field map by name. Uses the same FieldDefinitions as
-   *  entity fields. At least one field is required (boot
-   *  validator).
-   *
-   *  A `money` field here must name its own currency source: this screen
-   *  has no entity whose `defaultCurrency` it could inherit. */
-  readonly fields: Readonly<Record<string, ActionFormFieldDefinition>>;
-  /** Fields computed from other fields, shown read-only and recomputed on every
-   *  change. A `listSum` over an empty list without `whenEmpty` leaves the field
-   *  a normal input, and then the client value counts. Otherwise the client value
-   *  is never trusted: the handler must wrap its schema with
-   *  `withFormDerivations(schema, screen)`, which the boot validator enforces.
-   *  A field read only as `whenEmpty` operand is read-only while every such list has rows. */
-  readonly derive?: Readonly<Record<string, FormFieldDerivation>>;
-  /** Layout analogous to EntityEditScreen: sections with fields from the
-   *  fields map above. */
-  readonly layout: EditLayout;
-  /** Per-field label i18n key override, same type/semantics as
-   *  `EntityEditScreenDefinition.fieldLabels`. Falls back to the convention when absent. */
-  readonly fieldLabels?: Readonly<Record<string, FieldTextRef>>;
-  /** Entity of the same feature whose field texts this form reuses: a form field the entity
-   *  also declares takes its label and option labels from `<feature>:entity:<labelEntity>:field:<name>`.
-   *  An entry in `fieldLabels` still wins; a field the entity lacks keeps the `__action-form__` keys. */
-  readonly labelEntity?: string;
-  /** Derived by buildAppSchema: the form fields `labelEntity` declares. An authored value is overwritten. */
-  readonly labelEntityFields?: readonly string[];
-  /** i18n key for the submit button. Default: the renderer's i18n default
-   *  (typically "actions.submit"). */
-  readonly submitLabel?: string;
-  /** Extra buttons in the form footer next to the submit button. A click
-   *  applies `patch` to the form values, then submits the form (same
-   *  validation, same handler) — e.g. a "Mark as posted" button that sets
-   *  `posted: true`. The patched field need not be rendered by the layout.
-   *  Order in the array = order in the footer, before the submit button. */
-  readonly footerActions?: readonly ActionFormFooterAction[];
-  /** Context box above the fields (i18n keys). `{name}` placeholders resolve from the
-   *  drawer prefill (`params` of the opening row action), formatted for display, and from
-   *  the fixed `params` (e.g. the app name a feature option sets), which win on a name clash. */
-  readonly summary?: {
-    readonly title: string;
-    readonly subtitle?: string;
-    readonly params?: Readonly<Record<string, string>>;
-    /** Fields of the `load` result that fill `{name}` placeholders too (static `params` win). Needs `load`. */
-    readonly paramsFromLoad?: readonly string[];
+export type ActionFormScreenDefinition = ScreenFrame &
+  ScreenFillHeight & {
+    readonly type: "actionForm";
+    /** Derived by buildAppSchema from navigate `params` and handOff redirects — see EntityEditScreenDefinition.urlPrefillFields. An authored value is rejected at boot; use `linkPrefillFields` for fields a plain link may fill. */
+    readonly urlPrefillFields?: readonly string[];
+    /** Fields a plain link may fill from its URL query (`?userCode=...`), for forms no navigate action leads to, such as a code from a device flow. Only these names; each value is coerced by its field, nothing is submitted by the link. */
+    readonly linkPrefillFields?: readonly string[];
+    /** Derived by buildAppSchema from the `excludedFields` of the called `handler`; the form
+     *  shows these fields read-only, not required and never in the payload. An authored value is overwritten. */
+    readonly writeExcludedFields?: readonly string[];
+    /** Submit is enabled without edits: values seeded from navigate `params` count as the
+     *  user's intent. Every required field the layout hides with `visible: false` must hold a
+     *  value, otherwise submit stays disabled (boot-checked against navigate `params`). */
+    readonly submitPrefilled?: boolean;
+    /** Write-handler QN called on submit. The form object lands 1:1 as the
+     *  payload — the handler schema (Zod) keeps validating. */
+    readonly handler: string;
+    /** Form shape: field map by name. Uses the same FieldDefinitions as
+     *  entity fields. At least one field is required (boot
+     *  validator).
+     *
+     *  A `money` field here must name its own currency source: this screen
+     *  has no entity whose `defaultCurrency` it could inherit. */
+    readonly fields: Readonly<Record<string, ActionFormFieldDefinition>>;
+    /** Fields computed from other fields, shown read-only and recomputed on every
+     *  change. A `listSum` over an empty list without `whenEmpty` leaves the field
+     *  a normal input, and then the client value counts. Otherwise the client value
+     *  is never trusted: the handler must wrap its schema with
+     *  `withFormDerivations(schema, screen)`, which the boot validator enforces.
+     *  A field read only as `whenEmpty` operand is read-only while every such list has rows. */
+    readonly derive?: Readonly<Record<string, FormFieldDerivation>>;
+    /** Layout analogous to EntityEditScreen: sections with fields from the
+     *  fields map above. */
+    readonly layout: EditLayout;
+    /** Per-field label i18n key override, same type/semantics as
+     *  `EntityEditScreenDefinition.fieldLabels`. Falls back to the convention when absent. */
+    readonly fieldLabels?: Readonly<Record<string, FieldTextRef>>;
+    /** Entity of the same feature whose field texts this form reuses: a form field the entity
+     *  also declares takes its label and option labels from `<feature>:entity:<labelEntity>:field:<name>`.
+     *  An entry in `fieldLabels` still wins; a field the entity lacks keeps the `__action-form__` keys. */
+    readonly labelEntity?: string;
+    /** Derived by buildAppSchema: the form fields `labelEntity` declares. An authored value is overwritten. */
+    readonly labelEntityFields?: readonly string[];
+    /** i18n key for the submit button. Default: the renderer's i18n default
+     *  (typically "actions.submit"). */
+    readonly submitLabel?: string;
+    /** Extra buttons in the form footer next to the submit button. A click
+     *  applies `patch` to the form values, then submits the form (same
+     *  validation, same handler) — e.g. a "Mark as posted" button that sets
+     *  `posted: true`. The patched field need not be rendered by the layout.
+     *  Order in the array = order in the footer, before the submit button. */
+    readonly footerActions?: readonly ActionFormFooterAction[];
+    /** Context box above the fields (i18n keys). `{name}` placeholders resolve from the
+     *  drawer prefill (`params` of the opening row action), formatted for display, and from
+     *  the fixed `params` (e.g. the app name a feature option sets), which win on a name clash. */
+    readonly summary?: {
+      readonly title: string;
+      readonly subtitle?: string;
+      readonly params?: Readonly<Record<string, string>>;
+      /** Fields of the `load` result that fill `{name}` placeholders too (static `params` win). Needs `load`. */
+      readonly paramsFromLoad?: readonly string[];
+    };
+    /** Help text under a field (field name -> i18n key). */
+    readonly fieldDescriptions?: Readonly<Record<string, FieldTextRef>>;
+    /** i18n key of a short note in a banner above the fields, with a sparkles icon (e.g. "the AI
+     *  prepared everything, read the text, then send"). */
+    readonly infoBand?: string;
+    /** Badge next to a field's label (field name -> `{ label: i18n key, tone }`), e.g. "price
+     *  source open" in `warn`. */
+    readonly fieldBadges?: Readonly<
+      Record<string, { readonly label: string; readonly tone: SelectOptionTone }>
+    >;
+    /** Visual style of the submit button. "danger" renders it red — for a form
+     *  whose handler is destructive (terminate, revoke, delete), so the warning
+     *  isn't lost on the way from the calling screen to this one. Default "primary". */
+    readonly submitStyle?: "primary" | "danger";
+    /** i18n key of a confirmation shown above the form after a successful submit
+     *  when the screen stays put (no `redirect`, not drawer-hosted). `{field}`
+     *  placeholders resolve from the submitted values; a `reference` field shows
+     *  the chosen record's label (its `labelField`), not the id — so a
+     *  cross-tenant admin form can name the record it just changed. */
+    readonly successMessage?: string;
+    /** Navigate to this screen ID after a successful submit: either a short
+     *  ID (e.g. "item-list" — same feature, the nav-router resolves to the
+     *  full path) or a fully-qualified cross-feature QN
+     *  (`<feature>:screen:<id>`). If not set, the user stays on the form
+     *  screen. Boot-validator checks that the target resolves to a
+     *  registered screen. A cross-feature QN hard-couples this feature to
+     *  the target at boot time — an app that doesn't mount the target
+     *  feature fails the boot-validator; only use this form in a reusable
+     *  feature when the target feature is guaranteed to be mounted
+     *  alongside it.
+     *
+     *  The object form additionally names the success-payload field the
+     *  navigation id comes from (`ActionFormRedirect.idFrom`) — needed when
+     *  the handler creates a child record but the target screen is the
+     *  parent's detail screen. */
+    readonly redirect?: string | ActionFormRedirect;
+    /** Links shown in the success box after a successful submit while the
+     *  screen stays put. Targets resolve like `redirect` (the id comes from the
+     *  handler's success payload); a link without a string id is hidden.
+     *  Mutually exclusive with `redirect`. */
+    readonly successLinks?: readonly ActionFormSuccessLink[];
+    /** Key figures from the handler's success payload, shown in the success box
+     *  while the screen stays put (e.g. charged/skipped/failed of a batch run).
+     *  Mutually exclusive with `redirect`. */
+    readonly successFacts?: readonly ActionFormSuccessFact[];
+    /** One hint per entry of a success-payload array, each with its own link
+     *  (e.g. "this file is already in the inbox" with "Open" per uploaded file).
+     *  While at least one entry is shown, the hints replace the generic
+     *  confirmation text. Mutually exclusive with `redirect`. */
+    readonly successItems?: ActionFormSuccessItems;
+    /** Preview of what the submit will do, computed by a query from the current form values. */
+    readonly preview?: ActionFormPreview;
+    /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`.
+     *  `inputField` names an existing `text` field of the form that the user types the text into (e.g. a `confirmName` field the handler also checks): no extra input is shown and the submit stays locked until that field equals the `field` value. The bound field keeps its value after a successful submit unless `resetOnSuccess` or a `redirect` clears the form. Boot rejects an unknown or non-`text` `inputField`. */
+    readonly typeToConfirm?: string | { readonly field: string; readonly inputField?: string };
+    /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "form". */
+    readonly valueDisplay?: "form" | "text";
+    /** Reset the form to its initial values after a successful submit (prefill
+     *  kept, typed values cleared). Only applies while the screen stays put,
+     *  i.e. without `redirect`. */
+    readonly resetOnSuccess?: boolean;
+    /** Load the initial values from a query. The record id comes from the route
+     *  (or the drawer row id) and is sent as `{ [idParam]: id }`; the result,
+     *  picked to `fields`, becomes the initial values. Turns URL prefill off:
+     *  search params never reach the form. */
+    readonly load?: ActionFormLoad;
+    /** Target of the Cancel button. Default: `redirect` (historical
+     *  behavior — Cancel and the submit-redirect then land in the same
+     *  place). `false` = no Cancel button; correct for single-action
+     *  screens with no discardable state (e.g. "Send test mail"), where
+     *  Cancel would just be a second path to the same target. Accepts the
+     *  same string targets as `redirect` (short ID or cross-feature QN);
+     *  boot-validator checks it. A cross-feature QN hard-couples this
+     *  feature to the target at boot time — an app that doesn't mount the
+     *  target feature fails the boot-validator; only use this form in a
+     *  reusable feature when the target feature is guaranteed to be
+     *  mounted alongside it. */
+    readonly cancelTarget?: string | false;
+    /** Parent list screen (short id) for breadcrumb + nav highlighting when
+     *  this screen has no nav entry of its own. Same field/semantics as on
+     *  `custom`/`projectionDetail`/`entityEdit`; an explicit value here wins
+     *  over the rowAction heuristic. */
+    readonly listScreenId?: string;
+    readonly slots?: ScreenSlots;
   };
-  /** Help text under a field (field name -> i18n key). */
-  readonly fieldDescriptions?: Readonly<Record<string, FieldTextRef>>;
-  /** i18n key of a short note in a banner above the fields, with a sparkles icon (e.g. "the AI
-   *  prepared everything, read the text, then send"). */
-  readonly infoBand?: string;
-  /** Badge next to a field's label (field name -> `{ label: i18n key, tone }`), e.g. "price
-   *  source open" in `warn`. */
-  readonly fieldBadges?: Readonly<
-    Record<string, { readonly label: string; readonly tone: SelectOptionTone }>
-  >;
-  /** Shows a failed submit's error banner above the fields instead of below them. */
-  readonly formErrorOnTop?: boolean;
-  /** Visual style of the submit button. "danger" renders it red — for a form
-   *  whose handler is destructive (terminate, revoke, delete), so the warning
-   *  isn't lost on the way from the calling screen to this one. Default "primary". */
-  readonly submitStyle?: "primary" | "danger";
-  /** i18n key of a confirmation shown above the form after a successful submit
-   *  when the screen stays put (no `redirect`, not drawer-hosted). `{field}`
-   *  placeholders resolve from the submitted values; a `reference` field shows
-   *  the chosen record's label (its `labelField`), not the id — so a
-   *  cross-tenant admin form can name the record it just changed. */
-  readonly successMessage?: string;
-  /** Navigate to this screen ID after a successful submit: either a short
-   *  ID (e.g. "item-list" — same feature, the nav-router resolves to the
-   *  full path) or a fully-qualified cross-feature QN
-   *  (`<feature>:screen:<id>`). If not set, the user stays on the form
-   *  screen. Boot-validator checks that the target resolves to a
-   *  registered screen. A cross-feature QN hard-couples this feature to
-   *  the target at boot time — an app that doesn't mount the target
-   *  feature fails the boot-validator; only use this form in a reusable
-   *  feature when the target feature is guaranteed to be mounted
-   *  alongside it.
-   *
-   *  The object form additionally names the success-payload field the
-   *  navigation id comes from (`ActionFormRedirect.idFrom`) — needed when
-   *  the handler creates a child record but the target screen is the
-   *  parent's detail screen. */
-  readonly redirect?: string | ActionFormRedirect;
-  /** Links shown in the success box after a successful submit while the
-   *  screen stays put. Targets resolve like `redirect` (the id comes from the
-   *  handler's success payload); a link without a string id is hidden.
-   *  Mutually exclusive with `redirect`. */
-  readonly successLinks?: readonly ActionFormSuccessLink[];
-  /** Key figures from the handler's success payload, shown in the success box
-   *  while the screen stays put (e.g. charged/skipped/failed of a batch run).
-   *  Mutually exclusive with `redirect`. */
-  readonly successFacts?: readonly ActionFormSuccessFact[];
-  /** One hint per entry of a success-payload array, each with its own link
-   *  (e.g. "this file is already in the inbox" with "Open" per uploaded file).
-   *  While at least one entry is shown, the hints replace the generic
-   *  confirmation text. Mutually exclusive with `redirect`. */
-  readonly successItems?: ActionFormSuccessItems;
-  /** Preview of what the submit will do, computed by a query from the current form values. */
-  readonly preview?: ActionFormPreview;
-  /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`.
-   *  `inputField` names an existing `text` field of the form that the user types the text into (e.g. a `confirmName` field the handler also checks): no extra input is shown and the submit stays locked until that field equals the `field` value. The bound field keeps its value after a successful submit unless `resetOnSuccess` or a `redirect` clears the form. Boot rejects an unknown or non-`text` `inputField`. */
-  readonly typeToConfirm?: string | { readonly field: string; readonly inputField?: string };
-  /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "form". */
-  readonly valueDisplay?: "form" | "text";
-  /** Reset the form to its initial values after a successful submit (prefill
-   *  kept, typed values cleared). Only applies while the screen stays put,
-   *  i.e. without `redirect`. */
-  readonly resetOnSuccess?: boolean;
-  /** Load the initial values from a query. The record id comes from the route
-   *  (or the drawer row id) and is sent as `{ [idParam]: id }`; the result,
-   *  picked to `fields`, becomes the initial values. Turns URL prefill off:
-   *  search params never reach the form. */
-  readonly load?: ActionFormLoad;
-  /** Target of the Cancel button. Default: `redirect` (historical
-   *  behavior — Cancel and the submit-redirect then land in the same
-   *  place). `false` = no Cancel button; correct for single-action
-   *  screens with no discardable state (e.g. "Send test mail"), where
-   *  Cancel would just be a second path to the same target. Accepts the
-   *  same string targets as `redirect` (short ID or cross-feature QN);
-   *  boot-validator checks it. A cross-feature QN hard-couples this
-   *  feature to the target at boot time — an app that doesn't mount the
-   *  target feature fails the boot-validator; only use this form in a
-   *  reusable feature when the target feature is guaranteed to be
-   *  mounted alongside it. */
-  readonly cancelTarget?: string | false;
-  /** Opened in a drawer, show a Cancel button that closes it with the unsaved-input prompt
-   *  (like the close button and Esc). Without it a drawer form has no Cancel. */
-  readonly cancelInDrawer?: true;
-  /** Parent list screen (short id) for breadcrumb + nav highlighting when
-   *  this screen has no nav entry of its own. Same field/semantics as on
-   *  `custom`/`projectionDetail`/`entityEdit`; an explicit value here wins
-   *  over the rowAction heuristic. */
-  readonly listScreenId?: string;
-  readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
-};
 
 export type ActionFormFooterAction = {
   /** Stable id (kebab-case), used for the test id. */
@@ -498,20 +473,8 @@ export type SecretReveal = {
  *  no stored value backs it, so no query can redisplay it later. That gap
  *  is why this needs its own screen type instead of a flag on `actionForm`,
  *  which discards the success payload after extracting the navigation id. */
-export type SecretMintScreenDefinition = {
-  readonly id: string;
+export type SecretMintScreenDefinition = ScreenFrame & {
   readonly type: "secretMint";
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
   /** Derived by buildAppSchema — see EntityEditScreenDefinition.urlPrefillFields. */
   readonly urlPrefillFields?: readonly string[];
   /** Help text under a field (field name -> i18n key), same as `ActionFormScreenDefinition.fieldDescriptions`. */
@@ -535,7 +498,6 @@ export type SecretMintScreenDefinition = {
   readonly redirect?: string;
   readonly cancelTarget?: string | false;
   readonly listScreenId?: string;
-  readonly access?: AccessRule;
   readonly reveal: SecretReveal;
   /** i18n-key for the mint button. Default: renderer's own default. */
   readonly submitLabel?: string;

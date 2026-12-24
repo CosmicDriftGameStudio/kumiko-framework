@@ -222,3 +222,16 @@ describe("MfaVerifyScreen incomplete code", () => {
     expect(screen.queryByText("Please enter all 6 digits.")).toBeNull();
   });
 });
+
+describe("MfaVerifyScreen: request that never reaches the server", () => {
+  test("shows a message and releases the form for another try", async () => {
+    stubFetch(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    void renderScreen(<MfaVerifyScreen challengeToken="challenge-1" />);
+    fireEvent.change(await screen.findByLabelText(/^Code/), { target: { value: "123456" } });
+
+    await screen.findByText("Verification failed.");
+    expect(screen.getByRole("button", { name: "Verify" }).hasAttribute("disabled")).toBe(false);
+  });
+});

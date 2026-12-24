@@ -1,15 +1,11 @@
 import { isPiiCiphertext, PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  NotFoundError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
-import { decryptStoredPii } from "../../shared/index.ts";
+import { decryptStoredPii, unprocessable } from "../../shared/index.ts";
 import { jobRunsTable } from "../job-run-table.ts";
 import { JobErrors } from "../web/constants.ts";
 
@@ -47,12 +43,9 @@ export const retryWrite = defineWriteHandler({
     }
 
     if (run.status !== "failed") {
-      return writeFailure(
-        new UnprocessableError(JobErrors.onlyFailedCanRetry, {
-          i18nKey: "jobs.errors.onlyFailedCanRetry",
-          details: { status: run.status },
-        }),
-      );
+      return unprocessable(JobErrors.onlyFailedCanRetry, "jobs.errors.onlyFailedCanRetry", {
+        status: run.status,
+      });
     }
 
     const jobDef = ctx.registry.getJob(run.jobName);
@@ -67,12 +60,9 @@ export const retryWrite = defineWriteHandler({
     // empty payload.
     const rerunInputUnrecorded = jobDef.perTenant === true || "on" in jobDef.trigger;
     if (rerunInputUnrecorded) {
-      return writeFailure(
-        new UnprocessableError(JobErrors.notRetryable, {
-          i18nKey: "jobs.errors.notRetryable",
-          details: { jobName: run.jobName },
-        }),
-      );
+      return unprocessable(JobErrors.notRetryable, "jobs.errors.notRetryable", {
+        jobName: run.jobName,
+      });
     }
 
     // payload is stored encrypted under the triggering user's DEK,
@@ -90,11 +80,7 @@ export const retryWrite = defineWriteHandler({
       );
       // Still-ciphertext means no KMS could decrypt it (rollout mode); not JSON either.
       if (decryptedPayload === PII_ERASED_SENTINEL || isPiiCiphertext(decryptedPayload)) {
-        return writeFailure(
-          new UnprocessableError(JobErrors.payloadErased, {
-            i18nKey: "jobs.errors.payloadErased",
-          }),
-        );
+        return unprocessable(JobErrors.payloadErased, "jobs.errors.payloadErased");
       }
       payload = parseJsonOrThrow<Record<string, unknown>>(
         decryptedPayload,

@@ -1,11 +1,8 @@
 import type {
   EntityDefinition,
   EntityListScreenDefinition,
-  ListRowAction,
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
@@ -64,16 +61,11 @@ import {
 } from "./reference-facet-bridge.tsx";
 import { navigateWithReturnTo, useReturnHost } from "./return-to.tsx";
 import {
-  buildClientActionRowAction,
   buildDefaultEditRowAction,
-  buildDownloadRowAction,
-  buildDrawerRowAction,
-  buildWriteHandlerRowAction,
+  buildRowActions,
   findRowClickAction,
   isRowActionDisabled,
   navigateActionSearchParams,
-  resolveRowText,
-  rowDisabledPredicate,
   runDrawerRowAction,
 } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
@@ -238,87 +230,6 @@ function expandableRowPropsFor({
   };
 }
 
-function buildNavigateRowAction(
-  action: RowActionNavigate,
-  translate: Translate,
-  runNavigate: RunNavigate,
-): DataTableRowAction {
-  const actionVisible = action.visible;
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, {}),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    confirmRequired: false,
-    ...(action.rowClick === true && { rowClick: true }),
-    ...(action.inMenu !== undefined && { inMenu: action.inMenu }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-    onTrigger: (row: ListRowViewModel) => runNavigate(action, row),
-    ...(actionVisible !== undefined && {
-      isVisible: (row: ListRowViewModel) => evalFieldCondition(actionVisible, row.values),
-    }),
-    ...rowDisabledPredicate(action, translate),
-  };
-}
-
-function buildListRowActions({
-  screen,
-  defaultEditScreen,
-  translate,
-  dispatcher,
-  clientActions,
-  runNavigate,
-  refresh,
-  openDrawer,
-  downloadUrl,
-}: {
-  readonly screen: EntityListScreenDefinition;
-  readonly downloadUrl: ReturnType<typeof useUrlDownloader>;
-  readonly defaultEditScreen: ReturnType<typeof findEditScreenFor>;
-  readonly translate: Translate;
-  readonly dispatcher: ReturnType<typeof useOptionalDispatcher>;
-  readonly clientActions: ReturnType<typeof useClientActionRuntime>;
-  readonly runNavigate: RunNavigate;
-  readonly refresh: () => Promise<void>;
-  readonly openDrawer: OpenDrawer;
-}): readonly DataTableRowAction[] | undefined {
-  const declared = screen.rowActions ?? [];
-  // Prepended unless a declared rowAction already has id "edit" — declared wins.
-  const declaredHasEdit = declared.some((a) => a.id === "edit");
-  const defaultEditRowAction =
-    declaredHasEdit || screen.allowEdit === false
-      ? undefined
-      : buildDefaultEditRowAction(defaultEditScreen);
-  const effectiveActions: readonly ListRowAction[] =
-    defaultEditRowAction !== undefined ? [defaultEditRowAction, ...declared] : declared;
-  if (effectiveActions.length === 0) return undefined;
-  return effectiveActions
-    .map((action: ListRowAction): DataTableRowAction | null => {
-      // The navigate variant needs no dispatcher; nav is always present
-      // (provider from createKumikoApp).
-      if (action.kind === "navigate") return buildNavigateRowAction(action, translate, runNavigate);
-      if (action.kind === "drawer") return buildDrawerRowAction(action, translate, openDrawer);
-      if (action.kind === "clientAction") {
-        return buildClientActionRowAction(action, translate, clientActions, refresh);
-      }
-      if (dispatcher === undefined) return null;
-      if (action.kind === "download") {
-        return downloadUrl === undefined
-          ? null
-          : buildDownloadRowAction(action, translate, dispatcher, downloadUrl);
-      }
-      return buildWriteHandlerRowAction(
-        action,
-        translate,
-        refresh,
-        dispatcher,
-        clientActions.notify,
-      );
-    })
-    .filter((a: DataTableRowAction | null): a is DataTableRowAction => a !== null);
-}
-
 type OpenDrawer = ReturnType<typeof useDrawerAction>["openDrawer"];
 type RunNavigate = (action: RowActionNavigate, row: ListRowViewModel) => void;
 
@@ -402,20 +313,19 @@ function useTrashView({
 } {
   const trashRowActions = useMemo(
     () =>
-      dispatcher === undefined
-        ? undefined
-        : [
-            buildWriteHandlerRowAction(
-              {
-                id: "restore",
-                label: "kumiko.actions.restore",
-                handler: entityWriteCommand(featureName, screen.entity, "restore"),
-              },
-              translate,
-              refresh,
-              dispatcher,
-            ),
-          ],
+      buildRowActions({
+        rowActions: [
+          {
+            id: "restore",
+            label: "kumiko.actions.restore",
+            handler: entityWriteCommand(featureName, screen.entity, "restore"),
+          },
+        ],
+        translate,
+        dispatcher,
+        refetch: refresh,
+        navigate: () => {},
+      }),
     [dispatcher, featureName, screen.entity, translate, refresh],
   );
   const trashHint =
@@ -641,6 +551,7 @@ function EntityListBody({
     () => referenceLinksOfFields(entity.fields, featureName),
     [entity.fields, featureName],
   );
+  const hideTrash = useCallback(() => setTrashShown(false), []);
   const listTable = useScreenListTable({
     screen,
     featureName,
@@ -651,6 +562,7 @@ function EntityListBody({
     paging: useInfinite ? "cursor" : "offset",
     translate: effectiveTranslate,
     referenceLinks,
+    local: { atDefault: !trashShown, reset: hideTrash },
   });
   const listRows = useScreenListRows({
     queryType,
@@ -772,14 +684,15 @@ function EntityListBody({
   const downloadUrl = useUrlDownloader();
   const rowActions = useMemo(
     () =>
-      buildListRowActions({
-        screen,
-        defaultEditScreen,
+      buildRowActions({
+        rowActions: screen.rowActions,
+        defaultEditRowAction:
+          screen.allowEdit === false ? undefined : buildDefaultEditRowAction(defaultEditScreen),
         translate: effectiveTranslate,
         dispatcher,
         clientActions,
-        runNavigate,
-        refresh: refreshRowsAfterWrite,
+        navigate: runNavigate,
+        refetch: refreshRowsAfterWrite,
         openDrawer,
         downloadUrl,
       }),
