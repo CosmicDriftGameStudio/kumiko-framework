@@ -1,124 +1,190 @@
-// channel-push:query:my-devices over the real stack: the person sees their own live devices with
-// the notification state each one reported, never an IP, never another person's device.
+import { describe, expect, test } from "bun:test";
+import { PushDeviceHandlers } from "../constants.ts";
+import { pushSuite, type SignedIn } from "./push-stage.ts";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
-import {
-  DEVICE_PASSWORD,
-  DEVICE_TENANT,
-  type DeviceStack,
-  type SignedInUser,
-  setupDeviceStack,
-} from "./device-stack.ts";
+const {
+  stack,
+  provider,
+  newPerson,
+  signIn,
+  register,
+  signInWithToken,
+  writeOutcome,
+  liveSidsOf,
+  devicesOf,
+  listFor,
+  send,
+  ringTestAlarm,
+} = pushSuite();
 
-type DeviceRowView = {
-  readonly sessionId: string;
-  readonly name: string | null;
-  readonly kind: string;
-  readonly platform: string | null;
-  readonly current: boolean;
-  readonly notifications: string;
-  readonly lastTest: unknown;
-};
+const listedSids = async (session: SignedIn) =>
+  (await listFor(session)).map(({ sessionId }) => sessionId).sort();
+const signOut = (session: SignedIn, sessionId: string) =>
+  writeOutcome(session, PushDeviceHandlers.signOutDevice, { sessionId });
 
-let ctx: DeviceStack;
-
-beforeAll(async () => {
-  ctx = await setupDeviceStack();
-});
-afterAll(async () => {
-  await ctx.stack.cleanup();
-});
-beforeEach(async () => {
-  await ctx.reset();
-});
-
-function asUser(userId: string, sid: string): SignedInUser {
-  return { id: userId, tenantId: DEVICE_TENANT, roles: ["User"], sid };
+/** Signed in at the computer in the first administration and on the phone in the other one. */
+async function atComputerAndPhone() {
+  const anna = await newPerson();
+  const computer = await signIn(anna);
+  return { anna, computer, phone: await signInWithToken(anna, "token-phone", anna.elsewhere) };
 }
 
-async function register(user: SignedInUser, payload: Record<string, unknown>) {
-  await ctx.stack.http.writeOk(PushDeviceHandlers.registerDevice, payload, user);
-}
-
-async function devicesOf(user: SignedInUser) {
-  const result = await ctx.stack.http.queryOk<{ rows: readonly DeviceRowView[] }>(
-    PushDeviceQueries.myDevices,
-    {},
-    user,
-  );
-  return result.rows;
+/** The phone is signed in to the first administration too: two sessions, one device. */
+async function withPhoneInBoth() {
+  const signedIn = await atComputerAndPhone();
+  return { ...signedIn, samePhone: await signInWithToken(signedIn.anna, "token-phone") };
 }
 
 describe("my devices", () => {
-  test("shows each device with its notification state and marks the calling one", async () => {
-    const { userId } = await ctx.h.seedUser("anna@example.com", DEVICE_PASSWORD);
-    const phone = asUser(userId, (await ctx.h.login("anna@example.com", DEVICE_PASSWORD)).sid);
-    const tablet = asUser(userId, (await ctx.h.login("anna@example.com", DEVICE_PASSWORD)).sid);
-    const unreported = asUser(userId, (await ctx.h.login("anna@example.com", DEVICE_PASSWORD)).sid);
-    await register(phone, { platform: "ios", token: "token-phone", deviceName: "Anna's iPhone" });
-    await register(tablet, { platform: "android", permission: "denied", deviceName: "Tablet" });
+  test("shows each device with its notification state, the calling one marked and first", async () => {
+    const anna = await newPerson();
+    const phone = await signIn(anna);
+    const tablet = await signIn(anna);
+    const browser = await signIn(anna);
+    await register(phone, { token: "token-phone", deviceName: "Anna's iPhone" });
+    const denied = { platform: "android", permission: "denied", deviceName: "Tablet" };
+    await register(tablet, denied);
 
-    const rows = await devicesOf(phone);
-    const bySession = new Map(rows.map((row) => [row.sessionId, row]));
-    expect(bySession.get(phone.sid ?? "")).toMatchObject({
-      name: "Anna's iPhone",
-      current: true,
-      notifications: "on",
-    });
-    expect(bySession.get(tablet.sid ?? "")).toMatchObject({
-      name: "Tablet",
-      current: false,
-      notifications: "off_on_device",
-    });
-    // No device row and no native app: a browser, which cannot receive push.
-    expect(bySession.get(unreported.sid ?? "")?.notifications).toBe("not_available");
+    const rows = await listFor(phone);
     expect(rows).toHaveLength(3);
-    expect(bySession.get(phone.sid ?? "")?.platform).toBe("ios");
-    expect(bySession.get(tablet.sid ?? "")?.platform).toBe("android");
-    expect(bySession.get(unreported.sid ?? "")?.platform).toBeNull();
-    for (const device of [phone, tablet, unreported]) {
-      expect((await devicesOf(device))[0]?.sessionId).toBe(device.sid ?? "");
+    const rowOf = ({ sid }: SignedIn) => rows.find(({ sessionId }) => sessionId === sid);
+    const named = { name: "Anna's iPhone", platform: "ios" };
+    expect(rowOf(phone)).toMatchObject({ ...named, current: true, notifications: "on" });
+    const off = { name: "Tablet", platform: "android", notifications: "off_on_device" };
+    expect(rowOf(tablet)).toMatchObject({ ...off, current: false });
+    // No device row and no native app: a browser, which cannot receive push.
+    expect(rowOf(browser)).toMatchObject({ platform: null, notifications: "not_available" });
+    for (const device of [phone, tablet, browser]) {
+      expect((await listFor(device))[0]?.sessionId).toBe(device.sid);
     }
   });
 
   test("never contains an IP address or a token", async () => {
-    const { userId } = await ctx.h.seedUser("noip@example.com", DEVICE_PASSWORD);
-    const phone = asUser(userId, (await ctx.h.login("noip@example.com", DEVICE_PASSWORD)).sid);
-    await register(phone, { platform: "ios", token: "token-secret-value" });
-    const text = JSON.stringify(await devicesOf(phone));
+    const phone = await signInWithToken(await newPerson(), "token-secret-value");
+    const rows = await listFor(phone);
+    expect(rows).toHaveLength(1);
+    const text = JSON.stringify(rows);
     expect(text).not.toContain("token-secret-value");
     expect(text).not.toContain("127.0.0.1");
     expect(text).not.toContain('"ip"');
   });
 
-  test("lists nothing of another person", async () => {
-    const anna = await ctx.h.seedUser("anna2@example.com", DEVICE_PASSWORD);
-    const bert = await ctx.h.seedUser("bert2@example.com", DEVICE_PASSWORD);
-    const annaPhone = asUser(
-      anna.userId,
-      (await ctx.h.login("anna2@example.com", DEVICE_PASSWORD)).sid,
-    );
-    const bertPhone = asUser(
-      bert.userId,
-      (await ctx.h.login("bert2@example.com", DEVICE_PASSWORD)).sid,
-    );
-    await register(bertPhone, { platform: "ios", token: "token-bert", deviceName: "Bert's phone" });
-
-    const rows = await devicesOf(annaPhone);
-    expect(rows.map((row) => row.sessionId)).toEqual([annaPhone.sid]);
-    expect(JSON.stringify(rows)).not.toContain("Bert's phone");
+  test("shows the phone signed in to the other administration", async () => {
+    const { computer, phone } = await atComputerAndPhone();
+    expect(await listedSids(computer)).toEqual([computer.sid, phone.sid].sort());
+    const [first, second] = await listFor(computer);
+    expect(first).toMatchObject({ sessionId: computer.sid, current: true });
+    expect(second).toMatchObject({ sessionId: phone.sid, notifications: "on" });
   });
 
-  test("a signed-out device disappears from the list and receives nothing", async () => {
-    const { userId } = await ctx.h.seedUser("signout@example.com", DEVICE_PASSWORD);
-    const phone = asUser(userId, (await ctx.h.login("signout@example.com", DEVICE_PASSWORD)).sid);
-    const tablet = asUser(userId, (await ctx.h.login("signout@example.com", DEVICE_PASSWORD)).sid);
-    await register(phone, { platform: "ios", token: "token-phone" });
-    await register(tablet, { platform: "android", token: "token-tablet" });
+  test("lists nothing of a colleague, in no administration", async () => {
+    const { anna, computer, phone } = await atComputerAndPhone();
+    const bert = await newPerson([anna.tenantId, anna.elsewhere]);
+    for (const tenantId of [bert.tenantId, bert.elsewhere]) {
+      const device = { token: `token-of-${tenantId}`, deviceName: "Bert's phone" };
+      await register(await signIn(bert, tenantId), device);
+    }
+    expect(await listedSids(computer)).toEqual([computer.sid, phone.sid].sort());
+    expect(JSON.stringify(await listFor(computer))).not.toContain("Bert's phone");
+  });
 
-    await ctx.stack.http.writeOk("sessions:write:user-session:revoke", { id: tablet.sid }, phone);
+  test("shows a phone signed in to both administrations once, as the own one when asked from it", async () => {
+    const { computer, phone, samePhone } = await withPhoneInBoth();
+    const fromComputer = await listFor(computer);
+    expect(fromComputer.map(({ current }) => current)).toEqual([true, false]);
+    expect(fromComputer[0]?.sessionId).toBe(computer.sid);
+    for (const session of [phone, samePhone]) {
+      const [own, other] = await listFor(session);
+      expect(own).toMatchObject({ sessionId: session.sid, current: true });
+      expect(other).toMatchObject({ sessionId: computer.sid, current: false });
+    }
+    expect(await listFor(phone)).toHaveLength(2);
+  });
+});
 
-    expect((await devicesOf(phone)).map((row) => row.sessionId)).toEqual([phone.sid]);
+describe("signing out one device", () => {
+  test("a session revoked in the session list disappears from the devices", async () => {
+    const anna = await newPerson();
+    const phone = await signInWithToken(anna, "token-phone");
+    const tablet = await signInWithToken(anna, "token-tablet");
+    expect(await listedSids(phone)).toEqual([phone.sid, tablet.sid].sort());
+    const revoke = "sessions:write:user-session:revoke";
+    expect(await writeOutcome(phone, revoke, { id: tablet.sid })).toBe("200");
+    expect(await listedSids(phone)).toEqual([phone.sid]);
+  });
+
+  test("the phone can be signed out from the computer, and then it gets nothing", async () => {
+    const { anna, computer, phone } = await atComputerAndPhone();
+    await send(anna);
+    await ringTestAlarm(anna);
+    expect(provider.attempts).toEqual(["token-phone", "token-phone"]);
+
+    expect(await signOut(computer, phone.sid)).toBe("200");
+    await stack.drainJobs();
+    expect(await liveSidsOf(anna)).toEqual([computer.sid]);
+    expect(await devicesOf(anna)).toEqual([]);
+    provider.reset();
+    await send(anna);
+    await ringTestAlarm(anna);
+    expect(provider.attempts).toEqual([]);
+    expect(await listedSids(computer)).toEqual([computer.sid]);
+  });
+
+  test("a device in the same administration can be signed out too", async () => {
+    const { anna, computer, phone } = await atComputerAndPhone();
+    const own = await signIn(anna);
+    expect(await signOut(computer, own.sid)).toBe("200");
+    expect(await liveSidsOf(anna)).toEqual([computer.sid, phone.sid].sort());
+  });
+
+  test("ends the sessions of that phone in both administrations", async () => {
+    const { anna, computer } = await withPhoneInBoth();
+    const shown = (await listFor(computer)).find(({ current }) => !current);
+    expect(await signOut(computer, shown?.sessionId ?? "not listed")).toBe("200");
+    expect(await liveSidsOf(anna)).toEqual([computer.sid]);
+  });
+
+  test("a colleague's session, an unknown and an already signed-out one get the same refusal", async () => {
+    const { anna, computer, phone } = await atComputerAndPhone();
+    const bert = await newPerson([anna.tenantId, anna.elsewhere]);
+    const foreign = await signIn(bert, bert.elsewhere);
+    expect(await signOut(computer, phone.sid)).toBe("200");
+
+    const refusalOf = async (sessionId: string) => {
+      const { signOutDevice } = PushDeviceHandlers;
+      const { code, i18nKey, message, details } = await stack.http.writeErr(
+        signOutDevice,
+        { sessionId },
+        computer,
+      );
+      return { code, i18nKey, message, details };
+    };
+    const unknown = await refusalOf(crypto.randomUUID());
+    expect(unknown).toMatchObject({ details: { reason: "ownership_denied", userId: anna.id } });
+    expect(await refusalOf(foreign.sid)).toEqual(unknown);
+    expect(await refusalOf(phone.sid)).toEqual(unknown);
+    expect(await liveSidsOf(bert)).toEqual([foreign.sid]);
+    expect(await liveSidsOf(anna)).toEqual([computer.sid]);
+  });
+});
+
+describe("signing out all other devices", () => {
+  const signOutOthers = (session: SignedIn) =>
+    stack.http.writeOk<{ signedOut: number }>(PushDeviceHandlers.signOutOtherDevices, {}, session);
+
+  test("keeps this device with all its sessions and ends the rest in every administration", async () => {
+    const { anna, phone, samePhone } = await withPhoneInBoth();
+    await signIn(anna, anna.elsewhere);
+    expect((await signOutOthers(samePhone)).signedOut).toBe(2);
+    expect(await liveSidsOf(anna)).toEqual([phone.sid, samePhone.sid].sort());
+  });
+
+  test("a colleague's sessions stay signed in", async () => {
+    const { anna, computer } = await withPhoneInBoth();
+    const bert = await newPerson([anna.tenantId, anna.elsewhere]);
+    const { sid } = await signIn(bert, bert.elsewhere);
+    await signOutOthers(computer);
+    expect(await liveSidsOf(anna)).toEqual([computer.sid]);
+    expect(await liveSidsOf(bert)).toEqual([sid]);
   });
 });
