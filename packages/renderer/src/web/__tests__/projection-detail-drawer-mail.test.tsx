@@ -1,10 +1,7 @@
 // An unsent mail in a drawer belongs to the record it was written for.
 
 import { afterEach, expect, test } from "bun:test";
-import type {
-  ActionFormScreenDefinition,
-  ScreenDefinition,
-} from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { createBrowserDraftStorage } from "../app/draft-storage.ts";
 import {
@@ -20,23 +17,15 @@ import { click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
 
 const LIST_QUERY = "shop:query:order:list";
 const drawer = { kind: "drawer" as const, label: "Write", screen: "mail-form" };
+const open = { ...drawer, id: "open", screen: "order-detail", rowClick: true } as const;
 const orderList: ScreenDefinition = {
   id: "order-list",
   type: "projectionList",
   query: LIST_QUERY,
   columns: [{ field: "title", label: "Title" }],
-  rowActions: [
-    {
-      ...drawer,
-      id: "open",
-      screen: "order-detail",
-      rowClick: true,
-      inMenu: false,
-      width: "popup" as const,
-    },
-  ],
+  rowActions: [{ ...open, width: "popup" }],
 };
-const mailForm: ActionFormScreenDefinition = {
+const mailForm: ScreenDefinition = {
   id: "mail-form",
   type: "actionForm",
   handler: "shop:write:mail",
