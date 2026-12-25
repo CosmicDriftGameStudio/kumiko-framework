@@ -70,6 +70,7 @@ export const AuthQueries = {
   inviteInfo: "auth-email-password:query:invite-info",
   // Anonymous, read-only description of a sign-in link for its page; does not consume the token.
   loginLinkInfo: "auth-email-password:query:login-link-info",
+  signupLinkInfo: "auth-email-password:query:signup-link-info",
 } as const;
 
 // Error codes — kept intentionally generic so clients can't distinguish

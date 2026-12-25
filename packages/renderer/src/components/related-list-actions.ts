@@ -1,7 +1,8 @@
 import { evalFieldCondition, type RowActionDrawer } from "@cosmicdrift/kumiko-framework/ui-types";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useClientActionRuntime } from "../app/client-actions.tsx";
+import type { ErrorNotice } from "../app/error-reference.tsx";
 import { useListBulk } from "../app/list-bulk-actions.ts";
 import { useNav } from "../app/nav.tsx";
 import { buildRecordActions } from "../app/record-actions.ts";
@@ -169,13 +170,15 @@ export function useRelatedListActions({
     section.rowActionsWhen === undefined ||
     evalFieldCondition(section.rowActionsWhen, { ...record });
   const onRowClick = buildRelatedListRowClick(section, nav, host, onOpenDrawer, rowActionsEnabled);
-  const { cellEditor, cellEditError } = useRelatedListCellEditor({
+  const [cellEditError, setCellEditError] = useState<ErrorNotice | null>(null);
+  const cellEditor = useRelatedListCellEditor({
     columns: section.columns,
     sourceEntity: table.sourceEntity,
     feature: table.listFeatureName,
     entityName: table.listEntityName,
     translate,
     refetch,
+    onError: setCellEditError,
   });
   const builtRowActions = useMemo(
     () =>

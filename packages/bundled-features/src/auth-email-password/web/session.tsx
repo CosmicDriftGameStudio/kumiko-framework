@@ -528,6 +528,10 @@ export function SessionProvider({
           return;
         }
       }
+      if (next.status === "authenticated" && next.user) {
+        // A session that ran out or changed in another tab never signed out here.
+        clearMailtoDrafts(next.user.id);
+      }
       setState(next);
     } catch (err) {
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });

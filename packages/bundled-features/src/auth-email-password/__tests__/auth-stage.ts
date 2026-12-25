@@ -41,6 +41,7 @@ export const INVITE = { tokenTtlMinutes: 60, appUrl: "https://app.example.com/in
 const SIGNUP_ROUTES = {
   requestHandler: AuthHandlers.signupRequest,
   confirmHandler: AuthHandlers.signupConfirm,
+  infoHandler: AuthQueries.signupLinkInfo,
 };
 const RESET_ROUTES = {
   requestHandler: AuthHandlers.requestPasswordReset,

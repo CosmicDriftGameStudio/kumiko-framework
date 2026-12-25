@@ -5,6 +5,7 @@ import { useTranslation } from "../i18n.tsx";
 import { buildMailto } from "./mailto-href.ts";
 import { renderErrorBanners } from "./render-edit-banners.tsx";
 import { createFieldCellRenderer } from "./render-edit-field-grid.tsx";
+import { rootFieldName } from "./render-edit-form-actions.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 
 function textValue(values: Readonly<Record<string, unknown>>, field: string): string {
@@ -29,6 +30,11 @@ function confirmFieldCells<TValues extends FormValues, TCtx>(
     }
   }
   return { cells, missing };
+}
+
+// The dialog only draws `confirmFields` and the form banners; any other field error sits behind it.
+function hasErrorBehindDialog(errorPaths: readonly string[], shown: readonly string[]): boolean {
+  return errorPaths.some((path) => path !== "(root)" && !shown.includes(rootFieldName(path)));
 }
 
 /** Under the fields of a `mailto` form: says beforehand when the message is saved. */
@@ -114,7 +120,9 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
           confirmDisabled={confirm.missing}
           onConfirm={async () => {
             await handleSubmit();
-            refusedRef.current = form.controller.getSnapshot().isDirty;
+            const { isDirty, errors } = form.controller.getSnapshot();
+            refusedRef.current =
+              isDirty && !hasErrorBehindDialog(Object.keys(errors), mailto.confirmFields ?? []);
           }}
           testId="render-edit-mailto-confirm"
         >

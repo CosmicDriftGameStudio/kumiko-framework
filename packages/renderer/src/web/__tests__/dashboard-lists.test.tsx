@@ -396,6 +396,30 @@ describe("rowLink", () => {
     expect(screen.queryByTestId("toolbar-drawer-open")).toBeNull();
   });
 
+  test("choosing from the row's menu runs that action only, without following the row", async () => {
+    const rowActions = ["first", "second"].map((id) => ({
+      kind: "drawer" as const,
+      id,
+      label: id,
+      screen: "task-detail",
+    }));
+    showDashboard(
+      list("open", ["title"], { rowLink: toDetail, rowActions }),
+      { open: { rows: [task] }, "task:detail": { id: "e0", title: "Task 0 detail" } },
+      { screens: [detail], locale: "en" },
+    );
+    await screen.findByText("Task 0");
+    const before = window.location.href;
+    const user = userEvent.setup();
+
+    const row = screen.getByText("Task 0").closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { expanded: false }));
+    await user.click(await screen.findByRole("menuitem", { name: "second" }));
+
+    await screen.findByTestId("toolbar-drawer-second");
+    expect(window.location.href).toBe(before);
+  });
+
   test("screenField and paramsField take the target from the row, one without has no link", async () => {
     const linked = { ...task, screen: "demo:screen:task-detail" };
     const unlinked = { id: "t1", title: "Task 1", target: { entityId: "e1" } };

@@ -143,7 +143,7 @@ function applyTokensToCssVars(_tokens: Tokens): void; // Historically wrote toke
 function buildFileUploadFormData(input: FileUploadFormDataInput): FormData;
 function buildNavRegistrySlice(schema: FeatureSchema, allowedNavQns?: ReadonlySet<string>): NavRegistrySlice;
 function buildNavRegistrySliceForApp(app: AppSchema, allowedNavQns?: ReadonlySet<string>): NavRegistrySlice;
-function clearMailtoDrafts(): void; // Unsent messages end with the session.
+function clearMailtoDrafts(keepUserId?: string): void; // Signing out drops every unsent message; loading a session passes the person's id and drops only those of other people.
 function clearNavCollapseState(): void; // Forgets the collapsed containers and the revealed screen; logout calls it so the next user starts expanded.
 function clearRememberedListState(): void; // Forgets all remembered list state and the identity marker.
 function cn(...inputs: ClassValue[]): string; // Standard shadcn helper: `clsx` combines conditional classes, while `tailwind-merge` resolves conflicts (for example, `px-2 px-4` → `px-4`).

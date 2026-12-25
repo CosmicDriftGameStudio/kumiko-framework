@@ -162,6 +162,7 @@ type SessionRevoker = (sid: string) => Promise<void>;
 type SignupConfig = {
   requestHandler: string;
   confirmHandler: string;
+  infoHandler?: string;
 };
 ```
 

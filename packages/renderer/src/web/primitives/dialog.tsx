@@ -39,10 +39,15 @@ function TypeToConfirmField({
 function focusContentDialogOnOpen(event: Event): void {
   const content = event.target;
   if (!(content instanceof HTMLElement)) return;
-  const textEntry = content.querySelector(
-    "textarea, input:not([type=checkbox], [type=radio], [type=hidden])",
+  const textEntry = content.querySelector<HTMLElement>(
+    "textarea:not(:disabled), input:not([type=checkbox], [type=radio], [type=hidden], :disabled)",
   );
-  if (textEntry === null) focusContainerOnOpen(event);
+  if (textEntry === null) {
+    focusContainerOnOpen(event);
+    return;
+  }
+  event.preventDefault();
+  textEntry.focus();
 }
 
 // A danger dialog defaults to the safe choice, so a reflexive Enter cannot run a destructive action.

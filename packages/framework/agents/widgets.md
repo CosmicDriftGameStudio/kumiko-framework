@@ -197,7 +197,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `buildFileUploadFormData` |  |
 | `buildNavRegistrySlice` |  |
 | `buildNavRegistrySliceForApp` |  |
-| `clearMailtoDrafts` | Unsent messages end with the session. |
+| `clearMailtoDrafts` | Signing out drops every unsent message; loading a session passes the person's id and drops only those of other people. |
 | `clearNavCollapseState` | Forgets the collapsed containers and the revealed screen; logout calls it so the next user starts expanded. |
 | `clearRememberedListState` | Forgets all remembered list state and the identity marker. |
 | `cn` | Standard shadcn helper: `clsx` combines conditional classes, while `tailwind-merge` resolves conflicts (for example, `px-2 px-4` → `px-4`). |

@@ -341,6 +341,8 @@ const INTERACTIVE_DESCENDANT_SELECTOR = "a, button";
 
 function pressRowLink(event: MouseEvent<HTMLElement>, link: CellLink | undefined): void {
   if (link === undefined) return;
+  // Menus and dialogs are portals: React bubbles their clicks to the row although the DOM does not.
+  if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
   if (event.target instanceof Element && event.target.closest(INTERACTIVE_DESCENDANT_SELECTOR)) {
     return;
   }

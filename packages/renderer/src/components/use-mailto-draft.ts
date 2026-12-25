@@ -13,7 +13,11 @@ export function mailtoDraftKey(
   ...parts: readonly unknown[]
 ): string | undefined {
   if (user === undefined) return undefined;
-  return `${MAILTO_DRAFT_PREFIX}${JSON.stringify([user.tenantId ?? "", user.id, ...parts])}`;
+  return `${mailtoDraftOwnerPrefix(user.id)}${JSON.stringify([user.tenantId ?? "", ...parts])}`;
+}
+
+export function mailtoDraftOwnerPrefix(userId: string): string {
+  return `${MAILTO_DRAFT_PREFIX}${userId}|`;
 }
 
 export function readStored(storage: DraftStorage, key: string | undefined): unknown {

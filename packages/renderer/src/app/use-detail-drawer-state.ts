@@ -29,13 +29,15 @@ function inPlaceFormOf(drawer: DrawerState, scrollContentOnly: boolean): InPlace
 export function useDetailDrawerState(input: {
   readonly schema: FeatureSchema;
   readonly screenId: string;
+  readonly recordId: string | undefined;
   readonly scrollContentOnly: boolean;
   readonly footerSection: EditWriteFormFooterSection | undefined;
   readonly reloadDetail: () => Promise<void>;
   readonly onDirtyChange: ((dirty: boolean) => void) | undefined;
 }) {
-  const { schema, screenId, scrollContentOnly, footerSection, reloadDetail, onDirtyChange } = input;
-  const drawer = useDrawerAction(schema, screenId);
+  const { schema, screenId, recordId, scrollContentOnly } = input;
+  const { footerSection, reloadDetail, onDirtyChange } = input;
+  const drawer = useDrawerAction(schema, screenId, recordId);
   // Writing forms and a form shown in place both ask before the hosting drawer discards them.
   const [writeFormsDirty, setWriteFormsDirty] = useState(false);
   const { writeForms, dirtyWriteForms, reportWriteFormDirty } =

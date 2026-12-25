@@ -489,6 +489,40 @@ describe("status edit in the header", () => {
     expect(picker().value).toBe("active");
   });
 
+  test("a later header action that works takes the status error away", async () => {
+    await mountDetail(
+      {
+        header,
+        actions: [
+          { kind: "writeHandler", id: "accept", label: "Accept", handler: "shop:write:accept" },
+        ],
+      },
+      {
+        feature: { entities },
+        server: {
+          write: async (type) =>
+            type === "shop:write:set-state"
+              ? {
+                  isSuccess: false,
+                  error: {
+                    code: "locked",
+                    httpStatus: 409,
+                    i18nKey: "kumiko.errors.locked",
+                    message: "locked",
+                  },
+                }
+              : { isSuccess: true, data: {} },
+        },
+      },
+    );
+    fireEvent.change(picker(), { target: { value: "done" } });
+    await screen.findByRole("alert");
+
+    await click(actionButton("accept"));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   test("without statusEdit the badge offers no choice", async () => {
     await mountDetail({ header: fullHeader }, { feature: { entities } });
     expect(screen.queryByRole("combobox")).toBeNull();

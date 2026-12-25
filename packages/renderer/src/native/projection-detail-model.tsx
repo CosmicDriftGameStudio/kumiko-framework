@@ -117,6 +117,7 @@ export function useNativeDetailModel(input: {
   const drawerState = useDetailDrawerState({
     schema,
     screenId: screen.id,
+    recordId: entityId,
     scrollContentOnly: false,
     footerSection,
     reloadDetail,

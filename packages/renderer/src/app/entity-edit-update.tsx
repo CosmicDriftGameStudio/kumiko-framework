@@ -276,6 +276,7 @@ function EntityEditUpdateForm({
     drawerAction,
     drawerScreen,
     drawerInitialValues,
+    drawerRecordId,
     drawerHeadingValues,
     openDrawer,
     closeDrawer,
@@ -496,6 +497,7 @@ function EntityEditUpdateForm({
         drawerAction={drawerAction}
         drawerScreen={drawerScreen}
         {...(drawerInitialValues !== undefined && { drawerInitialValues })}
+        {...(drawerRecordId !== undefined && { drawerRecordId })}
         {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
         userRoles={userRoles}
         {...(translate !== undefined && { translate })}

@@ -153,15 +153,24 @@ function actionFormDraftKey(
   return mailtoDraftKey(user, featureName, screen.id, entityId, prefill, recordParams);
 }
 
+/** Behind a drawer the route names no record, so a record-bound host adds its own to the draft. */
+function draftRecordIdOf(hostRecordId: string | undefined, state: DrawerState): string | undefined {
+  return hostRecordId === undefined
+    ? state.recordId
+    : JSON.stringify([hostRecordId, state.recordId ?? state.initialValues]);
+}
+
 function drawerFormDraftKey(
   schema: FeatureSchema,
   user: CurrentUser | undefined,
   {
     entityId,
     searchParams,
+    hostRecordId,
   }: {
     readonly entityId: string | undefined;
     readonly searchParams: Readonly<Record<string, string>>;
+    readonly hostRecordId: string | undefined;
   },
   state: DrawerState,
 ): string | undefined {
@@ -169,7 +178,7 @@ function drawerFormDraftKey(
   if (target?.type !== "actionForm") return undefined;
   return actionFormDraftKey(user, schema.featureName, target, {
     entityId,
-    prefill: state.recordId ?? state.initialValues,
+    prefill: draftRecordIdOf(hostRecordId, state) ?? state.initialValues,
     searchParams,
   });
 }
@@ -178,11 +187,13 @@ function drawerFormDraftKey(
 export function useDrawerAction(
   schema: FeatureSchema,
   hostId: string,
+  hostRecordId?: string,
 ): {
   readonly drawerAction: DrawerLikeAction | null;
   readonly drawerScreen: DrawerTargetScreen | undefined;
   readonly drawerInitialValues: DrawerState["initialValues"];
   readonly drawerRecordId: string | undefined;
+  readonly drawerDraftRecordId: string | undefined;
   readonly drawerHeadingValues: DrawerState["headingValues"];
   readonly openDrawer: OpenDrawer;
   readonly closeDrawer: () => void;
@@ -192,14 +203,14 @@ export function useDrawerAction(
   const storage = useDraftStorage();
   const { screenId, entityId } = nav.route ?? {};
   // A drawer with an unsent mail reopens with its page; once the mail draft is discarded it stays shut.
-  const openKey = mailtoDraftKey(user, "open", screenId, entityId, hostId);
+  const openKey = mailtoDraftKey(user, "open", screenId, entityId, hostId, hostRecordId);
   const [drawerState, setDrawerState] = useState<DrawerState | null>(() => {
     const stored = readStored(storage, openKey);
     if (!isStoredDrawer(stored)) return null;
     const formKey = drawerFormDraftKey(
       schema,
       user,
-      { entityId, searchParams: nav.searchParams },
+      { entityId, searchParams: nav.searchParams, hostRecordId },
       stored,
     );
     return formKey !== undefined && storage.getDraftId(formKey) !== null ? stored : null;
@@ -228,7 +239,7 @@ export function useDrawerAction(
         : drawerFormDraftKey(
             schema,
             user,
-            { entityId, searchParams: nav.searchParams },
+            { entityId, searchParams: nav.searchParams, hostRecordId },
             drawerState,
           );
     if (formKey !== undefined) {
@@ -236,12 +247,14 @@ export function useDrawerAction(
       if (openKey !== undefined) storage.clearDraftId(openKey);
     }
     setDrawerState(null);
-  }, [drawerState, user, schema, entityId, nav.searchParams, openKey, storage]);
+  }, [drawerState, user, schema, entityId, nav.searchParams, hostRecordId, openKey, storage]);
   return {
     drawerAction,
     drawerScreen,
     drawerInitialValues: drawerState?.initialValues,
     drawerRecordId: drawerState?.recordId,
+    drawerDraftRecordId:
+      drawerState === null ? undefined : draftRecordIdOf(hostRecordId, drawerState),
     drawerHeadingValues: drawerState?.headingValues,
     openDrawer,
     closeDrawer,
@@ -287,6 +300,8 @@ type DrawerContentProps = {
   readonly drawerScreen: DrawerTargetScreen | undefined;
   readonly drawerInitialValues?: Readonly<Record<string, unknown>> | undefined;
   readonly drawerRecordId?: string | undefined;
+  /** Tells unsent mails apart where a record-bound host opened the form; else `drawerRecordId`. */
+  readonly drawerDraftRecordId?: string | undefined;
   /** Feeds only the `{name}` placeholders of title, subtitle and a `{ key, params }` submit label, never the form values. */
   readonly drawerHeadingValues?: Readonly<Record<string, unknown>> | undefined;
   /** Required for a projectionDetail target; the host owns the import that avoids a module cycle. */
@@ -383,6 +398,7 @@ export function DrawerActionContent({
   drawerScreen,
   drawerInitialValues,
   drawerRecordId,
+  drawerDraftRecordId,
   drawerHeadingValues,
   renderDetail,
   userRoles,
@@ -431,13 +447,14 @@ export function DrawerActionContent({
       onDirtyChange,
     });
   }
+  const draftRecordId = drawerDraftRecordId ?? drawerRecordId;
   return (
     <ActionFormBody
       schema={schema}
       screen={drawerScreen}
       {...(translate !== undefined && { translate })}
       {...(drawerInitialValues !== undefined && { initialOverrides: drawerInitialValues })}
-      {...(drawerRecordId !== undefined && { draftRecordId: drawerRecordId })}
+      {...(draftRecordId !== undefined && { draftRecordId })}
       onSuccess={onFormSuccess}
       onDirtyChange={onDirtyChange}
       {...(showCancel === true && { showCancel })}

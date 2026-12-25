@@ -84,26 +84,28 @@ function useHeaderStatusEditor(args: {
   readonly record: Readonly<Record<string, unknown>> | null | undefined;
   readonly translate: Translate;
   readonly refetch: () => Promise<void>;
+  readonly onError: (notice: ErrorNotice | null) => void;
 }) {
-  const { screen, schema, record, translate, refetch } = args;
+  const { screen, schema, record, translate, refetch, onError } = args;
   const statusField = screen.header?.status;
   const edit = screen.header?.statusEdit;
   const columns =
     statusField === undefined || edit === undefined ? [] : [{ field: statusField, edit }];
-  const { cellEditor, cellEditError } = useRelatedListCellEditor({
+  const cellEditor = useRelatedListCellEditor({
     columns,
     sourceEntity: edit === undefined ? undefined : schema.entities[edit.entity],
     feature: schema.featureName,
     entityName: edit?.entity,
     translate,
     refetch,
+    onError,
   });
   const recordId = record?.["id"];
   const statusEditor =
     statusField !== undefined && typeof recordId === "string" && record
       ? cellEditor?.({ id: recordId, values: record }, statusField)
       : undefined;
-  return { statusEditor, statusEditError: cellEditError };
+  return statusEditor;
 }
 
 function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
@@ -214,6 +216,7 @@ export function ProjectionDetailBody({
   } = useDetailDrawerState({
     schema,
     screenId: screen.id,
+    recordId: effectiveEntityId,
     scrollContentOnly,
     footerSection,
     reloadDetail,
@@ -257,12 +260,13 @@ export function ProjectionDetailBody({
     parentId: effectiveEntityId ?? (typeof recordId === "string" ? recordId : undefined),
   });
 
-  const { statusEditor, statusEditError } = useHeaderStatusEditor({
+  const statusEditor = useHeaderStatusEditor({
     screen,
     schema,
     record: detailQuery.data,
     translate: effectiveTranslate,
     refetch: reloadDetail,
+    onError: setActionError,
   });
 
   const unavailableState = renderDetailUnavailableState({
@@ -306,7 +310,7 @@ export function ProjectionDetailBody({
     aboveTabsStepLists,
     ...(pageHelp !== undefined && { pageHelp }),
     setActionError,
-    actionError: statusEditError ?? actionError,
+    actionError,
     ...(statusEditor !== undefined && { statusEditor }),
     pageHeaderSlotAvailable,
     pageHeaderCompactContext,
@@ -358,6 +362,7 @@ export function ProjectionDetailBody({
             action={inPlaceForm.action}
             screen={inPlaceForm.screen}
             initialValues={drawer.drawerInitialValues}
+            draftRecordId={drawer.drawerDraftRecordId}
             headingValues={drawer.drawerHeadingValues}
             translate={translate}
             userRoles={userRoles}

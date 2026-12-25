@@ -102,7 +102,11 @@ export function ToastProvider({ children }: ToastProviderProps): ReactNode {
         ))}
         <Primitive.Viewport
           label={t("kumiko.toast.viewport-label")}
-          style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}
+          style={
+            keyboardInset > 0
+              ? { bottom: `calc(${keyboardInset}px + var(--kumiko-toast-bar, 0px))` }
+              : undefined
+          }
           className={cn(
             "fixed bottom-(--shell-footer-height) right-0 z-[100] flex max-h-screen w-full flex-col gap-2 p-4 md:max-w-[420px]",
             // Clears the bars at the bottom (see --shell-footer-height in styles.css) so a toast never sits on the next click.

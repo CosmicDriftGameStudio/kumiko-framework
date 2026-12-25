@@ -17,6 +17,7 @@ export type ProjectionDrawerModel = {
     | "drawerScreen"
     | "drawerInitialValues"
     | "drawerRecordId"
+    | "drawerDraftRecordId"
     | "drawerHeadingValues"
     | "closeDrawer"
   >;
@@ -31,6 +32,7 @@ export function renderProjectionDrawerHost(model: ProjectionDrawerModel): ReactN
     drawerScreen,
     drawerInitialValues,
     drawerRecordId,
+    drawerDraftRecordId,
     drawerHeadingValues,
     closeDrawer,
   } = drawer;
@@ -41,6 +43,7 @@ export function renderProjectionDrawerHost(model: ProjectionDrawerModel): ReactN
       drawerScreen={drawerScreen}
       {...(drawerInitialValues !== undefined && { drawerInitialValues })}
       {...(drawerRecordId !== undefined && { drawerRecordId })}
+      {...(drawerDraftRecordId !== undefined && { drawerDraftRecordId })}
       {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
       {...(renderDetail !== undefined && { renderDetail })}
       userRoles={userRoles}

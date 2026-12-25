@@ -136,6 +136,14 @@ describe("DefaultAppShell", () => {
     });
   });
 
+  test("a qualified settings screen id links like a short one", () => {
+    setViewportWidth(1280);
+    render(shell({ settingsScreenId: "showcase:screen:public-screen" }));
+    const link = document.querySelector("[data-kumiko-layout='sidebar-settings'] a");
+    expect(link?.getAttribute("href")).not.toContain(":screen:");
+    expect(link?.getAttribute("href")).toContain("public-screen");
+  });
+
   test("sidebar trigger and rail are named from the translations, not the vendored English", () => {
     const toggle = "Seitenleiste ein- oder ausblenden";
     render(

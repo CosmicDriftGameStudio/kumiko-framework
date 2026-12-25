@@ -31,6 +31,9 @@ export function DateQuickChoicesControl({
   const now = Date.now();
   const chosen = parseIso(value);
   const matched = choices.find((c) => dayFromToday(now, timeZone, c.addDays) === value);
+  const inputLocale = field.dateLocale ?? locale;
+  const outOfRange = (day: string): boolean =>
+    (field.min !== undefined && day < field.min) || (field.max !== undefined && day > field.max);
   const thisYear = parseIso(dayFromToday(now, timeZone, 0))?.year;
   return (
     <>
@@ -49,6 +52,7 @@ export function DateQuickChoicesControl({
               size="sm"
               className={choiceChipClass(selected)}
               pressed={selected}
+              disabled={outOfRange(dayFromToday(now, timeZone, choice.addDays))}
               testId={`field-quick-choice-${field.field}-${choice.addDays}`}
               onClick={() => onChange(dayFromToday(Date.now(), timeZone, choice.addDays))}
             >
@@ -62,7 +66,9 @@ export function DateQuickChoicesControl({
           name={field.field}
           value={value}
           onChange={onChange}
-          locale={locale}
+          locale={inputLocale}
+          {...(field.min !== undefined && { min: field.min })}
+          {...(field.max !== undefined && { max: field.max })}
           hasError={hasError}
           required={field.required}
           chipTrigger={{
@@ -73,7 +79,7 @@ export function DateQuickChoicesControl({
       </Grid>
       {chosen !== undefined && (
         <Text variant="muted" testId={`field-quick-choices-date-${field.field}`}>
-          {chosen.toLocaleString(locale, {
+          {chosen.toLocaleString(inputLocale, {
             weekday: "long",
             day: "numeric",
             month: "long",

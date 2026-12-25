@@ -274,21 +274,31 @@ function legendGrid(rootProps: GridRootProps, children: ReactNode, ruled: boolea
   );
 }
 
-function factsGrid(rootProps: GridRootProps, children: ReactNode, columns: number): ReactNode {
+function factsGrid(
+  rootProps: GridRootProps,
+  children: ReactNode,
+  columns: number,
+  insideDrawerBody: boolean,
+): ReactNode {
   const factStyle: CSSProperties = {
     "--grid-cols": `repeat(${columns}, minmax(0, 1fr))`,
     "--grid-cols-narrow": `repeat(${Math.min(columns, 2)}, minmax(0, 1fr))`,
   };
-  return (
+  const grid = (
     <div
       {...rootProps}
       data-facts=""
-      className="grid gap-x-6 gap-y-3 [&>*]:min-w-0 [&_[data-testid^=field-value-]]:[overflow-wrap:anywhere] [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground"
+      className={cn(
+        // Below `sm` the grid keeps two columns, so a wide drawer cell takes the whole row.
+        insideDrawerBody && "max-sm:[&>[data-wide]]:[grid-column:1/-1]",
+        "grid gap-x-6 gap-y-3 [&>*]:min-w-0 [&_[data-testid^=field-value-]]:[overflow-wrap:anywhere] [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground",
+      )}
       style={factStyle}
     >
       {children}
     </div>
   );
+  return insideDrawerBody ? <div className="@container">{grid}</div> : grid;
 }
 
 function trackGrid(
@@ -371,7 +381,7 @@ export function DefaultGrid({
   }
   if (legend === true) return legendGrid(rootProps, children, ruled === true);
   if (facts === true && typeof columns === "number") {
-    return factsGrid(rootProps, children, columns);
+    return factsGrid(rootProps, children, columns, insideDrawerBody);
   }
   if (flow === true) {
     return (
@@ -484,6 +494,7 @@ export function DefaultGridCell({
         hideOnNarrow === true && "max-sm:hidden",
       )}
       style={style}
+      data-wide={s > 1 ? "" : undefined}
     >
       {children}
     </div>

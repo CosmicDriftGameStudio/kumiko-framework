@@ -26,6 +26,7 @@ export function InPlaceActionForm({
   action,
   screen,
   initialValues,
+  draftRecordId,
   headingValues,
   translate,
   userRoles,
@@ -36,6 +37,7 @@ export function InPlaceActionForm({
   readonly action: DrawerLikeAction;
   readonly screen: DrawerTargetScreen;
   readonly initialValues: Readonly<Record<string, unknown>> | undefined;
+  readonly draftRecordId: string | undefined;
   readonly headingValues: Readonly<Record<string, unknown>> | undefined;
   readonly translate: Translate | undefined;
   readonly userRoles: readonly string[] | undefined;
@@ -93,6 +95,7 @@ export function InPlaceActionForm({
               drawerAction={action}
               drawerScreen={screen}
               {...(initialValues !== undefined && { drawerInitialValues: initialValues })}
+              {...(draftRecordId !== undefined && { drawerDraftRecordId: draftRecordId })}
               userRoles={userRoles}
               {...(translate !== undefined && { translate })}
               onDirtyChange={setHasUnsavedInput}

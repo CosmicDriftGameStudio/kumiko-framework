@@ -73,7 +73,7 @@ function buildCellEditor(args: {
   };
 }
 
-/** The table's cell editor plus the notice of the last failed cell write. */
+/** The table's cell editor; `onError` gets each cell write's failure, or null once one succeeds. */
 export function useRelatedListCellEditor(args: {
   readonly columns: EditRelatedListSectionViewModel["columns"];
   readonly sourceEntity: EntityDefinition | undefined;
@@ -81,15 +81,12 @@ export function useRelatedListCellEditor(args: {
   readonly entityName: string | undefined;
   readonly translate: Translate;
   readonly refetch: () => Promise<void>;
-}): {
-  readonly cellEditor: DataTableProps["cellEditor"];
-  readonly cellEditError: ErrorNotice | null;
-} {
-  const { columns, sourceEntity, feature, entityName, translate, refetch } = args;
+  readonly onError: (notice: ErrorNotice | null) => void;
+}): DataTableProps["cellEditor"] {
+  const { columns, sourceEntity, feature, entityName, translate, refetch, onError } = args;
   const dispatcher = useOptionalDispatcher();
-  const [cellEditError, setCellEditError] = useState<ErrorNotice | null>(null);
   const [pending, setPending] = useState<ReadonlyMap<string, string>>(new Map());
-  const cellEditor = useMemo(
+  return useMemo(
     () =>
       buildCellEditor({
         columns,
@@ -109,10 +106,10 @@ export function useRelatedListCellEditor(args: {
                 dispatcherErrorText(result.error, translate),
               );
             }
-            setCellEditError(null);
+            onError(null);
             await refetch();
           } catch (error) {
-            setCellEditError(errorNoticeOf(error));
+            onError(errorNoticeOf(error));
           } finally {
             setPending((prev) => {
               const next = new Map(prev);
@@ -122,7 +119,6 @@ export function useRelatedListCellEditor(args: {
           }
         },
       }),
-    [columns, sourceEntity, feature, entityName, translate, dispatcher, refetch, pending],
+    [columns, sourceEntity, feature, entityName, translate, dispatcher, refetch, onError, pending],
   );
-  return { cellEditor, cellEditError };
 }

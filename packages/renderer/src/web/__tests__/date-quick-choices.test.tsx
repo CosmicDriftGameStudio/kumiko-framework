@@ -27,14 +27,17 @@ const note: EditFieldSpec = {
   textChips: [{ label: "No answer", text: "Called, nobody answered." }],
 };
 
-function mountForm(initial: Partial<TestValues>) {
+function mountForm(initial: Partial<TestValues>, dueLimits: { min?: string; max?: string } = {}) {
   const dispatcher = createMockDispatcher({ write: okWrite() });
   render(
     <CurrentUserProvider user={user}>
       <DispatcherProvider dispatcher={dispatcher}>
         <RenderEdit<TestValues>
           screen={editScreen({ sections: [section("Task", due, note)] })}
-          entity={entityWith({ due: { type: "date" }, note: { type: "text", multiline: true } })}
+          entity={entityWith({
+            due: { type: "date", ...dueLimits },
+            note: { type: "text", multiline: true },
+          })}
           featureName="tasks"
           writeCommand="task:create"
           initial={initial}
@@ -86,6 +89,13 @@ describe("date quick choices", () => {
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+test("a choice outside the field's limits cannot be tapped", () => {
+  setSystemTime(new Date("2026-01-31T12:00:00Z"));
+  mountForm({ due: "", note: "" }, { min: "2026-01-31", max: "2026-02-03" });
+  expect(chip(1).hasAttribute("disabled")).toBe(false);
+  expect(chip(7).hasAttribute("disabled")).toBe(true);
 });
 
 describe("text chips", () => {

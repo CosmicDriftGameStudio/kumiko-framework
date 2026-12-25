@@ -181,6 +181,20 @@ describe("actionForm mailto draft", () => {
     await waitFor(() => expect(sessionStorage.length).toBe(0));
   });
 
+  test("a required field the dialog does not show closes it, so its error is visible", async () => {
+    const withReason: FormSpec = {
+      ...invite,
+      fields: { ...invite.fields, reason: { type: "text", required: true } },
+      layout: { sections: [{ fields: ["template", "to", "subject", "body", "reason"] }] },
+    };
+    const { sent } = showForm(withReason, { answers, ...signedIn("u1") });
+    await writeAndOpen();
+    await click(await screen.findByTestId("render-edit-mailto-confirm-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("render-edit-mailto-confirm")).toBeNull());
+    expect(sent()).toEqual([]);
+    expect(inputOf("reason").getAttribute("aria-invalid")).toBe("true");
+  });
+
   test("a refused save stays in the dialog with its error", async () => {
     showForm(invite, { answers, result: rejected, ...signedIn("u1") });
     await writeAndOpen();
