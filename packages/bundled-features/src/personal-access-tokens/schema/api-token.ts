@@ -100,6 +100,8 @@ export const apiTokenEntity = createEntity({
     }),
     // Written at most every 5 minutes (touch-last-used.ts); null until the first call.
     lastUsedAt: createTimestampField({ access: { write: access.privileged } }),
+    // Empty = no reminder mail sent yet; system-issue fills it at once, those tokens renew themselves.
+    expiryReminderSentAt: createTimestampField({ access: { write: access.privileged } }),
   },
   // userId: the token list and the cross-tenant revoke on password change filter by user.
   indexes: [

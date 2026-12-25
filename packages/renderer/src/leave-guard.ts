@@ -4,9 +4,17 @@ import { useEffect, useRef } from "react";
 // unsaved input, navigation entry points ask before leaving. Module-level
 // because the web nav (history/popstate) lives outside the React tree.
 type UnsavedInputSource = () => boolean;
+/** Already translated texts that replace the default "discard changes" question. */
+type LeaveQuestion = {
+  readonly title: string;
+  readonly body: string;
+  readonly confirm: string;
+  readonly cancel: string;
+};
 type LeaveConfirmer = (decision: {
   readonly proceed: () => void;
   readonly cancel: () => void;
+  readonly question?: LeaveQuestion | undefined;
 }) => void;
 
 type SourceOptions = {
@@ -14,6 +22,8 @@ type SourceOptions = {
   readonly outlivesTabSwitch?: boolean;
   /** Drops what the form keeps outside itself, once the user chose to discard the input. */
   readonly onDiscard?: () => void;
+  /** Web only: the native leave dialog keeps its own text. */
+  readonly question?: LeaveQuestion | undefined;
 };
 
 const sources = new Map<UnsavedInputSource, SourceOptions>();
@@ -42,6 +52,12 @@ function tabSwitchLosesInput(): boolean {
   return false;
 }
 
+// A source without its own question holds ordinary input, whose loss the default text has to name.
+function questionForDirtySources(): LeaveQuestion | undefined {
+  const questions = [...sources].filter(([source]) => source()).map(([, { question }]) => question);
+  return questions.includes(undefined) ? undefined : questions[0];
+}
+
 export function setLeaveConfirmer(next: LeaveConfirmer): () => void {
   confirmer = next;
   return () => {
@@ -61,7 +77,7 @@ export function requestLeave(proceed: () => void, cancel: () => void = () => {})
     for (const [source, { onDiscard }] of sources) if (source()) onDiscard?.();
     runLeave(proceed);
   };
-  confirmer({ proceed: discardAndProceed, cancel });
+  confirmer({ proceed: discardAndProceed, cancel, question: questionForDirtySources() });
 }
 
 /** `requestLeave` for a switch between the tabs of one record: input in a form below the tabs stays. */
@@ -92,11 +108,16 @@ export function useUnsavedInputSource(isDirty: () => boolean, options: SourceOpt
   const outlivesTabSwitch = options.outlivesTabSwitch === true;
   const onDiscardRef = useRef(options.onDiscard);
   onDiscardRef.current = options.onDiscard;
+  const questionRef = useRef(options.question);
+  questionRef.current = options.question;
   useEffect(
     () =>
       registerUnsavedInputSource(() => isDirtyRef.current(), {
         outlivesTabSwitch,
         onDiscard: () => onDiscardRef.current?.(),
+        get question() {
+          return questionRef.current;
+        },
       }),
     [outlivesTabSwitch],
   );

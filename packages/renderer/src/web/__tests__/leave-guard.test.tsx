@@ -10,6 +10,7 @@ import {
   RenderEdit,
   useExtensionFormSubmit,
   useNav,
+  useUnsavedInputSource,
 } from "../../index.ts";
 import { KumikoLink } from "../app/nav.tsx";
 import { BrowserNav, goTo, param, path, resetUrlAfterEach } from "./_browser-nav-stage.tsx";
@@ -283,6 +284,38 @@ describe("browser Back on a dirty form", () => {
     expect(window.history.length).toBe(lengthBefore);
     expect(dialog()).toBeNull();
   });
+});
+
+function UncopiedValue(): ReactNode {
+  useUnsavedInputSource(() => true, {
+    question: {
+      title: "Not copied yet",
+      body: "The value is gone once you leave.",
+      confirm: "Leave anyway",
+      cancel: "Back",
+    },
+  });
+  return null;
+}
+
+test("a source with its own question shows those texts instead of the discard ones", async () => {
+  render(
+    <BrowserNav>
+      <LeaveButton testId="go-list" />
+      <DispatcherProvider dispatcher={createMockDispatcher({ write })}>
+        <UncopiedValue />
+      </DispatcherProvider>
+      <LeaveGuardDialog />
+    </BrowserNav>,
+  );
+  click("go-list");
+  await asked();
+  screen.getByText("Not copied yet");
+  screen.getByText("The value is gone once you leave.");
+  screen.getByRole("button", { name: "Back" });
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+  answer("Leave anyway");
+  await arriveAt("/list");
 });
 
 test("switching away from a dirty writeForm tab asks before changing the tab", async () => {

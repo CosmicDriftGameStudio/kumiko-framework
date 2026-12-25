@@ -17,6 +17,7 @@ import {
   mcpNotEnabled,
   mcpTokenCapFailure,
 } from "../mcp-token-rules.ts";
+import type { PatCreateScreenOptions } from "../options.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
@@ -32,6 +33,7 @@ import {
 export type CreatePatOptions = {
   /** Kinds the app allows; the first is the default. Default only `api`. */
   readonly kinds?: readonly PatKind[];
+  readonly apiOrigin?: PatCreateScreenOptions["apiOrigin"];
 };
 
 function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
@@ -92,6 +94,9 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       const stale = freshSignInFailure(event.user);
       if (stale !== null) return stale;
 
+      // Resolved before the insert: a failing resolver must not leave a token nobody has seen.
+      const apiOrigin = await opts.apiOrigin?.({ db: ctx.db, tenantId: event.user.tenantId });
+
       const { raw, hash, prefix } = mintPatToken(kind);
       const now = Temporal.Now.instant();
       const expiresAt = now.add({ hours: 24 * expiresInDays });
@@ -125,6 +130,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
           prefix,
           expiresAt: expiresAt.toString(),
           ...(kind === "mcp" && { mcpPath: MCP_PATH }),
+          ...(apiOrigin !== undefined && { apiOrigin }),
         },
       };
     },

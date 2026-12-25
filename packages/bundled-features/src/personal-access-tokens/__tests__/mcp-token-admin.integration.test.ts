@@ -23,6 +23,7 @@ import { PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
 import { touchTokenLastUsed } from "../touch-last-used.ts";
 import { MCP_TOKEN_MAX_DAYS_KEY, PatHandlers, PatQueries } from "../web/constants.ts";
+import type { PatCreateFormData } from "../web/create-form-data.ts";
 import { signedIn, tokenStackForSuite } from "./token-stage.ts";
 
 const stage = tokenStackForSuite({ tokens: { kinds: ["api", "mcp"] } });
@@ -222,20 +223,23 @@ describe("MCP tokens", () => {
     expect((await mint(owner, { kind: "mcp" })).token).toStartWith("kmcp_");
   });
 
-  test("the create form starts with a lifetime below a lowered mcpTokenMaxDays", async () => {
+  test("the create form offers mcp a lifetime within a lowered mcpTokenMaxDays", async () => {
     const owner = await member();
     // The key is machine-only, so the system user sets it, as an operator job would.
     const system = createSystemUser(owner.tenantId);
     const key = MCP_TOKEN_MAX_DAYS_KEY;
     expectSuccess(await stack.dispatcher.write(ConfigHandlers.set, { key, value: 30 }, system));
     try {
-      const { expiresInDays } = await stack.http.queryOk<{ expiresInDays: number }>(
+      const { kinds } = await stack.http.queryOk<PatCreateFormData>(
         PatQueries.createForm,
         {},
         owner,
       );
-      expect(expiresInDays).toBeLessThanOrEqual(30);
-      expect((await mint(owner, { kind: "mcp", expiresInDays })).token).toStartWith("kmcp_");
+      const mcp = kinds.find(({ kind }) => kind === "mcp");
+      expect(mcp?.maxDays).toBe(30);
+      expect(mcp?.defaultDays).toBeLessThanOrEqual(30);
+      const lifetime = { kind: "mcp", expiresInDays: mcp?.defaultDays };
+      expect((await mint(owner, lifetime)).token).toStartWith("kmcp_");
     } finally {
       await stack.dispatcher.write(ConfigHandlers.reset, { key }, system);
     }

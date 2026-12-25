@@ -173,11 +173,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.useOtherAccount": "Se connecter avec un autre compte",
   "auth.confirm.title": "Confirmez que c’est bien vous",
   "auth.confirm.subtitle":
-    "Votre dernière connexion remonte à un moment. Connecté en tant que {email}, l’enregistrement se poursuit ensuite automatiquement.",
+    "Votre dernière connexion remonte à un moment. Nous vérifions pour que personne n'agisse en votre nom depuis votre ordinateur resté ouvert. Vous êtes connecté en tant que {email}.",
   "auth.confirm.passkeyHint":
     "Votre appareil demande votre empreinte, votre visage ou votre code PIN.",
-  "auth.confirm.submit": "Confirmer",
+  "auth.confirm.submit": "Confirmer et continuer",
   "auth.confirm.passkey": "Confirmer avec une clé d’accès",
+  "auth.confirm.passkeyInstead": "Utiliser plutôt l'empreinte, le visage ou le code PIN",
   "auth.confirm.otherWay": "Se connecter autrement",
   "auth.confirm.failed": "Cela n’a pas fonctionné. Veuillez réessayer.",
   "auth.login.email": "E-mail",
@@ -1808,27 +1809,80 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
   "pat.create.description.mcp":
-    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. Avec lui, l'outil ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
+    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. L'outil se connecte avec lui sans connaître votre mot de passe et agit en votre nom. Vous pouvez le révoquer à tout moment.",
   "pat.create.description.api":
-    "Un jeton est une clé secrète pour vos propres programmes et scripts. Il peut faire ce que vous cochez ci-dessous, en votre nom. Vous pouvez le révoquer à tout moment.",
+    "Un jeton est une clé secrète pour un programme ou un script. Il se connecte avec lui sans connaître votre mot de passe et agit en votre nom. Vous pouvez le révoquer à tout moment.",
   "pat.create.description.both":
-    "Un jeton est une clé secrète pour un outil d'IA ou pour vos propres programmes. Il ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
-  "pat.create.help.name": "Pour le reconnaître plus tard, par ex. « Rapport hebdo n8n ».",
+    "Un jeton est une clé secrète pour un outil d'IA, un programme ou un script. Celui-ci se connecte avec lui sans connaître votre mot de passe et agit en votre nom. Vous pouvez le révoquer à tout moment.",
+  "pat.create.help.name":
+    "Il vous permettra de le reconnaître plus tard dans la liste, par exemple le nom du programme.",
   "pat.create.help.kind":
     "Les outils d'IA reçoivent uniquement des données autorisées, sans données personnelles.",
   "pat.create.help.expiresInDays":
-    "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
+    "{defaultDays} jours sont recommandés. Plus il reste valable longtemps, plus une personne qui s'en empare peut en abuser longtemps.",
+  "pat.create.error.chooseAccess": "Choisissez au moins un accès ci-dessus.",
   "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint": "Copiez le jeton maintenant, vous ne pourrez plus le voir ensuite.",
   "pat.created.help.token":
-    "Traitez-le comme un mot de passe : transmettez-le en personne ou via un gestionnaire de mots de passe, pas par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
+    "Traitez-le comme un mot de passe : conservez-le dans un gestionnaire de mots de passe et ne le partagez que par ce biais, jamais par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "pat.created.help.address":
     "Saisissez cette adresse et le jeton dans votre outil d'IA. S'il demande le type d'authentification, choisissez « Bearer ».",
   "pat.created.validUntil": "Valable jusqu'au",
   "pat.created.address": "Adresse pour l'outil d'IA",
   "pat.created.title": "Jeton créé",
-  "pat.created.token": "Votre nouveau jeton",
+  "pat.created.token": "Nouveau jeton",
+  "pat.list.lastUsed.never": "Jamais",
+  "pat.create.allRequired": "Tous les champs sont obligatoires.",
+  "pat.create.expiresInDays.until": "jours, soit jusqu'au {date}",
+  "pat.create.help.expiresInDays.year": "Pour un an, saisissez 365.",
+  "pat.create.help.scopes": "N'autorisez que ce dont le programme a vraiment besoin.",
+  "pat.create.level.none": "Aucun accès",
+  "pat.create.level.read": "Lire",
+  "pat.create.level.write": "Lire et modifier",
+  "pat.create.noScopes":
+    "Votre rôle n'a aucun accès qu'un jeton pourrait utiliser, vous ne pouvez donc pas en créer. Adressez-vous à la personne qui administre votre équipe.",
+  "pat.create.reauthNote":
+    "Après « Créer le jeton », vous voyez le jeton une seule fois, pour le copier. Si votre connexion date de plus de 5 minutes, vous confirmez d'abord brièvement que c'est bien vous.",
+  "pat.create.summary.title": "Ce que ce jeton a le droit de faire",
+  "pat.create.summary.live": "change selon votre sélection",
+  "pat.create.summary.validUntil": "valable jusqu'au {date}",
+  "pat.create.summary.noAccess.rest": "Aucun accès à tout le reste",
+  "pat.create.summary.noAccess.restExamples": "Aucun accès à tout le reste, par exemple {examples}",
+  "pat.create.summary.noAccess.areas": "Aucun accès à {areas} ni à tout le reste",
+  "pat.create.summary.noAccess.areasExamples":
+    "Aucun accès à {areas} ni à tout le reste, par exemple {examples}",
+  "pat.create.summary.ownRights":
+    "Il ne peut jamais faire plus que vous. Si vous perdez un droit, il le perd aussi.",
+  "pat.create.ends.title": "Quand il cesse de fonctionner",
+  "pat.create.ends.intro":
+    "Il est lié à votre compte. Dans ces cas, le programme n'a plus accès tant qu'un nouveau jeton n'y est pas saisi :",
+  "pat.create.ends.expiry": "à partir du {date}.",
+  "pat.create.ends.reminder": "Nous vous le rappelons par e-mail {days} jours avant.",
+  "pat.create.ends.password":
+    "quand vous modifiez votre mot de passe ou votre vérification en deux étapes",
+  "pat.create.ends.leave":
+    "quand vous quittez l'équipe. Une autre personne de l'équipe crée alors un nouveau jeton.",
+  "pat.create.ends.revoke": "immédiatement quand vous le révoquez dans « Mes jetons »",
+  "pat.created.apiAddress": "Adresse de l'API",
+  "pat.created.next.title": "Ce que vous faites maintenant",
+  "pat.created.next.enterToken":
+    "Saisissez le jeton dans votre programme, là où il demande « Token » ou « API key ». Vous ne savez pas où c'est ? Demandez à la personne qui vous a fourni le programme.",
+  "pat.created.next.enterAddress": "S'il demande aussi une adresse, utilisez celle-ci :",
+  "pat.created.example.command": "Commande (curl)",
+  "pat.created.example.title": "Exemple pour les développeurs",
+  "pat.created.example.hint":
+    "Il ne fait que lire des données et ne modifie rien. Enregistrez le jeton dans la variable secrète API_TOKEN, jamais dans le code.",
+  "pat.created.example.guide": "Guide",
+  "pat.created.leave.title": "Avez-vous enregistré le jeton ?",
+  "pat.created.leave.body":
+    "Vous ne l'avez pas encore copié. Si vous fermez maintenant, vous ne le reverrez plus.",
+  "pat.created.leave.confirm": "Oui, fermer",
+  "pat.created.leave.back": "Retour au jeton",
+  "pat.mail.expiry.subject": "Votre jeton « {name} » expire le {date}",
+  "pat.mail.expiry.body":
+    "Ensuite, le programme ne pourra plus l'utiliser. Créez auparavant un nouveau jeton et saisissez-le dans le programme. Si vous n'en avez plus besoin, vous n'avez rien à faire.",
+  "pat.mail.expiry.path": "Pour en créer un nouveau, ouvrez « Mes jetons » dans l'application.",
   "pat.list.col.created": "Créé",
   "pat.list.col.expires": "Expire",
   "pat.list.col.name": "Nom",
@@ -1839,7 +1893,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.list.revoke.confirm": "Révoquer ce jeton ? Tout ce qui l'utilise cessera de fonctionner.",
   "personal-access-tokens:write:revoke:field:id": "Jeton",
   "personal-access-tokens:write:revoke:title": "Révoquer un jeton",
-  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Valable pendant (jours)",
+  "personal-access-tokens:entity:__action-form__:field:expiresInDays":
+    "Combien de temps est-il valable ?",
   "personal-access-tokens:entity:__action-form__:field:name": "Nom",
   "personal-access-tokens:entity:__action-form__:field:scopes": "À quoi peut-il accéder ?",
   "profile.danger.cancelDeletion": "Annuler la suppression",

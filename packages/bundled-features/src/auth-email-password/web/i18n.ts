@@ -67,10 +67,11 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.confirm.title": "Confirm it is you",
     "auth.confirm.subtitle":
-      "Your last sign-in was a while ago. Signed in as {email}, saving continues by itself afterwards.",
+      "Your last sign-in was a while ago. We ask so that nobody at your unattended computer can act in your name. You are signed in as {email}.",
     "auth.confirm.passkeyHint": "Your device asks for your fingerprint, face or PIN.",
-    "auth.confirm.submit": "Confirm",
+    "auth.confirm.submit": "Confirm and continue",
     "auth.confirm.passkey": "Confirm with passkey",
+    "auth.confirm.passkeyInstead": "Use fingerprint, face or PIN instead",
     "auth.confirm.otherWay": "Sign in another way",
     "auth.confirm.failed": "That did not work. Please try again.",
     "auth.login.codeUsePassword": "Sign in with password instead",

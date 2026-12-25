@@ -481,18 +481,17 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die Person wird abgemeldet und kann sich nicht mehr anmelden; ihre Daten werden nicht mehr verarbeitet oder geändert, bis Sie die Einschränkung aufheben.",
   "pat.created.hint": "Kopieren Sie den Token jetzt, später sehen Sie ihn nicht mehr.",
   "pat.created.help.token":
-    "Behandeln Sie ihn wie ein Passwort: Geben Sie ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
+    "Behandeln Sie ihn wie ein Passwort: Bewahren Sie ihn in einem Passwortmanager auf und teilen Sie ihn auch nur darüber, nie per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
   "pat.created.help.address":
     "Tragen Sie diese Adresse und den Token in Ihrem KI-Werkzeug ein. Fragt es nach der Art der Anmeldung, wählen Sie „Bearer“.",
   "pat.create.description.mcp":
-    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug nur das tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Das Werkzeug meldet sich damit an, ohne Ihr Passwort zu kennen, und handelt in Ihrem Namen. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.api":
-    "Ein Token ist ein geheimer Schlüssel für Ihre eigenen Programme und Skripte. Er kann in Ihrem Namen tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+    "Ein Token ist ein geheimer Schlüssel für ein Programm oder Skript. Es meldet sich damit an, ohne Ihr Passwort zu kennen, und handelt in Ihrem Namen. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.both":
-    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für Ihre eigenen Programme. Er kann nur tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
-  "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
-  "pat.create.help.expiresInDays":
-    "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug, ein Programm oder ein Skript. Es meldet sich damit an, ohne Ihr Passwort zu kennen, und handelt in Ihrem Namen. Sie können ihn jederzeit widerrufen.",
+  "pat.create.help.name":
+    "Daran erkennen Sie ihn später in der Liste, zum Beispiel der Name des Programms.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
   "kumiko.list.no-results.hint":
     "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",
@@ -670,7 +669,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "errors.freshSignInRequired": "Bitte melden Sie sich zur Sicherheit noch einmal an.",
   "auth.confirm.title": "Kurz bestätigen, dass Sie es sind",
   "auth.confirm.subtitle":
-    "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
+    "Ihre letzte Anmeldung ist schon etwas her. Wir fragen nach, damit niemand an Ihrem offenen Rechner in Ihrem Namen handelt. Angemeldet sind Sie als {email}.",
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
   "mail.unsubscribe.alwaysOnMessage":
     "Es wurde nichts geändert. Diese E-Mails schützen Ihr Konto und lassen sich deshalb nicht abschalten.",
@@ -914,6 +913,37 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Assistent ist noch nicht eingerichtet. Wählen Sie unter Standard-Modelle eine Text-Verbindung.",
   "ai-agent:ui.setupReasonOwn.noKey":
     "Für die gewählte eigene Verbindung ist kein API-Schlüssel hinterlegt. Tragen Sie ihn unter KI-Anbieter ein.",
+  "pat.create.help.expiresInDays.year": "Für ein Jahr tragen Sie 365 ein.",
+  "pat.create.help.scopes": "Geben Sie nur frei, was das Programm wirklich braucht.",
+  "pat.create.error.chooseAccess": "Wählen Sie oben mindestens einen Zugriff aus.",
+  "pat.create.noScopes":
+    "Ihre Rolle hat keinen Zugriff, den ein Token nutzen könnte, darum können Sie keinen erstellen. Fragen Sie eine Person, die Ihr Team verwaltet.",
+  "pat.create.reauthNote":
+    "Nach „Token erstellen“ sehen Sie den Token ein einziges Mal, zum Kopieren. Liegt Ihre Anmeldung länger als 5 Minuten zurück, bestätigen Sie vorher kurz, dass Sie es sind.",
+  "pat.create.summary.live": "ändert sich mit Ihrer Auswahl",
+  "pat.create.summary.ownRights":
+    "Er darf nie mehr als Sie selbst. Verlieren Sie ein Recht, verliert er es auch.",
+  "pat.create.ends.intro":
+    "Er hängt an Ihrem Konto. In diesen Fällen kommt das Programm nicht mehr rein, bis dort ein neuer Token eingetragen ist:",
+  "pat.create.ends.reminder": "Wir erinnern Sie {days} Tage vorher per Mail.",
+  "pat.create.ends.password":
+    "wenn Sie Ihr Passwort oder Ihre Bestätigung in zwei Schritten ändern",
+  "pat.create.ends.leave":
+    "wenn Sie das Team verlassen. Dann legt jemand anderes im Team einen neuen Token an.",
+  "pat.create.ends.revoke": "sofort, wenn Sie ihn unter „Meine Tokens“ widerrufen",
+  "pat.created.next.title": "Was Sie jetzt tun",
+  "pat.created.next.enterToken":
+    "Tragen Sie den Token in Ihrem Programm dort ein, wo es nach „Token“ oder „API-Key“ fragt. Sie wissen nicht, wo das ist? Fragen Sie die Person, von der Sie das Programm haben.",
+  "pat.created.next.enterAddress": "Fragt es auch nach einer Adresse, nehmen Sie diese:",
+  "pat.created.example.hint":
+    "Liest nur Daten und ändert nichts. Legen Sie den Token als geheime Variable API_TOKEN ab, nie im Code.",
+  "pat.created.leave.title": "Haben Sie den Token gespeichert?",
+  "pat.created.leave.body":
+    "Sie haben ihn noch nicht kopiert. Wenn Sie jetzt schließen, sehen Sie ihn nicht wieder.",
+  "pat.mail.expiry.subject": "Ihr Token „{name}“ läuft am {date} ab",
+  "pat.mail.expiry.body":
+    "Danach funktioniert das Programm damit nicht mehr. Erstellen Sie vorher einen neuen Token und tragen Sie ihn dort ein. Brauchen Sie ihn nicht mehr, müssen Sie nichts tun.",
+  "pat.mail.expiry.path": "Öffnen Sie in der App „Meine Tokens“, um einen neuen zu erstellen.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

@@ -50,7 +50,7 @@ export const deApiDocsTexts = {
     "tokens.create.step1": "Öffne {menuPath}.",
     "tokens.create.step2": "Wähle **{createLabel}**.",
     "tokens.create.step3":
-      "Gib einen Namen ein, wähle die Scopes und das Ablaufdatum und bestätige mit deinem Passwort.",
+      "Gib einen Namen ein und lege fest, wie viele Tage der Token gültig ist. Wähle dann für jeden Bereich (Scope) in seiner Zeile eine Stufe: Kein Zugriff, Lesen oder Lesen und ändern. Angeboten werden nur Stufen, die deine Rolle erlaubt. Erstelle den Token. Fragt die Seite nach, bestätige, dass du es bist.",
     "tokens.create.step4":
       "Kopiere den Token. Er beginnt mit `kpat_` und wird nur einmal angezeigt.",
     "tokens.expiry":

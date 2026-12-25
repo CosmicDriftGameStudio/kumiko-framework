@@ -99,6 +99,11 @@ type ArrangeBoardApi = {
 
 const BoardContext = createContext<ArrangeBoardApi | undefined>(undefined);
 const DragContext = createContext<ArrangeDrag | undefined>(undefined);
+const RowsToSortContext = createContext(false);
+
+export function useHasRowsToSort(): boolean {
+  return useContext(RowsToSortContext);
+}
 
 export function useArrangeBoard(): ArrangeBoardApi | undefined {
   return useContext(BoardContext);
@@ -193,6 +198,7 @@ export function ArrangeBoard(props: ArrangeBoardProps): ReactNode {
   const boardTop = useRef(0);
   const [floatTop] = useState(() => new Animated.Value(0));
   const [drag, setDrag] = useState<ArrangeDrag>();
+  const [hasRowsToSort, setHasRowsToSort] = useState(false);
 
   const show = useCallback((next: ArrangeDrag | undefined): void => {
     if (active.current !== undefined) active.current.drag = next;
@@ -436,9 +442,13 @@ export function ArrangeBoard(props: ArrangeBoardProps): ReactNode {
         };
       },
       setList: (parentId, rows) => {
+        const countRows = (): void => setHasRowsToSort(arrangeRowsOf(lists.current).length > 1);
         lists.current.set(parentId, rows);
+        countRows();
         return () => {
-          if (lists.current.get(parentId) === rows) lists.current.delete(parentId);
+          if (lists.current.get(parentId) !== rows) return;
+          lists.current.delete(parentId);
+          countRows();
         };
       },
       titleOf,
@@ -477,25 +487,27 @@ export function ArrangeBoard(props: ArrangeBoardProps): ReactNode {
   return (
     <BoardContext value={board}>
       <DragContext value={drag}>
-        {props.fill === true ? (
-          // Beside the list, not around it: iOS collapses the large title only over a list that is the screen's first view.
-          <>
-            {props.children}
-            <View
-              ref={boardRef}
-              collapsable={false}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            >
+        <RowsToSortContext value={hasRowsToSort}>
+          {props.fill === true ? (
+            // Beside the list, not around it: iOS collapses the large title only over a list that is the screen's first view.
+            <>
+              {props.children}
+              <View
+                ref={boardRef}
+                collapsable={false}
+                pointerEvents="none"
+                style={StyleSheet.absoluteFill}
+              >
+                {float}
+              </View>
+            </>
+          ) : (
+            <View ref={boardRef} collapsable={false} style={boardStyles.board}>
+              {props.children}
               {float}
             </View>
-          </>
-        ) : (
-          <View ref={boardRef} collapsable={false} style={boardStyles.board}>
-            {props.children}
-            {float}
-          </View>
-        )}
+          )}
+        </RowsToSortContext>
       </DragContext>
     </BoardContext>
   );

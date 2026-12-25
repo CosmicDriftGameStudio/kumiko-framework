@@ -27,12 +27,14 @@ import {
   PAT_ADMIN_SCREEN_ID,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
   PAT_FEATURE,
+  PAT_MAX_EXPIRES_IN_DAYS,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
   PatErrors,
   PatHandlers,
   PatQueries,
 } from "../web/constants.ts";
+import type { PatCreateFormData } from "../web/create-form-data.ts";
 import { nowSeconds, PASSWORD, signedIn, tokenStackForSuite } from "./token-stage.ts";
 
 const LOCKED_FALLBACK_SCREEN = "billing:screen:upgrade";
@@ -56,15 +58,31 @@ const membershipProbeFeature = defineFeature("pat-membership-probe", (r) => {
   });
 });
 
+// Stands for an app's admin-only report: a handler a token really can call.
+const REPORT_FEATURE = "pat-report-probe";
+const REPORT_QUERY = "pat-report-probe:query:report";
+const reportProbeFeature = defineFeature(REPORT_FEATURE, (r) => {
+  r.queryHandler({
+    name: "report",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    handler: async () => ({ total: 0 }),
+  });
+});
+
 const stage = tokenStackForSuite({
   // No `kinds`: the default allows only api tokens.
   tokens: {
     // SessionQueries.mine is left out on purpose: it is the call outside the scope.
-    scopes: { tokens: { label: "Tokens", read: [PatQueries.availableScopes, MEMBERSHIP_PROBE] } },
+    scopes: {
+      tokens: { label: "Tokens", read: [PatQueries.availableScopes, MEMBERSHIP_PROBE] },
+      administration: { label: "Administration", read: [REPORT_QUERY] },
+    },
+    createScreen: { apiOrigin: async ({ tenantId }) => `https://${tenantId}.example.test` },
     toggleable: { default: false },
     lockedFallbackScreen: LOCKED_FALLBACK_SCREEN,
   },
-  features: () => [membershipProbeFeature],
+  features: () => [membershipProbeFeature, reportProbeFeature],
   // Low, so one test can use it up; the others stay below three calls per token.
   auth: { patRateLimiter: createInMemoryLoginRateLimiter(3, 60_000) },
   files: { storageProvider: createInMemoryFileProvider() },
@@ -180,6 +198,50 @@ describe("creating a token", () => {
     expect(Math.abs(expiresAt.since(expected).total({ unit: "hours" }))).toBeLessThan(1);
   });
 
+  test("the answer names the API origin the app resolves for the tenant", async () => {
+    const owner = await member();
+    const created = await stack.http.writeOk(PatHandlers.create, payload, signedIn(owner));
+    expect(created).toMatchObject({ apiOrigin: `https://${owner.tenantId}.example.test` });
+  });
+
+  test("the form offers each role only the scope levels it can call", async () => {
+    const offered = async (role: string) => {
+      const user = userOfNewTenant([role]);
+      const form = await stack.http.queryOk<PatCreateFormData>(PatQueries.createForm, {}, user);
+      return form.scopes.map(({ name, levels }) => [name, levels.map(({ level }) => level)]);
+    };
+    expect(await offered("User")).toEqual([["tokens", ["read"]]]);
+    expect(await offered("Admin")).toEqual([
+      ["tokens", ["read"]],
+      ["administration", ["read"]],
+    ]);
+  });
+
+  test("a token with an admin-only scope calls the handler behind it", async () => {
+    const admin = await member({ roles: ["Admin"] });
+    const { token } = await mint(admin, { scopes: ["administration:read"] });
+    expect((await queryWith(token, REPORT_QUERY)).status).toBe(200);
+  });
+
+  test("the form drops a scope whose feature is switched off for the tenant", async () => {
+    const admin = userOfNewTenant(["Admin"]);
+    stage.turnFeatureOff(admin.tenantId, REPORT_FEATURE);
+    const form = await stack.http.queryOk<PatCreateFormData>(PatQueries.createForm, {}, admin);
+    expect(form.scopes.map(({ name }) => name)).toEqual(["tokens"]);
+  });
+
+  test("the form carries lifetimes per kind and an example query", async () => {
+    const form = await stack.http.queryOk<PatCreateFormData>(
+      PatQueries.createForm,
+      {},
+      await member(),
+    );
+    expect(form.kinds).toEqual([
+      { kind: "api", defaultDays: PAT_DEFAULT_EXPIRES_IN_DAYS, maxDays: PAT_MAX_EXPIRES_IN_DAYS },
+    ]);
+    expect(form.scopes[0]?.exampleQuery).toBe(PatQueries.availableScopes);
+  });
+
   test.each([
     ["a sign-in 301 seconds old", () => ({ signedInAt: nowSeconds() - 301 })],
     ["a session without a sign-in time", () => ({})],
@@ -202,6 +264,24 @@ describe("a user's own tokens", () => {
     }
     const [listed] = await tokensOf(owner);
     expect(listed?.prefix).toBe(token.slice(0, 12));
+  });
+
+  test("the list says when a token was last used, empty until then", async () => {
+    const owner = await member();
+    const { token } = await mint(owner);
+    const lastUsed = async () =>
+      (
+        await stack.http.queryOk<{ rows: readonly { lastUsedAt: string | null }[] }>(
+          PatQueries.mine,
+          {},
+          owner,
+        )
+      ).rows[0]?.lastUsedAt;
+    expect(await lastUsed()).toBeNull();
+    const before = Temporal.Now.instant().subtract({ seconds: 5 });
+    expect(await statusOf(token)).toBe(200);
+    const used = Temporal.Instant.from((await lastUsed()) ?? "never used");
+    expect(Temporal.Instant.compare(used, before)).toBeGreaterThan(0);
   });
 
   test("a colleague neither sees nor revokes them", async () => {

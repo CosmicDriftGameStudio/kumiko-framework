@@ -7,7 +7,6 @@ export {
   formatAgentDocGap,
 } from "./agent-doc-lint.ts";
 export { buildAgentManifest } from "./agent-manifest.ts";
-export { isTenantBoundBlockedHandler } from "./api-docs/system-only.ts";
 export { AGENT_TOOLS_FEATURE_NAME, createAgentToolsFeature } from "./feature.ts";
 export { restrictCatalog } from "./restrict-catalog.ts";
 export { buildToolCatalog, OPEN_FORM_TOOL_NAME, toolNameForQn } from "./tool-catalog.ts";

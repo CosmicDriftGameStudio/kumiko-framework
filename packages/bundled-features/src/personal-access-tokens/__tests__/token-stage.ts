@@ -31,8 +31,9 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { createPersonalAccessTokensFeature, type PersonalAccessTokensOptions } from "../feature.ts";
+import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { mintPatToken } from "../hash.ts";
+import type { PersonalAccessTokensOptions } from "../options.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
 import { PAT_FEATURE, PatHandlers, type PatKind, PatQueries } from "../web/constants.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
@@ -93,13 +94,13 @@ type StageOptions = Pick<TestStackOptions, "jobs" | "files"> & {
 /** Accounts, sessions, audit and tokens on one stack; the MCP server only where `mcp` is a kind. */
 export function tokenStackForSuite(options: StageOptions = {}) {
   const { tokens, features, context, auth, ...stackOptions } = options;
-  const tenantsWithoutTokens = new Set<TenantId>();
+  const switchedOff = new Map<TenantId, Set<string>>();
   let mountedFeatures: string[] = [];
 
   const effectiveFeatures = (tenantId: TenantId) =>
-    new Set(
-      mountedFeatures.filter((name) => name !== PAT_FEATURE || !tenantsWithoutTokens.has(tenantId)),
-    );
+    new Set(mountedFeatures.filter((name) => !switchedOff.get(tenantId)?.has(name)));
+  const turnFeatureOff = (tenantId: TenantId, feature: string) =>
+    switchedOff.set(tenantId, new Set([...(switchedOff.get(tenantId) ?? []), feature]));
 
   const stack = setupTestStackForSuite(() => {
     const configEncryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
@@ -164,7 +165,8 @@ export function tokenStackForSuite(options: StageOptions = {}) {
     /** What a call inside the granted scope answers. */
     statusOf: async (token: string) => (await queryWith(token, PatQueries.availableScopes)).status,
 
-    turnTokensOff: (tenantId: TenantId) => tenantsWithoutTokens.add(tenantId),
+    turnFeatureOff,
+    turnTokensOff: (tenantId: TenantId) => turnFeatureOff(tenantId, PAT_FEATURE),
 
     /** For jobs and the tenant lifecycle; everything else needs only a tenant id. */
     newTenant: () => storedTenant(stack),

@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import { StyleSheet, Text, View, type ViewProps } from "react-native";
 import { useArrange, useArrangeParentId } from "../app/arrange-context.tsx";
 import { useTranslation } from "../i18n.tsx";
-import { type ArrangeDrag, useArrangeBoard, useArrangeDrag } from "./arrange-board.tsx";
+import {
+  type ArrangeDrag,
+  useArrangeBoard,
+  useArrangeDrag,
+  useHasRowsToSort,
+} from "./arrange-board.tsx";
 import { InlineRowsContext } from "./embedded-rows-context.ts";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -324,7 +329,8 @@ export function ArrangeSpacer(): ReactNode {
 export function ArrangeHint(): ReactNode {
   const styles = useThemedStyles(arrangeStyles);
   const hint = useArrange()?.hint;
-  return hint === undefined ? (
+  const hasRowsToSort = useHasRowsToSort();
+  return hint === undefined || !hasRowsToSort ? (
     <View style={styles.noHint} />
   ) : (
     <Text testID="arrange-hint" style={styles.hint}>

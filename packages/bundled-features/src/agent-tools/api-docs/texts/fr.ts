@@ -51,7 +51,7 @@ export const frApiDocsTexts = {
     "tokens.create.step1": "Ouvre {menuPath}.",
     "tokens.create.step2": "Choisis **{createLabel}**.",
     "tokens.create.step3":
-      "Saisis un nom, choisis les scopes et l'expiration, puis confirme avec ton mot de passe.",
+      "Saisis un nom et indique pendant combien de jours le jeton est valable. Choisis ensuite un niveau sur la ligne de chaque domaine (scope) : Aucun accès, Lire ou Lire et modifier. Seuls les niveaux que ton rôle autorise sont proposés. Crée le jeton. Si la page le demande, confirme que c'est bien toi.",
     "tokens.create.step4":
       "Copie le jeton. Il commence par `kpat_` et n'est affiché qu'une seule fois.",
     "tokens.expiry":

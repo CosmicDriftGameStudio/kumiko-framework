@@ -13,6 +13,7 @@ import { registerMfaEmailNotifications } from "../../auth-mfa/register-email-not
 import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
 import { registerConsumerProtectionMails } from "../../billing-foundation/consumer-protection/mail-notifications.ts";
 import { createHelpdeskFeature } from "../../helpdesk/feature.ts";
+import { registerTokenExpiryReminder } from "../../personal-access-tokens/expiry-reminder.job.ts";
 import { registerInactivityMails } from "../../tenant-inactivity/mail-notifications.ts";
 import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
 import { createWaitlistFeature } from "../../waitlist/feature.ts";
@@ -67,6 +68,7 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
   "user-data-rights:notify:deletion-requested": entry("security", "contract", ONE_WEEK),
   "user-data-rights:notify:deletion-executed": entry("security", "contract", ONE_WEEK),
   "user-data-rights:notify:deletion-verification": entry("security", "contract", LINK),
+  "personal-access-tokens:notify:expiry-reminder": entry("security", "account-access", ONE_WEEK),
   "tenant-inactivity:notify:warning": entry("security", "contract", ONE_WEEK),
   "helpdesk:notify:reply": entry("notice", "requests", THREE_DAYS),
   "helpdesk:notify:confirmation": entry("notice", "requests", THREE_DAYS),
@@ -97,6 +99,7 @@ function featuresUnderTest(): readonly FeatureDefinition[] {
     defineFeature("billing-foundation", (r) => registerConsumerProtectionMails(r)),
     createUserDataRightsFeature(),
     defineFeature("tenant-inactivity", (r) => registerInactivityMails(r)),
+    defineFeature("personal-access-tokens", (r) => registerTokenExpiryReminder(r, ["api"])),
     createHelpdeskFeature({ appName: "Test", telegram: true }),
     createWaitlistFeature(),
     createAuditFeature(),

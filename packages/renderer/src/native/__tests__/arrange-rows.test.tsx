@@ -369,11 +369,11 @@ describe("dragging at the handle", () => {
   });
 });
 
-test("the page of a row has the handles on its sub-rows and the hint below them", () => {
+function renderRowPage(subRows: readonly ListRowViewModel[]): void {
   const { api } = arrangeApi();
   const content = () => (
     <ArrangeProvider api={api} parentId="a">
-      <NativeDataTable columns={columns} rows={parts["a"] ?? []} />
+      <NativeDataTable columns={columns} rows={subRows} />
     </ArrangeProvider>
   );
   const related = { title: "Parts", content, add: undefined, arrange: api };
@@ -385,8 +385,17 @@ test("the page of a row has the handles on its sub-rows and the hint below them"
     />,
     { controls },
   );
+}
+
+test("the page of a row has the handles on its sub-rows and the hint below them", () => {
+  renderRowPage(parts["a"] ?? []);
   const card = screen.getByTestId("row-detail-related");
   within(card).getByTestId("arrange-handle-a1");
   const hint = screen.getByTestId("arrange-hint");
   expect(card.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test.each([0, 1])("the page of a row with %i sub-rows says nothing about dragging", (count) => {
+  renderRowPage((parts["a"] ?? []).slice(0, count));
+  expect(shows("row-detail-related", "arrange-hint")).toEqual([true, false]);
 });

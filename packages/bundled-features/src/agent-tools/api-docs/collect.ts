@@ -17,6 +17,7 @@ import {
   patRateLimitFromFeature,
   patScopesFromFeature,
 } from "../../personal-access-tokens/index.ts";
+import { isTenantBoundBlockedHandler } from "../../shared/index.ts";
 import { handlerInputJsonSchema } from "../handler-schema.ts";
 import { entityFieldLabels, localizedLabels, pickLabel } from "../labels.ts";
 import type { RegistryManifestView } from "../types.ts";
@@ -32,7 +33,7 @@ import type {
   LocalizedText,
 } from "./model.ts";
 import { fieldRows } from "./schema-fields.ts";
-import { isSystemOnlyHandler, isTenantBoundBlockedHandler } from "./system-only.ts";
+import { isSystemOnlyHandler } from "./system-only.ts";
 
 export function findPatFeature(registry: RegistryManifestView): FeatureDefinition | undefined {
   return [...registry.features.values()].find(

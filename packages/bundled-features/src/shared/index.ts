@@ -247,6 +247,7 @@ export {
   stepFailures,
 } from "./stream-tenant-derived-state.ts";
 export type { SystemQueryFn } from "./system-query.ts";
+export { isTenantBoundBlockedHandler } from "./tenant-bound-blocked-handler.ts";
 export {
   registerTenantCreatedSeedHook,
   type TenantCreatedSeedArgs,

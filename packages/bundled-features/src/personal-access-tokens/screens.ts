@@ -3,27 +3,25 @@ import {
   i18nKey,
   MAX_LIST_LIMIT,
   type ProjectionListScreenDefinition,
-  type SecretMintScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { ACTION_FORM_ENTITY } from "@cosmicdrift/kumiko-framework/ui-types";
-import { fieldOptionLabelKeyPrefix } from "@cosmicdrift/kumiko-renderer/headless";
-import { PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY, patScopeDescriptionKey } from "./i18n.ts";
 import {
-  MCP_TOKEN_MAX_DAYS_CEILING,
+  ACTION_FORM_ENTITY,
+  type CustomScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
+import { fieldOptionLabelKeyPrefix } from "@cosmicdrift/kumiko-renderer/headless";
+import {
   PAT_ADMIN_SCREEN_ID,
   PAT_DEFAULT_KINDS,
   PAT_FEATURE,
-  PAT_MAX_EXPIRES_IN_DAYS,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
   PatHandlers,
   type PatKind,
   PatQueries,
 } from "./web/constants.ts";
-import type { PatScopeConfig } from "./web/scopes.ts";
 
 const PAT_STATUS_OPTION_KEY_PREFIX = "pat.list.status.";
-// Same keys the mint form's `scopes` multiSelect options resolve through
+// Same keys the create screen's scope levels resolve through
 // (see patScopeOptionTranslations), so list and form show identical labels.
 const PAT_SCOPE_OPTION_KEY_PREFIX = fieldOptionLabelKeyPrefix(
   PAT_FEATURE,
@@ -86,6 +84,14 @@ export const patListScreen: ProjectionListScreenDefinition = {
       hideOnNarrow: true,
       renderer: { format: "timestamp" },
     },
+    {
+      field: "lastUsedAt",
+      label: i18nKey("pat.admin.col.lastUsed"),
+      sortable: false,
+      hideOnNarrow: true,
+      emptyPlaceholder: i18nKey("pat.list.lastUsed.never"),
+      renderer: { format: "timestamp" },
+    },
   ],
   rowActions: [
     {
@@ -115,47 +121,16 @@ export const patListScreen: ProjectionListScreenDefinition = {
   dormant: true,
 };
 
-// Grant-string vocabulary for a scope config's multiSelect field — a
-// read-only domain offers only "<domain>:read", one with a non-empty
-// `write` set additionally offers "<domain>:write" (matches expandScopes/
-// parseGrant in scopes.ts).
-export function patGrantOptions(scopes: PatScopeConfig): string[] {
-  const out: string[] = [];
-  for (const [domain, def] of Object.entries(scopes)) {
-    out.push(`${domain}:read`);
-    if (def.write && def.write.length > 0) out.push(`${domain}:write`);
-  }
-  return out;
-}
-
-function scopeOptionDescriptions(scopes: PatScopeConfig): Record<string, string> {
-  const optionDescriptions: Record<string, string> = {};
-  for (const [domain, def] of Object.entries(scopes)) {
-    const hasWrite = def.write !== undefined && def.write.length > 0;
-    if (def.description !== undefined) {
-      const key = patScopeDescriptionKey(domain);
-      optionDescriptions[`${domain}:read`] = key;
-      if (hasWrite) optionDescriptions[`${domain}:write`] = key;
-    } else if (!hasWrite) {
-      optionDescriptions[`${domain}:read`] = PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY;
-    }
-  }
-  return optionDescriptions;
-}
-
-export function createPatMintScreen(
-  scopes: PatScopeConfig,
+export function createPatCreateScreen(
   kinds: readonly PatKind[] = PAT_DEFAULT_KINDS,
-): SecretMintScreenDefinition {
-  // One allowed kind needs no choice: the handler fills it in.
-  const offersKindChoice = kinds.length > 1;
+): CustomScreenDefinition {
   const mcpOnly = kinds.length === 1 && kinds[0] === "mcp";
-  const grantOptions = patGrantOptions(scopes);
-  const onlyGrant = grantOptions.length === 1 ? grantOptions[0] : undefined;
-  const optionDescriptions = scopeOptionDescriptions(scopes);
   return {
     id: PAT_MINT_SCREEN_ID,
-    type: "secretMint",
+    type: "custom",
+    native: "web-only",
+    renderer: { react: { __component: PAT_MINT_SCREEN_ID } },
+    listScreenId: PAT_SCREEN_ID,
     agent: { expose: false },
     visibleWhen: PAT_SCREEN_VISIBLE_WHEN,
     description: i18nKey(
@@ -165,79 +140,10 @@ export function createPatMintScreen(
           ? "pat.create.description.mcp"
           : "pat.create.description.api",
     ),
-    handler: PatHandlers.create,
-    // The default lifetime depends on the kind and the deployment's config.
-    load: { query: PatQueries.createForm },
-    fieldDescriptions: {
-      name: "pat.create.help.name",
-      ...(offersKindChoice && { kind: "pat.create.help.kind" }),
-      expiresInDays: "pat.create.help.expiresInDays",
-    },
-    fields: {
-      name: { type: "text", required: true, maxLength: 120 },
-      ...(offersKindChoice && {
-        kind: { type: "select", options: [...kinds], default: kinds[0], required: true },
-      }),
-      scopes: {
-        type: "multiSelect",
-        required: true,
-        display: "checkboxes",
-        options: grantOptions,
-        ...(onlyGrant !== undefined && { default: [onlyGrant] }),
-      },
-      expiresInDays: {
-        type: "number",
-        integer: true,
-        required: true,
-        min: 1,
-        max: mcpOnly ? MCP_TOKEN_MAX_DAYS_CEILING : PAT_MAX_EXPIRES_IN_DAYS,
-      },
-    },
-    layout: {
-      sections: [
-        {
-          fields: [
-            "name",
-            ...(offersKindChoice ? ["kind"] : []),
-            "expiresInDays",
-            { field: "scopes", optionDescriptions },
-          ],
-        },
-      ],
-    },
-    submitLabel: i18nKey("pat.create.submit"),
-    reveal: {
-      title: i18nKey("pat.created.title"),
-      warning: i18nKey("pat.created.hint"),
-      confirmLabel: i18nKey("pat.created.dismiss"),
-      fields: [
-        {
-          field: "token",
-          label: i18nKey("pat.created.token"),
-          description: i18nKey("pat.created.help.token"),
-          display: "code",
-          copyable: true,
-        },
-        {
-          field: "mcpPath",
-          label: i18nKey("pat.created.address"),
-          description: i18nKey("pat.created.help.address"),
-          display: "appUrl",
-        },
-        {
-          field: "expiresAt",
-          label: i18nKey("pat.created.validUntil"),
-          display: "date",
-          copyable: false,
-        },
-      ],
-    },
-    redirect: PAT_SCREEN_ID,
-    cancelTarget: PAT_SCREEN_ID,
     access: {
       openToAll: {
         reason:
-          "each signed-in user mints a token for their own account only, mirroring the create handler",
+          "each signed-in user creates a token for their own account only, mirroring the create handler",
       },
     },
   };

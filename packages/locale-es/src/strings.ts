@@ -174,10 +174,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.useOtherAccount": "Iniciar sesión con otra cuenta",
   "auth.confirm.title": "Confirma que eres tú",
   "auth.confirm.subtitle":
-    "Tu último inicio de sesión fue hace un rato. Sesión iniciada como {email}; después se guardará automáticamente.",
+    "Tu último inicio de sesión fue hace un rato. Lo preguntamos para que nadie actúe en tu nombre desde tu ordenador abierto. Has iniciado sesión como {email}.",
   "auth.confirm.passkeyHint": "Tu dispositivo te pedirá la huella, la cara o el PIN.",
-  "auth.confirm.submit": "Confirmar",
+  "auth.confirm.submit": "Confirmar y continuar",
   "auth.confirm.passkey": "Confirmar con passkey",
+  "auth.confirm.passkeyInstead": "Usar huella, cara o PIN",
   "auth.confirm.otherWay": "Iniciar sesión de otra forma",
   "auth.confirm.failed": "No ha funcionado. Inténtalo de nuevo.",
   "auth.login.email": "Correo electrónico",
@@ -1783,26 +1784,78 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "pat.create.submit": "Crear token",
   "pat.create.title": "Crear un token nuevo",
   "pat.create.description.mcp":
-    "Un token es una clave secreta para una herramienta de IA como Claude o n8n. Con él, la herramienta solo puede hacer lo que marques abajo. Puedes revocarlo en cualquier momento.",
+    "Un token es una clave secreta para una herramienta de IA como Claude o n8n. La herramienta inicia sesión con él sin conocer tu contraseña y actúa en tu nombre. Puedes revocarlo en cualquier momento.",
   "pat.create.description.api":
-    "Un token es una clave secreta para tus propios programas y scripts. Puede hacer lo que marques abajo, en tu nombre. Puedes revocarlo en cualquier momento.",
+    "Un token es una clave secreta para un programa o script. Inicia sesión con él sin conocer tu contraseña y actúa en tu nombre. Puedes revocarlo en cualquier momento.",
   "pat.create.description.both":
-    "Un token es una clave secreta para una herramienta de IA o para tus propios programas. Solo puede hacer lo que marques abajo. Puedes revocarlo en cualquier momento.",
-  "pat.create.help.name": "Para reconocerlo más tarde, p. ej. «Informe semanal de n8n».",
+    "Un token es una clave secreta para una herramienta de IA, un programa o un script. Inicia sesión con él sin conocer tu contraseña y actúa en tu nombre. Puedes revocarlo en cualquier momento.",
+  "pat.create.help.name":
+    "Así lo reconocerás más tarde en la lista, por ejemplo con el nombre del programa.",
   "pat.create.help.kind":
     "Las herramientas de IA solo reciben datos autorizados, sin datos personales.",
-  "pat.create.help.expiresInDays": "Después, el token deja de funcionar y creas uno nuevo.",
+  "pat.create.help.expiresInDays":
+    "Se recomiendan {defaultDays} días. Cuanto más tiempo sea válido, más tiempo podrá usarlo indebidamente quien se haga con él.",
+  "pat.create.error.chooseAccess": "Elige al menos un acceso arriba.",
   "pat.create.scope.readOnly": "Solo lectura, no se puede cambiar nada.",
   "pat.created.dismiss": "Listo",
   "pat.created.hint": "Copia el token ahora, después no podrás volver a verlo.",
   "pat.created.help.token":
-    "Trátalo como una contraseña: entrégalo en persona o con un gestor de contraseñas, no por correo ni por chat. Puedes revocarlo en cualquier momento en «Mis tokens».",
+    "Trátalo como una contraseña: guárdalo en un gestor de contraseñas y compártelo solo a través de él, nunca por correo ni por chat. Puedes revocarlo en cualquier momento en «Mis tokens».",
   "pat.created.help.address":
     "Introduce esta dirección y el token en tu herramienta de IA. Si pregunta por el tipo de autenticación, elige «Bearer».",
   "pat.created.validUntil": "Válido hasta",
   "pat.created.address": "Dirección para la herramienta de IA",
   "pat.created.title": "Token creado",
-  "pat.created.token": "Tu nuevo token",
+  "pat.created.token": "Nuevo token",
+  "pat.list.lastUsed.never": "Nunca",
+  "pat.create.allRequired": "Todos los campos son obligatorios.",
+  "pat.create.expiresInDays.until": "días, es decir, hasta el {date}",
+  "pat.create.help.expiresInDays.year": "Para un año, introduce 365.",
+  "pat.create.help.scopes": "Permite solo lo que el programa necesite de verdad.",
+  "pat.create.level.none": "Sin acceso",
+  "pat.create.level.read": "Leer",
+  "pat.create.level.write": "Leer y cambiar",
+  "pat.create.noScopes":
+    "Tu rol no tiene ningún acceso que un token pueda usar, así que no puedes crear ninguno. Pregunta a quien administra tu equipo.",
+  "pat.create.reauthNote":
+    "Después de «Crear token» verás el token una sola vez, para copiarlo. Si iniciaste sesión hace más de 5 minutos, antes confirmas brevemente que eres tú.",
+  "pat.create.summary.title": "Lo que puede hacer este token",
+  "pat.create.summary.live": "cambia según tu selección",
+  "pat.create.summary.validUntil": "válido hasta el {date}",
+  "pat.create.summary.noAccess.rest": "Sin acceso a nada más",
+  "pat.create.summary.noAccess.restExamples": "Sin acceso a nada más, por ejemplo {examples}",
+  "pat.create.summary.noAccess.areas": "Sin acceso a {areas} ni a nada más",
+  "pat.create.summary.noAccess.areasExamples":
+    "Sin acceso a {areas} ni a nada más, por ejemplo {examples}",
+  "pat.create.summary.ownRights":
+    "Nunca puede hacer más que tú. Si pierdes un permiso, él también lo pierde.",
+  "pat.create.ends.title": "Cuándo deja de funcionar",
+  "pat.create.ends.intro":
+    "Está vinculado a tu cuenta. En estos casos el programa ya no puede entrar hasta que se introduzca en él un token nuevo:",
+  "pat.create.ends.expiry": "a partir del {date}.",
+  "pat.create.ends.reminder": "Te lo recordaremos por correo {days} días antes.",
+  "pat.create.ends.password": "cuando cambias tu contraseña o tu verificación en dos pasos",
+  "pat.create.ends.leave":
+    "cuando abandonas el equipo. Entonces otra persona del equipo crea un token nuevo.",
+  "pat.create.ends.revoke": "de inmediato cuando lo revocas en «Mis tokens»",
+  "pat.created.apiAddress": "Dirección de la API",
+  "pat.created.next.title": "Qué haces ahora",
+  "pat.created.next.enterToken":
+    "Introduce el token en tu programa donde pida «Token» o «API key». ¿No sabes dónde está? Pregunta a la persona que te dio el programa.",
+  "pat.created.next.enterAddress": "Si también pide una dirección, usa esta:",
+  "pat.created.example.command": "Comando (curl)",
+  "pat.created.example.title": "Ejemplo para desarrolladores",
+  "pat.created.example.hint":
+    "Solo lee datos y no cambia nada. Guarda el token como variable secreta API_TOKEN, nunca en el código.",
+  "pat.created.example.guide": "Guía",
+  "pat.created.leave.title": "¿Has guardado el token?",
+  "pat.created.leave.body": "Todavía no lo has copiado. Si cierras ahora, no volverás a verlo.",
+  "pat.created.leave.confirm": "Sí, cerrar",
+  "pat.created.leave.back": "Volver al token",
+  "pat.mail.expiry.subject": "Tu token «{name}» caduca el {date}",
+  "pat.mail.expiry.body":
+    "Después, el programa ya no podrá usarlo. Crea antes un token nuevo e introdúcelo en el programa. Si ya no lo necesitas, no tienes que hacer nada.",
+  "pat.mail.expiry.path": "Para crear uno nuevo, abre «Mis tokens» en la app.",
   "pat.list.col.created": "Creado",
   "pat.list.col.expires": "Caduca",
   "pat.list.col.name": "Nombre",
@@ -1813,7 +1866,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "pat.list.revoke.confirm": "¿Revocar este token? Todo lo que lo use dejará de funcionar.",
   "personal-access-tokens:write:revoke:field:id": "Token",
   "personal-access-tokens:write:revoke:title": "Revocar token",
-  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Válido durante (días)",
+  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "¿Cuánto tiempo es válido?",
   "personal-access-tokens:entity:__action-form__:field:name": "Nombre",
   "personal-access-tokens:entity:__action-form__:field:scopes": "¿A qué puede acceder?",
   "profile.danger.cancelDeletion": "Cancelar eliminación",

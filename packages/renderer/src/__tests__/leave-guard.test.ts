@@ -81,6 +81,20 @@ describe("leave guard registry", () => {
     expect(confirmer).toHaveBeenCalledTimes(1);
   });
 
+  test("the confirmer gets a source's own question only while every dirty source has one", () => {
+    const question = { title: "T", body: "B", confirm: "Leave", cancel: "Stay" };
+    const confirmer = mock((_decision: { question?: typeof question | undefined }) => {});
+    cleanups.push(setLeaveConfirmer(confirmer));
+    cleanups.push(registerUnsavedInputSource(() => true, { question }));
+    cleanups.push(registerUnsavedInputSource(() => false));
+    requestLeave(() => {});
+    expect(confirmer.mock.lastCall?.[0].question).toEqual(question);
+
+    cleanups.push(registerUnsavedInputSource(() => true));
+    requestLeave(() => {});
+    expect(confirmer.mock.lastCall?.[0].question).toBeUndefined();
+  });
+
   test("without a mounted dialog host a dirty leave is not blocked", () => {
     cleanups.push(registerUnsavedInputSource(() => true));
     const proceed = mock(() => {});

@@ -49,7 +49,7 @@ export const enApiDocsTexts = {
     "tokens.create.step1": "Open {menuPath}.",
     "tokens.create.step2": "Choose **{createLabel}**.",
     "tokens.create.step3":
-      "Enter a name, pick the scopes and the expiry, and confirm with your password.",
+      "Enter a name and set how many days the token is valid. Then pick a level in the row of each area (scope): No access, Read, or Read and change. Only levels your role allows are offered. Create the token. If the page asks, confirm that it is you.",
     "tokens.create.step4": "Copy the token. It starts with `kpat_` and is shown only once.",
     "tokens.expiry":
       "A token expires after {defaultDays} days unless you pick another expiry. The longest possible expiry is {maxDays} days.",

@@ -50,7 +50,7 @@ export const itApiDocsTexts = {
     "tokens.create.step1": "Apri {menuPath}.",
     "tokens.create.step2": "Scegli **{createLabel}**.",
     "tokens.create.step3":
-      "Inserisci un nome, scegli gli scope e la scadenza e conferma con la tua password.",
+      "Inserisci un nome e indica per quanti giorni è valido il token. Poi scegli un livello nella riga di ogni area (scope): Nessun accesso, Leggere o Leggere e modificare. Vengono proposti solo i livelli consentiti dal tuo ruolo. Crea il token. Se la pagina lo chiede, conferma che sei tu.",
     "tokens.create.step4": "Copia il token. Inizia con `kpat_` e viene mostrato una sola volta.",
     "tokens.expiry":
       "Un token scade dopo {defaultDays} giorni se non scegli un'altra scadenza. La scadenza massima possibile è di {maxDays} giorni.",

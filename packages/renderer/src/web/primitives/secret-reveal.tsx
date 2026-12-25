@@ -66,16 +66,25 @@ export function DefaultSecretReveal({
   copyLabel,
   copiedLabel,
   testId,
+  onCopied,
 }: SecretRevealProps): ReactNode {
   const values = declaredValues.map((entry) =>
     entry.open === "appUrl"
       ? { ...entry, value: new URL(entry.value, window.location.origin).href }
       : entry,
   );
+  const reportManualCopy = (value: string): void => {
+    // A partial selection leaves the clipboard without the whole value.
+    if (window.getSelection()?.toString().includes(value)) onCopied?.(value);
+  };
   return (
     <div data-testid={testId} className="flex flex-col gap-5">
       {withOccurrenceKeys(values, (entry) => entry.label).map(({ entry, key }) => (
-        <div key={key} className="flex max-w-[40rem] flex-col gap-1.5">
+        <div
+          key={key}
+          className="flex max-w-[40rem] flex-col gap-1.5"
+          {...(entry.copyable && { onCopy: () => reportManualCopy(entry.value) })}
+        >
           <span className="text-[13px] leading-snug font-medium text-foreground">
             {entry.label}
           </span>
@@ -86,6 +95,7 @@ export function DefaultSecretReveal({
                 text={entry.value}
                 label={copyLabel}
                 copiedLabel={copiedLabel}
+                onCopied={() => onCopied?.(entry.value)}
                 className="h-[38px] min-h-[38px] min-w-28 shrink-0 max-md:min-h-11"
               />
             )}

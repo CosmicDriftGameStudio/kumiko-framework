@@ -36,7 +36,7 @@ type CopyAction = {
 };
 
 /** Undefined where the app binding has no clipboard. */
-function useCopyAction(text: string): CopyAction | undefined {
+function useCopyAction(text: string, onCopied?: () => void): CopyAction | undefined {
   const { copyText, haptic } = useSystemControls();
   const [copied, setCopied] = useState(false);
 
@@ -57,6 +57,7 @@ function useCopyAction(text: string): CopyAction | undefined {
       }
       haptic?.("success");
       setCopied(true);
+      onCopied?.();
     },
   };
 }
@@ -67,10 +68,11 @@ export function CopyIconButton({
   label,
   copiedLabel,
   testId,
-}: Pick<CopyButtonProps, "text" | "label" | "copiedLabel" | "testId">): ReactNode {
+  onCopied,
+}: Pick<CopyButtonProps, "text" | "label" | "copiedLabel" | "testId" | "onCopied">): ReactNode {
   const styles = useThemedStyles(copyStyles);
   const colors = useNativeTheme();
-  const action = useCopyAction(text);
+  const action = useCopyAction(text, onCopied);
   if (action === undefined) return null;
   return (
     <Pressable
@@ -86,10 +88,16 @@ export function CopyIconButton({
   );
 }
 
-export function NativeCopyButton({ text, label, copiedLabel, testId }: CopyButtonProps): ReactNode {
+export function NativeCopyButton({
+  text,
+  label,
+  copiedLabel,
+  testId,
+  onCopied,
+}: CopyButtonProps): ReactNode {
   const styles = useThemedStyles(copyStyles);
   const colors = useNativeTheme();
-  const action = useCopyAction(text);
+  const action = useCopyAction(text, onCopied);
   if (action === undefined) return null;
   const shownLabel = action.copied ? copiedLabel : label;
   return (

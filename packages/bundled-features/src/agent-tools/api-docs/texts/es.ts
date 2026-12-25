@@ -49,7 +49,7 @@ export const esApiDocsTexts = {
     "tokens.create.step1": "Abre {menuPath}.",
     "tokens.create.step2": "Elige **{createLabel}**.",
     "tokens.create.step3":
-      "Introduce un nombre, elige los scopes y la caducidad, y confirma con tu contraseña.",
+      "Introduce un nombre e indica cuántos días es válido el token. Después elige un nivel en la fila de cada área (scope): Sin acceso, Leer o Leer y cambiar. Solo se ofrecen los niveles que tu rol permite. Crea el token. Si la página lo pide, confirma que eres tú.",
     "tokens.create.step4": "Copia el token. Empieza por `kpat_` y se muestra una sola vez.",
     "tokens.expiry":
       "Un token caduca a los {defaultDays} días si no eliges otra caducidad. La caducidad máxima posible es de {maxDays} días.",

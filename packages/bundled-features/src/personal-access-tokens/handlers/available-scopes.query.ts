@@ -1,5 +1,6 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { listScopeDomains } from "../scope-access.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
 
 // Returns the app-declared scope domains ({name, label, canWrite}) so the mint
@@ -19,11 +20,6 @@ export function buildAvailableScopesQuery(scopes: PatScopeConfig) {
     },
     description:
       "Lists the API scope domains this deployment declares, each with its display label and whether it offers write access, for choosing what a new personal access token may do.",
-    handler: async () =>
-      Object.entries(scopes).map(([name, def]) => ({
-        name,
-        label: def.label,
-        canWrite: (def.write?.length ?? 0) > 0,
-      })),
+    handler: async () => listScopeDomains(scopes),
   });
 }

@@ -167,6 +167,7 @@
     "./sessions/testing": "./src/sessions/testing.ts",
     "./mcp-server": "./src/mcp-server/index.ts",
     "./personal-access-tokens": "./src/personal-access-tokens/index.ts",
+    "./personal-access-tokens/web": "./src/personal-access-tokens/web/index.ts",
     "./feature-toggles": "./src/feature-toggles/index.ts",
     "./feature-toggles/web": "./src/feature-toggles/web/index.ts",
     "./template-resolver": "./src/template-resolver/index.ts",
@@ -833,6 +834,10 @@
       "./personal-access-tokens": {
         "types": "./dist/personal-access-tokens/index.d.ts",
         "default": "./dist/personal-access-tokens/index.js"
+      },
+      "./personal-access-tokens/web": {
+        "types": "./dist/personal-access-tokens/web/index.d.ts",
+        "default": "./dist/personal-access-tokens/web/index.js"
       },
       "./feature-toggles": {
         "types": "./dist/feature-toggles/index.d.ts",
