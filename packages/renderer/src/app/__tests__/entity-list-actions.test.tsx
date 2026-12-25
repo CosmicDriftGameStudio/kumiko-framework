@@ -162,12 +162,13 @@ describe("default edit row action", () => {
   });
 
   const customDetail = { id: "rent-page", type: "custom", detailFor: "rent" } as ScreenDefinition;
-  const detailPage = (detailFor: string | undefined) =>
+  const toEdit = { kind: "navigate", id: "change", label: "Change", screen: "rent-edit" };
+  const detailPage = (detailFor: string | undefined, sections: readonly object[] = []) =>
     ({
       id: "rent-page",
       type: "projectionDetail",
       query: "app:query:rent:detail",
-      layout: { sections: [] },
+      layout: { sections },
       ...(detailFor !== undefined && { detailFor }),
     }) as ScreenDefinition;
 
@@ -195,6 +196,12 @@ describe("default edit row action", () => {
     ["the row runs the app's own handler", undefined, [], ["edit"]],
     ["the row opens a page without a way to edit", "rent-page", [customDetail], ["edit"]],
     ["the row opens a detail page that offers the edit", "rent-page", [detailPage("rent")], []],
+    [
+      "a section of the detail page leads to the edit",
+      "rent-page",
+      [detailPage(undefined, [{ kind: "fields", fields: [], actions: [toEdit] }])],
+      [],
+    ],
     ["the detail page names no detailFor", "rent-page", [detailPage(undefined)], ["edit"]],
   ])("Edit column when %s", async (_why, rowTargetScreenId, extra, expected) => {
     showScreen(listScreen(), {

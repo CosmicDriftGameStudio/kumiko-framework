@@ -54,13 +54,24 @@ export function rowTargetReachesEdit(
   editScreen: { readonly id: string; readonly entity: string },
 ): boolean {
   if (lastSegment(rowTargetScreenId) === lastSegment(editScreen.id)) return true;
-  // A projectionDetail offers the edit screen in its header only for its `detailFor` entity.
+  const opensEdit = (action: { readonly kind?: string; readonly screen?: unknown }): boolean =>
+    action.kind === "navigate" &&
+    typeof action.screen === "string" &&
+    lastSegment(action.screen) === lastSegment(editScreen.id);
+  // A projectionDetail adds the edit screen to its header only for its `detailFor` entity;
+  // otherwise one of its declared actions has to lead there.
   return features.some((feature) =>
     feature.screens.some(
       (screen) =>
         screen.type === "projectionDetail" &&
-        screen.detailFor === editScreen.entity &&
-        lastSegment(screen.id) === lastSegment(rowTargetScreenId),
+        lastSegment(screen.id) === lastSegment(rowTargetScreenId) &&
+        (screen.detailFor === editScreen.entity ||
+          [
+            ...(screen.actions ?? []),
+            ...screen.layout.sections.flatMap((section) =>
+              section.kind === "fields" || section.kind === undefined ? (section.actions ?? []) : [],
+            ),
+          ].some(opensEdit)),
     ),
   );
 }

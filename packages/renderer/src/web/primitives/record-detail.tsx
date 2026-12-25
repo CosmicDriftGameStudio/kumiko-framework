@@ -94,7 +94,7 @@ function HistoryEntry({
           <p
             className={cn(
               "m-0 whitespace-pre-wrap break-words text-muted-foreground",
-              long && !open && "line-clamp-6",
+              long && !open && "line-clamp-3",
             )}
           >
             {item.text}
