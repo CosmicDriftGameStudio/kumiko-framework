@@ -29,6 +29,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ConflictError } from "@cosmicdrift/kumiko-framework/errors";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { hashPassword, normalizeEmail, verifyPassword } from "../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import bootstrap admin seed checks whether the tenant already has members
 import { tenantMembershipsTable } from "../tenant/membership-table.ts";
@@ -562,6 +563,53 @@ export async function seedBootstrapAdmin(
     return { skipped: "has-password" };
   }
   return { ...seeded, created: existing === undefined || completesPartialSeed };
+}
+
+async function matchesStoredPassword(
+  row: Record<string, unknown> | undefined,
+  password: string,
+): Promise<boolean> {
+  const storedHash = row?.["passwordHash"];
+  return typeof storedHash === "string" && (await verifyPassword(storedHash, password));
+}
+
+/** An account holding the probe email is the probe's own when nothing ties it to anything else.
+ *  Without any membership only the matching password proves a half-finished earlier seed. */
+async function isOwnProbeAccount(
+  db: DbRunner,
+  row: Record<string, unknown>,
+  options: SeedAdminOptions & { readonly password: string },
+): Promise<boolean> {
+  if (parseRoles(row["roles"]).length > 0) return false;
+  const memberships = await selectMany<{ readonly tenantId: string }>(db, tenantMembershipsTable, {
+    userId: String(row["id"]),
+  });
+  if (memberships.length === 0) return matchesStoredPassword(row, options.password);
+  return memberships.every(({ tenantId }) =>
+    options.memberships.some((m) => m.tenantId === tenantId),
+  );
+}
+
+/**
+ * Boot seed for the account a post-deploy check signs in with. A foreign account holding the email
+ * stays untouched. Returns the account when its stored password differs from the given one; the
+ * caller replaces it through `user:update`, which also ends the old sessions.
+ */
+export async function seedReleaseProbeAccount(
+  db: DbRunner,
+  options: SeedAdminOptions & { readonly password: string },
+): Promise<{ readonly id: string; readonly version: number } | undefined> {
+  const existing = await findExistingUserRowForEmail(db, options.email);
+  if (existing && !(await isOwnProbeAccount(db, existing, options))) {
+    log.warn(
+      "release probe: the account of the probe email is not the probe's own, left unchanged",
+    );
+    return undefined;
+  }
+  const { id } = await seedAdminGuarded(db, options, () => true);
+  const row = await fetchOne(db, userTable, { id });
+  if (await matchesStoredPassword(row, options.password)) return undefined;
+  return { id, version: Number(row?.["version"]) };
 }
 
 /**

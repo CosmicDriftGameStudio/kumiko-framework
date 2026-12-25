@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { assertUniqueBootSeedKeys } from "../../boot/keyed-boot-seeds.ts";
 import { isSeedFnList } from "../resolve-boot-options.ts";
 import { type ProdSeedsConfig, resolveSeedShortcuts } from "../seed-shortcuts.ts";
@@ -14,6 +15,11 @@ const ENV = {
 const CREATOR_ENV = { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "creator@example.com" };
 const demoTenant = { key: "demo", name: "Demo" };
 const tenant = { id: TENANT_ID, key: "app", name: "App" };
+const probe = { releaseProbeFromEnv: { tenant, roles: ["User"] } };
+const PROBE_ENV = {
+  KUMIKO_RELEASE_PROBE_EMAIL: "probe@example.com",
+  KUMIKO_RELEASE_PROBE_PASSWORD: "p".repeat(32),
+};
 
 type SeedDeps = Parameters<typeof resolveSeedShortcuts>[1];
 const withoutAuth = { hasAuth: false, hasAuthAdmin: false };
@@ -64,6 +70,30 @@ describe("resolveSeedShortcuts", () => {
       { ...withoutAuth, envSource: CREATOR_ENV },
       /need `auth`/,
     ],
+    [
+      "releaseProbeFromEnv without auth",
+      probe,
+      { ...withoutAuth, envSource: PROBE_ENV },
+      /need `auth`/,
+    ],
+    [
+      "releaseProbeFromEnv with only the email set",
+      probe,
+      { ...withAuth, envSource: { KUMIKO_RELEASE_PROBE_EMAIL: "probe@example.com" } },
+      /is missing KUMIKO_RELEASE_PROBE_PASSWORD\.$/,
+    ],
+    [
+      "releaseProbeFromEnv with only the password set",
+      probe,
+      { ...withAuth, envSource: { KUMIKO_RELEASE_PROBE_PASSWORD: "p".repeat(32) } },
+      /is missing KUMIKO_RELEASE_PROBE_EMAIL\.$/,
+    ],
+    [
+      "a release probe tenant without a UUID id, DEMO_TENANT_ID notwithstanding",
+      { releaseProbeFromEnv: { tenant: { ...tenant, id: "" }, roles: ["User"] } },
+      { ...withAuth, envSource: { ...PROBE_ENV, DEMO_TENANT_ID: TENANT_ID } },
+      /releaseProbeFromEnv.tenant needs a UUID id/,
+    ],
   ])("%s is refused", (_case, seeds, deps, message) => {
     expect(() => resolveSeedShortcuts(seeds, deps)).toThrow(message);
   });
@@ -99,6 +129,13 @@ describe("resolveSeedShortcuts", () => {
       { ...withAuthAdmin, envSource: CREATOR_ENV },
       1,
     ],
+    ["unset release probe variables yield no seed", probe, { ...withAuth, envSource: {} }, 0],
+    [
+      "both release probe variables yield one seed",
+      probe,
+      { ...withAuth, envSource: PROBE_ENV },
+      1,
+    ],
   ])("%s", (_case, seeds, deps, seedCount) => {
     expect(resolveSeedShortcuts(seeds, deps)).toHaveLength(seedCount);
   });
@@ -118,5 +155,26 @@ describe("seed lists with keyed seeds", () => {
     );
     expect(() => assertUniqueBootSeedKeys([{ ...keyed, key: "" }])).toThrow(/must not be empty/);
     expect(() => assertUniqueBootSeedKeys([keyed, { ...keyed, key: "other" }])).not.toThrow();
+  });
+});
+
+describe("release probe seed at runtime", () => {
+  const failingWith = (error: Error) => {
+    const [seed] = resolveSeedShortcuts(probe, { ...withAuth, envSource: PROBE_ENV });
+    const db = new Proxy({} as DbConnection, {
+      get: () => {
+        throw error;
+      },
+    });
+    return seed?.(db);
+  };
+
+  test("a failing seed does not abort the boot", async () => {
+    await expect(failingWith(new Error("broken"))).resolves.toBeUndefined();
+  });
+
+  test("a lost database connection is left to the boot's retry", async () => {
+    const lost = Object.assign(new Error("lost"), { code: "ECONNRESET" });
+    await expect(failingWith(lost)).rejects.toBe(lost);
   });
 });
