@@ -129,7 +129,10 @@ export function SegmentedControl({
               //
               // The ellipsis sits on the inner span: overflow on the segment itself
               // would drop its automatic min-width to 0 and segments would stop wrapping.
-              "-ml-px -mt-px max-w-full grow basis-0 whitespace-nowrap border-l border-t px-3 py-1.5 text-center text-sm transition-colors",
+              //
+              // The max width includes the pulled pixel: a lone segment sizes the
+              // container 1px below its own width, and `max-w-full` would cut its label.
+              "-ml-px -mt-px max-w-[calc(100%+1px)] grow basis-0 whitespace-nowrap border-l border-t px-3 py-1.5 text-center text-sm transition-colors",
               "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               "disabled:pointer-events-none disabled:opacity-50",
               hasError === true ? "border-destructive/50" : "border-border",
