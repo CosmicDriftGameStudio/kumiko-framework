@@ -75,7 +75,7 @@ describe("tenant members screen + handler access alignment", () => {
     expect(shown("roles", ["TenantAdmin", "SystemAdmin"])).toBe("Tenant Admin, Administration");
   });
 
-  test("members screen timestamp columns declare renderer.format", () => {
+  test("members screen time columns show the date without the time of day", () => {
     const tenant = createTenantFeature();
     const screen = tenant.screens[MEMBERS_SCREEN_ID];
     if (screen?.type !== "projectionList")
@@ -85,7 +85,7 @@ describe("tenant members screen + handler access alignment", () => {
         (c): c is Exclude<(typeof screen.columns)[number], string> =>
           typeof c !== "string" && c.field === field,
       );
-      expect(column?.renderer).toEqual({ format: "timestamp" });
+      expect(column?.renderer).toEqual({ format: "date" });
     }
   });
 

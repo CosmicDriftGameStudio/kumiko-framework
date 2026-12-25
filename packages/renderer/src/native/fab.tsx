@@ -10,10 +10,12 @@ const FAB_SIZE = 56;
 // Clears the gesture bar the edge-to-edge window draws over the bottom of the page.
 const FAB_BOTTOM = 32;
 const FAB_SIDE = 16;
-/** Width at the right edge the button takes, with a gap: something beside it ends there. */
-export const FAB_LANE_WIDTH = FAB_SIDE + FAB_SIZE + 8;
 /** Room a scrolling page keeps below its last row so the button does not cover it. */
 export const FAB_CLEARANCE = 96;
+/** Where something floating above the button starts: the labelled button is too wide to stand beside. */
+export function aboveFabBottom(toastClearance: number): number {
+  return Math.max(FAB_BOTTOM, toastClearance) + FAB_SIZE + 8;
+}
 const ITEM_HEIGHT = 56;
 const ITEM_HEIGHT_WITH_SUBTITLE = 72;
 const ITEM_ICON_SIZE = 24;
@@ -46,14 +48,18 @@ const fabStyles = createThemedStyles((colors) => {
     fab: {
       position: "absolute",
       right: FAB_SIDE,
-      width: FAB_SIZE,
+      minWidth: FAB_SIZE,
       height: FAB_SIZE,
       borderRadius: 16,
+      flexDirection: "row",
+      gap: 12,
+      paddingHorizontal: 16,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.primary,
       elevation: 6,
     },
+    fabLabel: { fontSize: 14, fontWeight: "500", ...font },
     fabDisabled: { opacity: 0.38, elevation: 0 },
     backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)", justifyContent: "flex-end" },
     sheet: {
@@ -108,6 +114,8 @@ export function NativeFab({
   const [only] = targets;
   if (only === undefined) return null;
   const blocked = targets.length === 1 && only.disabled === true;
+  const tonal = android && theme.brandLook !== true;
+  const contentColor = tonal ? theme.onPrimaryContainer : mainButtonColors(theme).label;
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -127,23 +135,14 @@ export function NativeFab({
           styles.fab,
           blocked && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
-          {
-            backgroundColor:
-              android && theme.brandLook !== true
-                ? theme.primaryContainer
-                : mainButtonColors(theme).fill,
-          },
+          { backgroundColor: tonal ? theme.primaryContainer : mainButtonColors(theme).fill },
         ]}
       >
-        <ControlSymbol
-          name="plus"
-          size={24}
-          color={
-            android && theme.brandLook !== true
-              ? theme.onPrimaryContainer
-              : mainButtonColors(theme).label
-          }
-        />
+        <ControlSymbol name="plus" size={24} color={contentColor} />
+        <Text numberOfLines={1} style={[styles.fabLabel, { color: contentColor }]}>
+          {/* `label` may carry the reason a single action is blocked, which is for screen readers. */}
+          {targets.length === 1 ? only.label : label}
+        </Text>
       </Pressable>
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>

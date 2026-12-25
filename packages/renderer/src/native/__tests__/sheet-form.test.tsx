@@ -120,10 +120,20 @@ describe("a form in Android's drawn sheet", () => {
       </NativeSheet>,
     );
     expect(screen.queryByTestId("save")).toBeNull();
+    expect(screen.queryByTestId("sheet-handle")).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Öffnen" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps the grab bar where there is no cross to close it", () => {
+    render(
+      <NativeSheet visible title="Hinweis" onClose={() => {}}>
+        {null}
+      </NativeSheet>,
+    );
+    screen.getByTestId("sheet-handle");
   });
 });

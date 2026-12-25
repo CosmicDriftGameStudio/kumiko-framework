@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FAB_LANE_WIDTH, NativeFab } from "./fab.tsx";
+import { aboveFabBottom, NativeFab } from "./fab.tsx";
 import { type CreateAction, createLabelOf, runCreateAction } from "./list-header.tsx";
 import { useReportRowFailure } from "./row-actions.ts";
 import { type RowSelection, RowSelectionContext, type SelectionBarModel } from "./row-selection.ts";
@@ -20,16 +20,16 @@ const frameStyles = StyleSheet.create({
   },
 });
 
-// iOS: clears the search field or tab bar at the foot of the page. Android: level with the floating button.
+// iOS: clears the search field or tab bar at the foot of the page. Android without a floating button: the foot.
 const NOTICE_BOTTOM_IOS = 60;
 const NOTICE_BOTTOM_ANDROID = 40;
 
 /** Floats over the list, so it moves no row and stays in sight however far the list is scrolled. */
 function FloatingNotice({
-  besideFab,
+  aboveFab,
   children,
 }: {
-  readonly besideFab: boolean;
+  readonly aboveFab: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const insets = useSafeAreaInsets();
@@ -41,8 +41,7 @@ function FloatingNotice({
       testID="list-notice"
       style={[
         frameStyles.noticeLane,
-        { bottom: Math.max(resting, toastClearance) },
-        besideFab && { right: FAB_LANE_WIDTH },
+        { bottom: aboveFab ? aboveFabBottom(toastClearance) : Math.max(resting, toastClearance) },
       ]}
     >
       {children}
@@ -79,7 +78,7 @@ export function ListFrame({
   const showFab = Platform.OS === "android" && create !== undefined && !selecting;
   const floatingNotice =
     notice === undefined || selecting ? null : (
-      <FloatingNotice besideFab={showFab}>{notice}</FloatingNotice>
+      <FloatingNotice aboveFab={showFab}>{notice}</FloatingNotice>
     );
   // react-native-web has no row selection, and the list stands in the same place with and without a notice.
   if (selection === undefined) {

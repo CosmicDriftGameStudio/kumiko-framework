@@ -27,6 +27,8 @@ export type ListHeaderMenuInput = {
   readonly openFilterSheet: () => void;
   /** A text button shares the phone's bar: an idle filter moves into "...", or the bar drops buttons by width. */
   readonly foldsFilter?: boolean;
+  /** Opens or closes all rows from the "..." menu, where the bar has no room for a text button. */
+  readonly expandAll?: HeaderButtonSpec | undefined;
 };
 
 const filterSymbolOf = (active: boolean): HeaderButtonSpec["symbol"] =>
@@ -122,8 +124,11 @@ function moreButtonOf(
   input: ListHeaderMenuInput,
   foldedFilter: HeaderButtonSpec | undefined,
 ): HeaderButtonSpec | undefined {
-  const { menuActions, t, startSelect } = input;
+  const { menuActions, t, startSelect, expandAll } = input;
   const entries: HeaderMenuEntrySpec[] = [
+    ...(expandAll === undefined
+      ? []
+      : [{ key: expandAll.key, label: expandAll.label, onPress: expandAll.onPress }]),
     ...sortEntriesOf(input),
     ...menuActions.map((action) => toolbarActionEntryOf(action, input)),
   ];

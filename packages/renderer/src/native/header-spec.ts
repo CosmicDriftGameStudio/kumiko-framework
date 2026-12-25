@@ -89,7 +89,7 @@ export type CollapsingControl = {
 };
 
 export type HeaderSpec = {
-  /** A text button apart from the others: at the left on iOS, before them on Android. */
+  /** A text button apart from the others, at the left on iOS; Android lists use a menu entry instead. */
   readonly leading?: HeaderButtonSpec;
   readonly buttons?: readonly HeaderButtonSpec[];
   readonly search?: HeaderSearchSpec;
