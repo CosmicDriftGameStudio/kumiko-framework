@@ -16,13 +16,12 @@ import {
 } from "./_projection-detail-stage.tsx";
 import { click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
 
-const LIST_QUERY = "shop:query:order:list";
 const drawer = { kind: "drawer" as const, label: "Write", screen: "mail-form" };
 const open = { ...drawer, id: "open", screen: "order-detail", rowClick: true } as const;
 const orderList: ScreenDefinition = {
   id: "order-list",
   type: "projectionList",
-  query: LIST_QUERY,
+  query: "shop:query:order:list",
   columns: [{ field: "title", label: "Title" }],
   rowActions: [{ ...open, width: "popup" as const }],
 };
@@ -49,7 +48,7 @@ async function openRecord(id: string, detail: DetailOverrides) {
       ),
       record: (payload) => ({ ...order, id: payload["orderId"] }),
       answers: {
-        [LIST_QUERY]: ["o-1", "o-2"].map((row) => ({ id: row, title: `Order ${row}` })),
+        "shop:query:order:list": ["o-1", "o-2"].map((row) => ({ id: row, title: `Order ${row}` })),
         [PAYMENTS_QUERY]: paymentRows,
       },
     },
@@ -57,6 +56,7 @@ async function openRecord(id: string, detail: DetailOverrides) {
   await click(await screen.findByText(`Order ${id}`));
   await screen.findByTestId("toolbar-drawer-open");
 }
+
 async function openMail(testId: string): Promise<HTMLInputElement> {
   await click(await screen.findByTestId(testId));
   await screen.findByTestId("field-subject");
