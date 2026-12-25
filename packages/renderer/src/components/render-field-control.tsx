@@ -6,7 +6,11 @@ import { AvailabilityOptionsSelect } from "./availability-options-select.tsx";
 import { DocumentFieldEditor } from "./document-field-editor.tsx";
 import { documentHtmlToText } from "./document-text.ts";
 import { EmbeddedListField } from "./embedded-list-field.tsx";
-import { QueryOptionsSelect } from "./query-options-select.tsx";
+import {
+  QueryOptionLabel,
+  QueryOptionsSelect,
+  resolveOptionsQueryPayload,
+} from "./query-options-select.tsx";
 import { AiAssistControl } from "./render-field-ai-assist.tsx";
 import { DateQuickChoicesControl } from "./render-field-date-quick-choices.tsx";
 import { FillActionControl } from "./render-field-fill-action.tsx";
@@ -159,7 +163,8 @@ export function displayTextOf(
   return readOnlyDisplayText(plain, appLocale, t);
 }
 
-const readOnlyTextRule: ControlRule = ({ field, Text, Link, appLocale, t, readOnlyText }) => {
+const readOnlyTextRule: ControlRule = (ctx) => {
+  const { field, Text, Link, appLocale, t, readOnlyText } = ctx;
   if (!readOnlyText || isComplexFieldType(field.type) || isFileFieldType(field.type)) {
     return undefined;
   }
@@ -171,12 +176,23 @@ const readOnlyTextRule: ControlRule = ({ field, Text, Link, appLocale, t, readOn
       </Link>
     );
   }
+  const source = field.type === "select" ? field.selectOptionsQuery : undefined;
+  const hasQueriedLabel =
+    source !== undefined && typeof field.value === "string" && field.value !== "";
   return (
     <Text
       testId={`field-value-${field.field}`}
       {...(field.concealed === true && { concealed: true })}
     >
-      {displayTextOf(field, appLocale, t)}
+      {hasQueriedLabel ? (
+        <QueryOptionLabel
+          query={source.query}
+          payload={resolveOptionsQueryPayload(source.payload, rowOf(ctx))}
+          value={stringValue(field.value)}
+        />
+      ) : (
+        displayTextOf(field, appLocale, t)
+      )}
     </Text>
   );
 };

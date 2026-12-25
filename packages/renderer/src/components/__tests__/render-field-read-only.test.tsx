@@ -6,7 +6,7 @@ import { ColumnRenderersProvider } from "../../app/column-renderers.tsx";
 import { type EditFieldViewModel, EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { PrimitivesProvider } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
 import { FieldRendererOutput, readOnlyDisplayText } from "../render-field-read-only.tsx";
 import {
   type FieldOverrides,
@@ -48,6 +48,24 @@ describe("read-only contact formats", () => {
     expect(shown.links).toEqual([]);
     expect(shown.texts.at(-1)?.children).toBe(text);
   });
+});
+
+test("a select fed by a query shows the label of its value, not the stored id", async () => {
+  const dispatcher = createMockDispatcher({
+    query: async () => ({
+      isSuccess: true,
+      data: { rows: [{ value: "id-1", label: "Deploy bot" }] },
+    }),
+  });
+  showReadOnly(
+    {
+      type: "select",
+      value: "id-1",
+      selectOptionsQuery: { query: "shop:query:bots", payload: {} },
+    },
+    { valueDisplay: "text", dispatcher },
+  );
+  expect(await screen.findByText("Deploy bot")).toBeTruthy();
 });
 
 describe("read-only text per field type", () => {
