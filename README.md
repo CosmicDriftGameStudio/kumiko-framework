@@ -14,10 +14,10 @@ No API key? [See it without a key](#see-it-without-a-key).
 
 You need [Bun](https://bun.sh/) 1.4.5 or newer, [Docker](https://www.docker.com/) for Postgres and Redis (ports 4173, 5432 and 6379 free) and a model that supports tool calling: Anthropic, OpenAI or another OpenAI-compatible service. The API key goes into a screen of your app. Kumiko itself costs nothing; you pay your model provider.
 
-With `--yes` the new app already contains the assistant, so there is nothing to build in. Without it, `bun create kumiko-app my-app` opens a picker for the bundled features, with "AI assistant" preselected. Creating the app also writes a `.env` with fresh secrets, so you edit no file before the first start.
+With `--yes` the new app already contains the assistant, so there is nothing to build in. Without it, `bun create kumiko-app@next my-app` opens a picker for the bundled features, with "AI assistant" preselected. Creating the app also writes a `.env` with fresh secrets, so you edit no file before the first start.
 
 ```bash
-bun create kumiko-app my-app --yes
+bun create kumiko-app@next my-app --yes
 cd my-app
 bun install
 docker compose up -d --wait
@@ -36,7 +36,7 @@ Add a domain feature later with `bun kumiko add feature product-catalog`.
 
 Ask `Which tasks exist?`. The assistant reads the demo tasks and names them, such as "Welcome to Kumiko" and "Try editing me". Then ask `Add a task called Order coffee`. You get the "What will happen" card, and the task is created after you press **Apply**. The screens follow your browser language; in German they read "KI-Anbieter", "Das wird gemacht" and "Übernehmen".
 
-The AI packages are on npm from version 0.431.0. Kumiko is pre-1.0.
+`@next` is the preview build: the AI packages are new and part of the regular version from 0.431.0. Kumiko is pre-1.0.
 
 ## See it without a key
 
@@ -135,7 +135,7 @@ The same example marks `ticket:purge` with `agent: { risk: "high" }`, so it can 
 
 ## The AI packages
 
-All eight are MIT, pre-1.0 and on npm from 0.431.0. Keep every `@cosmicdrift/*` package on the same version.
+All eight are MIT, pre-1.0 and on npm, as a preview (`@next`) until 0.431.0 is out. Keep every `@cosmicdrift/*` package on the same version.
 
 | Needed for the assistant | What it does |
 |---|---|
@@ -155,14 +155,14 @@ More on the setup: [Wiring up AI](docs/guides/ai-wiring.md), [ai-triage](samples
 
 ## Add the assistant to an existing app
 
-You add four packages, a few lines in three files (`src/run-config.ts`, `src/client.tsx`, `src/styles.css`) and a migration. Every `@cosmicdrift/*` package has to be on the same version, 0.431.0 or newer.
+You add four packages, a few lines in three files (`src/run-config.ts`, `src/client.tsx`, `src/styles.css`) and a migration. Every `@cosmicdrift/*` package has to be on the same version, so move the ones you already have to `@next` too.
 
 ```bash
 bun add \
-  @cosmicdrift/kumiko-ai-agent@0.431.0 \
-  @cosmicdrift/kumiko-ai-foundation@0.431.0 \
-  @cosmicdrift/kumiko-prompt-store@0.431.0 \
-  @cosmicdrift/kumiko-ai-provider-anthropic@0.431.0
+  @cosmicdrift/kumiko-ai-agent@next \
+  @cosmicdrift/kumiko-ai-foundation@next \
+  @cosmicdrift/kumiko-prompt-store@next \
+  @cosmicdrift/kumiko-ai-provider-anthropic@next
 ```
 
 For OpenAI-compatible services add `@cosmicdrift/kumiko-ai-provider-openai-compat` instead or as well. The command only installs. The full steps (features in `run-config.ts`, two lines in the client, the stylesheet, the migration) are in [Wiring up AI](docs/guides/ai-wiring.md#add-the-assistant-to-an-existing-app).
