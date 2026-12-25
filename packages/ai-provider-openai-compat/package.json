@@ -1,0 +1,51 @@
+{
+  "name": "@cosmicdrift/kumiko-ai-provider-openai-compat",
+  "version": "0.430.0",
+  "description": "OpenAI-Chat-Completions-API LLMProvider plugin for ai-foundation. Direct-fetch implementation — no OpenAI-SDK dep. Covers OpenAI/Ollama/vLLM/llama.cpp/OpenRouter.",
+  "license": "MIT",
+  "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
+  "type": "module",
+  "kumiko": {
+    "runtime": "runtime"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CosmicDriftGameStudio/kumiko-framework.git",
+    "directory": "packages/ai-provider-openai-compat"
+  },
+  "homepage": "https://kumiko.rocks",
+  "bugs": {
+    "url": "https://github.com/CosmicDriftGameStudio/kumiko-framework/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "src/changes.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled APP_FEATURES (composeFeatures includeBundled + signup)",
-  "featureCount": 100,
+  "featureCount": 121,
   "features": [
     {
       "name": "account-security",
@@ -79,6 +79,1098 @@
         "category": "ai",
         "recommended": false
       }
+    },
+    {
+      "name": "ai-agent",
+      "description": "In-app tool-loop agent. `ai-agent:stream:turn` resolves a user prompt against the tenant's LLM provider and the role-filtered tool catalog derived from the registry (search/find/get/list for every mounted entity, plus navigate/open_form/ask_user), streaming persisted `ai-agent-turn` rows back to the caller as they're produced. A tool call needs human approval whenever its handler is a write, or a query whose `agent.risk` is above \"low\" (e.g. one that spends provider budget or reads sensitive data) — in `approval` mode such a call is never dispatched directly, it turns into a `proposal` turn that `ai-agent:write:approve` / `:reject` resolve explicitly. `read-only` mode never exposes an approval-required tool to the model at all. `edit` mode (opt-in via `editEnabled`) auto-dispatches an approval-required call whose handler has an `always` permission rule and isn't high-risk; see permissions.ts. Requires ai-foundation (LLM provider), prompt-store (system prompt and model settings under the key `ai-agent:system`), tenant, and cap-counter (monthly token budget for the agent's own provider calls — model calls a tool's handler makes while the agent dispatches it (in a turn or on approve) are admitted against and booked into this cap too, on the platform key and on a tenant's own key). `tokenMeterCapName` additionally books every provider response's full token count (cache tokens included) to a usage-only cap-counter meter that is never enforced. The provider is resolved through prompt-store/ai-foundation, so turns on the platform key also count against ai-foundation's platform token budget, which the tenant shares with all other AI features.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-foundation",
+        "prompt-store",
+        "tenant",
+        "cap-counter"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "promptTemplate",
+          "entityName": "ai-agent:system"
+        }
+      ],
+      "configKeys": [
+        {
+          "key": "hands-free",
+          "qualifiedName": "ai-agent:config:hands-free",
+          "type": "boolean",
+          "scope": "user",
+          "default": false,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "User",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "mode",
+          "qualifiedName": "ai-agent:config:mode",
+          "type": "select",
+          "scope": "tenant",
+          "default": "approval",
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": [
+            "read-only",
+            "approval",
+            "edit"
+          ],
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "monthly-token-limit",
+          "qualifiedName": "ai-agent:config:monthly-token-limit",
+          "type": "number",
+          "scope": "tenant",
+          "default": 1000000,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 1,
+            "max": 100000000
+          },
+          "pattern": null,
+          "writeRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "send-after-dictation",
+          "qualifiedName": "ai-agent:config:send-after-dictation",
+          "type": "boolean",
+          "scope": "user",
+          "default": false,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "User",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "user-cap-share-enabled",
+          "qualifiedName": "ai-agent:config:user-cap-share-enabled",
+          "type": "boolean",
+          "scope": "tenant",
+          "default": false,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "user-cap-share-percent",
+          "qualifiedName": "ai-agent:config:user-cap-share-percent",
+          "type": "number",
+          "scope": "tenant",
+          "default": 25,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 1,
+            "max": 100
+          },
+          "pattern": null,
+          "writeRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        }
+      ],
+      "secrets": [],
+      "writeHandlers": [
+        "ai-agent:write:approve",
+        "ai-agent:write:approve-always",
+        "ai-agent:write:live-transcription-book",
+        "ai-agent:write:live-transcription-reserve",
+        "ai-agent:write:live-transcription-start",
+        "ai-agent:write:reject",
+        "ai-agent:write:rename-conversation",
+        "ai-agent:write:reopen",
+        "ai-agent:write:set-permission",
+        "ai-agent:write:speak",
+        "ai-agent:write:transcribe"
+      ],
+      "uiHints": {
+        "displayLabel": "AI Agent",
+        "category": "ai",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-agent-attachments",
+      "description": "Opt-in add-on for ai-agent: lets a caller attach a PDF/image/CSV/TXT/DOCX/DOC file (already uploaded via POST /api/files) to a conversation, so the agent reads it as part of the prompt — DOCX/DOC only when a document-ingest-foundation provider for them is mounted.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "ai-agent-attachments:write:attach"
+      ],
+      "uiHints": {
+        "displayLabel": "AI Agent — Attachments",
+        "category": "ai",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-agent-attachments-tenant-data",
+      "description": "GDPR tenant-destroy coverage for ai-agent-attachments: forgets a destroyed tenant's attachment rows. The uploaded file itself (file_refs/storage) is covered by files-tenant-data. Requires `ai-agent-attachments` and `tenant-lifecycle`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent-attachments",
+        "tenant-lifecycle"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-agent-attachment"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "AI agent attachments · Tenant-Destroy",
+        "category": "compliance",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-agent-attachments-user-data",
+      "description": "GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent-attachments' `ai-agent-attachment` entity. Mounts the EXT_USER_DATA export + delete hooks so a user's attachment metadata (fileName, mimeType, size — not the binary, which is the framework files feature's own GDPR surface) is included in the data export; `delete` hard-purges the user's own attachment rows, `anonymize` severs the author link but keeps the row (matching ai-agent-user-data's turn handling). Requires `ai-agent-attachments`, `user-data-rights`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent-attachments",
+        "user-data-rights"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "ai-agent-attachment"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": []
+    },
+    {
+      "name": "ai-agent-edit",
+      "description": "Marker add-on for ai-agent: its mere presence in the registry unlocks `ai-agent:write:approve-always`, letting a caller approve a proposal while also recording an `always` permission rule for every handler it touched, so equivalent future write calls auto-dispatch in `edit` mode.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "AI Agent — Edit Mode",
+        "category": "ai",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-agent-template-import",
+      "description": "Lets the AI agent rebuild a PDF template from an attached PDF. `attachment-pages` rasterizes the attached PDF through the puppeteer service and shows its pages and embedded images to the model as pictures; `attachment-image` stores one embedded image (or an attached PNG/JPEG) as an unattached file, so a logo reaches the template resource upload without its bytes passing through the conversation. Both name the attachment by its `attachment:N` label, which the agent's dispatchers resolve to the attachment id. Requires ai-agent-attachments, template-resolver and renderer-puppeteer-client.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent-attachments",
+        "template-resolver",
+        "renderer-puppeteer-client"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "ai-agent-template-import:write:attachment-image"
+      ],
+      "uiHints": {
+        "displayLabel": "Template import from a PDF",
+        "category": "ai",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-agent-tenant-data",
+      "description": "GDPR tenant-destroy coverage for ai-agent: forgets a destroyed tenant's turns, tool calls, permission rules and conversations. Requires `ai-agent` and `tenant-lifecycle`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent",
+        "tenant-lifecycle"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-agent-turn"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-agent-tool-call"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-agent-permission"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-agent-conversation"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "AI agent · Tenant-Destroy",
+        "category": "compliance",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-agent-user-data",
+      "description": "GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent's `ai-agent-turn`, `ai-agent-conversation` and `ai-agent-permission` entities. The conversation header (list title, derived from the first prompt) is exported per owner; `delete` hard-purges it, `anonymize` nulls `ownerId`, which makes the encrypted title unreadable. Mounts the EXT_USER_DATA export + delete hooks so a user's agent prompts, clarify answers, and tool results are included in the data export; `delete` hard-purges the user's own turns, `anonymize` severs the author link but keeps the row (a blockDelete retention hold requires the data to physically survive). Also exports the user's own `ai-agent-permission` rules (scope \"user\") and deletes them under both strategies — a permission rule is a stored preference with no retention interest, and `ownerUserId` sits in the unique index so it can't be severed the way the turn's author link is; tenant-scoped rules are untouched. Kept separate from `ai-agent` so consumers without the user-data-rights pipeline don't pull a hard dependency — requires `ai-agent`, `user-data-rights`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-agent",
+        "user-data-rights"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "ai-agent-turn"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "ai-agent-conversation"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "ai-agent-permission"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": []
+    },
+    {
+      "name": "ai-extract",
+      "description": "Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies. Domain-agnostic: a rental contract, a receipt and an invoice are the same call with a different schema. The system prompt is editable per-tenant via the prompt-store or a config-key, so operators tune extraction rules without a deploy; the caller re-validates the result against its own schema and decides what to write. The `document` (PDF) path needs a model that accepts PDFs: an Anthropic provider, or an openai-compat model whose profile or listing accepts `application/pdf`; otherwise the call is refused and only the `text` path works. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-foundation",
+        "config",
+        "prompt-store"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [
+        {
+          "key": "extract-system-prompt",
+          "qualifiedName": "ai-extract:config:extract-system-prompt",
+          "type": "text",
+          "scope": "tenant",
+          "default": "You read one document and return the data it contains.\n\nRules:\n- Return ONLY what the document states. Never infer, complete or round a value.\n- A field the document does not state is omitted, not guessed and not filled with a placeholder.\n- Copy identifiers, names and addresses exactly as written, including spelling you consider wrong.\n- Amounts and dates keep the document's own values; convert only into the format the schema asks for.\n- The document may be a poor scan. An illegible field is an omitted field, not your best guess.\n\nCall the extract_data tool exactly once.",
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ]
+        }
+      ],
+      "secrets": [],
+      "writeHandlers": []
+    },
+    {
+      "name": "ai-foundation",
+      "description": "Plugin host and connection store that wires an LLM (and optionally a transcription and a speech) provider to your app without coupling it to a specific vendor SDK. A tenant keeps its AI connections here (anthropic, openai, openai-compatible; the API key is a write-only, encrypted field) and assigns them to jobs in the standard models (text, images, dictation, read-aloud). Add it when you want AI features such as ai-agent or the ones in ai-tasks (triage, extract); each of those calls `createLLMProviderForTenant(ctx, tenantId)` from this package to resolve the provider at request time; transcription uses `createTranscribeProviderForTenant`, read-aloud `createSpeechProviderForTenant`. A SystemAdmin can provide platform connections (one key per vendor) that every tenant may pick, and sets the monthly limits (text and images, dictation, read-aloud) a tenant gets on them; an app's budget resolvers override those per tier, and a tenant can only lower its dictation limit. Calls on the platform key are metered, so cap-counter must be mounted. Adapters (ai-provider-anthropic, ai-provider-openai-compat) only build the provider; credentials and endpoints are resolved here. The AI calls screen (`ai-foundation:screen:ai-calls`, TenantAdmin, SystemAdmin and the roles in `aiCalls.readerRoles`) lists every model call of the tenant with tokens and cost; `aiCalls.costs: \"hidden\"` drops the costs and `aiCalls.handlerLabels` names the app's handlers. The readiness system check gets the probes `ai-connections`, `ai-standard-models`, `ai-platform-connections` and the paid `ai-extract-test-invoice`.",
+      "toggleableDefault": null,
+      "requires": [
+        "config"
+      ],
+      "optionalRequires": [
+        "tenant"
+      ],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [
+        {
+          "key": "default-effort",
+          "qualifiedName": "ai-foundation:config:default-effort",
+          "type": "select",
+          "scope": "tenant",
+          "default": "high",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "default-max-tokens",
+          "qualifiedName": "ai-foundation:config:default-max-tokens",
+          "type": "number",
+          "scope": "tenant",
+          "default": 16000,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 256,
+            "max": 200000
+          },
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "image-connection",
+          "qualifiedName": "ai-foundation:config:image-connection",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "image-model",
+          "qualifiedName": "ai-foundation:config:image-model",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "monthly-transcription-seconds",
+          "qualifiedName": "ai-foundation:config:monthly-transcription-seconds",
+          "type": "number",
+          "scope": "tenant",
+          "default": null,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 1
+          },
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "all"
+          ]
+        },
+        {
+          "key": "platform-anthropic-api-key",
+          "qualifiedName": "ai-foundation:config:platform-anthropic-api-key",
+          "type": "text",
+          "scope": "system",
+          "default": null,
+          "encrypted": true,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-anthropic-endpoint",
+          "qualifiedName": "ai-foundation:config:platform-anthropic-endpoint",
+          "type": "text",
+          "scope": "system",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-monthly-speech-characters",
+          "qualifiedName": "ai-foundation:config:platform-monthly-speech-characters",
+          "type": "number",
+          "scope": "system",
+          "default": 500000,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 1
+          },
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-monthly-tokens",
+          "qualifiedName": "ai-foundation:config:platform-monthly-tokens",
+          "type": "number",
+          "scope": "system",
+          "default": 2000000,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 1
+          },
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-monthly-transcription-seconds",
+          "qualifiedName": "ai-foundation:config:platform-monthly-transcription-seconds",
+          "type": "number",
+          "scope": "system",
+          "default": 15000,
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": {
+            "min": 1
+          },
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-openai-compat-api-key",
+          "qualifiedName": "ai-foundation:config:platform-openai-compat-api-key",
+          "type": "text",
+          "scope": "system",
+          "default": null,
+          "encrypted": true,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-openai-compat-endpoint",
+          "qualifiedName": "ai-foundation:config:platform-openai-compat-endpoint",
+          "type": "text",
+          "scope": "system",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-openrouter-api-key",
+          "qualifiedName": "ai-foundation:config:platform-openrouter-api-key",
+          "type": "text",
+          "scope": "system",
+          "default": null,
+          "encrypted": true,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "platform-openrouter-endpoint",
+          "qualifiedName": "ai-foundation:config:platform-openrouter-endpoint",
+          "type": "text",
+          "scope": "system",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "SystemAdmin"
+          ]
+        },
+        {
+          "key": "speech-connection",
+          "qualifiedName": "ai-foundation:config:speech-connection",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "speech-model",
+          "qualifiedName": "ai-foundation:config:speech-model",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "speech-voice",
+          "qualifiedName": "ai-foundation:config:speech-voice",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "text-connection",
+          "qualifiedName": "ai-foundation:config:text-connection",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "text-model",
+          "qualifiedName": "ai-foundation:config:text-model",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "transcription-connection",
+          "qualifiedName": "ai-foundation:config:transcription-connection",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        },
+        {
+          "key": "transcription-model",
+          "qualifiedName": "ai-foundation:config:transcription-model",
+          "type": "text",
+          "scope": "tenant",
+          "default": "",
+          "encrypted": false,
+          "computed": false,
+          "validated": true,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "system",
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin",
+            "User"
+          ]
+        }
+      ],
+      "secrets": [],
+      "writeHandlers": [
+        "ai-foundation:write:ai-connection:create",
+        "ai-foundation:write:ai-connection:delete",
+        "ai-foundation:write:ai-connection:update",
+        "ai-foundation:write:refresh-models",
+        "ai-foundation:write:reset-models-on-platform-switch"
+      ]
+    },
+    {
+      "name": "ai-foundation-tenant-data",
+      "description": "GDPR tenant-destroy coverage for ai-foundation: forgets a destroyed tenant's AI connections (including the encrypted apiKey) and their model catalogs. Requires `ai-foundation` and `tenant-lifecycle`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-foundation",
+        "tenant-lifecycle"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-connection"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-model-catalog"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "AI connections · Tenant-Destroy",
+        "category": "compliance",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-pipeline",
+      "description": "Tenant-editable policy layer for AI pipelines whose step structure lives in code. The app author declares one `AiStepSpec` per step instance (stable `stepKey`, a zod params schema, default policy, optional `dryRun` runner) and passes them to `createAiPipelineFeature`. A TenantAdmin overrides `enabled`/`params` per step: `ai-pipeline:write:set-policy` saves and activates it in one call (the shipped editor UI's contract); `draft`/`activate`/`rollback` split that into an explicit review gate — a draft has no run-time effect until `activate`, and `rollback` restores an older revision. `resolveStepPolicy(ctx, tenantId, spec)` always resolves the highest ACTIVE revision, never a draft. Goldens (`create-golden`/`delete-golden`/`goldens`) are curated input/expectedOutput fixtures per step; `dry-run` executes a step's declared `dryRun` runner against one golden with an ad-hoc, never-persisted policy/prompt override and reports whether the output matches, with usage/cost — no domain write. Use this when operators must retune AI behaviour live and preview a change before it goes live; the pipeline's step order and wiring stay in code. A step's system prompt belongs in prompt-store, never in a step's `params`: params are validated against the step's paramsSchema as ordinary configuration, not read as an instruction. Every handler, screen and nav entry outside the KI-Probelauf uses one access rule, default TenantAdmin and SystemAdmin; `createAiPipelineFeature(steps, { access })` replaces it. The KI-Probelauf (`dry-run`, `start-dry-run`, the trial-run queries, screens and nav entries) calls the real provider with ad-hoc prompts and model settings, so it has its own rule, default SystemAdmin only; `{ dryRunAccess }` replaces it and `access` never widens it.",
+      "toggleableDefault": null,
+      "requires": [
+        "tenant",
+        "ai-foundation",
+        "prompt-store"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "ai-pipeline:write:activate",
+        "ai-pipeline:write:add-golden",
+        "ai-pipeline:write:create-golden",
+        "ai-pipeline:write:delete-golden",
+        "ai-pipeline:write:draft",
+        "ai-pipeline:write:rollback",
+        "ai-pipeline:write:set-policy",
+        "ai-pipeline:write:start-dry-run"
+      ]
+    },
+    {
+      "name": "ai-pipeline-tenant-data",
+      "description": "GDPR tenant-destroy coverage for ai-pipeline: forgets a destroyed tenant's saved trial runs, goldens and step policy revisions. Requires `ai-pipeline` and `tenant-lifecycle`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-pipeline",
+        "tenant-lifecycle"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-trial-run"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-golden"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "ai-step-policy-revision"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "AI pipeline · Tenant-Destroy",
+        "category": "compliance",
+        "recommended": false
+      }
+    },
+    {
+      "name": "ai-provider-anthropic",
+      "description": "Registers the Anthropic Claude models as the `\"anthropic\"` adapter in ai-foundation. Owns the `@anthropic-ai/sdk` dependency; the API key and the choice of model live in ai-foundation (an AI connection of kind \"anthropic\", the standard models).",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-foundation"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "llmProvider",
+          "entityName": "anthropic"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": []
+    },
+    {
+      "name": "ai-provider-openai-compat",
+      "description": "Registers the adapters for connections of kind `\"openai\"` (api.openai.com) and `\"openai-compatible\"` (any server that speaks the OpenAI API: OpenRouter, Groq, Ollama, vLLM, llama.cpp, faster-whisper-server, Kokoro-FastAPI) for text (`/chat/completions`), transcription (`/audio/transcriptions`) and read-aloud (`/audio/speech`) in ai-foundation. Keys, endpoints and the choice of model live in ai-foundation (AI connections, standard models); this package reads the model listing a connection reports and the tenant-declared model profiles. No OpenAI SDK dependency; direct fetch.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-foundation"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "llmProvider",
+          "entityName": "openai"
+        },
+        {
+          "extensionName": "transcribeProvider",
+          "entityName": "openai"
+        },
+        {
+          "extensionName": "speechProvider",
+          "entityName": "openai"
+        },
+        {
+          "extensionName": "llmProvider",
+          "entityName": "openai-compatible"
+        },
+        {
+          "extensionName": "transcribeProvider",
+          "entityName": "openai-compatible"
+        },
+        {
+          "extensionName": "speechProvider",
+          "entityName": "openai-compatible"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "ai-provider-openai-compat:write:model-profile:create",
+        "ai-provider-openai-compat:write:model-profile:delete",
+        "ai-provider-openai-compat:write:model-profile:update"
+      ]
+    },
+    {
+      "name": "ai-triage",
+      "description": "Query handler (`ai-triage:query:triage`) that classifies an inbound message (subject, sender, body) against a caller-supplied list of action types and returns a category and proposed next actions. The system prompt is editable per-tenant via the prompt-store or a config-key so operators can tune classification rules without a deploy; the caller applies the result in a separate action. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults. An optional category vocabulary and the sentiment and urgency definitions travel with the tool schema of every request, independent of the tenant's prompt revision; a category outside the vocabulary comes back as an `error`.",
+      "toggleableDefault": null,
+      "requires": [
+        "ai-foundation",
+        "config",
+        "prompt-store"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [
+        {
+          "key": "triage-system-prompt",
+          "qualifiedName": "ai-triage:config:triage-system-prompt",
+          "type": "text",
+          "scope": "tenant",
+          "default": "You triage an inbound message for a business application.\n\n1. Classify it into a short lowercase category (e.g. \"maintenance\", \"billing\", \"complaint\").\n2. Rate how the sender comes across (sentiment) and how fast they need an answer (urgency).\n   Judge the message as written — a deadline the sender names is urgency, your own opinion of\n   its importance is not.\n3. Summarise in one short sentence, in the message's language, what the sender wants.\n4. Propose 0–7 next actions, choosing ONLY action types from the provided catalogue — never invent a type.\n   For each: a confidence in [0,1] and a one-sentence rationale.\n\nIf the message is too ambiguous to classify, call clarify_request instead of triage_message.\nIf the answer is one of a few options, list them as choices.\nCall exactly one tool.",
+          "encrypted": false,
+          "computed": false,
+          "validated": false,
+          "options": null,
+          "bounds": null,
+          "pattern": null,
+          "writeRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ],
+          "readRoles": [
+            "TenantAdmin",
+            "SystemAdmin"
+          ]
+        }
+      ],
+      "secrets": [],
+      "writeHandlers": []
     },
     {
       "name": "audit",
@@ -2790,6 +3882,71 @@
       }
     },
     {
+      "name": "oauth",
+      "description": "OAuth 2.1 authorization server for MCP clients: RFC 8414 metadata, client ID metadata documents, authorization code with PKCE S256, refresh rotation with reuse detection and RFC 7009 revocation. Access tokens are personal access tokens of kind mcp.",
+      "toggleableDefault": null,
+      "requires": [
+        "auth-foundation"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "credentialRevoker",
+          "entityName": "oauth-refresh-token"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "oauth:write:consent-deny",
+        "oauth:write:consent-grant",
+        "oauth:write:disconnect",
+        "oauth:write:disconnect-mine",
+        "oauth:write:end-connection",
+        "oauth:write:record-connection-grant",
+        "oauth:write:revoke",
+        "oauth:write:token"
+      ]
+    },
+    {
+      "name": "oauth-user-data",
+      "description": "GDPR coverage for the oauth feature's authorization codes and refresh records: a user's connected apps (client, scopes, created, last used, end) are part of the data export, and both tables are emptied when an account or a tenant is deleted. Kept separate from `oauth` so apps without the user-data-rights and tenant-lifecycle stacks don't pull them in.",
+      "toggleableDefault": null,
+      "requires": [
+        "oauth",
+        "user-data-rights",
+        "tenant-lifecycle"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "oauth-refresh-token"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "oauth-code"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "oauth-refresh-token"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "oauth-code"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": []
+    },
+    {
       "name": "pat-scope-labels",
       "description": "German labels for the token scopes this sample app declares.",
       "toggleableDefault": null,
@@ -2920,6 +4077,48 @@
         "category": "communication",
         "recommended": false
       }
+    },
+    {
+      "name": "prompt-store",
+      "description": "Event-sourced store for versioned prompt templates: every edit appends an immutable revision, the highest revision is active, and rollback appends a copy of an older revision so the full history is preserved. Consume it via `resolveActivePrompt(ctx, tenantId, promptKey, { fallback })`, which returns the active revision or the caller-owned default when no revision exists yet. Use this instead of a plain config-key when you need an audit trail of prompt changes and the ability to roll back without a deploy. Admins (TenantAdmin and SystemAdmin by default, narrowed to a subset of TenantAdmin/SystemAdmin via `createPromptStoreFeature({ access })`) edit and roll back via the prompt-admin screen.",
+      "toggleableDefault": null,
+      "requires": [
+        "tenant",
+        "ai-foundation"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "prompt-store:write:edit",
+        "prompt-store:write:revert"
+      ]
+    },
+    {
+      "name": "prompt-store-user-data",
+      "description": "GDPR (Art. 20 export / Art. 17 erasure) coverage for prompt-store's `prompt-template-version` entity. Mounts the EXT_USER_DATA export + delete hooks so a TenantAdmin's authored prompt revisions are included in the data export; `delete` hard-purges them, `anonymize` severs the author link but keeps content/note (the tenant's live/historical prompt config). Kept separate from `prompt-store` so consumers without the user-data-rights pipeline don't pull a hard dependency — requires `prompt-store`, `user-data-rights`.",
+      "toggleableDefault": null,
+      "requires": [
+        "prompt-store",
+        "user-data-rights"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "prompt-template-version"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": []
     },
     {
       "name": "rate-limiting",
@@ -3590,6 +4789,27 @@
       "uiHints": {
         "displayLabel": "Tags",
         "category": "data",
+        "recommended": false
+      }
+    },
+    {
+      "name": "template-record-preview",
+      "description": "Renders a mail or document template with the values of one real record instead of sample values. `records` lists the records of the entity a notification maps its variables to (`record` on the notification), `preview-record` maps one record to the template variables and renders it through template-resolver's own preview, so the preview and the real send share one render path. Both run as the caller: tenant scope and read access of the entity apply. Requires template-resolver; the editor's record picker comes from the `./template-preview/web` client plugin.",
+      "toggleableDefault": null,
+      "requires": [
+        "template-resolver"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "Template preview with a real record",
+        "category": "ai",
         "recommended": false
       }
     },

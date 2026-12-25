@@ -10,6 +10,38 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell"`; requires `user`, `tenant`, `audit`, `jobs`, `metrics`, `metrics-system`, `tier-engine`, `cap-overview`
 - `agent-tools`: Builds a tool catalog and an agent manifest from the mounted registry so an LLM agent can call handlers and understand the app's shape.
   `import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools"`
+- `ai-agent`: In-app tool-loop agent.
+  `import { createAiAgentFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-foundation`, `prompt-store`, `tenant`, `cap-counter`
+- `ai-agent-attachments`: Opt-in add-on for ai-agent: lets a caller attach a PDF/image/CSV/TXT/DOCX/DOC file (already uploaded via POST /api/files) to a conversation, so the agent reads it as part of the prompt — DOCX/DOC only when a document-ingest-foundation provider for them is mounted.
+  `import { createAiAgentAttachmentsFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-agent`
+- `ai-agent-attachments-tenant-data`: GDPR tenant-destroy coverage for ai-agent-attachments: forgets a destroyed tenant's attachment rows.
+  `import { aiAgentAttachmentsTenantDataFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-agent-attachments`, `tenant-lifecycle`
+- `ai-agent-attachments-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent-attachments' `ai-agent-attachment` entity.
+  `import { aiAgentAttachmentsUserDataFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-agent-attachments`, `user-data-rights`
+- `ai-agent-edit`: Marker add-on for ai-agent: its mere presence in the registry unlocks `ai-agent:write:approve-always`, letting a caller approve a proposal while also recording an `always` permission rule for every handler it touched, so equivalent future write calls auto-dispatch in `edit` mode.
+  `import { createAiAgentEditFeature } from "@cosmicdrift/kumiko-ai-agent/edit"`; requires `ai-agent`
+- `ai-agent-template-import`: Lets the AI agent rebuild a PDF template from an attached PDF.
+  `import { createTemplateImportFeature } from "@cosmicdrift/kumiko-ai-agent/template-import"`; requires `ai-agent-attachments`, `template-resolver`, `renderer-puppeteer-client`
+- `ai-agent-tenant-data`: GDPR tenant-destroy coverage for ai-agent: forgets a destroyed tenant's turns, tool calls, permission rules and conversations.
+  `import { aiAgentTenantDataFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-agent`, `tenant-lifecycle`
+- `ai-agent-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent's `ai-agent-turn`, `ai-agent-conversation` and `ai-agent-permission` entities.
+  `import { aiAgentUserDataFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-agent`, `user-data-rights`
+- `ai-extract`: Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies.
+  `import { aiExtractFeature } from "@cosmicdrift/kumiko-ai-tasks/extract"`; requires `ai-foundation`, `config`, `prompt-store`
+- `ai-foundation`: Plugin host and connection store that wires an LLM (and optionally a transcription and a speech) provider to your app without coupling it to a specific vendor SDK.
+  `import { createAiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation"`; requires `config`; config without default `monthly-transcription-seconds`, `platform-anthropic-api-key`, `platform-openai-compat-api-key`, `platform-openrouter-api-key`
+- `ai-foundation-tenant-data`: GDPR tenant-destroy coverage for ai-foundation: forgets a destroyed tenant's AI connections (including the encrypted apiKey) and their model catalogs.
+  `import { aiFoundationTenantDataFeature } from "@cosmicdrift/kumiko-ai-foundation"`; requires `ai-foundation`, `tenant-lifecycle`
+- `ai-pipeline`: Tenant-editable policy layer for AI pipelines whose step structure lives in code.
+  `import { createAiPipelineFeature } from "@cosmicdrift/kumiko-ai-pipeline"`; requires `tenant`, `ai-foundation`, `prompt-store`
+- `ai-pipeline-tenant-data`: GDPR tenant-destroy coverage for ai-pipeline: forgets a destroyed tenant's saved trial runs, goldens and step policy revisions.
+  `import { aiPipelineTenantDataFeature } from "@cosmicdrift/kumiko-ai-pipeline"`; requires `ai-pipeline`, `tenant-lifecycle`
+- `ai-provider-anthropic`: Registers the Anthropic Claude models as the `"anthropic"` adapter in ai-foundation.
+  `import { createAiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic"`; requires `ai-foundation`
+- `ai-provider-openai-compat`: Registers the adapters for connections of kind `"openai"` (api.openai.com) and `"openai-compatible"` (any server that speaks the OpenAI API: OpenRouter, Groq, Ollama, vLLM, llama.cpp, faster-whisper-server, Kokoro-FastAPI) for text (`/chat/completions`), transcription (`/audio/transcriptions`) and read-aloud (`/audio/speech`) in ai-foundation.
+  `import { createAiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat"`; requires `ai-foundation`
+- `ai-triage`: Query handler (`ai-triage:query:triage`) that classifies an inbound message (subject, sender, body) against a caller-supplied list of action types and returns a category and proposed next actions.
+  `import { aiTriageFeature } from "@cosmicdrift/kumiko-ai-tasks/triage"`; requires `ai-foundation`, `config`, `prompt-store`
 - `audit`: Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles).
   `import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit"`; requires `tenant`, `user`, `config`
 - `auth-email-password`: Provides email+password authentication: the always-on handlers are `login`, `changePassword`, and `logout`; optional flows — password reset, email verification, magic-link self-signup, tenant invite, and account-unlock — are registered only when you pass their respective option objects (`passwordReset`, `emailVerification`, `signup`, `invite`, `accountUnlock`) to `createAuthEmailPasswordFeature(opts)`.
@@ -138,8 +170,16 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createSystemMetricsFeature } from "@cosmicdrift/kumiko-bundled-features/metrics"`; requires `jobs`, `delivery`, `sessions`, `tenant`
 - `notes-history`: Generic, host-agnostic, append-only note history for any entity.
   `import { createNotesHistoryFeature } from "@cosmicdrift/kumiko-bundled-features/notes-history"`
+- `oauth`: OAuth 2.1 authorization server for MCP clients: RFC 8414 metadata, client ID metadata documents, authorization code with PKCE S256, refresh rotation with reuse detection and RFC 7009 revocation.
+  `import { createOauthServerFeature } from "@cosmicdrift/kumiko-oauth-server"`; requires `auth-foundation`
+- `oauth-user-data`: GDPR coverage for the oauth feature's authorization codes and refresh records: a user's connected apps (client, scopes, created, last used, end) are part of the data export, and both tables are emptied when an account or a tenant is deleted.
+  `import { oauthUserDataFeature } from "@cosmicdrift/kumiko-oauth-server"`; requires `oauth`, `user-data-rights`, `tenant-lifecycle`
 - `personal-access-tokens`: Long-lived, revocable Personal Access Tokens for headless HTTP-API access.
   `import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens"`; requires `user`, `tenant`, `auth-foundation`, `config`
+- `prompt-store`: Event-sourced store for versioned prompt templates: every edit appends an immutable revision, the highest revision is active, and rollback appends a copy of an older revision so the full history is preserved.
+  `import { createPromptStoreFeature } from "@cosmicdrift/kumiko-prompt-store"`; requires `tenant`, `ai-foundation`
+- `prompt-store-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for prompt-store's `prompt-template-version` entity.
+  `import { promptStoreUserDataFeature } from "@cosmicdrift/kumiko-prompt-store"`; requires `prompt-store`, `user-data-rights`
 - `rate-limiting`: Adds an ops-side `rate-limiting:query:status` query handler for inspecting current bucket state; the actual request throttling is wired automatically by the dispatcher when any handler declares a `rateLimit` option (e.g. `{ per: 'user', limit: 3, windowSeconds: 60 }`) or when you pass `context.rateLimit` to `buildServer`.
   `import { createRateLimitingFeature } from "@cosmicdrift/kumiko-bundled-features/rate-limiting"`
 - `readiness`: One-call tenant-onboarding probe: `readiness:query:status` rolls up every config key and secret declared `required: true` across all mounted features and reports which still lack a usable value for the calling tenant, plus a single `ready` boolean.
@@ -168,6 +208,8 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createSubscriptionStripeFeature } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe"`; requires `billing-foundation`, `config`, `secrets`; config without default `api-key`, `webhook-secret`
 - `tags`: Generic, host-agnostic tagging for any entity.
   `import { createTagsFeature } from "@cosmicdrift/kumiko-bundled-features/tags"`
+- `template-record-preview`: Renders a mail or document template with the values of one real record instead of sample values.
+  `import { createTemplateRecordPreviewFeature } from "@cosmicdrift/kumiko-ai-agent/template-preview"`; requires `template-resolver`
 - `template-resolver`: Every piece of editable text lives here, in one entity: mail bodies, notification texts, PDF document templates, AI prompts and plain text blocks.
   `import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver"`
 - `tenant`: Registers the three core multi-tenancy entities — `tenant`, `tenant-membership`, and `tenant-invitation` (DB tables `read_tenants`, `read_tenant_memberships`, and `read_tenant_invitations`) — along with write handlers for create/update/disable/enable/addMember/removeMember/updateMemberRoles and the matching queries.
@@ -184,7 +226,7 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createTierEngineFeature } from "@cosmicdrift/kumiko-bundled-features/tier-engine"`; requires `config`, `tenant`
 - `user`: Manages the cross-tenant user identity: the `read_users` table holds each user's email, `displayName`, global `roles`, `emailVerified` flag, and lifecycle `status` (active / restricted / deletionRequested / deleted).
   `import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user"`
-- `user-data-rights`: Implements GDPR Art.
+- `user-data-rights`: Implements GDPR Art. 15 (access / `my-audit-log` query), Art. 17 (erasure / `request-deletion` + `cancel-deletion`, plus the anonymous email-verified `request-deletion-by-email` + `confirm-deletion-by-token` flow for lockout-safe self-service, + cron cleanup with grace period), Art. 18 (restriction / `restrict-account` + `lift-restriction`), and Art. 20 (portability / async `request-export` → ZIP via `file-foundation`, Magic-Link download) as first-class HTTP handlers and cron jobs.
   `import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights"`; requires `user`, `data-retention`, `compliance-profiles`, `sessions`
 - `user-data-rights-defaults`: Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized and its key destroyed, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays), `delivery-hold` and `notification-address-block` (only the id of the operator who set, released or lifted is removed), `delivery-collected-item` (notifications waiting for the collected mail: hard-delete, their log rows end as `recipient_deleted`; the export lists type and time, the sealed content is omitted), `delivery-quiet-hours` (the person's own quiet hours, hard-delete), `delivery-proof` (the stored text of mails sent to the person is deleted, the log line stays) and `delivery-absence` (absences of the person, or naming them as substitute, are forgotten; the name of who entered one is removed), `broadcast-recipient` (the row stays with its outcome, the person's id is replaced) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention).
   `import { createUserDataRightsDefaultsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights-defaults"`; requires `user`, `files`, `user-data-rights`

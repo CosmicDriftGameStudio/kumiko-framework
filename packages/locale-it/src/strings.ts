@@ -2,6 +2,7 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
+import { aiIt } from "./ai";
 import { broadcastsIt } from "./broadcasts";
 import { deliveryAbsenceIt } from "./delivery-absence";
 import { deliveryAdminIt } from "./delivery-admin";
@@ -12,6 +13,7 @@ import { notificationSettingsIt } from "./notification-settings";
 import { notificationsNativeIt } from "./notifications-native";
 
 export const localeItBundle: Readonly<Record<string, string>> = {
+  ...aiIt,
   ...notificationsNativeIt,
   ...deviceListIt,
   ...deliverySenderIt,

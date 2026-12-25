@@ -1,0 +1,60 @@
+{
+  "name": "@cosmicdrift/kumiko-ai-tasks",
+  "version": "0.430.0",
+  "description": "AI-Tasks — single-call AI tasks: extract the data a document contains (JSON-Schema shaped) and triage an inbound message into a category plus proposed actions.",
+  "license": "MIT",
+  "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
+  "type": "module",
+  "kumiko": {
+    "runtime": "runtime"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "exports": {
+    "./extract": {
+      "types": "./src/extract/index.ts",
+      "default": "./src/extract/index.ts"
+    },
+    "./triage": {
+      "types": "./src/triage/index.ts",
+      "default": "./src/triage/index.ts"
+    }
+  },
+  "dependencies": {
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CosmicDriftGameStudio/kumiko-framework.git",
+    "directory": "packages/ai-tasks"
+  },
+  "homepage": "https://kumiko.rocks",
+  "bugs": {
+    "url": "https://github.com/CosmicDriftGameStudio/kumiko-framework/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "exports": {
+      "./extract": {
+        "types": "./dist/extract/index.d.ts",
+        "default": "./dist/extract/index.js"
+      },
+      "./triage": {
+        "types": "./dist/triage/index.d.ts",
+        "default": "./dist/triage/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "src/changes.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

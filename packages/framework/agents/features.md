@@ -26,6 +26,169 @@ Builds a tool catalog and an agent manifest from the mounted registry so an LLM 
 
 Category: ai
 
+## ai-agent
+
+In-app tool-loop agent. `ai-agent:stream:turn` resolves a user prompt against the tenant's LLM provider and the role-filtered tool catalog derived from the registry (search/find/get/list for every mounted entity, plus navigate/open_form/ask_user), streaming persisted `ai-agent-turn` rows back to the caller as they're produced. A tool call needs human approval whenever its handler is a write, or a query whose `agent.risk` is above "low" (e.g. one that spends provider budget or reads sensitive data) — in `approval` mode such a call is never dispatched directly, it turns into a `proposal` turn that `ai-agent:write:approve` / `:reject` resolve explicitly. `read-only` mode never exposes an approval-required tool to the model at all. `edit` mode (opt-in via `editEnabled`) auto-dispatches an approval-required call whose handler has an `always` permission rule and isn't high-risk; see permissions.ts. Requires ai-foundation (LLM provider), prompt-store (system prompt and model settings under the key `ai-agent:system`), tenant, and cap-counter (monthly token budget for the agent's own provider calls — model calls a tool's handler makes while the agent dispatches it (in a turn or on approve) are admitted against and booked into this cap too, on the platform key and on a tenant's own key). `tokenMeterCapName` additionally books every provider response's full token count (cache tokens included) to a usage-only cap-counter meter that is never enforced. The provider is resolved through prompt-store/ai-foundation, so turns on the platform key also count against ai-foundation's platform token budget, which the tenant shares with all other AI features.
+
+Category: ai
+
+Requires: `ai-foundation`, `prompt-store`, `tenant`, `cap-counter`
+
+Config keys:
+
+| Key | Type | Scope | Default |
+| --- | --- | --- | --- |
+| `hands-free` | boolean | user | `false` |
+| `mode` | select | tenant | `approval` |
+| `monthly-token-limit` | number | tenant | `1000000` |
+| `send-after-dictation` | boolean | user | `false` |
+| `user-cap-share-enabled` | boolean | tenant | `false` |
+| `user-cap-share-percent` | number | tenant | `25` |
+
+## ai-agent-attachments
+
+Opt-in add-on for ai-agent: lets a caller attach a PDF/image/CSV/TXT/DOCX/DOC file (already uploaded via POST /api/files) to a conversation, so the agent reads it as part of the prompt — DOCX/DOC only when a document-ingest-foundation provider for them is mounted.
+
+Category: ai
+
+Requires: `ai-agent`
+
+## ai-agent-attachments-tenant-data
+
+GDPR tenant-destroy coverage for ai-agent-attachments: forgets a destroyed tenant's attachment rows. The uploaded file itself (file_refs/storage) is covered by files-tenant-data. Requires `ai-agent-attachments` and `tenant-lifecycle`.
+
+Category: compliance
+
+Requires: `ai-agent-attachments`, `tenant-lifecycle`
+
+## ai-agent-attachments-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent-attachments' `ai-agent-attachment` entity. Mounts the EXT_USER_DATA export + delete hooks so a user's attachment metadata (fileName, mimeType, size — not the binary, which is the framework files feature's own GDPR surface) is included in the data export; `delete` hard-purges the user's own attachment rows, `anonymize` severs the author link but keeps the row (matching ai-agent-user-data's turn handling). Requires `ai-agent-attachments`, `user-data-rights`.
+
+Requires: `ai-agent-attachments`, `user-data-rights`
+
+## ai-agent-edit
+
+Marker add-on for ai-agent: its mere presence in the registry unlocks `ai-agent:write:approve-always`, letting a caller approve a proposal while also recording an `always` permission rule for every handler it touched, so equivalent future write calls auto-dispatch in `edit` mode.
+
+Category: ai
+
+Requires: `ai-agent`
+
+## ai-agent-template-import
+
+Lets the AI agent rebuild a PDF template from an attached PDF. `attachment-pages` rasterizes the attached PDF through the puppeteer service and shows its pages and embedded images to the model as pictures; `attachment-image` stores one embedded image (or an attached PNG/JPEG) as an unattached file, so a logo reaches the template resource upload without its bytes passing through the conversation. Both name the attachment by its `attachment:N` label, which the agent's dispatchers resolve to the attachment id. Requires ai-agent-attachments, template-resolver and renderer-puppeteer-client.
+
+Category: ai
+
+Requires: `ai-agent-attachments`, `template-resolver`, `renderer-puppeteer-client`
+
+## ai-agent-tenant-data
+
+GDPR tenant-destroy coverage for ai-agent: forgets a destroyed tenant's turns, tool calls, permission rules and conversations. Requires `ai-agent` and `tenant-lifecycle`.
+
+Category: compliance
+
+Requires: `ai-agent`, `tenant-lifecycle`
+
+## ai-agent-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent's `ai-agent-turn`, `ai-agent-conversation` and `ai-agent-permission` entities. The conversation header (list title, derived from the first prompt) is exported per owner; `delete` hard-purges it, `anonymize` nulls `ownerId`, which makes the encrypted title unreadable. Mounts the EXT_USER_DATA export + delete hooks so a user's agent prompts, clarify answers, and tool results are included in the data export; `delete` hard-purges the user's own turns, `anonymize` severs the author link but keeps the row (a blockDelete retention hold requires the data to physically survive). Also exports the user's own `ai-agent-permission` rules (scope "user") and deletes them under both strategies — a permission rule is a stored preference with no retention interest, and `ownerUserId` sits in the unique index so it can't be severed the way the turn's author link is; tenant-scoped rules are untouched. Kept separate from `ai-agent` so consumers without the user-data-rights pipeline don't pull a hard dependency — requires `ai-agent`, `user-data-rights`.
+
+Requires: `ai-agent`, `user-data-rights`
+
+## ai-extract
+
+Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies. Domain-agnostic: a rental contract, a receipt and an invoice are the same call with a different schema. The system prompt is editable per-tenant via the prompt-store or a config-key, so operators tune extraction rules without a deploy; the caller re-validates the result against its own schema and decides what to write. The `document` (PDF) path needs a model that accepts PDFs: an Anthropic provider, or an openai-compat model whose profile or listing accepts `application/pdf`; otherwise the call is refused and only the `text` path works. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults.
+
+Requires: `ai-foundation`, `config`, `prompt-store`
+
+Config keys:
+
+| Key | Type | Scope | Default |
+| --- | --- | --- | --- |
+| `extract-system-prompt` | text | tenant | `You read one document and return the data it contains. Rules: - Return ONLY what the document states. Never infer, complete or round a value. - A field the document does not state is omitted, not guessed and not filled with a placeholder. - Copy identifiers, names and addresses exactly as written, including spelling you consider wrong. - Amounts and dates keep the document's own values; convert only into the format the schema asks for. - The document may be a poor scan. An illegible field is an omitted field, not your best guess. Call the extract_data tool exactly once.` |
+
+## ai-foundation
+
+Plugin host and connection store that wires an LLM (and optionally a transcription and a speech) provider to your app without coupling it to a specific vendor SDK. A tenant keeps its AI connections here (anthropic, openai, openai-compatible; the API key is a write-only, encrypted field) and assigns them to jobs in the standard models (text, images, dictation, read-aloud). Add it when you want AI features such as ai-agent or the ones in ai-tasks (triage, extract); each of those calls `createLLMProviderForTenant(ctx, tenantId)` from this package to resolve the provider at request time; transcription uses `createTranscribeProviderForTenant`, read-aloud `createSpeechProviderForTenant`. A SystemAdmin can provide platform connections (one key per vendor) that every tenant may pick, and sets the monthly limits (text and images, dictation, read-aloud) a tenant gets on them; an app's budget resolvers override those per tier, and a tenant can only lower its dictation limit. Calls on the platform key are metered, so cap-counter must be mounted. Adapters (ai-provider-anthropic, ai-provider-openai-compat) only build the provider; credentials and endpoints are resolved here. The AI calls screen (`ai-foundation:screen:ai-calls`, TenantAdmin, SystemAdmin and the roles in `aiCalls.readerRoles`) lists every model call of the tenant with tokens and cost; `aiCalls.costs: "hidden"` drops the costs and `aiCalls.handlerLabels` names the app's handlers. The readiness system check gets the probes `ai-connections`, `ai-standard-models`, `ai-platform-connections` and the paid `ai-extract-test-invoice`.
+
+Requires: `config`
+
+Optional requires: `tenant`
+
+Config keys:
+
+| Key | Type | Scope | Default |
+| --- | --- | --- | --- |
+| `default-effort` | select | tenant | `high` |
+| `default-max-tokens` | number | tenant | `16000` |
+| `image-connection` | text | tenant | `` |
+| `image-model` | text | tenant | `` |
+| `monthly-transcription-seconds` | number | tenant |  |
+| `platform-anthropic-api-key` | text | system |  |
+| `platform-anthropic-endpoint` | text | system | `` |
+| `platform-monthly-speech-characters` | number | system | `500000` |
+| `platform-monthly-tokens` | number | system | `2000000` |
+| `platform-monthly-transcription-seconds` | number | system | `15000` |
+| `platform-openai-compat-api-key` | text | system |  |
+| `platform-openai-compat-endpoint` | text | system | `` |
+| `platform-openrouter-api-key` | text | system |  |
+| `platform-openrouter-endpoint` | text | system | `` |
+| `speech-connection` | text | tenant | `` |
+| `speech-model` | text | tenant | `` |
+| `speech-voice` | text | tenant | `` |
+| `text-connection` | text | tenant | `` |
+| `text-model` | text | tenant | `` |
+| `transcription-connection` | text | tenant | `` |
+| `transcription-model` | text | tenant | `` |
+
+## ai-foundation-tenant-data
+
+GDPR tenant-destroy coverage for ai-foundation: forgets a destroyed tenant's AI connections (including the encrypted apiKey) and their model catalogs. Requires `ai-foundation` and `tenant-lifecycle`.
+
+Category: compliance
+
+Requires: `ai-foundation`, `tenant-lifecycle`
+
+## ai-pipeline
+
+Tenant-editable policy layer for AI pipelines whose step structure lives in code. The app author declares one `AiStepSpec` per step instance (stable `stepKey`, a zod params schema, default policy, optional `dryRun` runner) and passes them to `createAiPipelineFeature`. A TenantAdmin overrides `enabled`/`params` per step: `ai-pipeline:write:set-policy` saves and activates it in one call (the shipped editor UI's contract); `draft`/`activate`/`rollback` split that into an explicit review gate — a draft has no run-time effect until `activate`, and `rollback` restores an older revision. `resolveStepPolicy(ctx, tenantId, spec)` always resolves the highest ACTIVE revision, never a draft. Goldens (`create-golden`/`delete-golden`/`goldens`) are curated input/expectedOutput fixtures per step; `dry-run` executes a step's declared `dryRun` runner against one golden with an ad-hoc, never-persisted policy/prompt override and reports whether the output matches, with usage/cost — no domain write. Use this when operators must retune AI behaviour live and preview a change before it goes live; the pipeline's step order and wiring stay in code. A step's system prompt belongs in prompt-store, never in a step's `params`: params are validated against the step's paramsSchema as ordinary configuration, not read as an instruction. Every handler, screen and nav entry outside the KI-Probelauf uses one access rule, default TenantAdmin and SystemAdmin; `createAiPipelineFeature(steps, { access })` replaces it. The KI-Probelauf (`dry-run`, `start-dry-run`, the trial-run queries, screens and nav entries) calls the real provider with ad-hoc prompts and model settings, so it has its own rule, default SystemAdmin only; `{ dryRunAccess }` replaces it and `access` never widens it.
+
+Requires: `tenant`, `ai-foundation`, `prompt-store`
+
+## ai-pipeline-tenant-data
+
+GDPR tenant-destroy coverage for ai-pipeline: forgets a destroyed tenant's saved trial runs, goldens and step policy revisions. Requires `ai-pipeline` and `tenant-lifecycle`.
+
+Category: compliance
+
+Requires: `ai-pipeline`, `tenant-lifecycle`
+
+## ai-provider-anthropic
+
+Registers the Anthropic Claude models as the `"anthropic"` adapter in ai-foundation. Owns the `@anthropic-ai/sdk` dependency; the API key and the choice of model live in ai-foundation (an AI connection of kind "anthropic", the standard models).
+
+Requires: `ai-foundation`
+
+## ai-provider-openai-compat
+
+Registers the adapters for connections of kind `"openai"` (api.openai.com) and `"openai-compatible"` (any server that speaks the OpenAI API: OpenRouter, Groq, Ollama, vLLM, llama.cpp, faster-whisper-server, Kokoro-FastAPI) for text (`/chat/completions`), transcription (`/audio/transcriptions`) and read-aloud (`/audio/speech`) in ai-foundation. Keys, endpoints and the choice of model live in ai-foundation (AI connections, standard models); this package reads the model listing a connection reports and the tenant-declared model profiles. No OpenAI SDK dependency; direct fetch.
+
+Requires: `ai-foundation`
+
+## ai-triage
+
+Query handler (`ai-triage:query:triage`) that classifies an inbound message (subject, sender, body) against a caller-supplied list of action types and returns a category and proposed next actions. The system prompt is editable per-tenant via the prompt-store or a config-key so operators can tune classification rules without a deploy; the caller applies the result in a separate action. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults. An optional category vocabulary and the sentiment and urgency definitions travel with the tool schema of every request, independent of the tenant's prompt revision; a category outside the vocabulary comes back as an `error`.
+
+Requires: `ai-foundation`, `config`, `prompt-store`
+
+Config keys:
+
+| Key | Type | Scope | Default |
+| --- | --- | --- | --- |
+| `triage-system-prompt` | text | tenant | `You triage an inbound message for a business application. 1. Classify it into a short lowercase category (e.g. "maintenance", "billing", "complaint"). 2. Rate how the sender comes across (sentiment) and how fast they need an answer (urgency). Judge the message as written — a deadline the sender names is urgency, your own opinion of its importance is not. 3. Summarise in one short sentence, in the message's language, what the sender wants. 4. Propose 0–7 next actions, choosing ONLY action types from the provided catalogue — never invent a type. For each: a confidence in [0,1] and a one-sentence rationale. If the message is too ambiguous to classify, call clarify_request instead of triage_message. If the answer is one of a few options, list them as choices. Call exactly one tool.` |
+
 ## audit
 
 Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles). Write history comes from the event store: every entity write already records who, when, what entity, and the event payload with PII stripped. A SystemAdmin can pass `scope: "system"` to read the app-instance system events such as `app.started`, and reads the events of every tenant (system tenant excluded) through `audit:query:list-all-tenants` and the `audit-log-all-tenants` screen. Filter by `aggregateType`, `aggregateId`, `eventType`, `userId`, or time range. Also records `audit:event:escape-hatch-used` whenever a handler uses one of the framework's escape hatches (unsafeRaw, acknowledgeCrossTenant, db.global() writes, or a granted identity switch). Read accesses that need proof (e.g. a portal link opened) are recorded with `recordAccess(ctx, { subjectType, subjectId, action, details })` from `@cosmicdrift/kumiko-bundled-features/audit` into the `store_access_log` table outside the caller's transaction, readable by admins through `audit:query:access-log` and pruned per tenant after the compliance profile's audit-log retention (minimal profile without compliance-profiles) by the maintenance job `audit:job:access-log-retention`. Calls and refusals of personal access tokens are recorded with `recordTokenAccess` and `recordTokenRejection` (subject type `api-token`; argument names only, never values), `checkTokenRowBudget` enforces the daily row limit `mcpRowBudgetPerDay`, admins read them through `audit:query:token-access`, and the job `audit:job:token-alerts` notifies tenant admins of a token refused more than 20 times an hour. Pass { toggleable: { default: false } } to tier-gate the whole feature; MCP then refuses a tenant without audit.
@@ -644,6 +807,18 @@ Generic, host-agnostic, append-only note history for any entity. Owns one event-
 
 Category: data
 
+## oauth
+
+OAuth 2.1 authorization server for MCP clients: RFC 8414 metadata, client ID metadata documents, authorization code with PKCE S256, refresh rotation with reuse detection and RFC 7009 revocation. Access tokens are personal access tokens of kind mcp.
+
+Requires: `auth-foundation`
+
+## oauth-user-data
+
+GDPR coverage for the oauth feature's authorization codes and refresh records: a user's connected apps (client, scopes, created, last used, end) are part of the data export, and both tables are emptied when an account or a tenant is deleted. Kept separate from `oauth` so apps without the user-data-rights and tenant-lifecycle stacks don't pull them in.
+
+Requires: `oauth`, `user-data-rights`, `tenant-lifecycle`
+
 ## pat-scope-labels
 
 German labels for the token scopes this sample app declares.
@@ -668,6 +843,18 @@ Config keys:
 Who else is on this record right now: a browser sends a heartbeat every 15 seconds for one row of an allow-listed entity and gets the other viewers and editors back, with a live signal to them on a change. State is ephemeral (Redis hash per tenant, entity and row, in-memory without Redis), keyed by the session tenant, expires after ttlSeconds without a heartbeat and holds user ids only; display names are looked up per response. A caller sees presence only for rows visible to them. Mount with createPresenceFeature({ entities: ["task"] }).
 
 Category: communication
+
+## prompt-store
+
+Event-sourced store for versioned prompt templates: every edit appends an immutable revision, the highest revision is active, and rollback appends a copy of an older revision so the full history is preserved. Consume it via `resolveActivePrompt(ctx, tenantId, promptKey, { fallback })`, which returns the active revision or the caller-owned default when no revision exists yet. Use this instead of a plain config-key when you need an audit trail of prompt changes and the ability to roll back without a deploy. Admins (TenantAdmin and SystemAdmin by default, narrowed to a subset of TenantAdmin/SystemAdmin via `createPromptStoreFeature({ access })`) edit and roll back via the prompt-admin screen.
+
+Requires: `tenant`, `ai-foundation`
+
+## prompt-store-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for prompt-store's `prompt-template-version` entity. Mounts the EXT_USER_DATA export + delete hooks so a TenantAdmin's authored prompt revisions are included in the data export; `delete` hard-purges them, `anonymize` severs the author link but keeps content/note (the tenant's live/historical prompt config). Kept separate from `prompt-store` so consumers without the user-data-rights pipeline don't pull a hard dependency — requires `prompt-store`, `user-data-rights`.
+
+Requires: `prompt-store`, `user-data-rights`
 
 ## rate-limiting
 
@@ -804,6 +991,14 @@ Config keys:
 Generic, host-agnostic tagging for any entity. Owns two event-sourced entities — the per-tenant `tag` catalog (`read_tags`, with optional `color` and `scope`) and `tag-assignment` join rows keyed by (entityType, entityId) (`read_tag_assignments`) — so tagging adds NO column to the host entity and needs no relational pivot or JOIN. The catalog is written through `tag:create`, `tag:update` (`{ id, version, changes }`) and `tag:delete` (cascades over the assignments and refuses while a record the caller cannot see still carries the tag), used by the declarative catalog screens and by TagManager/TagPicker alike. Also: `assign-tag` (idempotent), `remove-tag` (idempotent) and list queries for the catalog and the assignments. Read which tags an entity has, or which entities carry a tag, by listing `tag-assignment` filtered on `entityId` or `tagId` and composing in the read-layer. A tag with empty `scope` is global; a `scope` of an entityType restricts it to that type in the picker. Every path uses one access rule — adopt the host's model with createTagsFeature({ access: { openToAll: { reason } } }) or pin roles with createTagsFeature({ roles }). Mount with createTagsFeature({ parents: [<host entities>] }). Pass { toggleable: { default: false } } to make the whole feature tier-gatable via the tier-engine (no host hook).
 
 Category: data
+
+## template-record-preview
+
+Renders a mail or document template with the values of one real record instead of sample values. `records` lists the records of the entity a notification maps its variables to (`record` on the notification), `preview-record` maps one record to the template variables and renders it through template-resolver's own preview, so the preview and the real send share one render path. Both run as the caller: tenant scope and read access of the entity apply. Requires template-resolver; the editor's record picker comes from the `./template-preview/web` client plugin.
+
+Category: ai
+
+Requires: `template-resolver`
 
 ## template-resolver
 

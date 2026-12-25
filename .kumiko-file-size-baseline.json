@@ -1,6 +1,9 @@
 {
   "format": 1,
   "perFile": {
+    "packages/ai-agent/src/__tests__/agent-loop.test.ts": 1521,
+    "packages/ai-agent/src/__tests__/ai-agent.integration.test.ts": 3695,
+    "packages/ai-provider-anthropic/src/__tests__/anthropic.test.ts": 1525,
     "packages/types/src/fields.ts": 1218
   }
 }

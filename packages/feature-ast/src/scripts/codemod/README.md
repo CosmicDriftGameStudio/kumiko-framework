@@ -163,3 +163,21 @@ Left unchanged: apps that already mount `composeSecurityStack`, `createCryptoShr
 or has no `createSessionsFeature()`. Reported as `manual` and left alone: a `bin/main.ts` that hands no
 `kmsMode`, `kms`, `allowPlaintextPii` or `...kmsWiring` to `runProdApp` (crypto-shredding would abort
 the boot), and one that sets `rateLimit: false` (rate-limiting would abort it).
+
+## ai-packages-scope
+
+Eight packages moved from the `@cosmicdriftgamestudio` scope to `@cosmicdrift`: `ai-foundation`,
+`ai-agent`, `ai-tasks`, `ai-pipeline`, `ai-provider-anthropic`, `ai-provider-openai-compat`,
+`prompt-store` and `oauth-server` (all with the `kumiko-` prefix). The codemod rewrites string
+literals in JS and TS files (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`) that are exactly such a name or a subpath of it, `@import` and `@source`
+lines in CSS, and the dependency and `overrides` keys of every `package.json`. A renamed dependency
+takes the version of `@cosmicdrift/kumiko-framework` from the same `package.json`, else from the
+next one further up inside `<dir>`. Run `bun install` afterwards. Other `@cosmicdriftgamestudio` packages are not touched.
+
+```bash
+bun node_modules/@cosmicdrift/kumiko-feature-ast/src/scripts/codemod/ai-packages-scope.ts <dir> [--check | --dry-run | --write] [--no-format]
+```
+
+Reported as `manual`: a renamed dependency when no such `package.json` has the framework
+entry (its version stays) and every mention of an old name that was left in place, for example in comments or
+in longer strings.

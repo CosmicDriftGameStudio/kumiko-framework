@@ -20,6 +20,14 @@
     "gen:sample-index": "bun run scripts/gen-sample-index.ts"
   },
   "dependencies": {
+    "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-ai-pipeline": "workspace:*",
+    "@cosmicdrift/kumiko-ai-provider-anthropic": "workspace:*",
+    "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
+    "@cosmicdrift/kumiko-ai-tasks": "workspace:*",
+    "@cosmicdrift/kumiko-oauth-server": "workspace:*",
+    "@cosmicdrift/kumiko-prompt-store": "workspace:*",
     "@cosmicdrift/kumiko-bundled-features": "workspace:*",
     "@cosmicdrift/kumiko-dev-server": "workspace:*",
     "@cosmicdrift/kumiko-renderer": "workspace:*",

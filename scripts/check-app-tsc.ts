@@ -68,6 +68,15 @@ const PACKAGE_REFS = [
   "bundled-features",
   "dev-server",
   "renderer",
+  "document-designer",
+  "ai-foundation",
+  "ai-agent",
+  "ai-tasks",
+  "ai-pipeline",
+  "ai-provider-anthropic",
+  "ai-provider-openai-compat",
+  "prompt-store",
+  "oauth-server",
 ] as const;
 
 const PACKAGE_PATH_PREFIXES = PACKAGE_REFS.map((p) => `@cosmicdrift/kumiko-${p}`);

@@ -1,0 +1,25 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-ai-agent-basic",
+  "description": "Service desk whose tickets an in-app AI agent can search, close on approval, and never purge.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-ai-pipeline": "workspace:*",
+    "@cosmicdrift/kumiko-ai-provider-anthropic": "workspace:*",
+    "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-dev-server": "workspace:*",
+    "@cosmicdrift/kumiko-document-designer": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-locale-de": "workspace:*",
+    "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+    "@cosmicdrift/kumiko-renderer": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*",
+    "@cosmicdrift/kumiko-types": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

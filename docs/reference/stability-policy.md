@@ -16,6 +16,8 @@ period. Every breaking change carries a migration note in its package's
 `CHANGELOG.md` and `changes.json`; some also ship a codemod. The root
 [`CHANGELOG.md`](../../CHANGELOG.md) links all package changelogs.
 
+The AI packages are younger than the core and change more often until 1.0; their breaking changes go through the changelog and `kumiko-upgrade` like all others.
+
 ## Beta from January 2027
 
 The first release train in the first week of January 2027 starts the beta.

@@ -1,0 +1,23 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-field-service-mobile",
+  "description": "Field-service app for a phone: focus screens, list cards, an assistant with chips and slash commands, voice and camera notes, installable as a PWA.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-dev-server": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-locale-de": "workspace:*",
+    "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+    "@cosmicdrift/kumiko-renderer": "workspace:*",
+    "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

@@ -5,6 +5,8 @@
 | Example | Description | File |
 | --- | --- | --- |
 | `access-control` | Default-deny access rules, openToAll vs. role-based handlers, and auto-indices for foreign keys. | `examples/access-control.md` |
+| `ai-agent-basic` | Service desk whose tickets an in-app AI agent can search, close on approval, and never purge. | `examples/ai-agent-basic.md` |
+| `ai-triage` | Support ticket inbox that classifies incoming tickets against its own action catalogue via the ai-triage feature. | `examples/ai-triage.md` |
 | `anonymous-access` | Public endpoints (anonymous role) for shop / CMS-style apps. Tenant resolution via header, cookie, or default. | `examples/anonymous-access.md` |
 | `anonymous-access-multitenant` | Subdomain-based tenant resolution for anonymous-access — SaaS shop / CMS pattern with per-tenant public surface. | `examples/anonymous-access-multitenant.md` |
 | `apex-landing` | Apex landing page composed from other features — hero copy from template-resolver, prices and caps from tier-engine — rendered to one static HTML string. | `examples/apex-landing.md` |
@@ -43,6 +45,7 @@
 | `feature-toggles` | Runtime feature-toggle flip — two toggleable features, one registers a cross-feature hook on the other; disabling either has the documented effect without reboot. | `examples/feature-toggles.md` |
 | `field-access` | Field-level access control. When entity-level roles aren't granular enough. | `examples/field-access.md` |
 | `field-approval` | Four-eyes approval for payment-relevant fields: a second person applies the change. | `examples/field-approval.md` |
+| `field-service-mobile` | Field-service app for a phone: focus screens, list cards, an assistant with chips and slash commands, voice and camera notes, installable as a PWA. | `examples/field-service-mobile.md` |
 | `files-post-processing` | The three ways to generate an image variant: declarative field variants, imperative ctx.services.derivatives.variant() with region-blur, and the public route behind a default-deny predicate. | `examples/files-post-processing.md` |
 | `golden-path` | The smallest complete feature: entity, write handler, event, projection, screen and an integration test. | `examples/golden-path.md` |
 | `handbook-knowledge` | The handbook-knowledge bundled feature: a fixed handbook JSON served to the AI assistant as list-pages and read-page query tools. | `examples/handbook-knowledge.md` |

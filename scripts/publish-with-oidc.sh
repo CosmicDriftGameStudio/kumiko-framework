@@ -228,6 +228,17 @@ lift_next_to_release() {
   fi
 }
 
+# `sort -V` ranks `X.Y.Z-pre` above `X.Y.Z`, semver below it. A new package's `latest` is its first canary, which
+# would otherwise block the release of the same version.
+higher_version() {
+  local first="$1" second="$2"
+  if [[ "${first%%-*}" = "${second%%-*}" ]]; then
+    if [[ "$first" = *-* && "$second" != *-* ]]; then echo "$second"; return 0; fi
+    if [[ "$second" = *-* && "$first" != *-* ]]; then echo "$first"; return 0; fi
+  fi
+  printf '%s\n%s\n' "$first" "$second" | sort -V | tail -n 1
+}
+
 # Reads `latest` fresh, right before a write that would move it. Prints "ahead"
 # when the tag already sits above $2, "unknown" when the lookup failed for any
 # reason but E404 (a package never released has no latest to protect), else "ok".
@@ -243,7 +254,7 @@ latest_dist_tag_state() {
   fi
   rm -f "$err_file"
   if [[ -n "$current" ]] && [[ "$current" != "$version" ]] \
-    && [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$current" ]]; then
+    && [[ "$(higher_version "$current" "$version")" = "$current" ]]; then
     echo "ahead"
   else
     echo "ok"
@@ -400,22 +411,13 @@ for pkg_json in packages/*/package.json; do
     fi
   fi
 
-  # The registry points `latest` at a package's first-ever version whatever tag
-  # the publish names, so a canary would become the latest build of a new package.
-  # Only E404 proves the package is new; skipping on an outage would leave the
-  # other canaries pinned to a version of it that never reaches the registry.
+  # A new package's `latest` points at its first canary until the first release; apps pin exact versions.
+  # An outage must still fail: publishing blind could target a package whose state is unknown.
   if [[ "$dist_tag" = "next" ]] && [[ "$registry_lookup" = "failed" ]]; then
     echo "[fail] $name@$version: npm view failed without E404, cannot tell whether it was ever released" >&2
     failed+=("$name@$version (registry lookup failed)")
     continue
   fi
-  if [[ "$dist_tag" = "next" ]] && [[ -z "$registry_version" ]]; then
-    echo "[skip] $name@$version (not on npm yet, its first publish goes through the release train)" >&2
-    echo "::warning::$name has no release on npm yet; the canary skips it, so canary packages depending on it stay uninstallable until the release train ships it" >&2
-    skipped=$((skipped + 1))
-    continue
-  fi
-
   echo "[publish] $name@$version (registry has '${registry_version:-<none>}')" >&2
   # Wir packen via `bun pm pack` (rewrited workspace:* → echte Versionen) und
   # publishen die Tarball via `npm publish` (für OIDC + provenance). Direkt

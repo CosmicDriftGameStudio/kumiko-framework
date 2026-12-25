@@ -1,16 +1,16 @@
 ---
 status: reference
 verified: 2026-11-17
-evidence: "packages/*/package.json (17 directories, none private); .changeset/config.json fixed group"
+evidence: "packages/*/package.json (25 directories, none private); .changeset/config.json fixed group"
 ---
 
 # Package set
 
-The framework repo holds 17 package directories, all released in one lockstep version
+The framework repo holds 25 package directories, all released in one lockstep version
 group (`.changeset/config.json`). The five former re-export shims are gone; this page lists
 where their code lives now.
 
-## Real packages (17)
+## Real packages (25)
 
 | Package | Purpose |
 | --- | --- |
@@ -31,6 +31,14 @@ where their code lives now.
 | `@cosmicdrift/kumiko-locale-fr` | Opt-in UI and mail copy (French) |
 | `@cosmicdrift/kumiko-locale-it` | Opt-in UI and mail copy (Italian) |
 | `@cosmicdrift/kumiko-samples` | Packaged source of recipes and sample apps |
+| `@cosmicdrift/kumiko-ai-foundation` | LLM, transcription and speech provider abstraction, AI connections and metering |
+| `@cosmicdrift/kumiko-ai-agent` | Tool-loop agent: streamed turns, clarifying questions, approve/reject proposals, web chat |
+| `@cosmicdrift/kumiko-ai-tasks` | Single-call AI tasks: `/extract` document data, `/triage` inbound messages |
+| `@cosmicdrift/kumiko-ai-pipeline` | Tenant-editable per-step policy for AI pipelines defined in code |
+| `@cosmicdrift/kumiko-ai-provider-anthropic` | Anthropic provider plugin for ai-foundation |
+| `@cosmicdrift/kumiko-ai-provider-openai-compat` | Provider plugin for OpenAI-compatible chat completion APIs |
+| `@cosmicdrift/kumiko-prompt-store` | Versioned prompt templates with rollback and an active-version resolver |
+| `@cosmicdrift/kumiko-oauth-server` | OAuth 2.1 authorization server for MCP clients |
 
 ## Removed packages (5)
 

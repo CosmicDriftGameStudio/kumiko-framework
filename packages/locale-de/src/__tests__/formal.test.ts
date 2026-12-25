@@ -16,7 +16,7 @@ const duFormRegex = /\b(du|dich|dir|dein\w*|Du|Dich|Dir|Dein\w*)\b/;
 // sentence-initial verbs are checked; formal forms (verb followed by "Sie") don't match
 // because the regex requires the bare imperative followed by a non-letter.
 const informalImperativeRegex =
-  /(^|[.!?]\s+)(Gib|Wähle|Speichere|Klicke|Bestätige|Fordere|Scanne|Kopiere|Lege|Melde|Versuche|Prüfe|Öffne|Setze|Trage|Nutze|Verwende|Wende)(?![\p{L}])/u;
+  /(^|[.!?]\s+)(Bitte\s+)?(Gib|Wähle|Speichere|Klicke|Bestätige|Fordere|Scanne|Kopiere|Lege|Melde|[Vv]ersuche?|Prüfe|Öffne|Setze|Trage|Nutze|Verwende|Wende|[Ff]ormuliere|Halte|Frag|Ändere)(?![\p{L}])/u;
 
 // The default bundle is du throughout; extend the allowlist only for genuine
 // 3rd-person "Sie" referring to a noun.

@@ -1,6 +1,7 @@
 {
   "format": 1,
   "perFile": {
+    "packages/ai-agent/src/web/turn-cards.tsx": 1,
     "packages/bundled-features/src/auth-email-password/web/login-screen.tsx": 1,
     "packages/bundled-features/src/auth-mfa/handlers/verify.write.ts": 1,
     "packages/bundled-features/src/config/handlers/set.write.ts": 1,

@@ -42,11 +42,15 @@ You write no second app for the phone. An empty app shell fetches the schema fro
 
 Lists, forms, sheets, dialogs, record pages and dark mode run natively. A hand-built screen gets a native version or an "Open on the web" page. Published since 0.428.0 as `@cosmicdrift/kumiko-renderer/native`, `/native-ios` and `/native-android`. What runs natively per screen and field type is on [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/), the way to a run on a device in [Kumiko mobile version](https://docs.kumiko.rocks/en/guides/mobile-version/).
 
-### AI assistant (Kumiko Enterprise)
+### AI assistant
 
 The assistant proposes a plan, a person reviews each step, and nothing runs before approval. Each step shows a traffic light, the assistant keeps working in the background with one member's rights, rebuilds document templates from a PDF and lists every AI call with its cache share. Example: the Veridom inbox turns a tenant's mail into a case, a tradesperson order and a reply.
 
 ![Veridom inbox: an incoming mail, the AI's plan with one light per step](docs/readme/ai-assistant-veridom-inbox.jpg)
+
+### AI packages under MIT
+
+Eight packages bring AI features into an app. AI foundation and providers: `@cosmicdrift/kumiko-ai-foundation` with `-ai-provider-anthropic` and `-ai-provider-openai-compat` handles model connections and AI calls. Agent: `@cosmicdrift/kumiko-ai-agent` is an assistant that proposes actions and runs them after approval. Tasks and pipeline: `-ai-tasks` extracts and triages, `-ai-pipeline` chains steps with trial runs. Prompt store: `-prompt-store` keeps versioned prompts. OAuth server: `-oauth-server` signs in MCP clients. Start with [AI wiring](docs/guides/ai-wiring.md) and the recipes [ai-agent-basic](samples/recipes/ai-agent-basic), [ai-triage](samples/recipes/ai-triage) and [field-service-mobile](samples/recipes/field-service-mobile).
 
 ### Timeline Murder: an AI pipeline on Kumiko
 
