@@ -100,7 +100,7 @@ function DrawerFormLayout(props: FormProps): ReactNode {
       {(actions !== undefined || secondaryActions !== undefined) && (
         <div
           data-testid={testId !== undefined ? `${testId}-footer` : undefined}
-          className="flex h-16 shrink-0 items-center justify-end gap-2 border-t border-border px-6"
+          className="flex h-16 shrink-0 items-center justify-end gap-2 border-t border-border px-6 max-sm:[&>button:only-of-type]:flex-1"
         >
           {secondaryActions}
           {actions}

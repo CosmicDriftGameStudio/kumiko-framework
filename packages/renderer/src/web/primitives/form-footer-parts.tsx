@@ -116,7 +116,7 @@ export function renderPrimaryActionsGroup(model: FormFooterModel): ReactNode {
       className={cn(
         "flex items-center gap-2",
         pinned
-          ? "shrink-0 max-md:[&>button]:min-h-11 max-sm:only:flex-1 max-sm:only:[&>button:only-child]:flex-1"
+          ? "shrink-0 max-md:[&>button]:min-h-11"
           : "flex-wrap max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11 sm:ml-auto",
         // Below sm (640px): pin only the primary action to the viewport
         // bottom instead of normal flow, so a virtual keyboard shrinking
