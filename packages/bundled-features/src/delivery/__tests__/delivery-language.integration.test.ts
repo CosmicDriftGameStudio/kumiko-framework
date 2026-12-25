@@ -244,7 +244,7 @@ describe("an app without a default language", () => {
 
     test("gives its reason in the language of the person", async () => {
       expect((await mailOf(TERM)).note?.reason).toBe(
-        "Du bekommst diese E-Mail, weil „Fristen“ per E-Mail kommt.",
+        "Du bekommst diese E-Mail, weil sie in deinen Mitteilungen eingeschaltet ist.",
       );
     });
 

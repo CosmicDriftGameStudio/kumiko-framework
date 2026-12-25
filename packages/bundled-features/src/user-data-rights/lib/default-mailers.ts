@@ -24,6 +24,7 @@ import type {
 import { hasMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   buildChannelContext,
   collectChannels,
@@ -106,7 +107,15 @@ export function makeDefaultExportReadyEmail(
       data: {
         appName: defaults.appName,
         actionUrl: args.downloadUrl,
-        validUntil: formatGdprMailTimestamp(args.expiresAt),
+        validUntil: formatGdprMailTimestamp(args.expiresAt, locale, args.userTimeZone ?? undefined),
+        accountEmail: args.userEmail,
+        ...(args.requestedAt !== undefined && {
+          requestedAt: formatGdprMailTimestamp(
+            args.requestedAt,
+            locale,
+            args.userTimeZone ?? undefined,
+          ),
+        }),
       },
     });
   };
@@ -122,7 +131,17 @@ export function makeDefaultExportFailedEmail(
     await notifyImmediately(notifyFor(args.tenantId), type, {
       to: args.userId,
       locale,
-      data: { appName: defaults.appName },
+      data: {
+        appName: defaults.appName,
+        accountEmail: args.userEmail,
+        ...(args.requestedAt !== undefined && {
+          requestedAt: formatGdprMailTimestamp(
+            args.requestedAt,
+            locale,
+            args.userTimeZone ?? undefined,
+          ),
+        }),
+      },
     });
   };
 }
@@ -139,7 +158,17 @@ export function makeDefaultDeletionRequestedEmail(
       locale,
       data: {
         appName: defaults.appName,
-        deletionDate: formatGdprMailTimestamp(args.gracePeriodEnd),
+        deletionDate: formatGdprMailTimestamp(
+          args.gracePeriodEnd,
+          locale,
+          args.userTimeZone ?? undefined,
+        ),
+        accountEmail: args.userEmail,
+        requestedAt: formatGdprMailTimestamp(
+          Temporal.Now.instant().toString(),
+          locale,
+          args.userTimeZone ?? undefined,
+        ),
         ...(args.cancelUrl !== undefined
           ? { cancelUrl: args.cancelUrl }
           : { signInToCancel: "true" }),
@@ -154,6 +183,7 @@ export function makeDefaultDeletionRequestedEmail(
 export type DeletionVerificationMailArgs = {
   readonly email: string;
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
   readonly verifyUrl: string;
   readonly expiresAt: string;
 };
@@ -174,7 +204,8 @@ export async function sendDefaultDeletionVerificationEmail(
     data: {
       appName: defaults.appName,
       actionUrl: args.verifyUrl,
-      validUntil: formatGdprMailTimestamp(args.expiresAt),
+      validUntil: formatGdprMailTimestamp(args.expiresAt, locale, args.userTimeZone ?? undefined),
+      accountEmail: args.email,
     },
   });
 }
@@ -225,7 +256,12 @@ export function makeDefaultDeletionExecutedEmail(
           locale,
           variables: {
             appName: defaults.appName,
-            executedAt: formatGdprMailTimestamp(args.executedAt),
+            executedAt: formatGdprMailTimestamp(
+              args.executedAt,
+              locale,
+              args.userTimeZone ?? undefined,
+            ),
+            accountEmail: args.userEmail,
           },
         },
       },

@@ -14,7 +14,10 @@ import { documentDesignerClient } from "../client-plugin.tsx";
 const translations = mergeTranslations(
   mergeTranslations(kumikoDefaultTranslations, textBlocksClient().translations ?? {}),
   mergeTranslations(documentDesignerClient().translations ?? {}, {
-    en: { "moneyHorse:template.creditSchedule.title": "Credit repayment schedule" },
+    en: {
+      "moneyHorse:template.creditSchedule.title": "Credit repayment schedule",
+      "money-horse:notify.rent-due.when": "Sent when a rent becomes due.",
+    },
   }),
 );
 
@@ -96,6 +99,18 @@ describe("template overview cells", () => {
   test("a base row shows no variant label", () => {
     renderCell(TitleCell as never, { ...baseRow, title: "Base", variantsEnabled: true });
     expect(screen.queryByTestId("document-designer-variant-of")).toBeNull();
+  });
+
+  test("a mail row says when it is sent instead of showing its slug", () => {
+    renderCell(TitleCell as never, {
+      ...baseRow,
+      kind: "mail",
+      slug: "money-horse:notify:rent-due",
+      title: "Rent due",
+      usedBy: [{ feature: "money-horse", notification: "rent-due" }],
+    });
+    screen.getByText("Sent when a rent becomes due.");
+    expect(screen.queryByText("money-horse:notify:rent-due")).toBeNull();
   });
 
   test("the overridden-by cell reads the count from the row", () => {

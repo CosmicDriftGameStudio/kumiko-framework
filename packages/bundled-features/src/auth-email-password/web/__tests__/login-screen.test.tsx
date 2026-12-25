@@ -33,7 +33,7 @@ installFetchMock();
 const pageLoads = installLocationMocks();
 
 const FORGOT = /Forgot password/i;
-const UNLOCK = /Unlock account/i;
+const UNLOCK = /Account locked/i;
 
 const sessionReturning = (result: LoginResult) => signedOutSession(mock(async () => result));
 const failingSession = (reason: string) => sessionReturning({ kind: "failure", error: { reason } });
@@ -276,14 +276,11 @@ describe("links below the form", () => {
     expect(hrefOfLink(FORGOT)).toBe("/forgot-password");
   });
 
-  test("account_locked → the unlock link when its href is set", async () => {
+  test("the unlock link sits there before any failed attempt when its href is set", async () => {
     renderWithProviders(<LoginScreen unlockAccountHref="/unlock" />, {
       session: failingSession("account_locked"),
     });
 
-    submitLogin();
-
-    await waitFor(() => expect(alertText()).toContain("temporarily locked"));
     expect(hrefOfLink(UNLOCK)).toBe("/unlock");
   });
 });
@@ -300,23 +297,16 @@ describe("links the server offers through login-options", () => {
   test.each<[string, string | undefined, string, string]>([
     ["default paths", undefined, "/forgot-password", "/unlock-account"],
     ["carrying the app base path", "/admin", "/admin/forgot-password", "/admin/unlock-account"],
-  ])(
-    "offered → forgot and, after a lockout, unlock link at %s",
-    async (_case, basePath, forgotHref, unlockHref) => {
-      renderWithProviders(<LoginScreen />, {
-        session: failingSession("account_locked"),
-        basePath,
-        dispatcher: optionsDispatcher(true),
-      });
-      await screen.findByRole("link", { name: FORGOT });
-      expect(hrefOfLink(FORGOT)).toBe(forgotHref);
-
-      submitLogin();
-
-      await screen.findByRole("link", { name: UNLOCK });
-      expect(hrefOfLink(UNLOCK)).toBe(unlockHref);
-    },
-  );
+  ])("offered → forgot and unlock link at %s", async (_case, basePath, forgotHref, unlockHref) => {
+    renderWithProviders(<LoginScreen />, {
+      session: failingSession("account_locked"),
+      basePath,
+      dispatcher: optionsDispatcher(true),
+    });
+    await screen.findByRole("link", { name: FORGOT });
+    expect(hrefOfLink(FORGOT)).toBe(forgotHref);
+    expect(hrefOfLink(UNLOCK)).toBe(unlockHref);
+  });
 
   test("not offered → neither link", async () => {
     renderWithProviders(<LoginScreen />, {

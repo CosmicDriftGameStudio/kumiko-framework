@@ -36,11 +36,13 @@ const BASE_COLUMNS: readonly ListColumnSpec[] = [
   },
   {
     field: "kindGroup",
+    onlyWhenDiffering: true,
     label: i18nKey("documentDesigner.col.kind"),
     renderer: cell(DocumentDesignerCells.kind, optionTextOf("documentDesigner.kind.")),
   },
   {
     field: "origin",
+    onlyWhenDiffering: true,
     label: i18nKey("documentDesigner.col.origin"),
     renderer: cell(DocumentDesignerCells.origin, optionTextOf("documentDesigner.source.")),
   },
@@ -57,6 +59,7 @@ const BASE_COLUMNS: readonly ListColumnSpec[] = [
   },
   {
     field: "usedBy",
+    onlyWhenDiffering: true,
     label: i18nKey("documentDesigner.col.usedBy"),
     hideOnNarrow: true,
     renderer: cell(DocumentDesignerCells.usedBy),

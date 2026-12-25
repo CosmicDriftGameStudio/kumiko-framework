@@ -375,6 +375,11 @@ describe("actionForm load", () => {
     expect(loading({ submitPrefilled: true })).not.toThrow();
   });
 
+  test("the id param of the load needs no form field", () => {
+    const load = { query: "shop:query:product:detail", idParam: "productId" };
+    expect(loading({ load }, ["productId"])).not.toThrow();
+  });
+
   test("a drawer passes only the row id: other params keys still need a form field", () => {
     expect(loading({}, ["id", "nope"])).toThrow(/params prefills "nope"/);
   });

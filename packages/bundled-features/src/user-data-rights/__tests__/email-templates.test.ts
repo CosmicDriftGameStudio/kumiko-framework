@@ -13,11 +13,11 @@ registerMailTranslations("de", localeDeBundle);
 describe("gdpr mail templates", () => {
   test("export-ready: subject keeps the appName slot, body has the link slot and button", () => {
     const template = gdprMailLocalizedTemplate("exportReady")();
-    expect(template["en"]?.meta.subject).toBe("{{appName}} — Your data export is ready");
+    expect(template["en"]?.meta.subject).toBe("{{appName}}: Your data export is ready");
     expect(template["en"]?.body).toContain('href="{{actionUrl}}"');
     expect(template["en"]?.body).toContain("Download data export");
     expect(template["en"]?.body).toContain('data-variable="validUntil"');
-    expect(template["de"]?.meta.subject).toBe("{{appName}} — Dein Datenexport ist bereit");
+    expect(template["de"]?.meta.subject).toBe("{{appName}}: Dein Datenexport ist bereit");
   });
 
   test("export-failed: informational, no link", () => {
@@ -54,8 +54,10 @@ describe("gdpr mail templates", () => {
 });
 
 describe("formatGdprMailTimestamp", () => {
-  test("formats an instant in UTC", () => {
-    expect(formatGdprMailTimestamp("2026-07-01T13:45:00Z")).toBe("2026-07-01 13:45 UTC");
+  test("formats an instant for the recipient's language and time zone", () => {
+    const iso = "2026-07-01T13:45:00Z";
+    expect(formatGdprMailTimestamp(iso, "de", "Europe/Berlin")).toBe("01.07.2026, 15:45 MESZ");
+    expect(formatGdprMailTimestamp(iso)).toContain("UTC");
   });
 
   test("falls back to the raw string when unparsable", () => {

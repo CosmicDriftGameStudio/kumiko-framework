@@ -6,6 +6,7 @@ import {
   buildFilterPayload,
   mergeReferenceFacetOptions,
   resolveProjectionFacetSpecs,
+  withoutPinnedFacet,
 } from "./list-facets.ts";
 import { namedFilterSort } from "./named-filter-facet.ts";
 import type { synthesizeProjectionEntity } from "./projection-list-shim.ts";
@@ -64,8 +65,12 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
   // entityList adapter produces, so both feed the same
   // buildFilterFacets/buildFilterPayload.
   const facetSpecs = useMemo(
-    () => resolveProjectionFacetSpecs(screen.facets, effectiveTranslate, featureName),
-    [screen.facets, effectiveTranslate, featureName],
+    () =>
+      withoutPinnedFacet(
+        resolveProjectionFacetSpecs(screen.facets, effectiveTranslate, featureName),
+        screen.filter,
+      ),
+    [screen.facets, screen.filter, effectiveTranslate, featureName],
   );
   const [projectionReferenceFacetOptions, setProjectionReferenceFacetOptions] = useState<
     Record<string, ReferenceFacetState>

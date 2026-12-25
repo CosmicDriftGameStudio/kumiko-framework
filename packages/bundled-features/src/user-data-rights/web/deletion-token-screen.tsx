@@ -2,10 +2,22 @@
 // fragment (`#token=…`, never sent to the server, so it stays out of proxy/access logs) and
 // dispatches the token handler on click.
 
-import { useDispatcher, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  useDispatcher,
+  useLocale,
+  usePrimitives,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useState } from "react";
+import { DeletionConsequences } from "./deletion-consequences.tsx";
+import { formatDate } from "./export-section-body.tsx";
 
-type Phase = "idle" | "submitting" | "success" | "missing" | "invalid" | "error";
+type Phase = "idle" | "submitting" | "success" | "missing" | "invalid" | "error" | "kept";
+
+function gracePeriodEndOf(data: unknown): string | undefined {
+  if (typeof data !== "object" || data === null || !("gracePeriodEnd" in data)) return undefined;
+  return typeof data.gracePeriodEnd === "string" ? data.gracePeriodEnd : undefined;
+}
 
 function readToken(): string {
   if (typeof window === "undefined") return "";
@@ -29,6 +41,8 @@ export type DeletionTokenScreenProps = {
   readonly copy: DeletionTokenScreenCopy;
   readonly submitVariant: "primary" | "danger";
   readonly title?: string;
+  /** Set on the confirm step only: shows the consequences box and the way to keep the account. */
+  readonly consequences?: { readonly gracePeriodDays?: number | undefined };
 };
 
 export function DeletionTokenScreen({
@@ -36,8 +50,11 @@ export function DeletionTokenScreen({
   copy,
   submitVariant,
   title,
+  consequences,
 }: DeletionTokenScreenProps): ReactNode {
   const t = useTranslation();
+  const locale = useLocale().locale();
+  const [gracePeriodEnd, setGracePeriodEnd] = useState<string>();
   const dispatcher = useDispatcher();
   const { Button, Banner, Card } = usePrimitives();
   const [token] = useState(readToken);
@@ -47,6 +64,7 @@ export function DeletionTokenScreen({
     setPhase("submitting");
     try {
       const res = await dispatcher.write(handler, { token });
+      if (res.isSuccess) setGracePeriodEnd(gracePeriodEndOf(res.data));
       setPhase(res.isSuccess ? "success" : "invalid");
     } catch {
       setPhase("error");
@@ -71,12 +89,24 @@ export function DeletionTokenScreen({
           <Banner variant="info">
             <p className="font-medium text-foreground">{t(copy.successTitle)}</p>
             <p className="mt-1">{t(copy.successBody)}</p>
+            {consequences && gracePeriodEnd !== undefined && (
+              <p className="mt-1">
+                {t("userDataRights.deletion.confirm.deletionDate", {
+                  date: formatDate(gracePeriodEnd, locale),
+                })}
+              </p>
+            )}
           </Banner>
+        ) : phase === "kept" ? (
+          <Banner variant="info">{t("userDataRights.deletion.consequences.kept")}</Banner>
         ) : phase === "missing" ? (
           <Banner variant="error">{t(copy.missingToken)}</Banner>
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{t(copy.intro)}</p>
+            {consequences && (
+              <DeletionConsequences gracePeriodDays={consequences.gracePeriodDays} />
+            )}
             {phase === "invalid" && <Banner variant="error">{t(copy.invalidToken)}</Banner>}
             {phase === "error" && <Banner variant="error">{t(copy.error)}</Banner>}
             <Button
@@ -88,6 +118,16 @@ export function DeletionTokenScreen({
             >
               {phase === "submitting" ? t(copy.submitting) : t(copy.submit)}
             </Button>
+            {consequences && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={phase === "submitting"}
+                onClick={() => setPhase("kept")}
+              >
+                {t("userDataRights.deletion.consequences.keep")}
+              </Button>
+            )}
           </>
         )}
       </div>

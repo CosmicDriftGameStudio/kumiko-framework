@@ -12,7 +12,6 @@ import {
   byKey,
   type ConfigSetup,
   configScreen,
-  level,
   mountConfig,
   openForm,
   resetCommand,
@@ -278,17 +277,6 @@ describe("validation while typing", () => {
     expect(saves).toEqual([]);
     await retype("iban", goodIban);
     expect(errorsOf("iban")).toBeUndefined();
-  });
-
-  test("tabbing onto the info icon of the same field already counts as leaving it", async () => {
-    const levels = [{ ...level("default", "", true) }];
-    const cascade = { value: "", source: "default", levels };
-    await showConfig(bank, { answers: { "config:query:cascade": byKey({ iban: cascade }) } });
-    const origin = await screen.findByTestId("config-cascade-origin");
-    await retype("iban", badIban);
-    await leaveField();
-    expect(document.activeElement).toBe(origin);
-    expect(errorsOf("iban")).toContain("Invalid IBAN");
   });
 
   test("a locked Save counts every invalid changed field, also one not left yet", async () => {

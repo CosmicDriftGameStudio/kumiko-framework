@@ -71,7 +71,7 @@ describe("projectionList search and sort", () => {
         searchable: true,
         facets: [statusFacet],
         namedFilters: [{ id: "overdue", label: "Overdue" }],
-        filter: { field: "status", op: "eq", value: "open" },
+        filter: { field: "name", op: "eq", value: "acme" },
       },
       {
         url: {
@@ -90,6 +90,16 @@ describe("projectionList search and sort", () => {
       screenFilter: true,
     });
     expect(sent.sort()).toEqual([...declared].sort());
+  });
+
+  test("a facet on the field the screen filter pins is neither offered nor sent", async () => {
+    const payloads = await open(
+      { facets: [statusFacet], filter: { field: "status", op: "eq", value: "open" } },
+      { url: { "rent-list.f.status": "open" } },
+    );
+    expect(shown.table?.filterFacets?.map(({ field }) => field) ?? []).toEqual([]);
+    expect(payloads()[0]).not.toHaveProperty("filters");
+    expect(payloads()[0]).toMatchObject({ filter: { field: "status", op: "eq", value: "open" } });
   });
 
   test("a search term in the URL is sent", async () => {

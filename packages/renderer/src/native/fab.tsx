@@ -1,5 +1,13 @@
 import { Fragment, type ReactNode, useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -19,6 +27,11 @@ export function aboveFabBottom(toastClearance: number): number {
 const ITEM_HEIGHT = 56;
 const ITEM_HEIGHT_WITH_SUBTITLE = 72;
 const ITEM_ICON_SIZE = 24;
+
+/** Whether the page has moved far enough from its top for the button to shrink. */
+export function isScrolledAway(event: NativeSyntheticEvent<NativeScrollEvent>): boolean {
+  return event.nativeEvent.contentOffset.y > 8;
+}
 
 export type FabTarget = {
   readonly key: string;
@@ -102,20 +115,21 @@ const fabStyles = createThemedStyles((colors) => {
 export function NativeFab({
   label,
   targets,
+  compact = false,
 }: {
   readonly label: string;
   readonly targets: readonly FabTarget[];
+  /** The symbol alone, while the page under it is scrolled; the label stays for screen readers. */
+  readonly compact?: boolean | undefined;
 }): ReactNode {
   const styles = useThemedStyles(fabStyles);
   const theme = useNativeTheme();
   const [open, setOpen] = useState(false);
   const toastClearance = useToastClearance();
-  const android = Platform.OS === "android";
   const [only] = targets;
   if (only === undefined) return null;
   const blocked = targets.length === 1 && only.disabled === true;
-  const tonal = android && theme.brandLook !== true;
-  const contentColor = tonal ? theme.onPrimaryContainer : mainButtonColors(theme).label;
+  const contentColor = mainButtonColors(theme).label;
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -135,14 +149,20 @@ export function NativeFab({
           styles.fab,
           blocked && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
-          { backgroundColor: tonal ? theme.primaryContainer : mainButtonColors(theme).fill },
+          { backgroundColor: mainButtonColors(theme).fill },
         ]}
       >
-        <ControlSymbol name="plus" size={24} color={contentColor} />
-        <Text numberOfLines={1} style={[styles.fabLabel, { color: contentColor }]}>
-          {/* `label` may carry the reason a single action is blocked, which is for screen readers. */}
-          {targets.length === 1 ? only.label : label}
-        </Text>
+        <ControlSymbol
+          name={(targets.length === 1 ? only.iconKey : undefined) ?? "plus"}
+          size={24}
+          color={contentColor}
+        />
+        {compact ? null : (
+          <Text numberOfLines={1} style={[styles.fabLabel, { color: contentColor }]}>
+            {/* `label` may carry the reason a single action is blocked, which is for screen readers. */}
+            {targets.length === 1 ? only.label : label}
+          </Text>
+        )}
       </Pressable>
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>

@@ -19,6 +19,10 @@ export type MailEditorBodyProps = {
   readonly locale: string;
   readonly locales: readonly string[];
   readonly title: string;
+  /** When the mail goes out, in words; null when the owning feature says nothing. */
+  readonly occasion: string | null;
+  readonly moreOpen: boolean;
+  readonly onMoreOpenChange: (open: boolean) => void;
   readonly isSystemAdmin: boolean;
   readonly row: TemplateRowView | null;
   readonly systemVersion: number | null;

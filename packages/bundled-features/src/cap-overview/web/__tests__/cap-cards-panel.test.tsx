@@ -12,7 +12,7 @@ import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { CapUsageTone, CapUsageWithMeta } from "../../types.ts";
+import type { CapUsageWithMeta } from "../../types.ts";
 import { CapCardsPanel } from "../cap-cards-panel.tsx";
 import { CapOverviewContracts } from "../constants.ts";
 
@@ -188,18 +188,6 @@ describe("CapCardsPanel", () => {
     screen.getByText("Literal text");
   });
 
-  test.each<[CapUsageTone, number, string, string]>([
-    ["default", 12, "12%", "muted"],
-    ["warn", 80, "80%", "warn"],
-    ["danger", 99, "99%", "critical"],
-  ])("maps the %s tone to its StatusBadge tone", (tone, percent, badge, statusTone) => {
-    setRows(capRow({ tone, percent }));
-
-    renderPanel();
-
-    expect(screen.getByText(badge).getAttribute("data-tone")).toBe(statusTone);
-  });
-
   test("empty rows without loading show the empty state and no cards", () => {
     renderPanel();
 
@@ -250,16 +238,13 @@ describe("CapCardsPanel", () => {
     expect(screen.getAllByTestId("cap-card")).toHaveLength(1);
   });
 
-  test("a measured limited cap shows the remaining amount, formatted by unit", () => {
-    setRows(
-      capRow({ id: "plain", label: "Seats", used: 2, limit: 20 }),
-      capRow({ id: "storage", label: "Storage", used: 1024, limit: 5120, unit: "mb" }),
-    );
+  test("a cap below its limit shows no remaining line", () => {
+    setRows(capRow({ id: "plain", label: "Seats", used: 2, limit: 20 }));
 
     renderPanel();
 
-    const remaining = screen.getAllByTestId("cap-card-remaining").map((node) => node.textContent);
-    expect(remaining).toEqual(["18 left", "4 GB left"]);
+    screen.getByText("2 / 20");
+    expect(screen.queryByText("None left")).toBeNull();
   });
 
   test("a cap at or over its limit shows the none-left text", () => {
@@ -267,7 +252,7 @@ describe("CapCardsPanel", () => {
 
     renderPanel();
 
-    expect(screen.getByTestId("cap-card-remaining").textContent).toBe("None left");
+    screen.getByText("None left");
   });
 
   test("unlimited and not-included caps have no remaining line", () => {
@@ -276,7 +261,7 @@ describe("CapCardsPanel", () => {
     renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
-    expect(screen.queryByTestId("cap-card-remaining")).toBeNull();
+    expect(screen.queryByText("None left")).toBeNull();
   });
 
   test("capKeys adds a view-all link to the my-caps screen, no capKeys adds none", () => {
@@ -360,7 +345,7 @@ describe("CapCardsPanel", () => {
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     screen.getByText("3 / 10");
     screen.getByTestId("cap-usage-not-measured");
-    expect(screen.getAllByTestId("cap-usage-bar")).toHaveLength(1);
+    expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
   });
 
   test("an unlimited cap (limit: null) shows the raw used count, no denominator, no percent badge, no bar", () => {
@@ -368,7 +353,7 @@ describe("CapCardsPanel", () => {
 
     renderPanel();
 
-    expect(screen.getByTestId("cap-card").textContent).toContain("165");
+    expect(screen.getByTestId("cap-card").textContent).toContain("cap-overview.cards.unlimited");
     for (const absent of ["165 / null", "165 / 0", "null%", "0%"]) {
       expect(screen.queryByText(absent)).toBeNull();
     }
@@ -384,8 +369,8 @@ describe("CapCardsPanel", () => {
 
     renderPanel();
 
-    expect(cardAt(0)?.textContent).toContain("7");
-    expect(cardAt(0)?.textContent).not.toMatch(/unlimited|\/|%|left|null/i);
+    expect(cardAt(0)?.textContent).toContain("cap-overview.cards.unlimited");
+    expect(cardAt(0)?.textContent).not.toMatch(/\/|%|left|null/i);
     expect(cardAt(0)?.querySelector("[data-testid='cap-usage-bar']")).toBeNull();
     expect(cardAt(1)?.textContent).toContain("30");
     expect(cardAt(1)?.textContent).toContain("100");
@@ -401,9 +386,8 @@ describe("CapCardsPanel", () => {
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     screen.getByText("3 / 10");
-    screen.getByText("30%");
-    expect(screen.getAllByTestId("cap-usage-bar")).toHaveLength(1);
-    expect(cardAt(1)?.textContent).toContain("165");
+    expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
+    expect(cardAt(1)?.textContent).toContain("cap-overview.cards.unlimited");
     expect(screen.queryByText("165 / null")).toBeNull();
     expect(screen.queryByText("null%")).toBeNull();
   });
@@ -454,6 +438,6 @@ describe("CapCardsPanel", () => {
 
     expect(cardAt(0)?.textContent).toMatch(/1\.5.GB \/ 100.GB/);
     expect(cardAt(1)?.textContent).toContain("1,500 / 150,000");
-    expect(cardAt(2)?.textContent).toMatch(/2.GB/);
+    expect(cardAt(2)?.textContent).toContain("cap-overview.cards.unlimited");
   });
 });

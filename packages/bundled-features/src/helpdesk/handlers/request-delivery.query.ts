@@ -98,7 +98,8 @@ export function createRequestDeliveryQuery(opts: HelpdeskOptions) {
       const { id } = event.payload;
       const request = await requestExecutor.detail({ id }, platformActor(), db);
       if (!request) throw new NotFoundError(HELPDESK_REQUEST_ENTITY, id);
-      const replies = await listRepliesOf(db, id);
+      // The reporter writing back goes to the admins only, not out to the reporter.
+      const replies = (await listRepliesOf(db, id)).filter((reply) => !reply.fromReporter);
       const replyInAppKeys = replies.map((reply) => helpdeskIdempotencyKeys.replyInApp(reply.id));
       const attempts = await loadAttemptsByKey(ctx, event.user, [
         helpdeskIdempotencyKeys.admins(id),

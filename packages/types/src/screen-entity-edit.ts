@@ -709,6 +709,8 @@ type EditWriteFormShared = EditSectionShared & {
   readonly fieldDefs: Readonly<Record<string, FieldDefinition>>;
   /** Entity whose file fields of the same name this form's file fields upload as, so a handler saving them through that entity's executor binds the upload. Required when `fieldDefs` has a file, image, files or images field; the entity must declare a file field of that name. */
   readonly uploadEntity?: string;
+  /** Instead of `uploadEntity`: the QN of an actionForm screen whose file fields of the same name the uploads stay pending under, for a handler that takes them over itself. */
+  readonly uploadScreen?: string;
   /** Rendered fields, in order — same shape as `EditFieldsSection.fields`.
    *  Every referenced field must have an entry in `fieldDefs`. */
   readonly fields: readonly EditFieldSpec[];

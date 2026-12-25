@@ -14,8 +14,8 @@ export function CapUsageBar({
   showLabel = true,
 }: {
   readonly usage: CapUsage;
-  // The cap-cards-panel StatCard already shows used/limit as its headline
-  // value — the bar's own label would just repeat it there.
+  // cap-cards-panel already shows used/limit itself,
+  // the bar's own label would repeat it there.
   readonly showLabel?: boolean;
 }): ReactNode {
   const { Progress, Text } = usePrimitives();

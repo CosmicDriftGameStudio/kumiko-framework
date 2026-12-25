@@ -9,7 +9,8 @@
 import type { NotifyFn } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
-import { type AuthMailLocale, tokenMailExpiry } from "./email-templates.ts";
+import { type InviteSender, inviteIntroPart, isExplainedInviteRole } from "../shared/index.ts";
+import { type AuthMailLocale, formatDuration, tokenMailExpiry } from "./email-templates.ts";
 import { authMailTemplateLocale } from "./mail-notifications.ts";
 import { isSafeReturnPath, RETURN_TO_QUERY_PARAM } from "./web/return-path.ts";
 
@@ -36,12 +37,17 @@ export type MagicLinkMailParams = {
   readonly locale?: AuthMailLocale;
   readonly issuedAt?: string;
   readonly timeZone?: string;
-  // Invite mails name the role the recipient is invited as.
+  // Invite mails name the role the recipient is invited as, and who invites into which company.
   readonly role?: string;
+  /** The role's translated name in the mail's locale; without one the mail names no role. */
+  readonly roleName?: (locale: string) => string | undefined;
+  readonly inviterName?: string;
+  readonly companyName?: string;
   /** Page the landing page should lead to afterwards; an unsafe value is left out of the link. */
   readonly returnTo?: string;
   /** Signup activation only: fills the template's consent note. */
   readonly marketingConsent?: boolean;
+  readonly lockoutDurationMinutes?: number;
 };
 
 export function resolveAppUrl(
@@ -60,6 +66,29 @@ export function appendTokenAndReturnTo(
   if (isSafeReturnPath(returnTo)) query.set(RETURN_TO_QUERY_PARAM, returnTo);
   const sep = appUrl.includes("?") ? "&" : "?";
   return `${appUrl}${sep}${query.toString()}`;
+}
+
+function inviteMailSentences(
+  locale: string,
+  role: string,
+  roleName: string | undefined,
+  sender: InviteSender,
+): Record<string, string> {
+  const intro = mailT(locale, `auth.mail.invite.${inviteIntroPart(sender)}`, {
+    ...(sender.inviterName !== undefined && { inviter: sender.inviterName }),
+    ...(sender.companyName !== undefined && { company: sender.companyName }),
+  });
+  return {
+    // Only stored app templates still use the bare role.
+    role: roleName ?? role,
+    inviteIntro:
+      roleName === undefined
+        ? intro
+        : `${intro} ${mailT(locale, "auth.mail.invite.roleName", { role: roleName })}`,
+    ...(isExplainedInviteRole(role) && {
+      roleExplanation: mailT(locale, `auth.mail.invite.role.${role}`),
+    }),
+  };
 }
 
 export async function dispatchMagicLinkMail(
@@ -90,6 +119,13 @@ export async function dispatchMagicLinkMail(
     },
     templateLocale,
   );
+  const invite =
+    params.role === undefined
+      ? {}
+      : inviteMailSentences(templateLocale, params.role, params.roleName?.(templateLocale), {
+          inviterName: params.inviterName,
+          companyName: params.companyName,
+        });
   await notify(spec.notificationType, {
     route: { email: params.email },
     data: {
@@ -104,7 +140,11 @@ export async function dispatchMagicLinkMail(
       ),
       validFor,
       validUntil,
-      ...(params.role !== undefined && { role: params.role }),
+      accountEmail: params.email,
+      ...(params.lockoutDurationMinutes !== undefined && {
+        lockDuration: formatDuration(params.lockoutDurationMinutes * 60_000, templateLocale),
+      }),
+      ...invite,
       ...(params.marketingConsent === true && {
         consentNote: mailT(templateLocale, "auth.mail.activation.consentNote"),
       }),

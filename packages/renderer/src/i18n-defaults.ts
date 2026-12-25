@@ -49,6 +49,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
 
     "kumiko.field.dateField.choose": "Choose date",
     "kumiko.field.open-calendar": "Open calendar",
+    "kumiko.field.password.show": "Show characters",
+    "kumiko.field.password.hide": "Hide characters",
     "kumiko.field.dateField.placeholderYear": "Y",
     "kumiko.field.dateField.placeholderMonth": "M",
     "kumiko.field.dateField.placeholderDay": "D",
@@ -278,6 +280,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.row.collapse": "Collapse {title}",
     "kumiko.list.row.expand-all": "Expand all",
     "kumiko.list.row.collapse-all": "Collapse all",
+    "kumiko.list.arrange.start": "Sort",
     "kumiko.list.arrange.moved": "“{label}” moved",
     "kumiko.list.arrange.joined": "“{label}” now belongs to “{parent}”",
     "kumiko.list.arrange.handle": "Move {label}",
@@ -503,6 +506,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.nav.search": "Search navigation…",
     "kumiko.nav.provider-error": "Could not load this section.",
     "kumiko.native.menu": "Menu",
+    "kumiko.native.more": "More",
     "kumiko.native.gaps.none": "No gaps on this screen.",
     "kumiko.native.gaps.some": "Not native yet ({count}): {names}",
     "kumiko.native.screenCrashed": "The screen crashed: {message}",
@@ -513,6 +517,19 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.loadFailed": "The app could not be loaded. Check that the server is running.",
     "kumiko.native.signOut": "Sign out",
     "kumiko.native.notifications.pushGroupAlarm": "Alarms on your devices",
+    "kumiko.native.notifications.state.ready": "This phone is ready",
+    "kumiko.native.notifications.state.readyLead":
+      "An alarm arrives here. Try it with the test alarm below.",
+    "kumiko.native.notifications.state.silent": "This phone stays silent",
+    "kumiko.native.notifications.state.off": "Notifications from {app} are off on this phone.",
+    "kumiko.native.notifications.state.notSignedUp": "It is not signed up for alarms.",
+    "kumiko.native.notifications.state.signUp": "Sign up this phone",
+    "kumiko.native.notifications.state.signUpFailed":
+      "That did not work. Check your connection and try again.",
+    "kumiko.native.notifications.state.switchedOff": "You switched the alarms off.",
+    "kumiko.native.notifications.state.switchOn": "Switch alarms on",
+    "kumiko.native.notifications.state.from": "Alarms arrive on this phone from {date}.",
+    "kumiko.native.notifications.state.signedUp": "This phone is already signed up.",
     "kumiko.native.notifications.accountHint.alarm.one": "1 device without alarms",
     "kumiko.native.notifications.accountHint.alarm.many": "{count} devices without alarms",
     "kumiko.native.notifications.device.alarm.on": "Alarms allowed",
@@ -753,8 +770,13 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.mfa.title": "Verification code",
     "kumiko.native.mfa.hint":
       "Enter the code from your authenticator app or from the email we sent you.",
+    "kumiko.native.mfa.emailHint": "We sent the code to {email}.",
+    "kumiko.native.mfa.totpHint": "Open your authenticator app and enter the code.",
     "kumiko.native.mfa.code": "Code",
     "kumiko.native.mfa.submit": "Verify",
+    "kumiko.native.mfa.resend": "Send again",
+    "kumiko.native.mfa.resent": "A new code is on its way.",
+    "kumiko.native.mfa.resendTooSoon": "Wait a moment before asking for a new code.",
     "kumiko.native.mfa.useRecovery": "Use a recovery code",
     "kumiko.native.mfa.recoveryTitle": "Recovery code",
     "kumiko.native.mfa.recoveryHint":
@@ -800,20 +822,23 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.session-expired": "Your session has expired. Please sign in again.",
     "kumiko.native.signIn.email": "Email",
     "kumiko.native.signIn.password": "Password",
+    "kumiko.native.signIn.showPassword": "Show password",
+    "kumiko.native.signIn.hidePassword": "Hide password",
     "kumiko.native.signIn.submit": "Sign in",
     "kumiko.native.signIn.wrongCredentials": "Email or password is wrong.",
     "kumiko.native.signIn.noMembership": "This account has no access to this app.",
     "kumiko.native.signIn.accountLocked": "The account is locked. Try again later.",
+    "kumiko.native.signIn.accountLockedRetry": "The account is locked. Try again in {minutes} min.",
     "kumiko.native.signIn.rateLimited": "Too many attempts. Wait a moment and try again.",
     "kumiko.native.signIn.mfaRequired":
       "This account requires two-step verification. The shell cannot ask for the code yet.",
-    "kumiko.native.signIn.unexpected": "Signing in failed. Check that the server is running.",
+    "kumiko.native.signIn.unexpected":
+      "Signing in did not work. Check your internet connection and try again.",
     "kumiko.native.signIn.forgotPassword": "Forgot password?",
     "kumiko.native.signIn.signUp": "Sign up for free",
     "kumiko.native.signIn.unlockAccount": "Unlock account",
     "kumiko.native.emailRequest.signUp.title": "Create account",
-    "kumiko.native.emailRequest.signUp.intro":
-      "We'll send an activation link to this email. You set your password there.",
+    "kumiko.native.emailRequest.signUp.intro": "We send you a link to set your password.",
     "auth.signup.marketingConsent": "Tips and offers by email (optional, unsubscribe any time)",
     "kumiko.native.emailRequest.resetPassword.title": "Reset password",
     "kumiko.native.emailRequest.resetPassword.intro":
@@ -838,7 +863,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.emailRequest.done": "Go to sign in",
     "kumiko.native.emailRequest.haveAccount": "Already have an account?",
     "kumiko.native.changePassword.intro":
-      "Afterwards you sign in again with the new password, on every device.",
+      "Afterwards you sign in again everywhere, on this phone too. Until then no notifications arrive here.",
     "kumiko.native.changePassword.current": "Current password",
     "kumiko.native.changePassword.new": "New password",
     "kumiko.native.changePassword.repeat": "Repeat new password",
@@ -977,6 +1002,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.editor.device.mobile": "Mobile 375 px",
     "kumiko.editor.device.desktop": "Desktop",
 
+    "kumiko.config.savesImmediately": "Changes are saved right away.",
     "kumiko.config.source.user": "Your value",
     "kumiko.config.source.tenant": "Tenant",
     "kumiko.config.source.system": "Platform",
@@ -1016,7 +1042,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.copy.copy": "Copy",
     "kumiko.copy.copied": "Copied",
 
-    "kumiko.secretMint.title": "Your new secret",
+    "kumiko.secretMint.title": "Your new credentials",
     "kumiko.secretMint.warning":
       "Copy this now — it is shown only this once and cannot be retrieved later.",
     "kumiko.secretMint.confirm": "I have copied it",

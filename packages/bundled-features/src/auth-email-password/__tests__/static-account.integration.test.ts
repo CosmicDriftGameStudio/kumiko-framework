@@ -110,7 +110,7 @@ test("an invitation can be looked up until a new account accepts it", async () =
 
   expect(await fetchInviteInfo(token)).toEqual({
     kind: "success",
-    data: { email, hasAccount: false },
+    data: { email, hasAccount: false, role: "Editor", companyName: "Stored tenant" },
   });
   expect(await acceptInviteWithNewAccount(token, NEW_PASSWORD)).toMatchObject({
     kind: "success",

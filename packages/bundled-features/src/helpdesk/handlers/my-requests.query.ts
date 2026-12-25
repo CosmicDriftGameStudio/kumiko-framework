@@ -17,6 +17,9 @@ type ReplyRow = Awaited<ReturnType<typeof replyExecutor.list>>["rows"][number];
 
 type HelpdeskDb = ReturnType<typeof helpdeskDb>;
 
+// The answer column shows what the operators said, never the reporter's own follow-up.
+const FROM_OPERATOR = { field: "fromReporter", op: "eq", value: false } as const;
+
 async function latestRepliesOf(
   answeredRequestIds: readonly string[],
   db: HelpdeskDb,
@@ -27,7 +30,7 @@ async function latestRepliesOf(
       ? undefined
       : await replyExecutor.list(
           {
-            filters: [{ field: "requestId", op: "in", value: answeredRequestIds }],
+            filters: [{ field: "requestId", op: "in", value: answeredRequestIds }, FROM_OPERATOR],
             sort: "sentAt",
             sortDirection: "desc",
             limit: MAX_LIST_LIMIT,
@@ -50,7 +53,7 @@ async function latestRepliesOf(
     async (requestId) => {
       const latest = await replyExecutor.list(
         {
-          filter: { field: "requestId", op: "eq", value: requestId },
+          filters: [{ field: "requestId", op: "eq", value: requestId }, FROM_OPERATOR],
           sort: "sentAt",
           sortDirection: "desc",
           limit: 1,

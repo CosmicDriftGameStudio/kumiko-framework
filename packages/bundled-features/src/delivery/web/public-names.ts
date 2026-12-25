@@ -40,6 +40,7 @@ export const DeliveryQueries = {
   attemptsByKeys: "delivery:query:attempts-by-keys",
   optedInUserIds: "delivery:query:opted-in-user-ids",
   unsubscribePageChrome: "delivery:query:unsubscribe-page-chrome",
+  unsubscribePageLinks: "delivery:query:unsubscribe-page-links",
   notificationSettings: "delivery:query:notification-settings",
   teamNotificationSettings: "delivery:query:team-notification-settings",
   unsubscribePlan: "delivery:query:unsubscribe-plan",

@@ -139,6 +139,7 @@
     "./shared/acknowledged-system-db": "./src/shared/acknowledged-system-db.ts",
     "./shared/fresh-sign-in": "./src/shared/fresh-sign-in.ts",
     "./shared/refuse-token-session": "./src/shared/refuse-token-session.ts",
+    "./shared/tenant-created-seed-hook": "./src/shared/tenant-created-seed-hook.ts",
     "./delivery": "./src/delivery/index.ts",
     "./documents": "./src/documents/index.ts",
     "./delivery/web": "./src/delivery/web/index.ts",
@@ -718,6 +719,10 @@
       "./shared/refuse-token-session": {
         "types": "./dist/shared/refuse-token-session.d.ts",
         "default": "./dist/shared/refuse-token-session.js"
+      },
+      "./shared/tenant-created-seed-hook": {
+        "types": "./dist/shared/tenant-created-seed-hook.d.ts",
+        "default": "./dist/shared/tenant-created-seed-hook.js"
       },
       "./delivery": {
         "types": "./dist/delivery/index.d.ts",

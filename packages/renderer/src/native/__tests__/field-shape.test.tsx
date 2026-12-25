@@ -54,24 +54,15 @@ describe("NativeField as a grouped row", () => {
     expect(box === null ? "" : getComputedStyle(box).paddingLeft).toBe("16px");
   });
 
-  test("a changed line stays a row and carries the changed marker beside its name", () => {
+  test("a changed line stays a row under its plain name", () => {
     render(
       <NativeField id="title" label="Titel" testId="f-title" changed>
         <NativeInput kind="text" id="title" name="title" value="x" onChange={noop} />
       </NativeField>,
     );
     screen.getByRole("textbox", { name: "Titel" });
-    expect(screen.getByTestId("f-title-changed").textContent).toContain("changed");
+    expect(screen.queryByTestId("f-title-changed")).toBeNull();
     expect(screen.getAllByText("Titel")).toHaveLength(1);
-  });
-
-  test("a changed multi-line input still shows the changed marker", () => {
-    render(
-      <NativeField id="body" label="Beschreibung" testId="f-body" changed>
-        <NativeInput kind="textarea" id="body" name="body" value="x" onChange={noop} />
-      </NativeField>,
-    );
-    expect(screen.getAllByTestId("f-body-changed")).toHaveLength(1);
   });
 
   test("a tap on the name puts the cursor into the line", async () => {
@@ -303,6 +294,7 @@ describe("a multi-select shown as checkboxes", () => {
               }}
               id="events"
               options={[
+                ...["c", "d", "e", "f", "g"].map((value) => ({ value, label: value })),
                 { value: "a", label: "Eröffnet" },
                 { value: "b", label: "Geschlossen" },
               ]}

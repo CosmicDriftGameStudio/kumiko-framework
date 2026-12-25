@@ -14,7 +14,7 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, mainButtonColors } from "./palette.ts";
 import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -36,13 +36,13 @@ const barStyles = createThemedStyles((colors) =>
       marginRight: 8,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: colors.primary,
+      backgroundColor: mainButtonColors(colors).fill,
     },
     filledDestructive: { backgroundColor: colors.destructive },
     filledLabel: {
       fontSize: 14,
       fontWeight: "500",
-      color: colors.primaryForeground,
+      color: mainButtonColors(colors).label,
       ...fontFamilyStyle(colors.fontFamily),
     },
     icon: {
@@ -54,8 +54,10 @@ const barStyles = createThemedStyles((colors) =>
     dim: { opacity: 0.4 },
     actions: { flexDirection: "row", alignItems: "center" },
     besideSystemIcons: { transform: [{ translateY: SYSTEM_ICON_OFFSET }] },
+    destructiveLabel: { color: colors.destructiveForeground },
     barTitle: {
-      fontSize: 22,
+      fontSize: 20,
+      lineHeight: 24,
       color: colors.foreground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
@@ -90,7 +92,9 @@ export function BarMainButton({
         button.disabled === true && styles.dim,
       ]}
     >
-      <Text style={styles.filledLabel}>{button.label}</Text>
+      <Text style={[styles.filledLabel, button.destructive === true && styles.destructiveLabel]}>
+        {button.label}
+      </Text>
     </Pressable>
   );
 }
@@ -233,7 +237,7 @@ function BarMenus({
 }): ReactNode {
   const styles = useThemedStyles(barStyles);
   return (
-    <View style={[styles.actions, styles.besideSystemIcons]}>
+    <View style={styles.actions}>
       {buttons.map((button) => {
         if (button.menu !== undefined) {
           return (
@@ -253,21 +257,39 @@ function BarMenus({
   );
 }
 
-/** The cross at the left of a form's bar; leaving goes through the form's discard question. */
-function CloseButton({ onPress }: { readonly onPress: () => void }): ReactNode {
+/** The arrow at the left of a form's bar; leaving goes through the form's discard question. */
+function LeaveButton({ onPress }: { readonly onPress: () => void }): ReactNode {
   const styles = useThemedStyles(barStyles);
   const theme = useNativeTheme();
   const t = useTranslation();
   return (
     <Pressable
       role="button"
-      testID="bar-close"
-      accessibilityLabel={t("kumiko.actions.cancel")}
+      testID="bar-back"
+      accessibilityLabel={t("kumiko.actions.back")}
       onPress={onPress}
       style={styles.icon}
     >
-      <ControlSymbol name="x" size={ICON_SIZE} color={theme.foreground} />
+      <ControlSymbol name="arrow-left" size={ICON_SIZE} color={theme.foreground} />
     </Pressable>
+  );
+}
+
+/** Puts an item of ours on the midline of the icons the system draws into the bar. */
+function BesideSystemIcons({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return <View style={styles.besideSystemIcons}>{children}</View>;
+}
+
+const beside = (node: ReactNode): ReactNode => <BesideSystemIcons>{node}</BesideSystemIcons>;
+
+/** A page's title in the bar; two lines before it is cut. */
+function BarTitle({ children }: { readonly children: string }): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  return (
+    <Text role="heading" testID="bar-title" numberOfLines={2} style={styles.barTitle}>
+      {children}
+    </Text>
   );
 }
 
@@ -283,7 +305,7 @@ function CollapsedBarTitle({ collapse }: { readonly collapse: HeaderCollapseSpec
     <Animated.Text
       role="heading"
       testID="bar-title"
-      numberOfLines={1}
+      numberOfLines={2}
       style={[styles.barTitle, { opacity }]}
     >
       {collapse.title}
@@ -361,7 +383,7 @@ function SelectionActions({
 }
 
 /**
- * Android draws two bar items itself: a form's main action (cross at the left, filled text button at the
+ * Android draws two bar items itself: a form's main action (arrow at the left, filled text button at the
  * right) and a record's edit pencil. Every other button keeps the system items.
  */
 export function androidBarOptionsOf(
@@ -380,16 +402,16 @@ export function androidBarOptionsOf(
     return {
       ...barFill,
       headerBackVisible: false,
-      headerLeft: () => (
-        <SelectionEnd
-          label={selection.endLabel}
-          onPress={() => latest.pressLatest(SELECTION_END_KEY)}
-        />
-      ),
-      headerTitle: () => <SelectionTitle title={selection.title} />,
-      headerRight: () => (
-        <SelectionActions selection={selection} pressLatest={latest.pressLatest} />
-      ),
+      headerLeft: () =>
+        beside(
+          <SelectionEnd
+            label={selection.endLabel}
+            onPress={() => latest.pressLatest(SELECTION_END_KEY)}
+          />,
+        ),
+      headerTitle: () => beside(<SelectionTitle title={selection.title} />),
+      headerRight: () =>
+        beside(<SelectionActions selection={selection} pressLatest={latest.pressLatest} />),
     };
   }
   const buttons = spec.buttons ?? [];
@@ -399,15 +421,18 @@ export function androidBarOptionsOf(
     ...barFill,
     headerBackVisible: latest.hideBack === true ? false : undefined,
     headerTitle:
-      collapse === undefined ? undefined : () => <CollapsedBarTitle collapse={collapse} />,
-    headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
+      collapse === undefined
+        ? ({ children }) => beside(<BarTitle>{children}</BarTitle>)
+        : () => beside(<CollapsedBarTitle collapse={collapse} />),
+    headerLeft:
+      main === undefined ? undefined : () => beside(<LeaveButton onPress={latest.closeLatest} />),
     headerRight:
       main !== undefined
-        ? () => <BarMainButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
+        ? () => beside(<BarMainButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />)
         : edit !== undefined
-          ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
+          ? () => beside(<EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />)
           : buttons.some((button) => button.menu !== undefined || isDrawnInBar(button))
-            ? () => <BarMenus buttons={buttons} pressLatest={latest.pressLatest} />
+            ? () => beside(<BarMenus buttons={buttons} pressLatest={latest.pressLatest} />)
             : undefined,
   };
 }

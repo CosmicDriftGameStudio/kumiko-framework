@@ -4,8 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { expectSuccess, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { storedTenant } from "../../__tests__/account-stage.ts";
 import { REVOCATION_PATHS } from "../consumer-protection/termination-revoke.ts";
-import { SubscriptionFoundationHandlers } from "../web/constants.ts";
+import { contractTerminationReference, SubscriptionFoundationHandlers } from "../web/constants.ts";
 import { BASE_URL } from "./billing-stage.ts";
 import {
   ACCOUNT_TERMINATION,
@@ -16,7 +17,8 @@ import {
   WITHOUT_RESUME,
 } from "./termination-stack.ts";
 
-const NOT_ME = "Diese Kündigung war ich nicht";
+const NOT_ME = "Kündigung zurücknehmen";
+const ACCOUNT_NAME = "Quirkmann Werke";
 const REVOKED = "Die Kündigung ist zurückgenommen";
 
 const shop = terminationSuite();
@@ -33,9 +35,14 @@ const revoke = (link: URL, change: Record<string, string> = {}) =>
 
 /** A subscriber whose contract somebody cancelled, the revoke link and an empty mailbox. */
 const cancelledContract = async (providerName?: string) => {
-  const admin = await shop.subscriber({}, { ...(providerName && { providerName }) });
+  const tenants = [await storedTenant(stack, ACCOUNT_NAME)];
+  const admin = await shop.subscriber({ tenants }, { ...(providerName && { providerName }) });
   const { requestId } = await declare({ email: admin.email });
   const link = revokeLinkFor(admin.email);
+  expect(mailsTo(admin.email)[0]?.html).toContain(`Konto: ${ACCOUNT_NAME}`);
+  expect(mailsTo(admin.email)[0]?.html).toContain(
+    `Vorgangsnummer: ${contractTerminationReference(requestId)}`,
+  );
   expect(cancelled.map((call) => call.providerSubscriptionId)).toEqual([admin.subscriptionId]);
   shop.mails.length = 0;
   return { ...admin, requestId, link };
@@ -72,8 +79,21 @@ describe("the revoke page", () => {
     const html = await htmlOf(response);
     expect(html).toContain('type="hidden" name="t"');
     expect(html).toContain("Kündigung zurücknehmen?");
+    for (const label of ["Konto", "Tarif", "Eingegangen am", "Vorgangsnummer"]) {
+      expect(html).toContain(`<th scope="row">${label}</th>`);
+    }
+    expect(html).toContain(`<td>${ACCOUNT_NAME}</td>`);
+    expect(html).toContain(contractTerminationReference(link.searchParams.get("r") ?? ""));
     expect(await revoked()).toEqual([]);
     expect(resumed).toEqual([]);
+  });
+
+  test("shows no contract to a wrong token", async () => {
+    const { link } = await cancelledContract();
+    link.searchParams.set("t", "wrong");
+    const html = await htmlOf(await shop.page(`${link.pathname}${link.search}`), 400);
+    expect(html).toContain("Link ungültig");
+    expect(html).not.toContain('<th scope="row">');
   });
 
   test("resumes, records and tells the operator once, however often it is sent", async () => {

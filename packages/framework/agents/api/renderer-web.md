@@ -1543,6 +1543,11 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   submitLabel?: string; // i18n key for the submit button.
   submitLabelText?: string; // Submit button text that is already translated (e.g. built from the record); shown as is and wins over `submitLabel`.
   submitWithoutChanges?: boolean; // Set by submitPrefilled screens: defined shows the submit button even when no field is editable (all hidden or read-only); `true` also enables it while the form is unchanged.
+  confirmInDialog?: {
+    onCancel: () => void;
+    sentence: string;
+    content?: (values: FormValues) => ReactNode;
+  }; // When the form turns out to have no visible input, it is asked in a dialog instead of a page.
   submitVariant?: "primary" | "secondary" | "danger"; // Visual style of the submit button (actionForm `submitStyle`).
   footerActions?: ActionFormFooterAction[]; // Extra footer buttons (actionForm `footerActions`): each sets its `patch` on the form values, then submits through the normal validate + write path.
   fillOnChange?: ActionFormFillOnChange;
@@ -1558,7 +1563,6 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   fieldIcons?: false; // `false` drops the prefix icon of every field, derived ones included.
   fieldDescription?: (fieldName: string, values: Readonly<Record<string, unknown>>) => ReactNode | undefined; // Per-field help text rendered under the label (translated by the caller).
   rowAfterField?: (fieldName: string, state: { dirty: boolean; }) => ReactNode | undefined; // Extra full-width row drawn right after a field's cell (configEdit actions).
-  fieldAccent?: (fieldName: string) => boolean; // Marks fields whose value is set at this level; drawn by `settings-list` rows.
   markChangedFields?: boolean; // Edit-mode "changed" markers also for screens without an entity id (configEdit loads its values from a query, not a record).
   onChange?: (state: RenderEditChangeState<TValues>) => void; // Controlled mode: fires on every values-snapshot change (typing, `patch(...)` from outside) with the current values.
   onControlsReady?: (controls: RenderEditControls<TValues>) => void; // Controlled mode: called once after mount, hands the caller `patch`/`validate`/`getValues` bound to this RenderEdit instance — addressable from outside without a remount.
@@ -1642,6 +1646,7 @@ type RenderListProps = DataTableTableBlockProps & {
   namedFilterEmpty?: NamedFilterEmptyContent; // Empty sentence of the active named filter (already translated) with its reset; shown instead of "no matches" when no search term is set.
   defaultFilterActive?: boolean; // Nothing was narrowed by the user, but a default filter is still on; the empty box then offers "show all" instead of "create the first one".
   itemNounKey?: string; // Plural-forms key for the footer count noun; default is the entity's `:noun` convention key.
+  totalWithNested?: number | undefined; // Records behind the rows including those inside expandable rows; they count towards offering the search field.
   searchValue?: string; // Current search term (from URL state / the parent).
   onSearchChange?: (next: string) => void; // Called when the debounced search term changes.
   sort?: ListSort | null; // Current sorting, or null for the server's default order.

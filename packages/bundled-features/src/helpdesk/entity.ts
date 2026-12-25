@@ -1,5 +1,6 @@
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createBooleanField,
   createEntity,
   createFilesField,
   createLongTextField,
@@ -136,7 +137,7 @@ export function createHelpdeskReplyEntity(retentionKeepFor: string = DEFAULT_RET
     name: "helpdesk-reply",
     table: "read_helpdesk_replies",
     description:
-      "A SystemAdmin's answer to a helpdesk request, with the channels it went out on; the message is the reporter's personal data because it quotes and addresses them.",
+      "One message in the thread of a helpdesk request: a SystemAdmin's answer with the channels it went out on, or the reporter writing back; the message is the reporter's personal data because it is written by or addresses them.",
     systemStream: true,
     tenancy: "global",
     keyDiesWithRow: true,
@@ -149,6 +150,7 @@ export function createHelpdeskReplyEntity(retentionKeepFor: string = DEFAULT_RET
       }),
       reporterUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
       message: createLongTextField({ required: true, personal: REPORTER_SUBJECT, find: "none" }),
+      fromReporter: createBooleanField({ default: false, filterable: true }),
       authorUserId: createTextField({
         required: true,
         personal: false,

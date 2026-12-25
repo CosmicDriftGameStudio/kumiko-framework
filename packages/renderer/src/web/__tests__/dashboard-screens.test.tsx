@@ -170,6 +170,40 @@ describe("screens of other features", () => {
   });
 });
 
+describe("folding rows", () => {
+  const form = (id: string): ScreenDefinition => ({
+    id,
+    type: "actionForm",
+    handler: "demo:write:noop",
+    fields: { code: { type: "text" } },
+    layout: { sections: [{ fields: ["code"] }] },
+    submitLabel: `${id}.submit`,
+    access: { openToAll: { reason: "test form" } },
+  });
+  const appFeatures = [{ featureName: "demo", entities: {}, screens: [form("one"), form("two")] }];
+  const row = (id: string) =>
+    embed(id, `demo:screen:${id}`, {
+      label: `demo:${id}`,
+      collapsed: { row: id, actionLabel: "demo:change" },
+    });
+  const toggle = (id: string) => screen.getByTestId(`dashboard-panel-${id}-toggle`);
+
+  test("a form stays closed until its row is opened, and only one is open", async () => {
+    showDashboard([row("one"), row("two")], {}, { appFeatures, roles: ["User"] });
+    await findPanel("one");
+    expect(screen.queryByText("one.submit")).toBeNull();
+    expect(toggle("one").getAttribute("aria-expanded")).toBe("false");
+
+    act(() => toggle("one").click());
+    await screen.findByText("one.submit");
+    expect(toggle("one").getAttribute("aria-expanded")).toBe("true");
+
+    act(() => toggle("two").click());
+    await screen.findByText("two.submit");
+    expect(screen.queryByText("one.submit")).toBeNull();
+  });
+});
+
 describe("head of an embedded screen", () => {
   const detail: ScreenDefinition = {
     id: "site-detail",

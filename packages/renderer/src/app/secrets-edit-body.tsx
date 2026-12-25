@@ -66,19 +66,13 @@ function SecretField({
       label={translate(screen.fieldLabels[fieldId] ?? fieldId)}
       required={isRequired}
       testId={`field-${fieldId}`}
-      status={
-        row !== undefined
-          ? {
-              tone: "ok",
-              label: translate("config.secrets.saved"),
-              testId: `secret-saved-${fieldId}`,
-            }
-          : {
-              tone: isRequired ? "bad" : "muted",
-              label: translate("config.secrets.notSet"),
-              testId: `secret-not-set-${fieldId}`,
-            }
-      }
+      {...(row === undefined && {
+        status: {
+          tone: isRequired ? "bad" : "muted",
+          label: translate("config.secrets.notSet"),
+          testId: `secret-not-set-${fieldId}`,
+        },
+      })}
       {...(hintKey !== undefined && { description: translate(hintKey) })}
       {...(row !== undefined && {
         fieldAppendix: (

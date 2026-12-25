@@ -47,7 +47,7 @@ describe("planNavigation", () => {
     ).toEqual({ kind: "push" });
   });
 
-  test("a sheet without its target in the stack is replaced, a card pushes", () => {
+  test("a form without its target in the stack is replaced, another page is pushed on", () => {
     expect(planNavigation([menu, list, form], "k-form", { screenId: "other" }, true)).toEqual({
       kind: "replace",
     });

@@ -9,11 +9,20 @@ import "./unsubscribe-page-strings.ts";
 
 export type UnsubscribePageState =
   // `plan` is present for notifications with a catalog entry: it names where the link takes effect.
-  | { readonly kind: "confirm"; readonly token: string; readonly plan?: UnsubscribePlan }
-  // Without a resubscribeToken the page offers no undo button.
+  // Without a plan the recipient may have no account: then the masked address says who is meant.
+  | {
+      readonly kind: "confirm";
+      readonly token: string;
+      readonly plan?: UnsubscribePlan;
+      readonly maskedAddress?: string | undefined;
+      readonly changeLink?: MailChromeLink | undefined;
+    }
+  // Without a resubscribeToken the page offers no undo button. resubscribeUrl links to the
+  // app's subscribe page where the unsubscribe deleted the recipient.
   | {
       readonly kind: "unsubscribed";
       readonly resubscribeToken?: string;
+      readonly resubscribeUrl?: string | undefined;
       readonly plan?: UnsubscribePlan;
       // Names the value the undo button restores; "previous" when tenants differ.
       readonly undoMode?: UndoMode;
@@ -221,23 +230,38 @@ function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
 }
 
 function confirmText(state: UnsubscribePageState & { kind: "confirm" }, lang: string): PageText {
-  const { plan } = state;
-  if (plan === undefined) {
-    return {
-      title: mailT(lang, "mail.unsubscribe.confirmTitle"),
-      bodyHtml: `<p>${escapeHtml(mailT(lang, "mail.unsubscribe.confirmQuestion"))}</p>
-${tokenForm(DELIVERY_UNSUBSCRIBE_PATH, state.token, mailT(lang, "mail.unsubscribe.confirmButton"), "button")}`,
-    };
-  }
-  if (!plan.entries.some(isWorking)) return lockedText(plan, lang);
+  const { plan, maskedAddress, changeLink } = state;
+  if (plan !== undefined && !plan.entries.some(isWorking)) return lockedText(plan, lang);
   const keepUrl = `${DELIVERY_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(state.token)}&keep=1`;
+  const paragraph = (key: string, params?: Record<string, string>): string =>
+    `<p>${escapeHtml(mailT(lang, key, params))}</p>`;
+  const aboutHtml =
+    plan === undefined
+      ? [
+          paragraph("mail.unsubscribe.confirmQuestion"),
+          maskedAddress === undefined
+            ? ""
+            : paragraph("mail.unsubscribe.forAddress", { address: maskedAddress }),
+        ].join("")
+      : scopeHtml(plan, lang, false);
+  const buttonKey =
+    plan === undefined ? "mail.unsubscribe.confirmButton" : "mail.unsubscribe.topicButton";
   return {
-    title: mailT(lang, "mail.unsubscribe.topicTitle", { topic: plan.topic }),
-    bodyHtml: `${scopeHtml(plan, lang, false)}
+    title:
+      plan === undefined
+        ? mailT(lang, "mail.unsubscribe.confirmTitle")
+        : mailT(lang, "mail.unsubscribe.topicTitle", { topic: plan.topic }),
+    bodyHtml: `${aboutHtml}
 <div class="actions">
-${tokenForm(DELIVERY_UNSUBSCRIBE_PATH, state.token, mailT(lang, "mail.unsubscribe.topicButton"), "button")}
+${tokenForm(DELIVERY_UNSUBSCRIBE_PATH, state.token, mailT(lang, buttonKey), "button")}
 <a class="button secondary" href="${escapeHtmlAttr(keepUrl)}">${escapeHtml(mailT(lang, "mail.unsubscribe.keepButton"))}</a>
-</div>`,
+</div>
+<p class="hint">${escapeHtml(mailT(lang, "mail.unsubscribe.confirmWhy"))}</p>${
+      changeLink === undefined
+        ? ""
+        : // Not linkHtml: the app configures a path on this host, not an absolute URL.
+          `\n<p><a href="${escapeHtmlAttr(changeLink.url)}">${escapeHtml(changeLink.label)}</a></p>`
+    }`,
   };
 }
 
@@ -275,9 +299,14 @@ ${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, state
       bodyHtml: `${scope.trimStart()}${undo}`,
     };
   }
+  // Not linkHtml: the app configures a path on this host, not an absolute URL.
+  const again =
+    state.resubscribeUrl === undefined
+      ? ""
+      : `\n<div class="actions"><a class="button secondary" href="${escapeHtmlAttr(state.resubscribeUrl)}">${escapeHtml(mailT(lang, "mail.unsubscribe.resubscribeLink"))}</a></div>`;
   return {
     title: mailT(lang, "mail.unsubscribe.doneTitle"),
-    bodyHtml: `<p>${escapeHtml(mailT(lang, "mail.unsubscribe.doneMessage"))}</p>${scope}${undo}`,
+    bodyHtml: `<p>${escapeHtml(mailT(lang, "mail.unsubscribe.doneMessage"))}</p>${scope}${undo}${again}`,
   };
 }
 

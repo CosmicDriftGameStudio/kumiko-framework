@@ -119,7 +119,11 @@ describe("row tile", () => {
       <ScreenIconContext value="bell">
         {withControls(
           { Symbol: RecordingSymbol },
-          <NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(2, 3)} />,
+          <NativeDataTable
+            columns={LEASE_COLUMNS}
+            rows={LEASE_ROWS.slice(2, 3)}
+            rowTone={() => "warn"}
+          />,
         )}
       </ScreenIconContext>,
     );

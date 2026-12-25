@@ -123,6 +123,21 @@ describe("select with an empty label", () => {
   });
 });
 
+describe("search field of a dropdown", () => {
+  const numbered = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ value: `v${i}`, label: `Choice ${i}` }));
+
+  test.each([
+    [5, true],
+    [6, false],
+  ])("%i fixed options: field read-only is %p", async (count, readOnly) => {
+    showSelect({ value: "v0", options: numbered(count), display: "dropdown" });
+    await click(screen.getByTestId("combobox-plan"));
+    const search = document.querySelector<HTMLInputElement>("[cmdk-input]");
+    expect(search?.readOnly).toBe(readOnly);
+  });
+});
+
 describe("select with disabled options", () => {
   test("dropdown appends the hint to the label and does not pick a disabled option", async () => {
     const { picked } = showSelect({ options: PLANS, display: "dropdown" });

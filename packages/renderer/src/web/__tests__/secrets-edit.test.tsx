@@ -25,7 +25,6 @@ const secretsScreen: SecretsEditScreenDefinition = {
 
 const translations = {
   en: {
-    "config.secrets.saved": "Saved",
     "config.secrets.notSet": "Not set",
     "config.secrets.stored": "Stored: {preview}",
     "integrations:secrets.explainer": "Rotate these keys every 90 days.",
@@ -56,7 +55,7 @@ describe("KumikoScreen / secretsEdit", () => {
   test("a set secret shows its redacted preview while the input stays empty", async () => {
     await showSecrets({ requiredFields: ["param"] }, { data: stored });
     await screen.findByText(`Stored: ${PREVIEW}`);
-    expect(badge("saved")?.textContent).toContain("Saved");
+    expect(badge("saved")).toBeNull();
     expect(badge("not-set")).toBeNull();
     expect(input("param").value).toBe("");
   });

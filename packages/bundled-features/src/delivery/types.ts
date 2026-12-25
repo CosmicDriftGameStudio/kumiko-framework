@@ -17,7 +17,7 @@ import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import type { MailPayload, RenderedTemplateRef } from "../renderer-foundation/index.ts";
 import type { EmailAttachmentRef } from "./attachment-ref.ts";
-import { DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
+import { DELIVERY_CHANNEL_EXTENSION, DELIVERY_PLATFORM_MAIL_EXTENSION } from "./constants.ts";
 
 // --- Channel Interface ---
 
@@ -226,5 +226,6 @@ export function isDeliveryChannelPlugin(o: unknown): o is DeliveryChannelPlugin 
 declare module "@cosmicdrift/kumiko-framework/engine" {
   interface KumikoExtensionOptionsMap {
     [DELIVERY_CHANNEL_EXTENSION]: DeliveryChannelPlugin;
+    [DELIVERY_PLATFORM_MAIL_EXTENSION]: Readonly<Record<string, unknown>>;
   }
 }

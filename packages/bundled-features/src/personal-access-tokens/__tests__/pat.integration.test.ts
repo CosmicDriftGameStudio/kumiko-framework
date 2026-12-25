@@ -116,6 +116,9 @@ describe("calls with a token", () => {
     const { token } = await mint(await member());
     for (let call = 0; call < 3; call++) expect(await statusOf(token)).toBe(200);
     const limited = await queryWith(token, PatQueries.availableScopes);
+    const retryAfter = Number(limited.headers.get("Retry-After"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
     expect(await outcomeOf(limited)).toBe("429 pat_rate_limited");
   });
 

@@ -132,6 +132,8 @@ function TeamBody({
           : t("delivery.team.introRole", { role: roleLabel(data.role) })}
       </Text>
 
+      {data.audienceNoteKey !== undefined && <Text>{t(data.audienceNoteKey)}</Text>}
+
       {(data.roles.length > 1 || data.role !== "" || data.roles.some((r) => r.hasOwnDefault)) && (
         <RoleSelector data={data} role={data.role} onChange={onRoleChange} />
       )}

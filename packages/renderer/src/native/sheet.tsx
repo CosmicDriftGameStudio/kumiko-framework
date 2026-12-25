@@ -20,7 +20,7 @@ import { KeyboardRoom } from "./keyboard-room.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
-import { SheetBackButton, SheetCloseButton, SheetCrossButton } from "./sheet-header.tsx";
+import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -42,7 +42,7 @@ const sheetStyles = createThemedStyles((colors) => {
     },
     side: { minWidth: SHEET_SIDE_MIN_WIDTH, flexDirection: "row" },
     sideEnd: { justifyContent: "flex-end" },
-    titleBesideCross: { textAlign: "left" },
+    titleBesideArrow: { textAlign: "left" },
     title: {
       flex: 1,
       textAlign: "center",
@@ -109,22 +109,18 @@ function DrawnSheet({
   // The full-height Android modal draws under the status bar; the context read tolerates a missing provider.
   const [docked, setDocked] = useState<ReactNode>(null);
   const [mainButton, setMainButton] = useState<HeaderButtonSpec | undefined>(undefined);
-  const saveLabel = t("kumiko.actions.save");
-  // Material's full-screen dialog: the cross on the left, the form's main action on the right. The owner's
+  // Material's full-screen dialog: the arrow on the left, the form's main action on the right. The owner's
   // `onClose` already asks about unsaved input.
   const ownHeader = useMemo(
     () => ({
-      ...sheetStoreOf(
-        { setSpec: ({ buttons }) => setMainButton(buttons?.[0]) },
-        { title, saveLabel },
-      ),
+      ...sheetStoreOf({ setSpec: ({ buttons }) => setMainButton(buttons?.[0]) }),
       setDirty: () => {},
     }),
-    [title, saveLabel],
+    [],
   );
   const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
-  // A full page with a cross is closed there; a grab bar would promise a sheet to drag.
-  const showsCross = mainButton !== undefined && dismiss === "close";
+  // A full page is left by its arrow; a grab bar would promise a sheet to drag.
+  const isFullPage = mainButton !== undefined && dismiss === "close";
   const rootStyle =
     Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
   return (
@@ -137,20 +133,18 @@ function DrawnSheet({
     >
       <View style={rootStyle} testID={testID}>
         <KeyboardRoom>
-          {showsCross ? null : <AndroidSheetHandle />}
+          {isFullPage ? null : <AndroidSheetHandle />}
           <View style={styles.header}>
             {mainButton === undefined ? (
               <View style={styles.side}>
                 {dismiss === "back" && <SheetBackButton onPress={onClose} />}
               </View>
-            ) : dismiss === "back" ? (
-              <SheetBackButton onPress={onClose} />
             ) : (
-              <SheetCrossButton onPress={onClose} />
+              <SheetBackButton onPress={onClose} />
             )}
             <Text
               role="heading"
-              style={[styles.title, mainButton !== undefined && styles.titleBesideCross]}
+              style={[styles.title, mainButton !== undefined && styles.titleBesideArrow]}
             >
               {title}
             </Text>

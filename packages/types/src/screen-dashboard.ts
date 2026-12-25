@@ -543,6 +543,19 @@ export type DashboardProgressListPanel = DashboardPanelQueryOptions &
     readonly query: string;
   };
 
+/** Folds panels of one dashboard into a single line: a head panel (the one with `actionLabel`)
+ *  shows name, `statusBadge` and that button, and its content opens below on demand. Panels that
+ *  share `row` without an `actionLabel` appear only while the row is open. One row is open at a time.
+ *  Renderers that predate the option draw every panel open. */
+export type DashboardPanelRow = {
+  readonly row: string;
+  readonly actionLabel?: string;
+  /** i18n key of one sentence the native row shows under its title and state. */
+  readonly hint?: string;
+  /** i18n key naming this way when the native row offers several; else the screen's title. */
+  readonly wayLabel?: string;
+};
+
 // Mounted app component that manages its own data/title (like a custom
 // screen, only as a panel — stays at its array position instead of moving
 // to a separate slot). No `query`, no `label`: the renderer resolves
@@ -551,6 +564,7 @@ export type DashboardProgressListPanel = DashboardPanelQueryOptions &
 export type DashboardCustomPanel = DashboardPanelNarrow & {
   readonly kind: "custom";
   readonly id: string;
+  readonly collapsed?: Pick<DashboardPanelRow, "row">;
   readonly component: PlatformComponent;
   /** Grid width like the other panels; default is the full row. */
   readonly span?: DashboardPanelSpan;
@@ -668,6 +682,7 @@ export type DashboardScreenPanel = DashboardPanelNarrow & {
    *  the dashboard's page grid like a standalone settings screen. Default false
    *  (framed card); set for panels whose body is a settings-list form, where a
    *  card inside the page would double the inset. */
+  readonly collapsed?: DashboardPanelRow;
   readonly chromeless?: boolean;
 };
 

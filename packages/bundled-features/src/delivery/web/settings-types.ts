@@ -1,4 +1,8 @@
-import type { DeliveryMode, PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
+import type {
+  DeliveryMode,
+  NotificationPageNotes,
+  PolicySetter,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 
 export type TeamSettingsPerson = {
   readonly userId: string;
@@ -35,7 +39,7 @@ export type TeamSettingsCategory = {
 };
 
 /** Answer of delivery:query:team-notification-settings (mail channel of notices and alarms). */
-export type TeamNotificationSettingsResult = {
+export type TeamNotificationSettingsResult = NotificationPageNotes & {
   readonly tenantId: string;
   readonly tenantName: string;
   /** People the shown view applies to: everyone, or those holding `role`. */

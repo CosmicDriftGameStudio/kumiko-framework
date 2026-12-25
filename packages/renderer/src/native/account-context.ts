@@ -15,6 +15,12 @@ export type AccountEntry = {
   readonly screenId: string;
   /** A translation key or plain text. */
   readonly label: string;
+  /** A menu icon key, drawn as the row's tile where the app supplies symbols. */
+  readonly icon?: string;
+  /** A translation key or plain text titling the card; neighbouring entries with the same value share one. */
+  readonly group?: string;
+  /** The "Change password" row follows this entry in its card instead of standing alone. */
+  readonly withPasswordRow?: true;
   /** A hook (called as one, every render) giving a second line under the label, e.g. a warning; a translation key or plain text, shown in red. Returns undefined for no line. */
   readonly useHint?: () => string | undefined;
 };

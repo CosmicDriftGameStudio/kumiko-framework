@@ -17,6 +17,7 @@ import {
   normalizeEmail,
   peekLoginLink,
   recipientDigestOf,
+  recipientTimeZone,
   resolveHandlerMailLocale,
   storeLoginLink,
 } from "../../shared/index.ts";
@@ -38,7 +39,7 @@ import { AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
 import type { LoginLinkOptions } from "./issue-login-link.write.ts";
 import { gateEnforceAccountStatus } from "./login.write.ts";
 import { isLinkRevoked, usableLinkOwner } from "./login-with-link.write.ts";
-import { findAuthUser, recipientTimeZone } from "./token-request-handler.ts";
+import { findAuthUser } from "./token-request-handler.ts";
 
 // A link that anyone can ask for is short-lived; the long one is for links an app hands out itself.
 const REQUESTED_LOGIN_LINK_MAX_MINUTES = 60;

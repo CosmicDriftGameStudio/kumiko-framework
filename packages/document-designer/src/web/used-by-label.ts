@@ -44,6 +44,14 @@ export function usageParts(
   };
 }
 
+// The owning feature says in `<feature>:notify.<name>.when` when the mail goes out.
+export function sendOccasion(t: Translate, row: OverviewRowView): string | null {
+  const usage = row.kind === "mail" ? row.usedBy[0] : undefined;
+  if (usage === undefined) return null;
+  const sentence = translateOrRaw(t, `${usage.feature}:notify.${usage.notification}.when`, "");
+  return sentence === "" ? null : sentence;
+}
+
 export function usageLabel(t: Translate, usage: OverviewUsageView): string {
   const { feature, notification } = usageParts(t, usage);
   return usage.feature === "" ? notification : `${feature} · ${notification}`;

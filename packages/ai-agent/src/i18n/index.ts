@@ -31,7 +31,11 @@ const modeOptionLabels = Object.fromEntries(
 // clarify/error turn's `payload.reason` directly against this table without
 // a second translation layer.
 export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
-  "ai-agent.mode": { de: "Agenten-Modus", en: "Agent mode", es: "Modo del agente" },
+  "ai-agent.mode": {
+    de: "Modus des KI-Assistenten",
+    en: "AI assistant mode",
+    es: "Modo del asistente de IA",
+  },
   "ai-agent.tokenLimit": {
     de: "Monatliches Token-Limit",
     en: "Monthly token limit",
@@ -205,7 +209,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Solo los administradores de la organización pueden establecer reglas para toda la organización.",
   },
   "agent.transcribe_unavailable": {
-    de: "Für diesen Mandanten ist kein Transkriptions-Anbieter eingerichtet.",
+    de: "Für diese Firma ist kein Transkriptions-Anbieter eingerichtet.",
     en: "No transcription provider is configured for this tenant.",
     es: "No hay ningún proveedor de transcripción configurado para esta organización.",
   },
@@ -220,7 +224,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "El modelo de transcripción configurado no admite este formato de audio.",
   },
   "agent.live_transcribe_unavailable": {
-    de: "Live-Diktat ist für diesen Mandanten nicht verfügbar.",
+    de: "Live-Diktat ist für diese Firma nicht verfügbar.",
     en: "Live dictation is not available for this tenant.",
     es: "El dictado en directo no está disponible para esta organización.",
   },
@@ -230,7 +234,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Se agotó la cuota de transcripción de este mes.",
   },
   "agent.speak_unavailable": {
-    de: "Für diesen Mandanten ist kein Vorlese-Anbieter eingerichtet.",
+    de: "Für diese Firma ist kein Vorlese-Anbieter eingerichtet.",
     en: "No read-aloud provider is configured for this tenant.",
     es: "No hay ningún proveedor de lectura en voz alta configurado para esta organización.",
   },
@@ -438,19 +442,19 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
   },
 
   "ai-agent.settings": {
-    de: "Agent-Einstellungen",
-    en: "Agent settings",
-    es: "Ajustes del agente",
+    de: "KI-Assistent",
+    en: "AI assistant",
+    es: "Asistente de IA",
   },
   "screen:ai-agent-system.title": {
-    de: "Agent-Einstellungen",
-    en: "Agent settings",
-    es: "Ajustes del agente",
+    de: "KI-Assistent",
+    en: "AI assistant",
+    es: "Asistente de IA",
   },
   "screen:ai-agent-tenant.title": {
-    de: "Agent-Einstellungen",
-    en: "Agent settings",
-    es: "Ajustes del agente",
+    de: "KI-Assistent",
+    en: "AI assistant",
+    es: "Asistente de IA",
   },
   "screen:my-permissions.title": {
     de: "Meine Berechtigungen",
@@ -458,9 +462,9 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Mis permisos",
   },
   "screen:permissions.title": {
-    de: "Agenten-Berechtigungen",
-    en: "Agent permissions",
-    es: "Permisos del agente",
+    de: "Rechte des KI-Assistenten",
+    en: "AI assistant permissions",
+    es: "Permisos del asistente de IA",
   },
   "screen:set-my-permission.title": {
     de: "Regel festlegen",
@@ -492,12 +496,12 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Mis permisos",
   },
   "ai-agent:nav.permissions": {
-    de: "Agenten-Berechtigungen",
-    en: "Agent permissions",
-    es: "Permisos del agente",
+    de: "Rechte des KI-Assistenten",
+    en: "AI assistant permissions",
+    es: "Permisos del asistente de IA",
   },
 
-  "ai-agent:ui.triggerLabel": { de: "KI", en: "AI", es: "IA" },
+  "ai-agent:ui.triggerLabel": { de: "Assistent", en: "Assistant", es: "Asistente" },
   "ai-agent:ui.triggerAriaLabel": {
     de: "KI-Assistent öffnen (⌘K)",
     en: "Open AI assistant (⌘K)",
@@ -530,9 +534,9 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Desactivar solo lectura",
   },
   "ai-agent:ui.inputPlaceholderDocked": {
-    de: "Nachricht an den Agenten …",
-    en: "Message to the agent …",
-    es: "Mensaje al agente …",
+    de: "Nachricht an den KI-Assistenten …",
+    en: "Message to the AI assistant …",
+    es: "Mensaje al asistente de IA …",
   },
   "ai-agent:ui.contextSeesLabel": { de: "Sieht gerade", en: "Looking at", es: "Viendo" },
   "ai-agent:ui.planNo": { de: "Nein", en: "No", es: "No" },
@@ -945,7 +949,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Ningún proveedor instalado admite texto.",
   },
   "ai-agent:ui.setupReason.modelNotAllowed": {
-    de: "Das gewählte Modell ist für diesen Mandanten nicht freigegeben.",
+    de: "Das gewählte Modell ist für diese Firma nicht freigegeben.",
     en: "The selected model is not allowed for this tenant.",
     es: "El modelo elegido no está permitido para este inquilino.",
   },

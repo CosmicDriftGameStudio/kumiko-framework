@@ -18,41 +18,30 @@ export function AgentTrigger({
   const { setOpen } = useAgentState();
   const narrowViewport = useIsNarrowViewport();
 
-  if (appearance === "dark") {
-    return (
-      <Button
-        icon="sparkles"
-        size={narrowViewport ? "icon" : "md"}
-        className={narrowViewport ? DARK_ICON_BUTTON_CLASS : DARK_BUTTON_CLASS}
-        onClick={() => setOpen(true)}
-        ariaLabel={t("ai-agent:ui.triggerAriaLabel")}
-        title={t("ai-agent:ui.triggerAriaLabel")}
-        testId="ai-agent-trigger"
-      >
-        {narrowViewport ? null : (
-          <>
-            <span>{t("ai-agent:ui.triggerLabel")}</span>
-            <kbd className="ml-1 rounded-[4px] bg-primary-foreground/20 px-[5px] py-[2px] font-mono text-[11px]">
-              {t("ai-agent:ui.shortcutHint")}
-            </kbd>
-          </>
-        )}
-      </Button>
-    );
-  }
+  const dark = appearance === "dark";
+  const darkClass = narrowViewport ? DARK_ICON_BUTTON_CLASS : DARK_BUTTON_CLASS;
 
   return (
     <Button
-      icon="wand"
+      variant={dark ? "primary" : "secondary"}
+      icon={dark ? "sparkles" : "wand"}
+      size={narrowViewport ? "icon" : "md"}
+      className={dark ? darkClass : "gap-1.5"}
       onClick={() => setOpen(true)}
       ariaLabel={t("ai-agent:ui.triggerAriaLabel")}
       title={t("ai-agent:ui.triggerAriaLabel")}
       testId="ai-agent-trigger"
     >
-      <span className="max-md:sr-only">
-        {t("ai-agent:ui.triggerLabel")}
-        <span>{t("ai-agent:ui.shortcutHint")}</span>
-      </span>
+      {narrowViewport ? null : (
+        <>
+          <span>{t("ai-agent:ui.triggerLabel")}</span>
+          <kbd
+            className={`ml-1 rounded-[4px] px-[5px] py-[2px] font-mono text-[11px] ${dark ? "bg-primary-foreground/20" : "bg-muted text-muted-foreground"}`}
+          >
+            {t("ai-agent:ui.shortcutHint")}
+          </kbd>
+        </>
+      )}
     </Button>
   );
 }

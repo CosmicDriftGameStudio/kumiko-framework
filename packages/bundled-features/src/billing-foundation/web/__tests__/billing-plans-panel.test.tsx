@@ -8,7 +8,7 @@ import {
 import type { DispatcherError, WriteResult } from "@cosmicdrift/kumiko-renderer/headless";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type {
   BillingPlansResult,
@@ -380,9 +380,9 @@ describe("BillingPlansPanel", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  test("current plan with a switchable subscription renders a manage button", async () => {
+  test("current plan with a switchable subscription opens the portal from the invoices row", async () => {
     show({ subscription: subscription(), plans: [currentPlan()] });
-    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByTestId("billing-subscription-view-invoices"));
     await expectRedirect("https://billing-portal.example.com/session");
     expect(portalMutate).toHaveBeenCalledWith({});
   });
@@ -434,7 +434,7 @@ describe("BillingPlansPanel", () => {
       error: dispatcherError("internal", 500, "billing-foundation.errors.unexpected"),
     };
     show({ subscription: subscription(), plans: [currentPlan()] });
-    const button = screen.getByRole("button") as HTMLButtonElement;
+    const button = ctaButton("billing-subscription-view-invoices");
     fireEvent.click(button);
     await waitFor(() => {
       expect(button.disabled).toBe(false);
@@ -451,14 +451,37 @@ describe("BillingPlansPanel", () => {
     expect(screen.queryByTestId("billing-plan-card-pro-cta")).toBeNull();
   });
 
-  test("a scheduled cancellation shows cancelScheduled and switchRequiresReactivation", () => {
+  test("a scheduled cancellation says when it ends and offers to take it back", () => {
     show({
       subscription: subscription({ cancelAt: "2024-03-01T00:00:00Z" }),
       plans: [currentPlan()],
     });
     const banner = screen.getByTestId("billing-plans-panel-cancel-scheduled");
     expect(banner.textContent).toContain("billing-foundation.plans.cancelScheduled");
-    expect(banner.textContent).toContain("billing-foundation.plans.switchRequiresReactivation");
+    screen.getByTestId("billing-subscription-reactivate");
+    expect(screen.queryByTestId("billing-plans-cancel-contract")).toBeNull();
+  });
+
+  test("names the next charge only when the provider reports it", () => {
+    show({ subscription: subscription(), plans: [currentPlan()] });
+    expect(screen.queryByTestId("billing-subscription-next-charge")).toBeNull();
+    cleanup();
+
+    show({
+      subscription: subscription(),
+      plans: [currentPlan()],
+      billing: {
+        nextCharge: { amount: 2900, currency: "eur", atIso: "2024-02-01T00:00:00Z" },
+      },
+    });
+    screen.getByTestId("billing-subscription-next-charge");
+  });
+
+  test("an ended subscription says so and can be booked again", () => {
+    show({ subscription: subscription({ terminal: true, status: "canceled" }) });
+    screen.getByTestId("billing-subscription-ended");
+    expect(screen.queryByTestId("billing-plans-cancel-contract")).toBeNull();
+    screen.getByTestId("billing-subscription-book-again");
   });
 
   test("past_due status renders the past-due banner", () => {
@@ -527,6 +550,23 @@ describe("BillingPlansPanel", () => {
       expect(orderButton().disabled).toBe(true);
       fireEvent.click(screen.getByLabelText("EN withdrawal loss"));
       expect(orderButton().disabled).toBe(false);
+    });
+
+    test("the order panel names the next steps and why the button is still grey", () => {
+      show({ consumerProtection });
+      clickProCta();
+      const steps = summaryText("checkout-next-steps");
+      expect(steps).toContain("billing-foundation.consent.step.chargeNow");
+      expect(steps).toContain("billing-foundation.consent.step.planApplies");
+      screen.getByTestId("checkout-consent-missing");
+    });
+
+    test("during a trial the panel names the first charge instead of charging today", () => {
+      show({ consumerProtection, firstChargeAtIso: "2024-03-01T00:00:00Z" });
+      clickProCta();
+      expect(summaryText("checkout-next-steps")).toContain(
+        "billing-foundation.consent.step.chargeLater",
+      );
     });
 
     test("ordering sends consent with the server's text version and locale, redirects", async () => {
@@ -617,23 +657,10 @@ describe("BillingPlansPanel", () => {
       expect(screen.getAllByText("billing-foundation.cancel.title")).toHaveLength(1);
     });
 
-    test("an extraordinary termination cannot continue without a reason", () => {
+    test("an ordinary cancellation shows plan and end date and takes one confirmation", async () => {
       openCancelDialog();
-      const continueButton = ctaButton("cancel-contract-continue");
-      fireEvent.click(
-        screen.getByRole("button", { name: "billing-foundation.cancel.kind.extraordinary" }),
-      );
-      expect(continueButton.disabled).toBe(true);
-      fireEvent.change(screen.getByRole("textbox"), {
-        target: { value: "Provider changed the terms" },
-      });
-      expect(continueButton.disabled).toBe(false);
-      expect(terminateMutate).not.toHaveBeenCalled();
-    });
-
-    test("a confirmed termination shows receipt and effective date", async () => {
-      openCancelDialog();
-      fireEvent.click(screen.getByTestId("cancel-contract-continue"));
+      expect(summaryText("cancel-contract-summary")).toContain("billing-foundation.cancel.endsOn|");
+      expect(summaryText("cancel-contract-summary")).toContain("February 1, 2024");
       expect(terminateMutate).not.toHaveBeenCalled();
       fireEvent.click(screen.getByTestId("cancel-contract-submit"));
       await waitFor(() => screen.getByTestId("cancel-contract-receipt"));
@@ -646,6 +673,36 @@ describe("BillingPlansPanel", () => {
       expect(receiptText).toContain("Feb 1, 2024");
       expect(receiptText).toContain("billing-foundation.cancel.emailConfirmation");
       expect(refetchPlans).toHaveBeenCalledTimes(1);
+    });
+
+    test("an extraordinary termination needs a reason, which survives closing the panel", () => {
+      openCancelDialog();
+      fireEvent.click(screen.getByTestId("cancel-other-extraordinary"));
+      expect(ctaButton("cancel-contract-submit").disabled).toBe(true);
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "Provider changed the terms" },
+      });
+      expect(ctaButton("cancel-contract-submit").disabled).toBe(false);
+      fireEvent.click(screen.getByTestId("cancel-contract-back"));
+      fireEvent.click(screen.getByTestId("cancel-contract-back"));
+      fireEvent.click(screen.getByTestId("billing-plans-cancel-contract"));
+      screen.getByTestId("cancel-contract-summary");
+      fireEvent.click(screen.getByTestId("cancel-other-extraordinary"));
+      expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+        "Provider changed the terms",
+      );
+      expect(terminateMutate).not.toHaveBeenCalled();
+    });
+
+    test("a withdrawal is sent without a reason", async () => {
+      openCancelDialog();
+      fireEvent.click(screen.getByTestId("cancel-other-withdrawal"));
+      fireEvent.click(screen.getByTestId("cancel-contract-submit"));
+      await waitFor(() => expect(terminateMutate).toHaveBeenCalledTimes(1));
+      expect(terminateMutate).toHaveBeenCalledWith({
+        declarationType: "withdrawal",
+        terminationKind: "ordinary",
+      });
     });
   });
 });

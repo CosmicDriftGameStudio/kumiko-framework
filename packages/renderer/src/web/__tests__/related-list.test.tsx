@@ -177,7 +177,9 @@ describe("relatedList facets", () => {
     valueField: "body",
     facets: [lang],
   };
-  const hints = { rows: [{ id: "a", name: "Hint", body: "Look behind the door" }] };
+  // One row more than a short list, which shows no chips.
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const hints = { rows: ids.map((id) => ({ id, name: "Hint", body: "Look behind the door" })) };
   const block = "related-text-blocks-value-a";
   const hasOwnInset = () => screen.getByTestId("related-text-blocks").classList.contains("p-4");
 
@@ -188,6 +190,12 @@ describe("relatedList facets", () => {
     await click(await chip("EN"));
     await waitFor(() => expect(JSON.stringify(payloads.at(-1))).toContain('"value":["en"]'));
     expect(noChip("Alle")).toBe(false);
+  });
+
+  test("a short list that shows every record offers no chips", async () => {
+    mountSection(blocks, { rows: hints.rows.slice(0, -1) });
+    await screen.findByTestId(block);
+    expect(noChip("EN")).toBe(true);
   });
 
   test("an empty result keeps the chips", async () => {
@@ -206,7 +214,7 @@ describe("relatedList facets", () => {
     ["the translated default", {}, "Alle", "Sämtliche"],
     ["its own label", { allLabel: "campaigns.filter.everything" }, "Sämtliche", "Alle"],
   ])("the All chip carries %s", async (_name, extra, shown, other) => {
-    mountSection({ facets: [{ ...lang, ...extra }] });
+    mountSection({ facets: [{ ...lang, ...extra }] }, hints);
     expect((await chip(shown)).textContent).toBe(shown);
     expect(noChip(other)).toBe(true);
   });

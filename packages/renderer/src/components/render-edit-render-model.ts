@@ -45,7 +45,7 @@ export function resolveRenderEditProps<TValues extends FormValues, TCtx>(
     markChangedFields: props.markChangedFields ?? false,
     viewMode,
     disabled: (props.disabled ?? false) || viewMode,
-    valueDisplay: props.valueDisplay ?? "form",
+    valueDisplay: props.valueDisplay ?? "text",
     submitBlocked: props.submitBlocked ?? false,
     i18nScreenId: props.i18nScreenId ?? props.screen.id,
   };

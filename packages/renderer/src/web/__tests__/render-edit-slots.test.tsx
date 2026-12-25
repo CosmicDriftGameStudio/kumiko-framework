@@ -173,9 +173,9 @@ describe("RenderEdit footer", () => {
     expect(screen.getByTestId("render-edit-action-discard").className).toContain("max-sm:flex-1");
   });
 
-  test("Delete is in the secondary group, Save in the primary one", () => {
+  test("Delete stands apart from Save at the start of the bar", () => {
     mount({ ...stored, onDelete: async () => {} });
-    const group = '[data-testid$="-actions-secondary"]';
+    const group = '[data-testid="render-edit-footer-start"]';
     expect(screen.getByTestId("render-edit-delete").closest(group)).not.toBeNull();
     expect(submitButton().closest(group)).toBeNull();
   });

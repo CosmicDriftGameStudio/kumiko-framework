@@ -147,16 +147,19 @@ describe("inherited config value in the settings screen", () => {
     expect(screen.getByRole("textbox", { name: "Site name" }).getAttribute("value")).toBe("Acme");
     screen.getByText("Default: 25");
     screen.getByText("Default: Euro");
-    screen.getByText("Default: On");
+    // The switch already shows its inherited state.
+    expect(screen.queryByText("Default: On")).toBeNull();
     screen.getByText("Default: $1,250.00");
     expect(screen.getByRole("switch", { name: "Notify" })).toHaveProperty("checked", true);
     expect(screen.queryByText("Uses the default")).toBeNull();
   });
 
-  test("a switch that inherits off says Off", async () => {
+  test("a switch that inherits off gets no note either", async () => {
     render(<Screen dispatcher={dispatcherOf({ ...DEFAULTS, "demo:config:notify": false })} />);
 
-    await waitFor(() => screen.getByText("Default: Off"));
+    await waitFor(() => screen.getByText("Default: Acme"));
+    expect(screen.queryByText("Default: Off")).toBeNull();
+    expect(screen.queryByText("Uses the default")).toBeNull();
   });
 
   test("an own value shows its own note and no default line", async () => {

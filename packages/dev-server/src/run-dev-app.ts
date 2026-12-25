@@ -291,6 +291,7 @@ function buildDevExtraContext(
       envSource,
       registry: deps.registry,
       hasAuth: false,
+      ...(options.auth?.mail && { webBaseUrl: options.auth.mail.baseUrl }),
       sseBroker: deps.sseBroker,
       redis: deps.redis,
       crypto: bootCrypto,

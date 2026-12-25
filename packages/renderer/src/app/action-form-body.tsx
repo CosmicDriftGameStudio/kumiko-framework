@@ -459,6 +459,32 @@ function fieldLabelAppendix(
 // to entityEdit, only the submit path switches from the CRUD verb to the
 // author-declared handler QN + payloadMode="values" (send all form values
 // instead of only the changes).
+// Only where confirming leaves the form: it closes its drawer or navigates on. A hidden
+// required field without a value would fail with no place to show why.
+function confirmInDialogFor(input: {
+  readonly screen: ActionFormScreenDefinition;
+  readonly canFill: () => boolean;
+  readonly onCancel: (() => void) | undefined;
+  readonly leavesOnSuccess: boolean;
+  readonly sentenceParts: () => readonly (string | undefined)[];
+  readonly content: ((values: FormValues) => ReactNode) | undefined;
+}) {
+  const { screen, onCancel, content } = input;
+  if (onCancel === undefined || !input.leavesOnSuccess) return {};
+  const needsThePage = [
+    screen.typeToConfirm,
+    screen.formLink,
+    screen.mailto,
+    screen.footerActions,
+  ].some((feature) => feature !== undefined);
+  if (needsThePage || !input.canFill()) return {};
+  const sentence = input
+    .sentenceParts()
+    .filter((part) => part !== undefined)
+    .join(" ");
+  return { confirmInDialog: { onCancel, sentence, ...(content !== undefined && { content }) } };
+}
+
 export function ActionFormBody({
   schema,
   screen,
@@ -635,6 +661,18 @@ export function ActionFormBody({
             )}
           </>
         );
+  const confirmInDialogProps = confirmInDialogFor({
+    screen,
+    canFill: () => hiddenRequiredFieldsFilled(synthScreen, screen.fields, initial),
+    onCancel,
+    leavesOnSuccess: onSuccess !== undefined || screen.redirect !== undefined,
+    sentenceParts: () => [
+      summary?.title,
+      summary?.subtitle,
+      screen.infoBand === undefined ? undefined : effectiveTranslate(screen.infoBand),
+    ],
+    content: preview === undefined ? undefined : renderPreview,
+  });
   return (
     <AiAssistPayloadProvider value={aiAssistPayload}>
       <RenderEdit
@@ -648,6 +686,7 @@ export function ActionFormBody({
         {...mailDraftProps}
         actionFormScreenQn={qualifyScreenId(schema.featureName, screen.id)}
         seedQueryOptionDefaults
+        {...confirmInDialogProps}
         {...(screen.valueDisplay !== undefined && { valueDisplay: screen.valueDisplay })}
         // Extension sections in the actionForm see the initial form values
         // (incl. searchParams prefill, e.g. ?incidentId=...) as initialValues;

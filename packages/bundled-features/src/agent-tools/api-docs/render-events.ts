@@ -49,12 +49,26 @@ export function renderEventsPage(input: EventsInput): RenderedPage {
   const text = texts.text;
   const page = pageBuilder(text["events.title"], text["events.description"]);
   page.add(text["events.intro"]);
+  const anchors = eventAnchors(input.events.map((event) => event.wireName));
+  const [name, when, identifier] = text["events.overview.columns"].split(" | ");
+  page.add(
+    table(
+      [name ?? "", when ?? "", identifier ?? ""],
+      input.events.map((event, index) => {
+        const field = fieldRows(event.payloadSchema).find((row) => /^id$|Id$/.test(row.name));
+        return [
+          `[${event.wireName}](#${anchors[index]?.anchor ?? ""})`,
+          describeEvent(event, input.locale, texts),
+          field === undefined ? "" : codeSpan(field.name),
+        ];
+      }),
+    ),
+  );
   page.section(ids.delivery, text["events.delivery.heading"]);
   if (input.deliveryText !== undefined) page.add(input.deliveryText);
   page.section(ids.versions, text["events.versions.heading"]);
   page.add(text["events.versions.body"]);
   page.section(ids.list, text["events.list.heading"]);
-  const anchors = eventAnchors(input.events.map((event) => event.wireName));
   input.events.forEach((event, index) => {
     const anchor = anchors[index];
     // skip: eventAnchors returns one entry per event, so a gap only means an empty list
@@ -62,7 +76,7 @@ export function renderEventsPage(input: EventsInput): RenderedPage {
     page.section(anchor.anchor, anchor.heading, 3, event.qn);
     page.add(
       describeEvent(event, input.locale, texts),
-      `- ${text["events.version"]}: ${codeSpan(String(event.version))}\n- ${text["events.requiredScope"]}: ${event.domains.map((domain) => codeSpan(`${domain}:read`)).join(", ")}`,
+      `- ${text["events.version"]}: ${codeSpan(String(event.version))}`,
       payloadTable(event, input.locale, texts),
     );
     if (event.example !== undefined) {

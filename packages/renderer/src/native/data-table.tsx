@@ -24,20 +24,26 @@ import { useViewColumns } from "../hooks/use-view-columns.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { ArrangeBoard, ArrangeOrder, useArrangeScroll } from "./arrange-board.tsx";
-import { ArrangeCard, ArrangeFloat, ArrangeHint, ArrangeSpacer } from "./arrange-rows.tsx";
+import {
+  ArrangeCard,
+  ArrangeFloat,
+  ArrangeHint,
+  ArrangeModeContext,
+  ArrangeSpacer,
+} from "./arrange-rows.tsx";
 import { NativeButton } from "./button.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmbeddedRows } from "./embedded-rows.tsx";
 import { InlineRowsContext, useEmbeddedRows } from "./embedded-rows-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
-import { FAB_CLEARANCE } from "./fab.tsx";
-import type { HeaderButtonSpec } from "./header-spec.ts";
+import { FAB_CLEARANCE, isScrolledAway } from "./fab.tsx";
+import { doneButtonSpec, type HeaderButtonSpec } from "./header-spec.ts";
 import { useKeptLargeTitle } from "./kept-large-title.ts";
 import { isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
-import { hasParamFilters, pageFacetsOf } from "./list-controls-model.ts";
+import { activeFilterCount, hasParamFilters, pageFacetsOf } from "./list-controls-model.ts";
 import { FilterSheet } from "./list-filter-sheet.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
@@ -192,7 +198,110 @@ function useSelectionHeaderTitle(
 function splitToolbarEnd(toolbarEnd: ReactNode, headerTakesActions: boolean) {
   if (!headerTakesActions) return { create: undefined, menuActions: [], rest: [toolbarEnd] };
   const { create, rest } = splitCreateAction(toolbarEnd);
-  return { create, ...splitMenuActions(rest) };
+  const split = splitMenuActions(rest);
+  // A lone action is the list's main one: behind "..." nobody finds it.
+  if (create === undefined && split.menuActions.length === 1) {
+    return { create, menuActions: [], rest };
+  }
+  return { create, ...split };
+}
+
+// ponytail: rows are counted, not measured; measure the viewport if eight two-line rows turn out too many.
+const SHORT_LIST_ROWS = 8;
+
+/** A list that fits the screen and is not narrowed down needs neither filter nor search. */
+function useNeedsListControls(props: DataTableProps, searchText: string): boolean {
+  const needed =
+    props.rows.length > SHORT_LIST_ROWS ||
+    props.hasMore === true ||
+    (props.pager !== undefined && needsPager(props.pager)) ||
+    searchText !== "" ||
+    activeFilterCount(props) > 0 ||
+    hasParamFilters(props);
+  // Once shown they stay: clearing the search must not take the field away from under the keyboard.
+  const [latched, setLatched] = useState(needed);
+  if (needed && !latched) setLatched(true);
+  return needed || latched;
+}
+
+type SortMode = {
+  readonly active: boolean;
+  readonly set: (active: boolean) => void;
+};
+
+function withSortToggle(
+  menuActions: ReturnType<typeof splitToolbarEnd>["menuActions"],
+  sortMode: SortMode | undefined,
+  t: ReturnType<typeof useTranslation>,
+): ReturnType<typeof splitToolbarEnd>["menuActions"] {
+  if (sortMode === undefined) return menuActions;
+  return [
+    ...menuActions,
+    {
+      id: "sort-rows",
+      label: t(sortMode.active ? "kumiko.actions.done" : "kumiko.list.arrange.start"),
+      onTrigger: () => sortMode.set(!sortMode.active),
+    },
+  ];
+}
+
+function useListHeaderSpec(
+  screenHeader: ContextType<typeof ScreenHeaderContext>,
+  spec: {
+    readonly create: ReturnType<typeof splitToolbarEnd>["create"];
+    readonly namesCreate: boolean;
+    readonly reportFailure: ReturnType<typeof useReportRowFailure>;
+    readonly listButtons: ReturnType<typeof listHeaderButtonsOf>;
+    readonly expandAll: HeaderButtonSpec | undefined;
+    readonly search: ReturnType<typeof searchSpecOf>;
+    readonly selecting: ReturnType<typeof headerSelectionOf> | undefined;
+    readonly hasSelectionBar: boolean;
+    /** Selecting and sorting both turn the bar into the way out of that mode. */
+    readonly iosSelectBar: SelectionBarModel | undefined;
+    readonly sortMode: SortMode | undefined;
+  },
+): void {
+  const t = useTranslation();
+  useEffect(() => {
+    const { create, namesCreate, reportFailure, listButtons, expandAll, search, selecting } = spec;
+    const android = Platform.OS === "android";
+    const { sortMode } = spec;
+    const onDone =
+      spec.iosSelectBar?.onEnd ?? (sortMode?.active ? () => sortMode.set(false) : undefined);
+    // The selection replaces the bar.
+    const createButtons =
+      create === undefined || android ? [] : [createButtonSpec(create, reportFailure, namesCreate)];
+    screenHeader?.setSpec({
+      ...(!android && expandAll !== undefined && !spec.hasSelectionBar && { leading: expandAll }),
+      buttons:
+        onDone === undefined
+          ? [...createButtons, ...listButtons]
+          : [doneButtonSpec(t("kumiko.actions.done"), onDone)],
+      // The selection owns the bar: no search beside its actions.
+      ...(search !== undefined && selecting === undefined && { search }),
+      ...(selecting !== undefined && { selection: selecting }),
+    });
+  });
+  useEffect(() => {
+    if (screenHeader === undefined) return;
+    return () => screenHeader.setSpec({});
+  }, [screenHeader]);
+}
+
+function useListSearch(
+  props: DataTableProps,
+  screenHeader: ContextType<typeof ScreenHeaderContext>,
+  sorting: boolean,
+) {
+  const headerSearch = screenHeader === undefined ? undefined : searchSpecOf(props.toolbarStart);
+  const needsControls = useNeedsListControls(props, searchTextOf(props.toolbarStart));
+  const quiet = screenHeader !== undefined && !needsControls;
+  return {
+    headerSearch,
+    quiet,
+    search: quiet || sorting ? undefined : headerSearch,
+    showsChips: !quiet && hasChipFacets(props),
+  };
 }
 
 function useScreenListHeader(
@@ -200,6 +309,8 @@ function useScreenListHeader(
   bar: SelectionBarModel | undefined,
   startSelect: (() => void) | undefined,
   expandAll: HeaderButtonSpec | undefined,
+  /** Absent unless the list's rows can be arranged. */
+  sortMode: SortMode | undefined,
 ) {
   const t = useTranslation();
   const { sfSymbolFor } = useSystemControls();
@@ -211,7 +322,10 @@ function useScreenListHeader(
   const screenHeader = namesScreen ? header : undefined;
   // The header already names the screen.
   const toolbarTitle = namesScreen ? undefined : props.toolbarTitle;
-  const { create, menuActions, rest } = splitToolbarEnd(toolbarEnd, screenHeader !== undefined);
+  const split = splitToolbarEnd(toolbarEnd, screenHeader !== undefined);
+  const { create, rest } = split;
+  const sorting = sortMode?.active === true;
+  const menuActions = withSortToggle(split.menuActions, sortMode, t);
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useLargeTitle(screenHeader);
   const reportFailure = useReportRowFailure();
@@ -221,7 +335,7 @@ function useScreenListHeader(
   const ownsHeader = screenHeader !== undefined;
   const android = Platform.OS === "android";
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
+  const { headerSearch, quiet, search, showsChips } = useListSearch(props, screenHeader, sorting);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
   const listButtons = listHeaderButtonsOf({
     props,
@@ -233,51 +347,40 @@ function useScreenListHeader(
     openFilterSheet: () => setFiltersOpen(true),
     foldsFilter: Platform.OS === "ios" && !wide && expandAll !== undefined,
     expandAll: android ? expandAll : undefined,
+    withoutFilter: quiet,
   });
   // iPhone select mode: the count titles the page and "Done" ends it.
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
   useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
-  useEffect(() => {
-    // The selection replaces the bar.
-    const createButtons =
-      create === undefined || android ? [] : [createButtonSpec(create, reportFailure, namesCreate)];
-    screenHeader?.setSpec({
-      ...(!android && expandAll !== undefined && bar === undefined && { leading: expandAll }),
-      buttons:
-        iosSelectBar === undefined
-          ? [...createButtons, ...listButtons]
-          : [
-              {
-                key: "done",
-                label: t("kumiko.actions.done"),
-                symbol: "checkmark",
-                emphasis: "prominent",
-                onPress: iosSelectBar.onEnd,
-              },
-            ],
-      // The selection owns the bar: no search beside its actions.
-      ...(search !== undefined && selecting === undefined && { search }),
-      ...(selecting !== undefined && { selection: selecting }),
-    });
+  useListHeaderSpec(screenHeader, {
+    create,
+    namesCreate,
+    reportFailure,
+    listButtons,
+    expandAll,
+    search,
+    selecting,
+    hasSelectionBar: bar !== undefined,
+    iosSelectBar,
+    sortMode,
   });
-  useEffect(() => {
-    if (screenHeader === undefined) return;
-    return () => screenHeader.setSpec({});
-  }, [screenHeader]);
   const hasOwnChrome =
-    toolbarTitle !== undefined || (search === undefined && toolbarStart !== undefined) || hasEnd;
+    toolbarTitle !== undefined ||
+    (headerSearch === undefined && toolbarStart !== undefined) ||
+    hasEnd;
   const hasControlsInList = !ownsHeader && hasListControls(props, menuActions);
   return {
     toolbarTitle,
     end: ownsHeader ? rest : toolbarEnd,
-    hasToolbar: hasOwnChrome || hasControlsInList || (ownsHeader && hasChipFacets(props)),
+    hasToolbar: hasOwnChrome || hasControlsInList || (ownsHeader && showsChips),
     /** Whether anything but the chip facets wants the toolbar card. */
     hasToolbarBesidesChips: hasOwnChrome || hasControlsInList,
-    startInList: search === undefined ? toolbarStart : undefined,
+    startInList: headerSearch === undefined ? toolbarStart : undefined,
+    showsChips,
     searchText: searchTextOf(toolbarStart),
     /** The header carries a search, which on the iPhone floats over the bottom of the list. */
     hasSearch: search !== undefined && selecting === undefined,
-    floatingCreate: android ? create : undefined,
+    floatingCreate: android && !sorting ? create : undefined,
     /** The toolbar's other actions, moved into the "more" menu while the list owns the header. */
     menuActions,
     /** The navigation header is this list's: it holds the selection bar and the create action. */
@@ -422,12 +525,16 @@ function rowSectionsOf(
   return [{ key: "rows", data: [...rows], heading: null, footing: null, joinsToolbar }];
 }
 
-function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNode {
-  if (!hasChipFacets(props) && startInList === undefined) return undefined;
+function toolbarStartOf(
+  props: DataTableProps,
+  startInList: ReactNode,
+  showsChips: boolean,
+): ReactNode {
+  if (!showsChips && startInList === undefined) return undefined;
   return (
     <>
       {startInList}
-      <ListChipFacets props={props} />
+      {showsChips && <ListChipFacets props={props} />}
     </>
   );
 }
@@ -439,14 +546,15 @@ function toolbarOf(
 ): { readonly toolbar: ReactNode; readonly pageChips: ReactNode } {
   const { startInList } = header;
   // Material filter chips stand on the page background, not inside the list card.
-  const chipsOnPage = Platform.OS === "android" && card.sliced && pageFacetsOf(props).length > 0;
+  const chipsOnPage =
+    Platform.OS === "android" && card.sliced && header.showsChips && pageFacetsOf(props).length > 0;
   const pageChips = chipsOnPage ? <ListChipFacets props={props} onPage /> : undefined;
   const wantsToolbar = chipsOnPage ? header.hasToolbarBesidesChips : header.hasToolbar;
   if (!wantsToolbar) return { toolbar: undefined, pageChips };
   const content = (
     <ListToolbar
       title={header.toolbarTitle}
-      start={chipsOnPage ? startInList : toolbarStartOf(props, startInList)}
+      start={chipsOnPage ? startInList : toolbarStartOf(props, startInList, header.showsChips)}
       end={
         <>
           {header.end}
@@ -614,7 +722,9 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const { selection, bar, start } = useListSelection(props);
   const arranged = useArrange() !== undefined;
   const expandAll = useExpandAll(props, arranged);
-  const header = useScreenListHeader(props, bar, start, expandAll.button);
+  const [sorting, setSorting] = useState(false);
+  const sortMode = arranged && rows.length > 0 ? { active: sorting, set: setSorting } : undefined;
+  const header = useScreenListHeader(props, bar, start, expandAll.button, sortMode);
   const { ownsHeader } = header;
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const searchInset = useSearchCapsuleInset(header.hasSearch);
@@ -627,6 +737,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     listRef.current?.getScrollResponder()?.scrollTo({ y, animated: false }),
   );
   const toastClearance = useToastClearance() ?? 0;
+  const [scrolled, setScrolled] = useState(false);
 
   const onAndroid = Platform.OS === "android";
   const selecting = bar !== undefined;
@@ -669,6 +780,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         collapsingTitle.onScroll?.(event);
         rememberOffset(event);
         arrangeScroll.track(event);
+        setScrolled(isScrolledAway(event));
       }}
       ListHeaderComponent={
         <>
@@ -726,28 +838,31 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     />
   );
   return (
-    <RowHidingContext value={hiding}>
-      <ListFrame
-        selection={selection}
-        inListBar={ownsHeader || !onAndroid ? undefined : bar}
-        toolbar={Platform.OS === "ios" ? bar : undefined}
-        selecting={selecting}
-        create={ownsHeader ? header.floatingCreate : undefined}
-        notice={props.toolbarNotice}
-      >
-        {/* Always drawn: adding the board later would mount the list anew. */}
-        <ArrangeBoard
-          fill
-          scroll={arrangeScroll}
-          expandedRowIds={props.expandedRowIds}
-          onExpandedRowsChange={props.onExpandedRowsChange}
-          float={<ArrangeFloat />}
+    <ArrangeModeContext value={sortMode?.active === true}>
+      <RowHidingContext value={hiding}>
+        <ListFrame
+          selection={selection}
+          inListBar={ownsHeader || !onAndroid ? undefined : bar}
+          toolbar={Platform.OS === "ios" ? bar : undefined}
+          selecting={selecting}
+          create={ownsHeader ? header.floatingCreate : undefined}
+          scrolled={scrolled}
+          notice={props.toolbarNotice}
         >
-          {arranged && <ArrangeOrder columns={props.columns} rows={rows} />}
-          {list}
-        </ArrangeBoard>
-        {header.filterSheet}
-      </ListFrame>
-    </RowHidingContext>
+          {/* Always drawn: adding the board later would mount the list anew. */}
+          <ArrangeBoard
+            fill
+            scroll={arrangeScroll}
+            expandedRowIds={props.expandedRowIds}
+            onExpandedRowsChange={props.onExpandedRowsChange}
+            float={<ArrangeFloat />}
+          >
+            {arranged && <ArrangeOrder columns={props.columns} rows={rows} />}
+            {list}
+          </ArrangeBoard>
+          {header.filterSheet}
+        </ListFrame>
+      </RowHidingContext>
+    </ArrangeModeContext>
   );
 }

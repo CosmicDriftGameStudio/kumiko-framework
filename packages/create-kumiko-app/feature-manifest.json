@@ -2023,7 +2023,7 @@
           "qualifiedName": "channel-telegram:secret:bot-token",
           "scope": "tenant",
           "label": "Telegram bot token",
-          "hint": "Token from @BotFather. Used for every Telegram chat the tenant addresses via route: { telegram: \"<chat id>\" }."
+          "hint": "You get the token from @BotFather in Telegram. It is used for all Telegram chats."
         }
       ],
       "writeHandlers": [],
@@ -2062,8 +2062,8 @@
         {
           "qualifiedName": "channel-whatsapp:secret:app-secret",
           "scope": "tenant",
-          "label": "WhatsApp app secret",
-          "hint": "App secret of the Meta app. Verifies the signature of every incoming webhook."
+          "label": "WhatsApp app key",
+          "hint": "Key of the Meta app, called \"App secret\" there. Verifies the signature of every incoming webhook."
         },
         {
           "qualifiedName": "channel-whatsapp:secret:verify-token",
@@ -3088,7 +3088,8 @@
         "helpdesk:write:reply",
         "helpdesk:write:report",
         "helpdesk:write:send-reply-mail",
-        "helpdesk:write:submit"
+        "helpdesk:write:submit",
+        "helpdesk:write:write-back"
       ],
       "uiHints": {
         "displayLabel": "Helpdesk",
@@ -3497,7 +3498,7 @@
     },
     {
       "name": "lifecycle-mails",
-      "description": "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing active tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back.",
+      "description": "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing active tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back. With a `platformBrand` on the mail renderer, these mails wear the operator's look unless their catalog entry says `sender: \"tenant\"`.",
       "toggleableDefault": null,
       "requires": [
         "tenant",
@@ -3544,7 +3545,7 @@
     },
     {
       "name": "mail-foundation",
-      "description": "Defines the `mailTransport` extension point and a per-tenant `provider` config key that selects which registered transport plugin to use at runtime. Call `createTransportForTenant(ctx, tenantId)` to get an `EmailTransport` ready for sending — use this feature together with at least one `mail-transport-*` feature; use `delivery` + `channel-email` instead when you need the full notification pipeline with delivery attempts and user preferences. Pass `tenantMailTransport` as `tenantTransport` to `createChannelEmailFeature`: notifications declared with `tenantTransport: true` then go through the tenant's own transport when it has a provider and through the app transport otherwise. Tenant admins pick the provider and fill in its settings on the generated Email sending settings screen; an empty provider is a valid choice and means the platform sends.",
+      "description": "Defines the `mailTransport` extension point and a per-tenant `provider` config key that selects which registered transport plugin to use at runtime. Call `createTransportForTenant(ctx, tenantId)` to get an `EmailTransport` ready for sending — use this feature together with at least one `mail-transport-*` feature; use `delivery` + `channel-email` instead when you need the full notification pipeline with delivery attempts and user preferences. Pass `tenantMailTransport` as `tenantTransport` to `createChannelEmailFeature`: notifications declared with `tenantTransport: true` then go through the tenant's own transport when it has a provider and through the app transport otherwise. Tenant admins pick the provider and fill in its settings on the generated Email sending settings screen; an empty provider is a valid choice and means the platform sends. `mail-foundation:write:send-test` mails the calling admin's own address through the stored settings (needs the `user` feature).",
       "toggleableDefault": null,
       "requires": [
         "config"
@@ -3579,7 +3580,9 @@
         }
       ],
       "secrets": [],
-      "writeHandlers": [],
+      "writeHandlers": [
+        "mail-foundation:write:send-test"
+      ],
       "uiHints": {
         "displayLabel": "Mail Transport Foundation",
         "category": "notifications",
@@ -4188,7 +4191,7 @@
     },
     {
       "name": "renderer-mail-html",
-      "description": "A `renderer-foundation` plugin that handles `RenderRequest { kind: \"mail\" }` and returns `{ subject, html, text, previewText? }` suitable for sending via `channel-email`. The mail template (`kind: \"mail\"`, document HTML, subject in `meta`) resolves through `template-resolver`'s DB fallback, its body is compiled to Handlebars by template-resolver and rendered with escaping, then placed into an MJML layout (`kind: \"mail-layout\"`, slug `default` unless `meta.layoutSlug` says otherwise, an in-code structured layout with the tenant branding logo and accent color as last resort) that `mjml()` compiles to email-safe table HTML, with `html-to-text` producing the plain-text alternative. An optional `footer` resolver adds the platform imprint, privacy link and footer text below every structured layout, an optional `brandSuffix` resolver adds a word after the tenant name in the brand row of the in-code layout, and an optional `siteUrl` resolver supplies the site link of the card when the tenant branding has no site URL (without either, the link is left out). An optional `platformBrand` (`title`, hex `accentColor`) brands the system tenant's own mails, such as the account deletion confirmation, while no branding is stored for that tenant; other tenants never get it. The brand row and `data-resource=\"logo\"` images use the branding logo upload, or the branding logo https address when no file is uploaded. Mail meta `headerChip`, `tone` and `footerNote` add a chip beside the brand, the tone of the top line and chip, and a note above the site and unsubscribe links of the card. `readMailChrome` hands the same brand row and footer, resolved for one locale, to pages a recipient opens from a mail, such as the unsubscribe page. Seed an editable system layout with `seedSystemMailLayout(db)`. Requires `renderer-foundation` + `template-resolver`.",
+      "description": "A `renderer-foundation` plugin that handles `RenderRequest { kind: \"mail\" }` and returns `{ subject, html, text, previewText? }` suitable for sending via `channel-email`. The mail template (`kind: \"mail\"`, document HTML, subject in `meta`) resolves through `template-resolver`'s DB fallback, its body is compiled to Handlebars by template-resolver and rendered with escaping, then placed into an MJML layout (`kind: \"mail-layout\"`, slug `default` unless `meta.layoutSlug` says otherwise, an in-code structured layout with the tenant branding logo and accent color as last resort) that `mjml()` compiles to email-safe table HTML, with `html-to-text` producing the plain-text alternative. An optional `footer` resolver adds the platform imprint, privacy link and footer text below every structured layout, an optional `brandSuffix` resolver adds a word after the tenant name in the brand row of the in-code layout, and an optional `siteUrl` resolver supplies the site link of the card when the tenant branding has no site URL (without either, the link is left out). An optional `platformBrand` (`title`, hex `accentColor`, https `logoUrl`) brands the system tenant's own mails, such as the account deletion confirmation, while no branding is stored for that tenant; other tenants never get its name or logo. An optional hex `defaultAccentColor` colors every mail and mail page whose brand stores no color. The brand row and `data-resource=\"logo\"` images use the branding logo upload, or the branding logo https address when no file is uploaded. Mail meta `headerChip`, `tone` and `footerNote` add a chip beside the brand, the tone of the top line and chip, and a note above the site and unsubscribe links of the card. `readMailChrome` hands the same brand row and footer, resolved for one locale, to pages a recipient opens from a mail, such as the unsubscribe page. Seed an editable system layout with `seedSystemMailLayout(db)`. Requires `renderer-foundation` + `template-resolver`.",
       "toggleableDefault": null,
       "requires": [
         "renderer-foundation",

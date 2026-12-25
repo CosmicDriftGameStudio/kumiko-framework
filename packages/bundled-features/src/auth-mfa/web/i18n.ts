@@ -8,7 +8,8 @@ export const defaultTranslations: TranslationsByLocale = {
   en: {
     "screen:auth-mfa-enable.title": "Two-step verification",
     "auth.mfa.verify.title": "Two-step verification",
-    "auth.mfa.verify.subtitle": "Enter the 6-digit code from your authenticator app.",
+    "auth.mfa.verify.subtitle":
+      "Open the authenticator app on your phone and enter the 6-digit code. No phone at hand? Use a recovery code.",
     "auth.mfa.verify.code": "Code",
     "auth.mfa.verify.submit": "Verify",
     "auth.mfa.verify.submitting": "…",

@@ -13,7 +13,6 @@ import {
   newEmail,
   newIp,
   RECEIVED,
-  requestIdIn,
   terminationSuite,
 } from "./termination-stack.ts";
 
@@ -149,10 +148,10 @@ describe("the steps after the form", () => {
     expect(html).not.toContain("<script>alert");
   });
 
-  test("confirm shows time of receipt and request id; the mail repeats no input", async () => {
+  test("confirm shows time of receipt but no reference; the mail repeats no input", async () => {
     const email = newEmail();
     const html = await htmlOf(await send("/legal/kuendigen", { email, step: "confirm" }));
-    expect(requestIdIn(html)).toBeString();
+    expect(html).not.toContain("Vorgangsnummer");
     expect(html).toContain(RECEIVED);
     expect(html).toMatch(/Eingegangen am: <strong>[^<]+\d{2}:\d{2}:\d{2}/);
     expect(html).toContain('data-kumiko-page-step="result"');

@@ -4,16 +4,12 @@ import { previewPayload } from "./mail-editor-logic.ts";
 import type { MailEditorModel } from "./mail-editor-model.ts";
 import { MailPreviewMode } from "./mail-preview.tsx";
 
-export function renderMailPreview(
-  props: MailEditorBodyProps,
-  m: MailEditorModel,
-  controls: ReactNode,
-  origin: React.ComponentProps<typeof MailPreviewMode>["origin"],
-): ReactNode {
+export function renderMailPreview(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
   const { ui, services } = m;
   const { testMail } = services;
   return (
     <MailPreviewMode
+      resourcesKey={JSON.stringify(props.row?.linkedResources ?? null)}
       payload={previewPayload({
         slug: props.slug,
         locale: props.locale,
@@ -28,8 +24,6 @@ export function renderMailPreview(
       locale={props.locale}
       fromName={ui.settled.senderName}
       own={services.own}
-      origin={origin}
-      controls={controls}
       testMail={{
         availability: testMail.availability,
         pending: testMail.pending,

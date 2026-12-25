@@ -143,11 +143,16 @@ function collapseDefaultsFor(
 const SEARCHLESS_NAV_LIMIT = 8;
 
 // Provider nodes load their children later and can grow without bound, so they always get the search.
+// Entries folded away by default are not read, so they do not count.
 function needsNavSearch(tree: readonly NavNode[]): boolean {
-  const flatten = (nodes: readonly NavNode[]): readonly NavNode[] =>
-    nodes.flatMap((node) => [node, ...flatten(node.children)]);
-  const all = flatten(tree);
-  return all.length > SEARCHLESS_NAV_LIMIT || all.some((node) => node.provider === true);
+  const listed = (nodes: readonly NavNode[]): readonly NavNode[] =>
+    nodes.flatMap((node) =>
+      node.collapsedByDefault === true ? [node] : [node, ...listed(node.children)],
+    );
+  return (
+    listed(tree).length > SEARCHLESS_NAV_LIMIT ||
+    tree.some((node) => subtreeMatches(node, (entry) => entry.provider === true))
+  );
 }
 
 // A node survives filtering when it or a descendant matches.
@@ -557,10 +562,10 @@ function EntryLabel({
   className,
 }: {
   readonly label: string;
-  readonly className?: string;
+  readonly className: string;
 }): ReactNode {
   return (
-    <span className={cn(className, "truncate group-data-[collapsible=icon]:hidden")} title={label}>
+    <span className={cn(className, "group-data-[collapsible=icon]:hidden")} title={label}>
       {label}
     </span>
   );
@@ -589,7 +594,10 @@ function EntryContent({
         nested={nested}
         label={s.displayLabel}
       />
-      <EntryLabel label={s.displayLabel} {...(!container && { className: "min-w-0" })} />
+      <EntryLabel
+        label={s.displayLabel}
+        className={cn(!container && "min-w-0", nested ? "line-clamp-2 break-words" : "truncate")}
+      />
       <NavBadge node={node} />
     </>
   );
@@ -738,7 +746,11 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
 
   return (
     <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild isActive={isLeafTarget && s.active} className={itemClass}>
+      <SidebarMenuSubButton
+        asChild
+        isActive={isLeafTarget && s.active}
+        className={cn(itemClass, s.expandable && "pr-7")}
+      >
         {subEntryRow({ node, state: s, onToggle }, dispatch)}
       </SidebarMenuSubButton>
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />

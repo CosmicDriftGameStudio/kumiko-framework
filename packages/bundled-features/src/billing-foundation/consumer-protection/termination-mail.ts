@@ -4,8 +4,10 @@ import type {
   ContractTerminationKind,
   ProviderCancelOutcome,
 } from "../events.ts";
+import { contractTerminationReference } from "../web/constants.ts";
 import type { ConsumerAddressForm } from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
+import type { ContractSummary } from "./contract-summary.ts";
 import {
   type OperatorNoticeReason,
   TERMINATION_TEXTS,
@@ -116,13 +118,15 @@ export type TerminationReceiptArgs = {
   readonly declaration: ReceiptDeclaration;
   readonly operatorEmail: string;
   readonly revokeUrl?: string;
+  /** Only a matched declaration has one. */
+  readonly contract?: ContractSummary;
   /** System data (the end of the running billing period), not declarant free text. */
   readonly contractEndsAtIso?: string;
   readonly addressForm?: ConsumerAddressForm;
 };
 
-/** Apart from the revoke link and the contract end date, the content must not depend on
- *  whether the declaration matched a contract; both only go to the address the declarant
+/** Apart from the revoke link, account, plan and contract end date, the content must not depend
+ *  on whether the declaration matched a contract; these only go to the address the declarant
  *  entered, which for a match is the account holder's own. */
 export function terminationReceiptVariables(
   args: TerminationReceiptArgs,
@@ -131,8 +135,14 @@ export function terminationReceiptVariables(
   return {
     subject: texts.receiptSubject[args.declaration.declarationType],
     receivedAt: formatReceivedAt(args.receivedAtIso, args.locale),
-    requestId: args.requestId,
+    requestId: contractTerminationReference(args.requestId),
     details: [
+      ...(args.contract?.accountName !== undefined
+        ? [{ text: `${texts.account}: ${args.contract.accountName}` }]
+        : []),
+      ...(args.contract?.planName !== undefined
+        ? [{ text: `${texts.plan}: ${args.contract.planName}` }]
+        : []),
       ...declarationLines(args.declaration, args.locale),
       ...(args.contractEndsAtIso !== undefined
         ? [
@@ -168,7 +178,9 @@ export function operatorNoticeVariables(args: OperatorNoticeArgs): OperatorNotic
         text: `${texts.noticeReasons}: ${texts.operatorReasons[reason]}`,
       })),
       { text: `${texts.receivedAt}: ${formatReceivedAt(args.receivedAtIso, args.locale)}` },
-      { text: `${texts.requestId}: ${args.requestId}` },
+      {
+        text: `${texts.requestId}: ${contractTerminationReference(args.requestId)} (${args.requestId})`,
+      },
       { text: `${texts.channel}: ${texts.channelLabel[args.channel]}` },
       ...(args.tenantId !== undefined ? [{ text: `${texts.tenant}: ${args.tenantId}` }] : []),
       ...(args.providerCancel !== undefined

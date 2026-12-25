@@ -82,12 +82,16 @@ export function createRequestDeletionByEmailHandler(opts: RequestDeletionByEmail
       // unchanged.
       if (!opts.deletionTokenSecret || !opts.deletionVerifyUrl) return success;
 
-      const userRow = await ctx.db
-        .global(userTable)
-        .fetchOne<{ id: string; status: string; email: string; locale: string | null }>({
-          email: event.payload.email,
-          isDeleted: false,
-        });
+      const userRow = await ctx.db.global(userTable).fetchOne<{
+        id: string;
+        status: string;
+        email: string;
+        locale: string | null;
+        timezone: string | null;
+      }>({
+        email: event.payload.email,
+        isDeleted: false,
+      });
       if (!userRow || userRow["status"] !== USER_STATUS.Active || !userRow["email"]) {
         return success;
       }
@@ -125,6 +129,7 @@ export function createRequestDeletionByEmailHandler(opts: RequestDeletionByEmail
           // only matches byte-exact, so the payload IS the stored plaintext.
           email: event.payload.email,
           userLocale: userRow["locale"] ?? null,
+          userTimeZone: userRow["timezone"] ?? ctx.tz.tenant,
           verifyUrl,
           expiresAt: expiresAt.toString(),
         });

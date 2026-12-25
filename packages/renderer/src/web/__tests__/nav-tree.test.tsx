@@ -268,6 +268,22 @@ describe("NavTree search field", () => {
   });
 });
 
+test("entries folded away by default do not bring the search field", () => {
+  const inside = Array.from({ length: 9 }, (_, index) =>
+    link(`inside-${index}`, `Inside ${index}`, { parent: "settings" }),
+  );
+  const group = { id: "settings", label: "Settings", collapsible: true } as const;
+
+  const searchField = () => screen.queryByRole("textbox", { name: "Search navigation…" });
+
+  const folded = mountTree(schemaOf([{ ...group, collapsedByDefault: true }, ...inside]));
+  expect(searchField()).toBeNull();
+  folded.unmount();
+
+  mountTree(schemaOf([group, ...inside]));
+  expect(searchField()).not.toBeNull();
+});
+
 test("the search field stays while its filter hides entries of a menu that got short", () => {
   const short = schemaOf([link("apex", "Apex")]);
   const view = mountTree(withSearch(short));

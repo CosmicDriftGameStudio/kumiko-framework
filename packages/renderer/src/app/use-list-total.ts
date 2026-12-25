@@ -1,3 +1,4 @@
+import type { EntityListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { DispatcherError } from "../headless/index.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { namedFilterCountPayload } from "./named-filter-facet.ts";
@@ -37,4 +38,12 @@ export function useListTotal(
 ): number | undefined {
   const { total, error } = useListTotalQuery(query, listPayload);
   return query === undefined || error !== null ? undefined : total;
+}
+
+/** Rows nested under the same entity are found by the search too, so they count towards offering it. */
+export function useNestedListTotal(
+  screen: EntityListScreenDefinition,
+  query: string | undefined,
+): number | undefined {
+  return useListTotal(screen.expandableRow?.entity === screen.entity ? query : undefined, {});
 }

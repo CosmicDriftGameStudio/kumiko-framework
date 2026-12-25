@@ -2,6 +2,7 @@ import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { PAT_DEFAULT_RATE_LIMIT, type PatRateLimit } from "./web/constants.ts";
 import type { PatScopeConfig, PatScopeDef } from "./web/scopes.ts";
 
+export { PAT_REMINDER_DAYS_BEFORE } from "./expiry-reminder.job.ts";
 export { createPersonalAccessTokensFeature } from "./feature.ts";
 export type { CreatePatOptions } from "./handlers/create.write.ts";
 export { hashPatToken, mintPatToken } from "./hash.ts";

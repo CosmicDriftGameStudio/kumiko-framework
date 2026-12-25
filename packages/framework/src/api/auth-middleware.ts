@@ -12,7 +12,7 @@ import type { SessionUser, TenantId } from "../engine/types/index.ts";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
 import type { JwtHelper, JwtPayload } from "./jwt.ts";
-import { isForeignCookieOrigin } from "./origin-middleware.ts";
+import { isForeignCookieOrigin, isForeignEventStream } from "./origin-middleware.ts";
 import { requestContext } from "./request-context.ts";
 import { setRequestChannel, setRequestIdentity } from "./request-context-internals.ts";
 
@@ -346,7 +346,8 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     if (
       isDowngradableCookie(c, transport, anonymousAccess) &&
       foreignCookieOrigins &&
-      isForeignCookieOrigin(c, foreignCookieOrigins)
+      (isForeignCookieOrigin(c, foreignCookieOrigins) ||
+        isForeignEventStream(c, foreignCookieOrigins))
     ) {
       return await continueAnonymously(anonymousAccess);
     }

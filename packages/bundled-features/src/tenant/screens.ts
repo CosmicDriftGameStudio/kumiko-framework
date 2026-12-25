@@ -9,6 +9,7 @@ import {
   type RowAction,
   type ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { isExplainedInviteRole } from "../shared/index.ts";
 import { INVITATION_GLOBAL_ROLE_OPTIONS } from "./invitation-table.ts";
 import { memberRoleOptions } from "./member-role-options.ts";
 import {
@@ -67,6 +68,13 @@ export const tenantEditScreen: EntityEditScreenDefinition = {
   access: { roles: ["SystemAdmin"] },
 };
 
+// App-defined roles have no sentence and show their name only: every referenced key must be translated at boot.
+function roleDescriptionKeys(roles: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    roles.filter(isExplainedInviteRole).map((role) => [role, `tenant.members.roleHint.${role}`]),
+  );
+}
+
 // Tenant-admin team UI (§2.6 bundled-features-screen-standardisierung.md):
 // one list, active members and pending invitations merged into a single
 // `status` column, pendings narrowed via the `status` facet instead of a
@@ -89,7 +97,8 @@ export function createMembersScreen(options?: {
     type: "projectionList",
     query: TenantQueries.teamList,
     columns: [
-      { field: "email", label: i18nKey("tenant.members.col.email") },
+      { field: "name", label: i18nKey("tenant.members.col.name"), cardAvatar: true },
+      { field: "secondaryEmail", label: i18nKey("tenant.members.col.email") },
       {
         field: "roles",
         label: i18nKey("tenant.members.col.roles"),
@@ -111,6 +120,7 @@ export function createMembersScreen(options?: {
         field: "createdAt",
         label: i18nKey("tenant.members.col.created"),
         renderer: { format: "date" },
+        hideOnNarrow: true,
       },
       {
         field: "lastSeenAt",
@@ -134,10 +144,13 @@ export function createMembersScreen(options?: {
     ],
     rowActions: [
       {
-        kind: "navigate",
+        kind: "drawer",
         id: "edit-roles",
         label: i18nKey("tenant.members.actions.editRoles"),
         screen: MEMBER_ROLES_EDIT_SCREEN_ID,
+        title: i18nKey("tenant.members.roles.edit.title"),
+        subtitle: "{secondaryEmail}",
+        headingFields: ["name", "secondaryEmail"],
         params: { map: { userId: "userId", roles: "roles" } },
         visible: { field: "status", eq: "active" },
       },
@@ -159,9 +172,22 @@ export function createMembersScreen(options?: {
         payload: { map: { userId: "userId" } },
         confirm: {
           key: i18nKey("tenant.members.actions.signOut.confirm"),
-          params: { name: "email" },
+          params: { name: "name" },
         },
         icon: "log-out",
+        visible: { field: "status", eq: "active" },
+      },
+      {
+        kind: "writeHandler",
+        id: "remove-member",
+        label: i18nKey("tenant.members.actions.remove"),
+        handler: TenantHandlers.removeMember,
+        payload: { map: { userId: "userId" } },
+        confirm: {
+          key: i18nKey("tenant.members.actions.remove.confirm"),
+          params: { name: "name" },
+        },
+        style: "danger",
         visible: { field: "status", eq: "active" },
       },
       ...(options?.memberRowActions ?? []),
@@ -210,11 +236,14 @@ export function createInviteCreateScreen(assignableAppRoles: AssignableAppRoles 
         type: "select",
         options: [...DEFAULT_INVITE_ROLE_OPTIONS, ...appRoleOptions],
         required: true,
+        display: "radio",
+        optionDescriptions: roleDescriptionKeys(DEFAULT_INVITE_ROLE_OPTIONS),
       },
     },
     layout: {
       sections: [{ fields: ["email", "role"] }],
     },
+    summary: { title: i18nKey("tenant.members.invite.next") },
     submitLabel: i18nKey("tenant.members.invite.submit"),
     access: { roles: access.admin },
   } satisfies ScreenDefinition;
@@ -244,6 +273,7 @@ export function createInvitePlatformAdminScreen(
 }
 
 export function createMemberRolesEditScreen(assignableAppRoles: AssignableAppRoles = new Map()) {
+  const roleOptions = memberRoleOptions(assignableAppRoles);
   return {
     id: MEMBER_ROLES_EDIT_SCREEN_ID,
     type: "actionForm",
@@ -259,14 +289,23 @@ export function createMemberRolesEditScreen(assignableAppRoles: AssignableAppRol
       // findForbiddenRoleAssignment (update-member-roles.write.ts).
       roles: {
         type: "multiSelect",
-        options: memberRoleOptions(assignableAppRoles),
+        options: roleOptions,
+        display: "checkboxes",
+        columns: 1,
         optionsAvailabilityQuery: TenantQueries.memberRoleAvailability,
         required: true,
       },
     },
     layout: {
-      // Prefill userId from rowAction; readOnly so the operator cannot retarget.
-      sections: [{ fields: [{ field: "userId", readOnly: true }, "roles"] }],
+      // userId comes prefilled from the row and is only there to be submitted.
+      sections: [
+        {
+          fields: [
+            { field: "userId", visible: false },
+            { field: "roles", optionDescriptions: roleDescriptionKeys(roleOptions) },
+          ],
+        },
+      ],
     },
     submitLabel: i18nKey("tenant.members.roles.edit.submit"),
     access: { roles: access.admin },

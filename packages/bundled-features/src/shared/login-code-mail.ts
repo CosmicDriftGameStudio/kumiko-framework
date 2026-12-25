@@ -14,6 +14,7 @@ export const LOGIN_CODE_MAIL_VARIABLES: TemplateVariables = {
   appName: templateVariable.text(),
   validFor: templateVariable.text({ required: true }),
   actionUrl: templateVariable.link(),
+  accountEmail: templateVariable.text(),
 };
 
 export type LoginCodeMailTexts = {
@@ -22,6 +23,8 @@ export type LoginCodeMailTexts = {
   // Should contain the `{validFor}` slot.
   readonly expiry: string;
   readonly ignore: string;
+  // Names the account, with an `{accountEmail}` slot; body only, never the subject.
+  readonly account?: string;
   // Shows the code as `{codeGrouped}` (e.g. "457 297"): the sender must then pass `groupMailCode(code)`.
   readonly groupedCode?: boolean;
   // Lead-in sentence, button label and the text under the button (with an `{actionUrl}` slot); shown only when the notification carries an `actionUrl`.
@@ -57,6 +60,9 @@ export function buildLoginCodeMailBody(texts: LoginCodeMailTexts): string {
   return [
     mailHeading(texts.title, 1),
     mailParagraph(texts.intro),
+    ...(texts.account === undefined
+      ? []
+      : [mailParagraph(texts.account, { showIf: "accountEmail" })]),
     mailHeading(texts.groupedCode === true ? "{codeGrouped}" : "{code}"),
     mailParagraph(texts.expiry),
     ...link,

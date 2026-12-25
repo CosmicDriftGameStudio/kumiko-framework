@@ -74,6 +74,8 @@ export type ListColumnSpec =
        *  `md` breakpoint (phone viewport). For columns that only make sense
        *  next to the others, like a sort key. */
       readonly hideOnNarrow?: boolean;
+      /** Leaves the column out while every row is on screen and all show the same value. */
+      readonly onlyWhenDiffering?: true;
       /** Leaves the column out of a table whose container is narrower than `md` (docked assistant panel); the viewport is not looked at,
        *  so the phone card still shows it. */
       readonly hideWhenDocked?: true;

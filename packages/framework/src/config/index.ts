@@ -48,6 +48,14 @@ export type AppApiDocsConfig = {
   readonly appName?: string;
   /** One paragraph per locale, appended to the tokens page (plan or tier limits). */
   readonly planNote?: Readonly<Record<string, string>>;
+  /** The first calls a new developer sends, in order; the entry page shows each in full. `title` and `text` are per locale. */
+  readonly entry?: {
+    readonly title?: Readonly<Record<string, string>>;
+    readonly steps: readonly {
+      readonly handler: string;
+      readonly text?: Readonly<Record<string, string>>;
+    }[];
+  };
   /** One text per locale for the delivery section of the events page: signature, timeouts, retries. Required for every requested locale once an event is public. */
   readonly webhookDelivery?: Readonly<Record<string, string>>;
   /** Writes triggered by screens that are deliberately not reachable with an API token. `pattern` is a QN or a glob ending in `*`. */

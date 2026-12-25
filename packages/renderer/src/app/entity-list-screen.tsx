@@ -48,7 +48,11 @@ import {
   isListNarrowed,
   useListEmptyContent,
 } from "./list-empty-content.ts";
-import { buildEntityFilterFacets, mergeReferenceFacetOptions } from "./list-facets.ts";
+import {
+  buildEntityFilterFacets,
+  mergeReferenceFacetOptions,
+  withoutPinnedFacet,
+} from "./list-facets.ts";
 import { ListNoticeBanner } from "./list-notice-banner.tsx";
 import { referenceLinksOfFields } from "./list-reference-links.ts";
 import { translatedSortOptionProps } from "./list-sort-options.ts";
@@ -97,6 +101,7 @@ import { useEntityListPayload } from "./use-entity-list-payload.ts";
 import { useEntityRangeFacets } from "./use-entity-range-facets.ts";
 import { useFacetCounts } from "./use-facet-counts.ts";
 import { useGatedToolbarActions } from "./use-gated-toolbar-actions.tsx";
+import { useNestedListTotal } from "./use-list-total.ts";
 import { useNamedFilterQueue } from "./use-named-filter-queue.ts";
 import { useNamedFilterUrlState } from "./use-named-filter-url-state.ts";
 import { listPager, useScreenListRows } from "./use-screen-list-rows.ts";
@@ -513,6 +518,7 @@ function EntityListBody({
   const trashActive = screen.trash !== undefined && trashShown;
   // The server rejects onlyDeleted together with a search term.
   const searchable = !trashActive && isEntityListSearchable(schema, screen, entity);
+  const totalWithNested = useNestedListTotal(screen, searchable ? queryType : undefined);
 
   const { filterPayload, listPayloadFor, queryPayload, effectiveSort } = useEntityListPayload({
     screen,
@@ -628,10 +634,11 @@ function EntityListBody({
       effectiveTranslate,
       facetValueCounts,
     );
+    const pickable = withoutPinnedFacet(declared, screen.filter);
     return [
       ...(screen.namedFilterFacet?.placement === "first"
-        ? [...named, ...declared]
-        : [...declared, ...named]),
+        ? [...named, ...pickable]
+        : [...pickable, ...named]),
       ...(screen.trash !== undefined ? [buildTrashFacet(effectiveTranslate)] : []),
     ];
   }, [
@@ -639,6 +646,7 @@ function EntityListBody({
     entityFacetSpecs,
     entityReferenceFacetOptions,
     screen.facets,
+    screen.filter,
     screen.namedFilters,
     screen.namedFilterFacet,
     effectiveTranslate,
@@ -949,6 +957,7 @@ function EntityListBody({
           rows={listRows.rows}
           featureName={featureName}
           searchable={searchable}
+          totalWithNested={totalWithNested}
           narrowed={narrowed}
           namedFilterEmpty={namedFilterEmpty}
           defaultFilterActive={isDefaultFilterActive(urlState.q, urlState.filters, defaultFilters)}

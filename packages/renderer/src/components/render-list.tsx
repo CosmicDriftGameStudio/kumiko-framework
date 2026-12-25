@@ -46,7 +46,8 @@ import {
 import type { RenderListProps } from "./render-list-types.ts";
 import { useRenderListColumns } from "./use-render-list-columns.ts";
 import { useRenderListSearch } from "./use-render-list-search.ts";
-import { useSearchNeeded } from "./use-search-needed.ts";
+import { facetsThatNarrow, useSearchNeeded } from "./use-search-needed.ts";
+import { wholeListView } from "./whole-list-view.ts";
 
 export type { ToolbarActionButton };
 
@@ -162,6 +163,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     onToggleRowExpanded,
     onExpandedRowsChange,
     renderExpandedRow,
+    totalWithNested,
     ...tableBlockProps
   } = props;
   // As in RenderEdit, fall back to the i18next context for translation;
@@ -209,15 +211,28 @@ export function RenderList(props: RenderListProps): ReactNode {
   };
   const { effectiveCreateLabel, effectiveSearchPlaceholder } = resolveToolbarLabels(labelInput);
   const itemNoun = resolveItemNoun(labelInput);
+  const listTotal = Math.max(pager?.total ?? 0, totalWithNested ?? 0);
   const searchNeeded = useSearchNeeded({
     query: localQ !== "" ? localQ : (searchValue ?? ""),
     narrowed,
     rowCount: rows.length,
-    total: pager?.total,
+    total: listTotal,
     hasMore: hasMore === true,
   });
-  const frame = oneColumnFrame({
+  const { view } = tableBlockProps;
+  const { wholeListShown, columnsShown } = wholeListView({
+    rows,
+    hasMore,
+    narrowed,
+    total: listTotal,
+    grouped: tableBlockProps.serverGroups !== undefined,
+    filterValues,
+    screenColumns: screen.columns,
     columns: enrichedVm.columns,
+  });
+  const hideViewMenu = wholeListShown && !searchNeeded && view?.viewIsDefault === true;
+  const frame = oneColumnFrame({
+    columns: columnsShown,
     hasRowMenu: (resolveRowActions(props).tableActions?.length ?? 0) > 0 || bulk !== undefined,
     searchNeeded,
     showHeader,
@@ -306,7 +321,7 @@ export function RenderList(props: RenderListProps): ReactNode {
       {renderReferenceLookupBridges(referenceRequests, handleLookupMap)}
       <UnregisteredSlotGap slot={screen.slots?.header} entityName={screen.entity} />
       <DataTable
-        columns={enrichedVm.columns}
+        columns={columnsShown}
         rows={enrichedVm.rows}
         toolbarTitle={toolbarTitle}
         headerSlot={headerSlotOf(
@@ -345,7 +360,9 @@ export function RenderList(props: RenderListProps): ReactNode {
           rowNote,
         })}
         {...tableFilterProps({
-          filterFacets,
+          filterFacets: wholeListShown
+            ? facetsThatNarrow(filterFacets, rows, !searchNeeded)
+            : filterFacets,
           filterValues,
           defaultFilterValues,
           onFilterChange,
@@ -373,6 +390,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         })}
         {...(screen.phoneRow !== undefined && { phoneRow: screen.phoneRow })}
         {...tableBlockProps}
+        {...(hideViewMenu && { view: { ...view, menuHidden: true } })}
         testId="render-list-table"
       />
     </>

@@ -10,10 +10,10 @@ import {
 } from "react";
 import { render, screen } from "../../web/__tests__/test-utils.tsx";
 import {
-  crossItem,
   fake,
   headerSheet,
   latestOption,
+  leftItem,
   noop,
   onSheetStage,
   rightItems,
@@ -275,14 +275,14 @@ describe("a form in a system sheet with unsaved edits", () => {
   }
 
   function pressCross(): void {
-    const item = crossItem();
-    if (item?.type !== "button") throw new Error("the cross is no plain button");
+    const item = leftItem();
+    if (item?.type !== "button") throw new Error("the arrow is no plain button");
     act(() => item.onPress());
   }
 
   function discardEntry() {
-    const item = crossItem();
-    if (item?.type !== "menu") throw new Error("the cross is no menu");
+    const item = leftItem();
+    if (item?.type !== "menu") throw new Error("the arrow is no menu");
     const [entry] = item.menu.items;
     if (entry?.type !== "action") throw new Error("no discard entry");
     return entry;
@@ -290,7 +290,7 @@ describe("a form in a system sheet with unsaved edits", () => {
 
   const swipeAllowed = () => latestOption("gestureEnabled");
 
-  test("the cross opens a menu with one discard entry; leaving it closes nothing, discarding closes", async () => {
+  test("the arrow opens a menu with one discard entry; leaving it closes nothing, discarding closes", async () => {
     const onClose = mock(() => {});
     const { present } = await renderFormSheet(2, onClose);
     const entry = discardEntry();
@@ -323,7 +323,7 @@ describe("a form in a system sheet with unsaved edits", () => {
     expect(swipeAllowed()).toBe(false);
   });
 
-  test("without edits the cross closes at once and the pull-down stays on", async () => {
+  test("without edits the arrow closes at once and the pull-down stays on", async () => {
     const onClose = mock(() => {});
     const { present } = await renderFormSheet(0, onClose);
     pressCross();
@@ -358,14 +358,14 @@ describe("NativeFormSheet in the system header", () => {
     );
   }
 
-  test("shows the cross on the left and the done check on the right", async () => {
+  test("shows the arrow on the left and the done check on the right", async () => {
     const onCancel = mock(() => {});
     await showInStack(formSheet({ onCancel, children: <span data-testid="content" /> }));
     screen.getByTestId("content");
     expect(rightItems().map((item) => item.label)).toEqual(["Fertig"]);
-    const cross = crossItem();
-    if (cross?.type !== "button") throw new Error("no cross");
-    act(() => cross.onPress());
+    const left = leftItem();
+    if (left?.type !== "button") throw new Error("no left button");
+    act(() => left.onPress());
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 

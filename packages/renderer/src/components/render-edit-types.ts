@@ -122,6 +122,12 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   /** Set by submitPrefilled screens: defined shows the submit button even when no field is
    *  editable (all hidden or read-only); `true` also enables it while the form is unchanged. */
   readonly submitWithoutChanges?: boolean;
+  /** When the form turns out to have no visible input, it is asked in a dialog instead of a page. */
+  readonly confirmInDialog?: {
+    readonly onCancel: () => void;
+    readonly sentence: string;
+    readonly content?: (values: FormValues) => ReactNode;
+  };
   /** Visual style of the submit button (actionForm `submitStyle`). Default "primary". */
   readonly submitVariant?: "primary" | "secondary" | "danger";
   /** Extra footer buttons (actionForm `footerActions`): each sets its `patch`
@@ -158,8 +164,6 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
     fieldName: string,
     state: { readonly dirty: boolean },
   ) => ReactNode | undefined;
-  /** Marks fields whose value is set at this level; drawn by `settings-list` rows. */
-  readonly fieldAccent?: (fieldName: string) => boolean;
   /** Edit-mode "changed" markers also for screens without an entity id
    *  (configEdit loads its values from a query, not a record). */
   readonly markChangedFields?: boolean;

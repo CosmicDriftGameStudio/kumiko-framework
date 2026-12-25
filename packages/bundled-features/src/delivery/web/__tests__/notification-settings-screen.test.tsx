@@ -207,14 +207,19 @@ function fakeServer(options: {
   return { query, write, writes, cells };
 }
 
+const PHONE = { sessionId: "s-1", name: "iPhone 17", kind: "phone_or_tablet", notifications: "on" };
+
 function mount(
   server: ReturnType<typeof fakeServer>,
   devicesSummary?: ComponentType,
   beforeRead: () => Promise<void> = async () => {},
 ): ReturnType<typeof userEvent.setup> {
   const dispatcher = createMockDispatcher({
-    query: async () => {
+    query: async (type) => {
       await beforeRead();
+      if (type === "channel-push:query:my-devices") {
+        return { isSuccess: true, data: { rows: [PHONE] } };
+      }
       return { isSuccess: true, data: server.query() };
     },
     write: server.write,
@@ -804,5 +809,41 @@ describe("NotificationSettingsScreen", () => {
       expect(await disabledOption("collected")).not.toBe("true");
       expect(await disabledOption("immediate")).not.toBe("true");
     });
+  });
+});
+
+describe("alarm state card", () => {
+  afterEach(() => setSystemTime());
+
+  function mountAlarms() {
+    const server = fakeServer({});
+    const query = (): NotificationSettingsResult => {
+      const data = server.query();
+      return {
+        ...data,
+        pushStartsOn: "2027-01-20",
+        categories: data.categories.slice(0, 1).map((entry) => ({ ...entry, kind: "alarm" })),
+      };
+    };
+    return { server, user: mount({ ...server, query }) };
+  }
+
+  test("before the start date it names email and the date, without phone switch or test", async () => {
+    setSystemTime(new Date("2027-01-19T12:00:00Z"));
+    mountAlarms();
+    await screen.findByText("Alarms reach you by email");
+    screen.getByText("On your phone they arrive from January 20.");
+    expect(screen.queryByText("Send test alarm")).toBeNull();
+    expect(screen.queryByTestId("combobox-notification-action-push")).toBeNull();
+  });
+
+  test("from the start date on the ready phone is named and can be tried with one button", async () => {
+    setSystemTime(new Date("2027-01-20T12:00:00Z"));
+    const { server, user } = mountAlarms();
+    await screen.findByText("Ready: iPhone 17");
+    await user.click(screen.getByText("Send test alarm"));
+    await waitFor(() =>
+      expect(server.writes.map((call) => call.type)).toEqual(["channel-push:write:send-test"]),
+    );
   });
 });

@@ -88,7 +88,13 @@ export function logout(options?: StaticRequestOptions): Promise<StaticResult<und
 
 export { isSignedOutFailure } from "./static-client.ts";
 
-export type InviteInfo = { readonly email: string; readonly hasAccount: boolean };
+export type InviteInfo = {
+  readonly email: string;
+  readonly hasAccount: boolean;
+  readonly role?: string;
+  readonly inviterName?: string;
+  readonly companyName?: string;
+};
 
 /** Reads the pending invitation without consuming the token. */
 export async function fetchInviteInfo(
@@ -97,11 +103,29 @@ export async function fetchInviteInfo(
 ): Promise<StaticResult<InviteInfo>> {
   const result = await postJson("/api/auth/invite-info", { token }, options);
   if (result.kind === "failure") return result;
-  const { email, hasAccount } = result.data;
+  const { email, hasAccount, role, inviterName, companyName } = result.data;
   if (typeof email !== "string" || typeof hasAccount !== "boolean") {
     return staticFailure(UNEXPECTED_RESPONSE_REASON);
   }
-  return staticSuccess({ email, hasAccount });
+  return staticSuccess({
+    email,
+    hasAccount,
+    ...(typeof role === "string" && { role }),
+    ...(typeof inviterName === "string" && { inviterName }),
+    ...(typeof companyName === "string" && { companyName }),
+  });
+}
+
+/** The masked address of a live activation link, nothing for a dead one. Does not consume the token. */
+export async function fetchSignupLinkInfo(
+  token: string,
+  options?: StaticRequestOptions,
+): Promise<StaticResult<{ readonly maskedEmail?: string }>> {
+  const result = await postJson("/api/auth/signup-link-info", { token }, options);
+  if (result.kind === "failure") return result;
+  const data = result.data["data"];
+  const maskedEmail = isRecord(data) ? data["maskedEmail"] : undefined;
+  return staticSuccess(typeof maskedEmail === "string" ? { maskedEmail } : {});
 }
 
 export type InviteAccepted =

@@ -168,18 +168,19 @@ describe("footer message", () => {
     expect(message.text).toContain("Fälligkeitsdatum");
   });
 
-  test("mentions the test mail only where one can be sent", () => {
-    const missing = { ...base, missingRequired: ["dueDate"] };
-    expect(footerMessage(t, missing, true).text).toStartWith(
-      "documentDesigner.mail.footer.missingPreview",
-    );
-    expect(footerMessage(t, missing, false).text).toStartWith(
-      "documentDesigner.mail.footer.missing{",
-    );
+  test("says from when on recipients get the text and never claims readiness", () => {
+    expect(footerMessage(t, base, true)).toEqual({
+      tone: "ok",
+      text: "documentDesigner.mail.footer.live",
+    });
+    expect(footerMessage(t, base, false)).toEqual({
+      tone: "warn",
+      text: "documentDesigner.mail.footer.notLive",
+    });
   });
 
   test("shows a warning when nothing blocks and ok otherwise", () => {
-    expect(footerMessage(t, base, false).tone).toBe("ok");
+    expect(footerMessage(t, base, true).tone).toBe("ok");
     const warned = footerMessage(
       t,
       { ...base, warnings: [{ code: "resource_not_uploaded", detail: "logo", i18nKey: "k" }] },

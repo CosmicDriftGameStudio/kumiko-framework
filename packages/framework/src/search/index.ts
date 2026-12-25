@@ -4,6 +4,7 @@
 // Meilisearch do not pull in the client code.
 export { buildSearchSnippet, type SearchSnippet } from "./build-search-snippet.ts";
 export { collectSearchableFieldNames } from "./configure-tenant-index.ts";
+export { createDatabaseSearchAdapter } from "./database-adapter.ts";
 export { createInMemorySearchAdapter } from "./in-memory-adapter.ts";
 export { isEntitySearchable } from "./is-entity-searchable.ts";
 export {

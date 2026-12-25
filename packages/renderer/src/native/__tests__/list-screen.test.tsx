@@ -66,10 +66,22 @@ describe("a list that is the screen", () => {
     expect(onTrigger).toHaveBeenCalledTimes(1);
   });
 
-  test("a primary action without a create intent goes to the more menu", () => {
-    const { bar, menu } = renderAsScreen({ toolbarEnd: toolbarAction(primary("invite")) });
-    expect(bar().buttons?.map((button) => button.symbol)).not.toContain("plus");
-    expect(menu("more").map((entry) => entry.label)).toContain("New lease");
+  test("a primary action without a create intent stands in the bar by its name, without a plus", () => {
+    const { bar, button } = renderAsScreen({ toolbarEnd: toolbarAction(primary("invite")) });
+    expect(button("create").label).toBe("New lease");
+    expect(bar().buttons?.map((entry) => entry.symbol)).not.toContain("plus");
+  });
+
+  test("a list short enough to scan has neither search nor filter in the bar", () => {
+    const { bar } = renderAsScreen({
+      hasMore: false,
+      toolbarStart: searchInput("", "Search"),
+      filterFacets: [{ field: "s", label: "Status", options: [{ value: "a", label: "A" }] }],
+      onFilterChange: () => {},
+    });
+    expect(bar().search).toBeUndefined();
+    expect(bar().buttons?.map((button) => button.key) ?? []).not.toContain("filter");
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   test.each(["Search", "Search…"])("the search leaves the list with its hint: %s", (hint) => {

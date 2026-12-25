@@ -102,6 +102,7 @@ export type SendDeletionExecutedEmailFn = (args: {
   /** Stored user.locale (free-form, cached PRE-tx alongside the email) — lets
    *  the default mailer render in the recipient's language. */
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
   readonly tenantIds: readonly TenantId[];
   readonly executedAt: string;
 }) => Promise<void>;
@@ -313,6 +314,7 @@ async function notifyDeletionExecuted(
       userId,
       userEmail: result.userEmailBeforeDelete,
       userLocale: result.userLocaleBeforeDelete,
+      userTimeZone: result.userTimeZoneBeforeDelete,
       tenantIds: result.tenantIdsBeforeDelete,
       executedAt: now.toString(),
     });
@@ -343,12 +345,17 @@ interface UserBeforeDelete {
   readonly userEmailBeforeDelete: string | null;
   /** So the default mailer renders in the recipient's language. */
   readonly userLocaleBeforeDelete: string | null;
+  readonly userTimeZoneBeforeDelete: string | null;
   /** For the email template; empty for an orphan user. */
   readonly tenantIdsBeforeDelete: readonly TenantId[];
 }
 
 async function readUserBeforeDelete(db: DbRunner, userId: string): Promise<UserBeforeDelete> {
-  const user = await fetchOne<{ email: string | null; locale: string | null }>(db, userTable, {
+  const user = await fetchOne<{
+    email: string | null;
+    locale: string | null;
+    timezone: string | null;
+  }>(db, userTable, {
     id: userId,
   });
   const userEmailBeforeDelete =
@@ -361,6 +368,7 @@ async function readUserBeforeDelete(db: DbRunner, userId: string): Promise<UserB
   return {
     userEmailBeforeDelete,
     userLocaleBeforeDelete: user?.locale ?? null,
+    userTimeZoneBeforeDelete: user?.timezone ?? null,
     tenantIdsBeforeDelete: memberships.map((m) => m.tenantId),
   };
 }

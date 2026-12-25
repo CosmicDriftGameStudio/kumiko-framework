@@ -5,8 +5,8 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { screen } from "../../web/__tests__/test-utils.tsx";
-import { editScreen, input, shown, showScreen, textField } from "./_screen-stage.tsx";
+import { screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { editScreen, shown, showScreen, textField } from "./_screen-stage.tsx";
 
 const RECORD = {
   id: "p1",
@@ -57,7 +57,9 @@ function openProtocol({ readOnly, lockedWhen }: Lock, record?: Record<string, un
       ...(record && { entityId: "p1", data: record }),
     },
   );
-  return input("inspector");
+  return waitFor(() =>
+    expect(shown.inputs["inspector"] ?? screen.queryByTestId("field-value-inspector")).toBeTruthy(),
+  );
 }
 
 const formButtons = () =>
@@ -92,8 +94,8 @@ describe("entityEdit as a view", () => {
     ],
   ])("%s: every field is locked, only cancel and record actions stay", async (_n, lock, record) => {
     await openProtocol(lock, record);
-    expect(shown.inputs["inspector"]?.disabled).toBe(true);
-    expect(shown.inputs["day"]?.disabled).toBe(true);
+    expect(screen.getByTestId("field-value-inspector").textContent).toBe("Ines");
+    expect(screen.getByTestId("field-value-day").textContent).not.toBe("");
     expect(shown.embeddedList?.disabled).toBe(true);
     // The single file and the one stored image: a view offers no empty slot to add another.
     expect(fileInputs().map(({ disabled }) => disabled)).toStrictEqual([true, true]);

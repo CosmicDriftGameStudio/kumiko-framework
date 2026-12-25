@@ -11,6 +11,7 @@ import { formatMoney } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useState } from "react";
 import type { BillingPlansResult } from "../types.ts";
 import { BillingPlanGrid, canManageSubscription } from "./billing-plan-grid.tsx";
+import { BillingSubscriptionBox } from "./billing-subscription-box.tsx";
 import { CancelContractDialog } from "./cancel-contract-dialog.tsx";
 import { CheckoutConsentDialog, type CheckoutConsentPayload } from "./checkout-consent-dialog.tsx";
 import {
@@ -34,21 +35,9 @@ function BillingPlansNotices({
   readonly switchRequested: boolean;
 }): ReactNode {
   const t = useTranslation();
-  const locale = useLocale().locale();
   const { Banner } = usePrimitives();
-  const { subscription } = result;
   return (
     <>
-      {!result.enabled && (
-        <Banner variant="info" testId="billing-plans-panel-disabled">
-          {t("billing-foundation.plans.billingDisabled")}
-        </Banner>
-      )}
-      {!result.canPurchase && (
-        <Banner variant="warning" testId="billing-plans-panel-readonly">
-          {t("billing-foundation.plans.purchaseNotAllowed")}
-        </Banner>
-      )}
       {switchRequested && (
         <Banner variant="info" testId="billing-plans-panel-switch-requested">
           {t("billing-foundation.plans.planSwitchRequested")}
@@ -59,24 +48,9 @@ function BillingPlansNotices({
           {t(mutationError.i18nKey, mutationError.i18nParams)}
         </Banner>
       )}
-      {subscription?.status === SubscriptionStatuses.pastDue && (
-        <Banner variant="warning" testId="billing-plans-panel-past-due">
-          {t("billing-foundation.plans.pastDue")}
-        </Banner>
-      )}
       {result.currentTier.overLimitReasons !== undefined && (
         <Banner variant="warning" testId="billing-plans-panel-over-limit">
           {t("billing-foundation.plans.overLimit")} {result.currentTier.overLimitReasons.join(" ")}
-        </Banner>
-      )}
-      {subscription !== null && !subscription.terminal && subscription.cancelAt != null && (
-        <Banner variant="info" testId="billing-plans-panel-cancel-scheduled">
-          {t("billing-foundation.plans.cancelScheduled", {
-            date: toInstant(subscription.cancelAt).toLocaleString(locale, {
-              dateStyle: "medium",
-            }),
-          })}{" "}
-          {t("billing-foundation.plans.switchRequiresReactivation")}
         </Banner>
       )}
     </>
@@ -242,16 +216,38 @@ function PlanConsent({
       consumerProtection={activeProvider?.consumerProtection ?? result.consumerProtection}
       providerChoice={providerChoice()}
       note={singleProviderNote}
+      {...(result.priceNoteKey !== undefined && { priceNote: t(result.priceNoteKey) })}
+      nextSteps={[
+        t("billing-foundation.consent.step.paymentDetails"),
+        result.firstChargeAtIso === undefined
+          ? t("billing-foundation.consent.step.chargeNow")
+          : t("billing-foundation.consent.step.chargeLater", {
+              date: toInstant(result.firstChargeAtIso).toLocaleString(locale, {
+                dateStyle: "long",
+              }),
+            }),
+        t("billing-foundation.consent.step.planApplies", { plan: t(plan.labelKey) }),
+      ]}
       onOrder={(consent) => ordering.orderWithConsent(tier, consent)}
       onConsentTextOutdated={onConsentTextOutdated}
     />
   );
 }
 
-export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
+function BillingPanel({
+  subscriptionBox,
+  planOffer,
+}: {
+  readonly subscriptionBox: boolean;
+  readonly planOffer: boolean;
+}): ReactNode {
   const t = useTranslation();
-  const { Banner, Button } = usePrimitives();
-  const query = useQuery<BillingPlansResult | null>(SubscriptionFoundationQueries.billingPlans, {});
+  const { Banner } = usePrimitives();
+  const query = useQuery<BillingPlansResult | null>(
+    SubscriptionFoundationQueries.billingPlans,
+    {},
+    { live: true },
+  );
   const ordering = usePlanOrdering(query.data);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [switchRequested, setSwitchRequested] = useState(false);
@@ -276,34 +272,43 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
   const shownPlans = result.providers?.[0]?.plans ?? result.plans;
   const switchPlan = shownPlans.find((plan) => plan.tier === ordering.switchTier);
   const { consumerProtection } = result;
-  const canManage = canManageSubscription(result);
+  const canCancelHere = consumerProtection !== undefined && canManageSubscription(result);
   const refetch = () => void query.refetch();
+  const bookedTier = result.subscription?.tier;
+  const canBookAgain = shownPlans.some(
+    (plan) => plan.tier === bookedTier && plan.price !== null && result.enabled,
+  );
 
   return (
-    <div className="flex flex-col gap-4" data-testid="billing-plans-panel">
+    <div
+      className="flex flex-col gap-4"
+      data-testid={planOffer ? "billing-plans-panel" : "billing-subscription-panel"}
+    >
       <BillingPlansNotices
         result={result}
         mutationError={ordering.mutationError}
         switchRequested={switchRequested}
       />
-      {consumerProtection !== undefined && canManage && result.subscription?.cancelAt == null && (
-        <div>
-          <Button
-            variant="secondary"
-            onClick={() => setCancelOpen(true)}
-            testId="billing-plans-cancel-contract"
-          >
-            {t("billing-foundation.cancel.open")}
-          </Button>
-        </div>
+      {subscriptionBox && (
+        <BillingSubscriptionBox
+          result={result}
+          busy={ordering.redirecting}
+          onPortal={ordering.handleManage}
+          {...(canCancelHere && { onCancel: () => setCancelOpen(true) })}
+          {...(canBookAgain &&
+            bookedTier !== undefined && {
+              onBookAgain: () => void ordering.handleAction(bookedTier, "checkout"),
+            })}
+        />
       )}
-      <BillingPlanGrid
-        result={result}
-        shownPlans={shownPlans}
-        redirecting={ordering.redirecting}
-        onAction={ordering.handleAction}
-        onManage={ordering.handleManage}
-      />
+      {planOffer && (
+        <BillingPlanGrid
+          result={result}
+          shownPlans={shownPlans}
+          redirecting={ordering.redirecting}
+          onAction={ordering.handleAction}
+        />
+      )}
       <PlanConsent result={result} ordering={ordering} onConsentTextOutdated={refetch} />
       {switchPlan !== undefined && (
         <PlanSwitchConfirmDialog
@@ -323,13 +328,29 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
           onConsentTextOutdated={refetch}
         />
       )}
-      {consumerProtection !== undefined && canManage && (
+      {subscriptionBox && canCancelHere && result.subscription !== null && (
         <CancelContractDialog
           open={cancelOpen}
           onOpenChange={setCancelOpen}
           onTerminated={refetch}
+          planName={t(result.currentTier.labelKey)}
+          periodEndIso={result.subscription.currentPeriodEnd}
+          {...(result.endedNoteKey !== undefined && { endedNoteKey: result.endedNoteKey })}
+          pastDue={result.subscription.status === SubscriptionStatuses.pastDue}
         />
       )}
     </div>
   );
+}
+
+export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
+  return <BillingPanel subscriptionBox planOffer />;
+}
+
+export function BillingSubscriptionPanel(_props: ExtensionSectionProps): ReactNode {
+  return <BillingPanel subscriptionBox planOffer={false} />;
+}
+
+export function BillingPlanOfferPanel(_props: ExtensionSectionProps): ReactNode {
+  return <BillingPanel subscriptionBox={false} planOffer />;
 }

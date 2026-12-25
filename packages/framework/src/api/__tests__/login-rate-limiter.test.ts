@@ -51,7 +51,14 @@ describe("createInMemoryLoginRateLimiter: refund", () => {
   test("a blocked reservation names the same window as the one that counted", async () => {
     const { reserve } = limiterOf(1, 60_000);
     const { window } = await reserve("k");
-    expect(await reserve("k")).toEqual({ allowed: false, window });
+    expect(await reserve("k")).toEqual({ allowed: false, window, retryAfterSeconds: 60 });
+  });
+
+  test("reports the time left in the running window, not the window length", async () => {
+    const { reserve } = limiterOf(1, 60_000);
+    await reserve("k");
+    setSystemTime(new Date(START + 45_500));
+    expect((await reserve("k")).retryAfterSeconds).toBe(15);
   });
 
   test("on an unknown key it changes nothing", async () => {

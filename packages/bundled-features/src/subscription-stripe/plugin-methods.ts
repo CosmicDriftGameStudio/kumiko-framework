@@ -19,6 +19,7 @@
 import {
   createTtlPriceCache,
   KNOWN_RECURRING_INTERVALS,
+  type ProviderBillingSummary,
   type ProviderPrice,
   type ProviderSubscriptionSnapshot,
   type RecurringInterval,
@@ -506,4 +507,70 @@ export function createStripeRetrievePrices(runtime: StripeCtxRuntime, cache: Str
       return [mapped];
     });
   };
+}
+
+export function createStripeRetrieveBillingSummary(runtime: StripeCtxRuntime) {
+  return async (
+    ctx: HandlerContext,
+    options: { readonly providerCustomerId: string; readonly providerSubscriptionId: string },
+  ): Promise<ProviderBillingSummary> => {
+    const stripe = await runtime.clientForCtx(ctx);
+    // Settled one by one: a canceled subscription has no upcoming invoice, and one missing
+    // detail must not hide the others.
+    const [subscription, upcoming, invoices] = await Promise.allSettled([
+      stripe.subscriptions.retrieve(options.providerSubscriptionId, {
+        expand: ["default_payment_method", "customer.invoice_settings.default_payment_method"],
+      }),
+      stripe.invoices.createPreview({ subscription: options.providerSubscriptionId }),
+      stripe.invoices.list({ customer: options.providerCustomerId, limit: 3 }),
+    ]);
+    const current = subscription.status === "fulfilled" ? subscription.value : undefined;
+    const next = upcoming.status === "fulfilled" ? upcoming.value : undefined;
+    const last =
+      invoices.status === "fulfilled"
+        ? invoices.value.data.find((invoice) => invoice.status !== "draft")
+        : undefined;
+    const method = current ? paymentMethodOf(current) : undefined;
+    return {
+      ...(current?.cancel_at_period_end === false &&
+        next?.next_payment_attempt && {
+          nextCharge: {
+            amount: next.amount_due,
+            currency: next.currency,
+            atIso: isoFromSeconds(next.next_payment_attempt),
+          },
+        }),
+      ...(method !== undefined && { paymentMethod: method }),
+      ...(last && {
+        lastInvoice: {
+          atIso: isoFromSeconds(last.created),
+          amount: last.amount_due,
+          currency: last.currency,
+          open: last.status === "open",
+        },
+      }),
+      ...(current?.canceled_at && {
+        cancellationReceivedAtIso: isoFromSeconds(current.canceled_at),
+      }),
+    };
+  };
+}
+
+function isoFromSeconds(seconds: number): string {
+  return Temporal.Instant.fromEpochMilliseconds(seconds * 1000).toString();
+}
+
+function paymentMethodOf(
+  subscription: Stripe.Subscription,
+): ProviderBillingSummary["paymentMethod"] {
+  const { customer } = subscription;
+  const method =
+    subscription.default_payment_method ??
+    (typeof customer !== "string" && !customer.deleted
+      ? customer.invoice_settings.default_payment_method
+      : null);
+  if (!method || typeof method === "string") return undefined;
+  if (method.card) return { brand: method.card.brand, last4: method.card.last4 };
+  const last4 = method.sepa_debit?.last4;
+  return last4 ? { brand: "SEPA", last4 } : undefined;
 }

@@ -345,22 +345,6 @@ export function ChromeSection({
           />
         </Field>
       </RailField>
-      <RailField>
-        <Field id="mail-footer-note" label={t("documentDesigner.mail.chrome.footerNote")}>
-          <div onFocusCapture={insert.markFocused("footerNote")} data-testid="mail-footer-note">
-            <PlaceholderLineEditor
-              id="mail-footer-note"
-              value={draft.footerNote}
-              onChange={(footerNote) => onChange({ footerNote })}
-              variableLabels={vocabulary.labels}
-              systemVariables={vocabulary.system}
-              placeholder={t("documentDesigner.mail.chrome.footerNotePlaceholder")}
-              onEditorReady={insert.register("footerNote")}
-              aria-label={t("documentDesigner.mail.chrome.footerNote")}
-            />
-          </div>
-        </Field>
-      </RailField>
       <RailHint>{t("documentDesigner.mail.chrome.hint")}</RailHint>
     </RailSection>
   );

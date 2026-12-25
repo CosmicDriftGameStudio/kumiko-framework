@@ -16,7 +16,6 @@ type CardContext = {
   readonly result: BillingPlansResult;
   readonly redirecting: boolean;
   readonly onAction: (tier: string, kind: "checkout" | "switch") => Promise<void>;
-  readonly onManage: () => Promise<void>;
   readonly t: ReturnType<typeof useTranslation>;
   readonly locale: string;
 };
@@ -38,27 +37,6 @@ function impliedAction(
     : "checkout";
 }
 
-// secondaryAction of the current-tier card: the catalog plan's own card, or the synthetic one.
-function manageOrReactivateAction({
-  result,
-  t,
-  onManage,
-  redirecting,
-}: CardContext): PlanCardActionSlot | undefined {
-  if (!canManageSubscription(result)) return undefined;
-  return {
-    label: t(
-      result.subscription?.cancelAt != null
-        ? "billing-foundation.plans.reactivate"
-        : "billing-foundation.plans.manage",
-    ),
-    onClick: () => {
-      void onManage();
-    },
-    disabled: redirecting,
-  };
-}
-
 /** `!canPurchase` hides every CTA outright (see `purchaseNotAllowed`) — distinct
  *  from the `unavailable` action's disabled CTA, which still shows a button
  *  (for example, when a plan's price failed to load), so this check runs
@@ -70,6 +48,8 @@ function planCta(
   if (plan.action === BillingPlanActions.current) return undefined;
   if (plan.action === BillingPlanActions.paymentPending) return undefined;
   if (!result.canPurchase) return undefined;
+  // A canceled subscription has to be taken back before the plan can change.
+  if (result.subscription?.cancelAt != null && !result.subscription.terminal) return undefined;
 
   const kind =
     plan.action === BillingPlanActions.switch ? "switch" : impliedAction(plan, result.subscription);
@@ -110,6 +90,12 @@ function planPriceProp(plan: BillingPlanView, { result, t, locale }: CardContext
   };
 }
 
+// The free tier has no provider price; it takes the currency of the paid plans.
+function freePrice(plans: readonly BillingPlanView[], locale: string) {
+  const currency = plans.find((plan) => plan.price !== null)?.price?.currency;
+  return currency === undefined ? undefined : { amount: formatMoney(0, currency, { locale }) };
+}
+
 function planCardProps(plan: BillingPlanView, context: CardContext) {
   const { t, locale } = context;
   return {
@@ -125,7 +111,6 @@ function planCardProps(plan: BillingPlanView, context: CardContext) {
       t(benefit.labelKey, localizedParams(benefit.params, locale)),
     ),
     cta: planCta(plan, context),
-    secondaryAction: plan.isCurrent ? manageOrReactivateAction(context) : undefined,
   };
 }
 
@@ -152,7 +137,7 @@ export function BillingPlanGrid({
           features={result.currentTier.benefits.map((benefit) =>
             t(benefit.labelKey, localizedParams(benefit.params, locale)),
           )}
-          secondaryAction={manageOrReactivateAction(context)}
+          {...(result.onFreeTier === true && { price: freePrice(shownPlans, locale) })}
         />
       )}
       {visiblePlans.map((plan) => (

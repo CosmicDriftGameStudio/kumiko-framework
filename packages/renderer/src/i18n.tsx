@@ -156,7 +156,7 @@ export function useLocale(): LocaleResolver {
  *    2. Plugin fallback bundles for the current locale (under a "formal"
  *       FormalityProvider, `<locale>-x-formal` across all bundles first)
  *    3. Plugin fallback bundles for fallbackLocale
- *    4. The key as-is
+ *    4. The key as-is (literal text or a bare `{name}` template)
  *  `{name}` interpolation applies to every source, fallback strings included. */
 export function useTranslation(): (
   key: string,
@@ -225,7 +225,7 @@ function translateWithFallbacks(
       }
     }
   }
-  return key;
+  return resolveTranslationValue(key, locale, params);
 }
 
 function bundleLocaleTiers(

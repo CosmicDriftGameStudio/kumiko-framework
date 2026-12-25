@@ -1,14 +1,8 @@
 // Fixed per section, not derived from the translated heading, so de and en link alike.
 export const overviewSectionIds = {
-  endpoints: "endpoints",
-  auth: "authentication",
-  body: "request-body",
-  responses: "responses",
-  errors: "error-codes",
-  versions: "versions",
-  lists: "lists",
-  batch: "batches",
-  retry: "retries",
+  need: "what-you-need",
+  firstCall: "first-call",
+  failures: "when-a-call-fails",
 } as const;
 
 export const eventsSectionIds = {
@@ -22,7 +16,15 @@ export const tokensSectionIds = {
   use: "use-token",
   scopes: "scopes",
   rateLimit: "rate-limit",
-  errors: "errors",
   revoke: "revoke-token",
   security: "security",
+  endpoints: "endpoints",
+  auth: "authentication",
+  body: "request-body",
+  responses: "responses",
+  errors: "error-codes",
+  versions: "versions",
+  lists: "lists",
+  batch: "batches",
+  retry: "retries",
 } as const;

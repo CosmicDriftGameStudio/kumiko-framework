@@ -114,12 +114,12 @@ export const aiCallsTranslations = {
   [t("nav.aiCalls")]: both("AI calls", "KI-Aufrufe", "Llamadas de IA"),
   [t("aiCalls.description")]: both(
     "Every call of an AI model in this tenant, newest first. Without a period the last 30 days are shown. Costs use the price on the day of the call and stay empty when no price is stored for the model.",
-    "Jeder Aufruf eines KI-Modells in diesem Mandanten, neueste zuerst. Ohne Zeitraum gelten die letzten 30 Tage. Die Kosten sind mit dem Preis am Tag des Aufrufs berechnet und bleiben leer, wenn für das Modell kein Preis hinterlegt ist.",
+    "Jeder Aufruf eines KI-Modells in dieser Firma, neueste zuerst. Ohne Zeitraum gelten die letzten 30 Tage. Die Kosten sind mit dem Preis am Tag des Aufrufs berechnet und bleiben leer, wenn für das Modell kein Preis hinterlegt ist.",
     "Cada llamada a un modelo de IA en este inquilino, las más recientes primero. Sin periodo se muestran los últimos 30 días. Los costes usan el precio del día de la llamada y quedan vacíos si no hay precio para el modelo.",
   ),
   [t("aiCalls.descriptionWithoutCosts")]: both(
     "Every call of an AI model in this tenant, newest first. Without a period the last 30 days are shown.",
-    "Jeder Aufruf eines KI-Modells in diesem Mandanten, neueste zuerst. Ohne Zeitraum gelten die letzten 30 Tage.",
+    "Jeder Aufruf eines KI-Modells in dieser Firma, neueste zuerst. Ohne Zeitraum gelten die letzten 30 Tage.",
     "Cada llamada a un modelo de IA en este inquilino, las más recientes primero. Sin periodo se muestran los últimos 30 días.",
   ),
   [t("aiCalls.facet.period")]: both("Period", "Zeitraum", "Periodo"),

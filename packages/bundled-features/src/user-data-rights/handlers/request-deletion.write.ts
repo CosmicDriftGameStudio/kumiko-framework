@@ -19,6 +19,7 @@ export type SendDeletionRequestedEmailFn = (args: {
   /** Stored user.locale (free-form) — lets the default mailer render in the
    *  recipient's language. */
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
   readonly tenantId: string;
   readonly gracePeriodEnd: string;
   /** Token link that cancels the deletion without signing in (a requested

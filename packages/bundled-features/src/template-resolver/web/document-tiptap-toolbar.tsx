@@ -22,11 +22,13 @@ import type { TiptapContext } from "./document-tiptap-context.ts";
 import { CANVAS_INLINE_BLOCKS } from "./document-tiptap-helpers.ts";
 import {
   iconButton,
+  renderBoldItalicButtons,
+  renderLinkButton,
   renderListButtons,
-  renderMarkButtons,
   renderParagraphStyleSelect,
   renderPrintTableGroup,
   renderPrintTextStyleGroup,
+  renderUnderlineButton,
   Separator,
 } from "./document-tiptap-toolbar-groups.tsx";
 import type {
@@ -235,7 +237,41 @@ function renderPlaceholderButton(c: TiptapContext): ReactNode {
   );
 }
 
+const CANVAS_ROW =
+  "relative flex min-h-9 items-center gap-0 bg-background px-1.5 [&>*]:shrink-0 [&_button]:h-7 [&_button]:gap-1 [&_button]:px-1 [&_button]:text-xs";
+
 function renderMainToolbarRow(c: TiptapContext): ReactNode {
+  const { canvas, compact, blockToolsHost } = c;
+  const split = blockToolsHost !== undefined;
+  return (
+    <div
+      className={cn(
+        "border-b border-input",
+        canvas
+          ? cn(CANVAS_ROW, "flex-nowrap overflow-x-auto md:overflow-hidden")
+          : cn("flex items-center", NARROW_SCROLL_ROW),
+      )}
+    >
+      {!split && renderParagraphStyleSelect(c)}
+      {!split && <Separator compact={compact || canvas} />}
+      {renderBoldItalicButtons(c)}
+      {split ? (
+        renderLinkButton(c)
+      ) : (
+        <>
+          {renderUnderlineButton(c)}
+          <Separator compact={compact || canvas} />
+          {renderListButtons(c)}
+          {renderLinkButton(c)}
+        </>
+      )}
+      {renderPlaceholderButton(c)}
+      {!split && renderBlockTools(c)}
+    </div>
+  );
+}
+
+function renderBlockTools(c: TiptapContext): ReactNode {
   const { t, id, canvas, compact, ActionOverflowMenu } = c;
   const blockButtons = blockButtonsOf(c);
   // The canvas toolbar never scrolls sideways: the rarer blocks and the HTML view sit in the menu.
@@ -246,20 +282,7 @@ function renderMainToolbarRow(c: TiptapContext): ReactNode {
   const overflowItems = overflowItemsOf(c, menuBlocks, blockButtons);
 
   return (
-    <div
-      className={cn(
-        "flex items-center border-b border-input",
-        canvas
-          ? "relative min-h-9 flex-nowrap gap-0 overflow-x-auto bg-background md:overflow-hidden px-1.5 [&>*]:shrink-0 [&_button]:h-7 [&_button]:gap-1 [&_button]:px-1 [&_button]:text-xs"
-          : NARROW_SCROLL_ROW,
-      )}
-    >
-      {renderParagraphStyleSelect(c)}
-      <Separator compact={compact || canvas} />
-      {renderMarkButtons(c)}
-      <Separator compact={compact || canvas} />
-      {renderListButtons(c)}
-      {renderPlaceholderButton(c)}
+    <>
       {inlineBlocks.length > 0 && <Separator compact={compact || canvas} />}
       {inlineBlocks.map((block) => renderInlineBlock(c, block, blockButtons))}
       {c.print !== "none" && <Separator compact={compact || canvas} />}
@@ -273,6 +296,19 @@ function renderMainToolbarRow(c: TiptapContext): ReactNode {
           />
         </span>
       )}
+    </>
+  );
+}
+
+/** The tools a split toolbar leaves out of its main row. */
+export function renderSplitToolsRow(c: TiptapContext): ReactNode {
+  return (
+    <div className={cn(CANVAS_ROW, "flex-wrap")}>
+      {renderParagraphStyleSelect(c)}
+      <Separator compact />
+      {renderUnderlineButton(c)}
+      {renderListButtons(c)}
+      {renderBlockTools(c)}
     </div>
   );
 }

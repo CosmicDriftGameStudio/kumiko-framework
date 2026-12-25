@@ -11,7 +11,7 @@ import {
   submitButton,
   submitWith,
 } from "./_action-form-stage.tsx";
-import { inputOf, screen, waitFor } from "./test-utils.tsx";
+import { inputOf, screen, waitFor, within } from "./test-utils.tsx";
 
 const required = { type: "text", required: true } as const;
 const hiddenId = { field: "id", visible: false } as const;
@@ -188,7 +188,12 @@ describe("money", () => {
 });
 
 describe("fields prefilled from the URL", () => {
-  const isLocked = (input: HTMLInputElement) => input.readOnly || input.disabled;
+  // A locked field is a value to read, so it shows as text without any control.
+  function expectLockedValue(field: string, value: string): void {
+    const box = screen.getByTestId(`field-${field}`);
+    expect(box.querySelector("input, textarea, select, button")).toBeNull();
+    within(box).getByText(value);
+  }
   const archive: FormSpec = {
     fields: { id: required },
     layout: { sections: [{ fields: [hiddenId] }] },
@@ -206,8 +211,7 @@ describe("fields prefilled from the URL", () => {
   test("submitPrefilled: a readOnly field is shown locked and sent at once", async () => {
     const layout = { sections: [{ fields: [{ field: "id", readOnly: true }] }] };
     const { sent } = showForm({ ...archive, layout }, { params: { id: "abc" } });
-    expect(inputOf("id").value).toBe("abc");
-    expect(isLocked(inputOf("id"))).toBe(true);
+    expectLockedValue("id", "abc");
     expect(submitButton().disabled).toBe(false);
     await submit();
     await waitFor(() => expect(sent()).toEqual([{ id: "abc" }]));
@@ -242,8 +246,7 @@ describe("fields prefilled from the URL", () => {
 
   test("writeExcludedFields show locked, neither they nor their defaults are sent", async () => {
     const { sent } = showForm(update, { params: { type: "number", label: "Alt" } });
-    expect(inputOf("type").value).toBe("number");
-    expect(isLocked(inputOf("type"))).toBe(true);
+    expectLockedValue("type", "number");
     await submitWith("label", "Neu");
     await waitFor(() => expect(sent()).toEqual([{ label: "Neu" }]));
   });

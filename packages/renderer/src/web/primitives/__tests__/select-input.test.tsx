@@ -190,6 +190,13 @@ describe("radio group behaviour", () => {
 // divide-x only draws verticals between siblings in source order and misplaces
 // borders once a segment wraps; collapsing per-segment borders survive that.
 describe("segment layout survives wrapping", () => {
+  // One shared threshold: either all segments stand in one row or each takes its own.
+  const expectOneRowThreshold = () => {
+    const [first, ...others] = segments().map((segment) => segment.style.flexBasis);
+    expect(first).toMatch(/^calc\(\([\d.]+rem - 100%\) \* 999\)$/);
+    for (const basis of others) expect(basis).toBe(first ?? "");
+  };
+
   test("three options share one wrapping row, each with its own collapsing border", () => {
     mountSelect(STAGES);
     const group = screen.getByRole("radiogroup");
@@ -199,12 +206,12 @@ describe("segment layout survives wrapping", () => {
     expect(segmentsWith("border-t")).toHaveLength(3);
     expect(segmentsWith("-ml-px")).toHaveLength(3);
     expect(segmentsWith("-mt-px")).toHaveLength(3);
-    expect(segmentsWith("basis-0")).toHaveLength(3);
+    expectOneRowThreshold();
   });
 
   test("many options keep the wrapping layout and grow to fill their row", () => {
     mountSelect(["a", "b", "c", "d", "e"], { display: "radio" });
-    expect(screen.getByRole("radiogroup").className).toContain("w-fit");
+    expectOneRowThreshold();
     expect(segmentsWith("grow")).toHaveLength(5);
   });
 
@@ -217,11 +224,15 @@ describe("segment layout survives wrapping", () => {
 });
 
 describe("dropdown search field", () => {
-  test.each<[string, { searchable?: boolean }, boolean]>([
-    ["is visible by default", {}, true],
-    ["is out of sight with searchable: false", { searchable: false }, false],
-  ])("%s", (_name, props, visible) => {
-    mountSelect(STAGES, { display: "dropdown", ...props });
+  const MANY = ["a", "b", "c", "d", "e", "f"];
+
+  test.each<[string, SelectOptions, { searchable?: boolean }, boolean]>([
+    ["is out of sight by default for a short list", STAGES, {}, false],
+    ["is visible by default from six options", MANY, {}, true],
+    ["is visible on a short list with searchable: true", STAGES, { searchable: true }, true],
+    ["is out of sight with searchable: false", MANY, { searchable: false }, false],
+  ])("%s", (_name, options, props, visible) => {
+    mountSelect(options, { display: "dropdown", ...props });
     fireEvent.click(screen.getByTestId("combobox-status"));
     const wrapper = screen.getByRole("combobox", { hidden: true }).parentElement;
     expect(wrapper?.className.includes("sr-only")).toBe(!visible);

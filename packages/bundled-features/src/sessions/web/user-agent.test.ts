@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatDeviceLabel, parseUserAgent } from "./user-agent.ts";
+import { formatDeviceLabel, parsedDeviceSchema, parseUserAgent } from "./user-agent.ts";
 
 const REAL_USER_AGENTS = [
   {
@@ -98,5 +98,14 @@ describe("formatDeviceLabel", () => {
   test("has no label without a device or without any recognised part", () => {
     expect(formatDeviceLabel(null)).toBeNull();
     expect(formatDeviceLabel({ browser: null, browserMajor: null, os: null })).toBeNull();
+  });
+});
+
+describe("our own app", () => {
+  test("is listed by its device model, with the system kept for the second line", () => {
+    const device = parseUserAgent("KumikoApp (Android; Pixel 8)");
+    expect(device).toEqual({ browser: null, browserMajor: null, os: "Android", model: "Pixel 8" });
+    expect(formatDeviceLabel(device)).toBe("Pixel 8");
+    expect(parsedDeviceSchema.parse(device)).toEqual(device);
   });
 });

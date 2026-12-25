@@ -27,7 +27,10 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
       de: "Hinweis auf eine Antwort in der App",
     },
     "helpdesk:notify.test.label": { en: "Contact test message", de: "Testnachricht Kontakt" },
-    "helpdesk:report.submit": { en: "Send report", de: "Meldung senden" },
+    "helpdesk:report.submit": {
+      en: "Send to support",
+      de: "An den Support senden",
+    },
     "helpdesk:reply.submit": { en: "Send reply", de: "Antwort senden" },
     "helpdesk:overview.open": { en: "Open requests", de: "Offene Meldungen" },
     "helpdesk:filter.open": { en: "Open", de: "Offen" },
@@ -45,52 +48,85 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     "helpdesk:entity:helpdesk-request:field:answeredAt": { en: "Answered", de: "Beantwortet" },
     "helpdesk:entity:helpdesk-request:field:closedAt": { en: "Closed", de: "Abgeschlossen" },
     "helpdesk:entity:helpdesk-request:field:replyCount": { en: "Replies", de: "Antworten" },
-    "helpdesk:report.hint": {
-      en: "Goes straight to the {appName} team",
-      de: "Geht direkt an das Team von {appName}",
-    },
     "helpdesk:report.field.message.description": {
-      en: "You do not need names or other personal data, the page is sent along.",
-      de: "Namen und andere persönliche Daten brauchst du nicht, die Seite geht mit.",
+      en: "The first sentence becomes the heading. You do not need names or other personal data.",
+      de: "Der erste Satz wird die Überschrift. Namen und andere persönliche Daten brauchst du nicht.",
     },
     "helpdesk:report.field.page": {
-      en: "Sent along automatically: page",
-      de: "Wird automatisch mitgeschickt: Seite",
+      en: "The address of the page you come from, we send it along",
+      de: "Die Adresse der Seite, von der du kommst, schicken wir mit",
     },
     "helpdesk:my-requests.empty": { en: "No reports yet.", de: "Noch keine Meldungen." },
     "helpdesk:my-requests.col.reported": { en: "Reported on", de: "Gemeldet am" },
-    "helpdesk:my-requests.col.answer": { en: "Answer", de: "Antwort" },
-    "screen:my-requests.title": { en: "My reports", de: "Meine Meldungen" },
-    "helpdesk:my-requests.description": {
-      en: "The answer comes by email and then appears here.",
-      de: "Die Antwort kommt per Mail und steht dann hier.",
+    "screen:my-requests.title": {
+      en: "Your reports",
+      de: "Deine Meldungen",
+    },
+    "screen:report-page.title": {
+      en: "Report a problem",
+      de: "Problem melden",
+    },
+    "screen:my-request.title": {
+      en: "Report a problem",
+      de: "Problem melden",
+    },
+    "helpdesk:my-request.thread": {
+      en: "Conversation",
+      de: "Verlauf",
+    },
+    "helpdesk:write-back.description": {
+      en: "The report is open again afterwards. The answer comes by email and then appears here.",
+      de: "Danach ist die Meldung wieder offen. Die Antwort kommt per Mail und steht dann hier.",
+    },
+    "helpdesk:report.field.files.description": {
+      en: "Account, app version and browser are sent along. The answer comes by email and appears under “Your reports”.",
+      de: "Konto, App-Version und Browser schicken wir mit. Die Antwort kommt per Mail und steht unter „Deine Meldungen“.",
+    },
+    "helpdesk:entity:__write-form-section__:field:requestId": {
+      en: "Request",
+      de: "Meldung",
+    },
+    "helpdesk:entity:__write-form-section__:field:message": {
+      en: "Write back",
+      de: "Zurückschreiben",
+    },
+    "helpdesk:entity:__write-form-section__:field:fileIds": {
+      en: "Files",
+      de: "Dateien",
+    },
+    "screen:write-back.title": { en: "Write back", de: "Zurückschreiben" },
+    "helpdesk:write-back.field.message": { en: "Write back", de: "Zurückschreiben" },
+    "helpdesk:write-back.submit": {
+      en: "Send to support",
+      de: "An den Support senden",
+    },
+    "helpdesk:write-back.success": {
+      en: "Sent. The request is open again, the answer comes by email.",
+      de: "Gesendet. Die Meldung ist wieder offen, die Antwort kommt per Mail.",
     },
     "helpdesk:config.send-test.description": {
       en: "Now sends a test message to the chat.",
       de: "Schickt jetzt eine Testnachricht an den Chat.",
     },
-    "screen:report.title": { en: "Contact support", de: "Support kontaktieren" },
+    "screen:report.title": {
+      en: "Report a problem",
+      de: "Problem melden",
+    },
     "screen:request-list.title": { en: "Requests", de: "Meldungen" },
     "screen:request-detail.title": { en: "Request", de: "Meldung" },
     "screen:reply.title": { en: "Reply", de: "Antworten" },
     "screen:reply-mail.title": { en: "Reply", de: "Antworten" },
     "screen:forwarding.title": { en: "Forwarding of requests", de: "Weiterleitung von Meldungen" },
-    "helpdesk:report.summary": {
-      en: 'The answer comes by email to your account address and appears under "My reports", usually the same working day.',
-      de: "Die Antwort kommt per Mail an die Adresse deines Kontos und steht unter „Meine Meldungen“, meist am selben Werktag.",
-    },
-    "helpdesk:report.section": { en: "Your report", de: "Deine Meldung" },
-    "helpdesk:report.section.description": {
-      en: "We attach account, app version and device automatically.",
-      de: "Konto, App-Version und Gerät hängen wir automatisch an.",
-    },
     "helpdesk:report.success": {
-      en: "Thanks, your report has arrived. The answer comes by email.",
-      de: "Danke, deine Meldung ist angekommen. Die Antwort kommt per Mail.",
+      en: "Your report has arrived.",
+      de: "Deine Meldung ist angekommen.",
     },
     "helpdesk:report.field.kind": { en: "Kind", de: "Art" },
     "helpdesk:report.field.phone": { en: "Phone", de: "Telefon" },
-    "helpdesk:report.field.subject": { en: "Subject", de: "Betreff" },
+    "helpdesk:report.field.subject": {
+      en: "Subject (optional)",
+      de: "Betreff (freiwillig)",
+    },
     "helpdesk:report.field.message": { en: "What happened?", de: "Was ist passiert?" },
     "helpdesk:report.field.message.question": {
       en: "What would you like to know?",
@@ -165,6 +201,10 @@ export function createHelpdeskI18n(): Readonly<Record<string, LocalizedString>> 
     [`${REPLY_ENTITY_FIELD}:sentAt`]: { en: "Sent", de: "Gesendet" },
     [`${REPLY_ENTITY_FIELD}:authorName`]: { en: "From", de: "Von" },
     [`${REPLY_ENTITY_FIELD}:message`]: { en: "Message", de: "Nachricht" },
+    [`${REPLY_ENTITY_FIELD}:fromReporter`]: {
+      en: "From the reporter",
+      de: "Von der meldenden Person",
+    },
     "helpdesk:forwarding.email": { en: "Email", de: "E-Mail" },
     "helpdesk:forwarding.email.description": {
       en: "Every new request goes by email to all SystemAdmins of this app. Turning it off per person goes through delivery; there is no screen for that yet.",

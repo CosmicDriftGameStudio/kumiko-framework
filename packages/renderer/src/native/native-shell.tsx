@@ -21,10 +21,11 @@ import {
 import { AccountPage } from "./account-page.tsx";
 import { AndroidDialogHost } from "./android-dialog.tsx";
 import { type AppLink, openableLinks } from "./app-links.tsx";
+import { bottomBarConfigOf } from "./bottom-bar-areas.ts";
 import { GapFooter } from "./gap-footer.tsx";
 import { withoutHiddenScreens } from "./hidden-screens.ts";
 import type { HomeCreateEntry } from "./home-create-menu.ts";
-import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
+import { homeDashboardOf, homeGroupsOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
 import { HomeList } from "./native-home.tsx";
@@ -60,6 +61,19 @@ function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string
 function isActionFormScreen(app: AppSchema, screenId: string): boolean {
   return app.features.some((feature) =>
     feature.screens.some((screen) => screen.id === screenId && screen.type === "actionForm"),
+  );
+}
+
+/** A form that is submitted once: an action form, or an edit form that creates its record. */
+function isSubmitFormRoute(app: AppSchema, route: NavRoute): boolean {
+  return (
+    isActionFormScreen(app, route.screenId) ||
+    (route.entityId === undefined &&
+      app.features.some((feature) =>
+        feature.screens.some(
+          (screen) => screen.id === route.screenId && screen.type === "entityEdit",
+        ),
+      ))
   );
 }
 
@@ -156,6 +170,7 @@ export function NativeShell({
   hiddenScreens,
   visibleScreens,
   homeCreateEntries,
+  bottomBarScreens,
   accountActions,
   serverUrl,
   onSignOut,
@@ -178,6 +193,8 @@ export function NativeShell({
   readonly visibleScreens?: readonly string[];
   /** The start page's plus entries; set, they replace the ones derived from the lists. */
   readonly homeCreateEntries?: readonly HomeCreateEntry[];
+  /** Android, narrow layout: short screen ids that get a button in a fixed bottom bar, between the start page and "More". */
+  readonly bottomBarScreens?: readonly string[];
   readonly accountActions?: SignInAccountActions;
   readonly serverUrl?: string;
   readonly onSignOut: () => void;
@@ -259,6 +276,16 @@ export function NativeShell({
     setPicked,
     setTopScreenId,
   });
+  const bottomBar = useMemo(
+    () =>
+      Platform.OS !== "android" || bottomBarScreens === undefined || splitActive
+        ? undefined
+        : bottomBarConfigOf(homeGroupsOf(menuNodes, t, ""), bottomBarScreens, {
+            screenId: ACCOUNT_SCREEN_ID,
+            label: t("kumiko.native.account"),
+          }),
+    [bottomBarScreens, splitActive, menuNodes, t],
+  );
   const navigationOf = (
     initialRoute: NavRoute,
     initialStack?: readonly StackRoute[],
@@ -268,6 +295,7 @@ export function NativeShell({
       {...(initialStack !== undefined && { initialStack })}
       routeMemory={routeMemory}
       rowDetails={rowDetails}
+      bottomBar={bottomBar}
       onStackChange={onStackChange}
       isSidebarTarget={(route) =>
         route.entityId === undefined && sidebarScreenIds.has(route.screenId)
@@ -282,6 +310,7 @@ export function NativeShell({
         opensWithLargeTitle({ app, route, systemLook, labels, t })
       }
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
+      isFormRoute={(route) => isSubmitFormRoute(app, route)}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
           <HomeList
@@ -289,6 +318,7 @@ export function NativeShell({
             features={app.features}
             homeDashboard={homeDashboard}
             createEntries={homeCreateEntries}
+            menuInBar={bottomBar !== undefined}
           />
         ) : route.screenId === ACCOUNT_SCREEN_ID ? (
           <AccountPage />

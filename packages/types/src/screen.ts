@@ -54,6 +54,8 @@ export type NativeHintComponent = {
   readonly valueField?: string;
   /** Same, for a secret that is never shown: the value is a row of dots. */
   readonly masked?: boolean;
+  /** Detail page: the native app leaves the section out, because it offers the same thing elsewhere. */
+  readonly hideInNativeApp?: true;
 };
 
 // Closed set of unit identifiers for `{ format: "unit" }` (no bare `string`
@@ -352,6 +354,7 @@ export type {
   DashboardPanelGate,
   DashboardPanelNarrow,
   DashboardPanelQueryOptions,
+  DashboardPanelRow,
   DashboardPanelSpan,
   DashboardPanelVisibility,
   DashboardProgressListPanel,

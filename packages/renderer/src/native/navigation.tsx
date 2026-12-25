@@ -14,6 +14,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { StyleSheet, View } from "react-native";
@@ -31,6 +32,8 @@ import {
 import { lastSegment } from "../app/qn.ts";
 import { RouteMemoryScope, type RouteMemoryStore } from "../context/route-memory-context.tsx";
 import { useTranslation } from "../i18n.tsx";
+import { AboveBottomBar, BottomBar, useKeyboardShown } from "./bottom-bar.tsx";
+import { areaOf, type BottomBarConfig, stackAfterSwitch } from "./bottom-bar-areas.ts";
 import { CollapsingTitleContext } from "./collapsing-title.tsx";
 import {
   type DetailSectionTarget,
@@ -155,6 +158,7 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly features: readonly FeatureSchema[];
   readonly renderScreen: (route: NavRoute) => ReactNode;
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
+  readonly isFormRoute: ((route: NavRoute) => boolean) | undefined;
   readonly rowDetails: RowDetailStore;
   readonly titleFor: (route: NavRoute) => string;
   readonly hideBack: boolean;
@@ -170,7 +174,7 @@ function useEntryNav(
   params: ScreenParams,
   navigation: EntryNavigation,
   routeKey: string,
-  isSheet: boolean,
+  isForm: boolean,
 ): NavApi {
   return useMemo(
     () =>
@@ -180,13 +184,13 @@ function useEntryNav(
             navigation,
             positionOf(navigation.getState(), routeKey),
             buffered,
-            isSheet,
+            isForm,
             true,
           ),
         ),
         setParams: (next) => navigation.setParams(next),
       }),
-    [features, params, navigation, routeKey, isSheet],
+    [features, params, navigation, routeKey, isForm],
   );
 }
 
@@ -248,21 +252,18 @@ function StackEntry({
   features,
   renderScreen,
   presentationFor,
+  isFormRoute,
   rowDetails,
   titleFor,
   hideBack,
 }: EntryProps): ReactNode {
   const params = route.params;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
-  const nav = useEntryNav(features, params, navigation, route.key, isSheet);
-  const t = useTranslation();
+  const isForm = isSheet || isFormRoute?.(routeOf(params)) === true;
+  const nav = useEntryNav(features, params, navigation, route.key, isForm);
   const title = titleFor(routeOf(params));
   const header = useHeaderBridge(navigation, largeTitleOptions, title, hideBack);
-  const saveLabel = t("kumiko.actions.save");
-  const sheetStore = useMemo(
-    () => sheetStoreOf(header, { title, saveLabel }),
-    [header, title, saveLabel],
-  );
+  const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
   const onReturn = useMemo(() => returnSubscriptionOf(navigation), [navigation]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
@@ -308,10 +309,14 @@ export type NativeNavigationProps = {
   readonly titleFor: (route: NavRoute) => string;
   /** "sheet" opens the screen as a modal sheet over the one below; default "card". */
   readonly presentationFor?: (route: NavRoute) => NativePresentation;
+  /** Screens that are a form to submit; leaving one for a new page replaces it, so back never returns to it. */
+  readonly isFormRoute?: (route: NavRoute) => boolean;
   /** Routes whose bar shows a large title from the start. */
   readonly largeTitleFor?: (route: NavRoute) => boolean;
   /** Rendered below the stack inside the NavProvider, e.g. a tab bar that navigates. */
   readonly footer?: ReactNode;
+  /** A fixed bar below the pages that switches between areas and keeps each area's way back. */
+  readonly bottomBar?: BottomBarConfig | undefined;
   /** Wraps the content of every page, e.g. to keep it clear of a floating sidebar. */
   readonly ScreenFrame?: ComponentType<{ readonly children: ReactNode }>;
   /** Pages the sidebar beside this stack lists itself; while it is shown they need no back arrow. */
@@ -340,6 +345,21 @@ function RouteScope({
   );
 }
 
+// Apps without a bar keep the tree they had.
+function InsetScope({
+  barShown,
+  children,
+}: {
+  readonly barShown: boolean | undefined;
+  readonly children: ReactNode;
+}): ReactNode {
+  return barShown === undefined ? (
+    children
+  ) : (
+    <AboveBottomBar barShown={barShown}>{children}</AboveBottomBar>
+  );
+}
+
 function PlainFrame({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
@@ -355,9 +375,11 @@ export function NativeNavigation({
   renderDetailSection,
   titleFor,
   presentationFor,
+  isFormRoute,
   largeTitleFor,
   footer,
   ScreenFrame = PlainFrame,
+  bottomBar,
   isSidebarTarget,
   onStackChange,
   transparent = false,
@@ -394,15 +416,43 @@ export function NativeNavigation({
       paramsOf(initialRoute),
   );
 
+  const [openStack, setOpenStack] = useState<readonly StackRoute[]>(() => initialStack ?? []);
+  const areaMemory = useRef(new Map<string, readonly StackRoute[]>());
+  const keyboardShown = useKeyboardShown();
+  const barShown = bottomBar !== undefined && !keyboardShown;
+
   const onStateChange = useCallback(
     (state: NavigationState | undefined): void => {
       if (state === undefined) return;
       const top = state.routes[state.index];
       if (top !== undefined && isScreenParams(top.params)) setTopParams(top.params);
-      onStackChange?.(stackOfState(state));
+      const stack = stackOfState(state);
+      setOpenStack(stack);
+      onStackChange?.(stack);
     },
     [onStackChange],
   );
+
+  const openArea = (screenId: string, fromMore: boolean): void => {
+    if (bottomBar === undefined || !containerRef.isReady()) return;
+    const rootState = containerRef.getRootState();
+    if (rootState === undefined) return;
+    const stack = stackOfState(rootState);
+    const from = areaOf(stack, bottomBar);
+    // A pick from "More" opens that page itself, not what the last one under "More" left behind.
+    if (fromMore) areaMemory.current.delete(screenId);
+    const next = stackAfterSwitch({
+      stack,
+      memory: areaMemory.current,
+      from,
+      to: screenId,
+      isForm: (route) =>
+        route.name === "screen" &&
+        (isFormRoute?.(routeOf(route.params)) === true ||
+          presentationFor?.(routeOf(route.params)) === "sheet"),
+    });
+    containerRef.reset({ ...initialStateOf(next), index: next.length - 1 });
+  };
 
   // Used by components outside a stack entry (e.g. a custom header); entries override it.
   const outerNav = useMemo(
@@ -416,7 +466,8 @@ export function NativeNavigation({
             containerRef,
             currentKey === undefined ? undefined : positionOf(state, currentKey),
             buffered,
-            presentationFor?.(routeOf(topParams)) === "sheet",
+            presentationFor?.(routeOf(topParams)) === "sheet" ||
+              isFormRoute?.(routeOf(topParams)) === true,
             false,
           );
         }),
@@ -424,7 +475,7 @@ export function NativeNavigation({
           if (containerRef.isReady()) containerRef.dispatch(CommonActions.setParams(next));
         },
       }),
-    [features, topParams, containerRef, presentationFor],
+    [features, topParams, containerRef, presentationFor, isFormRoute],
   );
 
   const theme = useNativeTheme();
@@ -459,91 +510,102 @@ export function NativeNavigation({
       <NavProvider value={outerNav}>
         <View style={layoutStyles.fill}>
           <View style={layoutStyles.fill}>
-            <Stack.Navigator screenOptions={pageLook}>
-              <Stack.Screen
-                name="screen"
-                {...(!startsWithSeveralPages && { initialParams: paramsOf(initialRoute) })}
-                options={({ route, navigation }) => {
-                  const page = routeOf(route.params);
-                  return {
-                    ...(largeTitleFor?.(page) === true &&
-                      withHeadingFont(largeTitleOptions(titleFor(page)), headingFontOf(theme))),
-                    ...stackEntryOptions({
-                      title: titleFor(page),
-                      asSheet: presentationFor?.(page) === "sheet",
-                      cancelLabel: t("kumiko.actions.cancel"),
-                      onCancel: () => navigation.goBack(),
-                    }),
-                    ...(hidesBack(route.params, route.key, navigation.getState) && {
-                      headerBackVisible: false,
-                    }),
-                  };
-                }}
-              >
-                {(props) => (
-                  <ScreenFrame>
-                    <RouteScope store={routeMemory} routeKey={props.route.key}>
-                      <StackEntry
-                        {...props}
-                        features={features}
-                        renderScreen={renderScreen}
-                        presentationFor={presentationFor}
-                        rowDetails={rowDetails}
-                        titleFor={titleFor}
-                        hideBack={hidesBack(
-                          props.route.params,
-                          props.route.key,
-                          props.navigation.getState,
-                        )}
-                      />
-                    </RouteScope>
-                  </ScreenFrame>
-                )}
-              </Stack.Screen>
-              <Stack.Screen
-                name="rowDetail"
-                // A row of a detail page's related card pushes its own page instead of replacing this one.
-                getId={({ params }) => params.detailKey}
-                // Large from the start: iOS leaves a large title collapsed that is switched on after the first layout.
-                options={({ route }) => ({
-                  ...rowDetailTitleOptions(
-                    rowDetails.get(route.params.detailKey)?.title,
-                    headingFontOf(theme),
-                  ),
-                  headerBackButtonDisplayMode: "minimal",
-                })}
-              >
-                {(props) => (
-                  <ScreenFrame>
-                    <RouteScope store={routeMemory} routeKey={props.route.key}>
-                      <RowDetailScreen {...props} rowDetails={rowDetails} />
-                    </RouteScope>
-                  </ScreenFrame>
-                )}
-              </Stack.Screen>
-              <Stack.Screen
-                name="detailSection"
-                options={({ route }) => ({
-                  title: route.params.title,
-                  headerBackButtonDisplayMode: "minimal",
-                })}
-              >
-                {(props) => (
-                  <ScreenFrame>
-                    <RouteScope store={routeMemory} routeKey={props.route.key}>
-                      <DetailSectionScreen
-                        {...props}
-                        features={features}
-                        renderDetailSection={renderDetailSection}
-                        rowDetails={rowDetails}
-                      />
-                    </RouteScope>
-                  </ScreenFrame>
-                )}
-              </Stack.Screen>
-            </Stack.Navigator>
+            <InsetScope barShown={bottomBar === undefined ? undefined : barShown}>
+              <Stack.Navigator screenOptions={pageLook}>
+                <Stack.Screen
+                  name="screen"
+                  {...(!startsWithSeveralPages && { initialParams: paramsOf(initialRoute) })}
+                  options={({ route, navigation }) => {
+                    const page = routeOf(route.params);
+                    return {
+                      ...(largeTitleFor?.(page) === true &&
+                        withHeadingFont(largeTitleOptions(titleFor(page)), headingFontOf(theme))),
+                      ...stackEntryOptions({
+                        title: titleFor(page),
+                        asSheet: presentationFor?.(page) === "sheet",
+                        cancelLabel: t("kumiko.actions.cancel"),
+                        onCancel: () => navigation.goBack(),
+                      }),
+                      ...(hidesBack(route.params, route.key, navigation.getState) && {
+                        headerBackVisible: false,
+                      }),
+                    };
+                  }}
+                >
+                  {(props) => (
+                    <ScreenFrame>
+                      <RouteScope store={routeMemory} routeKey={props.route.key}>
+                        <StackEntry
+                          {...props}
+                          features={features}
+                          renderScreen={renderScreen}
+                          presentationFor={presentationFor}
+                          isFormRoute={isFormRoute}
+                          rowDetails={rowDetails}
+                          titleFor={titleFor}
+                          hideBack={hidesBack(
+                            props.route.params,
+                            props.route.key,
+                            props.navigation.getState,
+                          )}
+                        />
+                      </RouteScope>
+                    </ScreenFrame>
+                  )}
+                </Stack.Screen>
+                <Stack.Screen
+                  name="rowDetail"
+                  // A row of a detail page's related card pushes its own page instead of replacing this one.
+                  getId={({ params }) => params.detailKey}
+                  // Large from the start: iOS leaves a large title collapsed that is switched on after the first layout.
+                  options={({ route }) => ({
+                    ...rowDetailTitleOptions(
+                      rowDetails.get(route.params.detailKey)?.title,
+                      headingFontOf(theme),
+                    ),
+                    headerBackButtonDisplayMode: "minimal",
+                  })}
+                >
+                  {(props) => (
+                    <ScreenFrame>
+                      <RouteScope store={routeMemory} routeKey={props.route.key}>
+                        <RowDetailScreen {...props} rowDetails={rowDetails} />
+                      </RouteScope>
+                    </ScreenFrame>
+                  )}
+                </Stack.Screen>
+                <Stack.Screen
+                  name="detailSection"
+                  options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackButtonDisplayMode: "minimal",
+                  })}
+                >
+                  {(props) => (
+                    <ScreenFrame>
+                      <RouteScope store={routeMemory} routeKey={props.route.key}>
+                        <DetailSectionScreen
+                          {...props}
+                          features={features}
+                          renderDetailSection={renderDetailSection}
+                          rowDetails={rowDetails}
+                        />
+                      </RouteScope>
+                    </ScreenFrame>
+                  )}
+                </Stack.Screen>
+              </Stack.Navigator>
+            </InsetScope>
           </View>
           {footer}
+          {bottomBar !== undefined && barShown ? (
+            <BottomBar
+              config={bottomBar}
+              area={areaOf(openStack, bottomBar)}
+              onOpenArea={(screenId) => openArea(screenId, false)}
+              onOpenMore={(screenId) => openArea(screenId, true)}
+            />
+          ) : null}
         </View>
       </NavProvider>
     </NavigationContainer>

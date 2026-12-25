@@ -254,8 +254,7 @@ describe("an app with the default hours 9 and 15", () => {
 describe("an app with the hours 8, 12 and 16", () => {
   const suite = deliverySuite(threeTimesADay);
   const { stack, member } = suite;
-  const RIGHT_AWAY =
-    'You get this email right away because it is urgent. Everything else about "Updates" arrives combined.';
+  const RIGHT_AWAY = "You get this email right away because it is urgent.";
 
   /** The footer of an urgent mail to the person. */
   function footerFor(
@@ -264,9 +263,11 @@ describe("an app with the hours 8, 12 and 16", () => {
       readonly substituteFor?: string;
       readonly hasUnsubscribeLink?: boolean;
       readonly audience?: "operator";
+      readonly kind?: "security";
+      readonly settingsUrl?: string;
     } = {},
   ) {
-    const { audience, hasUnsubscribeLink = false, substituteFor } = options;
+    const { audience, kind, settingsUrl, hasUnsubscribeLink = false, substituteFor } = options;
     const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
     if (entry === undefined) throw new Error("test stack incomplete");
     return mailFooterNoteFor({
@@ -274,11 +275,11 @@ describe("an app with the hours 8, 12 and 16", () => {
       registry: stack.registry,
       tenantId,
       userId,
-      entry: { ...entry, ...(audience && { audience }) },
+      entry: { ...entry, ...(audience && { audience }), ...(kind && { kind }) },
       notificationType: NINETEEN_HOURS,
       channelName: "email",
       locale: "en",
-      settingsUrl: undefined,
+      settingsUrl,
       hasUnsubscribeLink,
       substituteFor,
     });
@@ -289,8 +290,16 @@ describe("an app with the hours 8, 12 and 16", () => {
     expect(await suite.fateOf(person, NINETEEN_HOURS)).toEqual(WAITING);
   });
 
-  test("the footer of an urgent mail says why it comes at once and names the topic", async () => {
+  test("the footer of an urgent mail says why it comes at once", async () => {
     expect((await footerFor(await member("collected", nineteenHours)))?.reason).toBe(RIGHT_AWAY);
+  });
+
+  test("a mail nobody can switch off says why and links the settings", async () => {
+    const options = { kind: "security", settingsUrl: "https://app.example/settings" } as const;
+    expect(await footerFor(await member(), options)).toEqual({
+      reason: "This email is about your account, so it is always sent.",
+      settings: { label: "Change notification settings", url: options.settingsUrl },
+    });
   });
 
   test("a person in two tenants is told which one the mail comes from, also as a substitute", async () => {

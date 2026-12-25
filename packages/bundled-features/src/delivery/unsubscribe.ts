@@ -6,7 +6,11 @@ import {
   type SystemDispatchArgs,
   signatureRoute,
 } from "@cosmicdrift/kumiko-framework/api";
-import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  parseTenantId,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
@@ -20,6 +24,7 @@ import {
   DeliveryHandlers,
   DeliveryQueries,
 } from "./constants.ts";
+import type { UnsubscribePageLinks } from "./handlers/unsubscribe-page-links.query.ts";
 import {
   renderUnsubscribePage,
   type UndoMode,
@@ -132,7 +137,11 @@ function pageLocale(locale: string | undefined): string {
 
 export type UnsubscribeResultPage =
   // Without a resubscribeToken the page offers no undo button.
-  | { readonly kind: "unsubscribed"; readonly resubscribeToken?: string }
+  | {
+      readonly kind: "unsubscribed";
+      readonly resubscribeToken?: string;
+      readonly resubscribeUrl?: string;
+    }
   | { readonly kind: "resubscribed" }
   | { readonly kind: "failed" }
   | { readonly kind: "invalid" };
@@ -197,6 +206,48 @@ async function readPageChrome(
     });
     return null;
   }
+}
+
+const pageLinksSchema = z.object({
+  invalidLinkPath: z.string().optional(),
+  resubscribePath: z.string().optional(),
+  changeLink: mailChromeLinkSchema.optional(),
+});
+
+// Additions of the app, decoration like the chrome: without them the built-in page stands.
+async function readPageLinks(
+  deps: SystemQueryDispatch,
+  locale: string,
+): Promise<UnsubscribePageLinks> {
+  try {
+    const result = await deps.dispatchSystemQuery({
+      handlerQn: DeliveryQueries.unsubscribePageLinks,
+      payload: { locale },
+      // A damaged link names no tenant, and the links are the same for all of them.
+      tenantId: SYSTEM_TENANT_ID,
+    });
+    return pageLinksSchema.parse(result);
+  } catch (err) {
+    createFallbackLogger("delivery").warn("unsubscribe page shown without app links", {
+      errorName: err instanceof Error ? err.name : typeof err,
+    });
+    return {};
+  }
+}
+
+// A dead link goes to the app's own page where a new one can be asked for, if it has one.
+async function invalidLinkResponse(
+  // biome-ignore lint/suspicious/noExplicitAny: Hono context generics are invisible at the framework boundary
+  c: Context<any, any>,
+  deps: SignatureExtraRouteDeps,
+  scope: PageScope,
+): Promise<Response> {
+  const { invalidLinkPath } = await readPageLinks(deps, pageLocale(scope.locale));
+  if (invalidLinkPath === undefined) {
+    return pageResponse(c, deps, { kind: "invalid" }, scope, 400);
+  }
+  for (const [name, value] of Object.entries(PAGE_HEADERS)) c.header(name, value);
+  return c.redirect(invalidLinkPath, 303);
 }
 
 export type UnsubscribePageChromeReader = (
@@ -395,7 +446,7 @@ function confirmPageRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
     },
     handler: async (c, verified, deps) => {
       if (verified.kind === "rejected") {
-        return pageResponse(c, deps, { kind: "invalid" }, verified, 400);
+        return invalidLinkResponse(c, deps, verified);
       }
       // Both answers only read: previews that open the link must change nothing.
       if (verified.keep) return pageResponse(c, deps, { kind: "kept" }, verified, 200);
@@ -403,10 +454,18 @@ function confirmPageRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
         verified.verified.kind === "user"
           ? await readUnsubscribePlan(deps, verified.verified)
           : undefined;
+      const address = verified.verified.kind === "address" ? verified.verified : undefined;
+      const { changeLink } =
+        address === undefined ? {} : await readPageLinks(deps, pageLocale(verified.locale));
       const state: UnsubscribePageState =
         read?.kind === "plan"
           ? { kind: "confirm", token: verified.token, plan: read.plan }
-          : { kind: "confirm", token: verified.token };
+          : {
+              kind: "confirm",
+              token: verified.token,
+              maskedAddress: address?.maskedAddress,
+              changeLink,
+            };
       return pageResponse(c, deps, state, verified, 200);
     },
   });
@@ -430,7 +489,7 @@ function optOutRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
     },
     handler: async (c, verified, deps) => {
       if (verified.kind === "rejected") {
-        return pageResponse(c, deps, { kind: "invalid" }, verified, 400);
+        return invalidLinkResponse(c, deps, verified);
       }
       // No chrome lookup for a one-click client: it never renders the page.
       const pageScope: PageScope = verified.oneClick
@@ -454,16 +513,18 @@ function optOutRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
       if (!succeeded) {
         return pageResponse(c, deps, { kind: "failed" }, pageScope, 500);
       }
-      return pageResponse(
-        c,
-        deps,
-        {
-          kind: "unsubscribed",
-          resubscribeToken: await signResubscribeToken(verified, encodedSecret),
-        },
-        pageScope,
-        200,
-      );
+      const { resubscribePath } =
+        verified.kind === "address" && !verified.oneClick
+          ? await readPageLinks(deps, pageLocale(verified.locale))
+          : {};
+      const done: UnsubscribePageState =
+        resubscribePath === undefined
+          ? {
+              kind: "unsubscribed",
+              resubscribeToken: await signResubscribeToken(verified, encodedSecret),
+            }
+          : { kind: "unsubscribed", resubscribeUrl: resubscribePath };
+      return pageResponse(c, deps, done, pageScope, 200);
     },
   });
 }
@@ -480,7 +541,7 @@ function undoRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
       verifyPost(request, tokenFromRequestBody(request), encodedSecret, "resubscribe"),
     handler: async (c, verified, deps) => {
       if (verified.kind === "rejected") {
-        return pageResponse(c, deps, { kind: "invalid" }, verified, 400);
+        return invalidLinkResponse(c, deps, verified);
       }
       const outcome = await dispatchResubscribeWrite(verified, deps);
       // The undo button on the unsubscribed page posts a form; a browser should land on a page.

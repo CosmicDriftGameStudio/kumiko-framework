@@ -36,15 +36,10 @@ function ChangePasswordForm(): ReactNode {
   const dispatcher = useDispatcher();
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [status, setStatus] = useState<SectionStatus>({ kind: "idle" });
 
   const onSubmit = (): void => {
     void (async () => {
-      if (newPassword !== confirm) {
-        setStatus({ kind: "error", messageKey: "profile.password.mismatch" });
-        return;
-      }
       setStatus({ kind: "submitting" });
       const res = await dispatcher.write(AuthHandlers.changePassword, {
         oldPassword,
@@ -56,7 +51,6 @@ function ChangePasswordForm(): ReactNode {
       }
       setOldPassword("");
       setNewPassword("");
-      setConfirm("");
       setStatus({ kind: "success", messageKey: "profile.password.success" });
     })();
   };
@@ -76,25 +70,18 @@ function ChangePasswordForm(): ReactNode {
           autoComplete="current-password"
         />
       </Field>
-      <Field id="profile-new-password" label={t("profile.password.new")} required>
+      <Field
+        id="profile-new-password"
+        label={t("profile.password.new")}
+        required
+        description={t("profile.password.rule")}
+      >
         <Input
           kind="password"
           id="profile-new-password"
           name="profile-new-password"
           value={newPassword}
           onChange={setNewPassword}
-          disabled={submitting}
-          required
-          autoComplete="new-password"
-        />
-      </Field>
-      <Field id="profile-confirm-password" label={t("profile.password.confirm")} required>
-        <Input
-          kind="password"
-          id="profile-confirm-password"
-          name="profile-confirm-password"
-          value={confirm}
-          onChange={setConfirm}
           disabled={submitting}
           required
           autoComplete="new-password"

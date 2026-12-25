@@ -77,23 +77,25 @@ describe("authMailLocalizedTemplate", () => {
     }
   });
 
-  test("only the activation mail opens with a welcome heading, every auth mail says why the recipient got it", () => {
+  test("only the activation mail opens with a heading, the same words as its subject, every auth mail says why the recipient got it", () => {
     const activation = authMailLocalizedTemplate("signupActivation")()["en"];
-    expect(activation?.body).toStartWith("<h1>Welcome!</h1>");
+    expect(activation?.body).toStartWith(`<h1>${activation?.meta.subject}</h1>`);
     expect(activation?.meta.footerNote).toContain("someone signed up with this address");
     const reset = authMailLocalizedTemplate("passwordReset")()["en"];
     expect(reset?.body).not.toContain("<h1>");
     expect(reset?.meta.footerNote).toContain("password reset was requested");
   });
 
-  test("only the invite mail carries the role placeholder", () => {
-    expect(authMailLocalizedTemplate("invite")()["en"]?.body).toContain('data-variable="role"');
+  test("only the invite mail carries the sentences about who invites and what the role allows", () => {
+    const invite = authMailLocalizedTemplate("invite")()["en"]?.body;
+    expect(invite).toContain('data-variable="inviteIntro"');
+    expect(invite).toContain('data-if="roleExplanation"');
     expect(authMailLocalizedTemplate("passwordReset")()["en"]?.body).not.toContain("role");
   });
 
   test("translated text is HTML-escaped, placeholders are not", () => {
     const body = authMailLocalizedTemplate("passwordReset")()["en"]?.body ?? "";
-    expect(body).toContain("you can safely ignore this email — your password won't change.");
+    expect(body).toContain("you can ignore this email. Your password stays the same.");
     expect(body).toContain('<span data-variable="validFor"></span>');
   });
 });
@@ -140,6 +142,12 @@ describe("auth mails without an app name", () => {
         /^\{\{#if appName\}\}.+\{\{appName\}\}.*\{\{else\}\}[^{]+\{\{\/if\}\}$/,
       );
       expect(entry.meta.subject).not.toContain("{app}");
+      // The reset mail names the app in its subject only; its body names the account.
+      if (kind === "passwordReset") {
+        expect(entry.body).not.toContain('data-variable="appName"');
+        expect(entry.body).toContain('<p data-if="accountEmail">');
+        continue;
+      }
       const appVariables = entry.body.match(/data-variable="appName"/g) ?? [];
       expect(appVariables).toHaveLength(1);
       expect(entry.body).toMatch(

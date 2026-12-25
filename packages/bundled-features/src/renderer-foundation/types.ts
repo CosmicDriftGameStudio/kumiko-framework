@@ -233,6 +233,8 @@ export type RendererPlugin = {
   render(req: RenderRequest, ctx: RendererContext): Promise<RenderResponse>;
   /** Optional: plugins that print documents offer a preview that never reaches the print service. */
   previewDocument?(req: DocumentPreviewRequest, ctx: RendererContext): Promise<DocumentPreview>;
+  /** Mail plugins: the app configured a brand of its own as operator. */
+  readonly hasPlatformBrand?: boolean;
   /** Optional: mail plugins hand out their brand row and footer for pages outside a mail. */
   readMailChrome?(req: MailChromeRequest, ctx: RendererContext): Promise<MailChrome>;
 };

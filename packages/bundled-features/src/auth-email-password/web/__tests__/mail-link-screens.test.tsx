@@ -1,9 +1,11 @@
 // Screens opened from a link in a mail: confirm an address, unlock, set a password, activate.
 
 import { beforeEach, describe, expect, test } from "bun:test";
+import { kumikoDefaultTranslations } from "@cosmicdrift/kumiko-renderer";
 import { screen, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { ConfirmAccountUnlockScreen } from "../confirm-account-unlock-screen.tsx";
+import { defaultTranslations } from "../i18n.ts";
 import { ResetPasswordScreen } from "../reset-password-screen.tsx";
 import { SignupCompleteScreen } from "../signup-complete-screen.tsx";
 import { VerifyEmailScreen } from "../verify-email-screen.tsx";
@@ -22,11 +24,16 @@ import {
   hrefOfLink,
   installLocationMocks,
   openAddress,
+  renderUi,
   renderWithProviders,
 } from "./test-utils.tsx";
 
 installFetchMock();
 const pageLoads = installLocationMocks();
+
+// The address sits in its own wrapping spans, so the sentence only exists as the paragraph's text.
+const paragraph = (text: string) => (_content: string, element: Element | null) =>
+  element?.tagName === "P" && element.textContent === text;
 
 type LinkScreen = ComponentType<{ readonly token?: string; readonly loginHref?: string }>;
 
@@ -36,7 +43,7 @@ describe.each<[string, LinkScreen, string, string, string, string]>([
     VerifyEmailScreen,
     "/api/auth/verify-email",
     "Email verified",
-    "Verification failed",
+    "This link no longer works",
     "invalid_verification_token",
   ],
   [
@@ -44,13 +51,13 @@ describe.each<[string, LinkScreen, string, string, string, string]>([
     ConfirmAccountUnlockScreen,
     "/api/auth/confirm-account-unlock",
     "Account unlocked",
-    "Unlock failed",
+    "This link no longer works",
     "invalid_unlock_token",
   ],
 ])("%s", (_name, Screen, route, successTitle, failureTitle, reason) => {
   test("without a token: says so and links to the sign-in", () => {
     renderWithProviders(<Screen />);
-    screen.getByText(/missing a token/i);
+    screen.getByText(/link is incomplete/i);
     expect(hrefOfLink("Go to sign in")).toBe("/login");
   });
 
@@ -80,12 +87,14 @@ test("a custom title also replaces the failure title of the missing-token page",
 
 describe("VerifyEmailScreen with the link that moves the account to a new address", () => {
   const TOKEN = "email-change.abc";
-  const changed = () => jsonResponse({ isSuccess: true, data: { kind: "email-changed" } });
+  const changed = () =>
+    jsonResponse({ isSuccess: true, data: { kind: "email-changed", newEmail: "new@x.de" } });
 
   test("signed in → the new address applies", async () => {
     const server = answerWith(changed);
     renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
     await screen.findByText("Your new email address applies");
+    screen.getByText(paragraph("You are signed in. From now on you sign in with new@x.de."));
     expect(server).toHaveBeenCalledTimes(1);
     const type = "auth-email-password:write:confirm-email-change";
     expect(server).toHaveBeenCalledWith("/api/write", postOf({ type, payload: { token: TOKEN } }));
@@ -105,14 +114,14 @@ describe("VerifyEmailScreen with the link that moves the account to a new addres
   test("used, expired or of another account → how to get a new link", async () => {
     answerWith(() => jsonResponse({ isSuccess: false, error: { code: "unprocessable" } }, 422));
     renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
-    await screen.findByText("Email address not changed");
+    await screen.findByText("This link no longer works");
   });
 
   test("a dropped connection offers another attempt with the same link", async () => {
     const offline = answerWith(networkFailure);
     renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
     await screen.findByText("Email address not confirmed yet");
-    expect(screen.queryByText("Email address not changed")).toBeNull();
+    expect(screen.queryByText("This link no longer works")).toBeNull();
     expect(offline).toHaveBeenCalledTimes(1);
 
     const online = answerWith(changed);
@@ -128,14 +137,8 @@ const SAVE = "Save password";
 const PASSWORD = /^Password/;
 const ACTIVATE = "Activate account";
 
-function submitPasswords(
-  field: RegExp,
-  button: string,
-  password = "validpass1",
-  confirmation = password,
-): void {
+function submitPasswords(field: RegExp, button: string, password = "validpass1"): void {
   fillIn(field, password);
-  fillIn(/^Confirm password/, confirmation);
   clickButton(button);
 }
 
@@ -145,38 +148,35 @@ describe.each<[string, LinkScreen, RegExp, string, string]>([
 ])("%s", (_name, Screen, field, button, reason) => {
   test("without a token in the URL and without the prop → missing-token page", () => {
     renderWithProviders(<Screen />);
-    screen.getByText(/missing a token/i);
+    screen.getByText(/link is incomplete/i);
   });
 
-  test("with a token: password, confirmation and button", () => {
+  test("with a token: one password field and the button", () => {
     renderWithProviders(<Screen token="mail-token" />);
     screen.getByLabelText(field);
-    screen.getByLabelText(/^Confirm password/);
+    expect(screen.queryByLabelText(/^Confirm password/)).toBeNull();
     screen.getByRole("button", { name: button });
   });
 
-  test.each([
-    ["shorter than 8 characters", "short", "short", "8 characters"],
-    ["different from its confirmation", "validpass1", "differentpass", "do not match"],
-  ])("a password %s is refused without a request", async (_case, password, confirmation, text) => {
+  test("a password shorter than 8 characters is refused without submitting it", async () => {
     const server = answerWith();
-    renderWithProviders(<Screen token="mail-token" />);
+    renderWithProviders(<Screen token="t" />);
 
-    submitPasswords(field, button, password, confirmation);
+    submitPasswords(field, button, "short");
 
-    await waitFor(() => expect(alertText()).toContain(text));
-    expect(server).not.toHaveBeenCalled();
+    await waitFor(() => expect(alertText()).toContain("8 characters"));
+    expect(server.mock.calls.filter(([url]) => !String(url).endsWith("-info"))).toHaveLength(0);
   });
 
-  test("a rejected token shows the translated error and keeps the form", async () => {
+  test("a rejected token replaces the form with the dead-link view", async () => {
     answerWith(rejection(reason));
-    renderWithProviders(<Screen token="bad" />);
+    renderWithProviders(<Screen token="t" />);
 
     submitPasswords(field, button);
 
-    await waitFor(() => expect(alertText()).toContain("invalid"));
-    expect(screen.queryByRole("link", { name: "Continue" })).toBeNull();
-    screen.getByLabelText(field);
+    await screen.findByText("This link no longer works");
+    screen.getByRole("link", { name: "Request a new link" });
+    expect(screen.queryByLabelText(field)).toBeNull();
   });
 });
 
@@ -318,4 +318,26 @@ describe("SignupCompleteScreen after activating", () => {
     expect(hrefOfLink("Continue")).toBe("/acme/");
     expect(receivedArgs).toStrictEqual({ tenantKey: "acme", roles: ["User"] });
   });
+});
+
+test("SignupCompleteScreen names the address the account is for", async () => {
+  answerWith(() => jsonResponse({ isSuccess: true, data: { maskedEmail: "a***@x.de" } }));
+  renderWithProviders(<SignupCompleteScreen token="t" />);
+
+  await screen.findByText(paragraph("Your account: a***@x.de"));
+});
+
+test("the typed password can be shown and hidden again, password managers keep their hint", () => {
+  // The button takes its name from the renderer defaults, which every app shell registers.
+  renderUi(<ResetPasswordScreen token="t" />, {
+    bundles: [defaultTranslations, kumikoDefaultTranslations],
+  });
+  const input = screen.getByLabelText(NEW_PASSWORD);
+
+  clickButton("Show characters");
+  expect(input.getAttribute("type")).toBe("text");
+  expect(input.getAttribute("autocomplete")).toBe("new-password");
+
+  clickButton("Hide characters");
+  expect(input.getAttribute("type")).toBe("password");
 });

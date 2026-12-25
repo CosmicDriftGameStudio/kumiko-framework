@@ -1,14 +1,14 @@
 import { NavigationContext, useNavigation, usePreventRemove } from "@react-navigation/native";
 import { type ReactNode, useContext } from "react";
 import { isAppInitiatedLeave } from "./app-initiated-leave.ts";
-import { useDiscardQuestion } from "./discard-question.ts";
+import { type LeaveSubmit, useDiscardQuestion } from "./discard-question.ts";
 
 function PreventRemoveWhileDirty({
   dirty,
-  onSave,
+  submit,
 }: {
   readonly dirty: boolean;
-  readonly onSave: (() => void) | undefined;
+  readonly submit: LeaveSubmit | undefined;
 }): ReactNode {
   const navigation = useNavigation();
   const askToDiscard = useDiscardQuestion();
@@ -18,7 +18,7 @@ function PreventRemoveWhileDirty({
       discard();
       return;
     }
-    askToDiscard(discard, onSave);
+    askToDiscard(discard, submit);
   });
   return null;
 }
@@ -26,12 +26,12 @@ function PreventRemoveWhileDirty({
 /** Asks before back or a swipe drops unsaved edits; the hooks throw outside a screen, so they mount only inside one. */
 export function FormLeaveGuard({
   dirty,
-  onSave,
+  submit,
 }: {
   readonly dirty: boolean;
-  /** Offered next to "discard" where the question has a save entry (Android). */
-  readonly onSave?: () => void;
+  /** The form's main action, offered next to "discard" where the question has room for it (Android). */
+  readonly submit?: LeaveSubmit | undefined;
 }): ReactNode {
   if (useContext(NavigationContext) === undefined) return null;
-  return <PreventRemoveWhileDirty dirty={dirty} onSave={onSave} />;
+  return <PreventRemoveWhileDirty dirty={dirty} submit={submit} />;
 }

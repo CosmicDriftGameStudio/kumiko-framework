@@ -7,19 +7,20 @@
 
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { formatMailWhen, INVITE_ROLE_EXPLANATIONS_EN } from "../shared/index.ts";
 
 export type AuthMailLocale = string;
 
 export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
+  "auth.mail.account": "Account: {email}",
   "auth.mail.reset.subject": "Set your password",
   "auth.mail.reset.subjectApp": "Set your password for {app}",
-  "auth.mail.reset.appLine": "This is about your access to {app}.",
   "auth.mail.reset.greeting": "Hi,",
   "auth.mail.reset.intro": "Click the link below to set a new password:",
   "auth.mail.reset.button": "Set password",
   "auth.mail.reset.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.reset.ignore":
-    "If you didn't ask for this, you can safely ignore this email — your password won't change.",
+    "If you didn't ask for this, you can ignore this email. Your password stays the same.",
   "auth.mail.initialPassword.subject": "Your access: set your password",
   "auth.mail.initialPassword.subjectApp": "Your access to {app}: set your password",
   "auth.mail.initialPassword.appLine": "An account for you has been created for {app}.",
@@ -51,12 +52,12 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.emailChanged.greeting": "Hi,",
   "auth.mail.emailChanged.intro":
     "your account now uses another email address. You can no longer sign in with this one.",
+  "auth.mail.emailChanged.when": "Changed on {changedAt}.",
   "auth.mail.emailChanged.ignore":
-    "If you didn't change it, contact the operator of the app right away.",
+    "If you didn't change it, someone else has access to your account. Contact the operator of the app right away.",
   "auth.mail.emailChanged.footer":
     "You are getting this e-mail because this address belonged to an account until now.",
   "auth.mail.activation.subject": "Activate your account",
-  "auth.mail.activation.title": "Welcome!",
   "auth.mail.activation.greeting": "Hi,",
   "auth.mail.activation.intro":
     "click the link below to activate your account. The next step is choosing your password:",
@@ -69,8 +70,16 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
     "If you didn't sign up, you can ignore this email — no account is created until you open the link.",
   "auth.mail.invite.subject": "Workspace invitation",
   "auth.mail.invite.greeting": "Hi,",
-  "auth.mail.invite.intro":
-    "you've been invited to a workspace as {role}. Click the link below to accept:",
+  "auth.mail.invite.intro": "You have been invited to a workspace.",
+  "auth.mail.invite.introInviter": "{inviter} has invited you to a workspace.",
+  "auth.mail.invite.introCompany": "You have been invited to {company}.",
+  "auth.mail.invite.introBoth": "{inviter} has invited you to {company}.",
+  "auth.mail.invite.roleName": "Your role: {role}.",
+  "auth.mail.invite.role.Admin": INVITE_ROLE_EXPLANATIONS_EN.Admin,
+  "auth.mail.invite.role.TenantAdmin": INVITE_ROLE_EXPLANATIONS_EN.TenantAdmin,
+  "auth.mail.invite.role.Editor": INVITE_ROLE_EXPLANATIONS_EN.Editor,
+  "auth.mail.invite.role.User": INVITE_ROLE_EXPLANATIONS_EN.User,
+  "auth.mail.invite.role.Member": INVITE_ROLE_EXPLANATIONS_EN.Member,
   "auth.mail.invite.button": "Accept invitation",
   "auth.mail.invite.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.invite.ignore": "If you weren't expecting this invitation, you can ignore this email.",
@@ -82,7 +91,8 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.loginCode.title": "Your sign-in code",
   "auth.mail.loginCode.intro": "Use this code to sign in:",
   "auth.mail.loginCode.expiry": "The code is valid for {validFor} and can be used once.",
-  "auth.mail.loginCode.ignore": "If you did not try to sign in, you can ignore this email.",
+  "auth.mail.loginCode.ignore":
+    "If you did not try to sign in, you can ignore this email. Do not pass the code to anyone.",
   "auth.mail.loginCode.linkText": "Or sign in directly:",
   "auth.mail.loginCode.linkLabel": "Sign in with this code",
   "auth.mail.loginCode.footer":
@@ -102,8 +112,9 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.linkFallback": "If the button does not work, copy this link into your browser:",
   "auth.mail.unlock.button": "Unlock account",
   "auth.mail.unlock.expiry": "The link is valid for {duration} (until {when}).",
+  "auth.mail.unlock.lockEnds": "The lock ends on its own after {lockDuration}.",
   "auth.mail.unlock.ignore":
-    "If you didn't trigger this lock, you can ignore this email — the lock expires on its own.",
+    "Not you? Then someone entered wrong passwords for your account. To be safe, set a new password with “Forgot password?” on the sign-in page.",
   "auth.mail.loginLink.subject": "Your sign-in link",
   "auth.mail.loginLink.greeting": "Hi,",
   "auth.mail.loginLink.intro": "here is your link to sign in without a password:",
@@ -142,39 +153,13 @@ function durationParts(ms: number): { readonly amount: number; readonly unit: Du
   return { amount: minutes, unit: "minute" };
 }
 
-function formatDuration(ms: number, locale: string): string {
+export function formatDuration(ms: number, locale: string): string {
   const { amount, unit } = durationParts(ms);
   const options: Intl.NumberFormatOptions = { style: "unit", unit, unitDisplay: "long" };
   try {
     return new Intl.NumberFormat(locale, options).format(amount);
   } catch {
     return new Intl.NumberFormat("en", options).format(amount);
-  }
-}
-
-// Intl rejects timeZoneName together with dateStyle/timeStyle, so the zone
-// abbreviation is read from a second formatter and appended.
-function formatWhen(expiresAt: Temporal.Instant, locale: string, timeZone: string): string {
-  const build = (tag: string, zone: string): string => {
-    const at = expiresAt.epochMilliseconds;
-    const dateTime = new Intl.DateTimeFormat(tag, {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: zone,
-    }).format(at);
-    const zoneName = new Intl.DateTimeFormat(tag, { timeZone: zone, timeZoneName: "short" })
-      .formatToParts(at)
-      .find((part) => part.type === "timeZoneName")?.value;
-    return zoneName ? `${dateTime} ${zoneName}` : dateTime;
-  };
-  try {
-    return build(locale, timeZone);
-  } catch {
-    try {
-      return build(locale, "UTC");
-    } catch {
-      return build("en", "UTC");
-    }
   }
 }
 
@@ -188,7 +173,7 @@ export function tokenMailExpiry(
     const issuedAt = args.issuedAt ? Temporal.Instant.from(args.issuedAt) : Temporal.Now.instant();
     return {
       validFor: formatDuration(expiresAt.epochMilliseconds - issuedAt.epochMilliseconds, locale),
-      validUntil: formatWhen(expiresAt, locale, args.timeZone ?? "UTC"),
+      validUntil: formatMailWhen(expiresAt, locale, args.timeZone ?? "UTC"),
     };
   } catch {
     return { validFor: args.expiresAt, validUntil: args.expiresAt };

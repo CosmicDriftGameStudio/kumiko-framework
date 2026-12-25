@@ -8,6 +8,7 @@ import {
 import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
 import { createMailLocaleTemplates, mailParagraph } from "../shared/index.ts";
+import { MIN_DELETION_GRACE_DAYS } from "./deletion-token.ts";
 import { USER_DATA_RIGHTS_FEATURE } from "./web/constants.ts";
 
 const ALL_GDPR_MAIL_KINDS = [
@@ -65,20 +66,33 @@ export const GDPR_MAIL_VARIABLES: Readonly<Record<GdprMailKind, TemplateVariable
     appName: appName(),
     actionUrl: templateVariable.link({ required: true }),
     validUntil: templateVariable.text({ required: true }),
+    accountEmail: templateVariable.text(),
+    requestedAt: templateVariable.text(),
   },
-  exportFailed: { appName: appName() },
+  exportFailed: {
+    appName: appName(),
+    accountEmail: templateVariable.text(),
+    requestedAt: templateVariable.text(),
+  },
   deletionRequested: {
     appName: appName(),
     deletionDate: templateVariable.text({ required: true }),
     cancelUrl: templateVariable.link({ required: false }),
     // Set when there is no cancelUrl; shows the sign-in instruction instead.
     signInToCancel: templateVariable.text({ required: false }),
+    accountEmail: templateVariable.text(),
+    requestedAt: templateVariable.text(),
   },
-  deletionExecuted: { appName: appName(), executedAt: templateVariable.text({ required: true }) },
+  deletionExecuted: {
+    appName: appName(),
+    executedAt: templateVariable.text({ required: true }),
+    accountEmail: templateVariable.text(),
+  },
   deletionVerification: {
     appName: appName(),
     actionUrl: templateVariable.link({ required: true }),
     validUntil: templateVariable.text({ required: true }),
+    accountEmail: templateVariable.text(),
   },
 };
 
@@ -98,6 +112,22 @@ function paragraph(kind: GdprMailKind, locale: string, part: string): string {
   );
 }
 
+function accountLine(locale: string): string {
+  return mailParagraph(mailT(locale, "gdpr.mail.account", { email: "{accountEmail}" }), {
+    showIf: "accountEmail",
+  });
+}
+
+function requestedLine(locale: string): string {
+  return mailParagraph(mailT(locale, "gdpr.mail.requestedAt", { requestedAt: "{requestedAt}" }), {
+    showIf: "requestedAt",
+  });
+}
+
+function notYou(locale: string): string {
+  return mailParagraph(mailT(locale, "gdpr.mail.notYou"));
+}
+
 function greeting(locale: string): string {
   return mailParagraph(mailT(locale, "gdpr.mail.greeting"));
 }
@@ -107,16 +137,27 @@ function mailBody(kind: GdprMailKind, locale: string): string {
     case "exportReady":
       return [
         greeting(locale),
+        accountLine(locale),
         paragraph(kind, locale, "intro"),
         `<p><a data-button href="{{actionUrl}}">${escapeHtml(mailT(locale, "gdpr.mail.exportReady.button"))}</a></p>`,
+        requestedLine(locale),
         paragraph(kind, locale, "expiry"),
+        notYou(locale),
       ].join("");
     case "exportFailed":
-      return [greeting(locale), paragraph(kind, locale, "intro")].join("");
+      return [
+        greeting(locale),
+        accountLine(locale),
+        paragraph(kind, locale, "intro"),
+        requestedLine(locale),
+        notYou(locale),
+      ].join("");
     case "deletionRequested":
       return [
         greeting(locale),
+        accountLine(locale),
         paragraph(kind, locale, "intro"),
+        requestedLine(locale),
         mailParagraph(mailT(locale, "gdpr.mail.deletionRequested.cancel"), { showIf: "cancelUrl" }),
         `<p data-if="cancelUrl"><a data-button href="{{cancelUrl}}">${escapeHtml(mailT(locale, "gdpr.mail.deletionRequested.cancelButton"))}</a></p>`,
         mailParagraph(mailT(locale, "gdpr.mail.deletionRequested.cancelSignIn"), {
@@ -124,11 +165,22 @@ function mailBody(kind: GdprMailKind, locale: string): string {
         }),
       ].join("");
     case "deletionExecuted":
-      return [greeting(locale), paragraph(kind, locale, "intro")].join("");
+      return [
+        greeting(locale),
+        accountLine(locale),
+        paragraph(kind, locale, "intro"),
+        paragraph(kind, locale, "notYou"),
+      ].join("");
     case "deletionVerification":
       return [
         greeting(locale),
+        accountLine(locale),
         paragraph(kind, locale, "intro"),
+        mailParagraph(
+          mailT(locale, "gdpr.mail.deletionVerification.consequences", {
+            days: String(MIN_DELETION_GRACE_DAYS),
+          }),
+        ),
         `<p><a data-button href="{{actionUrl}}">${escapeHtml(mailT(locale, "gdpr.mail.deletionVerification.button"))}</a></p>`,
         paragraph(kind, locale, "expiry"),
         paragraph(kind, locale, "ignore"),

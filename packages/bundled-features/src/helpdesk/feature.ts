@@ -16,7 +16,9 @@ import {
 import { createChallengeQuery } from "./handlers/challenge.query.ts";
 import { createForwardRequestHandler } from "./handlers/forward-request.write.ts";
 import { markDoneHandler } from "./handlers/mark-done.write.ts";
+import { myRequestQuery } from "./handlers/my-request.query.ts";
 import { myRequestsQuery } from "./handlers/my-requests.query.ts";
+import { createMyThreadQuery } from "./handlers/my-thread.query.ts";
 import { notifyReporterInAppHandler } from "./handlers/notify-reporter-in-app.write.ts";
 import { openCountQuery } from "./handlers/open-count.query.ts";
 import { repliesQuery } from "./handlers/replies.query.ts";
@@ -28,6 +30,7 @@ import { createRequestListQuery } from "./handlers/request-list.query.ts";
 import { createSendReplyMailHandler } from "./handlers/send-reply-mail.write.ts";
 import { createSendTestHandler } from "./handlers/send-test.write.ts";
 import { createSubmitHandler } from "./handlers/submit.write.ts";
+import { writeBackHandler } from "./handlers/write-back.write.ts";
 import { createHelpdeskI18n } from "./i18n.ts";
 import { carryOverLegacyContactConfig } from "./legacy-contact-config.ts";
 import { runLegacyContactRetention } from "./legacy-contact-retention.ts";
@@ -138,6 +141,7 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
         channels: { email: "on", ...(telegram && { telegram: "on" as const }) },
         timeToLiveMinutes: ONE_DAY_MINUTES,
         audience: "operator",
+        sender: "platform",
       },
       renamedFrom: ["contact:notify:new-request"],
       variables: HELPDESK_NEW_REQUEST_VARIABLES,
@@ -152,6 +156,7 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
         channels: { email: "on" },
         timeToLiveMinutes: THREE_DAYS_MINUTES,
         audience: "address",
+        sender: "platform",
       },
       renamedFrom: ["contact:notify:confirmation"],
       variables: HELPDESK_CONFIRMATION_VARIABLES,
@@ -165,6 +170,7 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
         channels: { email: "on" },
         timeToLiveMinutes: THREE_DAYS_MINUTES,
         audience: "address",
+        sender: "platform",
       },
       renamedFrom: ["contact:notify:acknowledgement"],
       variables: HELPDESK_ACKNOWLEDGEMENT_VARIABLES,
@@ -178,6 +184,7 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
         channels: { email: "on" },
         timeToLiveMinutes: THREE_DAYS_MINUTES,
         audience: "address",
+        sender: "platform",
       },
       renamedFrom: ["contact:notify:reply"],
       variables: HELPDESK_REPLY_VARIABLES,
@@ -220,19 +227,19 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
     r.writeHandler({ ...createReplyHandler(), excludedFields: REPLY_CONTEXT_FIELDS });
     r.writeHandler(createSendReplyMailHandler(opts));
     r.writeHandler(notifyReporterInAppHandler);
+    r.writeHandler(writeBackHandler);
     r.writeHandler(markDoneHandler);
     if (telegram) r.writeHandler(createSendTestHandler(opts));
-
     r.queryHandler(createChallengeQuery(settings));
     r.queryHandler(openCountQuery);
     r.queryHandler(createRequestListQuery(requestEntity));
     r.queryHandler(createRequestDetailQuery(opts));
     r.queryHandler(repliesQuery);
     r.queryHandler(myRequestsQuery);
+    r.queryHandler(myRequestQuery);
+    r.queryHandler(createMyThreadQuery(opts.appName));
     r.queryHandler(createRequestDeliveryQuery(opts));
-
     for (const screen of createHelpdeskScreens(opts, settings)) r.screen(screen);
-
     r.httpRoute({
       method: "GET",
       // A literal, not HELPDESK_CLIENT_PATH: the feature-AST extractor only reads string literals.

@@ -16,12 +16,150 @@
       "locale": "de",
       "kind": "overview",
       "order": 1,
-      "title": "HTTP-API",
-      "description": "Endpunkte, Request-Body, Antworten, Fehlercodes, Listen und Batches der HTTP-API.",
+      "title": "Erste Schritte",
+      "description": "Was du brauchst und deine ersten Aufrufe der HTTP-API.",
       "anchors": [
         {
+          "id": "what-you-need",
+          "heading": "Das brauchst du",
+          "level": 2
+        },
+        {
+          "id": "first-call",
+          "heading": "Dein erster Aufruf",
+          "level": 2
+        },
+        {
+          "id": "when-a-call-fails",
+          "heading": "Wenn ein Aufruf scheitert",
+          "level": 2
+        }
+      ]
+    },
+    {
+      "path": "de/reference/tickets.md",
+      "locale": "de",
+      "kind": "reference",
+      "order": 10,
+      "title": "Tickets",
+      "description": "Tickets: jeder Aufruf mit seinen Feldern, einem Beispiel und den möglichen Fehlern.",
+      "scope": "tickets",
+      "anchors": [
+        {
+          "id": "ticket-close",
+          "heading": "ticket: close",
+          "level": 3,
+          "qn": "ticketing:write:ticket:close"
+        },
+        {
+          "id": "ticket-create",
+          "heading": "ticket: create",
+          "level": 3,
+          "qn": "ticketing:write:ticket:create"
+        },
+        {
+          "id": "ticket-update",
+          "heading": "ticket: update",
+          "level": 3,
+          "qn": "ticketing:write:ticket:update"
+        },
+        {
+          "id": "ticket-detail",
+          "heading": "ticket: detail",
+          "level": 3,
+          "qn": "ticketing:query:ticket:detail"
+        },
+        {
+          "id": "ticket-list",
+          "heading": "ticket: list",
+          "level": 3,
+          "qn": "ticketing:query:ticket:list"
+        },
+        {
+          "id": "errors-every-call",
+          "heading": "Fehler bei jedem Aufruf",
+          "level": 2
+        }
+      ]
+    },
+    {
+      "path": "de/events.md",
+      "locale": "de",
+      "kind": "events",
+      "order": 11,
+      "title": "Webhook-Ereignisse",
+      "description": "Webhook-Ereignisse: wann sie gesendet werden und was ihre Nutzlast enthält.",
+      "anchors": [
+        {
+          "id": "delivery",
+          "heading": "Zustellung",
+          "level": 2
+        },
+        {
+          "id": "versions",
+          "heading": "Versionen",
+          "level": 2
+        },
+        {
+          "id": "events",
+          "heading": "Ereignisse",
+          "level": 2
+        },
+        {
+          "id": "ticketcreated",
+          "heading": "ticket.created",
+          "level": 3,
+          "qn": "ticket.created"
+        },
+        {
+          "id": "ticketclosed",
+          "heading": "ticket.closed",
+          "level": 3,
+          "qn": "ticketing:ticket-closed"
+        }
+      ]
+    },
+    {
+      "path": "de/tokens.md",
+      "locale": "de",
+      "kind": "tokens",
+      "order": 12,
+      "title": "Token, Fehler und Listen",
+      "description": "Lege einen Token für Helpdesk an, wähle seine Rechte und schlage Fehler und Listen nach.",
+      "anchors": [
+        {
+          "id": "create-token",
+          "heading": "Token anlegen",
+          "level": 2
+        },
+        {
+          "id": "use-token",
+          "heading": "Token verwenden",
+          "level": 2
+        },
+        {
+          "id": "scopes",
+          "heading": "Rechte",
+          "level": 2
+        },
+        {
+          "id": "rate-limit",
+          "heading": "Ratenbegrenzung",
+          "level": 2
+        },
+        {
+          "id": "revoke-token",
+          "heading": "Token widerrufen",
+          "level": 2
+        },
+        {
+          "id": "security",
+          "heading": "Sicherheit",
+          "level": 2
+        },
+        {
           "id": "endpoints",
-          "heading": "Endpunkte",
+          "heading": "Adressen",
           "level": 2
         },
         {
@@ -67,71 +205,39 @@
       ]
     },
     {
-      "path": "de/tokens.md",
-      "locale": "de",
-      "kind": "tokens",
-      "order": 2,
-      "title": "API-Tokens",
-      "description": "Lege einen API-Token für Helpdesk an, wähle seine Scopes und sende ihn mit deinen Anfragen.",
+      "path": "en/overview.md",
+      "locale": "en",
+      "kind": "overview",
+      "order": 1,
+      "title": "Getting started",
+      "description": "What you need and your first calls to the HTTP API.",
       "anchors": [
         {
-          "id": "create-token",
-          "heading": "Token anlegen",
+          "id": "what-you-need",
+          "heading": "What you need",
           "level": 2
         },
         {
-          "id": "use-token",
-          "heading": "Token verwenden",
+          "id": "first-call",
+          "heading": "Your first call",
           "level": 2
         },
         {
-          "id": "scopes",
-          "heading": "Scopes",
-          "level": 2
-        },
-        {
-          "id": "rate-limit",
-          "heading": "Ratenbegrenzung",
-          "level": 2
-        },
-        {
-          "id": "errors",
-          "heading": "Fehler",
-          "level": 2
-        },
-        {
-          "id": "revoke-token",
-          "heading": "Token widerrufen",
-          "level": 2
-        },
-        {
-          "id": "security",
-          "heading": "Sicherheit",
+          "id": "when-a-call-fails",
+          "heading": "When a call fails",
           "level": 2
         }
       ]
     },
     {
-      "path": "de/reference/tickets.md",
-      "locale": "de",
+      "path": "en/reference/tickets.md",
+      "locale": "en",
       "kind": "reference",
       "order": 10,
       "title": "Tickets",
-      "description": "API-Referenz für Tickets: jeder Handler mit seinen Feldern und einem Beispiel.",
+      "description": "Tickets: every call with its fields, an example and the possible errors.",
       "scope": "tickets",
       "anchors": [
-        {
-          "id": "ticket-detail",
-          "heading": "ticket: detail",
-          "level": 3,
-          "qn": "ticketing:query:ticket:detail"
-        },
-        {
-          "id": "ticket-list",
-          "heading": "ticket: list",
-          "level": 3,
-          "qn": "ticketing:query:ticket:list"
-        },
         {
           "id": "ticket-close",
           "heading": "ticket: close",
@@ -149,30 +255,47 @@
           "heading": "ticket: update",
           "level": 3,
           "qn": "ticketing:write:ticket:update"
+        },
+        {
+          "id": "ticket-detail",
+          "heading": "ticket: detail",
+          "level": 3,
+          "qn": "ticketing:query:ticket:detail"
+        },
+        {
+          "id": "ticket-list",
+          "heading": "ticket: list",
+          "level": 3,
+          "qn": "ticketing:query:ticket:list"
+        },
+        {
+          "id": "errors-every-call",
+          "heading": "Errors of every call",
+          "level": 2
         }
       ]
     },
     {
-      "path": "de/events.md",
-      "locale": "de",
+      "path": "en/events.md",
+      "locale": "en",
       "kind": "events",
       "order": 11,
-      "title": "Webhook-Ereignisse",
-      "description": "Webhook-Ereignisse: wann sie ausgelöst werden, welchen Scope sie brauchen und was ihre Nutzlast enthält.",
+      "title": "Webhook events",
+      "description": "Webhook events: when they are sent and what their payload contains.",
       "anchors": [
         {
           "id": "delivery",
-          "heading": "Zustellung",
+          "heading": "Delivery",
           "level": 2
         },
         {
           "id": "versions",
-          "heading": "Versionen",
+          "heading": "Versions",
           "level": 2
         },
         {
           "id": "events",
-          "heading": "Ereignisse",
+          "heading": "Events",
           "level": 2
         },
         {
@@ -190,16 +313,46 @@
       ]
     },
     {
-      "path": "en/overview.md",
+      "path": "en/tokens.md",
       "locale": "en",
-      "kind": "overview",
-      "order": 1,
-      "title": "HTTP API",
-      "description": "Endpoints, request body, responses, error codes, lists and batches of the HTTP API.",
+      "kind": "tokens",
+      "order": 12,
+      "title": "Token, errors and lists",
+      "description": "Create a token for Helpdesk, choose its rights, and look up errors and lists.",
       "anchors": [
         {
+          "id": "create-token",
+          "heading": "Create a token",
+          "level": 2
+        },
+        {
+          "id": "use-token",
+          "heading": "Use the token",
+          "level": 2
+        },
+        {
+          "id": "scopes",
+          "heading": "Rights",
+          "level": 2
+        },
+        {
+          "id": "rate-limit",
+          "heading": "Rate limit",
+          "level": 2
+        },
+        {
+          "id": "revoke-token",
+          "heading": "Revoke a token",
+          "level": 2
+        },
+        {
+          "id": "security",
+          "heading": "Security",
+          "level": 2
+        },
+        {
           "id": "endpoints",
-          "heading": "Endpoints",
+          "heading": "Addresses",
           "level": 2
         },
         {
@@ -241,129 +394,6 @@
           "id": "retries",
           "heading": "Safe retries",
           "level": 2
-        }
-      ]
-    },
-    {
-      "path": "en/tokens.md",
-      "locale": "en",
-      "kind": "tokens",
-      "order": 2,
-      "title": "API tokens",
-      "description": "Create an API token for Helpdesk, choose its scopes and send it with your requests.",
-      "anchors": [
-        {
-          "id": "create-token",
-          "heading": "Create a token",
-          "level": 2
-        },
-        {
-          "id": "use-token",
-          "heading": "Use the token",
-          "level": 2
-        },
-        {
-          "id": "scopes",
-          "heading": "Scopes",
-          "level": 2
-        },
-        {
-          "id": "rate-limit",
-          "heading": "Rate limit",
-          "level": 2
-        },
-        {
-          "id": "errors",
-          "heading": "Errors",
-          "level": 2
-        },
-        {
-          "id": "revoke-token",
-          "heading": "Revoke a token",
-          "level": 2
-        },
-        {
-          "id": "security",
-          "heading": "Security",
-          "level": 2
-        }
-      ]
-    },
-    {
-      "path": "en/reference/tickets.md",
-      "locale": "en",
-      "kind": "reference",
-      "order": 10,
-      "title": "Tickets",
-      "description": "API reference for Tickets: every handler with its fields and an example.",
-      "scope": "tickets",
-      "anchors": [
-        {
-          "id": "ticket-detail",
-          "heading": "ticket: detail",
-          "level": 3,
-          "qn": "ticketing:query:ticket:detail"
-        },
-        {
-          "id": "ticket-list",
-          "heading": "ticket: list",
-          "level": 3,
-          "qn": "ticketing:query:ticket:list"
-        },
-        {
-          "id": "ticket-close",
-          "heading": "ticket: close",
-          "level": 3,
-          "qn": "ticketing:write:ticket:close"
-        },
-        {
-          "id": "ticket-create",
-          "heading": "ticket: create",
-          "level": 3,
-          "qn": "ticketing:write:ticket:create"
-        },
-        {
-          "id": "ticket-update",
-          "heading": "ticket: update",
-          "level": 3,
-          "qn": "ticketing:write:ticket:update"
-        }
-      ]
-    },
-    {
-      "path": "en/events.md",
-      "locale": "en",
-      "kind": "events",
-      "order": 11,
-      "title": "Webhook events",
-      "description": "Webhook events: when they fire, which scope they need and what their payload contains.",
-      "anchors": [
-        {
-          "id": "delivery",
-          "heading": "Delivery",
-          "level": 2
-        },
-        {
-          "id": "versions",
-          "heading": "Versions",
-          "level": 2
-        },
-        {
-          "id": "events",
-          "heading": "Events",
-          "level": 2
-        },
-        {
-          "id": "ticketcreated",
-          "heading": "ticket.created",
-          "level": 3,
-          "qn": "ticket.created"
-        },
-        {
-          "id": "ticketclosed",
-          "heading": "ticket.closed",
-          "level": 3,
-          "qn": "ticketing:ticket-closed"
         }
       ]
     }

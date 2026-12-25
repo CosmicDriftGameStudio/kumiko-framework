@@ -7,8 +7,9 @@ export const ADMIN_RESET_MAIL_EN: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
   "auth-mfa.mail.adminReset.intro":
     "{admin} reset the two-step verification of your {app} account.",
+  "auth-mfa.mail.adminReset.when": "Reset on {when}.",
   "auth-mfa.mail.adminReset.next":
-    "All your sessions and access tokens in this organization were signed out. Sign in with your password and set up two-step verification again in your account settings. {passkeys}",
+    "All your sessions and access tokens in this organization were signed out. Sign in and set up two-step verification again in your account settings. {passkeys}",
   "auth-mfa.mail.adminReset.passkeysRemoved":
     "Your passkeys were removed and you were signed out of all your organizations. Set them up again in your account settings.",
   "auth-mfa.mail.adminReset.passkeysKept":

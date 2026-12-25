@@ -17,6 +17,11 @@ export type DeliveryFeatureOptions = {
   readonly attemptLogRetentionDays?: number | false;
   // Local hours (0 to 23, tenant time zone) at which the collected mail goes out. Default 9 and 15.
   readonly collectedMailHours?: readonly number[];
+  // ISO date from which the app delivers to phones. Before it the notification pages show no phone
+  // switch and say from when; delivery itself is not changed.
+  readonly pushStartsOn?: string;
+  // Translation key of one sentence on the notification pages about who gets alarms.
+  readonly audienceNoteKey?: string;
   // Base delay between the retries of a failed send, doubled each time. Default 3 seconds.
   readonly sendRetryDelayMs?: number;
   // Page of the app for the in-app target of a notification: the link of its line in the collected
@@ -28,6 +33,21 @@ export type DeliveryFeatureOptions = {
   // "Deliveries" and on the proof page. Called at most once per target and page, with a database
   // limited to that row's administration; a failure or no answer leaves the line out.
   readonly notificationSubjectFor?: NotificationSubjectFor;
+  // Additions of the app to the pages behind a mailed unsubscribe link. Both paths are
+  // relative to the host that serves the page.
+  readonly unsubscribePage?: UnsubscribePageOptions;
+};
+
+export type UnsubscribePageOptions = {
+  // Page of the app a dead link is sent to, where the visitor can ask for a new one.
+  // Unset keeps the built-in "link no longer valid" page.
+  readonly invalidLinkPath?: string;
+  // Extra link on the confirmation page of a recipient without account, e.g. to narrow
+  // the subscription instead of ending it. `labelKey` is a mail translation key.
+  readonly changeLink?: { readonly path: string; readonly labelKey: string };
+  // Set when the app deletes a recipient without account on unsubscribe: there is nothing
+  // left to undo, so the result page links here to subscribe again instead.
+  readonly resubscribePath?: string;
 };
 
 export const SEND_RETRY_DELAY_MS = 3_000;

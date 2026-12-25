@@ -158,7 +158,11 @@ function deriveHasDirtyFooter<TValues extends FormValues, TCtx>(
     !state.isWizard &&
     !props.viewMode &&
     (props.dirtyFooter === true ||
-      (layout.isScreenForm && !isCreate && props.headerRegion === undefined))
+      // An action form is a command, not a stored record: nothing in it is "changed".
+      (layout.isScreenForm &&
+        !isCreate &&
+        props.actionFormScreenQn === undefined &&
+        props.headerRegion === undefined))
   );
 }
 

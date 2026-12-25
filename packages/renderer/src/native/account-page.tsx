@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Fragment, type ReactNode, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useNav } from "../app/nav.tsx";
 import { navigateTargetAllows } from "../app/screen-access.ts";
@@ -30,6 +30,15 @@ import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 const versionStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     line: { fontSize: 13, textAlign: "center", color: colors.mutedForeground, marginTop: 16 },
+    links: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      columnGap: 20,
+      marginTop: 24,
+      paddingHorizontal: 16,
+    },
+    link: { fontSize: 13, color: colors.mutedForeground, textDecorationLine: "underline" },
   }),
 );
 
@@ -86,12 +95,46 @@ function AccountEntryRow({
   return (
     <Row
       testID={`account-entry-${entry.screenId}`}
+      icon={entry.icon}
+      chevron="always"
       label={t(entry.label)}
       hint={hint === undefined || hint === "" ? undefined : t(hint)}
       hintAttention
       ruled={ruled}
       onPress={onPress}
     />
+  );
+}
+
+function cardsOf(entries: readonly AccountEntry[]): readonly (readonly AccountEntry[])[] {
+  const cards: AccountEntry[][] = [];
+  for (const entry of entries) {
+    const card = cards.at(-1);
+    if (card !== undefined && card[0]?.group === entry.group) card.push(entry);
+    else cards.push([entry]);
+  }
+  return cards;
+}
+
+function PasswordRow({
+  ruled,
+  onPress,
+}: {
+  readonly ruled: boolean;
+  readonly onPress: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  return (
+    <View testID="account-change-password-group">
+      <Row
+        testID="account-change-password"
+        icon="lock"
+        chevron="always"
+        label={t("kumiko.native.account.changePassword")}
+        ruled={ruled}
+        onPress={onPress}
+      />
+    </View>
   );
 }
 
@@ -152,45 +195,32 @@ export function AccountPage(): ReactNode {
       )}
       {entries.length === 0 ? null : (
         <View testID="account-entries">
-          <Group title={undefined}>
-            {entries.map((entry, index) => (
-              <AccountEntryRow
-                key={entry.screenId}
-                entry={entry}
-                ruled={index > 0}
-                onPress={() => nav.navigate({ screenId: entry.screenId })}
-              />
-            ))}
-          </Group>
+          {cardsOf(entries).map((card) => {
+            const group = card[0]?.group;
+            return (
+              <Group key={card[0]?.screenId} title={group === undefined ? undefined : t(group)}>
+                {card.map((entry, index) => (
+                  <Fragment key={entry.screenId}>
+                    <AccountEntryRow
+                      entry={entry}
+                      ruled={index > 0}
+                      onPress={() => nav.navigate({ screenId: entry.screenId })}
+                    />
+                    {canChangePassword && entry.withPasswordRow === true ? (
+                      <PasswordRow ruled onPress={() => setPasswordPage("change")} />
+                    ) : null}
+                  </Fragment>
+                ))}
+              </Group>
+            );
+          })}
         </View>
       )}
-      {canChangePassword ? (
-        <View testID="account-change-password-group">
-          <Group title={undefined}>
-            <Row
-              testID="account-change-password"
-              label={t("kumiko.native.account.changePassword")}
-              ruled={false}
-              onPress={() => setPasswordPage("change")}
-            />
-          </Group>
-        </View>
+      {canChangePassword && !entries.some((entry) => entry.withPasswordRow === true) ? (
+        <Group title={undefined}>
+          <PasswordRow ruled={false} onPress={() => setPasswordPage("change")} />
+        </Group>
       ) : null}
-      {links.length === 0 ? null : (
-        <View testID="account-links">
-          <Group title={undefined}>
-            {links.map((link, index) => (
-              <Row
-                key={link.url}
-                testID={`account-link-${index}`}
-                label={t(link.label)}
-                ruled={index > 0}
-                onPress={() => openAppLink(link.url)}
-              />
-            ))}
-          </Group>
-        </View>
-      )}
       <Group title={undefined}>
         <Row
           testID="sign-out"
@@ -201,6 +231,21 @@ export function AccountPage(): ReactNode {
           onPress={() => askSignOut(account.onSignOut)}
         />
       </Group>
+      {links.length === 0 ? null : (
+        <View testID="account-links" style={version.links}>
+          {links.map((link, index) => (
+            <Pressable
+              key={link.url}
+              role="link"
+              testID={`account-link-${index}`}
+              hitSlop={12}
+              onPress={() => openAppLink(link.url)}
+            >
+              <Text style={version.link}>{t(link.label)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {account.appVersion === undefined ? null : (
         <Text testID="account-version" style={version.line}>
           {t("kumiko.native.account.version", { version: account.appVersion })}

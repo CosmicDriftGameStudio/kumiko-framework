@@ -22,7 +22,7 @@ import {
   CONTRACT_TERMINATION_UNMATCHED_EVENT_QN,
 } from "../events.ts";
 import type { BillingPlanCatalog, ConsumerProtectionOptions, SubscriptionEvent } from "../types.ts";
-import { SubscriptionFoundationHandlers } from "../web/constants.ts";
+import { contractTerminationReference, SubscriptionFoundationHandlers } from "../web/constants.ts";
 import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
 import {
   CONSUMER_PROTECTION,
@@ -52,6 +52,8 @@ export const ACCOUNT_TERMINATION = { declarationType: "termination", termination
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 export const REVOKE_LINK_PARAGRAPH =
   /<p>[^<]*<a href="[^"]*zuruecknehmen[^"]*"[^>]*>[^<]*<\/a><\/p>/;
+export const CONTRACT_SUMMARY_ROWS =
+  /<tr[^>]*>(?:(?!<tr|<\/tr>)[\s\S])*(?:Konto|Tarif):(?:(?!<\/tr>)[\s\S])*<\/tr>/g;
 export const CONTRACT_END_ROW =
   /<tr[^>]*>(?:(?!<\/tr>)[\s\S])*Vertragsende:(?:(?!<\/tr>)[\s\S])*<\/tr>/;
 
@@ -61,7 +63,8 @@ export const normalizedReceipt = (html: string, receipt: Receipt, email: string)
   html
     .replace(REVOKE_LINK_PARAGRAPH, "")
     .replace(CONTRACT_END_ROW, "")
-    .replaceAll(receipt.requestId, "<REQUEST_ID>")
+    .replace(CONTRACT_SUMMARY_ROWS, "")
+    .replaceAll(contractTerminationReference(receipt.requestId), "<REFERENCE>")
     .replaceAll(formatReceivedAt(receipt.receivedAtIso, "de"), "<RECEIVED_AT>")
     .replaceAll(email, "<EMAIL>");
 

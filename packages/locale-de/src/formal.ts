@@ -26,6 +26,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.loginLink.signingInAs": "Sie melden sich an als {name}",
   "kumiko.field.file-input.not-utf8":
     "{name} ist keine UTF-8-Textdatei und wurde nicht gelesen. Speichern Sie die Datei als UTF-8 (z. B. CSV UTF-8) und wählen Sie sie erneut.",
+  "kumiko.native.emailRequest.signUp.intro":
+    "Wir schicken Ihnen einen Link, über den Sie Ihr Passwort festlegen.",
+  "kumiko.native.mfa.resendTooSoon": "Warten Sie kurz, bevor Sie einen neuen Code anfordern.",
+  "kumiko.native.mfa.totpHint": "Öffnen Sie Ihre Authenticator-App und geben Sie den Code ein.",
+  "kumiko.native.signIn.accountLockedRetry":
+    "Das Konto ist gesperrt. Versuchen Sie es in {minutes} Min. noch einmal.",
   "kumiko.native.notifications.pushGroup": "Auf Ihre Geräte",
   "kumiko.native.notifications.mailAlways": "E-Mails zu Ihrem Zugang und Vertrag kommen immer.",
   "kumiko.native.notifications.tooMany":
@@ -52,7 +58,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",
   "kumiko.native.emailRequest.sentTitle": "Schauen Sie in Ihre E‑Mails",
   "kumiko.native.changePassword.intro":
-    "Danach melden Sie sich auf allen Geräten mit dem neuen Passwort neu an.",
+    "Danach melden Sie sich überall neu an, auch auf diesem Handy. Bis dahin kommen hier keine Mitteilungen an.",
   "kumiko.native.signIn.incomplete": "Füllen Sie zuerst alle Felder richtig aus.",
   "kumiko.native.changePassword.success":
     "Ihr Passwort ist geändert. Bitte melden Sie sich mit dem neuen an.",
@@ -72,6 +78,16 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihr Konto braucht die Zwei-Faktor-Anmeldung. Richten Sie sie einmal im Web ein und melden Sie sich dann hier erneut an.",
   "admin-shell:overview.scope.notice":
     "Sie sehen Daten aller Mandanten. Mandantenübergreifende Abfragen werden im Ereignisprotokoll vermerkt.",
+  "billing-foundation.subscription.heading": "Ihr Abo",
+  "billing-foundation.subscription.current": "Sie haben den Tarif {plan}.",
+  "billing-foundation.subscription.cancellationReceived":
+    "Ihre Kündigung ist am {date} eingegangen.",
+  "billing-foundation.subscription.switchAfterWithdraw":
+    "Den Tarif wechseln können Sie wieder, wenn Sie die Kündigung zurücknehmen.",
+  "billing-foundation.subscription.endedOn": "Ihr Abo ist seit dem {date} beendet.",
+  "billing-foundation.subscription.paymentFix":
+    "Ändern Sie die Zahlungsart, damit Ihr Tarif {plan} weiterläuft.",
+  "billing-foundation.plans.pastDue": "Ihre letzte Zahlung ist fehlgeschlagen.",
   "billing-foundation.errors.planSwitchWithQuantities":
     "Ein Tarifwechsel mit gebuchten Zusatzpositionen ist online nicht möglich. Bitte wenden Sie sich an den Support.",
   "config.secret.channel-whatsapp.verify-token.hint":
@@ -88,7 +104,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.admin.revoke.done":
     "„{name}“ widerrufen. Wird es weiter gebraucht, legen Sie ein neues Token an.",
   "pat.admin.description":
-    "Alle Zugriffstokens dieses Mandanten, mit Inhaber und letzter Nutzung. Widerrufen Sie alle, falls ein Token abgeflossen sein könnte.",
+    "Alle Zugriffstokens dieser Firma, mit Inhaber und letzter Nutzung. Widerrufen Sie alle, falls ein Token abgeflossen sein könnte.",
   "kumiko.screen.forbidden": "Sie haben keinen Zugriff auf diese Seite.",
   "kumiko.native.loadFailed":
     "Die App konnte nicht geladen werden. Prüfen Sie, ob der Server läuft.",
@@ -100,7 +116,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.field.audio-recorder.microphone-denied":
     "Der Mikrofonzugriff ist ausgeschaltet. Erlauben Sie ihn in den Geräteeinstellungen.",
   "kumiko.native.signIn.unexpected":
-    "Die Anmeldung hat nicht geklappt. Prüfen Sie, ob der Server läuft.",
+    "Die Anmeldung hat nicht geklappt. Prüfen Sie Ihre Internetverbindung und versuchen Sie es noch einmal.",
   "letter-foundation.errors.documentRejected":
     "Das Dokument kann nicht als Brief verschickt werden. Prüfen Sie Seitenformat (A4, Hochformat) und Dateigröße.",
   "letter-foundation.errors.providerBusy":
@@ -120,17 +136,30 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Platzhalter {find} lässt sich nicht als Text ersetzen; ändern Sie den Text drumherum mit einer anderen Operation oder entfernen Sie den Block.",
   "templateResolver.errors.collection.slugExists":
     "Ein Eintrag mit dem Kürzel „{detail}“ existiert bereits. Wählen Sie ein anderes.",
+  "tenant.errors.cannotRemoveLastTenantAdmin":
+    "Das ist der letzte Admin des Teams und kann nicht entfernt werden. Machen Sie zuerst eine andere Person zum Admin.",
+  "tenant.errors.cannotDemoteLastTenantAdmin":
+    "Das ist der letzte Admin des Teams. Machen Sie zuerst eine andere Person zum Admin.",
+  "tenant.members.roleHint.User":
+    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "tenant.members.roleHint.Member":
+    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "tenant.members.roleHint.Editor":
+    "In dieser Rolle dürfen Sie Inhalte anlegen und ändern, aber nicht verwalten, wer Zugriff hat.",
+  "tenant.members.roleHint.Admin": "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat.",
+  "tenant.members.roleHint.TenantAdmin":
+    "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat. Außerdem können Sie weitere Inhaber ernennen.",
   "userDataRights.privacyCenter.subtitle":
-    "Laden Sie eine Kopie Ihrer Daten herunter (Art. 20), schränken Sie die Verarbeitung Ihres Kontos ein (Art. 18) oder löschen Sie es (Art. 17).",
+    "Nehmen Sie Ihre Daten mit, legen Sie Ihr Konto still oder löschen Sie es.",
   "userDataRights.privacyCenter.subtitleWithoutDeletion":
-    "Laden Sie eine Kopie Ihrer Daten herunter (Art. 20) oder schränken Sie die Verarbeitung Ihres Kontos ein (Art. 18).",
+    "Nehmen Sie Ihre Daten mit oder legen Sie Ihr Konto still.",
   "screen:my-mail-accounts.title": "Ihre Postfächer",
   "inboundMail.accounts.reactivateOauth.confirm":
     "Sie werden zur Anmeldeseite des Anbieters weitergeleitet. Nach der Anmeldung ruft das Postfach wieder Mails ab und behält seinen Verlauf.",
   "documentDesigner.editor.mjmlNotice.tenant":
-    "Sie sehen das System-Layout. Speichern legt ein eigenes Layout für Ihren Mandanten an.",
+    "Sie sehen das System-Layout. Speichern legt ein eigenes Layout für Ihre Firma an.",
   "documentDesigner.editor.origin.system":
-    "Sie sehen das System-Layout. Speichern legt eine Anpassung für Ihren Mandanten an.",
+    "Sie sehen das System-Layout. Speichern legt eine Anpassung für Ihre Firma an.",
   "documentDesigner.editor.diff.identical": "Ihr Layout entspricht dem System-Layout.",
   "documentDesigner.mail.testMail.unavailable.noAddress":
     "Für Sie ist keine E-Mail-Adresse hinterlegt, daher kann keine Test-Mail gesendet werden.",
@@ -140,11 +169,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Beim Wechsel der Layout-Art gehen Ihre ungespeicherten Änderungen verloren.",
   "documentDesigner.origin.draftBesideActive":
     "Verschickt wird Version {active}, Ihr Entwurf (Version {draft}) ist noch nicht veröffentlicht.",
-  "documentDesigner.mail.origin.tenantOnly": "Diese Vorlage gibt es nur für Ihren Mandanten.",
+  "documentDesigner.mail.origin.tenantOnly": "Diese Fassung gibt es nur bei Ihnen.",
   "documentDesigner.mail.origin.system":
-    "Sie sehen die System-Vorlage v{version}. Speichern legt eine Anpassung für Ihren Mandanten an.",
+    "Sie sehen die Standardfassung. Ändern Sie sie, gilt Ihre eigene Fassung.",
   "documentDesigner.mail.props.senderHintTenant":
-    "Die Adresse kommt aus dem E-Mail-Versand Ihres Mandanten.",
+    "Die Adresse kommt aus dem E-Mail-Versand Ihrer Firma.",
   "documentDesigner.mail.origin.copyNote":
     "Beim Kopieren einer System-Fassung kommen Bilder und Anhänge nicht mit; laden Sie sie danach neu hoch.",
   "documentDesigner.mail.origin.creating":
@@ -156,8 +185,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Speichern Sie Ihre Änderungen als Entwurf, verwerfen Sie sie oder bleiben Sie auf dieser Seite.",
   "documentDesigner.mail.testMail.ownAddress": "Ihre Adresse",
   "documentDesigner.mail.testMail.hint":
-    "Versand über den normalen Zustellweg des Mandanten an Ihre eigene Adresse.",
+    "Versand über den normalen Zustellweg Ihrer Firma an Ihre eigene Adresse.",
   "documentDesigner.mail.testMail.sent": "Test-Mail an Ihre Adresse gesendet: {subject}",
+  "documentDesigner.mail.language.scope":
+    "Sie ändern nur die Mail in {language}. Andere Sprachen behalten ihren eigenen Text.",
+  "documentDesigner.mail.footer.missing":
+    "„{names}“ fehlt, die Empfänger bekämen es nicht. Fügen Sie es oben über den Knopf „Platzhalter“ wieder ein, vorher geht „Veröffentlichen“ nicht.",
+  "documentDesigner.mail.origin.overrides": "Sie verwenden Ihre eigene Fassung.",
   "auth.errors.tenantMismatch":
     "In einem anderen Tab arbeiten Sie inzwischen in einer anderen Verwaltung. Deshalb wurde hier nichts geladen oder gespeichert. Wechseln Sie dort zurück, dann geht es hier weiter. Beim Neuladen öffnet sich die andere Verwaltung, und ungespeicherte Eingaben gehen verloren.",
   "auth.errors.tenantMismatchNamed":
@@ -170,11 +204,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.errors.accountRestricted":
     "Konto nach Art. 18 DSGVO eingeschränkt. Heben Sie die Einschränkung auf, um sich wieder anzumelden.",
   "auth.errors.invalidInviteToken":
-    "Dieser Einladungslink ist ungültig, abgelaufen oder schon benutzt. Bitte lassen Sie sich eine neue Einladung schicken.",
+    "Diese Einladung ist abgelaufen, wurde zurückgezogen oder schon benutzt. Bitten Sie die Person, die Sie eingeladen hat, um eine neue.",
   "auth.errors.invalidResetToken":
-    "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.",
-  "auth.errors.invalidSignupToken":
-    "Der Aktivierungs-Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.",
+    "Der Link zum Festlegen Ihres Passworts ist abgelaufen oder wurde schon benutzt.",
   "auth.errors.invalidUnlockToken":
     "Der Entsperren-Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.",
   "auth.errors.signupEmailAlreadyRegistered":
@@ -187,8 +219,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Link zum Festlegen Ihres Passworts unterwegs. Bitte schauen Sie in Ihren Posteingang.",
   "auth.forgotPassword.firstIntro":
     "Geben Sie Ihre E-Mail-Adresse ein. Falls ein Konto existiert, schicken wir Ihnen einen Link zum Festlegen Ihres Passworts.",
-  "auth.inviteAccept.intro":
-    "Sie wurden zu einem Workspace eingeladen. Klicken Sie auf „Annehmen“, um Mitglied zu werden.",
+  "auth.inviteAccept.intro": "Sie wurden in einen Arbeitsbereich eingeladen.",
   "auth.inviteAccept.loggedInAs":
     "Sie sind als {email} angemeldet. Klicken Sie auf „Annehmen“, um Mitglied zu werden.",
   "auth.login.resendRateLimited": "Bitte warten Sie kurz und versuchen Sie es erneut.",
@@ -210,19 +241,18 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.subjectApp": "Ihr Zugang zu {app}: Passwort festlegen",
   "auth.mail.invite.ignore":
     "Falls Sie diese Einladung nicht erwartet haben, können Sie diese E-Mail ignorieren.",
-  "auth.mail.invite.intro":
-    "Sie wurden zu einem Workspace als {role} eingeladen. Klicken Sie auf den folgenden Link, um die Einladung anzunehmen:",
+  "auth.mail.invite.intro": "Sie wurden in einen Arbeitsbereich eingeladen.",
   "auth.login.codeFromLink": "Code aus Ihrer E-Mail übernommen.",
   "auth.login.codeEnter":
     "Sie haben den Link auf einem anderen Gerät geöffnet. Geben Sie zur Sicherheit den Code aus der E-Mail ein.",
   "auth.mail.loginCode.ignore":
-    "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren.",
+    "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren. Geben Sie den Code an niemanden weiter.",
   "auth.mail.loginCode.intro": "Mit diesem Code melden Sie sich an:",
   "auth.mail.loginCode.subject": "{code} ist Ihr Anmeldecode",
   "auth.mail.emailChanged.footer":
     "Sie bekommen diese E-Mail, weil diese Adresse bisher zu einem Konto gehörte.",
   "auth.mail.emailChanged.ignore":
-    "Wenn Sie das nicht waren, melden Sie sich sofort beim Betreiber der App.",
+    "Wenn Sie das nicht waren, hat jemand anderes Zugriff auf Ihr Konto. Melden Sie sich sofort beim Betreiber der App.",
   "auth.mail.emailChanged.intro":
     "Ihr Konto hat jetzt eine andere E-Mail-Adresse. Mit dieser hier können Sie sich nicht mehr anmelden.",
   "auth.mail.emailChanged.subject": "Ihre E-Mail-Adresse wurde geändert",
@@ -236,12 +266,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klicken Sie auf den Link, dann gilt sie ab sofort:",
   "auth.mail.emailChange.subject": "Bestätigen Sie Ihre neue E-Mail-Adresse",
   "auth.mail.reset.ignore":
-    "Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail. Ihr Passwort bleibt unverändert.",
+    "Falls Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren. Ihr Passwort bleibt gleich.",
   "auth.mail.reset.intro": "Über den Knopf legen Sie ein neues Passwort fest:",
-  "auth.mail.reset.appLine": "Es geht um Ihren Zugang zu {app}.",
   "auth.mail.reset.subjectApp": "Passwort für {app} festlegen",
   "auth.mail.unlock.ignore":
-    "Falls Sie diese Sperre nicht ausgelöst haben, können Sie diese E-Mail ignorieren. Die Sperre läuft von selbst wieder ab.",
+    "Sie waren das nicht? Dann hat jemand falsche Passwörter für Ihr Konto eingegeben. Zur Sicherheit: Legen Sie auf der Anmeldeseite über „Passwort vergessen?“ ein neues Passwort fest.",
   "auth.mail.unlock.intro":
     "Ihr Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klicken Sie auf den folgenden Link, um es sofort zu entsperren:",
   "auth.mail.verify.ignore":
@@ -262,14 +291,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihr Konto braucht bei der Anmeldung einen zweiten Schritt. Wählen Sie, wie Sie ihn bekommen.",
   "auth.mfa.verify.recoverySubtitle":
     "Geben Sie einen der Recovery-Codes ein, die Sie beim Einrichten gespeichert haben.",
-  "auth.mfa.verify.subtitle": "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein.",
+  "auth.mfa.verify.subtitle":
+    "Öffnen Sie die Authenticator-App auf Ihrem Handy und geben Sie den 6-stelligen Code ein. Kein Handy zur Hand? Nehmen Sie einen Wiederherstellungscode.",
   "auth.requestUnlock.intro":
-    "Geben Sie Ihre E-Mail-Adresse ein. Falls Ihr Konto gesperrt ist, schicken wir Ihnen einen Entsperren-Link.",
+    "Geben Sie Ihre E-Mail-Adresse ein. Falls Ihr Konto gesperrt ist, schicken wir Ihnen einen Entsperren-Link. Die Sperre endet auch von selbst. Ein neues Passwort legen Sie auf der Anmeldeseite über „Passwort vergessen?“ fest.",
   "auth.requestUnlock.successBody":
     "Falls die E-Mail in unserem System existiert und gesperrt ist, ist eine Nachricht mit einem Entsperren-Link unterwegs. Bitte schauen Sie in Ihren Posteingang.",
   "auth.resetPassword.intro": "Wählen Sie ein neues Passwort mit mindestens 8 Zeichen.",
-  "auth.resetPassword.missingToken":
-    "Der Reset-Link enthält keinen Token. Bitte fordern Sie einen neuen an.",
   "auth.resetPassword.successBody": "Sie können sich jetzt mit Ihrem neuen Passwort anmelden.",
   "auth.signup.intro":
     "Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen Aktivierungs-Link, mit dem Sie Ihr Passwort setzen.",
@@ -295,25 +323,23 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an. Mit einem Passkey brauchen Sie bei der Anmeldung keinen zusätzlichen Code.",
   "auth.signupComplete.intro":
     "Wählen Sie ein Passwort mit mindestens 8 Zeichen für Ihren neuen Account.",
-  "auth.signupComplete.missingToken":
-    "Der Aktivierungs-Link enthält keinen Token. Bitte fordern Sie einen neuen an.",
   "auth.unlockAccount.errorBody":
-    "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Entsperren-Link an.",
+    "Dieser Link ist abgelaufen oder wurde schon benutzt. Auf der Anmeldeseite können Sie einen neuen anfordern.",
   "auth.unlockAccount.successBody":
     "Ihr Konto ist wieder entsperrt. Sie können sich jetzt anmelden.",
   "auth.confirmEmailChange.errorBody":
-    "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Tragen Sie die neue Adresse in Ihrem Profil noch einmal ein, dann bekommen Sie einen neuen Link.",
+    "Dieser Link ist abgelaufen oder wurde schon benutzt. Ihre alte Adresse gilt weiter. Fordern Sie die Änderung in Ihrem Konto noch einmal an.",
   "auth.confirmEmailChange.retryBody":
     "Die Verbindung ist abgebrochen oder der Server hat nicht geantwortet. Der Link kann noch gültig sein, versuchen Sie es einfach noch einmal.",
   "auth.confirmEmailChange.signInBody":
     "Melden Sie sich in dem Konto an, dessen E-Mail-Adresse Sie ändern wollen, noch mit der alten Adresse. Danach gilt die neue.",
-  "auth.confirmEmailChange.successBody": "Ab jetzt melden Sie sich damit an.",
+  "auth.confirmEmailChange.successBody":
+    "Sie sind angemeldet. Ab jetzt melden Sie sich mit {email} an.",
   "auth.confirmEmailChange.successTitle": "Ihre neue E-Mail-Adresse gilt",
   "auth.verifyEmail.errorBody":
-    "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie eine neue Bestätigungs-Mail an.",
-  "auth.verifyEmail.successBody": "Danke! Sie können sich jetzt anmelden.",
-  "billing-foundation.cancel.confirmQuestion":
-    "Möchten Sie diese Erklärung jetzt abgeben? Erklärung: {declaration}, Art: {kind}.",
+    "Dieser Link ist abgelaufen oder wurde schon benutzt. Melden Sie sich an, dann bieten wir Ihnen einen neuen an.",
+  "auth.verifyEmail.successBody":
+    "Ihre E-Mail-Adresse ist bestätigt. Sie sind noch nicht angemeldet.",
   "billing-foundation.cancel.effectiveUnknown":
     "Den Wirksamkeitszeitpunkt bestätigen wir Ihnen per E-Mail.",
   "billing-foundation.cancel.emailConfirmation": "Sie erhalten eine Bestätigung per E-Mail.",
@@ -345,8 +371,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "billing-foundation.errors.termsUnavailable":
     "Die AGB sind vorübergehend nicht verfügbar. Bitte versuchen Sie es später erneut.",
   "billing-foundation.plans.billingDisabled":
-    "Die Abrechnung ist noch nicht aktiv. Ihr aktueller Tarif bleibt bestehen.",
-  "billing-foundation.plans.cancelScheduled": "Ihr Abo endet am {date}.",
+    "Buchen geht gerade nicht. Das liegt an uns: Wir haben die Bezahlung vorübergehend abgeschaltet. Ihr Tarif läuft weiter.",
+  "billing-foundation.plans.cancelScheduled": "Ihr Tarif {plan} endet am {date}.",
   "billing-foundation.plans.subscriptionPending": "Ihr Tarifwechsel wird gerade verarbeitet.",
   "custom-fields.errors.changedMeanwhile":
     "Jemand anderes hat ein Custom-Feld inzwischen geändert. Prüfen Sie die Werte und speichern Sie erneut, um Ihren zu übernehmen.",
@@ -363,30 +389,36 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "folders.section.createMode": "Speichern Sie zuerst den Eintrag, um einen Ordner zu wählen.",
   "gdpr.mail.deletionExecuted.intro":
     "Ihr {app}-Konto und die zugehörigen personenbezogenen Daten wurden am {when} gelöscht. Diese Aktion ist endgültig.",
-  "gdpr.mail.deletionExecuted.subject": "{app} — Ihr Konto wurde gelöscht",
+  "gdpr.mail.deletionExecuted.notYou":
+    "Sie waren das nicht? Melden Sie sich sofort beim Betreiber von {app}.",
+  "gdpr.mail.deletionExecuted.subject": "{app}: Ihr Konto wurde gelöscht",
+  "gdpr.mail.notYou":
+    "Sie waren das nicht? Dann ist jemand anderes in Ihr Konto gelangt. Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.cancel":
-    "Falls Sie das nicht angefordert haben, brechen Sie die Löschung mit dem Button unten ab, bevor die Frist abläuft.",
+    "Falls Sie das nicht angefordert haben, brechen Sie die Löschung mit dem Knopf unten ab, bevor die Frist abläuft. Prüfen Sie danach unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.cancelSignIn":
-    "Falls Sie das nicht angefordert haben, melden Sie sich an und brechen Sie die Löschung in den Kontoeinstellungen ab, bevor die Frist abläuft.",
+    "Falls Sie das nicht angefordert haben, melden Sie sich an und brechen Sie die Löschung in den Kontoeinstellungen ab, bevor die Frist abläuft. Prüfen Sie danach unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.intro":
     "wir haben Ihren Antrag zur Löschung Ihres {app}-Kontos erhalten. Ihr Konto und die zugehörigen Daten werden am {when} endgültig gelöscht.",
-  "gdpr.mail.deletionRequested.subject": "{app} — Löschung Ihres Kontos angefordert",
+  "gdpr.mail.deletionRequested.subject": "{app}: Löschung Ihres Kontos angefordert",
   "gdpr.mail.deletionVerification.ignore":
     "Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail. Ihr Konto bleibt bestehen.",
   "gdpr.mail.deletionVerification.intro":
-    "wir haben eine Anfrage erhalten, Ihr {app}-Konto zu löschen. Wenn sie von Ihnen kommt, bestätigen Sie sie mit dem Button unten.",
+    "wir haben eine Anfrage erhalten, Ihr {app}-Konto zu löschen. Wenn sie von Ihnen kommt, bestätigen Sie sie mit dem Knopf unten.",
+  "gdpr.mail.deletionVerification.consequences":
+    "Nach Ihrer Bestätigung haben Sie mindestens {days} Tage Zeit, die Löschung abzubrechen. Danach werden Ihr Konto und seine Daten endgültig gelöscht.",
   "gdpr.mail.exportFailed.intro":
     "Ihr angeforderter Datenexport für {app} konnte leider nicht erstellt werden. Bitte fordern Sie den Export erneut an.",
-  "gdpr.mail.exportFailed.subject": "{app} — Ihr Datenexport ist fehlgeschlagen",
+  "gdpr.mail.exportFailed.subject": "{app}: Ihr Datenexport ist fehlgeschlagen",
   "gdpr.mail.exportReady.intro":
     "Ihr angeforderter Datenexport für {app} ist fertig. Laden Sie ihn über den folgenden Link herunter:",
-  "gdpr.mail.exportReady.subject": "{app} — Ihr Datenexport ist bereit",
+  "gdpr.mail.exportReady.subject": "{app}: Ihr Datenexport ist bereit",
   "inactivity.mail.warning.after":
     "Auch nach dem Löschantrag können Sie die Löschung bis zum Ende der Wartefrist in den Kontoeinstellungen abbrechen.",
   "inactivity.mail.warning.intro":
     "in Ihrem {app}-Konto {account} hat sich lange niemand angemeldet. Bleibt das so, beantragen wir am {when} die Löschung des Kontos mit allen Daten.",
   "inactivity.mail.warning.keep":
-    "Wenn Sie das Konto behalten möchten, melden Sie sich an oder klicken Sie auf den Button. Dann beginnt die Frist neu.",
+    "Wenn Sie das Konto behalten möchten, melden Sie sich an oder klicken Sie auf den Knopf. Dann beginnt die Frist neu.",
   "inactivity.mail.warning.subject": "{app}: Löschantrag für Ihr Konto {account} am {when}",
   "config.settings.audience.user": "Gilt nur für Sie.",
   "config.settings.extensionSelectorHint":
@@ -418,7 +450,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.form.live.mineApplies": "Beim Speichern gilt Ihr Wert.",
   "notesHistory.section.createMode": "Speichern Sie zuerst den Eintrag, um Notizen anzulegen.",
   "rateLimiting.errors.bucketOutsideTenant":
-    "Sie können nur Rate-Limit-Buckets Ihres eigenen Mandanten oder Benutzers einsehen.",
+    "Sie können nur Rate-Limit-Buckets Ihrer eigenen Firma oder Ihres Benutzers einsehen.",
   "screen:my-sessions.title": "Angemeldete Geräte",
   "sessions.mine.description":
     "Geräte, auf denen Sie gerade angemeldet sind. Fremde Geräte melden Sie hier ab.",
@@ -436,14 +468,31 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Kein Token im Link gefunden. Bitte öffnen Sie den Link aus der E-Mail erneut.",
   "userDataRights.deletion.cancel.successBody":
     "Ihr Konto bleibt bestehen. Sie können sich wieder anmelden.",
-  "userDataRights.deletion.confirm.intro":
-    "Mit dem Bestätigen startet die Lösch-Frist. Bis sie abläuft können Sie die Löschung über den Link in der Bestätigungs-E-Mail abbrechen.",
+  "userDataRights.deletion.consequences.dateIfToday":
+    "Bestätigen Sie heute, wird Ihr Konto am {date} gelöscht. Bis dahin können Sie abbrechen.",
+  "userDataRights.deletion.consequences.afterGrace":
+    "Ihr Konto wird nach einer Frist gelöscht. Bis dahin können Sie abbrechen.",
+  "userDataRights.deletion.consequences.removedAccount":
+    "Ihr Name, Ihre E-Mail-Adresse und Ihr Passwort",
+  "userDataRights.deletion.consequences.removedSignIn": "Die Anmeldung auf allen Ihren Geräten",
+  "userDataRights.deletion.consequences.removedContent":
+    "Inhalte, die immer nur Ihnen gehört haben",
+  "userDataRights.deletion.consequences.keptShared":
+    "Was Sie mit anderen teilen, etwa ein Team und seine Inhalte",
+  "userDataRights.deletion.consequences.keptSubscription":
+    "Ein bezahltes Abo endet dadurch nicht. Kündigen Sie es zuerst.",
+  "userDataRights.deletion.consequences.secondMail":
+    "Nach dem Bestätigen kommt eine zweite E-Mail. Darin steht, wie Sie abbrechen.",
+  "userDataRights.deletion.consequences.export":
+    "Sie möchten etwas mitnehmen? Melden Sie sich vor dem Bestätigen an und fordern Sie eine Kopie Ihrer Daten an.",
+  "userDataRights.deletion.consequences.kept": "Es wurde nichts gelöscht. Ihr Konto bleibt.",
+  "userDataRights.deletion.confirm.intro": "Lesen Sie vor dem Bestätigen, was dann passiert.",
   "userDataRights.deletion.confirm.invalidToken":
     "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.",
   "userDataRights.deletion.confirm.missingToken":
     "Kein Token im Link gefunden. Bitte öffnen Sie den Link aus der E-Mail erneut.",
   "userDataRights.deletion.confirm.successBody":
-    "Ihr Account wird nach Ablauf der Frist gelöscht. Bis dahin können Sie die Löschung über den Link in der Bestätigungs-E-Mail abbrechen.",
+    "Ihr Konto wird nach Ablauf der Frist gelöscht. Bis dahin können Sie abbrechen: In der E-Mail, die Sie gerade bekommen, steht wie.",
   "userDataRights.deletion.request.intro":
     "Geben Sie die E-Mail-Adresse Ihres Kontos ein. Falls ein Konto existiert, schicken wir Ihnen einen Bestätigungs-Link zum Löschen.",
   "userDataRights.deletion.request.successBody":
@@ -455,20 +504,20 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "userDataRights.errors.download.unavailable":
     "Der Export ist noch nicht fertig oder fehlgeschlagen. Bitte prüfen Sie den Status.",
   "userDataRights.privacyCenter.deletion.dialogDescription":
-    "Mit dem Bestätigen startet die Lösch-Frist. Sie können die Löschung bis zu ihrem Ablauf wieder abbrechen.",
+    "Ihr Konto wird nach einer Frist gelöscht, bis dahin können Sie abbrechen. Gelöscht werden Name, E-Mail-Adresse, Passwort und Inhalte, die immer nur Ihnen gehört haben. Was Sie mit anderen teilen, bleibt. Ein bezahltes Abo endet dadurch nicht. Sie bekommen eine E-Mail, in der steht, wie Sie abbrechen.",
   "userDataRights.privacyCenter.deletion.explainer":
-    "Beantragen Sie die Löschung Ihres Kontos. Bis zum Ablauf der Frist können Sie die Löschung wieder abbrechen.",
+    "Ihr Konto wird nach einer Frist gelöscht, bis dahin können Sie abbrechen. Gelöscht werden Name, E-Mail-Adresse, Passwort und Inhalte, die immer nur Ihnen gehört haben. Was Sie mit anderen teilen, bleibt. Ein bezahltes Abo endet dadurch nicht.",
   "userDataRights.privacyCenter.export.failed":
     "Die letzte Export-Erstellung ist fehlgeschlagen. Sie können es erneut versuchen.",
   "userDataRights.privacyCenter.export.intro":
-    "Fordern Sie eine Kopie Ihrer Daten an. Die Erstellung läuft im Hintergrund; sobald sie fertig ist, können Sie sie hier herunterladen.",
+    "Eine Kopie Ihrer Daten als ZIP-Datei. Wir stellen sie im Hintergrund zusammen, dann können Sie sie hier herunterladen.",
   "userDataRights.privacyCenter.export.pending":
     "Ihr Export wird erstellt. Bitte später erneut schauen.",
   "userDataRights.privacyCenter.export.ready": "Ihr Export ist fertig.",
   "userDataRights.privacyCenter.restriction.dialogDescription":
-    "Sie werden sofort abgemeldet und können sich nicht mehr anmelden, bis der Support die Einschränkung aufhebt.",
+    "Es wird nichts gelöscht. Sie werden sofort abgemeldet und kommen erst wieder hinein, wenn der Support Ihr Konto öffnet. Was Sie mit anderen teilen, läuft weiter.",
   "userDataRights.privacyCenter.restriction.explainer":
-    "Die Verarbeitung Ihrer Daten wird pausiert, und Sie werden sofort abgemeldet. Nur der Support kann die Einschränkung danach wieder aufheben.",
+    "Für eine Pause, ohne etwas zu löschen: Sie werden abgemeldet und kommen erst wieder hinein, wenn der Support Ihr Konto öffnet. Was Sie mit anderen teilen, läuft weiter.",
   "userDataRights.members.delete.confirm":
     "Das Konto wird nach der Wartefrist gelöscht. Die Person bekommt eine Mail und kann die Löschung bis dahin abbrechen. Ist sie auch in einer anderen Firma Mitglied, geht das nicht; entfernen Sie sie dann nur aus dem Team.",
   "userDataRights.members.errors.memberOfOtherTenants":
@@ -506,13 +555,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mfa.setup.intro":
     "Scannen Sie den QR-Code mit einer Authenticator-App wie Google Authenticator oder 1Password.",
   "mail-foundation.provider.description":
-    "Legen Sie fest, über wen Ihre E-Mails verschickt werden. Der Plattform-Versand braucht keine eigenen Einstellungen.",
+    "Wer Ihre E-Mails verschickt. Ohne eigenen Mailserver kommen sie von der Adresse dieses Dienstes. Für Ihren eigenen brauchen Sie Adresse, Port, Benutzername, Passwort und eine Absenderadresse.",
   "mail-transport-smtp.settings.description":
     "Die Zugangsdaten bekommen Sie von Ihrem Mail-Anbieter, zum Beispiel Brevo, Postmark, Amazon SES oder Ihrem eigenen Server.",
   "mail-transport-smtp.port.description":
     "Meist 587. Nehmen Sie 465, wenn Ihr Anbieter SSL/TLS verlangt.",
   "mail-transport-smtp.from.description":
-    "Von dieser Adresse kommen die Mails, zum Beispiel status@example.com. Ihr Anbieter muss sie erlauben.",
+    "Das sehen Empfänger als Absender, z. B. status@example.com. Mit Name so: Beispiel Team <status@example.com>. Ihr Anbieter muss die Adresse erlauben.",
   "tier-admin.explainer":
     "Weisen Sie einem Mandanten ein Tier ohne Kauf zu. Die manuelle Zuweisung bleibt bestehen, auch wenn sich die Abrechnung später automatisch aktualisiert.",
   "inboundMail.imap.connect.errors.hostUnreachable":
@@ -537,9 +586,6 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Postausgangsserver hat die Mail abgelehnt. Prüfen Sie die Empfängeradresse.",
   "inboundMail.send.errors.outcomeUnknown":
     "Unklar, ob diese Mail gesendet wurde. Sehen Sie im Ordner Gesendet des Postfachs nach, bevor Sie sie noch einmal senden.",
-  "helpdesk:report.summary":
-    "Die Antwort kommt per Mail an die Adresse Ihres Kontos und steht unter „Meine Meldungen“, meist am selben Werktag.",
-  "helpdesk:report.section": "Ihre Meldung",
   "handbook-knowledge:guides.search.placeholder": "Wobei brauchen Sie Hilfe? Zum Beispiel …",
   "handbook-knowledge:guides.search.emptyHint":
     "Probieren Sie andere Wörter oder fragen Sie unten die KI.",
@@ -554,10 +600,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "handbook-knowledge:guides.reader.helpful": "Hat Ihnen das geholfen?",
   "handbook-knowledge:guides.reader.thanks": "Danke für Ihre Rückmeldung.",
   "helpdesk:report.field.message.description":
-    "Namen und andere persönliche Daten brauchen Sie nicht, die Seite geht mit.",
+    "Der erste Satz wird die Überschrift. Namen und andere persönliche Daten brauchen Sie nicht.",
   "helpdesk:report.field.message.question": "Was möchten Sie wissen?",
   "helpdesk:report.field.message.wish": "Was wünschen Sie sich?",
-  "helpdesk:report.success": "Danke, Ihre Meldung ist angekommen. Die Antwort kommt per Mail.",
+  "helpdesk:report.success": "Ihre Meldung ist angekommen.",
+  "screen:my-requests.title": "Ihre Meldungen",
+  "helpdesk:report.field.page": "Die Adresse der Seite, von der Sie kommen, schicken wir mit",
+  "helpdesk:report.field.files.description":
+    "Konto, App-Version und Browser schicken wir mit. Die Antwort kommt per Mail und steht unter „Ihre Meldungen“.",
   "documentDesigner.applyLayout.tooMany":
     "{count} Einträge gewählt, höchstens {max} pro Durchgang. Wählen Sie weniger Vorlagen aus.",
   "documentDesigner.applyLayout.note":
@@ -571,9 +621,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "templateResolver.errors.template_not_tenant_editable":
     "Diese Vorlage dürfen Sie nicht bearbeiten.",
   "documentDesigner.applyLayout.systemWarning.one":
-    "1 System-Vorlage wird zur Anpassung Ihres Mandanten. Neue Texte dieser System-Vorlage kommen dann nicht mehr automatisch an.",
+    "1 System-Vorlage wird zur Anpassung Ihrer Firma. Neue Texte dieser System-Vorlage kommen dann nicht mehr automatisch an.",
   "documentDesigner.applyLayout.systemWarning.other":
-    "{count} System-Vorlagen werden zu Anpassungen Ihres Mandanten. Neue Texte dieser System-Vorlagen kommen dann nicht mehr automatisch an.",
+    "{count} System-Vorlagen werden zu Anpassungen Ihrer Firma. Neue Texte dieser System-Vorlagen kommen dann nicht mehr automatisch an.",
   "auth.mail.activation.introPasswordless":
     "klicken Sie auf den folgenden Link, um Ihr Konto zu bestätigen:",
   "auth.passkey.add.codeSent": "Wir haben einen 6-stelligen Code an Ihre E-Mail-Adresse geschickt.",
@@ -613,7 +663,16 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Bei der Anmeldung geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password. Sie brauchen nur eines von beiden: die App oder den Code per E-Mail.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
     "Bei jeder Anmeldung schicken wir Ihnen zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigen Sie einmal mit einem Code, den wir Ihnen gleich schicken.",
-  "auth.passkey.list.empty": "Noch keine Passkeys. Legen Sie unten Ihren ersten an.",
+  "auth.passkey.list.empty": "Noch keine Passkeys.",
+  "auth.passkey.list.emptyHint":
+    "Mit einem Passkey melden Sie sich mit Fingerabdruck, Gesicht oder PIN an, ohne Passwort. Angelegt wird er im Browser.",
+  "account-security:panel.recovery.hint": "Für den Fall, dass Sie an keinen Code kommen.",
+  "account-security:panel.passkeys.hint":
+    "Anmelden mit Fingerabdruck, Gesicht oder PIN, ohne Passwort.",
+  "account-security:panel.mfa.hintOn": "Beim Anmelden braucht es zum Passwort noch einen Code.",
+  "account-security:panel.mfa.hintOff":
+    "Bisher reicht Ihr Passwort. Mit dem zweiten Schritt braucht es dazu einen Code.",
+  "account-security:panel.password.hint": "Damit melden Sie sich an.",
   "auth.passkey.add.nameHelp":
     "Daran erkennen Sie diesen Passkey später in der Liste. Sie können den Vorschlag so lassen.",
   "auth.passkey.add.nextHint": "Danach fragt Ihr Gerät nach Fingerabdruck, Gesicht oder PIN.",
@@ -622,7 +681,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mfa.mail.code.title": "Ihr Code",
   "auth.mfa.mail.code.intro": "Ihr Code für die Anmeldung:",
   "auth.mfa.mail.code.ignore":
-    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Geräte und Passkeys.",
+    "Sie waren das nicht? Geben Sie den Code an niemanden weiter. Prüfen Sie unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
   "auth.passkey.mail.code.subject": "{code} ist Ihr Code für den Passkey",
   "auth.passkey.mail.added.ignoreNoPassword":
     "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Geräte und Passkeys.",
@@ -656,8 +715,23 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{code} ist Ihr Code zum Ausschalten der Bestätigung in zwei Schritten",
   "auth.mfa.mail.disableCode.intro":
     "Mit diesem Code schalten Sie die Bestätigung in zwei Schritten aus:",
-  "account-security:panel.passkeyAdd.nativeHint": "Passkeys richten Sie im Web ein.",
+  "account-security:panel.passkeyAdd.nativeHint":
+    "Zum Anlegen eines Passkeys öffnen Sie diese Seite im Browser.",
+  "billing-foundation.gate.title": "{feature}: in Ihrem Tarif nicht enthalten",
+  "billing-foundation.gate.current": "Ihr Tarif: {plan}",
   "billing-foundation.plans.nativeHint": "Tarif und Abrechnung verwalten Sie im Web.",
+  "billing-foundation.consent.checkBoxesFirst": "Haken Sie zuerst beide Punkte an.",
+  "billing-foundation.consent.step.paymentDetails":
+    "Sie geben beim Zahlungsanbieter Ihre Zahlungsart ein.",
+  "billing-foundation.consent.step.planApplies":
+    "Der Tarif {plan} gilt, sobald die Bestellung bestätigt ist. Die Rechnungen finden Sie unter Abrechnung.",
+  "billing-foundation.cancel.endsOn": "Ihr Tarif {plan} endet dann am {date}.",
+  "billing-foundation.cancel.otherOptions": "Sie möchten etwas anderes?",
+  "billing-foundation.cancel.extraordinaryHint":
+    "Sie schreiben den Grund dazu. Den Wirksamkeitszeitpunkt bestätigen wir Ihnen per E-Mail.",
+  "billing-foundation.cancel.reasonMissing": "Schreiben Sie zuerst den Grund dazu.",
+  "billing-foundation.cancel.onlyThisClick":
+    "Erst dieser Klick schickt Ihre Erklärung ab. Die Bestätigung kommt per E-Mail.",
   "cap-overview.cards.nativeHint": "Ihre Nutzungsübersicht sehen Sie im Web.",
   "compliance-profiles:profile.catalog.nativeHint":
     "Die verfügbaren Profile vergleichen Sie im Web.",
@@ -683,11 +757,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "In einigen Ihrer anderen Verwaltungen kommen sie nicht mehr; in anderen kommen sie weiter, weil das dort für alle festgelegt wurde.",
   "mail.unsubscribe.scopeAddress":
     "Gilt für {address}. Sie können es jederzeit in Ihren Einstellungen wieder einschalten.",
+  "mail.unsubscribe.forAddress": "Noch sind Sie eingetragen mit {address}.",
   "mail.unsubscribe.keptMessage": "Sie haben nichts geändert. Die E-Mails kommen wie bisher.",
-  "mail.footerNote.reasonImmediate":
-    "Sie bekommen diese E-Mail, weil Sie „{topic}“ auf „sofort“ gestellt haben.",
   "mail.footerNote.reasonUrgentDespiteCollected":
-    "Sie bekommen diese E-Mail sofort, weil sie dringend ist. Alles andere zu „{topic}“ kommt gesammelt.",
+    "Sie bekommen diese E-Mail sofort, weil sie dringend ist.",
   "delivery.settings.modeHint.collected":
     "Alles Neue dazu kommt zusammen in einer E-Mail, um {times} Uhr. Gibt es nichts Neues, kommt keine E-Mail. Was Sie bis dahin gelesen haben, steht nicht mehr drin. Als dringend gekennzeichnete Mitteilungen kommen weiter sofort.",
   "mail.collected.introOne":
@@ -700,12 +773,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonSubstituteNoName":
     "Sie bekommen diese E-Mail, weil Sie jemanden vertreten.",
   "mail.footerNote.reasonWhenUnread":
-    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Er gehört zu „{topic}“.",
-  "mail.footerNote.reasonDefault": "Sie bekommen diese E-Mail, weil „{topic}“ per E-Mail kommt.",
+    "Sie bekommen diese E-Mail, weil Sie die Meldung in der App {minutes} Minuten lang nicht geöffnet haben.",
+  "mail.footerNote.reasonDefault":
+    "Sie bekommen diese E-Mail, weil sie in Ihren Mitteilungen eingeschaltet ist.",
   "mail.footerNote.reasonLocked":
-    "Sie bekommen diese E-Mail, weil Ihre Verwaltung festgelegt hat, dass „{topic}“ per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+    "Sie bekommen diese E-Mail, weil Ihr Arbeitsbereich sie eingeschaltet hat. Wenn Sie sie nicht wollen, fragen Sie jemanden mit Admin-Rechten.",
   "mail.footerNote.reasonLockedWhenUnread":
-    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Ihre Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+    "Sie bekommen diese E-Mail, weil Sie die Meldung in der App {minutes} Minuten lang nicht geöffnet haben und Ihr Arbeitsbereich diese E-Mails eingeschaltet hat. Wenn Sie das nicht wollen, fragen Sie jemanden mit Admin-Rechten.",
   "delivery.errors.absenceOnlyOwn": "Sie können nur für sich selbst eine Vertretung eintragen.",
   "delivery.errors.absenceOverlap":
     "{name} hat von {from} bis {to} schon eine Vertretung. Beenden Sie sie zuerst oder wählen Sie andere Tage.",
@@ -944,6 +1018,80 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.mail.expiry.body":
     "Danach funktioniert das Programm damit nicht mehr. Erstellen Sie vorher einen neuen Token und tragen Sie ihn dort ein. Brauchen Sie ihn nicht mehr, müssen Sie nichts tun.",
   "pat.mail.expiry.path": "Öffnen Sie in der App „Meine Tokens“, um einen neuen zu erstellen.",
+  "auth.linkUnusable.incomplete":
+    "Der Link ist unvollständig. Öffnen Sie ihn noch einmal aus der E-Mail.",
+  "auth.signupComplete.forAddress": "Ihr Konto: {email}",
+  "auth.inviteAccept.introInviter": "{inviter} hat Sie in einen Arbeitsbereich eingeladen.",
+  "auth.inviteAccept.introCompany": "Sie wurden zu {company} eingeladen.",
+  "auth.inviteAccept.introBoth": "{inviter} hat Sie zu {company} eingeladen.",
+  "auth.inviteAccept.roleName": "Ihre Rolle: {role}.",
+  "auth.inviteAccept.role.Admin": "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat.",
+  "auth.inviteAccept.role.TenantAdmin":
+    "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat.",
+  "auth.inviteAccept.role.Editor":
+    "In dieser Rolle dürfen Sie Inhalte anlegen und ändern, aber nicht verwalten, wer Zugriff hat.",
+  "auth.inviteAccept.role.User":
+    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "auth.inviteAccept.role.Member":
+    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "auth.mail.invite.introInviter": "{inviter} hat Sie in einen Arbeitsbereich eingeladen.",
+  "auth.mail.invite.introCompany": "Sie wurden zu {company} eingeladen.",
+  "auth.mail.invite.introBoth": "{inviter} hat Sie zu {company} eingeladen.",
+  "auth.mail.invite.roleName": "Ihre Rolle: {role}.",
+  "auth.mail.invite.role.Admin": "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat.",
+  "auth.mail.invite.role.TenantAdmin":
+    "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat.",
+  "auth.mail.invite.role.Editor":
+    "In dieser Rolle dürfen Sie Inhalte anlegen und ändern, aber nicht verwalten, wer Zugriff hat.",
+  "auth.mail.invite.role.User":
+    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "auth.mail.invite.role.Member":
+    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "auth.inviteAccept.newHint":
+    "Wählen Sie ein neues Passwort mit mindestens 8 Zeichen und klicken Sie dann auf „Einladung annehmen“.",
+  "auth.inviteAccept.newHintPasswordless":
+    "Klicken Sie auf „Einladung annehmen“, um Ihr Konto anzulegen. Ein Passwort brauchen Sie nicht.",
+  "auth.inviteAccept.existingHint": "Geben Sie das Passwort ein, mit dem Sie sich schon anmelden.",
+  "auth.inviteAccept.existingHintPasswordless":
+    "Wir schicken Ihnen einen Code zum Anmelden per E-Mail.",
+  "auth.inviteAccept.failed":
+    "Das hat nicht geklappt. Prüfen Sie Ihre Eingaben oder wählen Sie unten die andere Möglichkeit.",
+  "auth.login.passkeyHint": "Melden Sie sich mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
+  "kumiko.native.notifications.state.readyLead":
+    "Ein Alarm kommt hier an. Probieren Sie es unten mit dem Probealarm.",
+  "kumiko.native.notifications.state.signUpFailed":
+    "Das hat nicht geklappt. Prüfen Sie Ihre Verbindung und versuchen Sie es noch einmal.",
+  "kumiko.native.notifications.state.switchedOff": "Sie haben die Alarme ausgeschaltet.",
+  "delivery.alarmState.emailTitle": "Alarme erreichen Sie per E-Mail",
+  "delivery.alarmState.noneTitle": "Kein Alarm erreicht Sie",
+  "delivery.alarmState.phoneTitle": "Alarme erreichen Ihr Handy",
+  "delivery.alarmState.pushOff": "Sie haben Alarme fürs Handy ausgeschaltet.",
+  "delivery.alarmState.noPhone":
+    "Kein Handy von Ihnen ist bereit. Melden Sie sich in der App an und erlauben Sie Mitteilungen.",
+  "mail-transport-smtp.settings": "Über Ihren eigenen Mailserver",
+  "config:entity:__config-edit__:field:mail-foundation-provider:option:smtp":
+    "Über Ihren eigenen Mailserver",
+  "mail-foundation.probe.not-configured":
+    "Kein E-Mail-Versand eingerichtet. Wählen Sie, wer Ihre E-Mails verschickt, und speichern Sie.",
+  "mail-foundation.probe.host-not-found":
+    "Mailserver nicht gefunden. Prüfen Sie die Serveradresse und versuchen Sie es noch einmal.",
+  "mail-foundation.probe.setup-incomplete":
+    "Angaben fehlen oder der Server ist nicht erlaubt. Prüfen Sie Server- und Absenderadresse und speichern Sie.",
+  "mail-foundation.probe.setup-failed":
+    "Der Versand lässt sich so nicht einrichten. Prüfen Sie Ihre Angaben und speichern Sie neu.",
+  "mail-foundation.probe.send-rejected":
+    "Der Mailserver hat die Testmail nicht angenommen. Prüfen Sie Benutzername, Passwort, Port und Absenderadresse.",
+  "mail-foundation.probe.platform-send-rejected":
+    "Die Testmail ging nicht raus. Versuchen Sie es später noch einmal.",
+  "mail-foundation.test.description":
+    "Schickt eine kurze E-Mail an Ihre eigene Adresse, mit den gespeicherten Angaben.",
+  "mail-foundation.test.sent": "Testmail an {value} gesendet. Sehen Sie in Ihrem Postfach nach.",
+  "mail-foundation.test.subject": "Testmail: Ihr Mailversand funktioniert",
+  "mail-foundation.test.text":
+    "Das ist eine Testmail. Wenn Sie sie lesen, funktioniert Ihr Mailversand. Sie müssen nichts tun.",
+  "mail-foundation.test.no-recipient":
+    "Ihr Konto hat keine E-Mail-Adresse. Tragen Sie eine ein und versuchen Sie es dann noch einmal.",
+  "mail.footerNote.reasonMandatory": "Diese E-Mail betrifft Ihr Konto und kommt deshalb immer.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

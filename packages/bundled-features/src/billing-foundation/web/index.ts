@@ -9,6 +9,7 @@ export type {
   BillingPlansResult,
   BillingPlanView,
   LegalLinkSet,
+  PlanOffer,
 } from "../types.ts";
 export { BillingPlansPanel } from "./billing-plans-panel.tsx";
 export {
@@ -32,3 +33,4 @@ export {
   type ConsentLocale,
   resolveConsentLocale,
 } from "./consumer-protection/consent-locale.ts";
+export { PlanGate, type PlanGateProps } from "./plan-gate.tsx";

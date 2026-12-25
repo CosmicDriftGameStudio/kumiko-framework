@@ -53,6 +53,10 @@ describe("deriveSubjectFromMessage", () => {
     expect(deriveSubjectFromMessage("\n\n  Hello there \nsecond")).toBe("Hello there");
   });
 
+  test("stops after the first sentence", () => {
+    expect(deriveSubjectFromMessage("The page is down. Since noon!")).toBe("The page is down.");
+  });
+
   test("truncates long lines with an ellipsis within the limit", () => {
     const subject = deriveSubjectFromMessage("x".repeat(HELPDESK_SUBJECT_MAX_CHARS + 50));
     expect([...subject]).toHaveLength(HELPDESK_SUBJECT_MAX_CHARS);

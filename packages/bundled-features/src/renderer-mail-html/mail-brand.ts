@@ -11,6 +11,7 @@ import { webHost } from "../shared/index.ts";
 import { readChromeLogoSrc } from "./chrome-logo.ts";
 import {
   readBrandingAccentColor,
+  readBrandingLogoUrl,
   readBrandingSiteUrl,
   readBrandingTitle,
   readTenantName,
@@ -36,7 +37,14 @@ export type MailHtmlRenderOptions = {
   /** Site link in the mail band when the tenant's branding has no site URL. */
   readonly siteUrl?: MailSiteUrlResolver;
   /** Brand of the system tenant's mails while no branding is stored for that tenant. */
-  readonly platformBrand?: { readonly title: string; readonly accentColor?: string };
+  readonly platformBrand?: {
+    readonly title: string;
+    readonly accentColor?: string;
+    /** https address of a raster image; mail clients show no data URIs or SVG reliably. */
+    readonly logoUrl?: string;
+  };
+  /** Accent color of every mail and mail page whose brand stores none. */
+  readonly defaultAccentColor?: string;
 };
 
 export async function resolveMailFooter(
@@ -53,15 +61,21 @@ export async function resolveMailFooter(
 export async function readMailBrand(
   ctx: RendererContext,
   options: MailHtmlRenderOptions,
-): Promise<{ readonly tenantName: string; readonly brandColor: string | undefined }> {
+): Promise<{
+  readonly tenantName: string;
+  readonly brandColor: string | undefined;
+  readonly logoUrl: string | undefined;
+}> {
   const platformBrand = isSystemTenant(ctx.tenantId) ? options.platformBrand : undefined;
-  const [name, color] = await Promise.all([
+  const [name, color, logoUrl] = await Promise.all([
     platformBrand === undefined ? readTenantName(ctx) : readBrandingTitle(ctx),
     readBrandingAccentColor(ctx),
+    readBrandingLogoUrl(ctx),
   ]);
   return {
     tenantName: name ?? platformBrand?.title ?? "",
-    brandColor: color ?? platformBrand?.accentColor,
+    brandColor: color ?? platformBrand?.accentColor ?? options.defaultAccentColor,
+    logoUrl: logoUrl ?? platformBrand?.logoUrl,
   };
 }
 
@@ -98,7 +112,7 @@ export async function readMailChrome(
   options: MailHtmlRenderOptions = {},
 ): Promise<MailPageChrome> {
   const { locale } = req;
-  const [brand, footer, siteUrl, brandSuffix, logoUrl] = await Promise.all([
+  const [brand, footer, siteUrl, brandSuffix, storedLogoSrc] = await Promise.all([
     readMailBrand(ctx, options),
     resolveMailFooter(options, ctx, locale),
     resolveMailSiteUrl(options, ctx, locale),
@@ -106,6 +120,7 @@ export async function readMailChrome(
     readChromeLogoSrc(ctx),
   ]);
   const { tenantName, brandColor: accentColor } = brand;
+  const logoUrl = storedLogoSrc ?? brand.logoUrl;
   const footerText = footer?.text?.trim() ?? "";
   const imprint = resolvedFooterLink(
     footer?.imprint,

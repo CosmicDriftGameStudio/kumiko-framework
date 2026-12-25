@@ -56,7 +56,7 @@ export function registerContractTermination(
   r.writeHandler(createRecordUnmatchedContractTerminationHandler());
   r.writeHandler(createRequestContractTerminationHandler(options, consumerProtection));
   r.writeHandler(createTerminateContractHandler(options, consumerProtection));
-  r.writeHandler(createRevokeContractTerminationHandler());
+  r.writeHandler(createRevokeContractTerminationHandler(options));
   r.writeHandler(createRecordContractTerminationRevocationHandler(options, consumerProtection));
 
   // The provider cancel of a public declaration runs here, not in the

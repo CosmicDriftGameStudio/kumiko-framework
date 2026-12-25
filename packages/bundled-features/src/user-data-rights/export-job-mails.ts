@@ -70,7 +70,11 @@ async function notifyBestEffort(
 // queryAs. userTable.id is globally unique and a user has one row under its home
 // tenant, so no tenantId filter is needed.
 async function loadRecipient(db: DbConnection, job: JobRow, callbackName: ExportMailCallback) {
-  const row = await fetchOne<{ email: string | null; locale: string | null }>(db, userTable, {
+  const row = await fetchOne<{
+    email: string | null;
+    locale: string | null;
+    timezone: string | null;
+  }>(db, userTable, {
     id: job.userId,
   });
   const email = row?.email
@@ -89,6 +93,8 @@ async function loadRecipient(db: DbConnection, job: JobRow, callbackName: Export
     userId: job.userId,
     userEmail: email,
     userLocale: row?.locale ?? null,
+    userTimeZone: row?.timezone ?? null,
+    requestedAt: job.requestedAt.toString(),
     tenantId: job.requestedFromTenantId,
     jobId: job.id,
   };

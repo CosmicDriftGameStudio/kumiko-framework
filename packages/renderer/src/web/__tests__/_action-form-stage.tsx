@@ -19,7 +19,7 @@ export type FormSetup = Omit<MountScreenOptions, "data" | "nav" | "server" | "fe
   readonly params?: Readonly<Record<string, string>>;
   /** Answer of `load`, the query `demo:query:record`. */
   readonly record?: Answer;
-  /** Data the handler returns, `rejected` lets it refuse. */
+  /** Data the handler returns, `rejected` lets it refuse; a promise holds the write open. */
   readonly result?: unknown;
   readonly texts?: Readonly<Record<string, string>>;
   /** Further screens of the feature, as link targets. */
@@ -57,7 +57,10 @@ export function showForm(form: FormSpec, setup: FormSetup = {}) {
         hrefFor: (target) => JSON.stringify(target),
       },
       server: {
-        write: async () => (result === rejected ? rejected : { isSuccess: true, data: result }),
+        write: async () => {
+          const data = await result;
+          return data === rejected ? rejected : { isSuccess: true, data };
+        },
       },
       feature: { featureName: "demo", screens },
     },

@@ -39,7 +39,7 @@ export function createForwardRequestHandler(opts: HelpdeskOptions) {
     access: internalAccess,
     agent: { expose: false },
     description:
-      "Internal: forwards a stored contact request to every SystemAdmin by mail and, when a Telegram chat is configured, to that chat. Only the platform identity can call it.",
+      "Internal: forwards a stored contact request, or the reporter writing back on it, to every SystemAdmin by mail and, when a Telegram chat is configured, to that chat. Only the platform identity can call it.",
     handler: async (event, ctx) => {
       const db = helpdeskDb(ctx);
       const request = await requestExecutor.detail(
@@ -50,7 +50,7 @@ export function createForwardRequestHandler(opts: HelpdeskOptions) {
       if (!request) {
         return writeFailure(new NotFoundError(HELPDESK_REQUEST_ENTITY, event.payload.requestId));
       }
-      const requestId = event.payload.requestId;
+      const { requestId, replyId } = event.payload;
       const adminLocale = opts.adminLocale;
       const link = opts.requestLink?.(requestId);
       const data = helpdeskNewRequestVariables({
@@ -58,6 +58,7 @@ export function createForwardRequestHandler(opts: HelpdeskOptions) {
         appName: opts.appName,
         link,
         locale: adminLocale,
+        followUp: replyId !== undefined,
       });
 
       const adminIds = await listActiveSystemAdminIds(db);
@@ -67,7 +68,9 @@ export function createForwardRequestHandler(opts: HelpdeskOptions) {
             to: adminIds,
             channels: [EMAIL_CHANNEL],
             data,
-            idempotencyKey: helpdeskIdempotencyKeys.admins(requestId),
+            idempotencyKey: replyId
+              ? helpdeskIdempotencyKeys.followUpAdmins(replyId)
+              : helpdeskIdempotencyKeys.admins(requestId),
             priority: "normal",
             locale: resolveHelpdeskMailLocale(adminLocale),
           }),
@@ -84,7 +87,9 @@ export function createForwardRequestHandler(opts: HelpdeskOptions) {
             route: { telegram: chatId.trim() },
             recipientId: requestId,
             data,
-            idempotencyKey: helpdeskIdempotencyKeys.telegram(requestId),
+            idempotencyKey: replyId
+              ? helpdeskIdempotencyKeys.followUpTelegram(replyId)
+              : helpdeskIdempotencyKeys.telegram(requestId),
             priority: "normal",
             locale: resolveHelpdeskMailLocale(adminLocale),
           }),

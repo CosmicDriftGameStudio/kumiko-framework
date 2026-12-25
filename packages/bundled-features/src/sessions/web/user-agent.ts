@@ -25,6 +25,8 @@ export const parsedDeviceSchema = z
     browser: z.enum(USER_AGENT_BROWSERS).nullable(),
     browserMajor: z.number().int().nullable(),
     os: z.enum(USER_AGENT_OPERATING_SYSTEMS).nullable(),
+    // Only our own app names its device model.
+    model: z.string().optional(),
   })
   .nullable();
 
@@ -60,8 +62,12 @@ const OPERATING_SYSTEM_PATTERNS: readonly {
   { os: "Android", pattern: /\bokhttp\// },
 ];
 
+// What the native app sends at sign-in (renderer/native/device-user-agent.ts).
+const APP_USER_AGENT = /^KumikoApp \((Android|iOS); ([^;()]{1,60})\)/;
+
 export function formatDeviceLabel(device: ParsedDevice): string | null {
   if (device === null) return null;
+  if (device.model !== undefined) return device.model;
   const browser =
     device.browser === null
       ? null
@@ -74,6 +80,11 @@ export function formatDeviceLabel(device: ParsedDevice): string | null {
 
 export function parseUserAgent(userAgent: string | null): ParsedDevice {
   if (userAgent === null || userAgent === "") return null;
+  const app = APP_USER_AGENT.exec(userAgent);
+  if (app !== null) {
+    const os = app[1] === "iOS" ? "iOS" : "Android";
+    return { browser: null, browserMajor: null, os, model: app[2] };
+  }
   let browser: UserAgentBrowser | null = null;
   let browserMajor: number | null = null;
   for (const candidate of BROWSER_PATTERNS) {

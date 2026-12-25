@@ -165,6 +165,8 @@ const rowStyles = createThemedStyles((colors) => {
     summary: { fontSize: 15, color: colors.mutedForeground, ...font },
     // Takes back the button's own gap to the row text, so it lines up with the card above.
     expansionAction: { alignItems: "flex-start", marginLeft: -8 },
+    // Sub-rows sorted in place start further right than the row they belong to.
+    expansionArranged: { paddingLeft: 28 },
     expansion: {
       backgroundColor: colors.secondary,
       padding: 12,
@@ -231,8 +233,8 @@ function MetaLine({
   );
 }
 
-// A row with neither a status tone nor a screen icon has nothing to put in a tile, so it draws none.
-// The system look draws no tile at all: the status is a dot before the title, and the screen's symbol says nothing about the row.
+// Only a status tone or a person gives a row a tile: the screen's symbol alone would be the same on every row.
+// The system look draws no tile at all: the status is a dot before the title.
 function useRowTile(
   props: DataTableProps,
   row: ListRowViewModel,
@@ -245,16 +247,18 @@ function useRowTile(
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const tone = rowStatusTone(props.columns, row, roles.status, props.rowTone);
-  const drawnByStatus = !system && (tone !== undefined || icon !== undefined);
+  const drawnByStatus = !system && tone !== undefined;
   // The symbol is the system look's alone: other looks keep their tile or initials.
   const symbolValue = system && roles.symbol ? row.values[roles.symbol.field] : undefined;
   const symbol =
     typeof symbolValue === "string" ? roles.symbol?.cardSymbol?.[symbolValue] : undefined;
+  const person = roles.avatar ? cellText(row, roles.avatar, locale, t) : "";
   let initials = "";
-  if (Platform.OS === "ios" && !drawnByStatus && symbol === undefined) {
-    let avatarText = title;
-    if (system) avatarText = roles.avatar ? cellText(row, roles.avatar, locale, t) : "";
-    initials = initialsOf(avatarText);
+  if (Platform.OS === "android") {
+    initials = initialsOf(person);
+  } else if (Platform.OS === "ios" && !drawnByStatus && symbol === undefined) {
+    if (system) initials = initialsOf(person);
+    else if (icon === undefined) initials = initialsOf(title);
   }
   // iPhone marks a chosen row with the circle at its left, Android with the check tile.
   const checkedTile = checked && Platform.OS === "android";
@@ -471,7 +475,6 @@ function subtitleOf({
 
 function RowTitleLine({
   title,
-  wraps,
   regular,
   dotTone,
   countLabel,
@@ -479,7 +482,6 @@ function RowTitleLine({
   look,
 }: {
   readonly title: string;
-  readonly wraps: boolean;
   readonly regular: boolean;
   readonly dotTone: NativeToneName | undefined;
   readonly countLabel: string;
@@ -497,7 +499,7 @@ function RowTitleLine({
         />
       )}
       <Text
-        numberOfLines={wraps ? 2 : 1}
+        numberOfLines={2}
         style={[
           styles.title,
           regular ? styles.titleRegular : undefined,
@@ -553,7 +555,7 @@ function CompactRowContent({
         />
       )}
       <Text
-        numberOfLines={1}
+        numberOfLines={2}
         style={[
           styles.title,
           inline && styles.titleRegular,
@@ -624,8 +626,11 @@ function RowContent({
       (col) =>
         col !== trailingTime &&
         !editedFields.has(col.field) &&
-        // The row draws the symbol column as its icon, so its text would say it twice.
-        !(tile.symbol !== undefined && col === roles.symbol),
+        // The symbol column is the row's icon, or the title already says it: its text would repeat.
+        !(
+          col === roles.symbol &&
+          (tile.symbol !== undefined || text(roles.title).includes(text(col)))
+        ),
     ),
     status: shownStatusOf(row, roles.status, system, editedFields),
     statusDetail: stringValueOf(row, roles.status?.badgeDetailField).trim(),
@@ -656,7 +661,6 @@ function RowContent({
       >
         <RowTitleLine
           title={text(roles.title)}
-          wraps={roles.title?.multiline === true}
           regular={regularTitle}
           dotTone={dotTone}
           countLabel={countLabel}
@@ -898,15 +902,15 @@ function rowLayoutOf({
   readonly last: boolean;
 }) {
   const { actions, detailOpener, expansion, expandsOnPage, inCard, inline, arranged } = parts;
-  const offeredButton = rowButtonOf(actions, selecting);
-  // An expandable row already gives up width for its toggle, so its button waits below the opened content.
-  const button = expansion === undefined && !expandsOnPage ? offeredButton : undefined;
   const android = Platform.OS === "android";
   // Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
   // An arranged row has its handle and its toggle already, the actions wait on its page.
   const showsRowMenu = android && !inCard && !arranged ? !selecting : detailOpener === undefined;
   const expandable = !arranged || hasSubRows(row, props.phoneRow);
   const toggledExpansion = expandable ? expansion : undefined;
+  const offeredButton = rowButtonOf(actions, selecting);
+  // A row that opens something already gives up width for its toggle, so its button waits below the opened content.
+  const button = toggledExpansion === undefined && !expandsOnPage ? offeredButton : undefined;
   const openedExpansion = props.expandedRowIds?.has(row.id) === true ? toggledExpansion : undefined;
   const opensInline = arranged && openedExpansion !== undefined;
   // Android draws the line at the top of every row but the first: a line at the bottom of an early row can land under the next row's background and vanish.
@@ -966,7 +970,10 @@ function ExpandedRowContent({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   return (
-    <View testID={`${rowTestId}-expansion`} style={arranged ? undefined : styles.expansion}>
+    <View
+      testID={`${rowTestId}-expansion`}
+      style={arranged ? styles.expansionArranged : styles.expansion}
+    >
       <ExpandedParentContext value={title}>
         {/* The inner rows are not part of the outer list's selection. */}
         <RowSelectionContext value={undefined}>
@@ -1040,7 +1047,7 @@ export function ListRow({
         locale={locale}
         tone={tile.tone}
         look={look}
-        opens={open !== undefined && !selecting && !floating}
+        opens={open !== undefined && !selecting && !floating && button === undefined}
       />
     ) : (
       <RowContent
@@ -1073,7 +1080,7 @@ export function ListRow({
           {...(arranged && { collapsable: false })}
           testID={rowTestId}
           style={rowLineStyle(styles, theme, {
-            chevronInLine: arranged && !inCard && !endsWithToggle,
+            chevronInLine: arranged && (!inCard || inline) && !endsWithToggle,
             onPageGround,
             fillTone: look.fillTone,
             checked,

@@ -295,12 +295,14 @@ describe("password reset, e-mail verification, account unlock and logout", () =>
 });
 
 describe("invitations", () => {
-  test("fetchInviteInfo returns email and hasAccount", async () => {
-    const seen = stubFetch(() => jsonResponse({ email: "i@x.de", hasAccount: true }));
+  test("fetchInviteInfo returns the address, hasAccount, the role and the names", async () => {
+    const seen = stubFetch(() =>
+      jsonResponse({ email: "i@x.de", hasAccount: true, role: "Editor", companyName: "Acme" }),
+    );
 
     expect(await fetchInviteInfo("t")).toEqual({
       kind: "success",
-      data: { email: "i@x.de", hasAccount: true },
+      data: { email: "i@x.de", hasAccount: true, role: "Editor", companyName: "Acme" },
     });
     expect(seen[0]?.url).toBe("/api/auth/invite-info");
   });

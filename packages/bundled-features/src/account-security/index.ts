@@ -1,9 +1,9 @@
 export {
   type AccountSecurityFeatureOptions,
   type AccountSecurityNavOptions,
-  accountSecurityMfaStatusVisibility,
   createAccountSecurityFeature,
 } from "./feature.ts";
+export { accountSecurityMfaStatusVisibility } from "./panels.ts";
 export {
   ACCOUNT_SECURITY_FEATURE,
   ACCOUNT_SECURITY_NAV_LABEL,

@@ -196,7 +196,13 @@ export function registerInviteRoutes(ctx: AuthRouteContext): void {
             infoHandler,
             parsed.data,
             createAnonymousUser(SYSTEM_TENANT_ID),
-          )) as { email: string; hasAccount: boolean };
+          )) as {
+            email: string;
+            hasAccount: boolean;
+            role: string;
+            inviterName?: string;
+            companyName?: string;
+          };
           return c.json({ isSuccess: true, ...data });
         } catch (e) {
           const err = toKumikoError(e);

@@ -14,10 +14,10 @@ export const USER_DATA_RIGHTS_I18N: Readonly<Record<string, LocalizedString>> = 
   "screen:download-attempt-list.title": { en: "Download attempts" },
   "screen:privacy-center.title": { en: "Privacy" },
   "userDataRights.privacyCenter.subtitle": {
-    en: "Download a copy of your data (Art. 20), restrict processing of your account (Art. 18) or delete it (Art. 17).",
+    en: "Take a copy of your data, freeze your account or delete it.",
   },
   "userDataRights.privacyCenter.subtitleWithoutDeletion": {
-    en: "Download a copy of your data (Art. 20) or restrict processing of your account (Art. 18).",
+    en: "Take a copy of your data or freeze your account.",
   },
   "userDataRights.members.delete.confirm": {
     en: "The account will be deleted after the grace period. The person gets an email and can cancel the deletion until then. If they are also a member of another company this is not possible; remove them from the team instead.",

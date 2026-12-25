@@ -48,6 +48,18 @@ export type HeaderButtonSpec = {
   readonly onPress: () => void;
 };
 
+/** Ends a mode that took over the bar. */
+export function doneButtonSpec(label: string, onPress: () => void): HeaderButtonSpec {
+  return {
+    key: "done",
+    label,
+    symbol: "checkmark",
+    iconKey: "check",
+    emphasis: "prominent",
+    onPress,
+  };
+}
+
 /** The system search field of the navigation header. */
 export type HeaderSearchSpec = {
   readonly placeholder: string | undefined;

@@ -14,32 +14,34 @@ function missingLabels(t: Translate, validation: MailValidation): string {
     .join(", ");
 }
 
-// The footer sentence: missing required placeholders first, then other blocking issues,
-// then hints (not-yet-uploaded resources), else "ready".
+// The footer sentence: missing required placeholders first, then other blocking issues, then
+// from when on recipients get this text. It never claims "ready": the publish button also
+// depends on there being a change.
 export function footerMessage(
   t: Translate,
   validation: MailValidation,
-  offersTestMail: boolean,
+  live: boolean,
 ): { readonly tone: "bad" | "warn" | "ok"; readonly text: string } {
   if (validation.missingRequired.length > 0) {
     return {
       tone: "bad",
-      text: t(
-        offersTestMail
-          ? "documentDesigner.mail.footer.missingPreview"
-          : "documentDesigner.mail.footer.missing",
-        { names: missingLabels(t, validation) },
-      ),
+      text: t("documentDesigner.mail.footer.missing", {
+        names: missingLabels(t, validation),
+      }),
     };
   }
   const blocking = [...validation.issues, ...validation.publishIssues][0];
   if (blocking !== undefined) return { tone: "bad", text: issueText(t, blocking) };
+  const since = t(
+    live ? "documentDesigner.mail.footer.live" : "documentDesigner.mail.footer.notLive",
+  );
   const warning = validation.warnings[0];
   if (warning !== undefined) {
     const translated = t(warning.i18nKey, { detail: warning.detail });
-    return { tone: "warn", text: translated === warning.i18nKey ? warning.code : translated };
+    const text = translated === warning.i18nKey ? warning.code : translated;
+    return { tone: "warn", text: `${text} ${since}` };
   }
-  return { tone: "ok", text: t("documentDesigner.mail.footer.ok") };
+  return { tone: live ? "ok" : "warn", text: since };
 }
 
 const MAIL_META_FIELDS = ["subject", "previewText"] as const;

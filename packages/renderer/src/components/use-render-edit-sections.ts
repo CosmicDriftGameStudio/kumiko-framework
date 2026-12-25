@@ -83,16 +83,18 @@ function useFilteredSections(
   );
 }
 
+const ALL_REQUIRED_HINT_MIN_FIELDS = 3;
+
 function useAllFieldsRequired(filteredSections: readonly EditSectionViewModel[]): boolean {
   return useMemo(() => {
     const shown = filteredSections.flatMap((section) =>
       section.kind === "fields" ? section.fields.filter((field) => field.visible) : [],
     );
-    const fillable = shown.filter((field) => !field.readOnly && field.type !== "boolean");
-    // A lone editable field carries its own required marker (a read-only one does not count); "all required" only says something for several.
-    const editableShown = shown.filter((field) => !field.readOnly);
+    // A switch or a locked field is never "required to fill in", and with one or two fields
+    // their own markers say it shorter.
     return (
-      editableShown.length >= 2 && fillable.length > 0 && fillable.every((field) => field.required)
+      shown.length >= ALL_REQUIRED_HINT_MIN_FIELDS &&
+      shown.every((field) => !field.readOnly && field.type !== "boolean" && field.required)
     );
   }, [filteredSections]);
 }

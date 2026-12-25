@@ -21,6 +21,8 @@ export type ListHeaderMenuInput = {
   readonly t: Translate;
   readonly reportFailure: (error: unknown) => void;
   readonly sfSymbolFor: ((iconKey: string) => SFSymbol | undefined) | undefined;
+  /** A short, unfiltered list has nothing to filter. */
+  readonly withoutFilter?: boolean;
   /** Absent unless the list can enter select mode (iPhone). */
   readonly startSelect: (() => void) | undefined;
   /** Opens the filter sheet, which a system menu cannot replace once a range or a server search is among the filters. */
@@ -152,7 +154,7 @@ function moreButtonOf(
     key: "more",
     label: t("kumiko.list.row-actions.more"),
     symbol: "ellipsis.circle",
-    iconKey: "more-horizontal",
+    iconKey: "more-vertical",
     menu: entries,
     onPress: () => {},
   };
@@ -160,7 +162,7 @@ function moreButtonOf(
 
 /** The navigation bar's list buttons: filter, then "more". */
 export function listHeaderButtonsOf(input: ListHeaderMenuInput): readonly HeaderButtonSpec[] {
-  const filter = filterButtonOf(input);
+  const filter = input.withoutFilter === true ? undefined : filterButtonOf(input);
   const folds = input.foldsFilter === true && filter?.active !== true;
   return [folds ? undefined : filter, moreButtonOf(input, folds ? filter : undefined)].filter(
     (button): button is HeaderButtonSpec => button !== undefined,

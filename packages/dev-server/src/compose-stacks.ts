@@ -177,6 +177,8 @@ export type RendererStackOptions = {
   readonly mailBrandSuffix?: MailBrandSuffixResolver;
   /** Title and accent color of the system tenant's own mails while no branding is stored for it. */
   readonly mailPlatformBrand?: MailHtmlRenderOptions["platformBrand"];
+  /** Hex color of every mail and mail page whose brand stores none. */
+  readonly mailDefaultAccentColor?: string;
   /** Passed to createTemplateResolverFeature, e.g. `tenantEditable` to let a TenantAdmin edit chosen templates. */
   readonly templateResolver?: TemplateResolverOptions;
 };
@@ -189,6 +191,9 @@ export function composeRendererStack(options: RendererStackOptions = {}): Featur
       ...(options.mailFooter !== undefined && { footer: options.mailFooter }),
       ...(options.mailBrandSuffix !== undefined && { brandSuffix: options.mailBrandSuffix }),
       ...(options.mailPlatformBrand !== undefined && { platformBrand: options.mailPlatformBrand }),
+      ...(options.mailDefaultAccentColor !== undefined && {
+        defaultAccentColor: options.mailDefaultAccentColor,
+      }),
     }),
   ];
 }

@@ -15,7 +15,7 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { decryptStoredPii, resolveHandlerMailLocale } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
-import { signDeletionCancelToken } from "../deletion-token.ts";
+import { MIN_DELETION_GRACE_DAYS, signDeletionCancelToken } from "../deletion-token.ts";
 import {
   type GdprMailDefaults,
   isGdprMailDeliveryAvailable,
@@ -52,7 +52,7 @@ export async function resolveGracePeriod(
 
 // Deletion hits the global user row, so no single tenant's profile may shorten the window:
 // a TenantAdmin can set its own gracePeriod to 0 days via compliance-profiles set-profile.
-export const MIN_DELETION_GRACE_PERIOD: DurationSpec = { days: 7 };
+export const MIN_DELETION_GRACE_PERIOD: DurationSpec = { days: MIN_DELETION_GRACE_DAYS };
 
 // Symmetric ceiling: one tenant's profile must not postpone a global deletion indefinitely.
 export const MAX_DELETION_GRACE_PERIOD: DurationSpec = { days: 90 };
@@ -100,6 +100,7 @@ export type StartGracePeriodResult =
       readonly gracePeriodEnd: Instant;
       readonly userEmail: string;
       readonly userLocale: string | null;
+      readonly userTimeZone: string | null;
     }
   | { readonly ok: false; readonly error: UnprocessableError };
 
@@ -143,9 +144,12 @@ export async function startDeletionGracePeriod(
   lifecycleRunner: DbRunner,
   additionalExpect?: Readonly<Record<string, string | number | boolean | null>>,
 ): Promise<StartGracePeriodResult> {
-  const userRow = await ctx.db
-    .global(userTable)
-    .fetchOne<{ status: string; email: string; locale: string | null }>({ id: userId });
+  const userRow = await ctx.db.global(userTable).fetchOne<{
+    status: string;
+    email: string;
+    locale: string | null;
+    timezone: string | null;
+  }>({ id: userId });
   if (!userRow) {
     return {
       ok: false,
@@ -191,6 +195,7 @@ export async function startDeletionGracePeriod(
       ? await decryptStoredPii(userRow["email"], "email", "user-data-rights:grace-period")
       : "",
     userLocale: userRow["locale"] ?? null,
+    userTimeZone: userRow["timezone"] ?? null,
   };
 }
 
@@ -212,6 +217,7 @@ export async function sendDeletionRequestedNotification(
     readonly userId: string;
     readonly userEmail: string;
     readonly userLocale: string | null;
+    readonly userTimeZone?: string | null;
     readonly tenantId: string;
     readonly gracePeriodEnd: Instant;
   },
@@ -241,6 +247,7 @@ export async function sendDeletionRequestedNotification(
       userId: args.userId,
       userEmail: args.userEmail,
       userLocale: args.userLocale,
+      userTimeZone: args.userTimeZone ?? ctx.tz.tenant,
       tenantId: args.tenantId,
       gracePeriodEnd: args.gracePeriodEnd.toString(),
       ...(cancelUrl !== undefined && { cancelUrl }),
@@ -290,6 +297,7 @@ export async function notifyDeletionArmed(
       userId: args.userId,
       userEmail: armed.userEmail,
       userLocale: armed.userLocale,
+      userTimeZone: armed.userTimeZone,
       tenantId: args.tenantId,
       gracePeriodEnd: armed.gracePeriodEnd,
     },

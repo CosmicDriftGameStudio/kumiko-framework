@@ -112,6 +112,7 @@ export function createConfirmDeletionByTokenHandler(opts: ConfirmDeletionByToken
           userId: verified.subject,
           userEmail: started.userEmail,
           userLocale: started.userLocale,
+          userTimeZone: started.userTimeZone,
           tenantId: event.user.tenantId,
           gracePeriodEnd: started.gracePeriodEnd,
         },

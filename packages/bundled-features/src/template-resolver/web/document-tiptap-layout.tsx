@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { InsertPanel } from "./document-insert-panel.tsx";
 import { renderBubbleMenu, renderInlineRepeatBar } from "./document-tiptap-bubble.tsx";
 import type { TiptapContext } from "./document-tiptap-context.ts";
-import { renderToolbarBar } from "./document-tiptap-toolbar.tsx";
+import { renderSplitToolsRow, renderToolbarBar } from "./document-tiptap-toolbar.tsx";
 
 function renderInsertPanel(c: TiptapContext): ReactNode {
   const { openPanel } = c;
@@ -60,7 +60,13 @@ function renderHtmlSource(c: TiptapContext): ReactNode {
 }
 
 export function renderInlineEditor(c: TiptapContext, paper: ReactNode): ReactNode {
-  const { canvas, hosted } = c;
+  const { canvas, hosted, blockToolsHost } = c;
+  // A block panel opens next to the block tool that asked for it, not above the text.
+  const panelAtBlockTools =
+    blockToolsHost !== undefined &&
+    c.openPanel !== null &&
+    c.openPanel !== "link" &&
+    c.openPanel !== "placeholder";
   return (
     <div
       className={cn(
@@ -70,7 +76,16 @@ export function renderInlineEditor(c: TiptapContext, paper: ReactNode): ReactNod
       {!hosted && renderToolbarBar(c)}
       {canvas && !c.readOnly && renderBubbleMenu(c)}
       {renderHtmlSource(c)}
-      {!hosted && renderInsertPanel(c)}
+      {!hosted && !panelAtBlockTools && renderInsertPanel(c)}
+      {blockToolsHost !== undefined &&
+        blockToolsHost !== null &&
+        createPortal(
+          <>
+            {renderSplitToolsRow(c)}
+            {panelAtBlockTools && renderInsertPanel(c)}
+          </>,
+          blockToolsHost,
+        )}
       {renderInlineRepeatBar(c)}
       <div
         ref={c.setCanvasScroller}

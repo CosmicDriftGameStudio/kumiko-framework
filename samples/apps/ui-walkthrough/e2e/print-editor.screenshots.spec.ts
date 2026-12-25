@@ -126,7 +126,7 @@ test("print-editor-divider-bubble", async ({ page }) => {
   await body.getByText("Monatsende fällig.").click();
   await page.keyboard.press("End");
   await page.getByTestId("document-designer-content-toolbar-more").click();
-  await page.getByRole("menuitem", { name: "Trenner" }).click();
+  await page.getByRole("menuitem", { name: "Trennlinie" }).click();
   const divider = body.locator("hr").first();
   await divider.click();
   await expect(page.getByTestId("document-divider-weight")).toBeVisible();

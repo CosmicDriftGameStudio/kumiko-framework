@@ -26,16 +26,16 @@ describe("generateApiDocs", () => {
     ]);
   });
 
-  test("tokens page carries the menu path per locale, the scope rows and the real rate limit", () => {
+  test("tokens page carries the menu path per locale, the rights rows and the real rate limit", () => {
     expect(file("en/tokens.md")).toContain("Open Settings › API tokens.");
     expect(file("en/tokens.md")).toContain("Choose **Create a new token**.");
     expect(file("de/tokens.md")).toContain("Öffne Einstellungen › API-Tokens.");
-    expect(file("en/tokens.md")).toContain("| `tickets` (Tickets) | `tickets:read` |");
-    expect(file("en/tokens.md")).toContain(
-      "| `tickets` (Tickets) | `tickets:write` | `ticketing:write:ticket:close`",
+    expect(file("en/tokens.md")).toContain("| Tickets | Read (`tickets:read`) |");
+    expect(file("en/tokens.md")).toMatch(
+      /\| Tickets \| Read and change \(`tickets:write`\) \|[^\n]*Close ticket/,
     );
     expect(file("en/tokens.md")).toContain("Each token may send 30 requests per 10 seconds.");
-    expect(file("en/tokens.md")).not.toContain("feature_disabled");
+    expect(file("en/overview.md")).not.toContain("feature_disabled");
   });
 
   test("a locale package translates a bundle key for the de token page", () => {
@@ -129,8 +129,8 @@ describe("generateApiDocs", () => {
     }
   });
 
-  test("the error table of the overview lists every documented code", () => {
-    const overview = file("en/overview.md");
+  test("the error table of the tokens page lists every documented code", () => {
+    const tokens = file("en/tokens.md");
     for (const code of [
       "validation_error",
       "version_conflict",
@@ -140,7 +140,7 @@ describe("generateApiDocs", () => {
       "ambiguous_auth",
       "pat_rate_limited",
     ]) {
-      expect(overview).toContain(`\`${code}\``);
+      expect(tokens).toContain(`\`${code}\``);
     }
   });
 
@@ -175,9 +175,17 @@ describe("generateApiDocs", () => {
       "use-token",
       "scopes",
       "rate-limit",
-      "errors",
       "revoke-token",
       "security",
+      "endpoints",
+      "authentication",
+      "request-body",
+      "responses",
+      "error-codes",
+      "versions",
+      "lists",
+      "batches",
+      "retries",
     ]);
   });
 

@@ -5,8 +5,10 @@ import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type * as z from "zod";
 import { type PublicPageWrapLayout, securePageHeaders } from "../../page-render/index.ts";
 import { CONTRACT_TERMINATION_DECLARATION_TYPES, CONTRACT_TERMINATION_KINDS } from "../events.ts";
+import { contractTerminationReference } from "../web/constants.ts";
 import type { ConsumerAddressForm } from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
+import type { ContractSummary } from "./contract-summary.ts";
 import { formatReceivedAt } from "./termination-mail.ts";
 import type { RevocationOutcome, revokeContractTerminationSchema } from "./termination-revoke.ts";
 import { type PageTexts, terminationTexts } from "./termination-texts.ts";
@@ -109,13 +111,14 @@ function radioGroup<T extends string>(
   options: readonly T[],
   labels: Readonly<Record<T, string>>,
   selected: string,
+  hints: Readonly<Record<T, string>>,
 ): string {
   return options
     .map(
       (option) =>
-        `<label><input type="radio" name="${name}" value="${escapeHtmlAttr(option)}"${
+        `<p><label><input type="radio" name="${name}" value="${escapeHtmlAttr(option)}"${
           option === selected ? " checked" : ""
-        }> ${escapeHtml(labels[option])}</label><br>`,
+        }> ${escapeHtml(labels[option])}</label><br><span data-kumiko-field-hint>${escapeHtml(hints[option])}</span></p>`,
     )
     .join("");
 }
@@ -140,7 +143,7 @@ function textField(
   }></label></p>`;
 }
 
-// Switching the radio needs no JavaScript: the heading, lead, kind, earliest-date sentence and reason
+// Switching the radio needs no JavaScript: the heading, lead, kind and reason
 // follow the checked declaration type, and the server drops the termination-only fields for a withdrawal anyway.
 // The selector sits on body because the heading is outside the form. A browser without :has() keeps
 // the variant the server rendered: the wrapper class hides the other one by default.
@@ -149,7 +152,10 @@ const WITHDRAWAL_CHECKED_SELECTOR =
 const DECLARATION_TYPE_SWITCH_CSS = `${WITHDRAWAL_CHECKED_SELECTOR} .termination-only{display:none}body:not(:has(input[name="declarationType"][value="withdrawal"]:checked)) .withdrawal-only{display:none}`;
 const SERVER_VARIANT_HIDING_RULE =
   ".decl-termination .withdrawal-only,.decl-withdrawal .termination-only";
-const DECLARATION_TYPE_CSS = `${SERVER_VARIANT_HIDING_RULE}{display:none}@supports selector(:has(a)){${SERVER_VARIANT_HIDING_RULE}{display:revert}${DECLARATION_TYPE_SWITCH_CSS}}`;
+// The reason only belongs to an extraordinary termination. A browser without :has() shows it always.
+const ORDINARY_REASON_HIDING_RULE =
+  'body:has(input[name="terminationKind"][value="ordinary"]:checked) [data-kumiko-field-group="reason"]{display:none}';
+const DECLARATION_TYPE_CSS = `${SERVER_VARIANT_HIDING_RULE}{display:none}@supports selector(:has(a)){${SERVER_VARIANT_HIDING_RULE}{display:revert}${DECLARATION_TYPE_SWITCH_CSS}${ORDINARY_REASON_HIDING_RULE}}`;
 
 export function formPage(
   ctx: PageContext,
@@ -175,22 +181,32 @@ ${errorsHtml(messages, page)}
     CONTRACT_TERMINATION_DECLARATION_TYPES,
     texts.declarationTypeLabel,
     values.declarationType,
+    page.declarationTypeHint,
   )}</fieldset>
 <fieldset data-kumiko-field-group="terminationKind" class="termination-only"><legend>${escapeHtml(page.kindHeading)}</legend>${radioGroup(
     "terminationKind",
     CONTRACT_TERMINATION_KINDS,
     texts.terminationKindLabel,
     values.terminationKind,
-  )}<p>${escapeHtml(page.earliestDate)}</p></fieldset>
+    { ordinary: page.earliestDate, extraordinary: page.extraordinaryHint },
+  )}</fieldset>
 ${textField("name", page.nameLabel, values.name, { required: true, maxlength: 200 })}
 ${textField("email", page.emailLabel, values.email, { type: "email", required: true, maxlength: 254 })}
+<p data-kumiko-field-group="reason" class="termination-only"><label>${escapeHtml(page.reasonLabel)} (${escapeHtml(page.reasonHint)})<br><textarea name="reason" rows="5" maxlength="2000">${escapeHtml(values.reason)}</textarea></label></p>
+<details data-kumiko-form-more${values.customerReference || values.contractReference ? " open" : ""}><summary>${escapeHtml(page.moreDetails)}</summary>
 ${textField("customerReference", page.customerReferenceLabel, values.customerReference, { maxlength: 200 })}
 ${textField("contractReference", page.contractReferenceLabel, values.contractReference, { maxlength: 200, hint: page.contractReferenceHint })}
-<p data-kumiko-field-group="reason" class="termination-only"><label>${escapeHtml(page.reasonLabel)} (${escapeHtml(page.reasonHint)})<br><textarea name="reason" rows="5" maxlength="2000">${escapeHtml(values.reason)}</textarea></label></p>
+</details>
 <p><button type="submit" data-kumiko-button="review">${escapeHtml(page.reviewButton)}</button></p>
 </form>
 </div>`;
   return htmlResponse(ctx, "form", title, body, status);
+}
+
+function row(label: string, value: string | undefined): string {
+  return value === undefined || value === ""
+    ? ""
+    : `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
 }
 
 function hiddenInputs(values: FormValues): string {
@@ -211,10 +227,6 @@ export function reviewPage(ctx: PageContext, formValues: FormValues): Response {
   const terminationKind = isOneOf(CONTRACT_TERMINATION_KINDS, values.terminationKind)
     ? values.terminationKind
     : "ordinary";
-  const row = (label: string, value: string): string =>
-    value === ""
-      ? ""
-      : `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
   const body = `<h1>${escapeHtml(page.reviewTitle)}</h1>
 <p>${escapeHtml(page.reviewLead)}</p>
 <table data-kumiko-review-table>
@@ -234,13 +246,12 @@ ${hiddenInputs(values)}
   return htmlResponse(ctx, "review", page.reviewTitle, body, 200);
 }
 
-export function resultPage(ctx: PageContext, receivedAtIso: string, requestId: string): Response {
+export function resultPage(ctx: PageContext, receivedAtIso: string): Response {
   const { locale } = ctx;
   const { page } = terminationTexts(locale, ctx.addressForm);
   const body = `<h1>${escapeHtml(page.resultTitle)}</h1>
 <p>${escapeHtml(page.resultLead)}</p>
 <p>${escapeHtml(page.resultReceivedAt)}: <strong>${escapeHtml(formatReceivedAt(receivedAtIso, locale))}</strong></p>
-<p>${escapeHtml(page.resultRequestId)}: <code>${escapeHtml(requestId)}</code></p>
 <p>${escapeHtml(page.resultMailNote)}</p>`;
   return htmlResponse(ctx, "result", page.resultTitle, body, 200);
 }
@@ -262,8 +273,10 @@ export function revokeConfirmPage(
   ctx: PageContext,
   revokePath: string,
   values: RevocationLinkValues,
+  contract: ContractSummary & { readonly receivedAtIso: string },
 ): Response {
-  const { revoke } = terminationTexts(ctx.locale, ctx.addressForm).page;
+  const texts = terminationTexts(ctx.locale, ctx.addressForm);
+  const { revoke } = texts.page;
   const hidden = (
     [
       ["r", values.requestId],
@@ -278,6 +291,12 @@ export function revokeConfirmPage(
     .join("\n");
   const body = `<h1>${escapeHtml(revoke.confirmTitle)}</h1>
 <p>${escapeHtml(revoke.confirmLead)}</p>
+<table data-kumiko-review-table>
+${row(texts.account, contract.accountName)}
+${row(texts.plan, contract.planName)}
+${row(texts.receivedAt, formatReceivedAt(contract.receivedAtIso, ctx.locale))}
+${row(texts.requestId, contractTerminationReference(values.requestId))}
+</table>
 <form method="post" action="${escapeHtmlAttr(revokePath)}" data-kumiko-form="contract-termination-revoke">
 ${hidden}
 <button type="submit" data-kumiko-button="revoke">${escapeHtml(revoke.confirmButton)}</button>

@@ -338,7 +338,7 @@ function DateTimeField(props: DateTimeFieldProps): ReactNode {
         disabled={props.disabled}
       >
         <View style={styles.outlinedControls}>{controls}</View>
-        <CalendarButton disabled={props.disabled} opens={openDate} />
+        {props.disabled === true ? null : <CalendarButton disabled={false} opens={openDate} />}
       </AndroidOutlinedField>
     );
   }

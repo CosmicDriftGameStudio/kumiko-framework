@@ -23,9 +23,8 @@ import type { NavNode } from "../headless/index.ts";
 import { isCapReached, useCapUsage } from "../hooks/use-create-cap-reached.ts";
 import { useTranslation } from "../index.ts";
 import { AccountRow } from "./account-row.tsx";
-import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { OfflineNoticeProvider } from "./dashboard-offline-notice.tsx";
-import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
+import { FAB_CLEARANCE, isScrolledAway, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
 import {
   createButtonFromEntries,
@@ -141,8 +140,10 @@ function useScrollReveal() {
 /** Android: the start page's floating "new" button over the scrolling menu; iOS has the plus in its bar. */
 function HomeFrame({
   createButton,
+  scrolled,
   children,
 }: {
+  readonly scrolled: boolean;
   readonly createButton: HeaderButtonSpec | undefined;
   readonly children: ReactNode;
 }): ReactNode {
@@ -151,7 +152,11 @@ function HomeFrame({
     <View style={fillWithoutBackground}>
       {children}
       {createButton === undefined ? null : (
-        <NativeFab label={createButton.label} targets={createFabTargetsOf(createButton)} />
+        <NativeFab
+          label={createButton.label}
+          targets={createFabTargetsOf(createButton)}
+          compact={scrolled}
+        />
       )}
     </View>
   );
@@ -182,32 +187,14 @@ function useOpeners(
   return { openScreen, openTarget };
 }
 
-export function HomeList({
-  nodes,
-  features,
-  homeDashboard,
-  sidebar,
-  createEntries,
-}: {
-  readonly nodes: readonly NavNode[];
-  readonly features: AppSchema["features"];
-  /** Set when the start page is a dashboard: drawn above the menu, its entry left out of the groups. */
-  readonly homeDashboard: HomeDashboard | undefined;
-  /** The app's own plus entries; set, they replace the ones derived from the lists. */
-  readonly createEntries?: readonly HomeCreateEntry[] | undefined;
-  /** Set in the sidebar: the home dashboard is the first entry instead of a card above the menu. */
-  readonly sidebar?: SidebarSelection | undefined;
-}): ReactNode {
-  const nav = useNav();
-  const { sfSymbolFor } = useSystemControls();
-  const styles = useThemedStyles(shellStyles);
-  const home = useThemedStyles(homeStyles);
+function useHomeCreateButton(
+  createEntries: readonly HomeCreateEntry[] | undefined,
+  lists: ReturnType<typeof useMenuLists>["lists"],
+  features: AppSchema["features"],
+  openScreen: (screenId: string) => void,
+) {
   const t = useTranslation();
-  const hiddenQualifiedName = homeDashboard?.entry.qualifiedName;
-  const { lists, targets } = useMenuLists(nodes, features, hiddenQualifiedName);
-  const onSelect = sidebar?.onSelect;
-  const inSidebar = sidebar !== undefined;
-  const { openScreen, openTarget } = useOpeners(nav, onSelect, features);
+  const { sfSymbolFor } = useSystemControls();
   const cappedLists = lists.filter((list) =>
     list.creates.some((create) => create.createCap !== undefined),
   );
@@ -250,14 +237,57 @@ export function HomeList({
       capReachedLabel,
     ],
   );
-  const collapsingTitle = useCollapsingTitle(!inSidebar);
-  const HomeNotice = useContext(HomeNoticeContext);
-  const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
+  return createButton;
+}
+
+function useHomeSearch(
+  sidebar: SidebarSelection | undefined,
+  createButton: ReturnType<typeof useHomeCreateButton>,
+) {
   // Android draws the search as a pill above the cards, like the system settings.
   const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
-  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
+  const headerQuery = useStartPageHeader(createButton, sidebar !== undefined, searchInList);
   const [listQuery, setListQuery] = useState("");
-  const query = searchInList ? listQuery : headerQuery;
+  return { searchInList, setListQuery, query: searchInList ? listQuery : headerQuery };
+}
+
+// An app with its own look leads with its state; the account moves to the end like a settings entry.
+function useAccountLast(inSidebar: boolean): boolean {
+  return useNativeTheme().brandLook === true && !inSidebar;
+}
+
+export function HomeList({
+  nodes,
+  features,
+  homeDashboard,
+  sidebar,
+  createEntries,
+  menuInBar = false,
+}: {
+  readonly nodes: readonly NavNode[];
+  readonly features: AppSchema["features"];
+  /** Set when the start page is a dashboard: drawn above the menu, its entry left out of the groups. */
+  readonly homeDashboard: HomeDashboard | undefined;
+  /** The app's own plus entries; set, they replace the ones derived from the lists. */
+  readonly createEntries?: readonly HomeCreateEntry[] | undefined;
+  /** The bottom bar holds the whole menu, so a start page with a dashboard lists none of it. */
+  readonly menuInBar?: boolean;
+  /** Set in the sidebar: the home dashboard is the first entry instead of a card above the menu. */
+  readonly sidebar?: SidebarSelection | undefined;
+}): ReactNode {
+  const nav = useNav();
+  const styles = useThemedStyles(shellStyles);
+  const home = useThemedStyles(homeStyles);
+  const t = useTranslation();
+  const hiddenQualifiedName = homeDashboard?.entry.qualifiedName;
+  const { lists, targets } = useMenuLists(nodes, features, hiddenQualifiedName);
+  const onSelect = sidebar?.onSelect;
+  const inSidebar = sidebar !== undefined;
+  const { openScreen, openTarget } = useOpeners(nav, onSelect, features);
+  const createButton = useHomeCreateButton(createEntries, lists, features, openScreen);
+  const HomeNotice = useContext(HomeNoticeContext);
+  const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
+  const { searchInList, query, setListQuery } = useHomeSearch(sidebar, createButton);
   const searching = query.trim() !== "";
   const groups = useMemo(
     () =>
@@ -270,10 +300,12 @@ export function HomeList({
   const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
   // In the sidebar the search sits on top (stacked), so no capsule floats over the list.
   const searchInset = useSearchCapsuleContentInset(!searchInList && !inSidebar);
+  // A search still finds menu entries.
+  const menuHidden = menuInBar && homeDashboard !== undefined && !searching;
   const { scrollRef, viewport, revealRow } = useScrollReveal();
+  const [scrolled, setScrolled] = useState(false);
   const refresh = useScreenRefresh(true);
-  // An app with its own look leads with its state; the account moves to the end like a settings entry.
-  const accountLast = useNativeTheme().brandLook === true && !inSidebar;
+  const accountLast = useAccountLast(inSidebar);
   const accountRow = <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />;
   const hasFab = Platform.OS === "android" && createButton !== undefined;
   return (
@@ -281,13 +313,13 @@ export function HomeList({
       <ScreenRefreshContext value={refresh.registry}>
         <SidebarLookContext value={inSidebar}>
           <RevealRowContext value={revealRow}>
-            <HomeFrame createButton={createButton}>
+            <HomeFrame createButton={createButton} scrolled={scrolled}>
               <ScrollView
                 ref={scrollRef}
                 scrollEventThrottle={16}
                 onScroll={(event) => {
                   viewport.current.offset = event.nativeEvent.contentOffset.y;
-                  collapsingTitle.onScroll?.(event);
+                  setScrolled(isScrolledAway(event));
                 }}
                 onLayout={(event) => {
                   viewport.current.height = event.nativeEvent.layout.height;
@@ -300,7 +332,6 @@ export function HomeList({
                 contentInset={searchInset}
                 keyboardShouldPersistTaps="handled"
               >
-                {collapsingTitle.largeTitle}
                 <OfflineNoticeProvider>
                   {HomeNotice === undefined ? null : <HomeNotice />}
                   {searchInList ? (
@@ -311,10 +342,10 @@ export function HomeList({
                       onOpen={openSearchPage}
                     />
                   ) : null}
-                  {(searching && inSidebar) || accountLast ? null : accountRow}
+                  {(searching && inSidebar) || accountLast || menuHidden ? null : accountRow}
                   <HomeSections
                     dashboard={searching || inSidebar ? undefined : homeDashboard}
-                    groups={groups}
+                    groups={menuHidden ? [] : groups}
                     targets={targets}
                     sidebar={sidebar}
                   />
@@ -324,7 +355,7 @@ export function HomeList({
                   {nothingFound ? (
                     <SearchEmpty label={t("kumiko.native.home.searchEmpty")} />
                   ) : null}
-                  {accountLast && !searching ? accountRow : null}
+                  {accountLast && !searching && !menuHidden ? accountRow : null}
                   <View style={home.bottom} />
                 </OfflineNoticeProvider>
               </ScrollView>

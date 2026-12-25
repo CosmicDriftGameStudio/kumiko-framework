@@ -64,5 +64,7 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.log.facet.notArrived": "Nicht angekommen",
   "delivery.log.facet.when": "Zeit",
   "delivery.log.search": "Person oder Art",
+  "delivery.log.notice":
+    "„Gesendet“ heißt: abgeschickt. Dass die Nachricht angekommen ist, heißt das noch nicht.",
   "delivery.log.openProof": "Details öffnen",
 };

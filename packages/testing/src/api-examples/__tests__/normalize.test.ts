@@ -128,3 +128,57 @@ describe("normalizeApiExample credential coverage", () => {
     expect(serialized).toContain("eyJEXAMPLE.EXAMPLE.EXAMPLE");
   });
 });
+
+function recorded(data: Record<string, unknown>): unknown {
+  return normalizeApiExample({
+    request: { endpoint: "/api/write", body: { type: "a:write:b:c", payload: {} } },
+    response: { status: 200, body: { data } },
+  }).response.body;
+}
+
+describe("normalizeApiExample timestamps", () => {
+  const window = (now: string, later: string) =>
+    recorded({
+      createdAt: now,
+      updatedAt: later,
+      start: "2030-01-15T22:00:00Z",
+      end: "2030-01-15T23:30:00+00:00",
+    });
+
+  test("keeps order and distance, independent of when it was recorded", () => {
+    const first = window("2026-03-01T10:00:00.001Z", "2026-03-01T10:00:00.450Z");
+    expect(first).toEqual({
+      data: {
+        createdAt: "2026-01-15T09:30:00.000Z",
+        updatedAt: "2026-01-15T09:30:00.000Z",
+        start: "2026-02-14T09:30:00.000Z",
+        end: "2026-02-14T11:00:00.000Z",
+      },
+    });
+    expect(window("2027-07-09T23:59:59.900Z", "2027-07-10T00:00:00.100Z")).toEqual(first);
+  });
+});
+
+describe("normalizeApiExample secrets in addresses", () => {
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    [
+      "https://status.example.com/api/heartbeat/3f2b8c1e-5a7d-4e0b-9c3a-1d2e3f4a5b6c/Zm9vYmFy",
+      "https://status.example.com/api/heartbeat/00000000-0000-4000-8000-000000000001/REDACTED",
+    ],
+    [
+      "https://admin:hunter2@api.example.com/health?key=abc&verbose#part",
+      "https://REDACTED@api.example.com/health?key=REDACTED&REDACTED#REDACTED",
+    ],
+    [
+      "https://hooks.slack.com/services/T01/B02/xyz",
+      "https://hooks.slack.com/services/REDACTED/REDACTED/REDACTED",
+    ],
+    ["see https://x.example/bot12345:AAbbCc/send", "see https://x.example/REDACTED/send"],
+    ["/unsubscribe?token=abc", "/unsubscribe?token=REDACTED"],
+    ["https://example.com/hook", "https://example.com/hook"],
+    ["http://93.184.216.34/", "http://93.184.216.34/"],
+  ];
+  test.each(cases)("%s", (input, expected) => {
+    expect(recorded({ url: input })).toEqual({ data: { url: expected } });
+  });
+});

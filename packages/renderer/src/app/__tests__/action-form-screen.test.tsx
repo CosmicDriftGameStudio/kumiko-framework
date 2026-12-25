@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useState } from "react";
 import type { WriteResult } from "../../headless/index.ts";
-import type { FieldProps, InputProps, KeyValueListProps } from "../../primitives.tsx";
+import type { FieldProps, KeyValueListProps } from "../../primitives.tsx";
 import { act, fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { ActionFormBody } from "../action-form-body.tsx";
 import { type ActionNotice, ActionNoticeProvider } from "../client-actions.tsx";
@@ -423,12 +423,9 @@ describe("derive", () => {
       ],
     },
   };
-  const totals = () =>
-    ["netTotal", "vatTotal", "grossTotal"].map((name) => Object(shown.inputs[name]).value);
-  const lockedInputs = () =>
-    Object.values(shown.inputs)
-      .filter((drawn: InputProps) => "disabled" in drawn && drawn.disabled === true)
-      .map(({ name }) => name);
+  // A locked field is drawn as text, an open one as input.
+  const texts = (...names: readonly string[]) =>
+    names.map((name) => screen.queryByTestId(`field-value-${name}`)?.textContent);
   function addLine(row: number, amount: number, vatRate: number) {
     act(() => shown.embeddedList?.onAddRow());
     act(() => shown.embeddedList?.onCellChange(row, "amount", amount));
@@ -441,17 +438,24 @@ describe("derive", () => {
     addLine(0, 1005, 19);
     addLine(1, 2000, 7);
     // 19% of 10.05 = 1.91 (rounded), 7% of 20.00 = 1.40
-    await waitFor(() => expect(totals()).toEqual([3005, 331, 3336]));
-    expect(lockedInputs()).toEqual(["netTotal", "vatRate", "vatTotal", "grossTotal"]);
+    // Two rates leave the single VAT rate empty.
+    await waitFor(() =>
+      expect(texts("netTotal", "vatRate", "vatTotal", "grossTotal")).toEqual([
+        "€30.05",
+        "—",
+        "€3.31",
+        "€33.36",
+      ]),
+    );
   });
 
   test("without lines the net is typed, VAT follows the rate and gross follows both", async () => {
     showScreen(receive);
     await input("netTotal");
     addLine(0, 1000, 19);
-    await waitFor(() => expect(totals()[0]).toBe(1000));
+    await waitFor(() => expect(texts("netTotal")).toEqual(["€10.00"]));
     act(() => shown.embeddedList?.onRemoveRow(0));
-    await waitFor(() => expect(lockedInputs()).toEqual(["vatTotal", "grossTotal"]));
+    await waitFor(() => expect(texts("netTotal")).toEqual([undefined]));
 
     const net = await input("netTotal");
     if (net.kind !== "money") throw new Error("netTotal is no money input");
@@ -459,6 +463,6 @@ describe("derive", () => {
     const rate = await input("vatRate");
     if (rate.kind !== "number") throw new Error("vatRate is no number input");
     act(() => rate.onChange(10));
-    await waitFor(() => expect(totals()).toEqual([20000, 2000, 22000]));
+    await waitFor(() => expect(texts("vatTotal", "grossTotal")).toEqual(["€20.00", "€220.00"]));
   });
 });

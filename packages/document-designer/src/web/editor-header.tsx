@@ -67,9 +67,10 @@ export function EditorHeader({
 }: {
   readonly title: string;
   readonly stored: StoredVersion | null;
-  readonly actions: DesignerSaveActions;
+  /** Without them the footer carries save and publish alone. */
+  readonly actions?: DesignerSaveActions;
   /** View controls left of the save actions (mode or kind switch). */
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }): ReactNode {
   return (
     <WorkbenchHeader

@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Order and cancellation open as side panels that say what it costs, when it starts or ends and what happens next",
+    "detail": "Cancelling takes one confirmation from the panel. BillingPlansResult.firstChargeAtIso names the first charge while a catalog trial defers it."
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "The termination receipt and the take-back page name account, plan and a short reference number",
+    "detail": "The anonymous result page no longer shows a reference number. The take-back button reads \"Take the cancellation back\"."
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "PlanGate and the plan-offer query show which plan a locked feature needs and what it costs"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "Catalog subscription terms apply only to catalog plans of catalog providers"

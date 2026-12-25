@@ -69,7 +69,9 @@ function validateEmbeddableScreenRef(
 function isNavigatingForm(screen: ScreenDefinition): boolean {
   if (screen.type !== "actionForm" && screen.type !== "secretMint") return false;
   const hasCancelTarget = screen.cancelTarget !== undefined && screen.cancelTarget !== false;
-  return screen.redirect !== undefined || hasCancelTarget;
+  // A form that opens the record it just created (`idFrom`) is meant to leave the dashboard.
+  const opensCreated = typeof screen.redirect === "object" && screen.redirect.idFrom !== undefined;
+  return (screen.redirect !== undefined && !opensCreated) || hasCancelTarget;
 }
 
 export function validateDashboardScreenPanel(

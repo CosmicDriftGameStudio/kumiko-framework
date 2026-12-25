@@ -27,6 +27,9 @@ type TeamRow = {
   readonly userId: string | null;
   readonly email: string | null;
   readonly displayName: string | null;
+  // Row title: the display name, else the email. secondaryEmail is set only when the title is not already it.
+  readonly name: string | null;
+  readonly secondaryEmail: string | null;
   readonly roles: readonly string[];
   readonly status: TeamStatus;
   // The user's lifecycle status (active, restricted, ...), unlike `status` which is the membership/invitation state.
@@ -176,6 +179,8 @@ async function readMemberRows(
       userId,
       email: null,
       displayName: null,
+      name: null,
+      secondaryEmail: null,
       roles: parseRoles(row["roles"]),
       status: "active",
       userStatus: userStatusById.get(userId) ?? null,
@@ -209,6 +214,8 @@ function invitationRowOf(row: Record<string, unknown>): TeamRow {
     userId: null,
     email: null,
     displayName: null,
+    name: null,
+    secondaryEmail: null,
     roles: typeof row["role"] === "string" ? [row["role"]] : [],
     status: "pending",
     userStatus: null,
@@ -282,15 +289,20 @@ export const teamListQuery = definePagedQueryHandler({
       return mapWithConcurrency(rows, KMS_POOL_CONCURRENCY, async (row): Promise<TeamRow> => {
         if (row.userId !== null) {
           const decrypted = decryptedByUserId.get(row.userId);
+          const email = decrypted?.email ?? null;
+          const displayName = decrypted?.displayName ?? null;
           return {
             ...row,
-            email: decrypted?.email ?? null,
-            displayName: decrypted?.displayName ?? null,
+            email,
+            displayName,
+            name: displayName || email,
+            secondaryEmail: displayName ? email : null,
           };
         }
         const email = invitationEmailById.get(row.id);
         if (email === undefined) return row;
-        return { ...row, email: await readInvitationEmail(row.id, email, "tenant:team-list") };
+        const address = await readInvitationEmail(row.id, email, "tenant:team-list");
+        return { ...row, email: address, name: address };
       });
     };
 

@@ -32,10 +32,23 @@ const containerStyles = createThemedStyles((colors) =>
 );
 
 /** Claims the remaining height with `grow`; the web-only extras (class names, focus restore, data attributes) have no phone meaning. */
-export function NativeFillContainer({ children, testId, grow }: FillContainerProps): ReactNode {
+export function NativeFillContainer({
+  children,
+  testId,
+  grow,
+  className,
+}: FillContainerProps): ReactNode {
   const styles = useThemedStyles(containerStyles);
+  // Of the web classes only the spacing between stacked children carries over.
+  const step = /(?:^| )gap-(\d+)(?: |$)/.exec(className ?? "")?.[1];
   return (
-    <View testID={testId} style={grow === true ? styles.grow : styles.content}>
+    <View
+      testID={testId}
+      style={[
+        grow === true ? styles.grow : styles.content,
+        step !== undefined && { gap: Number(step) * 4 },
+      ]}
+    >
       {Children.map(children, (child) =>
         isBareText(child) ? <Text style={styles.text}>{child}</Text> : child,
       )}

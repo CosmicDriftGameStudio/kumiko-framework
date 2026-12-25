@@ -55,7 +55,8 @@ export function validateDrawerPrefillKeys(
   const renderedFieldNames = renderedEditFieldNames(target.layout.sections);
   for (const fieldName of rowFieldExtractorKeys(params)) {
     // A `load` form reads only the record id from these params, never a value.
-    if (fieldName === "id" && target.type === "actionForm" && target.load !== undefined) continue;
+    const load = target.type === "actionForm" ? target.load : undefined;
+    if (load !== undefined && fieldName === (load.idParam ?? "id")) continue;
     if (!Object.hasOwn(target.fields, fieldName)) {
       throw bootRuleError(SCREEN_ACTION_RULES.prefillParamUnknownField, {
         message:

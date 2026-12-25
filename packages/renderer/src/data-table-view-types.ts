@@ -44,6 +44,8 @@ export type DataTableViewOptions = {
   /** `others` holds the on-screen widths of columns that had no entry or are stretched past it; they replace the entries. */
   readonly onWidthChange?: (field: string, width: number, others?: DataTableColumnWidths) => void;
   readonly keyboardNavigation?: boolean;
+  /** The view still applies, only its menu button is left out. */
+  readonly menuHidden?: boolean;
   /** Present: the view menu has a "group by" section. */
   readonly groupBy?: DataTableGroupByChoice;
   /** False once columns, order or density differ from the screen default. */

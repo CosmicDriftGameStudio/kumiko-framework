@@ -255,7 +255,7 @@ export function NativeForm({
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
             {placement.guardsLeave && (
-              <FormLeaveGuard dirty={placement.dirty} onSave={mainAction?.onPress} />
+              <FormLeaveGuard dirty={placement.dirty} submit={mainAction} />
             )}
             <FormGaps sideRail={sideRail} />
             {Platform.OS !== "android" && pinnedError}

@@ -82,6 +82,9 @@ export type SendExportReadyEmailFn = (args: {
   /** Stored user.locale (free-form, e.g. "de"/"en"/"de-DE"/null) — lets the
    *  default mailer render in the recipient's language. */
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
+  /** ISO instant the export was asked for. */
+  readonly requestedAt?: string;
   readonly tenantId: TenantId;
   readonly jobId: string;
   readonly downloadUrl: string;
@@ -93,6 +96,9 @@ export type SendExportFailedEmailFn = (args: {
   readonly userId: string;
   readonly userEmail: string;
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
+  /** ISO instant the export was asked for. */
+  readonly requestedAt?: string;
   readonly tenantId: TenantId;
   readonly jobId: string;
   readonly errorMessage: string;
@@ -245,6 +251,7 @@ export interface JobRow {
   readonly version: number;
   readonly userId: string;
   readonly requestedFromTenantId: TenantId;
+  readonly requestedAt: Instant;
 }
 
 async function fetchPendingJobs(db: DbConnection): Promise<readonly JobRow[]> {

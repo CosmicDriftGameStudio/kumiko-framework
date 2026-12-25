@@ -16,6 +16,8 @@ export type TerminationTexts = {
   readonly customerReference: string;
   readonly contractReference: string;
   readonly contractEndsAt: string;
+  readonly account: string;
+  readonly plan: string;
   readonly reasonFieldLabel: string;
   readonly receiptSubject: Readonly<Record<ContractTerminationDeclarationType, string>>;
   readonly receiptGreeting: string;
@@ -24,7 +26,6 @@ export type TerminationTexts = {
   readonly receiptRevoke: (operatorEmail: string) => string;
   readonly receiptNotMe: string;
   readonly receiptNotMeLink: string;
-  readonly contact: string;
   readonly operatorSubject: Readonly<Record<ContractTerminationDeclarationType, string>>;
   readonly operatorIntro: string;
   readonly operatorReasons: Readonly<Record<OperatorNoticeReason, string>>;
@@ -44,7 +45,11 @@ export type PageTexts = {
   readonly withdrawalTitle: string;
   readonly withdrawalLead: string;
   readonly declarationTypeHeading: string;
+  readonly declarationTypeHint: Readonly<Record<ContractTerminationDeclarationType, string>>;
   readonly kindHeading: string;
+  readonly extraordinaryHint: string;
+  /** Summary of the collapsed optional fields. */
+  readonly moreDetails: string;
   /** Lower-case fragment, rendered in parentheses after the reason label. */
   readonly reasonHint: string;
   readonly earliestDate: string;
@@ -62,7 +67,6 @@ export type PageTexts = {
   readonly resultTitle: string;
   readonly resultLead: string;
   readonly resultReceivedAt: string;
-  readonly resultRequestId: string;
   readonly resultMailNote: string;
   readonly errorsHeading: string;
   readonly errorName: string;
@@ -123,6 +127,8 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     customerReference: "Kundennummer / Referenz",
     contractReference: "Vertrag",
     contractEndsAt: "Vertragsende",
+    account: "Konto",
+    plan: "Tarif",
     reasonFieldLabel: "Begründung",
     receiptSubject: {
       termination: "Eingangsbestätigung deiner Kündigung",
@@ -134,11 +140,10 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     receiptNextSteps:
       "Wir prüfen deine Erklärung und melden uns, sobald sie bearbeitet ist oder wir Rückfragen haben.",
     receiptRevoke: (operatorEmail) =>
-      `Hast du diese Erklärung nicht abgegeben oder möchtest du sie zurücknehmen? Schreib uns bitte umgehend an ${operatorEmail}.`,
+      `Hast du Fragen, hast du diese Erklärung nicht abgegeben oder möchtest du sie zurücknehmen? Schreib uns bitte umgehend an ${operatorEmail}.`,
     receiptNotMe:
-      "Wurde diese Erklärung nicht von dir abgegeben? Dann nimm die Kündigung bis zu ihrem Wirksamwerden hier zurück:",
-    receiptNotMeLink: "Diese Kündigung war ich nicht",
-    contact: "Fragen richtest du bitte an",
+      "Möchtest du doch bleiben oder hast du nicht gekündigt? Dann nimm die Kündigung bis zu ihrem Wirksamwerden hier zurück:",
+    receiptNotMeLink: "Kündigung zurücknehmen",
     operatorSubject: {
       termination: "Kündigung: Bearbeitung nötig",
       withdrawal: "Widerruf: Bearbeitung nötig",
@@ -160,7 +165,7 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       receipt_not_sent:
         "Keine Eingangsbestätigung versendet: Limit-Prüfung nicht verfügbar (Redis-Fehler oder fehlende Konfiguration)",
       revoked:
-        "Die Erklärung wurde vom Postfachinhaber über „Diese Kündigung war ich nicht“ zurückgenommen",
+        "Die Erklärung wurde vom Postfachinhaber über „Kündigung zurücknehmen“ zurückgenommen",
       revocation_resume_manual:
         "Die Kündigung beim Zahlungsanbieter bitte manuell zurücknehmen (keine Schnittstelle dafür)",
       revocation_resume_failed:
@@ -183,7 +188,13 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       withdrawalLead:
         "Mit diesem Formular widerrufst du deinen Vertrag. Du brauchst dafür kein Kundenkonto.",
       declarationTypeHeading: "Was möchtest du erklären?",
+      declarationTypeHint: {
+        termination: "Du beendest einen laufenden Vertrag.",
+        withdrawal: "Du machst einen neu abgeschlossenen Vertrag rückgängig.",
+      },
       kindHeading: "Art der Kündigung",
+      extraordinaryHint: "Nur wenn es einen wichtigen Grund gibt. Den nennst du in der Begründung.",
+      moreDetails: "Weitere Angaben (freiwillig)",
       reasonHint: "nur bei außerordentlicher Kündigung nötig",
       earliestDate:
         "Bei ordentlicher Kündigung endet der Vertrag mit Ablauf des laufenden Abrechnungszeitraums. Das genaue Datum bestätigen wir dir per E-Mail.",
@@ -201,7 +212,6 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       resultTitle: "Deine Erklärung ist eingegangen",
       resultLead: "Wir haben deine Erklärung erhalten und senden dir eine Eingangsbestätigung.",
       resultReceivedAt: "Eingegangen am",
-      resultRequestId: "Vorgangsnummer",
       resultMailNote: "Die Eingangsbestätigung geht an die von dir angegebene E-Mail-Adresse.",
       errorsHeading: "Bitte korrigiere deine Angaben",
       errorName: "Bitte gib deinen Namen an.",
@@ -216,7 +226,7 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
         confirmTitle: "Kündigung zurücknehmen?",
         confirmLead:
           "Mit dem Klick auf den Button unten nimmst du die Kündigung zurück. Dein Vertrag läuft dann weiter.",
-        confirmButton: "Diese Kündigung war ich nicht",
+        confirmButton: "Kündigung zurücknehmen",
         revokedTitle: "Die Kündigung ist zurückgenommen",
         revokedBody: "Dein Vertrag läuft weiter. Wir haben den Betreiber informiert.",
         alreadyRevokedTitle: "Schon zurückgenommen",
@@ -245,6 +255,8 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     customerReference: "Customer number / reference",
     contractReference: "Contract",
     contractEndsAt: "Contract ends",
+    account: "Account",
+    plan: "Plan",
     reasonFieldLabel: "Reason",
     receiptSubject: {
       termination: "Receipt for your termination",
@@ -256,11 +268,10 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
     receiptNextSteps:
       "We will review your declaration and get back to you once it is processed or if we have questions.",
     receiptRevoke: (operatorEmail) =>
-      `If you did not make this declaration or want to take it back, please write to ${operatorEmail} right away.`,
+      `If you have questions, did not make this declaration or want to take it back, please write to ${operatorEmail} right away.`,
     receiptNotMe:
-      "Did you not make this declaration? Then take the termination back here until it takes effect:",
-    receiptNotMeLink: "I did not request this cancellation",
-    contact: "Questions go to",
+      "Do you want to stay after all, or did you not cancel? Then take the cancellation back here until it takes effect:",
+    receiptNotMeLink: "Take the cancellation back",
     operatorSubject: {
       termination: "Termination: action needed",
       withdrawal: "Withdrawal: action needed",
@@ -280,8 +291,7 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       receipt_rate_limited: "No receipt mail sent: the per-recipient limit was reached",
       receipt_not_sent:
         "No receipt mail sent: the limit check was unavailable (limiter error or missing configuration)",
-      revoked:
-        'The declaration was taken back by the mailbox owner ("I did not request this cancellation")',
+      revoked: 'The declaration was taken back by the mailbox owner ("Take the cancellation back")',
       revocation_resume_manual:
         "Undo the cancellation at the payment provider manually (no API for it)",
       revocation_resume_failed:
@@ -304,7 +314,13 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       withdrawalLead:
         "Use this form to withdraw from your contract. You do not need a customer account.",
       declarationTypeHeading: "What do you want to declare?",
+      declarationTypeHint: {
+        termination: "You end a running contract.",
+        withdrawal: "You undo a contract you have only just concluded.",
+      },
       kindHeading: "Kind of termination",
+      extraordinaryHint: "Only if there is a good cause. State it under reason.",
+      moreDetails: "More details (optional)",
       reasonHint: "only needed for an extraordinary termination",
       earliestDate:
         "With an ordinary termination, the contract ends when the current billing period ends. We confirm the exact date by email.",
@@ -322,7 +338,6 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
       resultTitle: "Your declaration was received",
       resultLead: "We received your declaration and are sending you a receipt.",
       resultReceivedAt: "Received on",
-      resultRequestId: "Reference number",
       resultMailNote: "The receipt goes to the email address you entered.",
       errorsHeading: "Please correct your details",
       errorName: "Please enter your name.",
@@ -336,7 +351,7 @@ export const TERMINATION_TEXTS: Readonly<Record<ConsentLocale, TerminationTexts>
         confirmTitle: "Take the cancellation back?",
         confirmLead:
           "Click the button below to take the cancellation back. Your contract then continues.",
-        confirmButton: "I did not request this cancellation",
+        confirmButton: "Take the cancellation back",
         revokedTitle: "The cancellation was taken back",
         revokedBody: "Your contract continues. We informed the operator.",
         alreadyRevokedTitle: "Already taken back",
@@ -364,16 +379,20 @@ const FORMAL_GERMAN_TERMINATION_TEXTS: TerminationTexts = {
   receiptNextSteps:
     "Wir prüfen Ihre Erklärung und melden uns, sobald sie bearbeitet ist oder wir Rückfragen haben.",
   receiptRevoke: (operatorEmail) =>
-    `Haben Sie diese Erklärung nicht abgegeben oder möchten Sie sie zurücknehmen? Schreiben Sie uns bitte umgehend an ${operatorEmail}.`,
+    `Haben Sie Fragen, haben Sie diese Erklärung nicht abgegeben oder möchten Sie sie zurücknehmen? Schreiben Sie uns bitte umgehend an ${operatorEmail}.`,
   receiptNotMe:
-    "Wurde diese Erklärung nicht von Ihnen abgegeben? Dann nehmen Sie die Kündigung bis zu ihrem Wirksamwerden hier zurück:",
-  contact: "Fragen richten Sie bitte an",
+    "Möchten Sie doch bleiben oder haben Sie nicht gekündigt? Dann nehmen Sie die Kündigung bis zu ihrem Wirksamwerden hier zurück:",
   page: {
     ...TERMINATION_TEXTS.de.page,
     lead: "Mit diesem Formular erklären Sie die Kündigung oder den Widerruf Ihres Vertrags. Sie brauchen dafür kein Kundenkonto.",
     withdrawalLead:
       "Mit diesem Formular widerrufen Sie Ihren Vertrag. Sie brauchen dafür kein Kundenkonto.",
     declarationTypeHeading: "Was möchten Sie erklären?",
+    declarationTypeHint: {
+      termination: "Sie beenden einen laufenden Vertrag.",
+      withdrawal: "Sie machen einen neu abgeschlossenen Vertrag rückgängig.",
+    },
+    extraordinaryHint: "Nur wenn es einen wichtigen Grund gibt. Den nennen Sie in der Begründung.",
     earliestDate:
       "Bei ordentlicher Kündigung endet der Vertrag mit Ablauf des laufenden Abrechnungszeitraums. Das genaue Datum bestätigen wir Ihnen per E-Mail.",
     contractReferenceHint: "Nur nötig, wenn Sie mehrere Verträge bei uns haben.",

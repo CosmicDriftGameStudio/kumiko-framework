@@ -12,6 +12,7 @@ export {
   forgottenInvitationEmail,
   INVITATION_STATUS,
   INVITATION_STATUSES,
+  readInvitationEmail,
   tenantInvitationEntity,
   tenantInvitationsTable,
 } from "./invitation-table.ts";

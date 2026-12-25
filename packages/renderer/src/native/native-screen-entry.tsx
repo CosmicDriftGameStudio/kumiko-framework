@@ -25,8 +25,9 @@ import { shellStyles } from "./shell-styles.ts";
 import { SheetStackHost } from "./system-sheet.tsx";
 import { useThemedStyles } from "./theme.tsx";
 
-// A `rowClick` action wins over the entity's detail page, as in the browser. Only a detail page is
-// opened by the tap itself: a form or a drawer behind the row stays an action of the page drawn from it.
+// A `rowClick` action wins over the entity's detail page, as in the browser. Only a finished page
+// (detail or hand-built) is opened by the tap itself: a form or a drawer behind the row stays an action
+// of the page drawn from it.
 function rowsOpenOwnPage(
   features: AppSchema["features"],
   screen: AppSchema["features"][number]["screens"][number],
@@ -41,7 +42,8 @@ function rowsOpenOwnPage(
   return features.some((feature) =>
     feature.screens.some(
       (candidate) =>
-        candidate.type === "projectionDetail" && lastSegment(candidate.id) === targetId,
+        (candidate.type === "projectionDetail" || candidate.type === "custom") &&
+        lastSegment(candidate.id) === targetId,
     ),
   );
 }

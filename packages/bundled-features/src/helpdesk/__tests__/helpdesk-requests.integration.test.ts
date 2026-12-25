@@ -70,6 +70,17 @@ describe("report", () => {
     expect(failure.httpStatus).toBe(429);
   });
 
+  test("without a subject the first sentence is the heading", async () => {
+    await app.report(rita, { subject: "", message: "Export fails. Since Monday." });
+    expect((await onlyRequest())?.["subject"]).toBe("Export fails.");
+  });
+
+  test("a key inside the page path is not stored, record ids stay", async () => {
+    const recordId = "0198c1f2-7a3b-7c4d-9e5f-0123456789ab";
+    await app.report(rita, { page: `/monitors/${recordId}/invite/aB3dE5gH7jK9mN1pQ3sT5v` });
+    expect((await onlyRequest())?.["page"]).toBe(`/monitors/${recordId}/invite/…`);
+  });
+
   test("the page of the report is stored without query string", async () => {
     await app.report(rita, { page: "/invoices/42?token=secret#top" });
     expect((await onlyRequest())?.["page"]).toBe("/invoices/42");
@@ -187,6 +198,68 @@ describe("attachments", () => {
   });
 });
 
+describe("write back", () => {
+  test("reopens a done request, joins the thread and tells the SystemAdmins", async () => {
+    const id = await app.report(rita, { subject: "Export fails" });
+    expect(app.mailsTo("rita@example.com")[0]?.subject).toContain("Export fails");
+    await app.reply(id, "Fixed.", { markDone: true });
+    app.sentMails.length = 0;
+
+    const uploadId = await app.upload(rita, HelpdeskScreens.writeBack, "again.pdf");
+    const payload = { requestId: id, message: "Still broken.", fileIds: [uploadId] };
+    await http().writeOk(HelpdeskHandlers.writeBack, payload, rita);
+
+    const row = await onlyRequest();
+    expect(row).toMatchObject({ status: "open", replyCount: 1 });
+    expect(row?.["closedAt"] ?? null).toBeNull();
+    expect(app.mailsTo("admin1@example.com")).toHaveLength(1);
+    expect(app.mailsTo("admin1@example.com")[0]?.html).not.toContain("Still broken.");
+    expect(app.mailsTo("rita@example.com")).toEqual([]);
+
+    const thread = await http().queryOk<{
+      rows: { authorName: string; message: string; fileIds: string[] }[];
+    }>(HelpdeskQueries.replies, { id }, app.admin);
+    expect(thread.rows[1]).toMatchObject({
+      authorName: "Rita Reporter",
+      message: "Still broken.",
+    });
+    expect(thread.rows[1]?.fileIds).toHaveLength(1);
+
+    const mine = await http().queryOk<{ rows: { replyMessage: string }[] }>(
+      HelpdeskQueries.myRequests,
+      {},
+      rita,
+    );
+    expect(mine.rows[0]?.replyMessage).toBe("Fixed.");
+
+    const own = await http().queryOk<{ rows: { author: string; message: string }[] }>(
+      HelpdeskQueries.myThread,
+      { id },
+      rita,
+    );
+    expect(own.rows.map((entry) => entry.author)).toEqual(["You", "Team at Acme", "You"]);
+    expect(own.rows[1]?.message).toBe("Fixed.");
+    expect(own.rows[2]?.message).toBe("Still broken.\n\n1 file attached");
+    const head = await http().queryOk<Record<string, unknown>>(
+      HelpdeskQueries.myRequest,
+      { id },
+      rita,
+    );
+    expect(head).toMatchObject({ requestId: id, subject: "Export fails", status: "open" });
+  });
+
+  test("someone else's request reads as missing and stays as it was", async () => {
+    const id = await app.report(rita);
+    const otto = await app.seedReporter("otto@example.com", "Other GmbH");
+    const payload = { requestId: id, message: "Not mine." };
+    expect(await app.writeOutcome(HelpdeskHandlers.writeBack, payload, otto)).toStartWith("404 ");
+    for (const query of [HelpdeskQueries.myRequest, HelpdeskQueries.myThread]) {
+      expect((await http().queryErr(query, { id }, otto)).httpStatus).toBe(404);
+    }
+    expect(await app.replies()).toEqual([]);
+  });
+});
+
 describe("Telegram", () => {
   test("forwards to the configured chat; send-test reports the provider outcome", async () => {
     await app.configureTelegram();
@@ -281,7 +354,13 @@ describe("operator view", () => {
     );
     expect(rows.map((row) => row["message"])).toEqual(["First answer.", "Second answer."]);
     expect(rows[0]?.["authorName"]).toBe("Admin admin1@example.com");
-    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["authorName", "id", "message", "sentAt"]);
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual([
+      "authorName",
+      "fileIds",
+      "id",
+      "message",
+      "sentAt",
+    ]);
   });
 
   test("request-detail adds reply-to, reply channels, version label and origin", async () => {

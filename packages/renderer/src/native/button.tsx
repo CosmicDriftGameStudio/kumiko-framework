@@ -1,5 +1,13 @@
 import { type ReactNode, useContext } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
 import {
   ActionRowLookContext,
@@ -10,6 +18,7 @@ import { FormSubmitContext } from "./form-submit-context.ts";
 import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { isSystemLook } from "./system-look.ts";
+import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;
@@ -42,6 +51,7 @@ const buttonStyles = createThemedStyles((colors) => {
       borderRadius: 0,
     },
     actionRow: { alignSelf: "stretch", minHeight: 44, paddingVertical: 12, borderRadius: 0 },
+    actionRowAndroid: { justifyContent: "flex-start", paddingHorizontal: 16, gap: 12 },
     rowLabel: { fontSize: 17, fontWeight: "400" },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
@@ -105,6 +115,8 @@ function hitSlopFor(
 
 export const FORM_CANCEL_TEST_ID = "render-edit-cancel";
 export const FORM_DISCARD_TEST_ID = "render-edit-discard";
+// The form's own delete button names no icon.
+const FORM_DELETE_TEST_ID = "render-edit-delete";
 // A sheet has its own cancel in the header, so the form's cancel would be a second one.
 export function NativeButton(props: ButtonProps): ReactNode {
   const inSheet = useContext(SheetHeaderContext) !== undefined;
@@ -124,21 +136,32 @@ const DANGER_VARIANTS: readonly Variant[] = ["danger", "danger-ghost"];
 // A form's own group toggle and its end-of-form action rows read as text lines, not as boxed buttons.
 function useSurroundingLook(
   declared: Variant,
-  styles: { readonly groupToggle: object; readonly actionRow: object; readonly rowLabel: object },
+  styles: {
+    readonly groupToggle: object;
+    readonly actionRow: object;
+    readonly actionRowAndroid: object;
+    readonly rowLabel: object;
+  },
 ): {
   readonly variant: Variant;
   readonly buttonStyle: object | undefined;
   readonly labelStyle: object | undefined;
   readonly keepsOwnSize: boolean;
+  readonly isActionRow: boolean;
 } {
   const asGroupToggle =
     useContext(GroupToggleLookContext) !== undefined && declared === "secondary";
-  if (useContext(ActionRowLookContext)) {
+  const isActionRow = useContext(ActionRowLookContext);
+  if (isActionRow) {
+    // Material: left-aligned rows in the text colour; only a destructive one is coloured.
+    const android = Platform.OS === "android";
+    const neutral: Variant = android ? "plain" : "ghost";
     return {
-      variant: DANGER_VARIANTS.includes(declared) ? "danger-ghost" : "ghost",
-      buttonStyle: styles.actionRow,
+      variant: DANGER_VARIANTS.includes(declared) ? "danger-ghost" : neutral,
+      buttonStyle: android ? { ...styles.actionRow, ...styles.actionRowAndroid } : styles.actionRow,
       labelStyle: styles.rowLabel,
       keepsOwnSize: true,
+      isActionRow,
     };
   }
   return {
@@ -146,7 +169,26 @@ function useSurroundingLook(
     buttonStyle: asGroupToggle ? styles.groupToggle : undefined,
     labelStyle: asGroupToggle ? styles.rowLabel : undefined,
     keepsOwnSize: asGroupToggle,
+    isActionRow,
   };
+}
+
+function rowSymbolOf(
+  isActionRow: boolean,
+  icon: ButtonProps["icon"],
+  testId: string | undefined,
+): ButtonProps["icon"] {
+  if (!isActionRow || Platform.OS !== "android") return undefined;
+  return icon ?? (testId === FORM_DELETE_TEST_ID ? "trash" : undefined);
+}
+
+function capsuleStylesOf(
+  styles: Readonly<Record<"capsule" | "capsuleFull" | "capsuleSecondary", ViewStyle>>,
+  full: boolean,
+  variant: Variant,
+): readonly ViewStyle[] {
+  const shape = full ? styles.capsuleFull : styles.capsule;
+  return variant === "secondary" ? [shape, styles.capsuleSecondary] : [shape];
 }
 
 function PlainButton({
@@ -162,6 +204,7 @@ function PlainButton({
   width = "auto",
   children,
   testId,
+  icon,
 }: ButtonProps): ReactNode {
   const { styles, variantStyle, labelColor, system } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
@@ -175,6 +218,7 @@ function PlainButton({
     if (type === "submit") submitForm?.();
     return result;
   };
+  const rowSymbol = rowSymbolOf(look.isActionRow, icon, testId);
   const full = width === "full";
   const isCapsuleVariant = CAPSULE_VARIANTS.includes(variant);
   const capsule = system && !keepsOwnSize && isCapsuleVariant;
@@ -201,15 +245,17 @@ function PlainButton({
         variantStyle[variant],
         pressed === true ? styles.pressedTint : undefined,
         full ? styles.full : undefined,
-        capsule ? (full ? styles.capsuleFull : styles.capsule) : undefined,
-        capsule && variant === "secondary" ? styles.capsuleSecondary : undefined,
+        ...(capsule ? capsuleStylesOf(styles, full, variant) : []),
         pill && sized !== undefined ? styles.pill : undefined,
         look.buttonStyle,
         blocked ? styles.dim : undefined,
       ]}
     >
       {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
-      {/* No native icon set yet: icons are not rendered. */}
+      {rowSymbol === undefined ? null : (
+        <ControlSymbol name={rowSymbol} size={20} color={labelColor[variant]} />
+      )}
+      {/* Elsewhere a button shows its words only. */}
       {typeof children === "string" || typeof children === "number" ? (
         <Text style={labelStyle}>{children}</Text>
       ) : (

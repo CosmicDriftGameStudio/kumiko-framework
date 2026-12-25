@@ -50,7 +50,12 @@ export function renderAsScreen(props: TableProps = {}) {
   const enableLargeTitle = mock(() => {});
   renderNative(
     <ScreenTitleContext value="Leases">
-      {leaseTable({ toolbarTitle: "Leases", ...props })}
+      {leaseTable({
+        toolbarTitle: "Leases",
+        // The fixture alone is too short for search and filter; a further page makes it a long list.
+        ...(props.rows === undefined && { hasMore: true }),
+        ...props,
+      })}
     </ScreenTitleContext>,
     { header: { setSpec, enableLargeTitle, setTitle: (title) => void titles.push(title) } },
   );

@@ -187,3 +187,5 @@ export type LoginMethod = (typeof LOGIN_METHODS)[number];
 export const DEFAULT_LOGIN_METHODS: readonly LoginMethod[] = ["password"];
 // Upper bound of `tokenTtlMinutes`: the revoke stamp of the link store outlives the longest link plus its trace.
 export const AUTH_LOGIN_LINK_MAX_TTL_MINUTES = 90 * 24 * 60;
+
+export const CHANGE_PASSWORD_SCREEN_ID = "change-password" as const;

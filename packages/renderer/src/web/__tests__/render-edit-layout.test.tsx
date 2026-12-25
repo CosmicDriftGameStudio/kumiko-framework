@@ -181,8 +181,8 @@ const requiredText = { type: "text", required: true };
 const accepted = { type: "boolean", required: true };
 /** The columns `price` and `reason`, both required. */
 const priceForm = (props: EditProps = {}): EditProps => ({
-  screen: editScreen({ sections: [{ fields: ["price", "reason"] }] }),
-  entity: entityWith({ price, reason: requiredText }),
+  screen: editScreen({ sections: [{ fields: ["price", "reason", "note"] }] }),
+  entity: entityWith({ price, reason: requiredText, note: requiredText }),
   initial: {},
   ...props,
 });
@@ -191,7 +191,15 @@ describe("RenderEdit required marks", () => {
   type Fields = Record<string, { type: string; required?: boolean }>;
   // [case, entity fields, layout, hint shown, fields with a star, fields without one]
   test.each<[string, Fields, Partial<EditLayout>, boolean, string[], string[]]>([
-    ["one hint for all", { price, reason: requiredText }, {}, true, [], ["price", "reason"]],
+    [
+      "one hint for three or more",
+      { price, reason: requiredText, note: requiredText },
+      {},
+      true,
+      [],
+      ["price", "reason", "note"],
+    ],
+    ["two fields keep their stars", { price, reason: requiredText }, {}, false, ["price"], []],
     [
       "allRequiredHint false: a star each",
       { price, reason: requiredText },
@@ -210,7 +218,7 @@ describe("RenderEdit required marks", () => {
       ["name"],
       [],
     ],
-    ["a boolean does not block the hint", { accepted, price }, {}, true, [], ["accepted"]],
+    ["a boolean rules the hint out", { accepted, price }, {}, false, ["price"], ["accepted"]],
     ["a boolean has no mark", { accepted, reason: { type: "text" } }, {}, false, [], ["accepted"]],
   ])("%s", (_case, fields, layout, hinted, starred, unstarred) => {
     const sections = [{ fields: Object.keys(fields) }];
@@ -264,7 +272,10 @@ const RequiredName = (_: ExtensionSectionProps) => (
 
 describe("RenderEdit below the shell header", () => {
   const description = "Each owner gets a mail.";
-  const described = editScreen({ sections: [{ fields: ["price", "reason"] }] }, { description });
+  const described = editScreen(
+    { sections: [{ fields: ["price", "reason", "note"] }] },
+    { description },
+  );
   const mountInShell = (props: EditProps) =>
     mount(priceForm({ entityId: "1", fillScreenHeight: true, ...props }), { inShell: true });
 
@@ -289,7 +300,17 @@ describe("RenderEdit below the shell header", () => {
   });
 
   test("with an optional field the intro box holds the description only", () => {
-    mountInShell({ screen: described, entity: entityWith({ price, reason: { type: "text" } }) });
+    // Three required fields, so only the optional fourth one can take the hint away.
+    const fields = ["price", "reason", "note", "memo"];
+    mountInShell({
+      screen: editScreen({ sections: [{ fields }] }, { description }),
+      entity: entityWith({
+        price,
+        reason: requiredText,
+        note: requiredText,
+        memo: { type: "text" },
+      }),
+    });
     expect(screen.getByTestId("render-edit-intro").textContent).toContain(description);
     expect(hint()).toBeNull();
   });
@@ -365,14 +386,11 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     expect(screen.queryByTestId("render-edit-discard")).toBeNull();
   });
 
-  test("settings-list: a section header column, the accent line only on flagged fields", () => {
+  test("settings-list: a section header column", () => {
     const basics = { ...section("Basics", "title", "count"), description: "Core order data" };
-    const fieldAccent = (name: string) => name === "title";
-    mountScreenForm({ variant: "settings-list", sections: [basics] }, { fieldAccent });
+    mountScreenForm({ variant: "settings-list", sections: [basics] });
     screen.getByText("Basics");
     screen.getByText("Core order data");
-    screen.getByTestId("field-title-accent");
-    expect(screen.queryByTestId("field-count-accent")).toBeNull();
   });
 
   test("settings-list without a shell header: the form title is the one section heading", () => {

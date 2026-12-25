@@ -1,10 +1,11 @@
-import { fetchOne, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { generateId, mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { unprocessable } from "../../shared/index.ts";
+import { KMS_POOL_CONCURRENCY, unprocessable } from "../../shared/index.ts";
 import { SessionErrors, USER_SESSION_ENTITY_NAME, USER_SESSION_SOURCE } from "../constants.ts";
+import { deviceKeyOf } from "../device-key.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import {
   SESSION_REVOKED_AGGREGATE_TYPE,
@@ -39,17 +40,42 @@ export const revokeWrite = defineWriteHandler({
     },
   },
   description:
-    "Irreversibly signs one of the caller's own sessions out by id; use it when a user wants to drop a single device, and note that revoking their current session logs them out.",
+    "Irreversibly signs one of the caller's own devices out by the id of one of its sessions, ending every live sign-in with the same browser and address except the current one; use it when a user wants to drop a single device, and note that revoking their current session logs them out.",
   agent: { risk: "high" },
   handler: async (event, ctx) => {
-    const updated = await updateMany(
+    const updated = await updateMany<{ userAgent: string | null; ip: string | null }>(
       ctx.db,
       userSessionTable,
       { revokedAt: Temporal.Now.instant() },
       { id: event.payload.id, userId: event.user.id, revokedAt: null },
     );
 
-    if (updated.length > 0) {
+    const [target] = updated;
+    if (target) {
+      // The device list shows equal sign-ins as one row, so signing the row out ends all of them.
+      const sessionIds = [event.payload.id];
+      const key = await deviceKeyOf(target, "sessions:revoke");
+      if (key !== null) {
+        const live = await selectMany<{ id: string; userAgent: string | null; ip: string | null }>(
+          ctx.db,
+          userSessionTable,
+          { userId: event.user.id, revokedAt: null, expiresAt: { gt: Temporal.Now.instant() } },
+        );
+        const keys = await mapWithConcurrency(live, KMS_POOL_CONCURRENCY, (row) =>
+          deviceKeyOf(row, "sessions:revoke"),
+        );
+        for (const [index, row] of live.entries()) {
+          if (keys[index] !== key || row.id === event.user.sid) continue;
+          await updateMany(
+            ctx.db,
+            userSessionTable,
+            { revokedAt: Temporal.Now.instant() },
+            { id: row.id, userId: event.user.id, revokedAt: null },
+          );
+          sessionIds.push(row.id);
+        }
+      }
+
       // Lightweight append alongside the direct-write above — NOT a
       // lifecycle event for store_user_sessions (that table stays an
       // unmanaged direct-write store, see feature.ts). Own aggregate id per
@@ -59,7 +85,7 @@ export const revokeWrite = defineWriteHandler({
         aggregateId: generateId(),
         aggregateType: SESSION_REVOKED_AGGREGATE_TYPE,
         type: SESSION_REVOKED_EVENT_QN,
-        payload: { userId: event.user.id, sessionIds: [event.payload.id] },
+        payload: { userId: event.user.id, sessionIds },
         expectedVersion: 0,
       });
       await ctx.services.liveSources?.changed(USER_SESSION_SOURCE);

@@ -132,6 +132,7 @@ export type {
   DashboardPanelEmptyState,
   DashboardPanelNarrow,
   DashboardPanelQueryOptions,
+  DashboardPanelRow,
   DashboardPanelSpan,
   DashboardPanelVisibility,
   DashboardProgressListPanel,

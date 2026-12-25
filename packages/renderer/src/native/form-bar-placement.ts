@@ -1,6 +1,5 @@
 import { isValidElement, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { Platform } from "react-native";
-import { useTranslation } from "../i18n.tsx";
 import type { FormProps } from "../primitives.tsx";
 import { FORM_CANCEL_TEST_ID, FORM_DISCARD_TEST_ID } from "./button.tsx";
 import { type FormActionRow, formActionRowsOf } from "./form-action-rows.tsx";
@@ -91,15 +90,12 @@ export function useFormBarPlacement({
 >): FormBarPlacement {
   const sheetHeader = useContext(SheetHeaderContext);
   const screenHeader = useContext(ScreenHeaderContext);
-  const saveLabel = useTranslation()("kumiko.actions.save");
   // A sheet and a pushed page both carry the main action in their bar; the page's back is its cancel.
   const bar: SheetHeaderStore | undefined = useMemo(
     () =>
       sheetHeader ??
-      (screenHeader === undefined || !drawsPageBar()
-        ? undefined
-        : sheetStoreOf(screenHeader, { title: screenHeader.title ?? "", saveLabel })),
-    [sheetHeader, screenHeader, saveLabel],
+      (screenHeader === undefined || !drawsPageBar() ? undefined : sheetStoreOf(screenHeader)),
+    [sheetHeader, screenHeader],
   );
   const split = bar === undefined ? undefined : splitSheetMainAction(actions, onSubmit);
   const mainAction = mainActionFor(split?.main);

@@ -163,6 +163,34 @@ function TestMailRecipient({ own }: { readonly own: OwnAddress }): ReactNode {
   );
 }
 
+export function TestMailSend({ testMail }: { readonly testMail: TestMailControls }): ReactNode {
+  const t = useTranslation();
+  const { Button } = usePrimitives();
+  return (
+    <>
+      <Button
+        variant="secondary"
+        width="full"
+        disabled={testMail.pending || !testMail.availability.canSend}
+        loading={testMail.pending}
+        onClick={testMail.onSend}
+        testId="mail-test-send"
+      >
+        {t("documentDesigner.mail.testMail.send")}
+      </Button>
+      {testMail.availability.reason !== null && (
+        <RailHint>
+          {t(
+            testMail.availability.reason === "no_channel"
+              ? "documentDesigner.mail.testMail.unavailable.noChannel"
+              : "documentDesigner.mail.testMail.unavailable.noAddress",
+          )}
+        </RailHint>
+      )}
+    </>
+  );
+}
+
 export function PreviewSide({
   preview,
   validation,
@@ -183,7 +211,7 @@ export function PreviewSide({
   readonly testMail: TestMailControls;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Field, Input, Text } = usePrimitives();
+  const { Field, Input, Text } = usePrimitives();
   const hasAttachments = preview?.attachments.some((a) => a.kind !== "inline") === true;
   return (
     <div data-testid="mail-preview-side">
@@ -229,26 +257,7 @@ export function PreviewSide({
               {t("documentDesigner.mail.testMail.noAttachments")}
             </Text>
           )}
-          <Button
-            variant="secondary"
-            width="full"
-            disabled={testMail.pending || !testMail.availability.canSend}
-            loading={testMail.pending}
-            onClick={testMail.onSend}
-            testId="mail-test-send"
-          >
-            {t("documentDesigner.mail.testMail.send")}
-          </Button>
         </RailField>
-        {testMail.availability.reason !== null && (
-          <RailHint>
-            {t(
-              testMail.availability.reason === "no_channel"
-                ? "documentDesigner.mail.testMail.unavailable.noChannel"
-                : "documentDesigner.mail.testMail.unavailable.noAddress",
-            )}
-          </RailHint>
-        )}
         <RailHint>{t("documentDesigner.mail.testMail.hint")}</RailHint>
       </RailSection>
       <RailSection title={t("documentDesigner.mail.preview.checks")} testId="mail-preview-checks">

@@ -3,6 +3,7 @@ import type { WriteResult } from "@cosmicdrift/kumiko-renderer/headless";
 import { ChoiceCards } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useState } from "react";
 import type { BillingPlansResult } from "../types.ts";
+import { BillingSheet } from "./billing-sheet.tsx";
 import { ConsentCheckboxes, ConsentLinks, useConsentFieldState } from "./consent-fields.tsx";
 import { resolveConsentLocale } from "./consumer-protection/consent-locale.ts";
 
@@ -42,6 +43,10 @@ export type CheckoutConsentDialogProps = {
   };
   /** Provider note under the price line when there is no provider choice. */
   readonly note?: string;
+  /** What the price includes, e.g. the VAT sentence. */
+  readonly priceNote?: string;
+  /** What happens after the order click, one sentence per step. */
+  readonly nextSteps?: readonly string[];
   /** A checkout answers `{ url }` and the page redirects, so the dialog stays busy after success.
    *  A charge without redirect (`requireChargeConsent`) passes `onOrdered` to end that state. */
   readonly onOrder: (consent: CheckoutConsentPayload | undefined) => Promise<WriteResult<unknown>>;
@@ -49,7 +54,7 @@ export type CheckoutConsentDialogProps = {
   readonly onConsentTextOutdated: () => void;
 };
 
-// biome-ignore lint/plugin: Uses usePrimitives().Modal internally, name is a billing domain action, not a primitive reimplementation
+// biome-ignore lint/plugin: Uses usePrimitives().Drawer internally, name is a billing domain action, not a primitive reimplementation
 export function CheckoutConsentDialog({
   open,
   onOpenChange,
@@ -58,13 +63,15 @@ export function CheckoutConsentDialog({
   consumerProtection,
   providerChoice,
   note,
+  priceNote,
+  nextSteps,
   onOrder,
   onOrdered,
   onConsentTextOutdated,
 }: CheckoutConsentDialogProps): ReactNode {
   const t = useTranslation();
   const uiLocale = useLocale().locale();
-  const { Modal, Text, Button, Banner } = usePrimitives();
+  const { Heading, StepList, Text, Button, Banner } = usePrimitives();
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -94,80 +101,101 @@ export function CheckoutConsentDialog({
     }
   }
 
+  // skip: a closed panel renders nothing
+  if (!open) return null;
+
+  const footer = (
+    <>
+      {!consentGiven && (
+        <div className="mr-auto">
+          <Text variant="muted" testId="checkout-consent-missing">
+            {t("billing-foundation.consent.checkBoxesFirst")}
+          </Text>
+        </div>
+      )}
+      <Button
+        variant="secondary"
+        disabled={submitting}
+        onClick={() => onOpenChange(false)}
+        testId="checkout-consent-cancel"
+      >
+        {t("billing-foundation.consent.back")}
+      </Button>
+      <Button
+        disabled={!consentGiven || submitting}
+        loading={submitting}
+        onClick={order}
+        testId="checkout-consent-order"
+      >
+        {t("billing-foundation.consent.order")}
+      </Button>
+    </>
+  );
+
   return (
-    <Modal
-      open={open}
+    <BillingSheet
       onOpenChange={onOpenChange}
       title={t("billing-foundation.consent.title")}
       testId="checkout-consent-dialog"
+      footer={footer}
     >
-      <div className="flex flex-col gap-4">
-        {providerChoice !== undefined && (
-          <div className="flex flex-col gap-2">
-            <Text variant="muted">{t("billing-foundation.consent.chooseProvider")}</Text>
-            <ChoiceCards
-              value={providerChoice.value}
-              options={providerChoice.options}
-              onChange={providerChoice.onChange}
-              ariaLabel={t("billing-foundation.consent.chooseProvider")}
-              testId="checkout-provider-choice"
-            />
-          </div>
-        )}
-        <div className="flex flex-col gap-1" data-testid="checkout-consent-summary">
-          <Text>
-            {planName} — {price.amount}
-          </Text>
-          {price.renewalKey !== undefined && (
-            <>
-              <Text variant="muted">
-                {t(
-                  price.renewalKey,
-                  price.count !== undefined ? { count: price.count } : undefined,
-                )}
-              </Text>
-              <Text variant="muted">{t("billing-foundation.consent.cancelAnytime")}</Text>
-            </>
-          )}
-          {note !== undefined && (
-            <Text variant="muted" testId="checkout-consent-note">
-              {note}
-            </Text>
-          )}
-        </div>
-        {legalLinks !== undefined && <ConsentLinks legalLinks={legalLinks} />}
-        {texts !== undefined && (
-          <ConsentCheckboxes
-            idPrefix="consent"
-            texts={texts}
-            state={consentFields}
-            disabled={submitting}
+      {providerChoice !== undefined && (
+        <div className="flex flex-col gap-2">
+          <Text variant="muted">{t("billing-foundation.consent.chooseProvider")}</Text>
+          <ChoiceCards
+            value={providerChoice.value}
+            options={providerChoice.options}
+            onChange={providerChoice.onChange}
+            ariaLabel={t("billing-foundation.consent.chooseProvider")}
+            testId="checkout-provider-choice"
           />
-        )}
-        {errorText !== null && (
-          <Banner variant="error" testId="checkout-consent-error">
-            {errorText}
-          </Banner>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="secondary"
-            disabled={submitting}
-            onClick={() => onOpenChange(false)}
-            testId="checkout-consent-cancel"
-          >
-            {t("billing-foundation.consent.back")}
-          </Button>
-          <Button
-            disabled={!consentGiven || submitting}
-            loading={submitting}
-            onClick={order}
-            testId="checkout-consent-order"
-          >
-            {t("billing-foundation.consent.order")}
-          </Button>
         </div>
+      )}
+      <div
+        className="flex flex-col gap-1 rounded-lg border p-4"
+        data-testid="checkout-consent-summary"
+      >
+        <Text>
+          {planName} — {price.amount}
+        </Text>
+        {priceNote !== undefined && <Text variant="muted">{priceNote}</Text>}
+        {price.renewalKey !== undefined && (
+          <>
+            <Text variant="muted">
+              {t(price.renewalKey, price.count !== undefined ? { count: price.count } : undefined)}
+            </Text>
+            <Text variant="muted">{t("billing-foundation.consent.cancelAnytime")}</Text>
+          </>
+        )}
+        {note !== undefined && (
+          <Text variant="muted" testId="checkout-consent-note">
+            {note}
+          </Text>
+        )}
       </div>
-    </Modal>
+      {nextSteps !== undefined && (
+        <div className="flex flex-col gap-2">
+          <Heading>{t("billing-foundation.consent.nextStepsHeading")}</Heading>
+          <StepList
+            items={nextSteps.map((title) => ({ id: title, title }))}
+            testId="checkout-next-steps"
+          />
+        </div>
+      )}
+      {legalLinks !== undefined && <ConsentLinks legalLinks={legalLinks} />}
+      {texts !== undefined && (
+        <ConsentCheckboxes
+          idPrefix="consent"
+          texts={texts}
+          state={consentFields}
+          disabled={submitting}
+        />
+      )}
+      {errorText !== null && (
+        <Banner variant="error" testId="checkout-consent-error">
+          {errorText}
+        </Banner>
+      )}
+    </BillingSheet>
   );
 }

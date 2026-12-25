@@ -208,7 +208,9 @@ describe("with encrypted names", () => {
   test("a page sorted without names still carries the decrypted fields", async () => {
     const first = await queryTeam(oldestFirst);
     const last = await queryTeam({ ...oldestFirst, sortDirection: "desc" });
-    expect(first.rows).toMatchObject([{ email: "zoe@example.com", displayName: "Zoe" }]);
+    expect(first.rows).toMatchObject([
+      { email: "zoe@example.com", name: "Zoe", secondaryEmail: "zoe@example.com" },
+    ]);
     expect(first.total).toBe(3);
     expect(last.rows).toMatchObject([{ email: "invitee@example.com", displayName: null }]);
   });

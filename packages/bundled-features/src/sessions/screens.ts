@@ -165,28 +165,6 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
       emptyPlaceholder: "—",
       hideOnNarrow: true,
     },
-    {
-      field: "current",
-      label: i18nKey("sessions.mine.col.current"),
-      hideOnNarrow: true,
-      renderer: {
-        format: "boolean",
-        trueLabel: i18nKey("sessions.mine.current.yes"),
-        falseLabel: i18nKey("sessions.mine.current.no"),
-      },
-    },
-    {
-      field: "createdAt",
-      label: i18nKey("sessions.list.col.createdAt"),
-      hideOnNarrow: true,
-      renderer: { format: "timestamp" },
-    },
-    {
-      field: "expiresAt",
-      label: i18nKey("sessions.list.col.expiresAt"),
-      hideOnNarrow: true,
-      renderer: { format: "timestamp" },
-    },
   ],
   rowActions: [
     {
@@ -195,6 +173,7 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
       label: i18nKey("sessions.mine.revoke"),
       handler: SessionHandlers.revoke,
       style: "danger",
+      display: "button",
       confirm: i18nKey("sessions.mine.revoke.confirm"),
       visible: { field: "current", eq: false },
     },

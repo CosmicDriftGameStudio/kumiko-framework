@@ -229,6 +229,9 @@ const translations = mergeTranslations(
   mergeTranslations(kumikoDefaultTranslations, textBlocksClient().translations ?? {}),
   documentDesignerClient().translations ?? {},
 );
+const OCCASION_TRANSLATIONS = {
+  en: { "billing:notify.invoice-issued.when": "Goes out when an invoice is issued." },
+};
 const APP_LOCALES = ["de", "en"] as const;
 
 function renderEditor(
@@ -240,7 +243,7 @@ function renderEditor(
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en" })}
-      fallbackBundles={[translations]}
+      fallbackBundles={[translations, OCCASION_TRANSLATIONS]}
     >
       <DispatcherProvider dispatcher={dispatcher}>
         <UserRolesProvider roles={["TenantAdmin"]}>
@@ -257,17 +260,7 @@ function renderEditor(
   );
 }
 
-async function switchMode(label: "Preview" | "Edit"): Promise<void> {
-  const switcher = await screen.findByTestId("mail-mode-switch");
-  const option = Array.from(switcher.querySelectorAll("button,input,label")).find(
-    (node) => node.textContent === label,
-  );
-  if (option === undefined) throw new Error(`${label} option not found`);
-  fireEvent.click(option);
-}
-
 async function openPreview(): Promise<void> {
-  await switchMode("Preview");
   await screen.findByTestId("mail-preview-iframe");
 }
 
@@ -330,9 +323,6 @@ describe("MailEditor", () => {
     renderEditor(fakeDispatcher("draft", []));
     const row = await screen.findByTestId("mail-placeholder-dueDate");
     expect(row.getAttribute("data-bad")).toBe("true");
-    expect(screen.getByTestId("document-designer-header-publish").hasAttribute("disabled")).toBe(
-      true,
-    );
     expect(screen.getByTestId("document-designer-publish").hasAttribute("disabled")).toBe(true);
     await waitFor(() =>
       expect(screen.getByTestId("mail-editor-footer-message").textContent).toContain("Due date"),
@@ -364,11 +354,15 @@ describe("MailEditor", () => {
     });
   });
 
-  test("the header carries save and the origin badge", async () => {
+  test("the preview stands beside the text and the footer alone saves", async () => {
     const calls: Call[] = [];
     renderEditor(fakeDispatcher("draft", calls));
     await makeDirty();
-    const save = screen.getByTestId("document-designer-header-save");
+    expect(screen.queryByTestId("document-designer-header-save")).toBeNull();
+    expect(screen.queryByTestId("mail-mode-switch")).toBeNull();
+    await screen.findByTestId("mail-preview-iframe");
+    screen.getByTestId("mail-test-send");
+    const save = screen.getByTestId("document-designer-save");
     await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
     expect(screen.getByTestId("document-designer-editor-origin").textContent).not.toBe("");
     fireEvent.click(save);
@@ -377,6 +371,27 @@ describe("MailEditor", () => {
         true,
       ),
     );
+  });
+
+  test("the mail says when it goes out and more settings stay open across a save", async () => {
+    renderEditor(fakeDispatcher("draft", []));
+    expect((await screen.findByTestId("mail-occasion")).textContent).toBe(
+      "Goes out when an invoice is issued.",
+    );
+    const more = (): HTMLDetailsElement => screen.getByTestId("mail-more") as HTMLDetailsElement;
+    const styleSelect = await screen.findByTestId("combobox-mail-body-paragraph-style");
+    expect(more().contains(styleSelect)).toBe(true);
+    const summary = more().querySelector("summary");
+    if (summary === null) throw new Error("summary not found");
+    fireEvent.click(summary);
+    await waitFor(() => expect(more().open).toBe(true));
+    const before = screen.getByTestId("mail-editor-center");
+    await makeDirty();
+    const save = screen.getByTestId("document-designer-save");
+    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId("mail-editor-center")).not.toBe(before));
+    expect(more().open).toBe(true);
   });
 
   test("sender name and reply-to are part of the saved meta", async () => {
@@ -561,12 +576,6 @@ describe("MailEditor", () => {
 
   test("the preview renders the mail in a sandboxed iframe and never as innerHTML", async () => {
     renderEditor(fakeDispatcher("draft", []));
-    const switcher = await screen.findByTestId("mail-mode-switch");
-    const previewOption = Array.from(switcher.querySelectorAll("button,input,label")).find(
-      (node) => node.textContent === "Preview",
-    );
-    if (previewOption === undefined) throw new Error("preview option not found");
-    fireEvent.click(previewOption);
     const frame = await screen.findByTestId("mail-preview-iframe");
     expect(frame.getAttribute("sandbox")).toBe("");
     expect(frame.getAttribute("srcdoc")).toContain('data-testid="leak"');
@@ -805,16 +814,14 @@ describe("MailEditor", () => {
 
     const validateCalls = (): number =>
       calls.filter((call) => call.type === "template-resolver:query:validate").length;
-    const changeSenderInEditMode = async (sender: string): Promise<void> => {
-      await switchMode("Edit");
+    const changeSender = async (sender: string): Promise<void> => {
       const before = validateCalls();
       fireEvent.change(await screen.findByTestId("mail-sender"), { target: { value: sender } });
       await waitFor(() => expect(validateCalls()).toBeGreaterThan(before));
-      await openPreview();
     };
 
     answer.variables = withoutInvoiceNumber;
-    await changeSenderInEditMode("Neue Absenderin");
+    await changeSender("Neue Absenderin");
     await waitFor(() =>
       expect(previewCalls().at(-1)?.payload).toMatchObject({
         meta: { senderName: "Neue Absenderin" },
@@ -823,7 +830,7 @@ describe("MailEditor", () => {
     expect(previewCalls().at(-1)?.payload).not.toHaveProperty("variables");
 
     answer.variables = validation.variables;
-    await changeSenderInEditMode("Noch eine Absenderin");
+    await changeSender("Noch eine Absenderin");
     await waitFor(() =>
       expect(previewCalls().at(-1)?.payload).toMatchObject({
         meta: { senderName: "Noch eine Absenderin" },
@@ -839,7 +846,7 @@ describe("MailEditor", () => {
     await screen.findByText("No email address is stored for you, so no test mail can be sent.");
     expect((screen.getByTestId("mail-test-send") as HTMLButtonElement).disabled).toBe(true);
     const footer = screen.getByTestId("mail-editor-footer-message").textContent;
-    expect(footer).toContain("Publishing is blocked");
+    expect(footer).toContain("you cannot publish");
     expect(footer).not.toContain("test mail");
   });
 

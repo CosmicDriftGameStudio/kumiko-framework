@@ -5,7 +5,7 @@
 
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { isPluginBillingEnabled } from "./checkout-core.ts";
+import { catalogSubscriptionTerms, isPluginBillingEnabled } from "./checkout-core.ts";
 import { getSubscriptionForTenant } from "./get-subscription-for-tenant.ts";
 import { blockedReasonsByTier, currentTierShortfalls, overLimitReasonsOf } from "./plan-fit.ts";
 import {
@@ -152,6 +152,7 @@ export type BillingPlansBase = {
   readonly blockingSubscription: boolean;
   readonly canPurchase: boolean;
   readonly overLimitReasons: readonly string[];
+  readonly firstChargeAtIso?: string;
 };
 
 export async function loadBillingPlansBase(
@@ -177,7 +178,11 @@ export async function loadBillingPlansBase(
     ctx,
     await currentTierShortfalls(ctx, catalog, currentTierValue),
   );
+  const { trialEndsAtEpochMs } = await catalogSubscriptionTerms(ctx, catalog, now());
   return {
+    ...(trialEndsAtEpochMs !== undefined && {
+      firstChargeAtIso: Temporal.Instant.fromEpochMilliseconds(trialEndsAtEpochMs).toString(),
+    }),
     currentTierValue,
     subscriptionView,
     subscription,
@@ -245,6 +250,7 @@ export function toBillingPlansResult(
 ): BillingPlansResult {
   const { currentTierValue, subscription, canPurchase, overLimitReasons } = base;
   return {
+    ...(base.firstChargeAtIso !== undefined && { firstChargeAtIso: base.firstChargeAtIso }),
     enabled: views.enabled,
     currentTier: {
       tier: currentTierValue,
@@ -258,5 +264,7 @@ export function toBillingPlansResult(
     ...(views.inAppSwitch && { inAppPlanSwitch: true as const }),
     ...(catalog.contact !== undefined && { contact: catalog.contact }),
     ...(catalog.priceNoteKey !== undefined && { priceNoteKey: catalog.priceNoteKey }),
+    ...(currentTierValue === catalog.freeTier && { onFreeTier: true as const }),
+    ...(catalog.endedNoteKey !== undefined && { endedNoteKey: catalog.endedNoteKey }),
   };
 }

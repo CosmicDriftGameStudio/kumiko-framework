@@ -107,6 +107,13 @@ describe("the more menu of a list without its own bar", () => {
 });
 
 describe("a list that owns the navigation header", () => {
+  test("a lone toolbar action stays visible in the list", () => {
+    renderAsScreen({
+      toolbarEnd: toolbarAction({ id: "export", label: "Export all", onTrigger: () => {} }),
+    });
+    screen.getByTestId("render-list-toolbar-action-export");
+  });
+
   test("filter, sort and toolbar actions go into the bar's menus, not into the toolbar", () => {
     const onTrigger = mock(() => {});
     const onFilterChange = mock(() => {});
@@ -117,7 +124,12 @@ describe("a list that owns the navigation header", () => {
       onFilterChange,
       ...byTenant,
       onSortChange,
-      toolbarEnd: toolbarAction({ id: "export", label: "Export all", onTrigger }),
+      toolbarEnd: (
+        <>
+          {toolbarAction({ id: "export", label: "Export all", onTrigger })}
+          {toolbarAction({ id: "print", label: "Print", onTrigger: () => {} })}
+        </>
+      ),
     });
     gone("render-list-toolbar-action-export");
     gone("list-filter-button");

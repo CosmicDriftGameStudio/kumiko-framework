@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
-import { type AppLink, SignInLinks } from "./app-links.tsx";
+import { type AppLink, SignInLinks, textWithLinks } from "./app-links.tsx";
 import {
   type EmailRequestFlow,
   readSignupConsentLabelKey,
   requestByEmail,
 } from "./email-request.ts";
+import { SwitchControl } from "./notifications/parts.tsx";
 import { rateLimitedText } from "./sign-in.ts";
 import {
   LinkButton,
@@ -49,14 +50,12 @@ function MarketingConsentRow({
       >
         <Text style={[consentStyles.label, { color: colors.foreground }]}>{label}</Text>
       </Pressable>
-      <Switch
+      <SwitchControl
         testID="email-request-marketing-consent"
-        accessibilityLabel={label}
+        label={label}
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
         disabled={disabled}
-        trackColor={{ false: colors.borderStrong, true: colors.primary }}
-        thumbColor={colors.primaryForeground}
       />
     </View>
   );
@@ -111,6 +110,7 @@ export function EmailRequestPage({
   const t = useTranslation();
   const locale = useLocale().locale();
   const branded = useIsBrandedSignIn();
+  const colors = useNativeTheme();
   const [email, setEmail] = useState(initialEmail);
   const [marketingConsent, setMarketingConsent] = useState(false);
   const wantsConsent = offerMarketingConsent && flow === "sign-up";
@@ -202,7 +202,10 @@ export function EmailRequestPage({
   return (
     <SignInFrame
       title={t(TEXT_KEYS[flow].title)}
-      notice={{ testId: "email-request-intro", text: t(TEXT_KEYS[flow].intro) }}
+      notice={{
+        testId: "email-request-intro",
+        text: textWithLinks(t(TEXT_KEYS[flow].intro), links, t, colors.primary),
+      }}
       error={error}
       back={backArrow}
       footer={<SignInLinks links={links} />}

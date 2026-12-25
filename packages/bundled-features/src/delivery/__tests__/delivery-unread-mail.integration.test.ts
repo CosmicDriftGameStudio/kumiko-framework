@@ -93,8 +93,7 @@ describe("mail only if unread, with the real in-app channel", () => {
     const person = await member("when-unread");
     expect(await footersOf(person)).toEqual([
       {
-        reason:
-          'You get this email because you did not open the notice in the app for 15 minutes. It belongs to "Deadlines".',
+        reason: "You get this email because you did not open the notice in the app for 15 minutes.",
         settings: { label: "Change notification settings", url: SETTINGS_URL },
       },
     ]);
@@ -105,9 +104,9 @@ describe("mail only if unread, with the real in-app channel", () => {
 describe("the reason in the footer", () => {
   const because = (reason: string) => [expect.objectContaining({ reason })];
   const FIXED =
-    'You get this email because your workspace set that "Deadlines" arrives by email. Ask someone with admin rights if you do not want this.';
+    "You get this email because your workspace switched it on. Ask someone with admin rights if you do not want it.";
   const FIXED_IF_UNREAD =
-    'You get this email because you did not open the notice in the app for 15 minutes. Your workspace set that "Deadlines" then arrives by email. Ask someone with admin rights if you do not want this.';
+    "You get this email because you did not open the notice in the app for 15 minutes and your workspace switched these emails on. Ask someone with admin rights if you do not want this.";
 
   async function fixDefault(person: Account, mode: string, setter?: Account): Promise<void> {
     const policy = { category: "deadlines", mode, locked: true };
@@ -142,14 +141,14 @@ describe("the reason in the footer", () => {
     const person = await member("immediate");
     await fixDefault(person, "when-unread", await thomasOf(person));
     expect(await footersOf(person)).toEqual(
-      because('You get this email because you set "Deadlines" to arrive right away.'),
+      because("You get this email because it is switched on in your notification settings."),
     );
   });
 
   test("a mail that has no place in the app is switched on or off, so nothing says right away", async () => {
     const person = await member("immediate", { types: [OVERVIEW] });
     expect(await footersOf(person, OVERVIEW)).toEqual(
-      because('You get this email because "Daily overview" is set to arrive by email.'),
+      because("You get this email because it is switched on in your notification settings."),
     );
   });
 

@@ -5,7 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import { FooterStartGroup } from "../components/render-edit-header-actions.tsx";
 import type { ButtonProps } from "../primitives.tsx";
@@ -24,6 +24,7 @@ const FOOTER_HINT_TEST_ID = "render-edit-footer-hint";
 type ActionNodeProps = {
   readonly children?: ButtonProps["children"] | ReactNode;
   readonly testId?: string;
+  readonly variant?: ButtonProps["variant"];
 };
 
 const isActionButton = (
@@ -32,8 +33,8 @@ const isActionButton = (
   node.type === RenderEditActionButton;
 
 /** The action nodes of a form as rows; undefined as soon as one node is no button, so the form keeps its footer. */
-function rowNodesOf(actions: ReactNode): readonly ReactElement[] | undefined {
-  const rows: ReactElement[] = [];
+function rowNodesOf(actions: ReactNode): readonly ReactElement<ActionNodeProps>[] | undefined {
+  const rows: ReactElement<ActionNodeProps>[] = [];
   for (const node of flattenChildren(actions)) {
     if (!isValidElement<ActionNodeProps>(node)) return undefined;
     if (node.type === FooterStartGroup) {
@@ -46,7 +47,7 @@ function rowNodesOf(actions: ReactNode): readonly ReactElement[] | undefined {
     if (node.props.testId === FOOTER_HINT_TEST_ID) continue;
     if (isActionButton(node)) {
       // A row has room for the label, however many actions the form folds to icons elsewhere.
-      rows.push(cloneElement(node, { iconOnly: false }));
+      rows.push(cloneElement(node, { iconOnly: false, hideIcon: false }));
       continue;
     }
     if (typeof node.props.children !== "string") {
@@ -57,9 +58,21 @@ function rowNodesOf(actions: ReactNode): readonly ReactElement[] | undefined {
   return rows;
 }
 
+function isDestructive(node: ReactElement<ActionNodeProps>): boolean {
+  if (isActionButton(node)) return node.props.action.style === "danger";
+  const { variant } = node.props;
+  return variant === "danger" || variant === "danger-ghost";
+}
+
 /** The rows of a form's text buttons and action buttons; undefined as soon as one node is anything else, so it stays in the footer. */
 export function formActionRowsOf(actions: ReactNode): readonly FormActionRow[] | undefined {
-  const nodes = rowNodesOf(actions);
+  const found = rowNodesOf(actions);
+  // Android puts what destroys something last.
+  const nodes =
+    Platform.OS === "android"
+      ? // Copy and sort: Hermes has no toSorted.
+        found && [...found].sort((a, b) => Number(isDestructive(a)) - Number(isDestructive(b)))
+      : found;
   return nodes?.map((node, index) => ({ key: node.key ?? String(index), node }));
 }
 

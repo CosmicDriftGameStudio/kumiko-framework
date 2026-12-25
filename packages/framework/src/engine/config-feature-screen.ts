@@ -220,34 +220,47 @@ function settingsHeader(
 function screenWideMaskOptions(
   spec: ConfigScreenSpec,
   fieldId: FieldIdOf,
-): Pick<ConfigEditScreenDefinition, "compact" | "preview"> {
+): Pick<ConfigEditScreenDefinition, "compact" | "preview" | "actions"> {
   const { keys } = spec;
+  const actions = keys.flatMap((k) => k.def.mask?.actions ?? []);
   const preview = keys.find((k) => k.def.mask?.preview !== undefined)?.def.mask?.preview;
   return {
     ...(keys.some((k) => k.def.mask?.compact === true) && { compact: true as const }),
     ...(preview !== undefined && { preview: resolvePreviewFields(preview, spec, fieldId) }),
+    ...(actions.length > 0 && {
+      actions: actions.map((action) => ({
+        ...action,
+        afterField: fieldIdByKeyName(spec, fieldId, action.afterField, `action "${action.id}"`),
+      })),
+    }),
   };
 }
 
-// A preview names fields by the declared key name (like optionsQuery field refs); the screen's field id differs for a qualified (foreign group / selector) key.
-function resolvePreviewFields(
-  preview: ConfigEditPreview,
+// Mask options name fields by the declared key name (like optionsQuery field refs); the screen's field id differs for a qualified (foreign group / selector) key.
+function fieldIdByKeyName(
   { keys, feature, shortId }: ConfigScreenSpec,
   fieldId: FieldIdOf,
+  name: string,
+  usedBy: string,
+): string {
+  const key = keys.find((k) => k.shortKey === toKebab(name));
+  if (key === undefined) {
+    throw new Error(
+      `[Settings-Hub] screen "${feature}:${shortId}": ${usedBy} names field "${name}", which is not a key of this screen (known: ${keys.map((k) => k.shortKey).join(", ")}).`,
+    );
+  }
+  return fieldId(key);
+}
+
+function resolvePreviewFields(
+  preview: ConfigEditPreview,
+  spec: ConfigScreenSpec,
+  fieldId: FieldIdOf,
 ): ConfigEditPreview {
-  const idByShortKey = new Map(keys.map((k) => [k.shortKey, fieldId(k)]));
   const resolveLines = (lines: readonly ConfigEditPreviewLine[]): ConfigEditPreviewLine[] =>
     lines.map((line) => ({
       ...line,
-      fields: line.fields.map((name) => {
-        const id = idByShortKey.get(toKebab(name));
-        if (id === undefined) {
-          throw new Error(
-            `[Settings-Hub] screen "${feature}:${shortId}": preview names field "${name}", which is not a key of this screen (known: ${[...idByShortKey.keys()].join(", ")}).`,
-          );
-        }
-        return id;
-      }),
+      fields: line.fields.map((name) => fieldIdByKeyName(spec, fieldId, name, "preview")),
     }));
   return {
     ...preview,

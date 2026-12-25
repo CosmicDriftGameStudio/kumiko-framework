@@ -67,6 +67,8 @@ export type RenderListProps = {
   readonly defaultFilterActive?: boolean;
   /** Plural-forms key for the footer count noun; default is the entity's `:noun` convention key. */
   readonly itemNounKey?: string;
+  /** Records behind the rows including those inside expandable rows; they count towards offering the search field. */
+  readonly totalWithNested?: number | undefined;
   /** Current search term (from URL state / the parent). RenderList buffers
    *  typing locally with a 300ms debounce before calling onSearchChange;
    *  otherwise every keystroke would trigger a server round trip. */

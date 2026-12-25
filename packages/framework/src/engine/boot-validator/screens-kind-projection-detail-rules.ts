@@ -129,8 +129,8 @@ export const PROJECTION_DETAIL_RULES = {
   writeFormUploadEntityInvalid: {
     id: "projection-detail/write-form-upload-entity-invalid",
     summary:
-      "A writeForm with a file, image, files or images field names uploadEntity, an entity that declares a file field of each such field's name.",
-    fix: "Set uploadEntity to the entity whose same-named file fields the handler saves through its executor, and give that entity a file field per form file field.",
+      "A writeForm with a file, image, files or images field names uploadEntity (an entity that declares a file field of each such field's name) or uploadScreen (an actionForm screen that does).",
+    fix: "Set uploadEntity to the entity whose same-named file fields the handler saves through its executor, and give that entity a file field per form file field. A handler that takes pending uploads over itself sets uploadScreen instead.",
   },
   submitWithInvalid: {
     id: "projection-detail/submit-with-invalid",

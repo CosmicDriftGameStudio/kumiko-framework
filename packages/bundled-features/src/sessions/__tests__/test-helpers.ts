@@ -98,8 +98,13 @@ export function makeSessionHelpers(
       return setMembershipRolesViaEventStore(stack.db, { userId, tenantId: targetTenantId, roles });
     },
 
-    async login(email: string, password: string): Promise<LoginResult> {
-      const res = await stack.http.raw("POST", "/api/auth/login", { email, password });
+    async login(email: string, password: string, userAgent?: string): Promise<LoginResult> {
+      const res = await stack.http.raw(
+        "POST",
+        "/api/auth/login",
+        { email, password },
+        userAgent ? { "User-Agent": userAgent } : {},
+      );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { token: string };
       const payload = jose.decodeJwt(body.token);
@@ -183,10 +188,13 @@ export function sessionsSuite({
   const h = makeSessionHelpers(stack, TENANT, sessionCreator);
 
   /** One more session of the same user. */
-  const signInAgain = async ({ userId, email }: Pick<Member, "userId" | "email">) => ({
+  const signInAgain = async (
+    { userId, email }: Pick<Member, "userId" | "email">,
+    userAgent?: string,
+  ) => ({
     userId,
     email,
-    ...(await h.login(email, PASSWORD)),
+    ...(await h.login(email, PASSWORD, userAgent)),
   });
 
   const query = (token: string, type: string, payload: object = {}) =>

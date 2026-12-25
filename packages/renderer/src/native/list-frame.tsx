@@ -59,6 +59,7 @@ export function ListFrame({
   inListBar,
   selecting,
   create,
+  scrolled,
   toolbar,
   notice,
   children,
@@ -67,6 +68,8 @@ export function ListFrame({
   readonly inListBar: SelectionBarModel | undefined;
   readonly selecting: boolean;
   readonly create: CreateAction | undefined;
+  /** The floating button shrinks to its symbol, so it covers less of the rows. */
+  readonly scrolled?: boolean;
   /** iOS select mode: the bar whose actions the toolbar at the foot shows. */
   readonly toolbar?: SelectionBarModel | undefined;
   /** Hidden in select mode, whose bar takes the foot of the list. */
@@ -99,11 +102,13 @@ export function ListFrame({
         {showFab ? (
           <NativeFab
             label={createLabelOf(create)}
+            compact={scrolled}
             targets={[
               {
                 key: "create",
                 label: create.label,
                 disabled: create.disabled,
+                iconKey: create.iconKey,
                 onPress: () => runCreateAction(create, reportFailure),
               },
             ]}

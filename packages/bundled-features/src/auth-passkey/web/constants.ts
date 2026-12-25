@@ -17,6 +17,7 @@ export const AuthPasskeyHandlers = {
 
 export const AuthPasskeyQueries = {
   list: "auth-passkey:query:user-passkey:list",
+  status: "auth-passkey:query:user-passkey:status",
   adminResetCount: "auth-passkey:query:admin-reset-count",
   registerConfirmation: "auth-passkey:query:register-confirmation",
 } as const;

@@ -20,6 +20,7 @@ import { createRegisterConfirmationQuery } from "./handlers/register-confirmatio
 import { createRegisterOptionsHandler } from "./handlers/register-options.write.ts";
 import { createRegisterVerifyHandler } from "./handlers/register-verify.write.ts";
 import { createRenameHandler } from "./handlers/rename.write.ts";
+import { passkeyStatusQuery } from "./handlers/status.query.ts";
 import { AUTH_PASSKEY_TRANSLATION_KEYS } from "./i18n.ts";
 import {
   PASSKEY_ADDED_MAIL_VARIABLES,
@@ -95,6 +96,7 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
     };
     const queries = {
       list: r.queryHandler(listPasskeysQuery),
+      status: r.queryHandler(passkeyStatusQuery),
       adminResetCount: r.queryHandler(adminResetCountQuery),
       registerConfirmation: r.queryHandler(createRegisterConfirmationQuery(config)),
     };

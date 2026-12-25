@@ -21,8 +21,6 @@ export type HelpdeskOptions = {
   readonly appVersion?: string;
   /** Default false. true requires channel-telegram and adds the `telegramChat` config key, the `send-test` handler and the forward to that chat. */
   readonly telegram?: boolean;
-  /** Screen the admin report form's Cancel button navigates to (short id or `<feature>:screen:<id>`). Default: no Cancel button. */
-  readonly reportCancelTarget?: string;
   /** Screens the sender and tenant links in the request detail header open (short id or `<feature>:screen:<id>`). Default `user-edit` and `tenant-edit`; `false` shows plain text. */
   readonly detailLinks?: {
     readonly user?: string | false;
@@ -32,6 +30,8 @@ export type HelpdeskOptions = {
   readonly adminLocale?: string;
   /** Deep link to the request in the admin, put into the notification mail and the Telegram text. Omitted: no link. */
   readonly requestLink?: (requestId: string) => string;
+  /** Where a signed-in reporter reads their request: the button in the confirmation and reply mail. */
+  readonly reporterLink?: (requestId: string) => string;
   /** Per-IP limit of the public submit. Default 5 per IP per 10 minutes. */
   readonly rateLimit?: RateLimitDeclaration;
   /** Default: 3 per email address per day. `[]` disables. */

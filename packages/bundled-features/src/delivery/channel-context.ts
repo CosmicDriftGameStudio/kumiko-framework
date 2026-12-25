@@ -23,12 +23,30 @@ import {
 } from "../renderer-foundation/index.ts";
 import { FALLBACK_LOCALE } from "../template-resolver/index.ts";
 import type { EmailAttachmentRef, RenderedPdfAttachmentRef } from "./attachment-ref.ts";
-import { DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
-import { isPlatformNotification } from "./notification-sender.ts";
+import { DELIVERY_CHANNEL_EXTENSION, DELIVERY_PLATFORM_MAIL_EXTENSION } from "./constants.ts";
+import { currentNotificationType } from "./notification-type-aliases.ts";
 import type { AttachmentOrigin, ChannelContext, RenderedMail } from "./types.ts";
 
 export function hasMailRenderer(registry: Registry): boolean {
   return collectRendererPlugins(registry).some((plugin) => plugin.kinds.includes("mail"));
+}
+
+/** True when the mail of this notification wears the look of the app's operator, not of the recipient's administration. */
+export function isPlatformNotification(registry: Registry, notificationType: string): boolean {
+  const current = currentNotificationType(registry, notificationType);
+  const entry = registry.getAllNotifications().get(current)?.catalog;
+  if (entry?.sender !== undefined) return entry.sender === "platform";
+  // Security mails are about the account at the operator, unless they go to an address without one.
+  const operatorMail =
+    (entry?.kind === "security" && entry.audience !== "address") ||
+    registry
+      .getExtensionUsages(DELIVERY_PLATFORM_MAIL_EXTENSION)
+      .some((usage) => currentNotificationType(registry, usage.entityName) === current);
+  // An app without a platform brand has no operator look to give them; its system tenant has no name.
+  return (
+    operatorMail &&
+    collectRendererPlugins(registry).some((plugin) => plugin.hasPlatformBrand === true)
+  );
 }
 
 export function createTemplateMailRenderer(

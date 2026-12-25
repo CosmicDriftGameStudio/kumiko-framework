@@ -3,6 +3,7 @@
 // when `createBillingFoundationFeature` gets a `catalog`.
 
 import { defineQueryHandler, type HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import {
   filterOfferedProviders,
@@ -30,6 +31,7 @@ import type {
   BillingPlansResult,
   BillingProviderView,
   ConsumerProtectionOptions,
+  ProviderBillingSummary,
   ResolvedBillingFoundationOptions,
 } from "../types.ts";
 
@@ -47,7 +49,9 @@ export function createBillingPlansQuery(
     access: { roles: catalog.viewRoles },
     handler: async (_query, ctx): Promise<BillingPlansResult> => {
       const base = await loadBillingPlansBase(ctx, catalog, options.now);
-      const result = await resolveProviderPlans(ctx, options, catalog, base);
+      const plans = await resolveProviderPlans(ctx, options, catalog, base);
+      const billing = await billingSummary(ctx, catalog, base);
+      const result = { ...plans, ...(billing !== undefined && { billing }) };
       const { consumerProtection } = options;
       if (!consumerProtection) return result;
       return {
@@ -61,10 +65,33 @@ export function createBillingPlansQuery(
   });
 }
 
+// The provider holds these details; a failing lookup leaves them out instead of failing the page.
+async function billingSummary(
+  ctx: HandlerContext,
+  catalog: BillingPlanCatalog,
+  base: BillingPlansBase,
+): Promise<ProviderBillingSummary | undefined> {
+  const view = base.subscriptionView;
+  if (!base.canPurchase || !view) return undefined;
+  const holder = listCatalogProviders(ctx, catalog).find((c) => c.name === view.providerName);
+  if (!holder?.plugin.retrieveBillingSummary) return undefined;
+  try {
+    return await holder.plugin.retrieveBillingSummary(ctx, {
+      providerCustomerId: view.providerCustomerId,
+      providerSubscriptionId: view.providerSubscriptionId,
+    });
+  } catch (error) {
+    ctx.obs.log?.warn("billing-foundation: retrieveBillingSummary failed", {
+      message: errorMessageOf(error),
+    });
+    return undefined;
+  }
+}
+
 // A tenant with a blocking subscription sees only the provider holding it
 // (a second provider's prices would be a checkout it cannot start); otherwise
 // every live provider is offered.
-async function resolveProviderPlans(
+export async function resolveProviderPlans(
   ctx: HandlerContext,
   options: ResolvedBillingFoundationOptions,
   catalog: BillingPlanCatalog,

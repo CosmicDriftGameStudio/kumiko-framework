@@ -1,3 +1,4 @@
+export { isTenantBoundBlockedHandler } from "../shared/index.ts";
 export type { AgentDocGap, AgentDocGapKind } from "./agent-doc-lint.ts";
 export {
   AgentDocGapKinds,

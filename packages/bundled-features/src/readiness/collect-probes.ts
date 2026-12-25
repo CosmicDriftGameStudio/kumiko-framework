@@ -9,6 +9,8 @@ export type CollectProbesOptions = {
   readonly includeSystemProbes: boolean;
   // Feature names enabled for the tenant; undefined = every mounted feature.
   readonly enabledFeatures: ReadonlySet<string> | undefined;
+  // Qualified probe names the app hides from tenant runs; system runs still check everything.
+  readonly hiddenProbes?: readonly string[];
 };
 
 export function collectProbes(
@@ -22,6 +24,9 @@ export function collectProbes(
     }
     for (const probe of Object.values(feature.probes ?? {})) {
       if (probe.scope === "system" && !options.includeSystemProbes) continue;
+      if (!options.includeSystemProbes && options.hiddenProbes?.includes(probe.qualifiedName)) {
+        continue;
+      }
       collected.push(probe);
     }
   }

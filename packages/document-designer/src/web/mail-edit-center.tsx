@@ -4,7 +4,7 @@ import {
   MAIL_DOCUMENT_BLOCKS,
   PlaceholderLineEditor,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver/web";
-import { useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
 import type { MailMetaField } from "./mail-footer.ts";
 import type { MailDraft } from "./mail-types.ts";
@@ -53,6 +53,42 @@ function MetaLine({
   );
 }
 
+export function MailPreviewTextLine({
+  draft,
+  vocabulary,
+  insert,
+  error,
+  onChange,
+}: {
+  readonly draft: MailDraft;
+  readonly vocabulary: EditorVocabulary;
+  readonly insert: InsertTargets;
+  readonly error: string | undefined;
+  readonly onChange: (patch: Partial<MailDraft>) => void;
+}): ReactNode {
+  const t = useTranslation();
+  return (
+    <MetaLine
+      label={t("documentDesigner.mail.meta.previewText")}
+      testId="mail-meta-preview-text"
+      error={error}
+      onFocusCapture={insert.markFocused("previewText")}
+    >
+      <PlaceholderLineEditor
+        id="mail-preview-text"
+        value={draft.previewText}
+        onChange={(previewText) => onChange({ previewText })}
+        variableLabels={vocabulary.labels}
+        systemVariables={vocabulary.system}
+        flat
+        placeholder={t("documentDesigner.mail.meta.previewTextPlaceholder")}
+        onEditorReady={insert.register("previewText")}
+        aria-label={t("documentDesigner.mail.meta.previewText")}
+      />
+    </MetaLine>
+  );
+}
+
 export function MailEditCenter({
   draft,
   vocabulary,
@@ -60,6 +96,7 @@ export function MailEditCenter({
   insert,
   readOnly,
   fieldErrors,
+  blockToolsHost,
   onChange,
 }: {
   readonly draft: MailDraft;
@@ -68,11 +105,13 @@ export function MailEditCenter({
   readonly insert: InsertTargets;
   readonly readOnly: boolean;
   readonly fieldErrors: Partial<Record<MailMetaField, string>>;
+  readonly blockToolsHost: HTMLElement | null;
   readonly onChange: (patch: Partial<MailDraft>) => void;
 }): ReactNode {
   const t = useTranslation();
+  const { Field } = usePrimitives();
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="mail-editor-center">
+    <div className="flex min-w-0 flex-col" data-testid="mail-editor-center">
       <MetaLine
         label={t("documentDesigner.mail.meta.subject")}
         testId="mail-meta-subject"
@@ -91,27 +130,8 @@ export function MailEditCenter({
           aria-label={t("documentDesigner.mail.meta.subject")}
         />
       </MetaLine>
-      <MetaLine
-        label={t("documentDesigner.mail.meta.previewText")}
-        testId="mail-meta-preview-text"
-        error={fieldErrors.previewText}
-        onFocusCapture={insert.markFocused("previewText")}
-      >
-        <PlaceholderLineEditor
-          id="mail-preview-text"
-          value={draft.previewText}
-          onChange={(previewText) => onChange({ previewText })}
-          variableLabels={vocabulary.labels}
-          systemVariables={vocabulary.system}
-          readOnly={readOnly}
-          flat
-          placeholder={t("documentDesigner.mail.meta.previewTextPlaceholder")}
-          onEditorReady={insert.register("previewText")}
-          aria-label={t("documentDesigner.mail.meta.previewText")}
-        />
-      </MetaLine>
       <div
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-[360px] flex-col"
         onFocusCapture={insert.markFocused("body")}
         data-testid="mail-content"
       >
@@ -128,8 +148,28 @@ export function MailEditCenter({
           resourcePreviews={resourcePreviews}
           chrome="canvas"
           renderPaper={renderMailPaper}
+          blockToolsHost={blockToolsHost}
           onEditorReady={insert.register("body")}
         />
+      </div>
+      <div
+        className="border-t bg-background px-4 py-3"
+        onFocusCapture={insert.markFocused("footerNote")}
+        data-testid="mail-footer-note"
+      >
+        <Field id="mail-footer-note" label={t("documentDesigner.mail.chrome.footerNote")}>
+          <PlaceholderLineEditor
+            id="mail-footer-note"
+            value={draft.footerNote}
+            onChange={(footerNote) => onChange({ footerNote })}
+            variableLabels={vocabulary.labels}
+            systemVariables={vocabulary.system}
+            readOnly={readOnly}
+            placeholder={t("documentDesigner.mail.chrome.footerNotePlaceholder")}
+            onEditorReady={insert.register("footerNote")}
+            aria-label={t("documentDesigner.mail.chrome.footerNote")}
+          />
+        </Field>
       </div>
     </div>
   );

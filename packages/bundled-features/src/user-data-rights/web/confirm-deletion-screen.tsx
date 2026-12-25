@@ -25,10 +25,13 @@ const CONFIRM_COPY: DeletionTokenScreenCopy = {
 
 export type ConfirmAccountDeletionScreenProps = {
   readonly title?: string;
+  /** The app's deletion grace period; names the deletion day before the confirmation. */
+  readonly gracePeriodDays?: number;
 };
 
 export function ConfirmAccountDeletionScreen({
   title,
+  gracePeriodDays,
 }: ConfirmAccountDeletionScreenProps): ReactNode {
   return (
     <DeletionTokenScreen
@@ -36,6 +39,7 @@ export function ConfirmAccountDeletionScreen({
       copy={CONFIRM_COPY}
       submitVariant="danger"
       title={title}
+      consequences={{ gracePeriodDays }}
     />
   );
 }

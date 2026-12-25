@@ -3,6 +3,7 @@ import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import * as jose from "jose";
 import * as z from "zod";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
+import { maskRecipientAddress } from "./mask-recipient-address.ts";
 import { type RestorePlan, restorePlanSchema } from "./unsubscribe-restore-plan.ts";
 
 // What the undo puts back in one tenant. Signed into the undo token: the undo form never
@@ -47,6 +48,8 @@ const addressUnsubscribeJwtPayloadSchema = z.object({
   notificationType: z.string().min(1),
   channel: z.string().min(1),
   addressHash: z.string().min(1),
+  // Shown on the confirmation page; links signed before the claim existed have none.
+  maskedAddress: z.string().optional(),
   locale: localeClaimSchema,
 });
 
@@ -173,6 +176,7 @@ export async function signAddressUnsubscribeToken(
       notificationType: payload.notificationType,
       channel: payload.channel,
       addressHash,
+      maskedAddress: maskRecipientAddress(payload.address),
       kind: "address",
       ...localeClaim(payload.locale),
     })
@@ -191,6 +195,7 @@ export type VerifiedUnsubscribe =
       readonly kind: "address";
       readonly tenantId: TenantId;
       readonly addressHash: string;
+      readonly maskedAddress?: string | undefined;
       readonly notificationType: string;
       readonly channel: string;
       readonly locale: string | undefined;
@@ -298,6 +303,7 @@ export async function verifyUnsubscribeToken(
         kind: "address",
         tenantId,
         addressHash: parsed.addressHash,
+        maskedAddress: parsed.maskedAddress,
         notificationType: parsed.notificationType,
         channel: parsed.channel,
         locale: parsed.locale,

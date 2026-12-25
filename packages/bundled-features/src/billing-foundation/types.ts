@@ -416,6 +416,11 @@ export type SubscriptionProviderPlugin = {
     ctx: HandlerContext,
     providerSubscriptionId: string,
   ) => Promise<ProviderSubscriptionSnapshot | null>;
+  /** Money details of a subscription for the "your subscription" box. */
+  readonly retrieveBillingSummary?: (
+    ctx: HandlerContext,
+    options: { readonly providerCustomerId: string; readonly providerSubscriptionId: string },
+  ) => Promise<ProviderBillingSummary>;
 };
 
 export type PlanSwitchPreview = {
@@ -523,6 +528,10 @@ export type BillingPlanCatalog<TTier extends string = string> = {
   readonly contact?: BillingPlanContactCard;
   /** App i18n key for a small note under every card's price, e.g. "plus VAT" when catalog prices are net. */
   readonly priceNoteKey?: string;
+  /** The tier that costs nothing. A tenant on it is shown that price. */
+  readonly freeTier?: string;
+  /** App i18n key saying what stops and what stays once a paid plan has ended. */
+  readonly endedNoteKey?: string;
   /** Blocks a plan whose limits the tenant's current stock exceeds: the plans query lists the
    *  reasons as `blockedReasons`, start-plan-checkout and switch-plan answer 422 `plan_does_not_fit`. */
   readonly fit?: BillingPlanFit;
@@ -713,6 +722,23 @@ export function canSwitchPlans(plugin: SubscriptionProviderPlugin | null): boole
   return plugin.createPlanSwitchSession !== undefined || canSwitchPlansInApp(plugin);
 }
 
+export type ProviderBillingSummary = {
+  readonly nextCharge?: {
+    readonly amount: number;
+    readonly currency: string;
+    readonly atIso: string;
+  };
+  readonly paymentMethod?: { readonly brand: string; readonly last4: string };
+  /** `open` means the invoice is still unpaid. */
+  readonly lastInvoice?: {
+    readonly atIso: string;
+    readonly amount: number;
+    readonly currency: string;
+    readonly open: boolean;
+  };
+  readonly cancellationReceivedAtIso?: string;
+};
+
 export type BillingPlansResult = {
   readonly enabled: boolean;
   readonly currentTier: {
@@ -732,6 +758,15 @@ export type BillingPlansResult = {
   } | null;
   readonly canPurchase: boolean;
   readonly plans: readonly BillingPlanView[];
+  /** What the provider knows about the money side. Only for callers who may purchase; every
+   *  missing detail is left out. */
+  readonly billing?: ProviderBillingSummary;
+  /** Present while a catalog trial defers the first charge of a new order. */
+  readonly firstChargeAtIso?: string;
+  /** Present only when the current tier is `catalog.freeTier`. */
+  readonly onFreeTier?: true;
+  /** Present only when `catalog.endedNoteKey` is configured. */
+  readonly endedNoteKey?: string;
   /** Present when more than one provider is offered, or the single offered
    *  provider has a `providerTexts` checkout note. `plans` above are the first
    *  entry's plans. */
@@ -753,3 +788,17 @@ declare module "@cosmicdrift/kumiko-framework/engine" {
     [SUBSCRIPTION_PROVIDER_EXTENSION]: SubscriptionProviderPlugin;
   }
 }
+
+export type PlanOffer = {
+  readonly currentTierLabelKey: string;
+  readonly plans: readonly Pick<BillingPlanView, "tier" | "labelKey" | "price">[];
+  /** Every benefit a catalog plan lists, by its `labelKey`, with the first plan in catalog
+   *  order that lists it. */
+  readonly features: readonly {
+    readonly labelKey: string;
+    readonly requiredTier: string;
+    readonly inPlan: boolean;
+  }[];
+  readonly canPurchase: boolean;
+  readonly priceNoteKey?: string;
+};

@@ -123,6 +123,9 @@ export async function buildHandlerContext(
     user,
     tz,
     locale: resolveHandlerLocale(scope),
+    ...(scope.context.accountSecurityUrl && {
+      accountSecurityUrl: scope.context.accountSecurityUrl,
+    }),
     ...dbHandles,
     ...buildObservabilityFacet(scope),
     dispatch,

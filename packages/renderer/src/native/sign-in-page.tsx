@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import { BackHandler, Platform } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type AppLink, openableLinks, SignInLinks } from "./app-links.tsx";
+import { deviceUserAgentHeader } from "./device-user-agent.ts";
 import type { EmailRequestFlow } from "./email-request.ts";
 import { EmailRequestPage } from "./email-request-page.tsx";
 import type { NativeSession } from "./native-session.ts";
@@ -93,7 +94,10 @@ function noticeOf(state: {
   if (state.passwordChanged) {
     return { testId: "login-password-changed", key: "kumiko.native.changePassword.success" };
   }
-  return state.branded ? { testId: "login-intro", key: "kumiko.native.signIn.intro" } : undefined;
+  // Android has no card, so the sentence would only repeat the title above it.
+  return state.branded && Platform.OS !== "android"
+    ? { testId: "login-intro", key: "kumiko.native.signIn.intro" }
+    : undefined;
 }
 
 function initialSignInStep(startOnSignUp: boolean, signUpEnabled: boolean): Step {
@@ -183,6 +187,7 @@ export function SignInPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [locked, setLocked] = useState(false);
+  const [wrongCredentials, setWrongCredentials] = useState(false);
   const [step, setStep] = useState<Step>(() =>
     initialSignInStep(startOnSignUp, accountActions.signUp === true),
   );
@@ -197,7 +202,14 @@ export function SignInPage({
     setBusy(true);
     setError(undefined);
     setLocked(false);
-    const outcome = await signIn({ serverUrl, email, password, locale });
+    setWrongCredentials(false);
+    const outcome = await signIn({
+      serverUrl,
+      email,
+      password,
+      locale,
+      headers: deviceUserAgentHeader(),
+    });
     if (outcome.kind === "signed-in") {
       onSignedIn(outcome.session);
       return;
@@ -214,6 +226,7 @@ export function SignInPage({
       setStep({ kind: "mfa-setup" });
     } else {
       setLocked(outcome.kind === "account-locked");
+      setWrongCredentials(outcome.kind === "wrong-credentials");
       setError(signInMessage(outcome, t));
     }
   };
@@ -296,6 +309,7 @@ export function SignInPage({
       <SignInFields>
         <SignInTextField
           testID="login-email"
+          invalid={wrongCredentials}
           label={t("kumiko.native.signIn.email")}
           value={email}
           onChangeText={setEmail}
@@ -307,6 +321,7 @@ export function SignInPage({
         />
         <SignInTextField
           testID="login-password"
+          invalid={wrongCredentials}
           label={t("kumiko.native.signIn.password")}
           value={password}
           onChangeText={setPassword}

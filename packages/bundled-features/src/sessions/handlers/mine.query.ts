@@ -4,6 +4,7 @@ import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
+import { deviceKeyOf } from "../device-key.ts";
 import { readableIp } from "../readable-ip.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import {
@@ -12,6 +13,9 @@ import {
   parseUserAgent,
   USER_AGENT_OPERATING_SYSTEMS,
 } from "../web/user-agent.ts";
+
+// A device nothing is known about; the list translates the key.
+const SESSION_UNKNOWN_DEVICE_KEY = "sessions.device.unknown";
 
 // The phone list shows this i18n key as the row's second mark; null on every other row.
 const SESSION_MINE_THIS_DEVICE_KEY = "sessions.mine.current.thisDevice";
@@ -47,6 +51,8 @@ export const mineQuery = definePagedQueryHandler({
         os: z.enum(USER_AGENT_OPERATING_SYSTEMS).nullable(),
         current: z.boolean(),
         thisDevice: z.string().nullable(),
+        // Sign-ins this row stands for; signing it out ends all of them.
+        sessionCount: z.number(),
       }),
     ),
     nextCursor: z.string().nullable(),
@@ -73,7 +79,10 @@ export const mineQuery = definePagedQueryHandler({
         ? await decryptStoredPii(r.userAgent, "userAgent", "sessions:mine")
         : r.userAgent;
       const device = parseUserAgent(userAgent);
+      const current = currentSid === r.id;
       return {
+        // The current session is never folded into another row: it cannot be signed out here.
+        deviceKey: current ? null : await deviceKeyOf(r, "sessions:mine"),
         id: r.id,
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
@@ -81,12 +90,24 @@ export const mineQuery = definePagedQueryHandler({
         ip: r.ip ? readableIp(await decryptStoredPii(r.ip, "ip", "sessions:mine")) : r.ip,
         userAgent,
         device,
-        deviceLabel: formatDeviceLabel(device),
+        deviceLabel: formatDeviceLabel(device) ?? SESSION_UNKNOWN_DEVICE_KEY,
         os: device?.os ?? null,
-        current: currentSid === r.id,
-        thisDevice: currentSid === r.id ? SESSION_MINE_THIS_DEVICE_KEY : null,
+        current,
+        thisDevice: current ? SESSION_MINE_THIS_DEVICE_KEY : null,
       };
     });
-    return { rows: decryptedRows, nextCursor: null };
+    const byDevice = new Map<string, (typeof decryptedRows)[number][]>();
+    for (const row of decryptedRows) {
+      const group = byDevice.get(row.deviceKey ?? row.id);
+      if (group) group.push(row);
+      else byDevice.set(row.deviceKey ?? row.id, [row]);
+    }
+    const deviceRows = [...byDevice.values()].map((group) => {
+      const { deviceKey: _deviceKey, ...latest } = group.reduce((newest, row) =>
+        String(row.lastSeenAt) > String(newest.lastSeenAt) ? row : newest,
+      );
+      return { ...latest, sessionCount: group.length };
+    });
+    return { rows: deviceRows, nextCursor: null };
   },
 });

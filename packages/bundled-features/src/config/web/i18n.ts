@@ -12,16 +12,15 @@ export const defaultTranslations: TranslationsByLocale = {
   en: {
     "config.secrets.delete": "Remove",
     "config.secrets.deleteConfirm":
-      "Remove this secret? Anything using it stops working, and it cannot be restored.",
+      "Remove these credentials? Anything using them stops working, and they cannot be restored.",
     "config.secrets.notSet": "Not set",
     "config.secrets.placeholder": "Enter a value",
     "config.secrets.replacePlaceholder": "Enter a new value to replace it",
-    "config.secrets.saved": "Saved",
-    "config.secrets.section": "Secrets",
+    "config.secrets.section": "Credentials",
     "config.secrets.description": "Stored encrypted. Saved values are never shown again.",
     "config.secrets.stored": "Stored: {preview}",
     "config.secrets.set": "Set",
-    "config.secrets.title": "Secrets",
+    "config.secrets.title": "Credentials",
     "config.settings.title": "Settings",
     "config.settings.system": "Platform",
     "config.settings.tenant": "Tenant",
@@ -42,6 +41,6 @@ export const defaultTranslations: TranslationsByLocale = {
     // Required by every generated screen (screenTitleKey, required-surface-keys.ts) —
     // the secrets screen has a fixed id ("secrets"), so the framework ships its
     // title translation directly instead of asking every app to declare it.
-    "screen:secrets.title": "Secrets",
+    "screen:secrets.title": "Credentials",
   },
 };

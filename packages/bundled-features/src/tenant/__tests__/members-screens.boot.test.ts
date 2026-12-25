@@ -72,22 +72,23 @@ describe("tenant members screen + handler access alignment", () => {
       return applyFormatSpec({ ...renderer }, value, translate);
     };
     expect(shown("status", "active")).toBe("Active");
-    expect(shown("roles", ["TenantAdmin", "SystemAdmin"])).toBe("Tenant Admin, Administration");
+    expect(shown("roles", ["TenantAdmin", "SystemAdmin"])).toBe("Owner, Administration");
   });
 
-  test("members screen time columns show the date without the time of day", () => {
-    const tenant = createTenantFeature();
-    const screen = tenant.screens[MEMBERS_SCREEN_ID];
-    if (screen?.type !== "projectionList")
-      throw new Error("expected members screen to be projectionList");
-    for (const field of ["createdAt", "lastSeenAt"] as const) {
+  test.each(["createdAt", "lastSeenAt"])(
+    "members screen column %s shows the date without the time of day",
+    (field) => {
+      const tenant = createTenantFeature();
+      const screen = tenant.screens[MEMBERS_SCREEN_ID];
+      if (screen?.type !== "projectionList")
+        throw new Error("expected members screen to be projectionList");
       const column = screen.columns.find(
         (c): c is Exclude<(typeof screen.columns)[number], string> =>
           typeof c !== "string" && c.field === field,
       );
       expect(column?.renderer).toEqual({ format: "date" });
-    }
-  });
+    },
+  );
 
   test("cancel-invitation row action is only visible on pending rows and cancels via TenantHandlers.cancelInvitation", () => {
     const tenant = createTenantFeature();
@@ -101,15 +102,16 @@ describe("tenant members screen + handler access alignment", () => {
     expect(rowAction.visible).toEqual({ field: "status", eq: "pending" });
   });
 
-  test("edit-roles row action is only visible on active rows and navigates to member-roles-edit", () => {
+  test("edit-roles row action is only visible on active rows and opens member-roles-edit titled with the person", () => {
     const tenant = createTenantFeature();
     const screen = tenant.screens[MEMBERS_SCREEN_ID];
     if (screen?.type !== "projectionList")
       throw new Error("expected members screen to be projectionList");
     const rowAction = screen.rowActions?.find((a) => a.id === "edit-roles");
-    if (rowAction?.kind !== "navigate") throw new Error("expected a navigate row action");
+    if (rowAction?.kind !== "drawer") throw new Error("expected a drawer row action");
     expect(rowAction.screen).toBe(MEMBER_ROLES_EDIT_SCREEN_ID);
     expect(rowAction.params).toEqual({ map: { userId: "userId", roles: "roles" } });
+    expect(rowAction.headingFields).toEqual(["name", "secondaryEmail"]);
     expect(rowAction.visible).toEqual({ field: "status", eq: "active" });
   });
 
@@ -124,10 +126,20 @@ describe("tenant members screen + handler access alignment", () => {
     if (section === undefined || !("fields" in section)) {
       throw new Error("expected member-roles-edit layout fields section");
     }
-    expect(section.fields).toEqual([{ field: "userId", readOnly: true }, "roles"]);
+    expect(section.fields).toEqual([
+      { field: "userId", visible: false },
+      {
+        field: "roles",
+        optionDescriptions: Object.fromEntries(
+          OWNER_INVITE_ROLE_OPTIONS.map((role) => [role, `tenant.members.roleHint.${role}`]),
+        ),
+      },
+    ]);
     expect(screen.fields["roles"]).toEqual({
       type: "multiSelect",
       options: [...OWNER_INVITE_ROLE_OPTIONS],
+      display: "checkboxes",
+      columns: 1,
       optionsAvailabilityQuery: TenantQueries.memberRoleAvailability,
       required: true,
     });
@@ -213,6 +225,19 @@ describe("tenant members screen + handler access alignment", () => {
     expect(screen.handler).toBe(AuthHandlers.inviteCreate);
     expect(Object.keys(screen.fields)).toEqual(["email", "role", "globalRoles"]);
     expect(screen.access).toEqual({ roles: ["SystemAdmin"] });
+  });
+
+  test("an app role is offered with its name only, so no app has to translate a sentence for it", () => {
+    const tenant = createTenantFeature({
+      inviteScreen: true,
+      assignableAppRoles: new Map([["PropertyManager", "Admin"]]),
+    });
+    const invite = tenant.screens[INVITE_CREATE_SCREEN_ID];
+    if (invite?.type !== "actionForm") throw new Error("expected actionForm");
+    const role = invite.fields["role"];
+    if (role?.type !== "select") throw new Error("expected select");
+    expect(role.options).toContain("PropertyManager");
+    expect(Object.keys(role.optionDescriptions ?? {})).toEqual(["User", "Editor", "Admin"]);
   });
 
   test("members UI handlers share access.admin (screen ⊆ handler)", () => {

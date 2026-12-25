@@ -18,10 +18,14 @@ import {
   type HandlerContext,
   type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { normalizeEmail, resolveHandlerMailLocale, unprocessable } from "../../shared/index.ts";
+import {
+  normalizeEmail,
+  recipientTimeZone,
+  resolveHandlerMailLocale,
+  unprocessable,
+} from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
 import { type AuthUserRow, parseAuthUserRow } from "../auth-user-row.ts";
 import { AUTH_EMAIL_PAYLOAD_RATE_LIMITS } from "../email-rate-limits.ts";
@@ -64,6 +68,8 @@ export type TokenRequestSpec<TName extends string, TSuccessKind extends string> 
   // mechanism instead of the flow the agent is picking between.
   readonly description: string;
   readonly defaultTtlMinutes: number;
+  // Only the unlock mail states how long the lock lasts.
+  readonly lockoutDurationMinutes?: number;
   // Feature-specific sign function. Signature matches both signResetToken
   // and signVerificationToken (thin wrappers over signed-token.ts).
   readonly sign: (
@@ -104,12 +110,6 @@ export type TokenRequestOptions = {
    *  Accept-Language) — see the locale resolution in the handler below. */
   readonly locale?: AuthMailLocale;
 };
-
-// The requester is anonymous, so ctx.tz.user is only the tenant default; the recipient's
-// own profile zone is the one the expiry should be read in.
-export function recipientTimeZone(user: AuthUserRow, fallbackTimeZone: string): string {
-  return user.timezone && isValidIanaTimeZone(user.timezone) ? user.timezone : fallbackTimeZone;
-}
 
 export function createTokenRequestHandler<TName extends string, TSuccessKind extends string>(
   spec: TokenRequestSpec<TName, TSuccessKind>,
@@ -177,6 +177,9 @@ export function createTokenRequestHandler<TName extends string, TSuccessKind ext
           timeZone: recipientTimeZone(user, ctx.tz.user),
           ...(opts.appName !== undefined && { appName: opts.appName }),
           locale,
+          ...(spec.lockoutDurationMinutes !== undefined && {
+            lockoutDurationMinutes: spec.lockoutDurationMinutes,
+          }),
           ...(spec.forwardsReturnTo &&
             event.payload.returnTo !== undefined && { returnTo: event.payload.returnTo }),
         },

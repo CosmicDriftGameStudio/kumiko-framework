@@ -81,6 +81,8 @@ export type PolicySetter =
 
 /** One channel of one category in one tenant. */
 export type SettingsChannelState = {
+  /** Some notifications of the category are on and others off on this channel. */
+  readonly partlyOn?: boolean;
   readonly channel: string;
   /** The person's own choice for the whole category on this channel, null when they never chose. */
   readonly own: DeliveryMode | null;
@@ -133,8 +135,48 @@ export type SecurityCategory = {
 
 export type TenantRef = { readonly tenantId: string; readonly tenantName: string };
 
+/** What the app adds to the notification pages (options of the delivery feature). */
+export type NotificationPageNotes = {
+  /** ISO date from which phone notifications are delivered; until then no page shows a phone switch. */
+  readonly pushStartsOn?: string;
+  /** Translation key of the one sentence about who gets alarms. */
+  readonly audienceNoteKey?: string;
+};
+
+/** The start date while phone notifications are not delivered yet, undefined from that day on. */
+export function pendingPushStart(
+  pushStartsOn: string | undefined,
+  now: Temporal.Instant,
+): string | undefined {
+  if (pushStartsOn === undefined) return undefined;
+  return Temporal.PlainDate.compare(localDay(now), Temporal.PlainDate.from(pushStartsOn)) < 0
+    ? pushStartsOn
+    : undefined;
+}
+
+export function withoutPushChannel(category: SettingsCategory): SettingsCategory {
+  return { ...category, channels: category.channels.filter((channel) => channel !== PUSH_CHANNEL) };
+}
+
+export function alarmsWithPush(
+  categories: readonly SettingsCategory[],
+): readonly SettingsCategory[] {
+  return categories.filter(
+    (category) => category.kind === "alarm" && category.channels.includes(PUSH_CHANNEL),
+  );
+}
+
+/** Whether at least one of these categories still arrives on the channel somewhere. */
+export function arrivesOn(categories: readonly SettingsCategory[], channel: string): boolean {
+  return categories.some((category) =>
+    category.perTenant.some((tenant) =>
+      tenant.channels.some((state) => state.channel === channel && state.effective !== "never"),
+    ),
+  );
+}
+
 /** Answer of delivery:query:notification-settings. */
-export type NotificationSettingsResult = {
+export type NotificationSettingsResult = NotificationPageNotes & {
   readonly currentTenantId: string;
   readonly tenants: readonly TenantRef[];
   readonly categories: readonly SettingsCategory[];
@@ -343,7 +385,9 @@ export function writeStatusOf(
 
 // An own choice under a fixed default never applied; what was in force then is the value to restore.
 function previousModeOf(state: SettingsChannelState): RequestedMode {
-  const { hasOwnChoice, own, locked, teamDefault, effective } = state;
+  const { hasOwnChoice, own, locked, teamDefault, effective, partlyOn } = state;
+  // One write cannot restore a mix; off is the side that sends nothing the person had switched off.
+  if (partlyOn === true) return "never";
   if (!hasOwnChoice) return FOLLOW_DEFAULT;
   if (own === null) return effective;
   const isBelowFixedDefault = locked && teamDefault !== null && isWeaker(own, teamDefault);

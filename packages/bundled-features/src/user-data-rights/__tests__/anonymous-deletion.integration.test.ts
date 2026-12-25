@@ -106,7 +106,7 @@ describe("requesting a deletion by email", () => {
     const request = { type: requestDeletionByEmail, payload: { email } };
     const headers = { "Accept-Language": language };
     expect((await stack.http.raw("POST", "/api/write", request, headers)).status).toBe(200);
-    expect(sent.map((mail) => mail.subject)).toEqual([`${APP_NAME} — ${subject}`]);
+    expect(sent.map((mail) => mail.subject)).toEqual([`${APP_NAME}: ${subject}`]);
   });
 });
 

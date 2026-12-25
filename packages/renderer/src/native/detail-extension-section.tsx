@@ -88,6 +88,11 @@ function ExtensionSectionFrame({
   );
 }
 
+function isHiddenInNativeApp({ component }: ExtensionSection): boolean {
+  const { native } = component;
+  return typeof native === "object" && native !== null && "hideInNativeApp" in native;
+}
+
 // A section with actions or a description needs its card; only a bare titled one can be a plain row.
 function hintValueOf(
   section: ExtensionSection,
@@ -116,6 +121,7 @@ export function DetailExtensionSection({
   const hint = useExtensionSectionHint(name, section.component);
   const recordId = record["id"];
   const { reload } = model;
+  if (isHiddenInNativeApp(section)) return null;
   if (Component === undefined) return <ReportGap name="ProjectionDetail extension" />;
   // A note for the web is a value row in Settings' style: the title left, the value right, the note as the group's footnote.
   const shown = system ? hintValueOf(section, hint) : undefined;

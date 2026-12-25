@@ -45,7 +45,7 @@ export type LoginScreenProps = {
    *  `null` hides the link deliberately. */
   readonly forgotPasswordHref?: string | null;
   /** Optional href to RequestAccountUnlockScreen. When set, an
-   *  account_locked login error renders an "Unlock account?" link inline —
+   *  "Account locked?" link sits under the password field —
    *  the account-lockout escape hatch, since forgotPasswordHref does NOT
    *  help here: the lockout gate blocks login before password verify even
    *  runs, so it also blocks the post-reset login. Apps without
@@ -120,6 +120,7 @@ function PasswordLoginForm({
   submitting,
   submitLabel,
   onSubmit,
+  passwordHelp,
   children,
 }: {
   readonly email: string;
@@ -130,6 +131,7 @@ function PasswordLoginForm({
   readonly submitting: boolean;
   readonly submitLabel: string;
   readonly onSubmit: (e?: FormEvent) => void;
+  readonly passwordHelp: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const t = useTranslation();
@@ -160,6 +162,7 @@ function PasswordLoginForm({
           autoComplete="current-password"
         />
       </Field>
+      {passwordHelp}
       {children}
       <Button type="submit" loading={submitting} disabled={submitting}>
         {submitting ? t("auth.login.submitting") : submitLabel}
@@ -174,27 +177,28 @@ function PasskeyErrorNotice({ error }: { readonly error: LoginFailure }): ReactN
   return <AuthNotice tone="error">{t(key, params)}</AuthNotice>;
 }
 
-// With self-signup a first-time visitor has no account yet, so no password mail would reach them.
-function ForgotPasswordLinks({
-  href,
+// The ways out when the password does not work, right under the field. With self-signup a
+// first-time visitor has no account yet, so no password mail would reach them.
+function PasswordHelpLinks({
+  forgotHref,
+  unlockHref,
   offersFirstTime,
 }: {
-  readonly href: string;
+  readonly forgotHref: string | null;
+  readonly unlockHref: string | null;
   readonly offersFirstTime: boolean;
 }): ReactNode {
   const t = useTranslation();
   const { Link } = usePrimitives();
+  if (forgotHref === null && unlockHref === null) return null;
   return (
-    <>
-      <Link href={href} variant="muted" className="self-center">
-        {t("auth.login.forgotPassword")}
-      </Link>
-      {offersFirstTime && (
-        <Link href={appendFirstTimeFlag(href)} variant="muted" className="self-center">
-          {t("auth.login.firstTime")}
-        </Link>
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {forgotHref !== null && <Link href={forgotHref}>{t("auth.login.forgotPassword")}</Link>}
+      {forgotHref !== null && offersFirstTime && (
+        <Link href={appendFirstTimeFlag(forgotHref)}>{t("auth.login.firstTime")}</Link>
       )}
-    </>
+      {unlockHref !== null && <Link href={unlockHref}>{t("auth.login.unlockAccount")}</Link>}
+    </div>
   );
 }
 
@@ -348,9 +352,6 @@ function LoginScreenBody({
           </Button>
         </HintedAction>
       )}
-      {forgotHref !== null && (
-        <ForgotPasswordLinks href={forgotHref} offersFirstTime={signupHref === undefined} />
-      )}
     </>
   );
 
@@ -384,6 +385,13 @@ function LoginScreenBody({
           submitting={submitting}
           submitLabel={submitLabel ?? t("auth.login.submit")}
           onSubmit={onSubmit}
+          passwordHelp={
+            <PasswordHelpLinks
+              forgotHref={forgotHref}
+              unlockHref={unlockHref}
+              offersFirstTime={signupHref === undefined}
+            />
+          }
         >
           {session.signedOutReason === "session-ended" && (
             <AuthNotice tone="info">{t("auth.login.sessionEnded")}</AuthNotice>
@@ -392,7 +400,6 @@ function LoginScreenBody({
             error={error}
             showResend={email.trim().length > 0 && email === failedLoginEmail}
             resend={resend}
-            unlockHref={unlockHref}
           />
         </PasswordLoginForm>
       )}

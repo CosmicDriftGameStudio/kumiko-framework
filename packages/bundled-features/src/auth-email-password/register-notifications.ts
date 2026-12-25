@@ -8,6 +8,7 @@ import {
   NOTICE_MAIL_VARIABLES,
   passwordlessSignupActivationLocalizedTemplate,
   SIGNUP_ACTIVATION_MAIL_VARIABLES,
+  UNLOCK_MAIL_VARIABLES,
 } from "./mail-notifications.ts";
 
 const LOGIN_CODE_MINUTES = 10;
@@ -54,7 +55,7 @@ export function registerAuthNotifications(
       channels: { email: "on" },
       timeToLiveMinutes: LINK_MINUTES,
     },
-    variables: AUTH_MAIL_VARIABLES,
+    variables: UNLOCK_MAIL_VARIABLES,
     localizedTemplate: authMailLocalizedTemplate("accountUnlock"),
   });
   r.notification({

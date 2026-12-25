@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, Text, View, type ViewProps } from "react-native";
 import { useArrange, useArrangeParentId } from "../app/arrange-context.tsx";
 import { useTranslation } from "../i18n.tsx";
@@ -13,6 +13,9 @@ import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+
+/** Handles and the hint show only while the user is sorting; the list's menu starts that. */
+export const ArrangeModeContext = createContext(false);
 
 const CARD_GAP = 13;
 const CARD_INSET = 16;
@@ -151,7 +154,8 @@ export function ArrangeHandle({
   const arrange = useArrange();
   const board = useArrangeBoard();
   const parentId = useArrangeParentId();
-  if (arrange === undefined || board === undefined) return null;
+  const sorting = useContext(ArrangeModeContext);
+  if (!sorting || arrange === undefined || board === undefined) return null;
   const row = { id: rowId, parentId, label: title };
   const handle = (
     <View
@@ -328,8 +332,9 @@ export function ArrangeSpacer(): ReactNode {
 
 export function ArrangeHint(): ReactNode {
   const styles = useThemedStyles(arrangeStyles);
+  const sorting = useContext(ArrangeModeContext);
   const hint = useArrange()?.hint;
-  const hasRowsToSort = useHasRowsToSort();
+  const hasRowsToSort = useHasRowsToSort() && sorting;
   return hint === undefined || !hasRowsToSort ? (
     <View style={styles.noHint} />
   ) : (

@@ -1,15 +1,13 @@
 import { PreviewPane, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { ModeSwitch } from "@cosmicdrift/kumiko-renderer/web";
+import { CollapsibleSection, ModeSwitch } from "@cosmicdrift/kumiko-renderer/web";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import type { EditorOrigin } from "./editor-header.tsx";
-import { EditorBody, EditorInfoBar } from "./editor-shell.tsx";
 import {
   isMailPreview,
   MailPreviewViewContext,
   type PreviewFormat,
   type PreviewWidth,
 } from "./mail-preview-renderer.tsx";
-import { PreviewSide, type TestMailControls } from "./mail-preview-side.tsx";
+import { PreviewSide, type TestMailControls, TestMailSend } from "./mail-preview-side.tsx";
 import type { MailPreview, MailValidation, PickedValues } from "./mail-types.ts";
 import type { OwnAddress } from "./use-own-address.ts";
 
@@ -39,11 +37,10 @@ export function MailPreviewMode({
   locale,
   fromName,
   own,
-  controls,
-  origin,
   testMail,
   picked,
   onPick,
+  resourcesKey,
 }: {
   readonly picked: PickedValues | null;
   readonly onPick: (values: PickedValues) => void;
@@ -53,9 +50,9 @@ export function MailPreviewMode({
   readonly locale: string;
   readonly fromName: string;
   readonly own: OwnAddress;
-  readonly controls: ReactNode;
-  readonly origin: EditorOrigin | null;
   readonly testMail: TestMailControls;
+  /** The server reads attachments from the stored row, so the payload alone misses a changed one. */
+  readonly resourcesKey: string;
 }): ReactNode {
   const t = useTranslation();
   const [format, setFormat] = useState<PreviewFormat>("html");
@@ -68,73 +65,66 @@ export function MailPreviewMode({
   const view = useMemo(() => ({ format, width, fromName, own }), [format, width, fromName, own]);
 
   return (
-    <>
-      <EditorInfoBar
-        tone="muted"
-        testId="mail-preview-bar"
-        origin={origin}
-        controls={controls}
-        links={
-          <>
-            <ModeSwitch<PreviewFormat>
-              value={format}
-              onChange={setFormat}
-              ariaLabel={t("documentDesigner.mail.preview.formatSwitch")}
-              testId="mail-preview-format"
-              options={[
-                { value: "html", label: t("documentDesigner.mail.preview.html") },
-                { value: "text", label: t("documentDesigner.mail.preview.text") },
-              ]}
-            />
-            <ModeSwitch<PreviewWidth>
-              value={width}
-              onChange={setWidth}
-              ariaLabel={t("documentDesigner.mail.preview.widthSwitch")}
-              testId="mail-preview-width"
-              options={[
-                { value: "desktop", label: t("documentDesigner.mail.preview.desktop") },
-                { value: "mobile", label: t("documentDesigner.mail.preview.mobile") },
-              ]}
-            />
-          </>
-        }
-      >
-        {layoutText(t, preview)}
-      </EditorInfoBar>
-      <EditorBody
-        testId="mail-editor-preview"
-        center={
-          <MailPreviewViewContext.Provider value={view}>
-            <PreviewPane
-              target="mail"
-              content={payload.content}
-              editFormat="document"
-              variables={payload.variables ?? {}}
-              subject={{
-                kind: "template",
-                templateKind: payload.kind,
-                slug: payload.slug,
-                locale: payload.locale,
-                meta: payload.meta,
-                variableSchema: payload.variableSchema,
-              }}
-              onResult={onResult}
-            />
-          </MailPreviewViewContext.Provider>
-        }
-        right={
-          <PreviewSide
-            preview={preview}
-            validation={validation}
-            slug={slug}
-            locale={locale}
-            own={own}
-            testMail={testMail}
-            picked={picked}
-            onPick={onPick}
+    <div className="space-y-3 p-3">
+      <TestMailSend testMail={testMail} />
+      <div className="flex min-h-[560px] flex-col overflow-hidden rounded-lg border bg-muted">
+        <MailPreviewViewContext.Provider value={view}>
+          <PreviewPane
+            key={resourcesKey}
+            target="mail"
+            content={payload.content}
+            editFormat="document"
+            variables={payload.variables ?? {}}
+            subject={{
+              kind: "template",
+              templateKind: payload.kind,
+              slug: payload.slug,
+              locale: payload.locale,
+              meta: payload.meta,
+              variableSchema: payload.variableSchema,
+            }}
+            onResult={onResult}
           />
-        }
-      />
-    </>
+        </MailPreviewViewContext.Provider>
+      </div>
+      <CollapsibleSection
+        title={t("documentDesigner.mail.more.preview")}
+        testId="mail-more-preview"
+      >
+        <div className="flex flex-wrap items-center gap-3 pb-3">
+          <ModeSwitch<PreviewFormat>
+            value={format}
+            onChange={setFormat}
+            ariaLabel={t("documentDesigner.mail.preview.formatSwitch")}
+            testId="mail-preview-format"
+            options={[
+              { value: "html", label: t("documentDesigner.mail.preview.html") },
+              { value: "text", label: t("documentDesigner.mail.preview.text") },
+            ]}
+          />
+          <ModeSwitch<PreviewWidth>
+            value={width}
+            onChange={setWidth}
+            ariaLabel={t("documentDesigner.mail.preview.widthSwitch")}
+            testId="mail-preview-width"
+            options={[
+              { value: "desktop", label: t("documentDesigner.mail.preview.desktop") },
+              { value: "mobile", label: t("documentDesigner.mail.preview.mobile") },
+            ]}
+          />
+          <span className="text-xs text-muted-foreground">{layoutText(t, preview)}</span>
+        </div>
+        <PreviewSide
+          preview={preview}
+          validation={validation}
+          slug={slug}
+          locale={locale}
+          own={own}
+          testMail={testMail}
+          picked={picked}
+          onPick={onPick}
+        />
+      </CollapsibleSection>
+    </div>
   );
 }

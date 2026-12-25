@@ -111,6 +111,12 @@ describe("useTranslation — lookup order", () => {
     const { result } = renderHook(() => useTranslation(), { wrapper: wrap(resolver) });
     expect(result.current("missing.key")).toBe("missing.key");
   });
+  test("fills a bare {name} template that is no key", () => {
+    const resolver = createStaticLocaleResolver({ locale: "de" });
+    const { result } = renderHook(() => useTranslation(), { wrapper: wrap(resolver) });
+    expect(result.current("{email}", { email: "jonas@acme.example" })).toBe("jonas@acme.example");
+    expect(result.current("{email}")).toBe("{email}");
+  });
   test("interpolates {param}-placeholders from params arg", () => {
     const resolver = createStaticLocaleResolver({ locale: "de" });
     const bundles: TranslationsByLocale[] = [{ de: { greet: "Hallo {name}!" } }];

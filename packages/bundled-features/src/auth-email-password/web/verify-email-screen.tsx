@@ -7,7 +7,7 @@
 import { useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
 import { confirmEmailChange, verifyEmail } from "./auth-client.ts";
-import { useUrlToken } from "./auth-form-primitives.tsx";
+import { ADDRESS_MARKER, useUrlToken } from "./auth-form-primitives.tsx";
 import { EMAIL_CHANGE_TOKEN_PREFIX } from "./constants.ts";
 import { TokenConfirmScreen } from "./token-confirm-screen.tsx";
 
@@ -35,12 +35,12 @@ export function VerifyEmailScreen({
         loginHref={loginHref}
         confirm={confirmEmailChange}
         labels={{
-          errorTitle: t("auth.confirmEmailChange.errorTitle"),
-          missingToken: t("auth.verifyEmail.missingToken"),
+          errorTitle: t("auth.linkUnusable.title"),
+          missingToken: t("auth.linkUnusable.incomplete"),
           goToLogin: t("auth.confirmEmailChange.continue"),
           verifying: t("auth.verifyEmail.verifying"),
           successTitle: t("auth.confirmEmailChange.successTitle"),
-          successBody: t("auth.confirmEmailChange.successBody"),
+          successBody: t("auth.confirmEmailChange.successBody", { email: ADDRESS_MARKER }),
           errorBody: t("auth.confirmEmailChange.errorBody"),
           signIn: {
             title: t("auth.confirmEmailChange.signInTitle"),
@@ -63,8 +63,8 @@ export function VerifyEmailScreen({
       loginHref={loginHref}
       confirm={verifyEmail}
       labels={{
-        errorTitle: t("auth.verifyEmail.errorTitle"),
-        missingToken: t("auth.verifyEmail.missingToken"),
+        errorTitle: t("auth.linkUnusable.title"),
+        missingToken: t("auth.linkUnusable.incomplete"),
         goToLogin: t("auth.verifyEmail.goToLogin"),
         verifying: t("auth.verifyEmail.verifying"),
         successTitle: t("auth.verifyEmail.successTitle"),

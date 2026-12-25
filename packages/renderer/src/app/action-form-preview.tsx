@@ -18,6 +18,7 @@ import type { Translate } from "../headless/index.ts";
 import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
 import { useDebouncedValue } from "../hooks/use-debounced-value.ts";
 import { useQuery } from "../hooks/use-query.ts";
+import { useInsideDrawer } from "../inside-drawer.ts";
 import { usePrimitives } from "../primitives.tsx";
 import {
   fieldsOutOfReach,
@@ -101,11 +102,15 @@ function DockedPreview({ children }: { readonly children: ReactNode }): ReactNod
 // Sticky keeps its own room in the scroll flow, so the last field still scrolls clear above it.
 function StickyDock({ children }: { readonly children: ReactNode }): ReactNode {
   const { Card } = usePrimitives();
+  // A drawer is painted in the card colour, a screen in the page colour.
+  const surface = useInsideDrawer()
+    ? "bg-card shadow-[0_1.25rem_0_var(--color-card)]"
+    : "bg-background shadow-[0_1.25rem_0_var(--color-background)]";
   return (
     <Card
       options={{ framed: false, padded: false }}
       // The shadow paints over the scroll area's bottom inset, where the list would show through.
-      className="sticky bottom-0 z-10 mt-auto! mb-0! shrink-0 bg-background shadow-[0_1.25rem_0_var(--color-background)]"
+      className={`sticky bottom-0 z-10 mt-auto! mb-0! shrink-0 ${surface}`}
       testId="action-form-preview-dock"
     >
       {children}

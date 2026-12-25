@@ -25,6 +25,9 @@ const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
   "sidebar-left": "▯",
   "more-horizontal": "…",
   "more-vertical": "⋮",
+  eye: "◉",
+  "eye-off": "◎",
+  "alert-circle-fill": "⚠",
 };
 
 const styles = StyleSheet.create({ glyph: { textAlign: "center" } });

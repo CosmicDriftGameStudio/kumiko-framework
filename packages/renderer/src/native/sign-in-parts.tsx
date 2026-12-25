@@ -95,7 +95,11 @@ export const signInStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  error: { fontSize: 14, lineHeight: 20 },
+  error: { flexShrink: 1, fontSize: 14, lineHeight: 20 },
+  errorRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  revealBox: { justifyContent: "center" },
+  revealInput: { paddingRight: 48 },
+  reveal: { position: "absolute", right: 12 },
   notice: { fontSize: 14, lineHeight: 20 },
 });
 
@@ -131,7 +135,14 @@ const brandedStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  backAndroid: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  // The negative margin puts the arrow's glyph, not its 48dp target, on the edge of logo and fields.
+  backAndroid: {
+    width: 48,
+    height: 48,
+    marginLeft: -12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   brandSlot: { alignItems: "flex-start" },
   card: { borderWidth: 1, borderRadius: 22, paddingVertical: 24, paddingHorizontal: 20, gap: 14 },
   cardTitle: { fontSize: 30, fontWeight: "700" },
@@ -192,7 +203,7 @@ type SignInAction = {
 
 type SignInFrameProps = {
   readonly title: string;
-  readonly notice?: { readonly testId: string; readonly text: string } | undefined;
+  readonly notice?: { readonly testId: string; readonly text: ReactNode } | undefined;
   readonly error: string | undefined;
   readonly back?: SignInAction | undefined;
   readonly footer?: ReactNode;
@@ -242,7 +253,7 @@ export function useIsSystemSignIn(): boolean {
   return branded && isSystemLook(colors);
 }
 
-function FrameMessages({
+export function FrameMessages({
   notice,
   error,
   noticeStyle,
@@ -258,13 +269,16 @@ function FrameMessages({
         </Text>
       )}
       {error === undefined ? null : (
-        <Text
-          style={inkStyle(colors, colors.destructive, signInStyles.error)}
-          testID="login-error"
-          accessibilityRole="alert"
-        >
-          {error}
-        </Text>
+        <View style={signInStyles.errorRow}>
+          <ControlSymbol name="alert-circle-fill" size={18} color={colors.destructive} />
+          <Text
+            style={inkStyle(colors, colors.destructive, signInStyles.error)}
+            testID="login-error"
+            accessibilityRole="alert"
+          >
+            {error}
+          </Text>
+        </View>
       )}
     </>
   );
@@ -280,10 +294,12 @@ export function BrandedCard({
   const colors = useNativeTheme();
   // A screen header that owns the title already says it.
   const titledByHeader = useContext(ScreenHeaderContext)?.setTitle !== undefined;
+  // Android stands logo, title and fields on one edge, without a card around them.
+  const plain = isSystemLook(colors) || Platform.OS === "android";
   return (
     <View
       style={
-        isSystemLook(colors)
+        plain
           ? brandedStyles.cardPlain
           : [brandedStyles.card, { backgroundColor: colors.card, borderColor: colors.borderRow }]
       }
@@ -386,7 +402,7 @@ function BrandedSignInFrame({
   const panes = [mainPane, stackedAside || twoPane ? asidePane : null];
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
-      {look.backdrop}
+      {Platform.OS === "android" ? null : look.backdrop}
       <ScrollView
         style={brandedStyles.scroll}
         contentContainerStyle={[
@@ -489,6 +505,36 @@ export function useCardStyle(): ViewStyle[] {
 const DISABLED_FILL_SHARE = 0.12;
 const DISABLED_LABEL_SHARE = 0.38;
 
+/** The eye of a password field: shows what was typed. */
+function RevealButton({
+  testId,
+  shown,
+  onPress,
+  style,
+}: {
+  readonly testId: string;
+  readonly shown: boolean;
+  readonly onPress: () => void;
+  readonly style?: StyleProp<ViewStyle>;
+}): ReactNode {
+  const colors = useNativeTheme();
+  const t = useTranslation();
+  return (
+    <Pressable
+      role="button"
+      testID={testId}
+      accessibilityLabel={t(
+        shown ? "kumiko.native.signIn.hidePassword" : "kumiko.native.signIn.showPassword",
+      )}
+      hitSlop={LINK_HIT_SLOP}
+      onPress={onPress}
+      style={style}
+    >
+      <ControlSymbol name={shown ? "eye-off" : "eye"} size={22} color={colors.mutedForeground} />
+    </Pressable>
+  );
+}
+
 /** One input of the sign-in: a row of the grouped card, or on Android an outlined field with a floating label. */
 export function SignInTextField({
   label,
@@ -496,25 +542,51 @@ export function SignInTextField({
   style,
   labelAction,
   hint,
+  invalid = false,
+  secureTextEntry,
   ...input
 }: TextInputProps & {
   readonly label: string;
   readonly value: string;
-  /** Branded look only: a link at the right of the label, e.g. "Forgot password?". */
+  /** A link for this field, e.g. "Forgot password?": beside the label (branded look) or below the outlined field (Android). */
   readonly labelAction?: SignInAction;
-  /** Branded look only: a quiet line under the field. */
+  /** A quiet line under the field. */
   readonly hint?: string;
+  /** Marks the field the error above the form is about. */
+  readonly invalid?: boolean;
 }): ReactNode {
   const colors = useNativeTheme();
   const labelId = useId();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const branded = useIsBrandedSignIn();
+  const [shown, setShown] = useState(false);
   const fieldProps = {
     ...input,
     value,
     accessibilityLabel: label,
     selectionColor: colors.primary,
+    secureTextEntry: secureTextEntry === true && !shown,
+    ...(invalid && { "aria-invalid": true }),
   };
+  const textColor = invalid ? colors.destructive : colors.foreground;
+  const reveal =
+    secureTextEntry === true ? (
+      <RevealButton
+        testId={`${input.testID}-reveal`}
+        shown={shown}
+        onPress={() => setShown(!shown)}
+        style={Platform.OS === "android" && !branded ? undefined : signInStyles.reveal}
+      />
+    ) : null;
+  const withReveal = (field: ReactNode): ReactNode =>
+    reveal === null ? (
+      field
+    ) : (
+      <View style={signInStyles.revealBox}>
+        {field}
+        {reveal}
+      </View>
+    );
   if (branded && !isSystemLook(colors)) {
     return (
       <View style={brandedStyles.field}>
@@ -535,19 +607,22 @@ export function SignInTextField({
             </Pressable>
           )}
         </View>
-        <TextInput
-          {...fieldProps}
-          style={[
-            brandedStyles.input,
-            {
-              color: colors.foreground,
-              backgroundColor: colors.card,
-              borderColor: colors.borderStrong,
-            },
-            fontFamilyStyle(colors.fontFamily),
-            style,
-          ]}
-        />
+        {withReveal(
+          <TextInput
+            {...fieldProps}
+            style={[
+              brandedStyles.input,
+              reveal !== null && signInStyles.revealInput,
+              {
+                color: colors.foreground,
+                backgroundColor: colors.card,
+                borderColor: invalid ? colors.destructive : colors.borderStrong,
+              },
+              fontFamilyStyle(colors.fontFamily),
+              style,
+            ]}
+          />,
+        )}
         {hint === undefined ? null : (
           <Text style={inkStyle(colors, colors.mutedForeground, brandedStyles.hint)}>{hint}</Text>
         )}
@@ -555,13 +630,17 @@ export function SignInTextField({
     );
   }
   if (Platform.OS !== "android") {
-    const field = (
+    const field = withReveal(
       <TextInput
         {...fieldProps}
         placeholder={label}
-        placeholderTextColor={colors.mutedForeground}
-        style={[...inkStyle(colors, colors.foreground, signInStyles.input), style]}
-      />
+        placeholderTextColor={invalid ? colors.destructive : colors.mutedForeground}
+        style={[
+          ...inkStyle(colors, textColor, signInStyles.input),
+          reveal !== null && signInStyles.revealInput,
+          style,
+        ]}
+      />,
     );
     if (hint === undefined) return field;
     return (
@@ -573,9 +652,9 @@ export function SignInTextField({
       </View>
     );
   }
-  return (
+  const outlined = (
     <AndroidOutlinedField
-      chrome={{ shape: "line", label, labelId, required: false, hasError: false, outlined: true }}
+      chrome={{ shape: "line", label, labelId, required: false, hasError: invalid, outlined: true }}
       filled={value !== ""}
       onPress={() => inputRef.current?.focus()}
     >
@@ -584,7 +663,20 @@ export function SignInTextField({
         ref={inputRef}
         style={[...inkStyle(colors, colors.foreground, signInStyles.inputAndroid), style]}
       />
+      {reveal}
     </AndroidOutlinedField>
+  );
+  if (hint === undefined && labelAction === undefined) return outlined;
+  return (
+    <View>
+      {outlined}
+      {hint === undefined ? null : (
+        <Text style={inkStyle(colors, colors.mutedForeground, brandedStyles.fieldHint)}>
+          {hint}
+        </Text>
+      )}
+      {labelAction === undefined ? null : <LinkButton {...labelAction} />}
+    </View>
   );
 }
 

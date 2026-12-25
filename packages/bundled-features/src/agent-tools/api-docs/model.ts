@@ -16,7 +16,6 @@ export type ApiDocsHandler = {
   readonly description: LocalizedText;
   /** `undefined` when the input schema has no JSON Schema form. */
   readonly inputSchema: Readonly<Record<string, unknown>> | undefined;
-  readonly excludedFields: readonly string[];
   readonly fieldLabels: Readonly<Record<string, LocalizedText>>;
   readonly example: ApiExampleFile | undefined;
 };
@@ -30,7 +29,7 @@ export type ApiDocsScopeHandler = {
 
 export type ApiDocsScope = {
   readonly domain: string;
-  readonly label: string;
+  readonly label: LocalizedText;
   /** Read handlers always; write handlers only when the domain declares a write level. */
   readonly handlers: readonly ApiDocsScopeHandler[];
   readonly hasWriteLevel: boolean;

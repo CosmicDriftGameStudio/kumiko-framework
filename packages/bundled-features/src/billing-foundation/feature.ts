@@ -85,6 +85,7 @@ import { createBillingPlansQuery } from "./handlers/billing-plans.query.ts";
 import { createCheckoutSessionHandler } from "./handlers/create-checkout-session.write.ts";
 import { createPortalSessionHandler } from "./handlers/create-portal-session.write.ts";
 import { listSubscriptionsQuery } from "./handlers/list-subscriptions.query.ts";
+import { createPlanOfferQuery } from "./handlers/plan-offer.query.ts";
 import { createPlanSwitchPreviewQuery } from "./handlers/plan-switch-preview.query.ts";
 import { createProcessEventHandler } from "./handlers/process-event.write.ts";
 import { processPaymentEventHandler } from "./handlers/process-payment-event.write.ts";
@@ -250,6 +251,7 @@ export function createBillingFoundationFeature<TTier extends string = string>(
       if (widened.catalog) {
         const { catalog } = widened;
         r.queryHandler(createBillingPlansQuery(widened, catalog));
+        r.queryHandler(createPlanOfferQuery(widened, catalog));
         r.queryHandler(createPlanSwitchPreviewQuery(catalog));
         r.writeHandler(createStartPlanCheckoutHandler(widened, catalog));
         r.defineEvent(PLAN_SWITCH_REQUESTED_EVENT_SHORT, planSwitchRequestedPayloadSchema, {

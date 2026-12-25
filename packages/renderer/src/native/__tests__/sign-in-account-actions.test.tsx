@@ -212,3 +212,26 @@ describe("SignInPage links", () => {
     expect(requests[0]).toContain('"marketingConsent":true');
   });
 });
+
+describe("SignInPage password and legal text", () => {
+  test("the eye shows the typed password and hides it again", async () => {
+    render(page({}));
+    const user = userEvent.setup();
+    const password = screen.getByTestId("login-password");
+    expect(password.getAttribute("type")).toBe("password");
+    await user.click(screen.getByTestId("login-password-reveal"));
+    expect(screen.getByTestId("login-password").getAttribute("type")).not.toBe("password");
+    await user.click(screen.getByTestId("login-password-reveal"));
+    expect(screen.getByTestId("login-password").getAttribute("type")).toBe("password");
+  });
+
+  test("a legal page named in the sign-up sentence is tappable inside it", async () => {
+    const links = [{ label: "your password", url: "https://srv.test/terms" }];
+    render(page({ accountActions: { signUp: true }, links }));
+    await userEvent.setup().click(screen.getByTestId("login-sign-up"));
+    expect(screen.getByTestId("text-link").textContent).toBe("your password");
+    expect(screen.getByTestId("email-request-intro").textContent).toBe(
+      "We send you a link to set your password.",
+    );
+  });
+});

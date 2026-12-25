@@ -140,6 +140,7 @@ type PreviewLoginConfig = {
 type RateLimitReservation = {
   allowed: boolean;
   window: string;
+  retryAfterSeconds?: number;
 };
 type SessionChecker = AuthSessionChecker;
 type SessionCreator = (user: SessionUser, meta: SessionMetadata) => Promise<string>;
@@ -2239,6 +2240,7 @@ type DataTableViewOptions = {
   minWidths?: DataTableColumnWidths; // Present together with `widths`; every column has an entry (px).
   onWidthChange?: (field: string, width: number, others?: DataTableColumnWidths) => void; // `others` holds the on-screen widths of columns that had no entry or are stretched past it; they replace the entries.
   keyboardNavigation?: boolean;
+  menuHidden?: boolean; // The view still applies, only its menu button is left out.
   groupBy?: DataTableGroupByChoice; // Present: the view menu has a "group by" section.
   viewIsDefault: boolean; // False once columns, order or density differ from the screen default.
   onViewReset: () => void;
@@ -3016,6 +3018,7 @@ type CopyButtonProps = { // Copies `text` to the clipboard; the label flips to `
   variant?: "primary" | "secondary" | "ghost"; // "ghost" is the frameless button beside a main action.
   className?: string; // Layout extras, merged via cn().
   testId?: string;
+  onCopied?: () => void; // Fires once the clipboard holds `text`, never after a refused write.
 };
 type EmptyStateIcon = "unavailable" | "not-found"; // Semantic picture of an `EmptyState`; each platform maps it to its own icon, so platform-neutral code never imports an icon library.
 type EmptyStateProps = { // Calm centered "nothing here" page: icon in a soft circle, title, one explanation and the way out as `actions`.
@@ -3050,6 +3053,7 @@ type SecretRevealProps = { // One-time secret reveal — mint-form confirm phase
   copyLabel: string;
   copiedLabel: string;
   testId?: string;
+  onCopied?: (value: string) => void; // Fires with the text that reached the clipboard: by a value's copy control, or (web) selected and copied by hand.
 };
 type SecretRevealValue = { // One revealed value on a `secretMint` screen's confirm phase.
   label: string;
@@ -3779,6 +3783,7 @@ type ConfigMask = {
   section?: string; // i18n key of a section title: keys sharing it form their own titled section on the generated settings screen, after the untitled-by-mask keys.
   multiline?: true; // Only for type "text": the generated settings screen shows a multi-line input, so values such as an address or a list of names keep their line breaks.
   preview?: ConfigEditPreview; // A live preview card beside the generated settings screen; one key per screen is enough.
+  actions?: ConfigEditAction[]; // Buttons on the generated settings screen (see `configEdit` `actions`).
 };
 type ConfigSeedDef = {
   key: string;
@@ -5864,6 +5869,7 @@ type EditWriteFormShared = EditSectionShared & {
   icon?: IconKey;
   fieldDefs: Readonly<Record<string, FieldDefinition>>; // Field-type map for this section's own form — same shape as `ActionFormScreenDefinition.fields`.
   uploadEntity?: string; // Entity whose file fields of the same name this form's file fields upload as, so a handler saving them through that entity's executor binds the upload.
+  uploadScreen?: string; // Instead of `uploadEntity`: the QN of an actionForm screen whose file fields of the same name the uploads stay pending under, for a handler that takes them over itself.
   fields: EditFieldSpec[]; // Rendered fields, in order — same shape as `EditFieldsSection.fields`.
   actions?: RowAction[]; // Rendered top-right in the section's Card title row — same navigate/drawer/writeHandler dispatch as `ProjectionDetailScreenDefinition.actions`, evaluated against the same record.
 };

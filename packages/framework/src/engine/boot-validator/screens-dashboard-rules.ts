@@ -146,6 +146,11 @@ export const DASHBOARD_RULES = {
     summary: "A panel fallback screen has no visibleWhen of its own.",
     fix: "Embed a fallback screen without visibleWhen.",
   },
+  panelRowWithoutHead: {
+    id: "dashboard/panel-row-without-head",
+    summary: "Every folding row has a screen panel with an actionLabel, or its panels never show.",
+    fix: "Add collapsed.actionLabel to one screen panel of the row.",
+  },
   textPanelEmpty: {
     id: "dashboard/text-panel-empty",
     summary: "A text panel declares at least one block or a query.",

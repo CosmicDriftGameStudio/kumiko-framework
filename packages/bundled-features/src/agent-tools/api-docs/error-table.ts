@@ -34,14 +34,17 @@ export function documentedErrorRows(
   );
 }
 
-export function errorMeaningTable(texts: ApiDocsTexts, columns: string): string {
+export function errorMeaningTable(
+  texts: ApiDocsTexts,
+  columns: string,
+  only?: readonly DocumentedErrorCode[],
+): string {
   const [code, status, meaning] = columns.split(" | ");
+  const rows = documentedErrorRows(texts).filter(
+    (row) => only === undefined || only.includes(row.code),
+  );
   return table(
     [code ?? "", status ?? "", meaning ?? ""],
-    documentedErrorRows(texts).map((row) => [
-      codeSpan(row.code),
-      String(row.status),
-      texts.errorMeanings[row.code],
-    ]),
+    rows.map((row) => [codeSpan(row.code), String(row.status), texts.errorMeanings[row.code]]),
   );
 }

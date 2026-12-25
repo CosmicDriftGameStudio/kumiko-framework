@@ -7,7 +7,7 @@ import type { DataTableCellEditor } from "../../data-table-view-types.ts";
 import { screen, within } from "../../web/__tests__/test-utils.tsx";
 import { InlineRowsContext } from "../embedded-rows-context.ts";
 import type { SystemMenuAction } from "../system-controls.ts";
-import { LEASE_COLUMNS, LEASE_ROWS } from "../test-setup/lease-fixture.ts";
+import { LEASE_ROWS } from "../test-setup/lease-fixture.ts";
 import { isDisabled, leaseTable, renderTable, type TableProps } from "./_list-stage.tsx";
 import { renderNative } from "./native-test-utils.tsx";
 
@@ -94,11 +94,9 @@ describe("a muted, struck or filled row", () => {
   });
 });
 
-test.each([false, true])("a title wraps only in a multiline column: %p", (multiline) => {
-  const [title, ...others] = LEASE_COLUMNS;
-  if (title === undefined) throw new Error("the fixture has no title column");
-  renderTable({ columns: [multiline ? { ...title, multiline } : title, ...others] });
-  expect(styleOf("Anna Becker").whiteSpace !== "nowrap").toBe(multiline);
+test("a long title takes a second line", () => {
+  renderTable();
+  expect(styleOf("Anna Becker").whiteSpace).not.toBe("nowrap");
 });
 
 test("the time of a row is the clock time today and a short date on an older day", () => {

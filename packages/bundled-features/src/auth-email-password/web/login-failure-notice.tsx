@@ -39,15 +39,13 @@ export function LoginFailureNotice({
   error,
   showResend,
   resend,
-  unlockHref,
 }: {
   readonly error: LoginFailure | null;
   readonly showResend: boolean;
   readonly resend: VerificationResend;
-  readonly unlockHref: string | null;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Link } = usePrimitives();
+  const { Button } = usePrimitives();
   if (resend.status.kind === "success") {
     // Own key: the error's alert element is replaced, not rewritten in place for screen readers.
     return (
@@ -68,13 +66,6 @@ export function LoginFailureNotice({
             <Button variant="link" onClick={() => void resend.send()} disabled={sending}>
               {sending ? t("auth.login.submitting") : t("auth.login.resendVerification")}
             </Button>
-          </span>
-        )}
-        {error.reason === "account_locked" && unlockHref !== null && (
-          <span className="self-start">
-            <Link href={unlockHref} variant="default">
-              {t("auth.login.unlockAccount")}
-            </Link>
           </span>
         )}
         {resend.status.kind === "rateLimited" && (

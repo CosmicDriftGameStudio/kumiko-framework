@@ -119,7 +119,7 @@ type RowProps = {
   readonly accessibilityLabel?: string;
   /** A row that is shown but not available: the tap does nothing and screen readers say so. */
   readonly disabled?: boolean;
-  readonly chevron?: boolean;
+  readonly chevron?: boolean | "always";
   readonly trailing?: ReactNode;
   /** One line cut off in the middle, for labels that are keys: both ends stay readable. */
   readonly singleLine?: boolean;
@@ -254,7 +254,9 @@ export function Row({
       <RowText {...text} highlighted={highlighted} onAccent={onAccent} />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
       {checked ? <ControlSymbol name="check" size={18} color={theme.primary} /> : null}
-      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
+      {chevron === "always" || (chevron && Platform.OS !== "android") ? (
+        <DisclosureChevron />
+      ) : null}
     </Pressable>
   );
 }

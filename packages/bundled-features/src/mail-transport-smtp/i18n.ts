@@ -1,6 +1,6 @@
 export const MAIL_TRANSPORT_SMTP_I18N = {
   // Also the option label of mail-foundation's provider select.
-  "mail-transport-smtp.settings": { en: "Own SMTP server" },
+  "mail-transport-smtp.settings": { en: "Through your own mail server" },
   "mail-transport-smtp.settings.secrets": { en: "SMTP sign-in" },
   "mail-transport-smtp.settings.description": {
     en: "The connection details come from your mail provider, for example Brevo, Postmark, Amazon SES or your own server.",
@@ -23,6 +23,6 @@ export const MAIL_TRANSPORT_SMTP_I18N = {
   },
   "mail-transport-smtp.from": { en: "Sender address" },
   "mail-transport-smtp.from.description": {
-    en: "The address mails are sent from, for example status@example.com. Your provider must allow it.",
+    en: "Recipients see this as the sender, for example status@example.com. To show a name too, write: Example Team <status@example.com>. Your provider must allow the address.",
   },
 } as const;

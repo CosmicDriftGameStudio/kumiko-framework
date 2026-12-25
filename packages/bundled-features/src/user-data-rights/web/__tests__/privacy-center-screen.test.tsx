@@ -165,7 +165,7 @@ describe("ExportSection", () => {
     await waitForDownloadReady(view);
     view.getByTestId("privacy-export-download");
     const ready = view.getByTestId("privacy-export-ready");
-    expect(ready.textContent).toContain("2026-07-11");
+    expect(ready.textContent).toContain(formatDate("2026-07-11T00:00:00Z", "en"));
     expect(ready.textContent).not.toContain("T00:00");
   });
 
@@ -271,17 +271,24 @@ describe("QN-Drift-Pins (client-Konstanten vs. Feature-Originale)", () => {
 });
 
 describe("formatDate", () => {
-  test("ISO instant → date part only (strips time + Z)", () => {
-    expect(formatDate("2026-07-11T00:00:00.000Z")).toBe("2026-07-11");
+  test("an instant shows the day in the reader's time zone, spelled out", () => {
+    const zone = Temporal.Now.timeZoneId();
+    const lateEvening = "2026-07-11T23:30:00.000Z";
+    expect(formatDate(lateEvening, "de")).toBe(
+      Temporal.Instant.from(lateEvening)
+        .toZonedDateTimeISO(zone)
+        .toPlainDate()
+        .toLocaleString("de", { dateStyle: "long" }),
+    );
   });
 
   test("null / undefined / empty → em dash", () => {
-    expect(formatDate(null)).toBe("—");
-    expect(formatDate(undefined)).toBe("—");
-    expect(formatDate("")).toBe("—");
+    expect(formatDate(null, "de")).toBe("—");
+    expect(formatDate(undefined, "de")).toBe("—");
+    expect(formatDate("", "de")).toBe("—");
   });
 
-  test("date-only string without time → returned as-is", () => {
-    expect(formatDate("2026-07-11")).toBe("2026-07-11");
+  test("date-only string keeps its day", () => {
+    expect(formatDate("2026-07-11", "en")).toBe("July 11, 2026");
   });
 });

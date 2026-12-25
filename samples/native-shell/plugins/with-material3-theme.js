@@ -39,14 +39,9 @@ function mixHex(from, to, share) {
   return `#${channels.join("")}`;
 }
 
-// Same rule and values as accentOverride in packages/renderer/src/native/app-theme.ts, for Android.
-const MIN_BRAND_CHANNEL_SPREAD = 32;
+// Same rule as accentOverride in packages/renderer/src/native/app-theme.ts, for Android.
 const WHITE = "#ffffff";
 const DARK_INK = "#1a1c1e";
-const ANDROID_ACCENT = {
-  light: { primary: "#0B57D0", onPrimary: WHITE },
-  dark: { primary: "#A8C7FA", onPrimary: "#062E6F" },
-};
 
 function relativeLuminance(color) {
   const match = SIX_DIGIT_HEX.exec(color);
@@ -69,24 +64,11 @@ function readableInkOn(color) {
   return contrastRatio(luminance, 1) >= contrastRatio(luminance, darkInk) ? WHITE : DARK_INK;
 }
 
-function isBrandColor(color) {
-  const match = SIX_DIGIT_HEX.exec(color);
-  if (match === null) return true;
-  const channels = [1, 2, 3].map((index) => Number.parseInt(match[index], 16));
-  return Math.max(...channels) - Math.min(...channels) >= MIN_BRAND_CHANNEL_SPREAD;
-}
-
-// The app's tint, else a brand-coloured primary as it is, else the Material system blue.
+// The app's tint, else its primary as it is.
 function resolveAccent(tokens, mode, primary, onPrimary) {
   const tint = tokenColor(tokens, mode, "tint");
-  if (tint !== undefined) {
-    return { primary: tint, onPrimary: tokenColor(tokens, mode, "tintFg") ?? readableInkOn(tint) };
-  }
-  const brand = ["light", "dark"].some((candidate) => {
-    const value = tokenColor(tokens, candidate, "primary");
-    return value !== undefined && isBrandColor(value);
-  });
-  return brand ? { primary, onPrimary } : ANDROID_ACCENT[mode];
+  if (tint === undefined) return { primary, onPrimary };
+  return { primary: tint, onPrimary: tokenColor(tokens, mode, "tintFg") ?? readableInkOn(tint) };
 }
 
 function deriveColorRoles({ primary, background, foreground }) {
@@ -120,10 +102,7 @@ function tokenColor(tokens, mode, key) {
 function colorRolesForMode(mode, tokens = readAppTokens()) {
   const tokenPrimary = tokenColor(tokens, mode, "primary");
   const tokenOnPrimary = tokenColor(tokens, mode, "primaryFg");
-  const hasAccent = tokenPrimary !== undefined || tokenColor(tokens, mode, "tint") !== undefined;
-  const { primary, onPrimary } = hasAccent
-    ? resolveAccent(tokens, mode, tokenPrimary, tokenOnPrimary)
-    : { primary: undefined, onPrimary: tokenOnPrimary };
+  const { primary, onPrimary } = resolveAccent(tokens, mode, tokenPrimary, tokenOnPrimary);
   const background = tokenColor(tokens, mode, "bg");
   const foreground = tokenColor(tokens, mode, "fg");
   const roles =

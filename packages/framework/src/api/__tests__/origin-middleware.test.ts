@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { Hono, type MiddlewareHandler } from "hono";
 import { TestUsers } from "../../seeding/seed-users.ts";
-import { authMiddleware, CSRF_HEADER_NAME } from "../auth-middleware.ts";
+import { authMiddleware, CSRF_HEADER_NAME, getUser } from "../auth-middleware.ts";
 import { csrfMiddleware } from "../csrf-middleware.ts";
 import { createJwtHelper } from "../jwt.ts";
 import {
@@ -204,5 +204,44 @@ describe("isWebSocketOriginAllowed", () => {
     const res = await app.request("/api/ws", { headers: { Host: HOST, ...headers } });
 
     expect(await res.json()).toEqual({ allowed });
+  });
+});
+
+describe("a session cookie on the event stream of a server with visitors", () => {
+  const app = new Hono();
+  const anonymousAccess = { defaultTenantId: TestUsers.user.tenantId };
+  app.use("/api/*", authMiddleware(jwt, { anonymousAccess, foreignCookieOrigins: allowlist }));
+  app.get("/api/sse", (c) => c.json({ id: getUser(c).id }));
+  app.get("/api/ping", (c) => c.json({ id: getUser(c).id }));
+  const callerOf = async (path: string, headers: Headers) => {
+    const { id }: { id: string } = await (await app.request(path, { headers })).json();
+    return id;
+  };
+  const OWN_HOST = new URL(ALLOWED).host;
+  const FOREIGN_HOST = new URL(FOREIGN).host;
+
+  test.each([
+    ["its own address, no Origin", { ...COOKIE, Host: OWN_HOST }, TestUsers.user.id],
+    ["its own host in capitals", { ...COOKIE, Host: OWN_HOST.toUpperCase() }, TestUsers.user.id],
+    ["an allowed Origin", { ...COOKIE, Host: FOREIGN_HOST, Origin: ALLOWED }, TestUsers.user.id],
+    ["a foreign address, no Origin", { ...COOKIE, Host: FOREIGN_HOST }, "anonymous"],
+    ["its own host on another port", { ...COOKIE, Host: `${OWN_HOST}:8443` }, "anonymous"],
+    ["a foreign Origin", { ...COOKIE, Host: OWN_HOST, Origin: FOREIGN }, "anonymous"],
+    ["a bearer token from a foreign address", { ...BEARER, Host: FOREIGN_HOST }, TestUsers.user.id],
+  ])("%s", async (_from, headers, id) => {
+    expect(await callerOf("/api/sse", headers)).toBe(id);
+  });
+
+  test("an allowed address with a port keeps it in the comparison", async () => {
+    const local = new Hono();
+    const origins = new Set(["http://localhost:3000"]);
+    local.use("/api/*", authMiddleware(jwt, { anonymousAccess, foreignCookieOrigins: origins }));
+    local.get("/api/sse", (c) => c.json({ id: getUser(c).id }));
+    const res = await local.request("/api/sse", { headers: { ...COOKIE, Host: "LocalHost:3000" } });
+    expect(await res.json()).toEqual({ id: TestUsers.user.id });
+  });
+
+  test("other GET paths keep the cookie on a foreign address", async () => {
+    expect(await callerOf("/api/ping", { ...COOKIE, Host: FOREIGN_HOST })).toBe(TestUsers.user.id);
   });
 });

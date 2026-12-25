@@ -74,6 +74,15 @@ describe("initials avatar on iOS", () => {
     expect(screen.getAllByTestId("row-status-dot")).toHaveLength(1);
   });
 
+  test("Android wears the initials of a declared person column too", () => {
+    Platform.OS = "android";
+    const columns = NO_STATUS_COLUMNS.map((col) =>
+      col.field === "tenant" ? { ...col, cardAvatar: true as const } : col,
+    );
+    render(<NativeDataTable columns={columns} rows={LEASE_ROWS} />);
+    expect(screen.getAllByTestId("row-avatar")).toHaveLength(LEASE_ROWS.length);
+  });
+
   test("Android keeps no avatar here", () => {
     Platform.OS = "android";
     render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);

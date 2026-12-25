@@ -29,11 +29,10 @@ export const SETTINGS_HUB_I18N: TranslationKeys = {
     en: "Applies to everyone in this tenant. Platform defaults are shown where nothing is set here.",
   },
   "config.settings.audience.user": { en: "Only applies to you." },
-  "config.secrets.title": { en: "Secrets" },
+  "config.secrets.title": { en: "Credentials" },
   "config.secrets.notSet": { en: "Not set" },
   "config.secrets.set": { en: "Set" },
-  "config.secrets.saved": { en: "Saved" },
-  "config.secrets.section": { en: "Secrets" },
+  "config.secrets.section": { en: "Credentials" },
   "config.secrets.description": {
     en: "Stored encrypted. Saved values are never shown again.",
   },
@@ -42,7 +41,7 @@ export const SETTINGS_HUB_I18N: TranslationKeys = {
   "config.secrets.replacePlaceholder": { en: "Enter a new value to replace it" },
   "config.secrets.delete": { en: "Remove" },
   "config.secrets.deleteConfirm": {
-    en: "Remove this secret? Anything using it stops working, and it cannot be restored.",
+    en: "Remove these credentials? Anything using them stops working, and they cannot be restored.",
   },
-  "screen:secrets.title": { en: "Secrets" },
+  "screen:secrets.title": { en: "Credentials" },
 };

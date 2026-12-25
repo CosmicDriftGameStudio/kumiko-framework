@@ -1,9 +1,14 @@
 ---
 title: "Webhook-Ereignisse"
-description: "Webhook-Ereignisse: wann sie ausgelöst werden, welchen Scope sie brauchen und was ihre Nutzlast enthält."
+description: "Webhook-Ereignisse: wann sie gesendet werden und was ihre Nutzlast enthält."
 ---
 
-Ein Webhook-Ereignis meldet deinem System, dass sich etwas geändert hat. Jedes Ereignis hat einen Namen, eine Version und eine Nutzlast. Der bei einem Ereignis genannte Scope ist der Token-Scope, der das Abonnieren erlaubt.
+Ein Webhook-Ereignis meldet deinem System, dass sich etwas geändert hat. Jedes Ereignis hat einen Namen, eine Version und eine Nutzlast.
+
+| Ereignis | Wann es gesendet wird | Erkennbar an |
+| --- | --- | --- |
+| [ticket.created](#ticketcreated) | Ein Datensatz vom Typ Ticket wurde angelegt. | `id` |
+| [ticket.closed](#ticketclosed) | Ein Ticket wurde geschlossen und seine Lösung festgehalten. | `id` |
 
 ## Zustellung
 
@@ -20,7 +25,6 @@ Ein neues optionales Feld behält die Version. Eine inkompatible Änderung, etwa
 Ein Datensatz vom Typ Ticket wurde angelegt.
 
 - Version: `1`
-- Benötigter Scope: `tickets:read`
 
 | Feld | Typ | Pflicht | Beschreibung |
 | --- | --- | --- | --- |
@@ -45,7 +49,6 @@ Ein Datensatz vom Typ Ticket wurde angelegt.
 Ein Ticket wurde geschlossen und seine Lösung festgehalten.
 
 - Version: `1`
-- Benötigter Scope: `tickets:read`
 
 | Feld | Typ | Pflicht | Beschreibung |
 | --- | --- | --- | --- |

@@ -134,10 +134,11 @@ describe("the collapsing title in the bar", () => {
     expect(options.headerStyle).toEqual({ backgroundColor: "#abcdef" });
   });
 
-  test("a bar without a large title keeps the system title and the page's fill", () => {
+  test("a bar without a large title keeps the page's fill and names the page on up to two lines", () => {
     const options = androidBarOptionsOf({}, latest);
-    expect(options.headerTitle).toBeUndefined();
     expect(options.headerStyle).toBeUndefined();
+    render(<BarTitle options={options} />);
+    expect(screen.getByTestId("bar-title").textContent).toBe("Titel");
   });
 });
 

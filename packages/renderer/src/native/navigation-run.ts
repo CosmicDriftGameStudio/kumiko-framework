@@ -20,10 +20,10 @@ export function runNavigation(
   dispatcher: Dispatcher,
   position: StackPosition | undefined,
   buffered: BufferedNavigation<ScreenParams>,
-  currentIsSheet: boolean,
+  currentIsForm: boolean,
   fromScreen: boolean,
 ): void {
-  const dispatch = (): void => dispatchNavigation(dispatcher, position, buffered, currentIsSheet);
+  const dispatch = (): void => dispatchNavigation(dispatcher, position, buffered, currentIsForm);
   // A screen navigates after its own save or delete, so its form lets that leave through; a navigation from
   // outside the screens (a tapped notification) is not the form's doing and still asks.
   if (fromScreen) runAsAppInitiatedLeave(dispatch);
@@ -34,7 +34,7 @@ function dispatchNavigation(
   dispatcher: Dispatcher,
   position: StackPosition | undefined,
   { kind, target }: BufferedNavigation<ScreenParams>,
-  currentIsSheet: boolean,
+  currentIsForm: boolean,
 ): void {
   if (kind === "replace") {
     dispatcher.dispatch(StackActions.replace("screen", target));
@@ -43,7 +43,7 @@ function dispatchNavigation(
   const plan =
     position === undefined
       ? ({ kind: "push" } as const)
-      : planNavigation(position.routes, position.currentKey, target, currentIsSheet);
+      : planNavigation(position.routes, position.currentKey, target, currentIsForm);
   if (plan.kind === "pop") {
     if (target.searchParams !== undefined) {
       dispatcher.dispatch({

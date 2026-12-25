@@ -170,7 +170,7 @@ export function createSubscriptionPaddleFeature(
     r.translations({
       keys: {
         "subscription-paddle.api-key": { en: "Paddle API key" },
-        "subscription-paddle.webhook-secret": { en: "Paddle webhook secret" },
+        "subscription-paddle.webhook-secret": { en: "Paddle webhook signing key" },
         "subscription-paddle.client-token": { en: "Paddle client-side token" },
         "subscription-paddle.environment": { en: "Paddle environment" },
         "subscription-paddle.billing-live": { en: "Live billing" },

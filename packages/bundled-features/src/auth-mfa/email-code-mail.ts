@@ -49,7 +49,7 @@ export const MFA_EMAIL_CODE_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mfa.mail.code.intro": "Your code for signing in:",
   "auth.mfa.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
   "auth.mfa.mail.code.ignore":
-    "Not you? Sign in and check your devices and passkeys under Account & Security.",
+    "Not you? Do not pass the code to anyone. Check your sign-in details and devices under Account & Security.",
   "auth.mfa.mail.code.footer":
     "You are getting this e-mail because a code for two-step verification was requested for this address.",
   "auth.mfa.mail.setupCode.subject": "{code} is your code for setting up two-step verification",
@@ -84,6 +84,7 @@ const templates = createMailLocaleTemplates<MfaCodeMailKind>({
       ),
       expiry: mailT(locale, "auth.mfa.mail.code.expiry", { validFor: "{validFor}" }),
       ignore: mailT(locale, "auth.mfa.mail.code.ignore"),
+      account: mailT(locale, "mail.account", { email: "{accountEmail}" }),
     }),
 });
 
@@ -119,6 +120,7 @@ export async function sendMfaEmailCode(
     data: {
       code: params.code,
       appName: params.appName,
+      accountEmail: params.email,
       codeGrouped: groupMailCode(params.code),
       validFor: formatLoginCodeValidFor(locale),
     },

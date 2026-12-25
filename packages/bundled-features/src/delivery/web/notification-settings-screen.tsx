@@ -9,13 +9,16 @@ import {
   isInstantCategory,
   latestCollectedAt,
   type NotificationSettingsResult,
+  pendingPushStart,
   type SettingsCategory,
   type TenantRef,
   tenantsWithBlockedMail,
+  withoutPushChannel,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Bell } from "lucide-react";
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
+import { AlarmState } from "./alarm-state.tsx";
 import { DeliveryChannels, DeliveryQueries } from "./public-names.ts";
 import { QuietHoursSection } from "./quiet-hours-section.tsx";
 import {
@@ -188,7 +191,7 @@ function SettingsBody({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Heading, Banner } = usePrimitives();
+  const { Heading, Banner, Text } = usePrimitives();
   const [scope, setScope] = useState(ALL_SCOPE);
 
   const { tenants } = data;
@@ -206,14 +209,19 @@ function SettingsBody({
   const context = { tenants, selected, pending, takingBack };
 
   const appHasInbox = data.appHasInbox !== false;
-  const appHasPush = data.categories.some((category) =>
-    hasChannel(category, DeliveryChannels.push),
-  );
+  const pendingStart = pendingPushStart(data.pushStartsOn, Temporal.Now.instant());
+  const categories =
+    pendingStart === undefined ? data.categories : data.categories.map(withoutPushChannel);
+  const appHasPush = categories.some((category) => hasChannel(category, DeliveryChannels.push));
   const emailBlockedText = blockedNoticeText(data, selected, multi, t, names);
   const collectedTimes = collectedTimesText(data.collectedMail.hours, locale, t);
 
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
+      <AlarmState categories={data.categories} pendingStart={pendingStart} />
+
+      {data.audienceNoteKey !== undefined && <Text>{t(data.audienceNoteKey)}</Text>}
+
       {data.categories.length > 0 && (
         <IntroText appHasInbox={appHasInbox} appHasPush={appHasPush} />
       )}
@@ -239,7 +247,7 @@ function SettingsBody({
       <NextCollectedLine data={data} tenants={selected} />
 
       <SettingsRows
-        categories={categoriesReceivedIn(data.categories, selected)}
+        categories={categoriesReceivedIn(categories, selected)}
         context={context}
         collectedTimes={collectedTimes}
         onSave={save}

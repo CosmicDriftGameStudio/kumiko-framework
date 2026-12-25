@@ -7,7 +7,11 @@ import {
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import { appHookScopedRunner } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createFallbackLogger, setProcessLogger } from "@cosmicdrift/kumiko-framework/logging";
-import { createEventDedup, createIdempotencyGuard } from "@cosmicdrift/kumiko-framework/pipeline";
+import {
+  createEventDedup,
+  createIdempotencyGuard,
+  IDEMPOTENCY_TTL_SECONDS,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 import { searchAdapterContext } from "./boot-options/search-option.ts";
 import type { RunProdAppDeps, RunProdAppOptions } from "./run-prod-app.ts";
 import {
@@ -54,6 +58,7 @@ function buildProdExtraContext(
     envSource,
     registry,
     hasAuth: !!effectiveAuth,
+    ...(effectiveAuth?.mail && { webBaseUrl: effectiveAuth.mail.baseUrl }),
     sseBroker: deps.sseBroker,
     redis: connections.redis,
     crypto: bootCrypto,
@@ -109,7 +114,7 @@ export async function buildProdRequestContext(
   const { db, redis } = connections;
   const { registry, bootCrypto } = composed;
   // Pipeline pieces — same default config as runDevApp's setupTestStack.
-  const idempotency = createIdempotencyGuard(redis, { ttlSeconds: 60 });
+  const idempotency = createIdempotencyGuard(redis, { ttlSeconds: IDEMPOTENCY_TTL_SECONDS });
   const eventDedup = createEventDedup(redis, { ttlSeconds: 60 });
 
   // When no lifecycle is supplied, createApiEntrypoint builds and owns it;

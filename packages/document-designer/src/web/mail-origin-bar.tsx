@@ -41,19 +41,17 @@ function statusSentence(t: Translate, row: TemplateRowView, appLocale: string): 
 function MissingLocaleBar({
   locale,
   creating,
-  controls,
 }: {
   readonly locale: string;
   readonly creating: boolean;
-  readonly controls: ReactNode;
 }): ReactNode {
   const t = useTranslation();
   return creating ? (
-    <EditorInfoBar tone="muted" testId="mail-origin-bar" controls={controls}>
+    <EditorInfoBar tone="muted" testId="mail-origin-bar">
       {t("documentDesigner.mail.origin.creating", { language: languageName(t, locale) })}
     </EditorInfoBar>
   ) : (
-    <EditorInfoBar tone="warn" testId="mail-origin-bar" controls={controls}>
+    <EditorInfoBar tone="warn" testId="mail-origin-bar">
       {t("documentDesigner.mail.origin.missing", { language: languageName(t, locale) })}
     </EditorInfoBar>
   );
@@ -62,13 +60,11 @@ function MissingLocaleBar({
 function TenantOriginBar({
   row,
   systemVersion,
-  controls,
   onReset,
   onResetError,
 }: {
   readonly row: TemplateRowView;
   readonly systemVersion: number | null;
-  readonly controls: ReactNode;
   readonly onReset: () => void;
   readonly onResetError: (message: string) => void;
 }): ReactNode {
@@ -84,7 +80,6 @@ function TenantOriginBar({
       tone="active"
       testId="mail-origin-bar"
       origin={originOf(false, hasSystem)}
-      controls={controls}
       overlays={
         <>
           {diffOpen && <DiffDrawer tenantId={row.id} onClose={() => setDiffOpen(false)} />}
@@ -138,7 +133,6 @@ export function MailOriginBar({
   locale,
   isSystemAdmin,
   creating,
-  controls,
   onReload,
   onResetError,
 }: {
@@ -147,27 +141,25 @@ export function MailOriginBar({
   readonly locale: string;
   readonly isSystemAdmin: boolean;
   readonly creating: boolean;
-  readonly controls: ReactNode;
   readonly onReload: () => void;
   readonly onResetError: (message: string) => void;
 }): ReactNode {
   const t = useTranslation();
   if (row === null) {
-    return <MissingLocaleBar locale={locale} creating={creating} controls={controls} />;
+    return <MissingLocaleBar locale={locale} creating={creating} />;
   }
   if (row.scope === "tenant") {
     return (
       <TenantOriginBar
         row={row}
         systemVersion={systemVersion}
-        controls={controls}
         onReset={onReload}
         onResetError={onResetError}
       />
     );
   }
   return (
-    <EditorInfoBar tone="muted" testId="mail-origin-bar" origin="system" controls={controls}>
+    <EditorInfoBar tone="muted" testId="mail-origin-bar" origin="system">
       {t(
         isSystemAdmin
           ? "documentDesigner.mail.origin.platform"

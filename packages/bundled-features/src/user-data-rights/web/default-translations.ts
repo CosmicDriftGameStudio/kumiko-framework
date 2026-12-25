@@ -34,14 +34,33 @@ const apexTranslations: TranslationsByLocale = {
       "Your account stays active. You can sign in again.",
     "userDataRights.deletion.cancel.successTitle": "Deletion cancelled",
     "userDataRights.deletion.cancel.title": "Cancel account deletion",
+    "userDataRights.deletion.consequences.dateIfToday":
+      "If you confirm today, your account is deleted on {date}. Until then you can cancel.",
+    "userDataRights.deletion.consequences.afterGrace":
+      "Your account is deleted after a grace period. Until then you can cancel.",
+    "userDataRights.deletion.consequences.removedTitle": "This is deleted",
+    "userDataRights.deletion.consequences.removedAccount": "Your name, email address and password",
+    "userDataRights.deletion.consequences.removedSignIn": "Your sign-in on all your devices",
+    "userDataRights.deletion.consequences.removedContent": "Content that only ever belonged to you",
+    "userDataRights.deletion.consequences.keptTitle": "This stays",
+    "userDataRights.deletion.consequences.keptShared":
+      "What you share with others, such as a team and its content",
+    "userDataRights.deletion.consequences.keptSubscription":
+      "A paid subscription is not cancelled by this. Cancel it first.",
+    "userDataRights.deletion.consequences.secondMail":
+      "After you confirm, a second email tells you how to cancel.",
+    "userDataRights.deletion.consequences.export":
+      "Want to keep something? Before you confirm, sign in and request a copy of your data.",
+    "userDataRights.deletion.consequences.keep": "Keep account",
+    "userDataRights.deletion.consequences.kept": "Nothing was deleted. Your account stays.",
+    "userDataRights.deletion.confirm.deletionDate": "Deletion date: {date}",
     "userDataRights.deletion.confirm.title": "Confirm account deletion",
-    "userDataRights.deletion.confirm.intro":
-      "Confirming starts the deletion grace period. Until it ends you can cancel the deletion via the link in the confirmation email.",
+    "userDataRights.deletion.confirm.intro": "Please read what happens before you confirm.",
     "userDataRights.deletion.confirm.submit": "Confirm deletion",
     "userDataRights.deletion.confirm.submitting": "…",
     "userDataRights.deletion.confirm.successTitle": "Deletion scheduled",
     "userDataRights.deletion.confirm.successBody":
-      "Your account will be deleted after the grace period. Until then you can cancel the deletion via the link in the confirmation email.",
+      "Your account will be deleted after the grace period. Until then you can cancel the deletion: the email we just sent you tells you how.",
     "userDataRights.deletion.confirm.invalidToken":
       "The link is invalid or expired. Please request a new one.",
     "userDataRights.deletion.confirm.missingToken":
@@ -52,15 +71,15 @@ const apexTranslations: TranslationsByLocale = {
     "userDataRights.privacyCenter.field.status": "Account status",
     "userDataRights.privacyCenter.field.gracePeriodEnd": "Scheduled deletion date",
     "userDataRights.privacyCenter.field.status.option.active": "Active",
-    "userDataRights.privacyCenter.field.status.option.restricted": "Restricted",
+    "userDataRights.privacyCenter.field.status.option.restricted": "Frozen",
     "userDataRights.privacyCenter.field.status.option.deletionRequested": "Deletion requested",
     "userDataRights.privacyCenter.field.status.option.deleted": "Deleted",
 
-    "userDataRights.privacyCenter.export.title": "Export your data (Art. 20)",
+    "userDataRights.privacyCenter.export.title": "Take your data",
     "userDataRights.privacyCenter.export.nativeHint":
       "You request and download your data export on the web.",
     "userDataRights.privacyCenter.export.intro":
-      "Request a copy of your data. It is prepared in the background; once ready you can download it here.",
+      "A copy of your data as a ZIP file. We prepare it in the background; then you can download it here.",
     "userDataRights.privacyCenter.export.request": "Request data export",
     "userDataRights.privacyCenter.export.requesting": "Requesting …",
     "userDataRights.privacyCenter.export.pending":
@@ -72,22 +91,22 @@ const apexTranslations: TranslationsByLocale = {
     "userDataRights.privacyCenter.export.availableUntil": "Available until {date}",
     "userDataRights.privacyCenter.export.requestNew": "Request a new export",
 
-    "userDataRights.privacyCenter.restriction.title": "Restrict processing (Art. 18)",
+    "userDataRights.privacyCenter.restriction.title": "Freeze your account",
     "userDataRights.privacyCenter.restriction.explainer":
-      "Freeze your account: processing of your data is paused and you are signed out. Lifting the restriction afterwards is only possible via support.",
-    "userDataRights.privacyCenter.restriction.restrict": "Restrict account",
-    "userDataRights.privacyCenter.restriction.dialogTitle": "Restrict your account?",
+      "For a break, without deleting anything: you are signed out and cannot sign in again until support unlocks your account. What you share with others keeps running.",
+    "userDataRights.privacyCenter.restriction.restrict": "Freeze account",
+    "userDataRights.privacyCenter.restriction.dialogTitle": "Freeze your account?",
     "userDataRights.privacyCenter.restriction.dialogDescription":
-      "You will be signed out immediately and cannot sign in again until support lifts the restriction.",
+      "Nothing is deleted. You are signed out immediately and cannot sign in again until support unlocks your account. What you share with others keeps running.",
 
-    "userDataRights.privacyCenter.deletion.title": "Delete account (Art. 17)",
+    "userDataRights.privacyCenter.deletion.title": "Delete account",
     "userDataRights.privacyCenter.deletion.explainer":
-      "Request deletion of your account. Until the grace period ends you can cancel the deletion.",
+      "Your account is deleted after a grace period; until then you can cancel. Deleted: your name, email address, password and content that only ever belonged to you. Kept: what you share with others. A paid subscription is not cancelled by this.",
     "userDataRights.privacyCenter.deletion.delete": "Delete account",
     "userDataRights.privacyCenter.deletion.cancel": "Cancel deletion",
     "userDataRights.privacyCenter.deletion.dialogTitle": "Delete your account?",
     "userDataRights.privacyCenter.deletion.dialogDescription":
-      "Confirming starts the deletion grace period. You can cancel the deletion until it ends.",
+      "Your account is deleted after a grace period; until then you can cancel. Deleted: your name, email address, password and content that only ever belonged to you. Kept: what you share with others. A paid subscription is not cancelled by this. We send you an email that tells you how to cancel.",
 
     "userDataRights.errors.download.notFound":
       "The download link is invalid or belongs to a different account.",

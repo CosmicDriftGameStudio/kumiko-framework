@@ -21,6 +21,39 @@ export function openAppLink(url: string): void {
   Linking.openURL(url.trim()).catch(() => {});
 }
 
+/** `text` with every phrase that equals a link's label made tappable, e.g. the legal pages a sentence names. */
+export function textWithLinks(
+  text: string,
+  links: readonly AppLink[],
+  t: (key: string) => string,
+  color: string,
+): ReactNode {
+  let parts: ReactNode[] = [text];
+  for (const link of links) {
+    const phrase = t(link.label).toLowerCase();
+    parts = parts.flatMap((part) => {
+      if (typeof part !== "string" || phrase === "") return [part];
+      const at = part.toLowerCase().indexOf(phrase);
+      if (at === -1) return [part];
+      const end = at + phrase.length;
+      return [
+        part.slice(0, at),
+        <Text
+          key={link.url}
+          role="link"
+          testID="text-link"
+          style={{ color, textDecorationLine: "underline" }}
+          onPress={() => openAppLink(link.url)}
+        >
+          {part.slice(at, end)}
+        </Text>,
+        part.slice(end),
+      ];
+    });
+  }
+  return parts;
+}
+
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 16 },
   link: { paddingVertical: 8 },

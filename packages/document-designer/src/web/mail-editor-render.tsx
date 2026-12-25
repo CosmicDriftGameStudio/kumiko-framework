@@ -1,9 +1,9 @@
-import type { usePrimitives } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { Translate } from "@cosmicdrift/kumiko-renderer/headless";
-import type { ReactNode } from "react";
+import { CollapsibleSection } from "@cosmicdrift/kumiko-renderer/web";
+import { type ReactNode, useState } from "react";
 import { EditorLocaleSwitch } from "./editor-header.tsx";
-import { EditorBody } from "./editor-shell.tsx";
-import { MailEditCenter } from "./mail-edit-center.tsx";
+import { MailEditCenter, MailPreviewTextLine } from "./mail-edit-center.tsx";
 import type { MailEditorBodyProps } from "./mail-editor-logic.ts";
 import type { MailEditorModel } from "./mail-editor-model.ts";
 import {
@@ -12,7 +12,9 @@ import {
   SystemPlaceholderSection,
 } from "./mail-left-rail.tsx";
 import { MissingLocaleCanvas } from "./mail-missing-locale.tsx";
+import { languageName, MailOriginBar } from "./mail-origin-bar.tsx";
 import { PdfLinkModal } from "./mail-pdf-link-modal.tsx";
+import { renderMailPreview } from "./mail-preview-render.tsx";
 import {
   AttachmentSection,
   ChromeSection,
@@ -24,7 +26,7 @@ import { VersionsSection } from "./mail-versions.tsx";
 
 type Banner = ReturnType<typeof usePrimitives>["Banner"];
 
-export function renderMailControls(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+function renderLocaleSwitch(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
   return (
     <EditorLocaleSwitch
       testIdPrefix="mail"
@@ -64,7 +66,7 @@ export function renderMailBanners(Banner: Banner, t: Translate, m: MailEditorMod
   );
 }
 
-function renderLeftRail(m: MailEditorModel): ReactNode {
+function renderPlaceholdersAndFiles(m: MailEditorModel): ReactNode {
   const { insert, filesAvailable } = m.services;
   const { setUploadOpen, setDialog } = m.ui;
   return (
@@ -84,7 +86,11 @@ function renderLeftRail(m: MailEditorModel): ReactNode {
   );
 }
 
-function renderCenterCanvas(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+function renderCenterCanvas(
+  props: MailEditorBodyProps,
+  m: MailEditorModel,
+  blockToolsHost: HTMLElement | null,
+): ReactNode {
   if (m.locked) {
     return (
       <MissingLocaleCanvas
@@ -106,15 +112,42 @@ function renderCenterCanvas(props: MailEditorBodyProps, m: MailEditorModel): Rea
       insert={m.services.insert}
       readOnly={false}
       fieldErrors={m.fieldErrors}
+      blockToolsHost={blockToolsHost}
       onChange={m.update}
     />
   );
 }
 
-function renderRightRail(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+export function renderMailOrigin(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+  return (
+    <MailOriginBar
+      row={props.row}
+      systemVersion={props.systemVersion}
+      locale={props.locale}
+      isSystemAdmin={props.isSystemAdmin}
+      creating={m.ui.creating}
+      onReload={() => {
+        m.ui.setResetError(null);
+        void props.onReload();
+      }}
+      onResetError={m.ui.setResetError}
+    />
+  );
+}
+
+function renderSettings(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
   const { row } = props;
   return (
     <>
+      {row !== null && renderMailOrigin(props, m)}
+      <MailPreviewTextLine
+        key={m.ui.editorEpoch}
+        draft={m.ui.draft}
+        vocabulary={m.vocabulary}
+        insert={m.services.insert}
+        error={m.fieldErrors.previewText}
+        onChange={m.update}
+      />
       <PropertiesSection
         slug={props.slug}
         draft={m.ui.draft}
@@ -134,6 +167,7 @@ function renderRightRail(props: MailEditorBodyProps, m: MailEditorModel): ReactN
         onAddPdf={() => m.ui.setPdfOpen(true)}
         onRemove={(key) => m.ui.setDialog({ kind: "remove", key })}
       />
+      {renderPlaceholdersAndFiles(m)}
       <UsageSection slug={props.slug} />
       <VersionsSection
         rowId={row?.id ?? null}
@@ -144,13 +178,49 @@ function renderRightRail(props: MailEditorBodyProps, m: MailEditorModel): ReactN
   );
 }
 
-export function renderMailEditBody(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+// Narrow windows stack the preview below the text.
+export function MailEditColumns({
+  props,
+  m,
+}: {
+  readonly props: MailEditorBodyProps;
+  readonly m: MailEditorModel;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text } = usePrimitives();
+  const [blockToolsHost, setBlockToolsHost] = useState<HTMLElement | null>(null);
   return (
-    <EditorBody
-      left={renderLeftRail(m)}
-      center={renderCenterCanvas(props, m)}
-      right={renderRightRail(props, m)}
-    />
+    <div className="grid min-h-0 flex-1 grid-cols-1 content-start overflow-y-auto lg:grid-cols-2 lg:grid-rows-1 lg:overflow-hidden">
+      <div className="min-w-0 space-y-3 bg-muted p-3 lg:min-h-0 lg:overflow-y-auto">
+        {props.locales.length > 1 && (
+          <div className="flex flex-wrap items-center gap-3">
+            {renderLocaleSwitch(props, m)}
+            {!m.locked && (
+              <Text variant="muted" testId="mail-language-scope">
+                {t("documentDesigner.mail.language.scope", {
+                  language: languageName(t, props.locale),
+                })}
+              </Text>
+            )}
+          </div>
+        )}
+        {renderCenterCanvas(props, m, blockToolsHost)}
+        <CollapsibleSection
+          title={t("documentDesigner.mail.more.title")}
+          testId="mail-more"
+          defaultOpen={props.moreOpen}
+          onOpenChange={props.onMoreOpenChange}
+        >
+          <div ref={setBlockToolsHost} />
+          {renderSettings(props, m)}
+        </CollapsibleSection>
+      </div>
+      {!m.locked && (
+        <div className="min-w-0 border-t bg-background lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+          {renderMailPreview(props, m)}
+        </div>
+      )}
+    </div>
   );
 }
 

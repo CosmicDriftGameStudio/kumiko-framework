@@ -4,8 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { screen } from "../../web/__tests__/test-utils.tsx";
 import {
-  crossItem,
   headerSheet,
+  leftItem,
   noop,
   onSheetStage,
   settle,
@@ -77,9 +77,9 @@ describe("the sheets over a row's page", () => {
 
   test("a cancelled action keeps it, also after a sub-row was added next", async () => {
     await openMove();
-    const cross = crossItem();
-    if (cross?.type !== "button") throw new Error("the sheet has no cross");
-    act(() => cross.onPress());
+    const left = leftItem();
+    if (left?.type !== "button") throw new Error("the sheet has no left button");
+    act(() => left.onPress());
     await tap("button", "Add sub-row");
     await settle();
     await tap("button", "Save");

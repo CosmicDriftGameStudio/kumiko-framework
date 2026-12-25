@@ -45,8 +45,6 @@ export type FieldChrome = {
   readonly hasError: boolean;
   /** Android: the control is a Material outlined text field instead of a grouped row. */
   readonly outlined?: boolean;
-  /** The row's name carries the "changed" marker, so a changed field keeps its row form. */
-  readonly changed?: { readonly testId: string | undefined };
 };
 
 /** Set by NativeField when the control draws its own row (name left, value right); absent means a stacked field. */

@@ -26,6 +26,7 @@ import {
   effectiveCategoryMode,
   hasChoiceBeyondInApp,
   hasOwnCategoryChoice,
+  isPartlyOn,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
 import { readOwnEmail } from "../own-address.ts";
@@ -138,17 +139,13 @@ export const notificationSettingsQuery = defineQueryHandler({
               isOwnDefault &&
               !isOperator &&
               !isTeamLeader({ roles: rolesByTenant.get(tenantId) ?? [] });
+            const view = { registry: ctx.registry, info, rows, policies, channel };
             return {
               channel,
+              ...(isPartlyOn(view) && { partlyOn: true }),
               own: ownCategoryMode(rows, info.category, channel),
               hasOwnChoice: hasOwnCategoryChoice(ctx.registry, info, rows, channel),
-              effective: effectiveCategoryMode({
-                registry: ctx.registry,
-                info,
-                rows,
-                policies,
-                channel,
-              }),
+              effective: effectiveCategoryMode(view),
               teamDefault: policy?.mode ?? null,
               locked: policy?.locked === true,
               lockedBy:

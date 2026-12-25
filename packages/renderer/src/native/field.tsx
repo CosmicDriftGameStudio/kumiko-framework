@@ -71,7 +71,6 @@ const fieldStyles = createThemedStyles((colors) => {
     label: { fontSize: STACKED_LABEL_SIZE, color: colors.foreground, ...font },
     labelError: { color: colors.destructive },
     required: { fontSize: STACKED_LABEL_SIZE, color: colors.destructive, ...font },
-    changed: { fontSize: 12, color: colors.statusActive, ...font },
     areaLabel: { paddingHorizontal: 16, paddingTop: 10 },
     labelSecondary: { color: colors.mutedForeground },
     // The same look as the title of a section, so a checkbox group reads as one.
@@ -102,9 +101,6 @@ const fieldStyles = createThemedStyles((colors) => {
     // M3 supporting text: bodySmall, 4dp under the outline.
     defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
     fieldOutlined: { gap: 4 },
-    supportingRow: { flexDirection: "row", alignItems: "flex-start" },
-    supportingText: { flex: 1 },
-    changedOutlined: { paddingHorizontal: 16 },
     groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -175,7 +171,6 @@ function hasNoteBelow(field: Pick<FieldProps, "fieldAppendix" | "appendixPlaceme
 }
 
 // Only a bare Input without label extras draws its own row; everything else stays stacked.
-// The "changed" marker is no extra: the row shows it beside the name, so editing a line never changes its form.
 function shapeOf(field: ShapeInputs): FieldShape | undefined {
   const hasExtras =
     isRenderedNode(field.labelAppendix) ||
@@ -251,26 +246,6 @@ function partTestId(field: Pick<FieldProps, "testId">, part: string): string | u
   return field.testId === undefined ? undefined : `${field.testId}-${part}`;
 }
 
-function ChangedMarker({
-  field,
-  outlined = false,
-}: {
-  readonly field: FieldProps;
-  readonly outlined?: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(fieldStyles);
-  const t = useTranslation();
-  if (field.changed !== true) return null;
-  return (
-    <Text
-      testID={partTestId(field, "changed")}
-      style={[styles.changed, outlined && styles.changedOutlined]}
-    >
-      {t("kumiko.form.changed")}
-    </Text>
-  );
-}
-
 function FieldLabelRow({
   field,
   shape,
@@ -305,7 +280,6 @@ function FieldLabelRow({
       </Text>
       {/* A multi-line input says "Required" itself, as its placeholder. */}
       {field.required === true && shape !== "area" && <Text style={styles.required}>*</Text>}
-      <ChangedMarker field={field} />
       {field.labelAppendix}
       {status !== undefined && (
         <View
@@ -332,7 +306,6 @@ function chromeOf(
     required: field.required === true,
     hasError: state.hasError,
     ...(state.outlined && { outlined: true }),
-    ...(field.changed === true && { changed: { testId: partTestId(field, "changed") } }),
   };
 }
 
@@ -415,7 +388,7 @@ function FieldBody({
   const styles = useThemedStyles(fieldStyles);
   const t = useTranslation();
   if (shape !== undefined) {
-    // A multi-line input has no name row: its small name sits above the text, with the changed marker.
+    // A multi-line input has no name row: its small name sits above the text.
     return (
       <>
         {shape === "area" && !outlined && labelElement !== null && (
@@ -496,20 +469,13 @@ function NotesBelow({
       </>
     );
   }
-  // M3 supporting text: an error replaces description and default hint, the changed marker stays on the right.
+  // M3 supporting text: an error replaces description and default hint.
   // Any other appendix (an own config override with its reset) must survive the error.
-  const supporting = (
+  return (
     <>
       {hasError ? errors : description}
       {hasError && appendixIsDefaultNote ? null : note}
     </>
-  );
-  if (field.changed !== true) return supporting;
-  return (
-    <View style={styles.supportingRow}>
-      <View style={styles.supportingText}>{supporting}</View>
-      <ChangedMarker field={field} outlined />
-    </View>
   );
 }
 
@@ -554,21 +520,23 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
   const props: FieldProps =
     defaultNote === undefined
       ? fieldProps
-      : {
-          ...fieldProps,
-          fieldAppendix: (
-            <Text
-              testID="config-cascade-default"
-              style={
-                isOutlinedOnAndroid(shapeOf(fieldProps), fieldProps.children)
-                  ? styles.defaultNoteOutlined
-                  : styles.defaultNote
-              }
-            >
-              {defaultNote}
-            </Text>
-          ),
-        };
+      : defaultNote === null
+        ? { ...fieldProps, fieldAppendix: undefined }
+        : {
+            ...fieldProps,
+            fieldAppendix: (
+              <Text
+                testID="config-cascade-default"
+                style={
+                  isOutlinedOnAndroid(shapeOf(fieldProps), fieldProps.children)
+                    ? styles.defaultNoteOutlined
+                    : styles.defaultNote
+                }
+              >
+                {defaultNote}
+              </Text>
+            ),
+          };
   const { id, label, issues, testId } = props;
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);

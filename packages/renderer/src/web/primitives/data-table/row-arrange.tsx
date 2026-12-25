@@ -386,8 +386,8 @@ export function RowArrangeGrip({
         // The body, so neither the scroll area clips it nor a sticky cell covers it.
         createPortal(
           <span
-            className="pointer-events-none fixed z-50 flex flex-col rounded-md border bg-card px-3 py-1.5 text-sm font-medium whitespace-nowrap shadow-lg"
-            style={{ left: pointer.x + 16, top: pointer.y + 12 }}
+            className="pointer-events-none fixed z-50 flex -translate-y-1/2 flex-col rounded-md border bg-card px-3 py-1.5 text-sm font-medium whitespace-nowrap shadow-lg"
+            style={{ left: pointer.x + 24, top: pointer.y }}
           >
             {label}
             <span role="status" className="text-xs text-primary empty:hidden">

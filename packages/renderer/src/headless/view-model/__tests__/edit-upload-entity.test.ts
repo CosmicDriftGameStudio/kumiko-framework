@@ -69,3 +69,24 @@ describe("computeEditViewModel — writeForm uploadEntity", () => {
     }
   });
 });
+
+describe("computeEditViewModel — writeForm uploadScreen", () => {
+  test("uploadScreen uploads through that actionForm screen, not as an entity field", () => {
+    const section = computeWriteFormSectionViewModel(
+      {
+        kind: "writeForm",
+        uploadScreen: "o:screen:send",
+        fieldDefs: { attachment: { type: "file" } } as never,
+        fields: ["attachment"],
+        handler: "o:write:a",
+      },
+      "thing-detail",
+      {},
+      translate,
+      "orders",
+    );
+    const [attachment] = section.fields;
+    expect(attachment?.uploadActionForm).toBe("o:screen:send");
+    expect(attachment?.entityType).toBeUndefined();
+  });
+});

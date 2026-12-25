@@ -1,8 +1,8 @@
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { isPlatformNotification } from "./channel-context.ts";
 import { COLLECTED_MAIL_NOTIFICATION, SENDER_TEST_NOTIFICATION } from "./constants.ts";
 import { catalogEntryOf } from "./notification-catalog.ts";
-import { isPlatformNotification } from "./notification-sender.ts";
 import { currentNotificationType } from "./notification-type-aliases.ts";
 import type { ChannelContext } from "./types.ts";
 

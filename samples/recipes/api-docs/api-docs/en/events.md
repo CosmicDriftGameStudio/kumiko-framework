@@ -1,9 +1,14 @@
 ---
 title: "Webhook events"
-description: "Webhook events: when they fire, which scope they need and what their payload contains."
+description: "Webhook events: when they are sent and what their payload contains."
 ---
 
-A webhook event tells your system that something changed. Every event has a name, a version and a payload. The scope listed for an event is the token scope that allows subscribing to it.
+A webhook event tells your system that something changed. Every event has a name, a version and a payload.
+
+| Event | When it is sent | Identified by |
+| --- | --- | --- |
+| [ticket.created](#ticketcreated) | A record of type ticket was created. | `id` |
+| [ticket.closed](#ticketclosed) | A ticket was closed and its resolution recorded. | `id` |
 
 ## Delivery
 
@@ -20,7 +25,6 @@ Adding an optional field keeps the version. A breaking change, such as removing 
 A record of type ticket was created.
 
 - Version: `1`
-- Required scope: `tickets:read`
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -45,7 +49,6 @@ A record of type ticket was created.
 A ticket was closed and its resolution recorded.
 
 - Version: `1`
-- Required scope: `tickets:read`
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |

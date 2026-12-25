@@ -112,10 +112,10 @@ describe("account-security dashboard on a real stack", () => {
       },
     });
     expect(targets).toEqual([
-      "auth-mfa:screen:auth-mfa-enable",
-      "auth-mfa:screen:auth-mfa-regenerate-recovery",
-      "auth-mfa:screen:auth-mfa-disable",
       "sessions:screen:my-sessions",
+      "auth-mfa:screen:auth-mfa-enable",
+      "auth-mfa:screen:auth-mfa-disable",
+      "auth-mfa:screen:auth-mfa-regenerate-recovery",
     ]);
   });
 
@@ -152,6 +152,6 @@ describe("account-security dashboard on a real stack", () => {
         (panel.visibleWhen === undefined ||
           ("eq" in panel.visibleWhen && panel.visibleWhen.eq === true)),
     );
-    expect(visible.map(({ id }) => id)).toEqual(["mfa-regenerate", "mfa-disable", "sessions"]);
+    expect(visible.map(({ id }) => id)).toEqual(["sessions", "mfa-disable", "mfa-regenerate"]);
   });
 });

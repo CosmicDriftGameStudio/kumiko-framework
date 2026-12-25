@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { createRegistry, defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import { createDeliveryFeature } from "../../delivery/index.ts";
+import { createDeliveryFeature, isPlatformNotification } from "../../delivery/index.ts";
+import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
+import { createRendererMailHtmlFeature } from "../../renderer-mail-html/feature.ts";
+import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createLifecycleMailsFeature } from "../feature.ts";
 
@@ -50,5 +53,37 @@ describe("lifecycle-mails announcement boot rules", () => {
     expect(() => bootWith({ requiresOptIn: true })).toThrow(
       /\[lifecycle-mails\/announcement-requires-opt-in\]/,
     );
+  });
+});
+
+describe("whose look a lifecycle mail wears", () => {
+  const STEP = "mailer:notify:welcome";
+  const OTHER = "mailer:notify:other";
+  const mailer = defineFeature("mailer", (r) => {
+    r.requires({ features: ["delivery"] });
+    r.notification({ name: "welcome" });
+    r.notification({ name: "other" });
+  });
+
+  test.each([
+    { title: "with a platform brand", brand: { title: "Acme" }, stepFromPlatform: true },
+    { title: "without a platform brand", brand: undefined, stepFromPlatform: false },
+  ])("$title", ({ brand, stepFromPlatform }) => {
+    const registry = createRegistry([
+      ...tenantLifecycleFeatures(),
+      createUserFeature(),
+      createDeliveryFeature(),
+      createTemplateResolverFeature(),
+      createRendererFoundationFeature(),
+      createRendererMailHtmlFeature(brand === undefined ? {} : { platformBrand: brand }),
+      mailer,
+      createLifecycleMailsFeature({
+        startDate: "2000-01-01",
+        steps: [{ id: "welcome", afterDays: 0, notificationType: STEP }],
+      }),
+    ]);
+
+    expect(isPlatformNotification(registry, STEP)).toBe(stepFromPlatform);
+    expect(isPlatformNotification(registry, OTHER)).toBe(false);
   });
 });

@@ -205,4 +205,4 @@ export function latestOption<Key extends keyof HeaderOptions>(key: Key): HeaderO
   return fake.headerOptions.findLast((options) => options[key] !== undefined)?.[key];
 }
 export const rightItems = () => latestOption("unstable_headerRightItems")?.() ?? [];
-export const crossItem = () => latestOption("unstable_headerLeftItems")?.()[0];
+export const leftItem = () => latestOption("unstable_headerLeftItems")?.()[0];

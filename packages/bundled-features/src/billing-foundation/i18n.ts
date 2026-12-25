@@ -13,9 +13,46 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
     en: "Termination notice to operator",
   },
   "screen:billing-plans.title": { en: "Billing" },
-  "billing-foundation.plans.billingDisabled": {
-    en: "Billing is not active yet. Your current plan stays in place.",
+  "billing-foundation.subscription.heading": { en: "Your subscription" },
+  "billing-foundation.subscription.current": { en: "You are on the {plan} plan." },
+  "billing-foundation.subscription.nextCharge": { en: "The next charge is {amount} on {date}." },
+  "billing-foundation.subscription.paymentMethod": { en: "Payment method" },
+  "billing-foundation.subscription.paymentMethodCard": { en: "{brand}, ends in {last4}" },
+  "billing-foundation.subscription.change": { en: "Change" },
+  "billing-foundation.subscription.changePaymentMethod": { en: "Change payment method" },
+  "billing-foundation.subscription.invoices": { en: "Invoices" },
+  "billing-foundation.subscription.lastInvoice": { en: "Last one on {date}" },
+  "billing-foundation.subscription.openInvoice": { en: "From {date}, still open" },
+  "billing-foundation.subscription.view": { en: "View" },
+  "billing-foundation.subscription.cancel": { en: "Cancel" },
+  "billing-foundation.subscription.cancelAt": { en: "As of {date}" },
+  "billing-foundation.subscription.cancellationReceived": {
+    en: "We received your cancellation on {date}.",
   },
+  "billing-foundation.subscription.unchangedUntilEnd": {
+    en: "Until then everything stays as it is, and nothing more is charged.",
+  },
+  "billing-foundation.subscription.switchAfterWithdraw": {
+    en: "You can change the plan again once you take back your cancellation.",
+  },
+  "billing-foundation.subscription.endedOn": { en: "Your subscription ended on {date}." },
+  "billing-foundation.subscription.nowPlan": {
+    en: "The {plan} plan applies now, nothing more is charged.",
+  },
+  "billing-foundation.subscription.bookAgain": { en: "Book {plan} again" },
+  "billing-foundation.subscription.paymentOpen": { en: "{amount} from {date} is open." },
+  "billing-foundation.subscription.paymentFix": {
+    en: "Change the payment method so your {plan} plan keeps running.",
+  },
+  "billing-foundation.plans.billingDisabled": {
+    en: "Booking is not possible right now. This is on our side: we have switched off payment for now. Your current plan keeps running.",
+  },
+  "billing-foundation.gate.title": { en: "{feature}: not included in your plan" },
+  "billing-foundation.gate.current": { en: "Your plan: {plan}" },
+  "billing-foundation.gate.required": { en: "Needed: {plan}" },
+  "billing-foundation.gate.requiredWithPrice": { en: "Needed: {plan}, {price}" },
+  "billing-foundation.gate.view": { en: "View the {plan} plan" },
+  "billing-foundation.gate.askAdmin": { en: "An admin can change the plan." },
   "billing-foundation.plans.nativeHint": { en: "You manage your plan and billing on the web." },
   "billing-foundation.plans.currentPlan": { en: "Current plan" },
   "billing-foundation.plans.perInterval.day": { en: "/ day" },
@@ -42,20 +79,12 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
     en: "The switch becomes active after payment confirmation.",
   },
   "billing-foundation.planSwitch.order": { en: "Switch with obligation to pay" },
-  "billing-foundation.plans.manage": { en: "Manage subscription" },
-  "billing-foundation.plans.reactivate": { en: "Reactivate subscription" },
-  "billing-foundation.plans.cancelScheduled": {
-    en: "Your subscription is scheduled to end on {date}.",
-  },
-  "billing-foundation.plans.switchRequiresReactivation": {
-    en: "Reactivate your subscription before switching plans.",
-  },
+  "billing-foundation.plans.reactivate": { en: "Take back cancellation" },
+  "billing-foundation.plans.cancelScheduled": { en: "Your {plan} plan ends on {date}." },
   "billing-foundation.plans.paymentPending": {
     en: "Payment is still being completed.",
   },
-  "billing-foundation.plans.pastDue": {
-    en: "Your last payment failed. Update your payment method to avoid interruption.",
-  },
+  "billing-foundation.plans.pastDue": { en: "Your last payment failed." },
   "billing-foundation.plans.priceUnavailable": { en: "Price not available" },
   "billing-foundation.plans.purchaseNotAllowed": {
     en: "Only administrators can change the plan.",
@@ -97,30 +126,48 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   "billing-foundation.plans.priceFrom": { en: "from" },
   "billing-foundation.consent.chooseProvider": { en: "Payment provider" },
   "billing-foundation.consent.back": { en: "Back" },
+  "billing-foundation.consent.checkBoxesFirst": { en: "Tick both boxes first." },
+  "billing-foundation.consent.nextStepsHeading": { en: "What happens after you click" },
+  "billing-foundation.consent.step.paymentDetails": {
+    en: "You enter your payment method with the payment provider.",
+  },
+  "billing-foundation.consent.step.chargeNow": {
+    en: "The first payment is taken right away, then at the start of each new period.",
+  },
+  "billing-foundation.consent.step.chargeLater": {
+    en: "Nothing is charged today. The first payment is taken from {date}.",
+  },
+  "billing-foundation.consent.step.planApplies": {
+    en: "The {plan} plan applies once your order is confirmed. You find your invoices under billing.",
+  },
   "billing-foundation.cancel.open": { en: "Cancel contract here" },
   "billing-foundation.cancel.title": { en: "Cancel contract" },
-  "billing-foundation.cancel.declaration": { en: "Declaration" },
   "billing-foundation.cancel.declaration.termination": { en: "Termination" },
   "billing-foundation.cancel.declaration.withdrawal": { en: "Withdrawal" },
   "billing-foundation.cancel.withdrawalHint": {
     en: "A withdrawal is only possible within the statutory withdrawal period.",
   },
-  "billing-foundation.cancel.kind": { en: "Type of termination" },
   "billing-foundation.cancel.kind.ordinary": { en: "Ordinary" },
   "billing-foundation.cancel.kind.extraordinary": { en: "Extraordinary (for cause)" },
   "billing-foundation.cancel.reason": { en: "Reason" },
-  "billing-foundation.cancel.continue": { en: "Continue" },
   "billing-foundation.cancel.back": { en: "Back" },
-  "billing-foundation.cancel.close": { en: "Close" },
-  "billing-foundation.cancel.confirmQuestion": {
-    en: "Do you want to submit this declaration now? Declaration: {declaration}, type: {kind}.",
+  "billing-foundation.cancel.endsOn": { en: "Your {plan} plan then ends on {date}." },
+  "billing-foundation.cancel.otherOptions": { en: "Want something else?" },
+  "billing-foundation.cancel.extraordinaryHint": {
+    en: "You state the reason. We confirm by email when it takes effect.",
   },
+  "billing-foundation.cancel.reasonMissing": { en: "Write the reason first." },
+  "billing-foundation.cancel.onlyThisClick": {
+    en: "Nothing is sent before this click. You get a confirmation by email.",
+  },
+  "billing-foundation.cancel.close": { en: "Close" },
   "billing-foundation.cancel.submit": { en: "Cancel now" },
   "billing-foundation.cancel.receivedAt": { en: "We received your declaration on {date}." },
   "billing-foundation.cancel.effectiveAt": { en: "It takes effect on {date}." },
   "billing-foundation.cancel.effectiveUnknown": {
     en: "We will confirm the effective date by email.",
   },
+  "billing-foundation.cancel.reference": { en: "Reference number: {reference}" },
   "billing-foundation.cancel.emailConfirmation": {
     en: "You will receive a confirmation by email.",
   },

@@ -28,12 +28,22 @@ function editorTitle(page: Page): Locator {
 // labels, which would drop the keystrokes typed meanwhile: the placeholder
 // rail lists the variables only after that result arrived.
 async function appendToSubject(page: Page, text: string): Promise<void> {
-  await expect(page.locator('[data-testid^="mail-placeholder-"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid^="mail-placeholder-"]').first()).toBeAttached();
   const subject = page.locator("#mail-subject[contenteditable='true']");
   await expect(subject).toBeVisible();
   await subject.click();
   await page.keyboard.press("End");
   await page.keyboard.type(text);
+}
+
+// Placeholders, files and settings sit folded away under the text.
+async function openMore(page: Page): Promise<void> {
+  const more = page.getByTestId("mail-more");
+  if ((await more.getAttribute("open")) === null) await more.locator("> summary").click();
+}
+
+async function openPreviewDetails(page: Page): Promise<void> {
+  await page.getByTestId("mail-more-preview").locator("> summary").click();
 }
 
 test("tenant admin edits the invoice mail, attaches files, previews, sends a test mail and publishes", async ({
@@ -46,23 +56,20 @@ test("tenant admin edits the invoice mail, attaches files, previews, sends a tes
   await row.getByRole("button", { name: "Bearbeiten" }).click();
 
   await expect(editorTitle(page)).toContainText("Korrigierte Rechnung");
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("Entwurf");
-
   // The draft has no due date: the placeholder is flagged and publishing is blocked.
   const dueDate = page.getByTestId("mail-placeholder-dueDate");
   await expect(dueDate).toHaveAttribute("data-bad", "true");
   await expect(dueDate).toContainText("fehlt");
   await expect(page.getByTestId("document-designer-publish")).toBeDisabled();
 
-  // Save is only enabled for a changed draft: edit the subject, then save a new version.
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("v1");
+  // Save is only enabled for a changed draft: edit the subject, then save it.
   await appendToSubject(page, " (Oktober)");
   await page.getByTestId("document-designer-save").click();
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("v2");
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("Entwurf");
+  await expect(page.getByTestId("document-designer-save")).toBeDisabled();
 
   // The draft has no resources yet; the logo comes from the layout header.
   await expect(page.getByTestId("mail-resource-row")).toHaveCount(0);
+  await openMore(page);
   await page.getByTestId("mail-resource-upload-open").click();
   await page.setInputFiles("#mail-upload-attachment", PDF);
   await expect(page.getByTestId("mail-resource-row")).toHaveCount(1);
@@ -72,7 +79,6 @@ test("tenant admin edits the invoice mail, attaches files, previews, sends a tes
   await expect(page.getByTestId("mail-editor-attachments")).toContainText("hausordnung.pdf");
 
   // Preview: sandboxed iframe, attachment line, check list, test mail.
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
   const frame = page.getByTestId("mail-preview-iframe");
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute("sandbox", "");
@@ -86,6 +92,7 @@ test("tenant admin edits the invoice mail, attaches files, previews, sends a tes
     1,
   );
   await expect(page.getByTestId("mail-preview-attachments")).toContainText("hausordnung.pdf");
+  await openPreviewDetails(page);
   await expect(page.getByTestId("mail-preview-checks")).toBeVisible();
   // A long sample value must not squeeze its label out of the rail.
   await expect(
@@ -95,7 +102,6 @@ test("tenant admin edits the invoice mail, attaches files, previews, sends a tes
   await expect(page.getByTestId("mail-test-sent")).toBeVisible();
 
   // Insert the missing due date by clicking its placeholder row, then publish.
-  await page.getByTestId("mail-mode-switch").getByText("Bearbeiten", { exact: true }).click();
   await page.getByTestId("mail-placeholder-dueDate-insert").click();
   await expect(page.getByTestId("mail-placeholder-dueDate")).not.toHaveAttribute(
     "data-bad",
@@ -104,7 +110,9 @@ test("tenant admin edits the invoice mail, attaches files, previews, sends a tes
   await expect(page.getByTestId("mail-placeholder-dueDate")).toContainText("✓");
   await expect(page.getByTestId("document-designer-publish")).toBeEnabled();
   await page.getByTestId("document-designer-publish").click();
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("Aktiv");
+  await expect(page.getByTestId("mail-editor-footer-message")).toContainText(
+    "Dieser Text ist live.",
+  );
 });
 
 test("switching the language with unsaved changes asks first and keeps the input on cancel", async ({
@@ -167,6 +175,7 @@ test("header label and tone name their placeholders by label, the German preview
   await expect(editorTitle(page)).toContainText("Rechnung versendet");
 
   // The seeded draft stores headerChip "{{noticeLabel}}" and tone "{{noticeTone}}".
+  await openMore(page);
   const chrome = page.getByTestId("mail-editor-chrome");
   await expect(page.getByTestId("mail-header-chip")).toContainText("Kennzeichen der Rechnung");
   await expect(page.getByTestId("combobox-mail-tone")).toContainText(
@@ -176,7 +185,7 @@ test("header label and tone name their placeholders by label, the German preview
   await expect(chrome).not.toContainText("noticeTone");
   await expect(chrome).not.toContainText("{{");
 
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
+  await openPreviewDetails(page);
   // The example of noticeLabel is an i18n key, so the German tab shows its German text.
   await expect(page.getByTestId("mail-sample-noticeLabel")).toContainText("Neue Rechnung");
   await expect(page.getByTestId("mail-sample-invoiceTotal")).toContainText(/1\.284,50\s€/);

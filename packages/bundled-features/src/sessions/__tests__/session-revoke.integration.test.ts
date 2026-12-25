@@ -33,7 +33,7 @@ beforeEach(() => {
 describe("revoke", () => {
   test("ends the session, announces it once, and a second revoke changes nothing", async () => {
     const first = await signUp();
-    const second = await signInAgain(first);
+    const second = await signInAgain(first, "OtherBrowser/1.0");
     sourceFrames = [];
     const announced = [{ userId: first.userId, sessionIds: [first.sid] }];
 
@@ -50,6 +50,20 @@ describe("revoke", () => {
     expect(await revokedAtOf(first.sid)).toBe(revokedAt);
     expect(await revocations()).toEqual(announced);
     expect(sourceFrames).toEqual([USER_SESSION_SOURCE]);
+  });
+
+  test("ends every sign-in of the same browser and address, but not the caller's own", async () => {
+    const current = await signUp();
+    const older = await signInAgain(current, "Laptop/1.0");
+    const newer = await signInAgain(current, "Laptop/1.0");
+    const own = await signInAgain(current, "Laptop/1.0");
+    const phone = await signInAgain(current, "Phone/1.0");
+
+    expect(await writeOutcome(own.token, SessionHandlers.revoke, { id: older.sid })).toBe("200");
+    expect(await whoAmI(older.token)).toBe("401 revoked");
+    expect(await whoAmI(newer.token)).toBe("401 revoked");
+    expect(await whoAmI(own.token)).toBe("200");
+    expect(await whoAmI(phone.token)).toBe("200");
   });
 
   test("another user's session and an unknown one get the same ownership_denied", async () => {

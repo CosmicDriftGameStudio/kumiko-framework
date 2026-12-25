@@ -117,6 +117,7 @@ export function createTerminableSubscriptionQuery() {
       return {
         terminable,
         currentPeriodEndIso: terminable ? subscription.currentPeriodEnd.toString() : null,
+        tier: terminable ? subscription.tier : null,
       };
     },
   });

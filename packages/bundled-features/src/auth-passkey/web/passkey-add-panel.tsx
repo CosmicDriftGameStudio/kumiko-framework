@@ -5,6 +5,7 @@ import {
   useQuery,
   useReloadQueries,
   useTranslation,
+  useUnsavedInputSource,
 } from "@cosmicdrift/kumiko-renderer";
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -122,6 +123,10 @@ export function PasskeyAddPanel(): ReactNode {
   const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
   const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
   const [missing, setMissing] = useState<MissingInput>({});
+  // Typed secrets would be lost silently when the folding row or the screen closes.
+  useUnsavedInputSource(
+    () => values.currentPassword !== "" || values.mfaCode !== "" || values.emailCode !== "",
+  );
 
   const sendCode = async (): Promise<void> => {
     setStatus({ kind: "busy" });
@@ -161,6 +166,7 @@ export function PasskeyAddPanel(): ReactNode {
     setStatus({ kind: "idle" });
     if (result.kind === "cancelled") return;
     void reloadQueries(AuthPasskeyQueries.list);
+    void reloadQueries(AuthPasskeyQueries.status);
     toast({
       title: t("auth.passkey.add.success"),
       description: t("auth.passkey.add.addedHint"),

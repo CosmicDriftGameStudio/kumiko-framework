@@ -52,7 +52,6 @@ export const READINESS_I18N: Readonly<Record<string, LocalizedString>> = {
   "readiness.screen.column.area": { en: "Area" },
   "readiness.screen.column.check": { en: "Check" },
   "readiness.screen.column.status": { en: "Status" },
-  "readiness.screen.column.duration": { en: "Duration (ms)" },
   "readiness.screen.column.result": { en: "Result" },
   "readiness.screen.column.started": { en: "Started" },
   "readiness.screen.column.started-by": { en: "By" },

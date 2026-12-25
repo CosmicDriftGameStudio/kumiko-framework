@@ -9,7 +9,7 @@ export const repliesQuery = defineQueryHandler({
   schema: HelpdeskIdSchema,
   access: adminAccess,
   description:
-    "Returns the answers SystemAdmins sent to one contact request (id, sent time, author name, message), oldest first, as flat rows for a related list; the request itself is not part of it.",
+    "Returns the messages that followed one contact request (id, sent time, author name, message, file ids): SystemAdmin answers and the reporter writing back, oldest first, as flat rows for a related list; the request itself is not part of it.",
   handler: async (event, ctx) => {
     const db = helpdeskDb(ctx);
     const { id } = event.payload;
@@ -20,8 +20,9 @@ export const repliesQuery = defineQueryHandler({
       rows: replies.map((reply) => ({
         id: reply.id,
         sentAt: reply.sentAt.toString(),
-        authorName: reply.authorName,
+        authorName: reply.fromReporter ? request.name : reply.authorName,
         message: reply.message,
+        fileIds: reply.fileIds ?? [],
       })),
       nextCursor: null,
     };

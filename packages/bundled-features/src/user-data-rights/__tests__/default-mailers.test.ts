@@ -77,7 +77,7 @@ describe("default-mailers dispatch", () => {
       data: {
         appName: "Acme",
         actionUrl: "https://app.test/x?token=tok",
-        validUntil: "2026-07-01 13:45 UTC",
+        validUntil: "01.07.2026, 13:45 UTC",
       },
     });
   });
@@ -127,7 +127,7 @@ describe("default-mailers dispatch", () => {
     expect(cap.calls[0]?.type).toBe(GdprMailNotificationTypes.deletionRequested);
     expect(cap.calls[0]?.options).toMatchObject({
       to: "u1",
-      data: { appName: "Acme", deletionDate: "2026-07-30 09:00 UTC" },
+      data: { appName: "Acme", deletionDate: "Jul 30, 2026 at 9:00 AM UTC" },
     });
   });
 

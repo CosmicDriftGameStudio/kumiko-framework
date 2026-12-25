@@ -386,7 +386,14 @@ describe("validateBoot — dashboard screen panels", () => {
       } as never);
       r.queryHandler(stubQuery("done"));
       r.screen(projectionList("restock-done", "forms:query:done", ["name"]));
-      translate(r, "screen:restock.title", "screen:restock-done.title");
+      r.screen(projectionDetail("restock-detail", "forms:query:done", ["name"]));
+      translate(
+        r,
+        "screen:restock.title",
+        "screen:restock-done.title",
+        "screen:restock-detail.title",
+      );
+      translate(r, "forms:entity:__projection-detail__:field:name");
       translate(r, "forms:entity:__action-form__:field:note");
     }),
   ];
@@ -426,6 +433,10 @@ describe("validateBoot — dashboard screen panels", () => {
     [
       "an actionForm without redirect and with cancelTarget false",
       formEmbed({ cancelTarget: false }),
+    ],
+    [
+      "an actionForm that redirects to the record it created",
+      formEmbed({ redirect: { screen: "restock-detail", idFrom: "id" } }),
     ],
     ["a projectionDetail on a record-bound dashboard", detailEmbed({ record: { param: "id" } })],
     [

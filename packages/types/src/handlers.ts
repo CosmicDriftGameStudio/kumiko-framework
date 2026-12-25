@@ -676,6 +676,7 @@ export type AppContext = SharedContextFields & {
    *  the request carries no X-Locale header and no usable Accept-Language.
    *  Absent falls back to "en". */
   readonly defaultLocale?: string;
+  readonly accountSecurityUrl?: string; // Account & Security screen, set at boot for security mails
 };
 
 // Handler execution: db (tenant-scoped) + registry guaranteed.
@@ -775,6 +776,7 @@ export type HandlerContext<TMap extends object = KumikoEventTypeMap> = {
   // absence before using it.
   readonly locale: string;
 
+  readonly accountSecurityUrl?: string;
   readonly auth: HandlerAuth;
 
   // Present when the config feature wired its accessor factory.

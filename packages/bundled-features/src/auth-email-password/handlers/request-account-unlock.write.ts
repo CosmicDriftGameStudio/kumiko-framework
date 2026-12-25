@@ -14,7 +14,10 @@ export type RequestAccountUnlockOptions = TokenRequestOptions;
 export type RequestUnlockData = TokenRequestData<"unlock-requested">;
 
 // guard:dup-ok thin config wrapper over createTokenRequestHandler; only the per-flow config literals match request-password-reset
-export function createRequestAccountUnlockHandler(opts: RequestAccountUnlockOptions) {
+export function createRequestAccountUnlockHandler(
+  opts: RequestAccountUnlockOptions,
+  lockoutDurationMinutes: number,
+) {
   return createTokenRequestHandler(
     {
       handlerName: "request-account-unlock",
@@ -32,6 +35,7 @@ export function createRequestAccountUnlockHandler(opts: RequestAccountUnlockOpti
       extraSilentSkip: () => false,
       notificationType: AuthMailNotificationTypes.accountUnlock,
       forwardsReturnTo: false,
+      lockoutDurationMinutes,
     },
     opts,
   );

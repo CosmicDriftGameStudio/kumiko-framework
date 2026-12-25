@@ -1,6 +1,17 @@
-import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
+import { fetchOne, updateMany, upsertByPk } from "@cosmicdrift/kumiko-framework/db";
+import type { DeliveryErrorCode, FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
 import { projectedAttemptAddress } from "./attempt-log.ts";
-import type { DeliveryAttemptPayload, FeedbackOutcome } from "./events.ts";
+import {
+  DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
+  DELIVERY_ATTEMPT_EVENT,
+  DELIVERY_ATTEMPT_FEEDBACK_EVENT,
+} from "./constants.ts";
+import {
+  type DeliveryAttemptPayload,
+  deliveryAttemptFeedbackSchema,
+  type FeedbackOutcome,
+} from "./events.ts";
+import { deliveryAttemptsTable } from "./tables.ts";
 import { FEEDBACK_FAILURE, isProviderFeedbackFailure } from "./web/feedback-failure.ts";
 
 export { isProviderFeedbackFailure };
@@ -95,4 +106,55 @@ export function feedbackRowChange(outcome: FeedbackOutcome) {
   return outcome === "delivered"
     ? { confirmed: true }
     : { status: "failed" as const, error: FEEDBACK_FAILURE[outcome] };
+}
+
+/** Returns the set of channels that address a connection by name; the channel extension fills it. */
+export function registerDeliveryLogProjection(r: FeatureRegistrar): Set<string> {
+  // Inline projection that materialises every delivery attempt into
+  // deliveryAttemptsTable. Runs in the SAME transaction as the low-level
+  // append(), so callers see their write immediately — no dispatcher
+  // drain needed in tests. Chosen over a MultiStreamProjection because
+  // delivery-log is a hot read-path for admin/audit UIs that expect
+  // read-your-own-write semantics.
+  const connectionNameChannels = new Set<string>();
+  r.projection({
+    name: "delivery-log",
+    source: "deliveryAttempt",
+    table: deliveryAttemptsTable,
+    apply: {
+      [DELIVERY_ATTEMPT_EVENT]: async (event, tx) => {
+        const payload = event.payload as DeliveryAttemptPayload; // @cast-boundary engine-payload
+        const stored = await fetchOne<StoredAttemptState>(tx, deliveryAttemptsTable, {
+          id: event.aggregateId,
+        });
+        const { insert, update } = attemptRowWrite(connectionNameChannels, payload, stored);
+        await upsertByPk(
+          tx,
+          deliveryAttemptsTable,
+          {
+            ...insert,
+            id: event.aggregateId,
+            tenantId: event.tenantId,
+            createdAt: event.createdAt,
+          },
+          update,
+        );
+      },
+      [DELIVERY_ATTEMPT_FEEDBACK_EVENT]: async (event, tx) => {
+        const { outcome } = deliveryAttemptFeedbackSchema.parse(event.payload);
+        await updateMany(tx, deliveryAttemptsTable, feedbackRowChange(outcome), {
+          id: event.aggregateId,
+        });
+      },
+      [DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT]: async (event, tx) => {
+        await updateMany(
+          tx,
+          deliveryAttemptsTable,
+          { recipientAddress: null },
+          { id: event.aggregateId },
+        );
+      },
+    },
+  });
+  return connectionNameChannels;
 }

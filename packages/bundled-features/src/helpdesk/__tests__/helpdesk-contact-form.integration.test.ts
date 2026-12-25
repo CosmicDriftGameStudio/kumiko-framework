@@ -49,6 +49,18 @@ describe("submit", () => {
     expect(app.mailsTo("replay@example.com")).toEqual([]);
   });
 
+  test.each([
+    { sent: "no name field", name: undefined },
+    { sent: "an empty name", name: "  " },
+  ])("$sent: the request shows the address instead of a name", async ({ name }) => {
+    const email = "lea@hoffmann-it.example";
+    await app.submitted({ email, name });
+    const [request] = await app.requests();
+    expect(request?.["name"]).toBe(email);
+    expect(app.mailsTo(email)).toHaveLength(1);
+    expect(JSON.stringify(app.sentMails)).not.toContain("undefined");
+  });
+
   test("a phone number is refused while the phone field is off", async () => {
     const res = await app.submit({ phone: PHONE });
     expect(await outcomeOf(res)).toBe(`422 ${HelpdeskErrors.phoneNotAllowed}`);

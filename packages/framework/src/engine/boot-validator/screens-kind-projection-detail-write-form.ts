@@ -110,6 +110,15 @@ function validateWriteFormUploadEntity(
   const entity = entityName === undefined ? undefined : findEntity(ctx.featureMap, entityName);
   for (const [defName, fdef] of Object.entries(section.fieldDefs)) {
     if (!isFileField(fdef)) continue;
+    if (section.uploadScreen !== undefined) {
+      const [featureName = "", , screenId = ""] = section.uploadScreen.split(":");
+      const target = ctx.featureMap.get(featureName)?.screens[screenId];
+      const targetField = target?.type === "actionForm" ? target.fields[defName] : undefined;
+      if (targetField !== undefined && isFileField(targetField)) continue;
+      throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormUploadEntityInvalid, {
+        message: `${where} has uploadScreen "${section.uploadScreen}", which is not an actionForm screen with a file field "${defName}".`,
+      });
+    }
     if (entityName === undefined) {
       throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormUploadEntityInvalid, {
         message:

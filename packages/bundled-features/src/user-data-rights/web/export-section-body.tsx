@@ -3,6 +3,7 @@
 
 import {
   useDispatcher,
+  useLocale,
   usePrimitives,
   useQuery,
   useTranslation,
@@ -11,6 +12,7 @@ import {
   type Dispatcher,
   type DispatcherError,
   EMPTY_VALUE_PLACEHOLDER,
+  toInstant,
 } from "@cosmicdrift/kumiko-renderer/headless";
 import { type ReactNode, useEffect, useState } from "react";
 import { failureStatus, type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
@@ -35,13 +37,10 @@ type ExportJob = {
 type ExportStatusResult =
   { readonly hasJob: false } | { readonly hasJob: true; readonly job: ExportJob };
 
-// Only the date portion of the raw ISO instant is relevant; use a string slice
-// instead of the Date API (no-date-api-Guard) for universal support. Empty/null
-// values become "—".
-export function formatDate(iso: string | null | undefined): string {
+// The day in the reader's own time zone; the UTC date of the raw instant can be one day early.
+export function formatDate(iso: string | null | undefined, locale?: string): string {
   if (!iso) return EMPTY_VALUE_PLACEHOLDER;
-  const tIndex = iso.indexOf("T");
-  return tIndex > 0 ? iso.slice(0, tIndex) : iso;
+  return toInstant(iso).toLocaleString(locale, { dateStyle: "long" });
 }
 
 /** Opens the signed download. Resolves to the failure to show, or null once it was started. */
@@ -62,6 +61,7 @@ export function ExportSectionBody({
   readonly startDownload: StartDownload;
 }): ReactNode {
   const t = useTranslation();
+  const locale = useLocale().locale();
   const { Button, Banner, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const statusQuery = useQuery<ExportStatusResult | null>(UserDataRightsQueries.exportStatus, {});
@@ -126,7 +126,7 @@ export function ExportSectionBody({
           {job.expiresAt && (
             <Text variant="small">
               {t("userDataRights.privacyCenter.export.availableUntil", {
-                date: formatDate(job.expiresAt),
+                date: formatDate(job.expiresAt, locale),
               })}
             </Text>
           )}

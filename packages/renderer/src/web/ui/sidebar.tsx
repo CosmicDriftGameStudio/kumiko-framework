@@ -401,7 +401,7 @@ function SidebarContent({
       data-sidebar="content"
       data-scroll-end={scrollEnd ? "" : undefined}
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-3 overflow-auto pb-4 group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-3 overflow-auto scroll-py-6 pb-4 group-data-[collapsible=icon]:overflow-hidden",
         className
       )}
       style={maskImage !== undefined ? { ...style, maskImage, WebkitMaskImage: maskImage } : style}
@@ -667,7 +667,9 @@ function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        "mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5",
+        "ml-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border py-0.5 pl-2.5",
+        // Deeper levels indent less, so their labels keep enough width to be read.
+        "[[data-sidebar=menu-sub]_&]:ml-2 [[data-sidebar=menu-sub]_&]:pl-1.5",
         "group-data-[collapsible=icon]:hidden",
         className
       )}
@@ -710,7 +712,7 @@ function SidebarMenuSubButton({
       data-size={size}
       data-active={isActive}
       className={cn(
-        "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
+        "flex min-h-7 w-full min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 py-1 text-left leading-tight text-sidebar-foreground ring-sidebar-ring outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
         "data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground",
         size === "sm" && "text-xs",
         size === "md" && "text-sm",

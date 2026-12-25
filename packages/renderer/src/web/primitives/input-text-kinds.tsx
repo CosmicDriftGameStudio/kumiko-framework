@@ -1,9 +1,12 @@
-import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { type ChangeEvent, type KeyboardEvent, type ReactNode, useState } from "react";
 import { colorSwatchValue } from "../../headless/color-swatch-value.ts";
+import { useOptionalTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { Input as UiInput } from "../ui/input.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { AiTextEndActionButton, endActionPaddingClass } from "../widgets/ai-text-end-action.tsx";
+import { inFieldIconButtonClass } from "./calendar-popover.tsx";
 import { CodeInput } from "./code-input.tsx";
 import {
   fieldIconFor,
@@ -97,28 +100,61 @@ export const renderMonthKind: KindRenderer<"month"> = (props, { common }) => (
   />
 );
 
-export const renderPasswordKind: KindRenderer<"password"> = (props, { common, textInputRef }) =>
-  withTrailingAction(
-    props.trailingAction,
-    withFieldIcon(
-      props.icon,
-      <UiInput
-        ref={textInputRef}
-        type="password"
-        {...common}
-        data-testid={props.testId}
-        value={props.value}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
-        {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
-        autoComplete={props.autoComplete ?? "current-password"}
-        className={cn(
-          props.trailingAction !== undefined && "pr-9",
-          props.icon !== undefined && "pl-8",
-        )}
-      />,
-    ),
-    true,
+// The reveal button sits in the slot of a trailing action, so a field that has one (stored secrets)
+// keeps it and stays masked.
+function PasswordInput({
+  props,
+  common,
+  textInputRef,
+}: {
+  readonly props: PropsOfKind<"password">;
+  readonly common: Parameters<KindRenderer<"password">>[1]["common"];
+  readonly textInputRef: Parameters<KindRenderer<"password">>[1]["textInputRef"];
+}): ReactNode {
+  const translate = useOptionalTranslation();
+  const [revealed, setRevealed] = useState(false);
+  // Without translations the button could not name itself, so the plain field stays.
+  const revealable = props.trailingAction === undefined && translate !== undefined;
+  const label = translate?.(revealed ? "kumiko.field.password.hide" : "kumiko.field.password.show");
+  const RevealIcon = revealed ? EyeOff : Eye;
+  const input = withFieldIcon(
+    props.icon,
+    <UiInput
+      ref={textInputRef}
+      type={revealed ? "text" : "password"}
+      {...common}
+      data-testid={props.testId}
+      value={props.value}
+      onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
+      {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
+      autoComplete={props.autoComplete ?? "current-password"}
+      autoCapitalize="none"
+      spellCheck={false}
+      className={cn("pr-9", props.icon !== undefined && "pl-8")}
+    />,
   );
+  if (!revealable) return withTrailingAction(props.trailingAction, input, true);
+  return (
+    <div className="relative">
+      {input}
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={revealed}
+        title={label}
+        disabled={props.disabled === true}
+        onClick={() => setRevealed((shown) => !shown)}
+        className={inFieldIconButtonClass}
+      >
+        <RevealIcon className="size-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+export const renderPasswordKind: KindRenderer<"password"> = (props, { common, textInputRef }) => (
+  <PasswordInput props={props} common={common} textInputRef={textInputRef} />
+);
 
 type TextareaShortcutInput = Pick<PropsOfKind<"textarea">, "onKeyDown" | "onSubmitShortcut">;
 

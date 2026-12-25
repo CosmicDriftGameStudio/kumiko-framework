@@ -128,6 +128,47 @@ describe("second factor", () => {
     expect(onSignedIn).not.toHaveBeenCalled();
   });
 
+  async function resendMailedCode() {
+    const onSignedIn = mock((_session: Session) => {});
+    const { bodies } = serverAnswering({
+      "/api/auth/login": [{ status: 200, body: MFA_REQUIRED }],
+      "/api/query": [{ status: 200, body: { data: { method: "email", maskedEmail: "a…@b.de" } } }],
+      "/api/write": [
+        {
+          status: 200,
+          body: {
+            isSuccess: true,
+            data: { challengeToken: "challenge-2", maskedEmail: "a…@b.de" },
+          },
+        },
+      ],
+      "/api/auth/mfa/verify": [{ status: 200, body: SIGNED_IN }],
+    });
+    render(page(onSignedIn));
+    const user = await passwordStep();
+    await user.click(await screen.findByTestId("mfa-resend"));
+    return { user, bodies, onSignedIn };
+  }
+
+  test("a mailed code names the address and says a new one is on its way", async () => {
+    await resendMailedCode();
+    await waitFor(() =>
+      expect(screen.getByTestId("mfa-hint").textContent).toBe(
+        "We sent the code to a…@b.de. A new code is on its way.",
+      ),
+    );
+    expect(screen.queryByTestId("mfa-toggle-recovery")).toBeNull();
+  });
+
+  test("after sending again the code verifies against the new challenge", async () => {
+    const { user, bodies, onSignedIn } = await resendMailedCode();
+    await waitFor(() => expect(screen.getByTestId("mfa-hint").textContent).toContain("new code"));
+    await user.type(screen.getByTestId("mfa-code"), "123456");
+    await user.click(screen.getByTestId("mfa-submit"));
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1));
+    expect(bodies.at(-1)).toContain("challenge-2");
+  });
+
   test("going back returns to the password step", async () => {
     serverAnswering({ "/api/auth/login": [{ status: 200, body: MFA_REQUIRED }] });
     render(page(() => {}));
