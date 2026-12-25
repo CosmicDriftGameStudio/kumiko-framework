@@ -11,7 +11,14 @@ import { InternalError } from "../errors/index.ts";
 import { scrubLogText } from "../logging/index.ts";
 import { createEscapeHatchReporter } from "../observability/escape-hatch-report.ts";
 import { attachOutsideTransaction } from "../pipeline/attach-outside-transaction.ts";
-import { DEFER_COUNT_KEY, deferDelayMs, isQueuedRun, priorDeferCountOf } from "./job-defer.ts";
+import {
+  DEFER_COUNT_KEY,
+  deferDelayMs,
+  isQueuedRun,
+  priorDeferCountOf,
+  UNKNOWN_JOB_DEFER_COUNT_KEY,
+  UNKNOWN_JOB_MAX_DEFERS,
+} from "./job-defer.ts";
 import { attemptNumberOf, buildRetryBullOpts, isFinalAttempt } from "./job-retry-policy.ts";
 import { type JobRun, prepareJobRun } from "./job-runner-context.ts";
 import { ACTIVE_TENANT_IDS_QUERY_NAME, perTenantChildJobId } from "./job-runner-schedulers.ts";
@@ -33,6 +40,7 @@ const SEQUENTIAL_DEFAULT_TTL_SEC = 305;
 // How long to wait before re-trying a busy sequential lock. Short enough
 // to feel responsive, long enough that we don't hammer Redis.
 const SEQUENTIAL_RETRY_DELAY_MS = 200;
+const UNKNOWN_JOB_DEFER_MS = 1000;
 
 export const PER_TENANT_PREFIX = "_perTenant:";
 
@@ -93,8 +101,9 @@ async function enqueuePerTenantChildren(
   // than the duplicate this is meant to prevent. Skip id-based dedup
   // for that edge case instead: enqueue plainly, same as before.
   const wrapperJobId = bullJob.id;
+  const { [UNKNOWN_JOB_DEFER_COUNT_KEY]: _wrapperDefers, ...inheritedData } = bullJob.data;
   for (const tenantId of tenantIds) {
-    const childData = { ...bullJob.data, _tenantId: tenantId };
+    const childData = { ...inheritedData, _tenantId: tenantId };
     const child = await targetQueue.add(actualName, childData, {
       ...buildRetryBullOpts(actualDef),
       // Dedup over wrapper retries only holds as long as the children
@@ -183,6 +192,28 @@ export async function startJobRun(
     }
     throw err;
   }
+}
+
+// During a rolling deploy an old pod picks up jobs only the new version knows. Failing them loses
+// a runOnBoot job for good, because its marker says it was enqueued, so they wait for a new pod.
+export async function deferUnknownJob(
+  scope: JobRunnerScope,
+  bullJob: JobInvocation,
+  jobName: string,
+  token: string | undefined,
+): Promise<"deferred" | "run"> {
+  if (scope.allJobs.has(jobName) || !isQueuedRun(bullJob, token)) return "run";
+  const deferCount = priorDeferCountOf(bullJob.data, UNKNOWN_JOB_DEFER_COUNT_KEY);
+  if (deferCount >= UNKNOWN_JOB_MAX_DEFERS) return "run";
+  if (deferCount === 0) {
+    scope.errorLogger.warn("job is unknown to this version, waiting for a runner that knows it", {
+      job: bullJob.name,
+      jobId: bullJob.id ?? "unknown",
+    });
+  }
+  await bullJob.updateData?.({ ...bullJob.data, [UNKNOWN_JOB_DEFER_COUNT_KEY]: deferCount + 1 });
+  await bullJob.moveToDelayed(Date.now() + deferDelayMs(UNKNOWN_JOB_DEFER_MS, deferCount), token);
+  return "deferred";
 }
 
 export async function resolveJobDefinitionOrFail(

@@ -27,6 +27,7 @@ import type { JobRun } from "./job-runner-context.ts";
 import {
   claimSequentialSlot,
   deferOverTenantLimit,
+  deferUnknownJob,
   fanOutPerTenantJob,
   perTenantTargetOf,
   releaseSequentialSlot,
@@ -268,6 +269,10 @@ async function handleJobInScope(
   token?: string,
 ): Promise<void> {
   const perTenantTarget = perTenantTargetOf(bullJob.name);
+  const targetName = perTenantTarget ?? bullJob.name;
+  if ((await deferUnknownJob(scope, bullJob, targetName, token)) === "deferred") {
+    throw new DelayedError();
+  }
   if (perTenantTarget !== undefined) {
     await fanOutPerTenantJob(scope, bullJob, perTenantTarget);
     // skip: fan-out dispatcher job, per-tenant children enqueued

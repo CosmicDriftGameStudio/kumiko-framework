@@ -7,6 +7,7 @@ import type { Logger } from "../../logging/types.ts";
 import { createNoopProvider, createPrometheusMeter } from "../../observability/index.ts";
 import { registerStandardMetrics } from "../../observability/standard-metrics.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
+import { UNKNOWN_JOB_DEFER_COUNT_KEY, UNKNOWN_JOB_MAX_DEFERS } from "../job-defer.ts";
 import type { JobRunnerOptions } from "../job-runner.ts";
 import { jobFeature, jobRunnerStage } from "./job-runner-stage.ts";
 
@@ -66,14 +67,17 @@ describe("a failure before the handler", () => {
   test.each([
     ["an unknown job", "", undefined],
     ["the perTenant wrapper of an unknown job", "_perTenant:", async () => tenants],
-  ])("%s fails once and for good", async (_title, wrapper, getActiveTenantIds) => {
-    const { run, failedLines } = await startWork({}, { getActiveTenantIds });
-    const name = `${wrapper}report:job:missing`;
-    await run.queue.add(name, {});
-    await run.drained();
-    expect(run.failures).toMatchObject([{ name, error: "Unknown job: report:job:missing" }]);
-    expect(failedLines()).toMatchObject([{ job: name, attempt: 1, final: true }]);
-  });
+  ])(
+    "%s that no runner picked up in time fails once and for good",
+    async (_title, wrapper, getActiveTenantIds) => {
+      const { run, failedLines } = await startWork({}, { getActiveTenantIds });
+      const name = `${wrapper}report:job:missing`;
+      await run.queue.add(name, { [UNKNOWN_JOB_DEFER_COUNT_KEY]: UNKNOWN_JOB_MAX_DEFERS });
+      await run.drained();
+      expect(run.failures).toMatchObject([{ name, error: "Unknown job: report:job:missing" }]);
+      expect(failedLines()).toMatchObject([{ job: name, attempt: 1, final: true }]);
+    },
+  );
 
   test("a perTenant job without a tenant resolver names the missing option", async () => {
     const { run } = await startWork({ perTenant: true });
