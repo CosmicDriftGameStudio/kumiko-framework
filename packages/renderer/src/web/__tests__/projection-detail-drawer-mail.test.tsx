@@ -18,19 +18,13 @@ import { click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
 
 const LIST_QUERY = "shop:query:order:list";
 const drawer = { kind: "drawer" as const, label: "Write", screen: "mail-form" };
-const open = {
-  ...drawer,
-  id: "open",
-  screen: "order-detail",
-  rowClick: true,
-  width: "popup",
-} as const;
+const open = { ...drawer, id: "open", screen: "order-detail", rowClick: true } as const;
 const orderList: ScreenDefinition = {
   id: "order-list",
   type: "projectionList",
   query: LIST_QUERY,
   columns: [{ field: "title", label: "Title" }],
-  rowActions: [open],
+  rowActions: [{ ...open, width: "popup" as const }],
 };
 const mailForm: ScreenDefinition = {
   id: "mail-form",
