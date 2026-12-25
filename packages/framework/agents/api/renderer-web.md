@@ -805,7 +805,7 @@ type HeaderActionGroupProps = {
   className?: string;
 };
 type HeadingProps = { // Heading with three roles: `page` is a page title (web: h1), `section` is a group subheading (web: h2 with uppercase and muted styling) and `group` is a plain 16px semibold sub-title (web: h2, normal case).
-  variant?: "page" | "section" | "group";
+  variant?: "page" | "section" | "group" | "caption";
   children: ReactNode;
   testId?: string;
 };

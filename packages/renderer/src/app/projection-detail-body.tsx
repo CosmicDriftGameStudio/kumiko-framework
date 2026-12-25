@@ -121,6 +121,14 @@ function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
   return { actionError, setActionError, reloadDetailForSections, reloadDetail };
 }
 
+// One bottom edge: a footer form, footer actions or the in-place form's own bar keep it.
+function pinnedPrimaryOf(
+  model: DetailRegionModel,
+  { onPhonePage, bottomEdgeTaken }: { onPhonePage: boolean; bottomEdgeTaken: boolean },
+) {
+  return onPhonePage && !bottomEdgeTaken ? footerPrimaryOf(model) : undefined;
+}
+
 // Projection detail body: read-only single-row inspector over an explicit
 // query instead of an entity (see projection-detail-shim.ts for the debt
 // doc). Fetches itself via `screen.query` + `idParam` (like
@@ -326,16 +334,11 @@ export function ProjectionDetailBody({
   const showsHeaderRegion =
     !flatHeader &&
     (hasHeaderRegion(screen, hasHeaderCard, hasTabs) || aboveTabsStepLists.length > 0);
-  // One bottom edge: a footer form, footer actions or the in-place form's own bar keep it.
-  const pinnedPrimary =
-    regionPieces.pageHeaderCompact &&
-    showsHeaderRegion &&
-    !scrollContentOnly &&
-    footerSection === undefined &&
-    (footerActions?.length ?? 0) === 0 &&
-    inPlaceForm === undefined
-      ? footerPrimaryOf(regionModel)
-      : undefined;
+  const pinnedPrimary = pinnedPrimaryOf(regionModel, {
+    onPhonePage: regionPieces.pageHeaderCompact && showsHeaderRegion && !scrollContentOnly,
+    bottomEdgeTaken:
+      footerSection !== undefined || (footerActions?.length ?? 0) > 0 || inPlaceForm !== undefined,
+  });
   const headerModel: DetailRegionModel =
     pinnedPrimary === undefined ? regionModel : { ...regionModel, primaryInFooter: true };
   const renderHeaderContent = (headerSlot: ReactNode | undefined): ReactNode =>

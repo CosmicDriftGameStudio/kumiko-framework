@@ -442,11 +442,7 @@ export function DashboardListTable({
     />
   ));
   if (asPhoneList) {
-    return (
-      <ul data-testid={testId} className="text-sm">
-        {tableRows}
-      </ul>
-    );
+    return <ul className="text-sm">{tableRows}</ul>;
   }
   return (
     // `relative` keeps the absolutely placed sr-only link labels inside the scrollport.

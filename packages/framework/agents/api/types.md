@@ -2980,7 +2980,7 @@ type CopyButtonProps = { // Copies `text` to the clipboard; the label flips to `
   text: string;
   label: string;
   copiedLabel: string;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "ghost"; // "ghost" is the frameless button beside a main action.
   className?: string; // Layout extras, merged via cn().
   testId?: string;
 };

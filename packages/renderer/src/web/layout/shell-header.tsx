@@ -33,6 +33,21 @@ type ShellHeaderUser = {
   readonly roles: readonly string[];
 };
 
+// styles.css takes the bar away while its slots stay empty. The sidebar button counts as
+// absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
+function useQuietHeader({
+  holdsNothing,
+  triggerAbsent,
+}: {
+  readonly holdsNothing: boolean;
+  readonly triggerAbsent: boolean;
+}): "always" | "wide" | undefined {
+  const { state, isMobile } = useSidebar();
+  if (!holdsNothing) return undefined;
+  if (triggerAbsent) return "always";
+  return state === "expanded" && !isMobile ? "wide" : undefined;
+}
+
 export function ShellHeader({
   schema,
   user,
@@ -77,24 +92,16 @@ export function ShellHeader({
   const showsBell = !focused && user !== undefined && hasInAppChannel;
   const bellInOverflow = showsBell && notificationBellPlacement === "overflow";
   const { screenType, ...breadcrumb } = useHeaderRoute({ appSchema, user, allowedNavQns });
-  const { state, isMobile } = useSidebar();
   // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
   const bodyHeadingOnly = breadcrumb.bodyTitle && !breadcrumb.crumbs?.length;
-  // styles.css takes the bar away while its slots stay empty. The sidebar button counts as
-  // absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
-  const holdsNothing =
-    bodyHeadingOnly &&
-    slot?.title === undefined &&
-    !showsBell &&
-    (slot?.overflowItems?.length ?? 0) === 0;
-  const triggerAbsent = navInBar || (focused && !plainNav);
-  const quiet = !holdsNothing
-    ? undefined
-    : triggerAbsent
-      ? "always"
-      : state === "expanded" && !isMobile
-        ? "wide"
-        : undefined;
+  const quiet = useQuietHeader({
+    holdsNothing:
+      bodyHeadingOnly &&
+      slot?.title === undefined &&
+      !showsBell &&
+      (slot?.overflowItems?.length ?? 0) === 0,
+    triggerAbsent: navInBar || (focused && !plainNav),
+  });
 
   return (
     <header
