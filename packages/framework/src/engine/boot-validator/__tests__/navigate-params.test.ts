@@ -47,6 +47,10 @@ describe("navigate targets", () => {
       r.screen(screenFrom(definition));
   const productDetail = screen({ ...customScreen("product-detail"), detailFor: "product" });
   const productEdit = screen({ ...editScreen("product-edit", "product", ["name"]) });
+  const supplierEdit: Setup = (r) => {
+    r.entity(textEntity("supplier", ["name"]));
+    screen({ ...editScreen("supplier-edit", "supplier", ["name"]) })(r);
+  };
   const app = (id: string, rest: Loose = {}) =>
     defineFeature("app", screen({ ...customScreen(id), ...rest }));
   const billing = (rest: Loose = {}) =>
@@ -66,13 +70,13 @@ describe("navigate targets", () => {
   };
   const row = (target: Loose, setup?: Setup, ...others: FeatureDefinition[]) =>
     from(list(navigate(target)), setup, ...others);
-  const detailAction = (target: Loose) => ({
+  const orderDetail = {
     id: "order-detail",
     type: "projectionDetail",
     query: "shop:query:order-detail",
     layout: { sections: [{ fields: ["total"] }] },
-    actions: [navigate(target)],
-  });
+  };
+  const detailAction = (target: Loose) => ({ ...orderDetail, actions: [navigate(target)] });
   const toProduct = { entity: "product" };
   const toInvoice = { screen: "invoice-edit" };
 
@@ -103,6 +107,21 @@ describe("navigate targets", () => {
       "a projectionList entity-target with explicit entityId",
       from(projection(navigate({ ...toProduct, entityId: "productId" })), productDetail),
     ],
+    [
+      "a projectionList opening an entityEdit form with entityId",
+      from(projection(navigate({ screen: "product-edit", entityId: "id" })), productEdit),
+    ],
+    [
+      "a projectionList opening an entityEdit form as create, prefilled from the row",
+      from(
+        projection(navigate({ screen: "product-edit", params: { pick: ["name"] } })),
+        productEdit,
+      ),
+    ],
+    [
+      "a list opening a singleton projectionDetail",
+      row({ screen: "order-detail" }, screen({ ...orderDetail, singleton: true })),
+    ],
   ])("accept %s", (_name, boot) => {
     expect(boot).not.toThrow();
   });
@@ -131,6 +150,19 @@ describe("navigate targets", () => {
     [
       /rowAction "open" navigate-target entity "product" needs an explicit "entityId"/,
       from(projection(navigate(toProduct)), productDetail),
+    ],
+    // Without the id the form opens as "create" and the detail page without its record.
+    [
+      /rowAction "open" opens "product-edit" \(entityEdit\) without saying for which record/,
+      from(projection(navigate({ screen: "product-edit" })), productEdit),
+    ],
+    [
+      /rowAction "open" opens "supplier-edit" \(entityEdit\) without saying for which record/,
+      row({ screen: "supplier-edit" }, supplierEdit),
+    ],
+    [
+      /rowAction "open" opens "order-detail" \(projectionDetail\) without saying for which record/,
+      row({ screen: "order-detail" }, screen(orderDetail)),
     ],
     [
       / action "open" navigate-target entity "product" needs an explicit "entityId"/,

@@ -26,15 +26,15 @@ bun dev
 
 Open `http://localhost:4173` and sign in as `admin@my-app.local` / `changeme`. Then connect a model:
 
-1. Open **AI providers** and press **Add provider**. Pick Anthropic, OpenAI or OpenAI-compatible, give the connection a name, paste your API key and press **Save**.
+1. Open **AI providers** and press **Add provider**. Pick Anthropic, OpenAI or OpenAI-compatible, give the connection a name, paste your API key and press **Save**. OpenAI-compatible also asks for an address, including its path: for OpenRouter that is `https://openrouter.ai/api/v1`.
 2. Open **Standard models**, choose the connection and a model for **Text** and press **Save changes**.
 3. Open the assistant with the button in the header or with `Cmd+K` / `Ctrl+K`.
 
-A local server such as Ollama works too: add `KUMIKO_AI_ALLOW_LOOPBACK_ENDPOINTS=true` to `.env`, restart `bun dev`, then pick OpenAI-compatible with `http://localhost:11434/v1` and no key. Start with a hosted model, because a 9B model on a laptop (Qwen 3.5 9B) gave no usable answer within the two minutes per model call in our test.
+A local server such as Ollama works too: add `KUMIKO_AI_ALLOW_LOOPBACK_ENDPOINTS=true` to `.env`, restart `bun dev`, then pick OpenAI-compatible with `http://localhost:11434/v1` and no key. Start with a hosted model: Claude Sonnet 5.6 through OpenRouter answered both requests below for about 11 US cents in our test. A 9B model on a laptop (Qwen 3.5 9B) gave no usable answer within the two minutes per model call in our test.
 
 Add a domain feature later with `bun kumiko add feature product-catalog`.
 
-Ask `Which tasks exist?`. The assistant reads the demo tasks and names them, such as "Welcome to Kumiko" and "Try editing me". Then ask `Add a task called Order coffee`. You get the "What will happen" card, and the task is created after you press **Apply**. The screens follow your browser language; in German they read "KI-Anbieter", "Das wird gemacht" and "Übernehmen".
+Ask `Which tasks exist?`. The assistant reads the demo tasks and names them, such as "Welcome to Kumiko" and "Try editing me". Then ask `Add a task called Order coffee`. You get the "What will happen" card, and the task is created after you press **Create**. The screens follow your browser language; in German they read "KI-Anbieter", "Das wird gemacht" and "Anlegen".
 
 `@next` is the preview build: the AI packages are new and part of the regular version from 0.431.0. Kumiko is pre-1.0.
 
@@ -129,7 +129,7 @@ The same example marks `ticket:purge` with `agent: { risk: "high" }`, so it can 
 
 - **It sees only what the user may read.** It can list, search and read every such entity. Your own handlers need a `description` first, and `agent: { expose: false }` hides an entity or handler.
 - **It acts as the signed-in user**, with that user's roles, inside that user's tenant (one customer's workspace).
-- **It asks before it writes.** Nothing changes until you press **Apply**, apart from low-risk drafts a developer [marks as such](docs/guides/ai-wiring.md#when-the-assistant-asks). A link "Run without asking from now on" is opt-in: it appears on the card only when the developer mounts the edit add-on and an admin switches the assistant to edit mode, and it saves an exception for the user who clicks it. High-risk, public, paid, irreversible and outbound steps never offer it. An app from `bun create kumiko-app` comes without it.
+- **It asks before it writes.** Nothing changes until you press **Apply** (**Create** when it only adds records), apart from low-risk drafts a developer [marks as such](docs/guides/ai-wiring.md#when-the-assistant-asks). A link "Run without asking from now on" is opt-in: it appears on the card only when the developer mounts the edit add-on and an admin switches the assistant to edit mode, and it saves an exception for the user who clicks it. High-risk, public, paid, irreversible and outbound steps never offer it. An app from `bun create kumiko-app` comes without it.
 - **It is logged and capped.** Every tool call and model call is recorded. Each tenant has a monthly token limit, 1,000,000 by default.
 - **Data goes to your model provider**, personal fields included. You cannot exclude single fields from the assistant, only whole entities or handlers. So hide the entity or run your own model.
 

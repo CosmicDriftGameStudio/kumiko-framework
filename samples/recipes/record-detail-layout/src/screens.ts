@@ -92,6 +92,7 @@ export const ordersScreen: ScreenDefinition = {
       id: "open",
       label: "order-desk.action.open",
       screen: "order-detail",
+      entityId: "id",
       rowClick: true,
     },
     {
@@ -106,6 +107,7 @@ export const ordersScreen: ScreenDefinition = {
       id: "open-order",
       label: "order-desk.action.open-order",
       screen: "order-detail",
+      entityId: "id",
       display: "button",
       visible: { field: "canRemind", eq: false },
     },

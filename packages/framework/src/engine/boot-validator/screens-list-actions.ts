@@ -6,6 +6,7 @@ import {
   validateClientActionName,
   validateDrawerTargetAction,
 } from "./screens-actions.ts";
+import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import type { ScreenValidationContext } from "./screens-kind-shared.ts";
 import { LIST_SCREEN_RULES } from "./screens-lists-rules.ts";
 import type { ScreenSite } from "./screens-nav-targets.ts";
@@ -50,6 +51,31 @@ type NavigateTargetCheck = (
   target: ReturnType<typeof resolveRowActionNavigateTarget>,
 ) => void;
 
+// The renderer fills row["id"] in by itself only on an entityList opening its own entityEdit form.
+// Elsewhere a missing entityId opens the page without its record, or the form as "create".
+function rejectRecordScreenWithoutEntityId(
+  site: ListActionSite,
+  action: Extract<RowAction, { readonly kind: "navigate" }>,
+  target: ReturnType<typeof resolveRowActionNavigateTarget>,
+): void {
+  // skip: an entity target, a named record, or params that prefill a create form
+  if (action.screen === undefined || action.entityId !== undefined || action.params !== undefined)
+    return;
+  const screen = target?.screen;
+  const getsRowIdByItself = (entity: string) =>
+    site.screenKind === "entityList" && entity === site.screenEntity;
+  const needsRecord =
+    screen?.type === "projectionDetail" ||
+    (screen?.type === "entityEdit" && !getsRowIdByItself(screen.entity));
+  // skip: the target opens without a record
+  if (!needsRecord || screen.singleton === true) return;
+  throw bootRuleError(SCREEN_ACTION_RULES.navigateRecordScreenNeedsEntityId, {
+    message:
+      `${site.listPlace} rowAction "${action.id}" opens "${action.screen}" (${screen.type}) without saying ` +
+      `for which record. Set entityId to the row field holding the record's id, usually "id".`,
+  });
+}
+
 // Target checks shared by list/related-list rowActions and emptyState.action:
 // navigate target + params, drawer target, write-handler registration.
 export function validateListActionTargets(
@@ -67,7 +93,11 @@ export function validateListActionTargets(
   validateRowActionTarget(ctx, site, action, {
     actionLabel,
     paramsLabel: actionLabel,
-    onNavigateTarget,
+    onNavigateTarget: (navigateAction, target) => {
+      onNavigateTarget?.(navigateAction, target);
+      if (actionLabel === "rowAction")
+        rejectRecordScreenWithoutEntityId(site, navigateAction, target);
+    },
   });
 }
 

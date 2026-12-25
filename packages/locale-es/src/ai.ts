@@ -56,6 +56,7 @@ export const aiEs: Readonly<Record<string, string>> = {
   "ai-foundation:connection.field.name": "Nombre",
   "ai-foundation:connection.field.kind": "Tipo",
   "ai-foundation:connection.field.endpoint": "Dirección",
+  "ai-foundation:connection.field.endpoint.placeholder": "https://openrouter.ai/api/v1",
   "ai-foundation:connection.field.apiKey": "Clave de API",
   "ai-foundation:connection.field.requireEuZdr": "Solo UE, sin retención de datos",
   "ai-foundation:connection.kind.option:anthropic": "Anthropic",

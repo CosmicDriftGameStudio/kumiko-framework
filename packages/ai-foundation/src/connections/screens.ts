@@ -25,7 +25,7 @@ import {
   STANDARD_MODELS_SCREEN_ID,
 } from "../web.ts";
 import { AI_CONNECTION_ENTITY } from "./entities.ts";
-import { foundationConfigKeyName, PLATFORM_SLOTS } from "./platform.ts";
+import { foundationConfigKeyName, OPENROUTER_BASE_URL, PLATFORM_SLOTS } from "./platform.ts";
 import { PLATFORM_LOCKED_CONNECTION_VALUES } from "./standard-model-lock.ts";
 
 const FEATURE = "ai-foundation";
@@ -103,6 +103,7 @@ const connectionList: ProjectionListScreenDefinition = {
       id: "edit",
       label: t("connection.action.edit"),
       screen: CONNECTION_EDIT_SCREEN_ID,
+      entityId: "id",
       visible: canEditRow,
     },
     {
@@ -167,7 +168,13 @@ const connectionEdit: EntityEditScreenDefinition = {
         columns: 2,
         fields: [
           { field: "name", span: 2 },
-          { field: "endpoint", span: 2, visible: isCompatible, required: isCompatible },
+          {
+            field: "endpoint",
+            span: 2,
+            visible: isCompatible,
+            required: isCompatible,
+            placeholder: t("connection.field.endpoint.placeholder"),
+          },
           { field: "apiKey", span: 2 },
           { field: "requireEuZdr", span: 2, visible: isCompatible },
         ],
@@ -636,6 +643,11 @@ export const connectionTranslations = {
   [t("connection.field.name")]: both("Name", "Name", "Nombre"),
   [t("connection.field.kind")]: both("Type", "Typ", "Tipo"),
   [t("connection.field.endpoint")]: both("Address", "Adresse", "Dirección"),
+  [t("connection.field.endpoint.placeholder")]: both(
+    OPENROUTER_BASE_URL,
+    OPENROUTER_BASE_URL,
+    OPENROUTER_BASE_URL,
+  ),
   [t("connection.field.apiKey")]: both("API key", "API-Schlüssel", "Clave de API"),
   [t("connection.field.requireEuZdr")]: both(
     "EU only, zero data retention",

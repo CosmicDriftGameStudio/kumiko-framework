@@ -74,7 +74,7 @@ In `src/styles.css`, add this line after the existing renderer import:
 
 ## When the assistant asks
 
-Every write, and every read with a risk above low, waits for **Apply**. There are two exceptions, both set up by the developer:
+Every write, and every read with a risk above low, waits for **Apply** (the button reads **Create** when every step creates a record). There are two exceptions, both set up by the developer:
 
 - A write marked `agent: { risk: "low", effect: "proposal" }` runs at once. Use it for writes that only change a suggestion a person still approves.
 - Users can allow single actions for good. Pass `editEnabled: true` to `createAiAgentFeature`, mount `createAiAgentEditFeature()` from `@cosmicdrift/kumiko-ai-agent/edit` (the app needs both or does not boot) and have an admin set the assistant's mode to edit in **Agent settings**. The card then offers "Run without asking from now on", and the exception applies to the user who clicks it. The link shows only in edit mode. High-risk actions, `effect: "outbound"` handlers and calls for which `resolveToolCallNotes` reports a consequence never show it.

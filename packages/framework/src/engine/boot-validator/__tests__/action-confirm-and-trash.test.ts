@@ -57,7 +57,7 @@ const related = (place: Place, action: Loose) =>
     title: "Positions",
     query: "shop:query:order-positions",
     columns: [{ field: "name" }],
-    [place]: [openAction(action)],
+    [place]: [openAction({ ...(place === "rowActions" && { entityId: "id" }), ...action })],
   });
 
 const disabled = { field: "name", eq: "x" };

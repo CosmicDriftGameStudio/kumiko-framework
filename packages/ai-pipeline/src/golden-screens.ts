@@ -200,6 +200,7 @@ const goldensScreen = (access: AccessRule): EntityListScreenDefinition => ({
       id: "view",
       label: "ai-pipeline:golden.action.open",
       screen: GOLDEN_DETAIL_SCREEN_ID,
+      entityId: "id",
       rowClick: true,
     },
     deleteAction,
