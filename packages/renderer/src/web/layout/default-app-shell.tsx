@@ -43,6 +43,7 @@ import {
   useShellFocusHost,
 } from "./shell-focus.tsx";
 import { ShellHeader } from "./shell-header.tsx";
+import { SidebarBrandRow } from "./sidebar-brand.tsx";
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
 import { SidebarSettingsLink } from "./sidebar-settings-link.tsx";
@@ -145,7 +146,9 @@ export function DefaultAppShell({
                   railNavQns={focusRailNavQns}
                   footer={footer}
                 >
-                  <SidebarHeader data-kumiko-layout="sidebar-header">{brand}</SidebarHeader>
+                  <SidebarHeader data-kumiko-layout="sidebar-header">
+                    <SidebarBrandRow>{brand}</SidebarBrandRow>
+                  </SidebarHeader>
                   {sidebarActions !== undefined && (
                     <SidebarGroup
                       data-kumiko-layout="sidebar-actions"

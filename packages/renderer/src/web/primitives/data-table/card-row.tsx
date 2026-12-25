@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import type { ListRowViewModel } from "../../../headless/index.ts";
 import type { DataTableRowAction } from "../../../index.ts";
 import { cn } from "../../lib/cn.ts";
+import { CallButton } from "../call-button.tsx";
 import { RowActionsCell } from "../row-actions.tsx";
 import { cardFillClass, cardToneClass } from "../row-tone-classes.ts";
 import {
@@ -9,6 +10,7 @@ import {
   cardBodyParts,
   renderCardBody,
   renderCardLinks,
+  splitCardContact,
   splitLinkColumns,
 } from "./card-body.tsx";
 import {
@@ -252,9 +254,14 @@ export function renderCard(m: DataTableModel, row: ListRowViewModel, roles: Card
   const openRow = m.rowOpener(row);
   const { buttonActions, menuActions } = splitCardActions(m, row, openRow !== undefined);
   const hasMenu = menuActions.length > 0;
-  const { bodyRoles, linkColumns } = splitLinkColumns(m, row, roles);
+  const contact = splitCardContact(row, roles);
+  const { bodyRoles, linkColumns } = splitLinkColumns(m, row, contact.roles);
   const leadingControls = m.leadColumnWidth > 0 || m.selection.active;
-  const menuBesideTitle = hasMenu && bodyRoles.image?.fileDisplay === undefined && !leadingControls;
+  const menuBesideTitle =
+    hasMenu &&
+    contact.call === undefined &&
+    bodyRoles.image?.fileDisplay === undefined &&
+    !leadingControls;
   const sections = cardSections(m, row, {
     bodyRoles,
     openRow,
@@ -279,6 +286,8 @@ export function renderCard(m: DataTableModel, row: ListRowViewModel, roles: Card
       {m.selection.cardCheckbox(row)}
       {renderExpandToggle(m, row, bodyRoles.title ?? m.columns[0])}
       {sections.content}
+      {contact.call !== undefined &&
+        renderStopPropagation("shrink-0", undefined, <CallButton {...contact.call} />)}
       {hasMenu && renderCardMenu(m, row, menuActions, menuBesideTitle)}
       {sections.below}
     </li>

@@ -196,11 +196,12 @@ describe("title and subtitle", () => {
     expect(screen.queryByText("Overview")).toBeNull();
   });
 
-  test("below the app shell the heading stays in the body, without a record", async () => {
+  test("below the app shell a desktop heading stands in the title bar, without a record", async () => {
     const board = { layout: "main-side", showTitle: true, headerSubtitle } as const;
     showDashboard(stat("main"), answers, { board, texts, shell: true });
-    const heading = await screen.findByTestId("dashboard-board-title");
+    const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("Overview");
+    expect(screen.queryByTestId("dashboard-board-title")).toBeNull();
     await subtitle();
   });
 });
@@ -329,7 +330,7 @@ describe("heading row", () => {
     { kind: "drawer", id: "call", label: "Log call", screen: "log-call" },
   ] as const;
 
-  test("with showTitle the weekday date and the actions stand in the body next to it", async () => {
+  test("with showTitle the title, the weekday date and the actions share the bar", async () => {
     showDashboard(
       stat("main"),
       { main: { value: "ok" } },
@@ -342,7 +343,7 @@ describe("heading row", () => {
       },
     );
     await screen.findByText("ok");
-    const heading = screen.getByTestId("dashboard-board-title");
+    const heading = screen.getByRole("heading", { level: 1 });
     const stamp = screen.getByTestId("dashboard-board-updated-at");
     expect(stamp.textContent).toMatch(/^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}$/);
     expect(precedes(heading, stamp)).toBe(true);

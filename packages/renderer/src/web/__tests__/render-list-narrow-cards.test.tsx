@@ -60,6 +60,47 @@ const actionOf = (id: string, label: string, extra: Partial<RowAction> = {}): Ro
   ...extra,
 });
 
+describe("card with a phone number", () => {
+  const phone = col("phone", { type: "text", renderer: { format: "phone" } });
+  const columns = [
+    col("company", {
+      type: "text",
+      cardTitle: true,
+      hint: { detailField: "city", emptyLabel: "", reasonLabel: "" },
+    }),
+    col("contact", { type: "text" }),
+    phone,
+    col("step", { narrowInline: true }),
+  ];
+  const values = {
+    company: "Acme",
+    city: "Berlin",
+    contact: "Jo Doe",
+    phone: "+49 30 1234",
+    step: "Send offer",
+  };
+
+  test("reads details and number as one line beside a call button outside the opener", async () => {
+    const onRowClick = mock();
+    mountTable({ columns, rows: [{ id: "u1", values }], onRowClick });
+    expect(screen.getByTestId("card-contact-u1").textContent).toBe("Berlin, Jo Doe, +49 30 1234");
+    const call = screen.getByRole("link", { name: "Phone: +49 30 1234" });
+    expect(call.getAttribute("href")).toBe("tel:+49301234");
+    expect(call.closest("button")).toBeNull();
+    // happy-dom would follow the tel: URL and leave the test page.
+    call.addEventListener("click", (event) => event.preventDefault());
+    await click(call);
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(metaOf("u1").textContent).toBe("Send offer");
+  });
+
+  test("without a number the card keeps its lines", () => {
+    mountTable({ columns, rows: [{ id: "u1", values: { ...values, phone: "" } }] });
+    expect(screen.queryByTestId("card-contact-u1")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Phone/ })).toBeNull();
+  });
+});
+
 describe("card or table", () => {
   test("from 768px on it is a table, without cards and sort select", () => {
     setViewportWidth(DESKTOP);
@@ -362,10 +403,11 @@ describe("row actions", () => {
 
 describe("sort select", () => {
   const sortSelect = () => screen.getByTestId<HTMLSelectElement>("t-sort");
+  const pager = { page: 1, limit: 50, total: 60, onPageChange: () => {} };
 
   test("lists the sortable columns in both directions and reports the picked one", () => {
     const onSortChange = mock();
-    mountTable({ onSortChange });
+    mountTable({ onSortChange, pager });
     const labels = Array.from(sortSelect().options).map((option) => option.textContent);
     expect(labels).toEqual(["Unsorted", "Name ↑", "Name ↓", "Role ↑", "Role ↓"]);
     fireEvent.change(sortSelect(), { target: { value: "role:desc" } });
@@ -373,7 +415,7 @@ describe("sort select", () => {
   });
 
   test("a sort on a column that is not sortable still shows instead of Unsorted", () => {
-    mountTable({ sort: { field: "email", dir: "asc" }, onSortChange: () => {} });
+    mountTable({ sort: { field: "email", dir: "asc" }, onSortChange: () => {}, pager });
     expect(sortSelect().value).toBe("email:asc");
     expect(sortSelect().selectedOptions[0]?.textContent).toBe("Email ↑");
   });

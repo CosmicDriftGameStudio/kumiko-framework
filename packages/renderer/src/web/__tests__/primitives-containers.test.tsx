@@ -53,7 +53,10 @@ describe("Form", () => {
     (stickyActions) => {
       render(form({ actions: save, stickyActions }));
       const actions = byId("form-actions");
-      const pinned = ["max-sm:fixed", "max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]"];
+      const pinned = [
+        "max-sm:fixed",
+        "max-sm:pb-[max(1rem,calc(env(safe-area-inset-bottom)_-_var(--kumiko-bottom-nav,0px)))]",
+      ];
       expect(pinned.map((name) => classesOf(actions).includes(name))).toEqual([
         stickyActions,
         stickyActions,

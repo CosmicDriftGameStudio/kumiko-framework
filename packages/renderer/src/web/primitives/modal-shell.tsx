@@ -31,6 +31,11 @@ export type ModalShellProps = {
   readonly onEscapeKeyDown?: (event: globalThis.KeyboardEvent) => void;
 };
 
+export function focusContainerOnOpen(event: Event): void {
+  event.preventDefault();
+  if (event.target instanceof HTMLElement) event.target.focus();
+}
+
 export function ModalShell({
   open,
   onOpenChange,

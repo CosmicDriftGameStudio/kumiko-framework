@@ -346,7 +346,8 @@ export function WebDashboardBody({
   }
 
   const screenTitle = screen.showTitle === true ? t(screenTitleKey(screen.id)) : undefined;
-  const usesPageHeaderSlot = headerSlotAvailable && screenTitle === undefined;
+  // A phone keeps a screen's own title as the body heading; wider, it stands in the shell bar like a list's.
+  const usesPageHeaderSlot = headerSlotAvailable && (screenTitle === undefined || !belowSm);
   // Below sm the compact header has no room for a segmented switch beside the actions.
   const rangeInHeader = screen.timeRange?.placement === "header" && usesPageHeaderSlot && !belowSm;
   const model: DashboardHeaderModel = {
@@ -444,6 +445,7 @@ export function WebDashboardBody({
               screenId={screen.id}
               screenTitle={screenTitle}
               headerSlotAvailable={headerSlotAvailable}
+              titleInBar={usesPageHeaderSlot}
               translate={effectiveTranslate}
             >
               {content}

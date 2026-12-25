@@ -1,4 +1,5 @@
 import type {
+  EntityDefinition,
   EntityListScreenDefinition,
   ListColumnHint,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -199,7 +200,10 @@ export function withHintColumns(
   columns: readonly ListColumnViewModel[],
   screen: EntityListScreenDefinition,
   translate: Translate,
+  fields: EntityDefinition["fields"],
 ): readonly ListColumnViewModel[] {
+  const isLongText = (field: string | undefined) =>
+    field !== undefined && fields[field]?.type === "longText";
   const hints = new Map<string, NonNullable<ReturnType<typeof normalizeListColumn>["hint"]>>();
   const normalized = new Map<string, ReturnType<typeof normalizeListColumn>>();
   for (const spec of screen.columns) {
@@ -215,7 +219,12 @@ export function withHintColumns(
     const { width, minWidth } = normalized.get(col.field) ?? {};
     return {
       ...col,
-      hint: hintViewModel(hint, screen.rowToneField, translate),
+      hint: {
+        ...hintViewModel(hint, screen.rowToneField, translate),
+        ...((isLongText(hint.detailField) || isLongText(hint.narrowDetailField)) && {
+          detailLongText: true as const,
+        }),
+      },
       ...(width !== undefined && { width }),
       ...(minWidth !== undefined && { minWidth }),
     };

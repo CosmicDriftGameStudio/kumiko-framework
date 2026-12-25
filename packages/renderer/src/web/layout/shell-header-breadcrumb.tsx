@@ -89,14 +89,14 @@ export function useHeaderRoute({
   // The screen's own title block is the h1, so the bar names the list the record belongs to. It is
   // picked from the nav crumbs, not from visibleCrumbs: a record title inserted there must not
   // take the parent's place.
-  // Phone: "‹ parent" or the record's short title. Desktop: only "parent ›", the body shows the title.
+  // The body shows the title, so the bar offers "‹ parent"; a phone shows the record's short title instead.
   // A screen that draws its own breadcrumb hides the bar's crumbs, but its parent link stays.
   const titleCrumbs = standInUntitled ? undefined : crumbs;
   const parentCrumb = titleCrumbs?.at(-2);
   // A record's short title replaces the "‹ parent" link on the phone; going back is the gesture or menu.
   const phoneRecordTitle = slot?.narrowRecordTitle ?? recordTitle;
   const phoneShowsRecordTitle = bodyTitle && compact && phoneRecordTitle !== undefined;
-  const parentOnly = bodyTitle && compact && parentCrumb !== undefined && !phoneShowsRecordTitle;
+  const parentOnly = bodyTitle && parentCrumb !== undefined && !phoneShowsRecordTitle;
   // The bottom bar leaves no drawer to go back through, so the record title gets an arrow.
   const backCrumb = phoneShowsRecordTitle && navInBar ? parentCrumb : undefined;
   const bodyTitleCrumbs = (): readonly BreadcrumbCrumb[] => {
@@ -109,7 +109,6 @@ export function useHeaderRoute({
     parentOnly,
     backCrumb,
     bodyTitle,
-    leadsToBodyTitle: bodyTitle && !compact,
   };
 }
 
@@ -137,14 +136,11 @@ export function ShellBreadcrumb({
   crumbs,
   parentOnly,
   bodyTitle,
-  leadsToBodyTitle,
   titleOverride,
 }: {
   readonly crumbs: readonly BreadcrumbCrumb[] | undefined;
   readonly parentOnly: boolean;
   readonly bodyTitle: boolean;
-  /** The one crumb is the parent, followed by a separator that points at the body's heading. */
-  readonly leadsToBodyTitle: boolean;
   readonly titleOverride: string | undefined;
 }): ReactNode {
   const nav = useNav();
@@ -152,7 +148,7 @@ export function ShellBreadcrumb({
   if (crumbs === undefined || crumbs.length === 0) return null;
   const crumbContent = (crumb: BreadcrumbCrumb, isLast: boolean): ReactNode => {
     const screenId = crumb.screenId;
-    if (screenId !== undefined && (!isLast || parentOnly || leadsToBodyTitle)) {
+    if (screenId !== undefined && (!isLast || parentOnly)) {
       return (
         <BreadcrumbLink
           href="#"
@@ -172,10 +168,10 @@ export function ShellBreadcrumb({
         </BreadcrumbLink>
       );
     }
-    if (isLast && bodyTitle && !leadsToBodyTitle) {
+    if (isLast && bodyTitle) {
       return <span className="truncate text-lg font-semibold text-foreground">{crumb.label}</span>;
     }
-    if (isLast && !leadsToBodyTitle) {
+    if (isLast) {
       return (
         <h1
           aria-current="page"
@@ -209,9 +205,6 @@ export function ShellBreadcrumb({
               >
                 {crumbContent(crumb, isLast)}
               </BreadcrumbItem>
-              {leadsToBodyTitle && (
-                <BreadcrumbSeparator className="text-muted-foreground [&>svg]:size-3.5" />
-              )}
             </Fragment>
           );
         })}

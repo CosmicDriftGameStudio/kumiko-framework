@@ -55,7 +55,8 @@ describe("DataTable sortOptions", () => {
   });
 
   test("the cards of a phone offer the same labelled options", () => {
-    mountTable({ ...sorted(null), toolbarSort: undefined }, PHONE);
+    const pager = { page: 1, limit: 50, total: 60, onPageChange: () => {} };
+    mountTable({ ...sorted(null), toolbarSort: undefined, pager }, PHONE);
     within(byId("t-sort")).getByText("Customer");
   });
 

@@ -7,6 +7,15 @@ import { ChevronsUpDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 
+/** Space around the shell's `brand`: its left edge meets the nav icons'. */
+export function SidebarBrandRow({ children }: { readonly children: ReactNode }): ReactNode {
+  return (
+    <div className="px-2 pt-3 pb-4 empty:hidden group-data-[collapsible=icon]:px-0 group-data-[focus-rail]/focus-rail:pt-0">
+      {children}
+    </div>
+  );
+}
+
 export type SidebarBrandProps = {
   /** Workspace/app name (bold, first line). */
   readonly name: string;
@@ -28,7 +37,7 @@ export function SidebarBrand({
   collapsible = false,
 }: SidebarBrandProps): ReactNode {
   return (
-    <div className="flex items-center gap-2.5 px-2 pt-1 pb-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[focus-rail]/focus-rail:pt-0">
+    <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:justify-center">
       <div
         data-kumiko-layout="sidebar-brand-tile"
         className={cn(

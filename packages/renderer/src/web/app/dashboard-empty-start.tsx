@@ -15,6 +15,7 @@ export function DashboardEmptyStartGate({
   screenId,
   screenTitle,
   headerSlotAvailable,
+  titleInBar,
   translate,
   children,
 }: {
@@ -23,6 +24,7 @@ export function DashboardEmptyStartGate({
   readonly screenId: string;
   readonly screenTitle: string | undefined;
   readonly headerSlotAvailable: boolean;
+  readonly titleInBar: boolean;
   readonly translate: Translate;
   readonly children: ReactNode;
 }): ReactNode {
@@ -39,21 +41,26 @@ export function DashboardEmptyStartGate({
   }));
   return (
     <>
-      {screenTitle !== undefined && headerSlotAvailable && <PageHeader bodyTitle />}
-      {screenTitle !== undefined && (
+      {screenTitle !== undefined && headerSlotAvailable && (
+        <PageHeader {...(titleInBar ? { title: screenTitle } : { bodyTitle: true })} />
+      )}
+      {screenTitle !== undefined && !titleInBar && (
         <Heading variant="page" testId={`dashboard-${screenId}-title`}>
           {screenTitle}
         </Heading>
       )}
       <div className="flex flex-col items-center gap-4 py-12 text-center">
         <h2 className="text-lg font-semibold">{translate(emptyStart.title)}</h2>
-        <DashboardHeaderNavigation
-          featureName={featureName}
-          screenId={screenId}
-          actions={actions}
-          translate={translate}
-          refetchAll={refetchAll}
-        />
+        {/* On a phone the choices stack at one width. */}
+        <div className="max-sm:self-stretch max-sm:[&_button]:w-full">
+          <DashboardHeaderNavigation
+            featureName={featureName}
+            screenId={screenId}
+            actions={actions}
+            translate={translate}
+            refetchAll={refetchAll}
+          />
+        </div>
       </div>
     </>
   );

@@ -414,6 +414,10 @@ export function hasEmptyLabelFormat(renderer: unknown): boolean {
   );
 }
 
+export function isPhoneRenderer(renderer: unknown): boolean {
+  return isFormatSpecRenderer(renderer) && renderer.format === "phone";
+}
+
 function isFormatSpecRenderer(renderer: unknown): renderer is FormatSpecRenderer {
   return typeof renderer === "object" && renderer !== null && "format" in renderer;
 }

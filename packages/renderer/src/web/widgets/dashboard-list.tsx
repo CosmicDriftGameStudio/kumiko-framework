@@ -2,7 +2,7 @@ import type {
   DashboardListRowToneMarker,
   SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { ArrowUpRight, ChevronRight, Phone, Sparkles } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Sparkles } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import type { DueLabel } from "../../headless/format/day-label.ts";
 import { telHref } from "../../headless/format/phone.ts";
@@ -16,7 +16,8 @@ import {
 import type { DataTableRowAction } from "../../index.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
-import { HintCell } from "../primitives/data-table/hint-cell.tsx";
+import { CallButton } from "../primitives/call-button.tsx";
+import { HintCell, keepsOwnLine } from "../primitives/data-table/hint-cell.tsx";
 import {
   BadgeDetailLine,
   CellIcon,
@@ -740,9 +741,12 @@ function DashboardListPhoneRow({
   let contact: string | undefined;
   if (title.hint !== undefined) {
     const { detailField, ...hint } = title.hint;
-    titleColumn = { ...title, hint };
     const raw = detailField === undefined ? undefined : row[detailField];
-    contact = typeof raw === "string" && raw !== "" ? raw : undefined;
+    // A long text keeps its own single line under the title.
+    if (!keepsOwnLine(title.hint, typeof raw === "string" ? raw : "")) {
+      titleColumn = { ...title, hint };
+      contact = typeof raw === "string" && raw !== "" ? raw : undefined;
+    }
   }
   const contactLine = [contact, number].filter((part) => part !== undefined).join(", ");
   return (
@@ -788,14 +792,8 @@ function DashboardListPhoneRow({
           </div>
         )}
       </div>
-      {href !== undefined && (
-        <a
-          href={href}
-          aria-label={`${phone?.label}: ${number}`}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-input text-primary hover:bg-accent"
-        >
-          <Phone className="size-5" aria-hidden="true" />
-        </a>
+      {phone !== undefined && number !== undefined && href !== undefined && (
+        <CallButton label={phone.label} number={number} href={href} />
       )}
       {rowLink !== undefined && (
         <span className="sr-only">

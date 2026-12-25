@@ -355,13 +355,19 @@ function columnLookProps(
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 86_400_000;
 
-// The coming week reads as weekdays; anything else as the plain day.
+// Tomorrow and the coming week read as words; anything else as the plain day.
 function dashboardDayText(value: unknown, locale: string, timeZone: string): string | undefined {
   if (typeof value !== "string" || !CALENDAR_DATE.test(value)) return undefined;
   const at = Date.parse(value);
   if (!Number.isFinite(at)) return undefined;
   const now = serverNowMs();
   const ahead = at / MS_PER_DAY - calendarDayNumber(now, timeZone);
+  if (ahead === 1) {
+    return new Intl.RelativeTimeFormat(resolveSafeLocale(locale), { numeric: "auto" }).format(
+      1,
+      "day",
+    );
+  }
   return ahead >= 0 && ahead < 7
     ? new Intl.DateTimeFormat(resolveSafeLocale(locale), {
         weekday: "long",

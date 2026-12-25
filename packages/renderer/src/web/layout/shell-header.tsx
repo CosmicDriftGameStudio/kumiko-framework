@@ -34,19 +34,10 @@ type ShellHeaderUser = {
   readonly roles: readonly string[];
 };
 
-// styles.css takes the bar away while its slots stay empty. The sidebar button counts as
-// absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
-function useQuietHeader({
-  holdsNothing,
-  triggerAbsent,
-}: {
-  readonly holdsNothing: boolean;
-  readonly triggerAbsent: boolean;
-}): "always" | "wide" | undefined {
+// With room for the open sidebar its button only shows on keyboard focus.
+function useSidebarButtonHiddenOnWide(): boolean {
   const { state, isMobile } = useSidebar();
-  if (!holdsNothing) return undefined;
-  if (triggerAbsent) return "always";
-  return state === "expanded" && !isMobile ? "wide" : undefined;
+  return state === "expanded" && !isMobile;
 }
 
 export function ShellHeader({
@@ -100,14 +91,17 @@ export function ShellHeader({
   });
   // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
   const bodyHeadingOnly = breadcrumb.bodyTitle && !breadcrumb.crumbs?.length;
-  const quiet = useQuietHeader({
-    holdsNothing:
-      bodyHeadingOnly &&
-      slot?.title === undefined &&
-      !showsBell &&
-      (slot?.overflowItems?.length ?? 0) === 0,
-    triggerAbsent: navInBar || (focused && !plainNav),
-  });
+  const buttonHiddenOnWide = useSidebarButtonHiddenOnWide();
+  // styles.css takes the bar away while its slots stay empty. The sidebar button counts as
+  // absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
+  const holdsNothing =
+    bodyHeadingOnly &&
+    slot?.title === undefined &&
+    !showsBell &&
+    (slot?.overflowItems?.length ?? 0) === 0;
+  const triggerAbsent = navInBar || (focused && !plainNav);
+  const hiddenButtonQuiet = buttonHiddenOnWide ? "wide" : undefined;
+  const quiet = holdsNothing ? (triggerAbsent ? "always" : hiddenButtonQuiet) : undefined;
 
   return (
     <header
@@ -117,6 +111,8 @@ export function ShellHeader({
       className={cn(
         "flex h-14 shrink-0 print:hidden items-center gap-3 border-b border-border pl-1.5 pr-3 md:pl-4 md:pr-6",
         plainNav && "h-[58px] md:gap-2.5 md:px-5",
+        // No button in front of the title: it starts where the content below starts.
+        buttonHiddenOnWide && "lg:pl-6",
         (compact || bellInOverflow) && "relative",
         // No button in front of the title: it lines up with the content below.
         navInBar && backCrumb === undefined && "max-md:pl-4",
@@ -255,17 +251,16 @@ function ShellSidebarTrigger({
   readonly plainNav: boolean;
 }): ReactNode {
   const t = useTranslation();
-  const { state, isMobile } = useSidebar();
+  const hiddenOnWide = useSidebarButtonHiddenOnWide();
   if (focused && !plainNav) return null;
   return (
     <SidebarTrigger
       label={t("kumiko.sidebar.toggle")}
-      // With room for the open sidebar the button only shows on keyboard focus; rail and Cmd/Ctrl+B stay.
-      {...(state === "expanded" &&
-        !isMobile && {
-          className:
-            "lg:pointer-events-none lg:absolute lg:opacity-0 lg:focus-visible:pointer-events-auto lg:focus-visible:static lg:focus-visible:opacity-100",
-        })}
+      // Rail and Cmd/Ctrl+B stay.
+      {...(hiddenOnWide && {
+        className:
+          "lg:pointer-events-none lg:absolute lg:opacity-0 lg:focus-visible:pointer-events-auto lg:focus-visible:static lg:focus-visible:opacity-100",
+      })}
       {...(plainNav && { icon: "panel-all-widths" as const })}
     />
   );

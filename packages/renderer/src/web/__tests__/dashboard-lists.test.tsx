@@ -1,5 +1,5 @@
 // List panels on a wide screen; the phone forms are in dashboard-narrow.test.tsx.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
@@ -470,6 +470,28 @@ describe("call list", () => {
     await screen.findByText("Acme");
     expect(cellOf("Jo Doe")).toBe(cellOf("Acme"));
     expect(screen.getByText("Jo Doe").className).toContain("text-muted-foreground");
+  });
+
+  test("a date column reads the next day as a word", async () => {
+    setSystemTime(new Date("2027-03-10T12:00:00Z"));
+    try {
+      const due = { field: "due", renderer: { format: "date" } as const };
+      showList(["name", due], [{ name: "Ada", due: "2027-03-11" }]);
+      expect((await screen.findByText("tomorrow")).textContent).toBe("tomorrow");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a long text detail stays one line with the full text in the tooltip", async () => {
+    showList(
+      [{ field: "company", hint: { detailField: "contact" } }],
+      [{ company: "Acme", contact: "Hello,\n\nwrite back" }],
+      { showHeader: false },
+    );
+    const detail = await screen.findByTitle(/Hello/);
+    expect(detail.textContent).toBe("Hello, write back");
+    expect(detail.className).toContain("truncate");
   });
 
   test("on a phone a row without header row is a block with a call button", async () => {

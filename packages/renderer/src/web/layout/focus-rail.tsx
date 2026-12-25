@@ -12,6 +12,7 @@ import { KumikoLink } from "../app/nav.tsx";
 import { NAV_ICONS } from "../icons.tsx";
 import { useSidebar } from "../ui/sidebar.tsx";
 import { buildNavRegistrySliceForApp, treeContainsScreen } from "./nav-tree.tsx";
+import { SidebarBrandRow } from "./sidebar-brand.tsx";
 import { useDispatchTarget } from "./target-resolver-stub.tsx";
 
 const NAV_ICON_LOOKUP: Readonly<Record<string, typeof Folder | undefined>> = NAV_ICONS;
@@ -160,7 +161,7 @@ export function FocusRail({
       data-focus-rail=""
       className="group/focus-rail print:hidden flex h-full flex-col items-center px-2 py-3"
     >
-      {brand}
+      <SidebarBrandRow>{brand}</SidebarBrandRow>
       <nav className="flex flex-col items-center gap-1">
         {shown.map((node) => (
           <RailTile key={node.qualifiedName} node={node} active={isTileActive(node)} />

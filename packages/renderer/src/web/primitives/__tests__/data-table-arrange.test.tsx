@@ -230,6 +230,8 @@ describe("DataTable arranging rows", () => {
         columns: [{ field: "name", label: "Name", type: "string", sortable: true }],
         sort: { field: "position", dir: "asc" },
         onSortChange: () => {},
+        // Short lists draw no sort line on a phone.
+        rows: Array.from({ length: 11 }, (_, index) => ({ id: `r${index}`, values: {} })),
       });
       expect(screen.queryByText(/position/)).toBeNull();
       expect(screen.getAllByText("Own order").length).toBeGreaterThan(0);

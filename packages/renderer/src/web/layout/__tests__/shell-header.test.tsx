@@ -245,7 +245,7 @@ describe("ShellHeader", () => {
       renderBodyTitle(true, navigate);
       expect(breadcrumbItems()).toHaveLength(1);
       expect(screen.queryByText("VW Golf")).toBeNull();
-      expect(document.querySelector("[data-slot='breadcrumb-separator']")).not.toBeNull();
+      expect(document.querySelector("[data-slot='breadcrumb-separator']")).toBeNull();
       expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
       fireEvent.click(screen.getByRole("link", { name: /item-list/ }));
       expect(navigate).toHaveBeenCalledWith({ screenId: "item-list" });

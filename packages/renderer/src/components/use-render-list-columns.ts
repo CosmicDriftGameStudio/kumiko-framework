@@ -129,6 +129,7 @@ export function useRenderListColumns(input: RenderListColumnsInput) {
                   ),
                   screen,
                   translate,
+                  entity.fields,
                 ),
                 screen,
               ),
@@ -149,6 +150,7 @@ export function useRenderListColumns(input: RenderListColumnsInput) {
       screen,
       featureName,
       translate,
+      entity.fields,
     ],
   );
   const enrichedVm = useMemo(

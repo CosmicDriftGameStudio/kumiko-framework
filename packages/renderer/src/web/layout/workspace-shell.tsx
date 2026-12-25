@@ -79,6 +79,7 @@ import {
   type ShellNavStyle,
   ShellNavStyleProvider,
 } from "./shell-style.tsx";
+import { SidebarBrandRow } from "./sidebar-brand.tsx";
 import { usePersistedSidebarOpen } from "./sidebar-open-state.ts";
 import { SidebarPanelProvider, useSidebarPanelHost } from "./sidebar-panel.tsx";
 import { SidebarSettingsLink } from "./sidebar-settings-link.tsx";
@@ -281,7 +282,7 @@ export function WorkspaceShell({
         footer={footer}
       >
         <SidebarHeader data-kumiko-layout="sidebar-header">
-          {brand}
+          <SidebarBrandRow>{brand}</SidebarBrandRow>
           {switcher}
         </SidebarHeader>
         <SidebarContent data-kumiko-layout="sidebar-nav">

@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DialogProps } from "../../index.ts";
 import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { ModalShell, PHONE_SHEET_CLASS } from "./modal-shell.tsx";
+import { focusContainerOnOpen, ModalShell, PHONE_SHEET_CLASS } from "./modal-shell.tsx";
 
 function TypeToConfirmField({
   expected,
@@ -32,6 +32,17 @@ function TypeToConfirmField({
       />
     </label>
   );
+}
+
+// In a dialog with its own content a focused first button would read as a picked choice, so the
+// dialog takes the focus itself; a text entry still gets it, to type right away.
+function focusContentDialogOnOpen(event: Event): void {
+  const content = event.target;
+  if (!(content instanceof HTMLElement)) return;
+  const textEntry = content.querySelector(
+    "textarea, input:not([type=checkbox], [type=radio], [type=hidden])",
+  );
+  if (textEntry === null) focusContainerOnOpen(event);
 }
 
 // A danger dialog defaults to the safe choice, so a reflexive Enter cannot run a destructive action.
@@ -129,17 +140,16 @@ export function DefaultDialog({
       closeLabel={t("kumiko.dialog.close")}
       noAriaDescription={description === undefined}
       contentClassName={cn(
-        "grid w-full max-w-lg max-h-[90dvh] overflow-y-auto gap-4 border bg-card p-6 shadow-lg rounded-lg",
+        "grid w-full max-w-lg max-h-[90dvh] overflow-y-auto gap-4 border bg-card p-6 shadow-lg rounded-lg focus:outline-hidden",
         PHONE_SHEET_CLASS,
       )}
-      {...(focusTarget !== undefined && {
-        // Radix's default initial focus lands on the first focusable in DOM
-        // order, which is Cancel for a bare dialog.
-        onOpenAutoFocus: (event: Event) => {
-          event.preventDefault();
-          (focusTarget === "cancel" ? cancelButtonRef : confirmButtonRef).current?.focus();
-        },
-      })}
+      // Radix's default initial focus lands on the first focusable in DOM order, which is Cancel
+      // for a bare dialog.
+      onOpenAutoFocus={(event: Event) => {
+        if (focusTarget === undefined) return focusContentDialogOnOpen(event);
+        event.preventDefault();
+        (focusTarget === "cancel" ? cancelButtonRef : confirmButtonRef).current?.focus();
+      }}
     >
       <DialogHeading title={title} description={description} />
       {children !== undefined && <div>{children}</div>}
