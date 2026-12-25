@@ -45,7 +45,7 @@ cd samples/recipes/ai-agent-basic
 bun run demo
 ```
 
-`demo` sets fixed demo-only secrets and the ports of the repo's containers; a variable you export yourself wins.
+`demo` sets fixed demo-only secrets and the ports of the repo's containers; a variable you export yourself wins. Provider keys such as `ANTHROPIC_API_KEY` are dropped, so the demo stays on the mock.
 
 Then open `http://localhost:4190` and sign in as `admin@service-desk.test` /
 `service-desk-demo`.
