@@ -44,6 +44,7 @@ export const connectionListScreen: ScreenDefinition = {
       id: "probe",
       label: "ai-settings.action.probe",
       screen: "connection-detail",
+      entityId: "id",
     },
   ],
 };
