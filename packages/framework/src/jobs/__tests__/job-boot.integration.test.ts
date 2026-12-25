@@ -1,13 +1,13 @@
 // What a runner start does before it reports ready: boot gates, runOnBoot, declaration checks.
 
 import { describe, expect, test } from "bun:test";
-import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
+import { sleep, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRegistry, defineFeature, type JobDefinition } from "../../engine/index.ts";
 import { SYSTEM_TENANT_ID } from "../../engine/types/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
 import { bootJobIdForJobName, createJobRunner } from "../job-runner.ts";
-import { everySecond, jobFeature, jobRunnerStage } from "./job-runner-stage.ts";
+import { createRunLog, everySecond, jobFeature, jobRunnerStage } from "./job-runner-stage.ts";
 
 const stage = jobRunnerStage();
 const GATE_FAILURE = "required legal blocks are not seeded";
@@ -24,6 +24,38 @@ test("the registry holds every declared job under its feature prefix", () => {
   expect(registry.getJob("boot:job:boot-sync")?.runOnBoot).toBe(true);
   expect(registry.getJob("boot:job:scheduled")?.trigger).toEqual(everySecond);
   expect(registry.getJob("boot:job:skip-job")?.concurrency).toBe("skip");
+});
+
+// The old pod takes the job first; the marker keeps the new one from ever enqueueing it again.
+test.each([
+  ["runOnBoot job", { perTenant: false }, [SYSTEM_TENANT_ID]],
+  ["perTenant runOnBoot job", { perTenant: true }, [testTenantId(741), testTenantId(742)]],
+])("a %s an old pod picks up during a rollout runs on the new pod", async (_title, extra, ran) => {
+  const queueNamePrefix = stage.queuePrefix();
+  const log = createRunLog();
+  const options = { queueNamePrefix, getActiveTenantIds: async () => ran };
+  const oldPod = await stage.startRunner(jobFeature("other", { tick: {} }), options);
+  const withNewJob = jobFeature("boot", {
+    once: { runOnBoot: true, handler: log.handler, ...extra },
+  });
+
+  // What enqueueBootJobs of the new pod does; the old pod is the only consumer yet.
+  const name = extra.perTenant ? "_perTenant:boot:job:once" : "boot:job:once";
+  const jobId = bootJobIdForJobName("boot:job:once");
+  await oldPod.queue.add(name, {}, { jobId });
+  const client = await oldPod.queue.client;
+  await client.hset(oldPod.queue.toKey("kumiko-boot-enqueued"), { [jobId]: 1 });
+  await waitFor(async () => {
+    const delayed = await oldPod.queue.getDelayed();
+    expect(delayed.map(({ id }) => id)).toEqual([jobId]);
+  });
+  await oldPod.stop();
+
+  const newPod = await stage.startRunner(withNewJob, options);
+  await newPod.drained();
+  expect(log.tenants()).toEqual([...ran].sort());
+  expect(log.runs.map(({ payload }) => payload)).toEqual(ran.map(() => ({})));
+  expect([oldPod.failures, newPod.failures]).toEqual([[], []]);
 });
 
 // Only an inline gate can abort a boot.

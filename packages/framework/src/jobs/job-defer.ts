@@ -18,6 +18,11 @@ export const DEFER_COUNT_KEY = "_deferCount";
 // Separate from the maxPerTenant counter so tenant-limit deferrals do not eat into maxDefers.
 export const HANDLER_DEFER_COUNT_KEY = "_handlerDeferCount";
 
+export const UNKNOWN_JOB_DEFER_COUNT_KEY = "_unknownJobDefers";
+
+// With the growing delay below about ten minutes, longer than a rolling deploy keeps old pods.
+export const UNKNOWN_JOB_MAX_DEFERS = 24;
+
 export const DEFAULT_MAX_DEFERS = 100;
 
 export const DEFER_DELAY_CAP_MS = 30_000;
