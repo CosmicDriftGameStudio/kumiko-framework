@@ -85,7 +85,7 @@ export const taskFeature = defineFeature("tasks", (r) => {
 
 `r.crud` creates the handlers that read and write tasks. The assistant can list, search and read these tasks without further code. It can create, update and delete them only for the actions named in `descriptions`, and then each change waits for **Apply**. Every text field states whether it holds personal data. A field without that stance fails at boot.
 
-In `my-app` this is `src/features/tasks/feature.ts`. Edit it and `bun dev` restarts, creates new tables and adds new optional fields (a new required field without a default stops the start). For production run `bun run schema:generate`, commit the migration and run `bun run schema:apply`. Then ask `Which tasks exist?` in the chat.
+In `my-app` this is `src/features/tasks/feature.ts`. Edit it and `bun dev` restarts, creates new tables and adds new optional fields (a new required field without a default stops the start). For production run `bun run schema:generate add-task-fields`, commit the migration and run `bun run schema:apply`. Then ask `Which tasks exist?` in the chat.
 
 ## Let the assistant work on your data
 
@@ -165,7 +165,7 @@ bun add \
   @cosmicdrift/kumiko-ai-provider-anthropic@next
 ```
 
-For OpenAI-compatible services add `@cosmicdrift/kumiko-ai-provider-openai-compat` instead or as well. The command only installs. The full steps (features in `run-config.ts`, two lines in the client, the stylesheet, the migration) are in [Wiring up AI](docs/guides/ai-wiring.md#add-the-assistant-to-an-existing-app).
+For OpenAI-compatible services add `@cosmicdrift/kumiko-ai-provider-openai-compat@next` instead or as well. The command only installs. The full steps (features in `run-config.ts`, two lines in the client, the stylesheet, the migration) are in [Wiring up AI](docs/guides/ai-wiring.md#add-the-assistant-to-an-existing-app).
 
 ## Connect from outside: MCP
 

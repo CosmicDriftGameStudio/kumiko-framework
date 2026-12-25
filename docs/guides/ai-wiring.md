@@ -70,7 +70,7 @@ In `src/styles.css`, add this line after the existing renderer import:
 @import "@cosmicdrift/kumiko-ai-agent/web/styles.css";
 ```
 
-`bun dev` creates the new tables by itself. For production, run `bun run schema:generate`, commit the migration and apply it with `bun run schema:apply`. Then connect a model: sign in as admin, add a connection under "AI providers" and pick a standard text model.
+`bun dev` creates the new tables by itself. For production, run `bun run schema:generate add-assistant`, commit the migration and apply it with `bun run schema:apply`. Then connect a model: sign in as admin, add a connection under "AI providers" and pick a standard text model.
 
 ## When the assistant asks
 

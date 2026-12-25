@@ -38,5 +38,3 @@ copy() {
 }
 
 copy public-event show-pony-public-rsvp.png
-copy host-events show-pony-host-events.png
-copy platform-overview show-pony-platform.png
