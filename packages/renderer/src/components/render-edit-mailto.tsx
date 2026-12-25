@@ -69,6 +69,13 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
 
   return (
     <>
+      <CopyButton
+        text={body}
+        label={t("kumiko.mailto.copy")}
+        copiedLabel={t("kumiko.mailto.copied")}
+        variant="ghost"
+        testId="render-edit-mailto-copy"
+      />
       {ready ? (
         <Link
           href={mail.href}
@@ -88,13 +95,6 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
           {openLabel}
         </Button>
       )}
-      <CopyButton
-        text={body}
-        label={t("kumiko.mailto.copy")}
-        copiedLabel={t("kumiko.mailto.copied")}
-        variant="ghost"
-        testId="render-edit-mailto-copy"
-      />
       {asking && (
         <Dialog
           open

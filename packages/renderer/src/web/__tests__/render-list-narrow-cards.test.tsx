@@ -83,7 +83,7 @@ describe("card with a phone number", () => {
   test("reads details and number as one line beside a call button outside the opener", async () => {
     const onRowClick = mock();
     mountTable({ columns, rows: [{ id: "u1", values }], onRowClick });
-    expect(screen.getByTestId("card-contact-u1").textContent).toBe("Berlin, Jo Doe, +49 30 1234");
+    screen.getByText("Berlin, Jo Doe, +49 30 1234");
     const call = screen.getByRole("link", { name: "Phone: +49 30 1234" });
     expect(call.getAttribute("href")).toBe("tel:+49301234");
     expect(call.closest("button")).toBeNull();
@@ -96,7 +96,7 @@ describe("card with a phone number", () => {
 
   test("without a number the card keeps its lines", () => {
     mountTable({ columns, rows: [{ id: "u1", values: { ...values, phone: "" } }] });
-    expect(screen.queryByTestId("card-contact-u1")).toBeNull();
+    expect(screen.queryByText(/Berlin, Jo Doe/)).toBeNull();
     expect(screen.queryByRole("link", { name: /Phone/ })).toBeNull();
   });
 });

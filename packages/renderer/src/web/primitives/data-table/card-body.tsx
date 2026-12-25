@@ -29,11 +29,9 @@ import { isDateColumn, RowNote } from "./table-data-cell.tsx";
 import { showFullTextOnHover } from "./table-footer.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
-type ContactPart = { readonly field: string; readonly text: string };
-
 export type CardRoles = ReturnType<typeof cardColumnRoles<ListColumnViewModel>> & {
   /** Hint detail, plain text columns and the number, read as one grey line. */
-  readonly contactLine?: readonly ContactPart[];
+  readonly contactLine?: string;
 };
 
 export type CardCall = { readonly label: string; readonly number: string; readonly href: string };
@@ -75,46 +73,28 @@ export function splitCardContact(
   if (href === undefined) return { roles, call: undefined };
 
   let title = roles.title;
-  const parts: ContactPart[] = [];
+  const parts: string[] = [];
   if (title?.hint !== undefined) {
     const { detailField, narrowDetailField, ...hint } = title.hint;
     const field = narrowDetailField ?? detailField;
     const detail = field === undefined ? undefined : textValue(row, field);
-    if (field !== undefined && detail !== undefined && !detail.includes("\n")) {
-      parts.push({ field, text: detail });
+    if (detail !== undefined && !detail.includes("\n")) {
+      parts.push(detail);
       title = { ...title, hint };
     }
   }
   const joined = roles.meta.filter((col) => col !== phone && joinsContactLine(row, col));
-  for (const col of joined) {
-    parts.push({ field: col.field, text: textValue(row, col.field) ?? "" });
-  }
-  parts.push({ field: phone.field, text: number });
+  for (const col of joined) parts.push(textValue(row, col.field) ?? "");
+  parts.push(number);
   return {
     roles: {
       ...roles,
       title,
       meta: roles.meta.filter((col) => col !== phone && !joined.includes(col)),
-      contactLine: parts,
+      contactLine: parts.join(", "),
     },
     call: { label: phone.label, number, href },
   };
-}
-
-function renderContactLine(row: ListRowViewModel, parts: readonly ContactPart[]): ReactNode {
-  return (
-    <div
-      data-testid={`card-contact-${row.id}`}
-      className="min-w-0 break-words text-[12.5px] leading-5 tabular-nums text-muted-foreground"
-    >
-      {parts.map((part, index) => (
-        <Fragment key={part.field}>
-          {index > 0 && ", "}
-          <span data-testid={cellTestIdOf(row, part.field)}>{part.text}</span>
-        </Fragment>
-      ))}
-    </div>
-  );
 }
 
 // The phone card shows the sentence and its (narrow) detail; the reason toggle stays a table feature.
@@ -473,7 +453,11 @@ export function cardBodyParts(
       metaColumns.length === 0 && roles.contactLine === undefined ? null : (
         <>
           {metaColumns.length > 0 && renderCardMeta(m, row, metaColumns)}
-          {roles.contactLine !== undefined && renderContactLine(row, roles.contactLine)}
+          {roles.contactLine !== undefined && (
+            <div className="min-w-0 break-words text-[12.5px] leading-5 tabular-nums text-muted-foreground">
+              {roles.contactLine}
+            </div>
+          )}
         </>
       ),
   };

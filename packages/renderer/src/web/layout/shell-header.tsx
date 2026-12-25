@@ -40,6 +40,16 @@ function useSidebarButtonHiddenOnWide(): boolean {
   return state === "expanded" && !isMobile;
 }
 
+// styles.css takes the bar away while its slots stay empty. The sidebar button counts as
+// absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
+function quietMode(
+  triggerAbsent: boolean,
+  buttonHiddenOnWide: boolean,
+): "always" | "wide" | undefined {
+  if (triggerAbsent) return "always";
+  return buttonHiddenOnWide ? "wide" : undefined;
+}
+
 export function ShellHeader({
   schema,
   user,
@@ -92,16 +102,13 @@ export function ShellHeader({
   // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
   const bodyHeadingOnly = breadcrumb.bodyTitle && !breadcrumb.crumbs?.length;
   const buttonHiddenOnWide = useSidebarButtonHiddenOnWide();
-  // styles.css takes the bar away while its slots stay empty. The sidebar button counts as
-  // absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
   const holdsNothing =
     bodyHeadingOnly &&
     slot?.title === undefined &&
     !showsBell &&
     (slot?.overflowItems?.length ?? 0) === 0;
   const triggerAbsent = navInBar || (focused && !plainNav);
-  const hiddenButtonQuiet = buttonHiddenOnWide ? "wide" : undefined;
-  const quiet = holdsNothing ? (triggerAbsent ? "always" : hiddenButtonQuiet) : undefined;
+  const quiet = holdsNothing ? quietMode(triggerAbsent, buttonHiddenOnWide) : undefined;
 
   return (
     <header

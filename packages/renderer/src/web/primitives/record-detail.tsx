@@ -1,5 +1,5 @@
 import { Phone } from "lucide-react";
-import { type ReactNode, useContext, useId, useState } from "react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import { foldedText, isLongText } from "../../app/long-text.ts";
 import { telHref } from "../../headless/format/phone.ts";
 import { useDisclosure } from "../../hooks/use-disclosure.ts";
@@ -151,14 +151,23 @@ export function DefaultDisclosure({
   // Opened in the same render, so the form can focus the field that carries the error.
   if (reveal === true && !open) onOpen();
   const contentId = useId();
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const toggle = (): void => {
+    onToggle();
+    // Opened at the lower edge, the content would stay out of sight.
+    if (!open)
+      requestAnimationFrame(() =>
+        sectionRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }),
+      );
+  };
   return (
-    <div>
+    <div ref={sectionRef} className="max-sm:scroll-mb-24">
       <div className="flex items-center gap-3">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={contentId}
-          onClick={onToggle}
+          onClick={toggle}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-3 text-left font-semibold focus-visible:ring-1 focus-visible:ring-ring"
         >
           <Icon

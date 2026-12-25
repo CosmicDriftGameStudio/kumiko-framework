@@ -463,9 +463,10 @@ export function DashboardListTable({
       asPhoneList={asPhoneList}
     />
   ));
+  const hook = { "data-testid": testId };
   if (asPhoneList) {
     return (
-      <ul data-testid={testId} className="text-sm">
+      <ul {...hook} className="text-sm">
         {tableRows}
       </ul>
     );
@@ -473,7 +474,7 @@ export function DashboardListTable({
   return (
     // `relative` keeps the absolutely placed sr-only link labels inside the scrollport.
     <div className="relative overflow-x-auto">
-      <table data-testid={testId} className={cn("w-full text-sm", fixed && "md:table-fixed")}>
+      <table {...hook} className={cn("w-full text-sm", fixed && "md:table-fixed")}>
         {fixed && (
           <colgroup>
             {cellKeys.map((key, position) => (
