@@ -208,3 +208,8 @@ test.each([
 ] as const)("a %s field (display %s) takes the %s width", (type, display, width) => {
   expect(fieldCellWidth(viewField({ type, display }))).toBe(width);
 });
+
+test("a date field with quick choices takes the full width", () => {
+  const quickChoices = [{ label: "Tomorrow", addDays: 1 }];
+  expect(fieldCellWidth({ ...viewField({ type: "date" }), quickChoices })).toBe("full");
+});

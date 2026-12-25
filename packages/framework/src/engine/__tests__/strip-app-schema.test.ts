@@ -111,7 +111,15 @@ describe("stripUnreadableRelatedLists", () => {
     r.screen(listScreen("unit-list", "unit", ["name"], { expandableRow: related("docs") }));
     const move = "akte:write:unit:move";
     r.writeHandler(stubWrite("unit:move", { access: { roles: ["Admin"] }, data: null }));
-    const expandableRow = { ...related("notes"), arrange: { handler: move } };
+    const columns = [{ field: "name", edit: { handler: move } }];
+    const expandableRow = { ...related("notes"), columns, arrange: { handler: move } };
+    const statusEdit = { entity: "unit", handler: move };
+    r.screen(
+      projectionDetail("edit-detail", "akte:query:unit:detail", [], {
+        header: { title: "name", status: "state", statusEdit },
+        layout: { sections: [{ ...related("notes"), columns }] },
+      }),
+    );
     r.screen(listScreen("note-list", "unit", ["name"], { expandableRow }));
     r.screen({
       id: "unit-move",
@@ -145,8 +153,20 @@ describe("stripUnreadableRelatedLists", () => {
 
   test("a role that cannot run the write keeps the rows but loses arrange and undo", () => {
     const screens = screensOf(stripFor("User"));
-    expect(screenOf(screens, "note-list", "entityList").expandableRow).toEqual(related("notes"));
+    const rows = { ...related("notes"), columns: [{ field: "name" }] };
+    expect(screenOf(screens, "note-list", "entityList").expandableRow).toEqual(rows);
     expect(screenOf(screens, "unit-move", "actionForm").undo).toBeUndefined();
+  });
+
+  test.each([
+    ["User", false],
+    ["Admin", true],
+  ])("%s gets the status and column edits: %p, only with the write", (role, edits) => {
+    const screens = screensOf(stripFor(role));
+    const { header, layout } = screenOf(screens, "edit-detail", "projectionDetail");
+    const list = screenOf(screens, "note-list", "entityList").expandableRow;
+    const shown = [header, layout.sections[0], list].map((part) => JSON.stringify(part));
+    expect(shown.map((part) => part.includes('dit":'))).toEqual([edits, edits, edits]);
   });
 
   test("a role that can run every query gets the same schema reference back", () => {

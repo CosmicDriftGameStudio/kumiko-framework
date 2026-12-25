@@ -47,6 +47,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     // Radix fills in {hotkey} (F8).
     "kumiko.toast.viewport-label": "Notifications ({hotkey})",
 
+    "kumiko.field.dateField.choose": "Choose date",
     "kumiko.field.open-calendar": "Open calendar",
     "kumiko.field.dateField.placeholderYear": "Y",
     "kumiko.field.dateField.placeholderMonth": "M",
@@ -63,6 +64,21 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.field.file-list.preview": "Preview",
     "kumiko.field.file-list.view": "View",
     "kumiko.field.fillAction.failed": "Could not fetch a suggestion.",
+    "kumiko.form.fill.failed": "Could not load the template.",
+    "kumiko.form.fill.held": "Your own text was kept.",
+    "kumiko.form.fill.apply": "Replace with the template",
+    "kumiko.mailto.open": "Open in mail app",
+    "kumiko.mailto.copy": "Copy text",
+    "kumiko.mailto.savedOnConfirm": "The message is saved once you confirm that you sent it.",
+    "kumiko.mailto.copied": "Copied",
+    "kumiko.mailto.sentQuestion": "Did you send the message?",
+    "kumiko.mailto.recipient": "To {address}",
+    "kumiko.mailto.sent": "Yes, sent",
+    "kumiko.mailto.backToText": "No, back to the text",
+    "kumiko.mailto.longCopied":
+      "The text is too long for the link. It is on your clipboard: paste it into the message.",
+    "kumiko.mailto.longNotCopied":
+      'The text is too long for the link. Use "Copy text" and paste it into the message.',
     "kumiko.field.aiAssist.prompt": "Tell the AI what to change",
     "kumiko.field.aiAssist.failed": "The AI could not rewrite the text.",
     "kumiko.field.writeOnly.remove": "Remove stored value",
@@ -135,6 +151,12 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.detail.steps.more.other": "{count} more steps",
     "kumiko.detail.steps.reason": "Why?",
     "kumiko.detail.breadcrumb": "Path",
+    "kumiko.detail.next.title": "Next step",
+    "kumiko.date.today": "today",
+    "kumiko.date.overdue.one": "{count} day overdue",
+    "kumiko.date.overdue.other": "{count} days overdue",
+    "kumiko.feed.more": "Show more",
+    "kumiko.feed.less": "Show less",
     "kumiko.list.empty.title": "No entries yet.",
     "kumiko.list.empty.filtered": "No entries match the current search or filters.",
     "kumiko.list.empty.defaultFiltered":
@@ -477,6 +499,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
 
     "kumiko.nav.expand": "Expand",
     "kumiko.nav.collapse": "Collapse",
+    "kumiko.nav.settings": "Settings",
     "kumiko.nav.search": "Search navigation…",
     "kumiko.nav.provider-error": "Could not load this section.",
     "kumiko.native.menu": "Menu",

@@ -274,21 +274,31 @@ function legendGrid(rootProps: GridRootProps, children: ReactNode, ruled: boolea
   );
 }
 
-function factsGrid(rootProps: GridRootProps, children: ReactNode, columns: number): ReactNode {
+function factsGrid(
+  rootProps: GridRootProps,
+  children: ReactNode,
+  columns: number,
+  insideDrawerBody: boolean,
+): ReactNode {
   const factStyle: CSSProperties = {
     "--grid-cols": `repeat(${columns}, minmax(0, 1fr))`,
     "--grid-cols-narrow": `repeat(${Math.min(columns, 2)}, minmax(0, 1fr))`,
   };
-  return (
+  const grid = (
     <div
       {...rootProps}
       data-facts=""
-      className="grid gap-x-6 gap-y-3 [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground"
+      className={cn(
+        // Below `sm` the grid keeps two columns, so a wide drawer cell takes the whole row.
+        insideDrawerBody && "max-sm:[&>[data-wide]]:[grid-column:1/-1]",
+        "grid gap-x-6 gap-y-3 [&>*]:min-w-0 [&_[data-testid^=field-value-]]:[overflow-wrap:anywhere] [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground",
+      )}
       style={factStyle}
     >
       {children}
     </div>
   );
+  return insideDrawerBody ? <div className="@container">{grid}</div> : grid;
 }
 
 function trackGrid(
@@ -296,9 +306,10 @@ function trackGrid(
   children: ReactNode,
   columns: number,
   maxRows: number | undefined,
+  insideDrawerBody: boolean,
 ): ReactNode {
-  // Responsive: mobile (< sm = 640px) stays single-column, from sm on the
-  // author-declared column count applies. The inline style writes a CSS
+  // Responsive: single-column when narrow (viewport below sm; inside a drawer, a drawer below
+  // 380px), else the author-declared column count applies. The inline style writes a CSS
   // variable; the Tailwind class reads it with
   // `grid-template-columns: var(--grid-cols)`. A clean solution because
   // Tailwind JIT cannot resolve a dynamic `grid-cols-${N}`.
@@ -322,15 +333,22 @@ function trackGrid(
       overflowY: "auto",
     }),
   };
-  return (
+  const grid = (
     <div
       {...rootProps}
-      className="grid gap-[var(--kumiko-grid-gap,1rem)] grid-cols-1 sm:[grid-template-columns:var(--grid-cols)]"
+      className={cn(
+        "grid gap-[var(--kumiko-grid-gap,1rem)] grid-cols-1",
+        insideDrawerBody
+          ? "@min-[380px]:[grid-template-columns:var(--grid-cols)]"
+          : "sm:[grid-template-columns:var(--grid-cols)]",
+      )}
       style={style}
     >
       {children}
     </div>
   );
+  // A container query cannot size the element that declares the container.
+  return insideDrawerBody ? <div className="@container">{grid}</div> : grid;
 }
 
 export function DefaultGrid({
@@ -363,7 +381,7 @@ export function DefaultGrid({
   }
   if (legend === true) return legendGrid(rootProps, children, ruled === true);
   if (facts === true && typeof columns === "number") {
-    return factsGrid(rootProps, children, columns);
+    return factsGrid(rootProps, children, columns, insideDrawerBody);
   }
   if (flow === true) {
     return (
@@ -398,7 +416,7 @@ export function DefaultGrid({
       </div>
     );
   }
-  return trackGrid(rootProps, children, columns, maxRows);
+  return trackGrid(rootProps, children, columns, maxRows, insideDrawerBody);
 }
 
 // Radio and checkbox inputs, and inputs driving a popup (combobox search), only end the field when focus leaves the cell.
@@ -467,12 +485,16 @@ export function DefaultGridCell({
     <div
       ref={cellRef}
       className={cn(
-        "min-w-0 sm:[grid-column:span_var(--grid-span)]",
+        "min-w-0",
+        insideDrawerBody
+          ? "@min-[380px]:[grid-column:span_var(--grid-span)]"
+          : "sm:[grid-column:span_var(--grid-span)]",
         // A facts grid keeps two columns there, so a wide cell takes the explicit row instead.
-        s > 1 && "max-sm:[grid-column:1/-1]",
+        !insideDrawerBody && s > 1 && "max-sm:[grid-column:1/-1]",
         hideOnNarrow === true && "max-sm:hidden",
       )}
       style={style}
+      data-wide={s > 1 ? "" : undefined}
     >
       {children}
     </div>
@@ -571,6 +593,17 @@ const LINK_VARIANT_CLASS: Readonly<Record<NonNullable<LinkProps["variant"]>, str
   muted: "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline",
 };
 
+async function copyText(text: string | undefined): Promise<boolean> {
+  if (text === undefined) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Denied or no clipboard: the caller tells the user to copy by hand.
+    return false;
+  }
+}
+
 export function DefaultLink({
   href,
   variant = "default",
@@ -578,6 +611,8 @@ export function DefaultLink({
   rel,
   download,
   onPress,
+  onFollow,
+  copyOnFollow,
   className,
   children,
   testId,
@@ -594,13 +629,15 @@ export function DefaultLink({
       data-testid={testId}
       className={cn(LINK_VARIANT_CLASS[variant], className)}
       onClick={
-        onPress === undefined
-          ? undefined
-          : (event) => {
+        onPress !== undefined
+          ? (event) => {
               if (!isPlainPrimaryClick(event)) return;
               event.preventDefault();
               onPress();
             }
+          : onFollow === undefined
+            ? undefined
+            : () => void copyText(copyOnFollow).then(onFollow)
       }
     >
       {children}
@@ -634,6 +671,7 @@ const HEADING_CLASS: Readonly<Record<NonNullable<HeadingProps["variant"]>, strin
   page: "text-xl font-semibold tracking-tight sm:text-2xl",
   section: "text-xs font-semibold uppercase tracking-wider text-muted-foreground",
   group: "text-base font-semibold text-foreground",
+  caption: "m-0 text-sm font-semibold text-muted-foreground",
 };
 
 export function DefaultHeading({ variant = "page", children, testId }: HeadingProps): ReactNode {

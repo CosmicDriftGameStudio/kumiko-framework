@@ -12,15 +12,6 @@ export const INVITE_PLATFORM_ADMIN_SCREEN_ID = "invite-platform-admin" as const;
 
 export const MEMBER_ROLES_EDIT_SCREEN_ID = "member-roles-edit" as const;
 
-/** Client column-renderer for the /members screen's status column — see
- *  `screen.columns[].renderer.react.__component` in screens.ts and
- *  `tenantClient()`'s `columnRenderers` map. */
-export const MEMBER_STATUS_CELL_COMPONENT = "MemberStatusCell" as const;
-
-/** Client column-renderer for the /members screen's roles column (joins the
- *  `roles: readonly string[]` field into one cell) — same wiring as above. */
-export const MEMBER_ROLES_CELL_COMPONENT = "MemberRolesCell" as const;
-
 /** Closed allowlist for invite-role picker — never free text (escalation guard). */
 // Admin (rank 2) shares the invite-create screen with TenantAdmin — TenantAdmin
 // must not appear here or Admin sees an unassignable option.

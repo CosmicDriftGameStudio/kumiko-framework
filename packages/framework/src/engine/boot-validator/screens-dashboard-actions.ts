@@ -1,10 +1,15 @@
-import type { DashboardScreenDefinition, RowAction } from "../types/screen.ts";
+import type {
+  DashboardNavigateAction,
+  DashboardScreenDefinition,
+  RowAction,
+} from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import {
   assertWriteHandlerRegistered,
   isRowClickAction,
   validateActionHasIcon,
   validateClientActionName,
+  validateDrawerTargetAction,
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import {
@@ -36,30 +41,44 @@ function validateDashboardHeaderActionIds(
   }
 }
 
-function validateDashboardHeaderNavigation(
+function validateDashboardButtons(
+  ctx: ScreenValidationContext,
   site: ScreenSite<"dashboard">,
-  screen: DashboardScreenDefinition,
-  lookups: NavigateTargetLookups,
+  slot: "headerNavigation" | "emptyStart action",
+  actions: readonly DashboardNavigateAction[],
 ): void {
-  const headerNavigationIds = new Set<string>();
-  for (const action of screen.headerNavigation ?? []) {
-    const where = `${site.where} headerNavigation "${action.id}"`;
-    if (headerNavigationIds.has(action.id)) {
+  const ids = new Set<string>();
+  for (const action of actions) {
+    const where = `${site.where} ${slot} "${action.id}"`;
+    if (ids.has(action.id)) {
       throw bootRuleError(DASHBOARD_RULES.duplicateHeaderNavigationId, {
-        message: `${where} is declared twice. Give each headerNavigation entry a unique id.`,
+        message: `${where} is declared twice. Give each ${slot} entry a unique id.`,
       });
     }
-    headerNavigationIds.add(action.id);
-    const targetQn = resolveScreenTargetQn(site.featureName, action.screen);
-    if (!lookups.allScreenQns.has(targetQn) && !lookups.navTargetShortIds.has(action.screen)) {
-      throw bootRuleError(SCREEN_ACTION_RULES.navigateTargetUnresolved, {
-        message: `${where} navigate-target "${action.screen}" does not resolve to a registered screen in any feature. Use "<feature>:screen:<id>" of an existing screen.`,
-      });
+    ids.add(action.id);
+    if (action.kind === "drawer") {
+      validateDrawerTargetAction(ctx, site, "toolbarAction", action);
+    } else {
+      validateButtonTarget(site, where, action.screen, ctx);
     }
     if (typeof action.disabled === "object") {
       validateDashboardPanelVisibleWhen(`${where} disabled`, action.disabled);
     }
     validateDashboardPanelVisibleWhen(where, action.visibleWhen);
+  }
+}
+
+function validateButtonTarget(
+  site: ScreenSite<"dashboard">,
+  where: string,
+  screenId: string,
+  lookups: NavigateTargetLookups,
+): void {
+  const targetQn = resolveScreenTargetQn(site.featureName, screenId);
+  if (!lookups.allScreenQns.has(targetQn) && !lookups.navTargetShortIds.has(screenId)) {
+    throw bootRuleError(SCREEN_ACTION_RULES.navigateTargetUnresolved, {
+      message: `${where} navigate-target "${screenId}" does not resolve to a registered screen in any feature. Use "<feature>:screen:<id>" of an existing screen.`,
+    });
   }
 }
 
@@ -69,7 +88,8 @@ export function validateDashboardActions(
   screen: DashboardScreenDefinition,
 ): void {
   validateDashboardHeaderActionIds(site, screen);
-  validateDashboardHeaderNavigation(site, screen, ctx);
+  validateDashboardButtons(ctx, site, "headerNavigation", screen.headerNavigation ?? []);
+  validateDashboardButtons(ctx, site, "emptyStart action", screen.emptyStart?.actions ?? []);
   validateHeaderRowActions(ctx, site, screen);
 }
 

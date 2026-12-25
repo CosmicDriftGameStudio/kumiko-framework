@@ -8,10 +8,12 @@
 import {
   createDateField,
   createSelectField,
+  createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
+import { setCategoryHandler, suggestReviewDateHandler } from "./handlers/note-handlers";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
 import { NOTE_TEXTS } from "./note-texts";
 import {
@@ -113,6 +115,8 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
         radioVariant: "card",
       }),
       reviewBy: createDateField(),
+      followUpOn: createDateField(),
+      remark: createTextField({ personal: false, reason: "is_business_data", multiline: true }),
     },
     layout: {
       sections: [
@@ -124,6 +128,25 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
             { field: "category" },
             { field: "body", hintField: "category" },
             { field: "priority", suffix: "note-desk:triage.priority-suffix" },
+            // One tap picks the day; the form stores the date, not the choice.
+            {
+              field: "followUpOn",
+              prefill: { kind: "today", addDays: 7 },
+              quickChoices: [
+                { label: "note-desk:triage.tomorrow", addDays: 1 },
+                { label: "note-desk:triage.in-a-week", addDays: 7 },
+              ],
+            },
+            // A tap writes the sentence into the field, in front of what is already there.
+            {
+              field: "remark",
+              textChips: [
+                {
+                  label: "note-desk:triage.needs-details",
+                  text: "note-desk:triage.needs-details-text",
+                },
+              ],
+            },
             // A date fillAction: the button shows only for a bug, the query reads the priority, and
             // `facts` list more of its answer under the field until the date is typed over.
             {
@@ -203,19 +226,8 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     footerActions: ["approve"],
     access: open.access,
   });
-  r.queryHandler({
-    name: "note:suggest-review-date",
-    schema: z.object({ priority: z.number().nullish() }),
-    handler: async (query) => {
-      const urgent = (query.payload.priority ?? 0) >= 3;
-      return {
-        date: urgent ? "2027-01-08" : "2027-01-22",
-        windowDays: urgent ? 7 : 21,
-        openedOn: "2026-12-31",
-      };
-    },
-    ...open,
-  });
+  r.writeHandler(setCategoryHandler);
+  r.queryHandler(suggestReviewDateHandler);
   r.queryHandler({
     name: "note:rows",
     schema: z.object({ id: z.string() }),
@@ -230,6 +242,12 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     id: "note-board",
     type: "projectionDetail",
     query: "note-desk:query:note:summary",
+    // The category badge opens a choice; its handler takes `{ id, category }`.
+    header: {
+      title: "title",
+      status: "category",
+      statusEdit: { entity: "note", handler: "note-desk:write:note:set-category" },
+    },
     layout: {
       sections: [
         {
@@ -244,7 +262,7 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
               field: "priority",
               edit: {
                 field: "category",
-                handler: "note-desk:write:note:update",
+                handler: "note-desk:write:note:set-category",
                 when: { field: "priority", ne: 0 },
                 required: true,
               },

@@ -58,18 +58,22 @@ import type { DrawerProps } from "./primitives-drawer-types.ts";
 import type { LinkProps } from "./primitives-link-types.ts";
 import type {
   ChartProps,
+  DisclosureProps,
+  HistoryListProps,
   PhotoGridProps,
   RecordBreadcrumbProps,
+  RecordNextStepProps,
   RecordStepsProps,
   RecordSummaryProps,
   StepListProps,
 } from "./primitives-record-guidance.ts";
+import type { StatusBadgeProps } from "./primitives-status-badge-types.ts";
 import type {
   FileValueListProps,
   JsonViewProps,
   KeyValueListProps,
 } from "./primitives-value-display-types.ts";
-import type { StatusBadgeOptionTone, StatusTone } from "./status-tone.ts";
+import type { StatusTone } from "./status-tone.ts";
 
 export type {
   EmbeddedListCellType,
@@ -440,6 +444,9 @@ export type InputProps =
       readonly min?: string;
       readonly max?: string;
       readonly fill?: InputFillAction;
+      /** Draws the picker as a single chip instead of the typed input. A platform whose
+       *  date input has no such mode ignores it and shows the normal field. */
+      readonly chipTrigger?: { readonly label: string; readonly pressed: boolean };
       readonly disabled?: boolean;
       readonly required?: boolean;
       readonly hasError?: boolean;
@@ -666,14 +673,8 @@ export type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
 export type { BannerProps } from "./primitives-banner-types.ts";
 export type { DataTableProps, DataTableTableBlockProps } from "./primitives-data-table-types.ts";
 export type { DrawerProps } from "./primitives-drawer-types.ts";
-export type {
-  ChartProps,
-  PhotoGridProps,
-  RecordBreadcrumbProps,
-  RecordStepsProps,
-  RecordSummaryProps,
-  StepListProps,
-} from "./primitives-record-guidance.ts";
+export type * from "./primitives-record-guidance.ts";
+export type { StatusBadgeProps } from "./primitives-status-badge-types.ts";
 export type {
   FileValueListProps,
   JsonViewProps,
@@ -893,7 +894,7 @@ export type TextProps = {
  *  implementations map these to `<Text>` with the corresponding font weight
  *  and size. */
 export type HeadingProps = {
-  readonly variant?: "page" | "section" | "group";
+  readonly variant?: "page" | "section" | "group" | "caption";
   readonly children: ReactNode;
   readonly testId?: string;
 };
@@ -1154,13 +1155,6 @@ export {
   statusToneForValue,
 } from "./status-tone.ts";
 
-/** Status pill. `value` is the raw column value — tone-mapping is the app's job. */
-export type StatusBadgeProps = {
-  readonly value: string;
-  readonly tone?: StatusBadgeOptionTone;
-  readonly testId?: string;
-};
-
 /** Page title area rendered by the app shell's header instead of inside the
  *  screen: `title` replaces the last breadcrumb, `status` sits right after it,
  *  `actions` at the right edge. Renders nothing itself; without a shell slot
@@ -1260,6 +1254,12 @@ export type CorePrimitives = {
   /** Optional: a platform without a chart implementation renders no chart sections. */
   readonly Chart?: ComponentType<ChartProps>;
   readonly RecordSteps: ComponentType<RecordStepsProps>;
+  /** Optional: without it the app layer draws the box as stacked text. */
+  readonly RecordNextStep?: ComponentType<RecordNextStepProps>;
+  /** Optional: without it history entries are stacked text. */
+  readonly HistoryList?: ComponentType<HistoryListProps>;
+  /** Optional: without it `collapsed` sections stand open. */
+  readonly Disclosure?: ComponentType<DisclosureProps>;
   readonly ActionOverflowMenu: ComponentType<ActionOverflowMenuProps>;
   readonly SecretReveal: ComponentType<SecretRevealProps>;
   readonly StickyActionBar: ComponentType<StickyActionBarProps>;

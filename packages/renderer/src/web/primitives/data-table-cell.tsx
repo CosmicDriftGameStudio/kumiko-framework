@@ -12,6 +12,7 @@ import {
   isEmptyCellValue,
   NUMERIC_COLUMN_TYPES,
 } from "../../headless/cell-text.ts";
+import { dueLabel } from "../../headless/format/day-label.ts";
 import { isHttpOrSameOriginFileUrl } from "../../headless/format/escape.ts";
 import type {
   CellLink,
@@ -30,6 +31,7 @@ import {
   isSafeHref,
   telHref,
 } from "../../headless/index.ts";
+import { useViewerTimeZone } from "../../hooks/use-viewer-time-zone.ts";
 import {
   type PrimitivesRegistry,
   statusToneForOptionTone,
@@ -412,6 +414,10 @@ export function hasEmptyLabelFormat(renderer: unknown): boolean {
   );
 }
 
+export function isPhoneRenderer(renderer: unknown): boolean {
+  return isFormatSpecRenderer(renderer) && renderer.format === "phone";
+}
+
 function isFormatSpecRenderer(renderer: unknown): renderer is FormatSpecRenderer {
   return typeof renderer === "object" && renderer !== null && "format" in renderer;
 }
@@ -474,11 +480,28 @@ function pillList(
 }
 
 // A list column's `display` (badge pill, outline link button); undefined = fall through to the normal paths.
-function renderDisplayCell(cell: DataTableCellProps): ReactNode | undefined {
+function renderDisplayCell(cell: DataTableCellProps, timeZone: string): ReactNode | undefined {
   const { display, value, row, badgeToneField, badgeDot, emptyPlaceholder, link } = cell;
   // A column renderer skips the generic empty-cell path, so a pill or button would otherwise wrap nothing.
-  if ((display === "badge" || display === "button") && isEmptyCellValue(value)) {
+  if (display !== undefined && isEmptyCellValue(value)) {
     return <EmptyCell placeholder={emptyPlaceholder} />;
+  }
+  if (display === "due") {
+    const due = dueLabel(
+      value,
+      serverNowMs(),
+      cell.locale ?? "en",
+      timeZone,
+      cell.translate ?? ((key) => key),
+    );
+    if (due === undefined) return undefined;
+    return due.tone === undefined ? (
+      due.text
+    ) : (
+      <StatusBadge tone={due.tone} dot={false}>
+        {due.text}
+      </StatusBadge>
+    );
   }
   if (display === "badge") {
     return (
@@ -638,6 +661,7 @@ function DataTableCellBody(cell: DataTableCellProps): ReactNode {
   const { value, row, renderer, translate, hint, iconField, iconToneField, onOpenRow } = cell;
   const componentRef = isComponentRendererRef(renderer);
   const ResolvedComponent = useColumnRenderer(componentRef?.name);
+  const timeZone = useViewerTimeZone();
   const RegisteredStatusBadge = useOptionalPrimitives()?.StatusBadge;
   if (hint !== undefined) {
     return (
@@ -661,7 +685,7 @@ function DataTableCellBody(cell: DataTableCellProps): ReactNode {
   }
   // Each step answers undefined when the cell is not its case.
   const special =
-    renderDisplayCell(cell) ??
+    renderDisplayCell(cell, timeZone) ??
     renderDateOnlyCell(cell) ??
     booleanTonePill(cell, RegisteredStatusBadge) ??
     renderBooleanCell(cell) ??

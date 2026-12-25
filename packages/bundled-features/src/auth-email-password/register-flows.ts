@@ -29,6 +29,7 @@ import { createRequestPasswordResetHandler } from "./handlers/request-password-r
 import { createResetPasswordHandler } from "./handlers/reset-password.write.ts";
 import { createSelfRegistrationStatusQuery } from "./handlers/self-registration-status.query.ts";
 import { createSignupConfirmHandler } from "./handlers/signup-confirm.write.ts";
+import { signupLinkInfoQuery } from "./handlers/signup-link-info.query.ts";
 import { createSignupRequestHandler } from "./handlers/signup-request.write.ts";
 import { createSwitchTenantMfaGateHandler } from "./handlers/switch-tenant-mfa-gate.write.ts";
 import { createVerifyEmailHandler } from "./handlers/verify-email.write.ts";
@@ -122,6 +123,7 @@ export function registerQueries(r: AuthRegistrar, opts: AuthEmailPasswordOptions
       signupRegistrationStatus: r.queryHandler(
         createSelfRegistrationStatusQuery(opts.signupConsent),
       ),
+      signupLinkInfo: r.queryHandler(signupLinkInfoQuery),
     }),
     ...(opts.invite && {
       inviteInfo: r.queryHandler(inviteInfoQuery),

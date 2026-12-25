@@ -7,14 +7,10 @@ import {
   useDrawerEscapeHandler,
 } from "../inside-drawer.ts";
 import { usePrimitives } from "../primitives.tsx";
-import {
-  DrawerActionContent,
-  type DrawerLikeAction,
-  type DrawerTargetScreen,
-  resolveDrawerHeading,
-} from "./action-form-body.tsx";
+import { DrawerActionContent, resolveDrawerHeading } from "./action-form-body.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { UnsavedInputDialog, type UnsavedInputGuard } from "./unsaved-input-guard.tsx";
+import type { DrawerLikeAction, DrawerTargetScreen, useDrawerAction } from "./use-drawer-action.ts";
 
 /** A drawer-kind action with `back` opened from a detail that already sits in a drawer: its form takes the place of the tab content instead of stacking a second drawer. */
 export function isInPlaceFormAction(action: DrawerLikeAction, screen: DrawerTargetScreen): boolean {
@@ -25,8 +21,7 @@ export function InPlaceActionForm({
   schema,
   action,
   screen,
-  initialValues,
-  headingValues,
+  drawer,
   translate,
   userRoles,
   guard,
@@ -35,8 +30,7 @@ export function InPlaceActionForm({
   readonly schema: FeatureSchema;
   readonly action: DrawerLikeAction;
   readonly screen: DrawerTargetScreen;
-  readonly initialValues: Readonly<Record<string, unknown>> | undefined;
-  readonly headingValues: Readonly<Record<string, unknown>> | undefined;
+  readonly drawer: ReturnType<typeof useDrawerAction>;
   readonly translate: Translate | undefined;
   readonly userRoles: readonly string[] | undefined;
   readonly guard: UnsavedInputGuard;
@@ -58,8 +52,8 @@ export function InPlaceActionForm({
     action,
     translate: translate ?? t,
     locale,
-    headingValues,
-    initialValues,
+    headingValues: drawer.drawerHeadingValues,
+    initialValues: drawer.drawerInitialValues,
   });
   const testId = `toolbar-drawer-${action.id}`;
   return (
@@ -91,8 +85,8 @@ export function InPlaceActionForm({
             <DrawerActionContent
               schema={schema}
               drawerAction={action}
+              drawer={drawer}
               drawerScreen={screen}
-              {...(initialValues !== undefined && { drawerInitialValues: initialValues })}
               userRoles={userRoles}
               {...(translate !== undefined && { translate })}
               onDirtyChange={setHasUnsavedInput}

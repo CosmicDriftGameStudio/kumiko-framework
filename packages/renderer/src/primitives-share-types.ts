@@ -43,7 +43,8 @@ export type CopyButtonProps = {
   readonly text: string;
   readonly label: string;
   readonly copiedLabel: string;
-  readonly variant?: "primary" | "secondary";
+  /** "ghost" is the frameless button beside a main action. */
+  readonly variant?: "primary" | "secondary" | "ghost";
   /** Layout extras, merged via cn(). */
   readonly className?: string;
   readonly testId?: string;

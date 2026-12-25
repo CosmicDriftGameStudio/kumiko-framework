@@ -109,6 +109,7 @@ export function computeRelatedListSectionViewModel(
       "titleField",
       "metaField",
       "valueField",
+      "iconByValue",
       "showHeader",
       "readOnly",
       "testId",

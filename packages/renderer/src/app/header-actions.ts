@@ -87,6 +87,7 @@ export type HeaderButtonOptions = {
   readonly inlineActionIds?: readonly string[];
   readonly menuActionIds?: readonly string[];
   readonly collapseAfterPrimary?: boolean;
+  readonly primaryInFooter?: true;
 };
 
 // Which actions stay buttons and which go into the overflow menu on a desktop header bar.
@@ -128,7 +129,9 @@ export function headerButtonReasons(
   const shown = options.compact
     ? (() => {
         const primary = compactHeaderButton(options);
-        return primary === undefined || primary.iconOnly ? [] : [primary.action];
+        // Pinned in the footer the button shows its label, so it has room for the reason.
+        const iconOnly = primary?.iconOnly === true && options.primaryInFooter !== true;
+        return primary === undefined || iconOnly ? [] : [primary.action];
       })()
     : splitHeaderBarActions(options).buttons;
   const reasons = shown.flatMap((action) =>

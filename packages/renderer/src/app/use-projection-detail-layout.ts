@@ -1,4 +1,7 @@
-import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  FormWidth,
+  ProjectionDetailScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useMemo } from "react";
 import type { RenderEditAction } from "../components/render-edit.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
@@ -30,12 +33,19 @@ export function useProjectionDetailLayout(input: DetailLayoutInput) {
     !hasTabs &&
     screenFillsHeight(screen) &&
     detailScreen.layout.width === undefined;
+  // The two-sided "next step" box and a feed with dates on the right need the whole pane.
+  const defaultWidth: FormWidth | undefined =
+    screen.nextStep !== undefined && detailScreen.layout.width === undefined
+      ? "full"
+      : widensScreenFormColumn
+        ? HEADER_CARD_DEFAULT_WIDTH
+        : undefined;
   const renderedDetailScreen = useMemo(
     () =>
-      widensScreenFormColumn
-        ? { ...detailScreen, layout: { ...detailScreen.layout, width: HEADER_CARD_DEFAULT_WIDTH } }
-        : detailScreen,
-    [detailScreen, widensScreenFormColumn],
+      defaultWidth === undefined
+        ? detailScreen
+        : { ...detailScreen, layout: { ...detailScreen.layout, width: defaultWidth } },
+    [detailScreen, defaultWidth],
   );
   return { hasMetrics, headerActionsList, hasHeaderActions, hasHeaderCard, renderedDetailScreen };
 }

@@ -687,6 +687,24 @@ export const orderFactsScreen: ScreenDefinition = {
   query: "order-desk:query:order:detail",
   listScreenId: "orders",
   header: { title: "customerName" },
+  // The box above the fields: what to do next, by when, and whom to reach for it.
+  nextStep: {
+    field: "nextStep",
+    dueField: "nextStepDue",
+    noteField: "nextStepNote",
+    contact: {
+      fields: ["salesRep"],
+      phoneField: "salesRepPhone",
+      action: {
+        kind: "writeHandler",
+        id: "remind-contact",
+        label: "order-desk.action.remind",
+        handler: "order-desk:write:order:remind",
+        display: "link",
+        icon: "bell",
+      },
+    },
+  },
   // Two short stacked sections need no "On this page" index.
   pageNavigation: false,
   layout: {
@@ -760,6 +778,19 @@ export const orderFactsScreen: ScreenDefinition = {
             handler: "order-desk:write:order:remind",
           },
         ],
+      },
+      {
+        // A dated feed, newest entry as the query returns it: `titleField` names the kind of the
+        // entry, `valueField` its text and `metaField` its date.
+        id: "history",
+        kind: "relatedList",
+        title: "order-desk.facts.history",
+        display: "history",
+        titleField: "status",
+        valueField: "method",
+        metaField: "paidAt",
+        query: "order-desk:query:order:payments",
+        columns: [{ field: "status" }, { field: "method" }, { field: "paidAt" }],
       },
     ],
   },

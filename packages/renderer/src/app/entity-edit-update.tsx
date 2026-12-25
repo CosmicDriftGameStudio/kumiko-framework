@@ -19,7 +19,7 @@ import { useRefetchEvents } from "../hooks/use-refetch-events.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
-import { DrawerHost, useDrawerAction } from "./action-form-body.tsx";
+import { DrawerHost } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { buildInitialValues, versionOf } from "./entity-edit-prefill.ts";
@@ -39,6 +39,7 @@ import {
   useNavigateToListAfter,
 } from "./screen-shared.tsx";
 import { ScreenStateFrame } from "./screen-state-frame.tsx";
+import { useDrawerAction } from "./use-drawer-action.ts";
 
 // Shared by the update payload shape and the server-error path prefix so both can't drift.
 const UPDATE_CHANGES_KEY = "changes";
@@ -272,14 +273,8 @@ function EntityEditUpdateForm({
   const { Banner } = usePrimitives();
   const host = useReturnHost();
   const returnTarget = useEntityReturnTarget(screen);
-  const {
-    drawerAction,
-    drawerScreen,
-    drawerInitialValues,
-    drawerHeadingValues,
-    openDrawer,
-    closeDrawer,
-  } = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, screen.id);
+  const { openDrawer, closeDrawer } = drawer;
   // Header action buttons (fw entityEdit-actions) — same shape/dispatch
   // pattern as ProjectionDetailBody.headerActions (the edited record
   // stands in for the "row"), minus the cross-feature defaultEditAction
@@ -493,13 +488,9 @@ function EntityEditUpdateForm({
       />
       <DrawerHost
         schema={schema}
-        drawerAction={drawerAction}
-        drawerScreen={drawerScreen}
-        {...(drawerInitialValues !== undefined && { drawerInitialValues })}
-        {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
+        drawer={drawer}
         userRoles={userRoles}
         {...(translate !== undefined && { translate })}
-        onClose={closeDrawer}
         onSuccess={() => {
           closeDrawer();
           void onReload();

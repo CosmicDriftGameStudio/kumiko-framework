@@ -16,6 +16,7 @@ export const renderDateKind: KindRenderer<"date"> = (props) =>
       onChange={props.onChange}
       {...localeBoundsProps(props)}
       {...stateProps(props)}
+      {...(props.chipTrigger !== undefined && { chipTrigger: props.chipTrigger })}
     />,
   );
 

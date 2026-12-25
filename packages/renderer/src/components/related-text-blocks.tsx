@@ -12,13 +12,13 @@ type TextBlockFields = {
   readonly valueField: string;
 };
 
-function textOf(row: Readonly<Record<string, unknown>>, field: string | undefined): string {
+export function textOf(row: Readonly<Record<string, unknown>>, field: string | undefined): string {
   const value = field === undefined ? undefined : row[field];
   if (typeof value === "string") return value;
   return typeof value === "number" ? String(value) : "";
 }
 
-function BlockActions({
+export function BlockActions({
   actions,
   vm,
   onActionError,

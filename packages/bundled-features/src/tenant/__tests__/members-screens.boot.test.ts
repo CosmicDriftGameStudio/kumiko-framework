@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { access, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { applyFormatSpec } from "@cosmicdrift/kumiko-renderer/headless";
 import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../feature.ts";
+import { TENANT_I18N } from "../i18n.ts";
 import {
   INVITE_CREATE_SCREEN_ID,
   MEMBER_ROLES_EDIT_SCREEN_ID,
@@ -52,6 +54,25 @@ describe("tenant members screen + handler access alignment", () => {
     if (screen && "access" in screen && screen.access && "roles" in screen.access) {
       expect(screen.access.roles).toEqual(access.admin);
     }
+  });
+
+  test("status and roles read as words without any client-side cell component", () => {
+    const screen = createTenantFeature().screens[MEMBERS_SCREEN_ID];
+    if (screen?.type !== "projectionList")
+      throw new Error("expected members screen to be projectionList");
+    const translate = (key: string): string => TENANT_I18N[key]?.en ?? key;
+    const shown = (field: string, value: unknown): string => {
+      const column = screen.columns.find(
+        (c): c is Exclude<(typeof screen.columns)[number], string> =>
+          typeof c !== "string" && c.field === field,
+      );
+      const renderer = column?.renderer;
+      if (typeof renderer !== "object" || !("format" in renderer))
+        throw new Error(`expected ${field} to declare a format`);
+      return applyFormatSpec({ ...renderer }, value, translate);
+    };
+    expect(shown("status", "active")).toBe("Active");
+    expect(shown("roles", ["TenantAdmin", "SystemAdmin"])).toBe("Tenant Admin, Administration");
   });
 
   test("members screen timestamp columns declare renderer.format", () => {

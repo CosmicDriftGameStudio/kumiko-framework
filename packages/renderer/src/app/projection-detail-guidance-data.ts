@@ -193,6 +193,7 @@ export function hasRecordGuidance(screen: ProjectionDetailScreenDefinition): boo
   return (
     screen.breadcrumb !== undefined ||
     screen.summary !== undefined ||
+    screen.nextStep !== undefined ||
     screen.banner !== undefined ||
     screen.steps !== undefined ||
     screen.progress !== undefined

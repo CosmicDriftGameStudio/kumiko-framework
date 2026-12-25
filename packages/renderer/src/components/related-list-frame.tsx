@@ -47,7 +47,7 @@ type RelatedListFrameProps = Pick<
 
 export function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
   const { section, bridges, content, shownCount } = props;
-  const { Card, FillContainer, Section, Text } = usePrimitives();
+  const { Card, FillContainer, Heading, Section, Text } = usePrimitives();
   const actions = withHeaderProgress(
     props.actions,
     section.headerProgress,
@@ -74,6 +74,22 @@ export function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
         >
           {content}
         </Card>
+      </>
+    );
+  }
+
+  // A history reads as a feed on the page itself, never inside a card.
+  if (section.display === "history") {
+    const title = props.hideTitle === true || props.omitTitle === true ? undefined : section.title;
+    return (
+      <>
+        {bridges}
+        <FillContainer testId={testId} className="gap-1">
+          {title !== undefined && <Heading variant="caption">{title}</Heading>}
+          {section.description !== undefined && <Text variant="muted">{section.description}</Text>}
+          {actions}
+          {content}
+        </FillContainer>
       </>
     );
   }

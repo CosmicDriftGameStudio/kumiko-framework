@@ -40,7 +40,17 @@ describe("validateBoot — actionForm blocks", () => {
     count: { type: "number" },
     hints: { type: "jsonb" },
     plan: { type: "select", options: ["a", "b"] },
+    day: { type: "date" },
+    memo: { type: "longText" },
   };
+  const quick = (field: string, ...addDays: number[]) => ({
+    field,
+    quickChoices: addDays.map((n) => ({ label: "k.in", addDays: n })),
+  });
+  const textChips = (field: string, text = "k.text") => ({
+    field,
+    textChips: [{ label: "k.chip", text }],
+  });
   const approveRules = (fields: Fields, rest: Obj = {}, ...more: Obj[]) =>
     ruleIdsOf(
       booting("shop", (r) => {
@@ -86,6 +96,9 @@ describe("validateBoot — actionForm blocks", () => {
     [[{ field: "plan", emptyLabel: "No plan" }], {}],
     [["note"], badge("note")],
     [["note"], summary("buyerName")],
+    [[quick("day", 1, 7)], {}],
+    [[textChips("memo")], {}],
+    [[{ field: "day", prefill: { kind: "today", addDays: 3 } }], {}],
   ])("accepts %j with %j", (fields, rest) => {
     expect(approveRules(fields, rest)).toEqual([]);
   });
@@ -122,6 +135,12 @@ describe("validateBoot — actionForm blocks", () => {
     ["form/empty-label-field-type", [{ field: "note", emptyLabel: "No plan" }], {}],
     ["form/field-badge-unknown-field", ["note"], badge("ghost")],
     ["query/output-field-missing", ["note"], summary("ghost")],
+    ["form/quick-choices-invalid", [quick("note", 1)], {}],
+    ["form/quick-choices-invalid", [quick("day")], {}],
+    ["form/quick-choices-invalid", [quick("day", 1, 1)], {}],
+    ["form/quick-choices-invalid", [quick("day", 1.5)], {}],
+    ["form/text-chips-invalid", [textChips("note")], {}],
+    ["form/text-chips-invalid", [textChips("memo", " ")], {}],
   ])("%s: rejects %j with %j", (ruleId, fields, rest) => {
     expect(approveRules(fields, rest)).toEqual([ruleId]);
   });
@@ -253,6 +272,11 @@ describe("validateBoot — entityEdit embeddedList, prefill and readOnly", () =>
     [/cardHiddenCells names "nope"/, cells({ cardHiddenCells: ["nope"] }), {}],
     [/cardHiddenCells names "text", which is editable/, cells({ cardHiddenCells: ["text"] }), {}],
     [/prefill "today" needs a date field/, { ...inspector, prefill: { kind: "today" } }, {}],
+    [
+      /addDays must be a whole number/,
+      { field: "day", prefill: { kind: "today", addDays: 0.5 } },
+      {},
+    ],
     [/currentUser\.email does not fit/, { field: "day", prefill: user("email") }, {}],
     [/readOnly condition field "ghost"/, inspector, { readOnly: { field: "ghost", eq: true } }],
     [/readOnly has an "all" condition with 0 entries/, inspector, { readOnly: { all: [] } }],

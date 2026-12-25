@@ -1,4 +1,5 @@
 import { compareByCodepoint } from "../../utils/compare.ts";
+import { isFieldsEditSection, normalizeEditField, sectionFieldSpecs } from "../screen-helpers.ts";
 import type {
   ActionFormScreenDefinition,
   EditLayout,
@@ -78,6 +79,45 @@ function validateActionFormUndo(
   }
 }
 
+const TEXT_FIELD_TYPES: readonly string[] = ["text", "longText"];
+
+function validateFillOnChange(site: ScreenSite, screen: ActionFormScreenDefinition): void {
+  const fill = screen.fillOnChange;
+  if (fill === undefined) return;
+  const params = "pick" in fill.params ? fill.params.pick : Object.values(fill.params.map);
+  const unknown = params.filter((name) => screen.fields[name] === undefined);
+  const notText = Object.keys(fill.fields).filter(
+    (name) => !TEXT_FIELD_TYPES.includes(screen.fields[name]?.type ?? ""),
+  );
+  if (params.length > 0 && unknown.length === 0 && notText.length === 0) return;
+  throw bootRuleError(FORM_FIELD_RULES.fillOnChange, {
+    message: `${site.where} fillOnChange needs params naming fields of this form and text targets. Unknown params: [${unknown.join(", ")}], targets that are no text field: [${notText.join(", ")}].`,
+  });
+}
+
+function validateMailto(site: ScreenSite, screen: ActionFormScreenDefinition): void {
+  const mailto = screen.mailto;
+  if (mailto === undefined) return;
+  const notText = [mailto.to, mailto.subject, mailto.body].filter(
+    (name) => !TEXT_FIELD_TYPES.includes(screen.fields[name]?.type ?? ""),
+  );
+  const laidOut = new Set(
+    screen.layout.sections.flatMap((section) =>
+      isFieldsEditSection(section)
+        ? sectionFieldSpecs(section).map((spec) => normalizeEditField(spec).field)
+        : [],
+    ),
+  );
+  const notInLayout = (mailto.confirmFields ?? []).filter((name) => !laidOut.has(name));
+  if (notText.length === 0 && notInLayout.length === 0 && screen.footerActions === undefined)
+    return;
+  throw bootRuleError(FORM_FIELD_RULES.mailtoFields, {
+    message: `${site.where} mailto: no text field: [${notText.join(", ")}], confirmFields missing in the layout: [${notInLayout.join(", ")}]${
+      screen.footerActions === undefined ? "" : ", and footerActions would save without sending"
+    }.`,
+  });
+}
+
 // actionForm/secretMint have no entity link, only a write-handler QN +
 // inline fields: checks handler registration, field types, layout refs, and nav targets.
 export function validateInlineFormScreen(
@@ -109,6 +149,8 @@ export function validateInlineFormScreen(
     validateFormDerivationsEnforced(ctx.feature.name, screenId, screen, ctx.featureMap);
     rejectSingletonLoadWithIdParam(site, screen);
     validateActionFormUndo(ctx, site, screen);
+    validateFillOnChange(site, screen);
+    validateMailto(site, screen);
   }
   validateInlineFormNavTargets(ctx, site, screen);
 }

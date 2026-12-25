@@ -21,6 +21,7 @@ import {
   renderSidebarSlot,
 } from "./render-edit-header-actions.tsx";
 import { renderLiveFocus, renderLiveNotice } from "./render-edit-live.tsx";
+import { renderMailtoNote } from "./render-edit-mailto.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import { renderEditSections } from "./render-edit-section-kinds.tsx";
 import { deriveWizardRail } from "./render-edit-wizard-rail.ts";
@@ -179,6 +180,31 @@ function buildFormChromeProps<TValues extends FormValues, TCtx>(
   };
 }
 
+function renderFillNotice<TValues extends FormValues, TCtx>({
+  engine: { state, form },
+}: RenderEditModel<TValues, TCtx>): ReactNode {
+  const { Banner, Button, GridCell, Text } = state.primitives;
+  const { held, failed, applyHeld } = form.fill;
+  if (failed) {
+    return (
+      <Banner variant="error" testId="render-edit-fill-failed">
+        {state.translate("kumiko.form.fill.failed")}
+      </Banner>
+    );
+  }
+  if (held === undefined) return null;
+  return (
+    <GridCell>
+      <Text variant="small" announce testId="render-edit-fill-held">
+        {state.translate("kumiko.form.fill.held")}
+      </Text>
+      <Button type="button" variant="ghost" onClick={applyHeld} testId="render-edit-fill-apply">
+        {state.translate("kumiko.form.fill.apply")}
+      </Button>
+    </GridCell>
+  );
+}
+
 export function renderEditLayout<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
@@ -192,7 +218,10 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
         {renderFieldApprovalDrawer(model)}
         {renderPageHeader(model, header)}
         <Form
-          onSubmit={() => void handleSubmit()}
+          // A mailto form saves only from its "did you send it?" dialog, never on Enter.
+          onSubmit={() => {
+            if (props.mailto === undefined) void handleSubmit();
+          }}
           {...(state.focusFirstErrorKey > 0 && { focusFirstErrorKey: state.focusFirstErrorKey })}
           {...buildFormHeadingProps(model)}
           {...buildFormActionProps(model, header)}
@@ -217,6 +246,8 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               {renderWizardProgress(model)}
               {state.isTabs && state.isStepped && renderTabStrip(model)}
               {renderEditSections(model)}
+              {renderFillNotice(model)}
+              {renderMailtoNote(model)}
               {props.belowSections?.(form.snapshot.values)}
               {!model.layout.isScreenForm && renderSidebarSlot(model)}
               {renderAfterFormSlot(model)}

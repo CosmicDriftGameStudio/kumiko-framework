@@ -1,6 +1,8 @@
 import type {
   EntityDefinition,
+  EntityEditScreenDefinition,
   EntityListScreenDefinition,
+  ListRowAction,
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
@@ -19,7 +21,7 @@ import { useTranslation } from "../i18n.tsx";
 import { type DataTableFacet, type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { toggleSetMember } from "../toggle-set-member.ts";
-import { DrawerHost, useDrawerAction } from "./action-form-body.tsx";
+import { DrawerHost } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { type ArrangeApi, ArrangeProvider, useArrangeApi } from "./arrange-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
@@ -74,6 +76,7 @@ import {
   runDrawerRowAction,
 } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
+import { rowTargetReachesEdit } from "./screen-lookup.ts";
 import {
   entityQueryCommand,
   entityWriteCommand,
@@ -88,6 +91,7 @@ import {
 import { useTextFileSaver, useUrlDownloader } from "./text-file-saver-context.tsx";
 import { buildProjectionToolbarActions } from "./toolbar-actions.ts";
 import { buildTrashFacet, TRASH_FACET_FIELD, withTrashValue } from "./trash-facet.ts";
+import { useDrawerAction } from "./use-drawer-action.ts";
 import { useEntityFacetValueCounts } from "./use-entity-facet-value-counts.ts";
 import { useEntityListPayload } from "./use-entity-list-payload.ts";
 import { useEntityRangeFacets } from "./use-entity-range-facets.ts";
@@ -103,11 +107,13 @@ export function EntityListScreen({
   screen,
   translate,
   onRowClick,
+  rowTargetScreenId,
 }: {
   readonly schema: FeatureSchema;
   readonly screen: EntityListScreenDefinition;
   readonly translate?: Translate;
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  readonly rowTargetScreenId?: string;
 }): ReactNode {
   const { Banner, Text } = usePrimitives();
   const entity = schema.entities[screen.entity];
@@ -135,6 +141,7 @@ export function EntityListScreen({
         entity={entity}
         {...(translate !== undefined && { translate })}
         {...(onRowClick !== undefined && { onRowClick })}
+        {...(rowTargetScreenId !== undefined && { rowTargetScreenId })}
       />
     </LinkFilterGate>
   );
@@ -391,23 +398,46 @@ function EntityListDrawer({
   readonly translate: Translate | undefined;
   readonly onSuccess: () => void;
 }): ReactNode {
-  const { drawerAction, drawerScreen, drawerInitialValues, drawerRecordId, drawerHeadingValues } =
-    drawer;
   return (
     <DrawerHost
       schema={schema}
-      drawerAction={drawerAction}
-      drawerScreen={drawerScreen}
-      {...(drawerInitialValues !== undefined && { drawerInitialValues })}
-      {...(drawerRecordId !== undefined && { drawerRecordId })}
-      {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
+      drawer={drawer}
       renderDetail={renderDetailInDrawer}
       userRoles={userRoles}
       {...(translate !== undefined && { translate })}
-      onClose={drawer.closeDrawer}
       onSuccess={onSuccess}
     />
   );
+}
+
+// A "..." column holding nothing but what a tap on the row does is noise.
+function editScreenForRowMenu({
+  allowEdit,
+  rowActions,
+  editScreen,
+  rowTargetScreenId,
+  features,
+  userRoles,
+}: {
+  readonly allowEdit: boolean | undefined;
+  readonly rowActions: readonly ListRowAction[] | undefined;
+  readonly editScreen: EntityEditScreenDefinition | undefined;
+  readonly rowTargetScreenId: string | undefined;
+  readonly features: readonly FeatureSchema[];
+  readonly userRoles: readonly string[] | undefined;
+}): EntityEditScreenDefinition | undefined {
+  if (allowEdit === false || editScreen === undefined) return undefined;
+  const opener = findRowClickAction(rowActions);
+  const hasMenuActions = rowActions?.some((action) => {
+    const inMenu = "inMenu" in action ? action.inMenu : undefined;
+    return inMenu ?? action !== opener;
+  });
+  const target = opener === undefined ? rowTargetScreenId : opener.screen;
+  // A conditional opener leaves some rows without it, so those still need the menu.
+  if (hasMenuActions === true || opener?.visible !== undefined || target === undefined) {
+    return editScreen;
+  }
+  return rowTargetReachesEdit(target, features, editScreen, userRoles) ? undefined : editScreen;
 }
 
 function EntityListBody({
@@ -416,12 +446,14 @@ function EntityListBody({
   entity,
   translate,
   onRowClick,
+  rowTargetScreenId,
 }: {
   readonly schema: FeatureSchema;
   readonly screen: EntityListScreenDefinition;
   readonly entity: EntityDefinition;
   readonly translate?: Translate;
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  readonly rowTargetScreenId?: string;
 }): ReactNode {
   const isEmbeddedScreen = useIsEmbeddedScreen();
   const noticesInListHeader = useNoticesInListHeader();
@@ -442,7 +474,7 @@ function EntityListBody({
   const host = useReturnHost();
   const userRoles = useUserRoles();
   const appFeatures = useAppFeatures();
-  const drawer = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, screen.id);
   const { openDrawer, closeDrawer } = drawer;
   const defaultEditScreen = useMemo(
     () => findEditScreenFor(screen.entity, appFeatures, userRoles),
@@ -659,12 +691,19 @@ function EntityListBody({
   const runNavigate = useRowNavigateRunner({ schema, entityName: screen.entity });
 
   const downloadUrl = useUrlDownloader();
+  const editRowScreen = editScreenForRowMenu({
+    allowEdit: screen.allowEdit,
+    rowActions: screen.rowActions,
+    editScreen: defaultEditScreen,
+    rowTargetScreenId,
+    features: appFeatures,
+    userRoles,
+  });
   const rowActions = useMemo(
     () =>
       buildRowActions({
         rowActions: screen.rowActions,
-        defaultEditRowAction:
-          screen.allowEdit === false ? undefined : buildDefaultEditRowAction(defaultEditScreen),
+        defaultEditRowAction: buildDefaultEditRowAction(editRowScreen),
         translate: effectiveTranslate,
         dispatcher,
         clientActions,
@@ -676,7 +715,7 @@ function EntityListBody({
     [
       screen,
       downloadUrl,
-      defaultEditScreen,
+      editRowScreen,
       effectiveTranslate,
       dispatcher,
       clientActions,

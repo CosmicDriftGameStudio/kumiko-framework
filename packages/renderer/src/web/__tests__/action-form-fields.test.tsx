@@ -13,6 +13,7 @@ import {
   showForm,
   submit,
   submitButton,
+  submitWith,
 } from "./_action-form-stage.tsx";
 import {
   click,
@@ -266,4 +267,18 @@ test.each([
   });
   await click(await screen.findByTestId("row-r1-action-pick"));
   await waitFor(() => expect(queries.at(-1)).toEqual({ type: load.query, payload }));
+});
+
+test("a collapsed section opens when a rejected submit puts an error inside it", async () => {
+  const { sent } = showForm({
+    fields: { name: { type: "text" }, mail: { type: "text", required: true } },
+    layout: {
+      sections: [{ fields: ["name"] }, { title: "More", collapsed: true, fields: ["mail"] }],
+    },
+  });
+  const toggle = screen.getByRole("button", { name: "More" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await submitWith("name", "Ada");
+  await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("true"));
+  expect(sent()).toEqual([]);
 });

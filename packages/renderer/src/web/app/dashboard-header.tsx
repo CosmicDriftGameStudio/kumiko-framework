@@ -14,6 +14,7 @@ import {
   usePrimitives,
   type useRecordActions,
 } from "../../index.ts";
+import { cn } from "../lib/cn.ts";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 import {
   panelPayload,
@@ -34,15 +35,18 @@ export type DashboardHeaderModel = {
   readonly headerActions: ReturnType<typeof useRecordActions>;
   readonly setActionError: Dispatch<SetStateAction<ErrorNotice | null>>;
   readonly headerCompactContext: boolean;
+  readonly headerSlotAvailable: boolean;
+  /** Title, badge, date and actions sit in the shell header; false for a `showTitle` screen on a phone, where they stand next to the heading. */
   readonly usesPageHeaderSlot: boolean;
   readonly recordTitle: string | undefined;
-  /** `showTitle`: the screen title drawn as the body heading; the shell bar then drops its own title. */
+  /** `showTitle`: the screen's own title, in place of the nav label. */
   readonly screenTitle: string | undefined;
   readonly scopeBadge: ReactNode;
   readonly picker: ReactNode;
   readonly rangeControl: ReactNode;
   readonly loadedAtMs: ReturnType<typeof useLoadedAt>["loadedAtMs"];
   readonly formatLongDate: ReturnType<typeof useDashboardFormats>["formatLongDate"];
+  readonly formatWeekdayDate: ReturnType<typeof useDashboardFormats>["formatWeekdayDate"];
   readonly belowSm: boolean;
 };
 
@@ -128,17 +132,16 @@ export function renderPageHeaderSlot(
   // The stamp is hidden below sm; counting it there would leave an empty header bar.
   const dateStamp = usesPageHeaderSlot && !model.belowSm ? renderDateStamp(model) : null;
   const hasStatus = badgeInHeader || dateStamp !== null;
-  const showPageHeader =
-    usesPageHeaderSlot &&
-    (hasStatus ||
-      recordTitle !== undefined ||
-      screenTitle !== undefined ||
-      headerActionsBar !== null);
+  const barTitle = usesPageHeaderSlot ? (screenTitle ?? recordTitle) : recordTitle;
+  // A body heading still has to tell the shell to drop its own title.
+  const showPageHeader = usesPageHeaderSlot
+    ? hasStatus || barTitle !== undefined || headerActionsBar !== null
+    : screenTitle !== undefined && model.headerSlotAvailable;
   return (
     showPageHeader && (
       <PageHeader
-        {...(screenTitle !== undefined && { bodyTitle: true })}
-        {...(recordTitle !== undefined && { title: recordTitle })}
+        {...(screenTitle !== undefined && !usesPageHeaderSlot && { bodyTitle: true })}
+        {...(barTitle !== undefined && { title: barTitle })}
         {...(hasStatus && {
           status: (
             <>
@@ -147,7 +150,7 @@ export function renderPageHeaderSlot(
             </>
           ),
         })}
-        {...(headerActionsBar !== null && { actions: headerActionsBar })}
+        {...(usesPageHeaderSlot && headerActionsBar !== null && { actions: headerActionsBar })}
       />
     )
   );
@@ -157,19 +160,37 @@ export function renderTitleRow(
   model: DashboardHeaderModel,
   headerActionsBar: ReactNode,
   badgeInHeader: boolean,
+  actionBesideTitle: boolean,
 ): ReactNode {
   const { Heading } = model.primitives;
   const { screen, usesPageHeaderSlot, recordTitle, screenTitle, scopeBadge, picker, rangeControl } =
     model;
+  const headingTitle = usesPageHeaderSlot ? undefined : screenTitle;
+  const dateBesideTitle = headingTitle !== undefined;
+  // Everything stands in the shell header: an empty row would still cost its gap.
+  const bodyParts = [
+    !usesPageHeaderSlot,
+    !model.headerSlotAvailable && recordTitle !== undefined,
+    !badgeInHeader && scopeBadge !== null,
+    picker,
+    rangeControl,
+  ];
+  if (!bodyParts.some(Boolean)) return null;
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
+    <div
+      className={cn(
+        "flex justify-between gap-3",
+        actionBesideTitle ? "items-center" : "flex-wrap items-end",
+      )}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {screenTitle !== undefined && (
+        {headingTitle !== undefined && (
           <Heading variant="page" testId={`dashboard-${screen.id}-title`}>
-            {screenTitle}
+            {headingTitle}
           </Heading>
         )}
-        {!usesPageHeaderSlot && recordTitle !== undefined && (
+        {dateBesideTitle && renderDateStamp(model)}
+        {!model.headerSlotAvailable && recordTitle !== undefined && (
           <Heading variant="page" testId={`dashboard-${screen.id}-record-title`}>
             {recordTitle}
           </Heading>
@@ -179,7 +200,7 @@ export function renderTitleRow(
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {!usesPageHeaderSlot && headerActionsBar}
-        {!usesPageHeaderSlot && renderDateStamp(model)}
+        {!usesPageHeaderSlot && !dateBesideTitle && renderDateStamp(model)}
         {rangeControl}
       </div>
     </div>
@@ -230,12 +251,19 @@ export function renderRecordError(
 function renderDateStamp(model: DashboardHeaderModel): ReactNode {
   const { screen } = model;
   if (screen.showUpdatedAt === false || !hasDataPanel(screen.panels)) return null;
+  const withWeekday = model.screenTitle !== undefined;
   return (
     <span
       data-testid={`dashboard-${screen.id}-updated-at`}
-      className="whitespace-nowrap text-[13px] text-muted-foreground max-sm:hidden"
+      className={
+        model.usesPageHeaderSlot
+          ? "whitespace-nowrap text-[13px] text-muted-foreground max-sm:hidden"
+          : "text-sm text-muted-foreground max-sm:w-full"
+      }
     >
-      {model.formatLongDate(model.loadedAtMs)}
+      {withWeekday
+        ? model.formatWeekdayDate(model.loadedAtMs)
+        : model.formatLongDate(model.loadedAtMs)}
     </span>
   );
 }

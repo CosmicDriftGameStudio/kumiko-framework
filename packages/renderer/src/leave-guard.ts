@@ -12,6 +12,8 @@ type LeaveConfirmer = (decision: {
 type SourceOptions = {
   /** The form stays mounted across the tabs of its record, so a tab switch loses none of its input. */
   readonly outlivesTabSwitch?: boolean;
+  /** Drops what the form keeps outside itself, once the user chose to discard the input. */
+  readonly onDiscard?: () => void;
 };
 
 const sources = new Map<UnsavedInputSource, SourceOptions>();
@@ -55,7 +57,11 @@ export function requestLeave(proceed: () => void, cancel: () => void = () => {})
     // skip: nothing to lose, no question needed
     return;
   }
-  confirmer({ proceed: () => runLeave(proceed), cancel });
+  const discardAndProceed = (): void => {
+    for (const [source, { onDiscard }] of sources) if (source()) onDiscard?.();
+    runLeave(proceed);
+  };
+  confirmer({ proceed: discardAndProceed, cancel });
 }
 
 /** `requestLeave` for a switch between the tabs of one record: input in a form below the tabs stays. */
@@ -84,8 +90,14 @@ export function useUnsavedInputSource(isDirty: () => boolean, options: SourceOpt
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
   const outlivesTabSwitch = options.outlivesTabSwitch === true;
+  const onDiscardRef = useRef(options.onDiscard);
+  onDiscardRef.current = options.onDiscard;
   useEffect(
-    () => registerUnsavedInputSource(() => isDirtyRef.current(), { outlivesTabSwitch }),
+    () =>
+      registerUnsavedInputSource(() => isDirtyRef.current(), {
+        outlivesTabSwitch,
+        onDiscard: () => onDiscardRef.current?.(),
+      }),
     [outlivesTabSwitch],
   );
 }

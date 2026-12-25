@@ -8,6 +8,7 @@ import { documentHtmlToText } from "./document-text.ts";
 import { EmbeddedListField } from "./embedded-list-field.tsx";
 import { QueryOptionsSelect } from "./query-options-select.tsx";
 import { AiAssistControl } from "./render-field-ai-assist.tsx";
+import { DateQuickChoicesControl } from "./render-field-date-quick-choices.tsx";
 import { FillActionControl } from "./render-field-fill-action.tsx";
 import { renderInput } from "./render-field-input.tsx";
 import type { RenderInputArgs } from "./render-field-input-shared.ts";
@@ -260,6 +261,21 @@ const valueChipsRule: ControlRule = (ctx) => {
   );
 };
 
+const quickChoicesRule: ControlRule = (ctx) => {
+  const { field, id, hasError, appLocale, onChange } = ctx;
+  if (field.quickChoices === undefined || field.readOnly) return undefined;
+  return (
+    <DateQuickChoicesControl
+      field={field}
+      id={id}
+      hasError={hasError}
+      choices={field.quickChoices}
+      locale={appLocale}
+      onChange={onChange}
+    />
+  );
+};
+
 const CONTROL_RULES: readonly ControlRule[] = [
   fieldRendererRule,
   embeddedListRule,
@@ -268,6 +284,7 @@ const CONTROL_RULES: readonly ControlRule[] = [
   selectAvailabilityRule,
   readOnlyTextRule,
   writeOnlyRule,
+  quickChoicesRule,
   documentEditorRule,
   fillActionRule,
   aiAssistRule,

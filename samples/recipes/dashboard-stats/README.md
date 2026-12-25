@@ -44,6 +44,9 @@ query and the fields to read, the query does the counting.
   `resultField`. Panels with the same query and params load with one request;
   boot validation checks `valueField` and `columns` against the schema of that field.
 
+- **Work list (`ticket-today`)**: `rowActions` puts a button on every row (here a drawer with the
+  record), `showHeader: false` leaves the column names to screen readers and aligns the panels, `collapsedByDefault` starts a panel
+  closed with its count, and `emptyStart` replaces the screen while its query has no rows.
 - **Design options (`ticket-design`)**: `showTitle` draws the screen title as page heading with the
   `headerSubtitle` query text below it; `layout: "main-side"` with `sideWidth: "wide"` gives the side
   column two fifths. A `stat-group` with `framed: false` shows separate cards, and `subToneField`

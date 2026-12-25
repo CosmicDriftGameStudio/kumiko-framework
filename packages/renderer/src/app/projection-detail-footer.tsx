@@ -59,6 +59,28 @@ export function ProjectionDetailFooterForm({
   );
 }
 
+/** The phone's main action as a wide button fixed to the bottom edge. */
+export function PinnedPrimaryAction({
+  action,
+  onActionError,
+}: {
+  readonly action: RenderEditAction;
+  readonly onActionError: (notice: ErrorNotice | null) => void;
+}): ReactNode {
+  const { StickyActionBar, Button, Dialog } = usePrimitives();
+  return (
+    <StickyActionBar>
+      <RenderEditActionButton
+        action={action}
+        hideIcon
+        Button={Button}
+        Dialog={Dialog}
+        onError={onActionError}
+      />
+    </StickyActionBar>
+  );
+}
+
 /** The footer form is no tab and no body section: the returned screen has it removed. */
 export function useDetailScreenWithoutFooter(declaredScreen: ProjectionDetailScreenWithTarget): {
   readonly footerSection: EditWriteFormFooterSection | undefined;

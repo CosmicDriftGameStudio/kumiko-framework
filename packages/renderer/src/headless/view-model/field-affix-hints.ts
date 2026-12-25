@@ -18,6 +18,8 @@ type FieldAffixHints = Pick<
   | "aiAssist"
   | "editor"
   | "valueChips"
+  | "quickChoices"
+  | "textChips"
   | "concealed"
   | "badge"
   | "hintField"
@@ -85,6 +87,15 @@ function deriveTranslatedAffixHints(
     }),
     ...(normalized.fillAction !== undefined && {
       fillAction: { ...normalized.fillAction, label: translate(normalized.fillAction.label) },
+    }),
+    ...(normalized.quickChoices !== undefined && {
+      quickChoices: normalized.quickChoices.map((c) => ({ ...c, label: translate(c.label) })),
+    }),
+    ...(normalized.textChips !== undefined && {
+      textChips: normalized.textChips.map((c) => ({
+        label: translate(c.label),
+        text: translate(c.text),
+      })),
     }),
     ...(normalized.optionDescriptions !== undefined && {
       optionDescriptions: Object.fromEntries(

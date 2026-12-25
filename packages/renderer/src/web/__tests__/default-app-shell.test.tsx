@@ -9,7 +9,13 @@ import {
   LocaleProvider,
 } from "../../index.ts";
 import { DefaultAppShell } from "../layout/default-app-shell.tsx";
-import { createMockDispatcher, render, screen } from "./test-utils.tsx";
+import {
+  createMockDispatcher,
+  render,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+} from "./test-utils.tsx";
 
 const forAdmins = { access: { roles: ["SystemAdmin"] } };
 const listOf = (id: string) => ({
@@ -97,6 +103,45 @@ describe("DefaultAppShell", () => {
   test("a control row wider than the sidebar wraps instead of covering the content", () => {
     render(shell({ sidebarActions: <button type="button">Wide control</button> }));
     expect(region("sidebar-actions")?.classList.contains("flex-wrap")).toBe(true);
+  });
+
+  describe("on a phone", () => {
+    restoreViewportWidthAfterEach();
+
+    const appWith = (count: number): FeatureSchema => {
+      const ids = Array.from({ length: count }, (_, index) => `page-${index}`);
+      return {
+        featureName: "showcase",
+        entities: {},
+        screens: ids.map(listOf),
+        navs: ids.map((id, order) => ({ id, label: id, screen: id, icon: "table", order })),
+      };
+    };
+
+    test.each([
+      [5, true],
+      [6, false],
+    ])("%p entries stand in a bar at the bottom: %p", (count, inBar) => {
+      setViewportWidth(390);
+      render(shell({ schema: appWith(count) }));
+      expect(region("mobile-nav-bar") !== null).toBe(inBar);
+      expect(document.querySelector("[data-sidebar='trigger']") === null).toBe(inBar);
+      expect(screen.queryByRole("link", { name: "page-0" }) !== null).toBe(inBar);
+    });
+
+    test("the settings entry counts as one of the five", () => {
+      setViewportWidth(390);
+      render(shell({ schema: appWith(5), settingsScreenId: "page-0" }));
+      expect(region("mobile-nav-bar")).toBeNull();
+    });
+  });
+
+  test("a qualified settings screen id links like a short one", () => {
+    setViewportWidth(1280);
+    render(shell({ settingsScreenId: "showcase:screen:public-screen" }));
+    const link = document.querySelector("[data-kumiko-layout='sidebar-settings'] a");
+    expect(link?.getAttribute("href")).not.toContain(":screen:");
+    expect(link?.getAttribute("href")).toContain("public-screen");
   });
 
   test("sidebar trigger and rail are named from the translations, not the vendored English", () => {

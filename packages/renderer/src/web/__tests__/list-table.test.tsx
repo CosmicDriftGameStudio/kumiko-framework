@@ -165,7 +165,7 @@ describe("table cells", () => {
     expect(icon("city")?.getAttribute("data-sort-icon")).toBe("active");
     expect(icon("name")?.getAttribute("data-sort-icon")).toBe("idle");
     expect(dimming("city")).toEqual([]);
-    expect(dimming("name")).toEqual(["opacity-30"]);
+    expect(dimming("name")).toEqual(["opacity-0"]);
   });
 });
 
@@ -185,13 +185,13 @@ describe("hint sentence", () => {
     mountHint(WIDE, "neutral");
     expect(sentence().className).toContain("text-muted-foreground");
     expect(sentence().className).toContain("font-normal");
-    expect(sentence().className).not.toContain("font-medium");
+    expect(sentence().className).not.toContain("font-semibold");
   });
 
   test("a tone keeps it bold in the tone colour", () => {
     mountHint(WIDE, "bad");
     expect(sentence().className).toContain("text-status-bad");
-    expect(sentence().className).toContain("font-medium");
+    expect(sentence().className).toContain("font-semibold");
   });
 
   test("plainSentence opts out of the dimming", () => {
@@ -207,11 +207,11 @@ describe("hint sentence", () => {
 
   test.each([
     ["neutral", ["font-normal", "text-muted-foreground"]],
-    ["warn", ["font-medium"]],
+    ["warn", ["font-semibold"]],
   ])("a clickable %s sentence is a button with %p", (tone, classes) => {
     render(<HintCell value="Completed" row={{ tone }} hint={hint} onOpen={() => {}} />);
     expect(sentence().tagName).toBe("BUTTON");
-    const weight = /^(font-(normal|medium)|text-muted-foreground)$/;
+    const weight = /^(font-(normal|semibold)|text-muted-foreground)$/;
     expect([...sentence().classList].filter((name) => weight.test(name)).toSorted()).toEqual(
       classes,
     );
@@ -266,7 +266,18 @@ describe("phone cards", () => {
     ["with plainPhoneCards", { plainPhoneCards: true }, true],
   ])("the sort line %s", (_name, props, isGone) => {
     const columns = [col("name", { sortable: true })];
-    mountTable({ columns, sort: null, onSortChange: mock(), ...props }, PHONE);
+    const pager = { page: 1, limit: 50, total: 60, onPageChange: () => {} };
+    mountTable({ columns, sort: null, onSortChange: mock(), pager, ...props }, PHONE);
+    expect(absent("t-sort")).toBe(isGone);
+  });
+
+  test.each([
+    ["one page of ten", 10, true],
+    ["one page of eleven", 11, false],
+  ])("a short list drops the sort line: %s", (_name, total, isGone) => {
+    const columns = [col("name", { sortable: true })];
+    const pager = { page: 1, limit: 50, total, onPageChange: () => {} };
+    mountTable({ columns, sort: null, onSortChange: mock(), pager }, PHONE);
     expect(absent("t-sort")).toBe(isGone);
   });
 
@@ -325,10 +336,15 @@ describe("list footer", () => {
     expect(onPageSizeChange).toHaveBeenCalledWith(50);
   });
 
+  test("one page of at most ten rows has no footer", () => {
+    mountTable({ pager: { ...pager, limit: 200, total: 10 } });
+    expect(screen.queryByTestId("t-pager")).toBeNull();
+  });
+
   test("a list that fits the smallest page size shows its range only", () => {
-    const sizes = { pageSizeOptions: [10, 25, 200], onPageSizeChange: () => {} };
-    mountTable({ pager: { ...pager, ...sizes, limit: 200, total: 5 } });
-    expect(byId("t-pager-status").textContent).toBe("1–5 of 5");
+    const sizes = { pageSizeOptions: [20, 25, 200], onPageSizeChange: () => {} };
+    mountTable({ pager: { ...pager, ...sizes, limit: 200, total: 15 } });
+    expect(byId("t-pager-status").textContent).toBe("1–15 of 15");
     expect(screen.queryByTestId("t-pager-next")).toBeNull();
     expect(screen.queryByTestId("t-pager-page-size")).toBeNull();
   });

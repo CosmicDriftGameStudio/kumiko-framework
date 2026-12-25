@@ -46,7 +46,7 @@ export function ColumnResizeHandle({
   readonly sizing: ColumnSizing;
 }): ReactNode {
   const translate = useOptionalTranslation();
-  const width = sizing.widthOf(field);
+  const width = sizing.shownWidthOf(field);
   const minWidth = sizing.minWidthOf(field);
   const draggedWidth = useRef<number | null>(null);
   const drag = usePointerDrag({

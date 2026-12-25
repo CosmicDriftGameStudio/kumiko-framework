@@ -9,6 +9,7 @@ import { HideRequiredMarkerContext } from "../required-marker-context.ts";
 import { RemovedFiles } from "./removed-files.tsx";
 import { listPrintsOwnIssues, renderControl } from "./render-field-control.tsx";
 import { inputId, useFieldIdScope } from "./render-field-meta.ts";
+import { TextChips } from "./render-field-text-chips.tsx";
 
 // RenderField translates an EditFieldViewModel into a primitives tree.
 // Raw HTML is excluded; all presentation decisions (label position,
@@ -252,6 +253,15 @@ export function RenderField({
     ...(row !== undefined && { row }),
   });
   const counter = lengthCounter(field, lengthLimit, Text);
+  const appendix =
+    field.textChips === undefined || field.readOnly ? (
+      labelAppendix
+    ) : (
+      <>
+        {labelAppendix}
+        <TextChips field={field} chips={field.textChips} onChange={onChange} />
+      </>
+    );
 
   return (
     <Field
@@ -261,7 +271,7 @@ export function RenderField({
       {...fieldOptionalProps({
         issues: shownIssues,
         printsIssues: !listPrintsOwnIssues(field),
-        labelAppendix,
+        labelAppendix: appendix,
         fieldAppendix,
         appendixPlacement,
         description,

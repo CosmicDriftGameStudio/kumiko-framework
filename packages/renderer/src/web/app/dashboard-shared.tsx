@@ -3,6 +3,7 @@ import type {
   DashboardPanelEmptyState,
   DashboardPanelQueryOptions,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { ChevronRight } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -122,6 +123,8 @@ export type DashboardFormats = {
   readonly formatDateTime: (atMs: number) => string;
   /** Weekday and full date, no time: "Tuesday, 3 November 2026". */
   readonly formatLongDate: (atMs: number) => string;
+  /** Weekday, day and month: "Tuesday, 3 November". */
+  readonly formatWeekdayDate: (atMs: number) => string;
   readonly formatMedium: (atMs: number) => string;
   readonly formatMinor: (amountMinor: number, currency: string, fractionDigits?: number) => string;
   /** "5 minutes ago"; the component that called `useDashboardFormats` redraws on a
@@ -168,6 +171,12 @@ export function useDashboardFormats(): DashboardFormats {
     timeZone,
   });
   const longDate = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone });
+  const weekdayDate = new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone,
+  });
   const medium = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone });
   const formatMinor = (amountMinor: number, currency: string, fractionDigits?: number): string =>
     formatMoney(amountMinor, currency, {
@@ -212,6 +221,7 @@ export function useDashboardFormats(): DashboardFormats {
     formatHour: (atMs) => hour.format(atMs),
     formatDateTime: (atMs) => dateTime.format(atMs),
     formatLongDate: (atMs) => longDate.format(atMs),
+    formatWeekdayDate: (atMs) => weekdayDate.format(atMs),
   };
 }
 
@@ -223,6 +233,8 @@ export function PanelShell({
   subtitlePlacement = "aside",
   action,
   footer,
+  plain = false,
+  collapsible = false,
   children,
 }: {
   readonly testId: string;
@@ -235,22 +247,52 @@ export function PanelShell({
   readonly subtitlePlacement?: "below" | "aside";
   readonly action?: ReactNode;
   readonly footer?: ReactNode;
+  /** Without a card frame: the content stands flush on the page, under a small muted title. */
+  readonly plain?: boolean;
+  /** Starts closed, opened by a button in the heading. */
+  readonly collapsible?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
+  const [open, setOpen] = useState(!collapsible);
+  const headingClass = plain
+    ? "text-[13px] font-medium text-muted-foreground break-words"
+    : "text-sm font-semibold break-words";
+  const heading = !collapsible ? (
+    title
+  ) : (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => setOpen((wasOpen) => !wasOpen)}
+      className="flex items-center gap-1 text-left max-md:min-h-11"
+    >
+      <ChevronRight className={cn("size-4 shrink-0", open && "rotate-90")} aria-hidden="true" />
+      {title}
+    </button>
+  );
   return (
     <section
       data-testid={testId}
-      className="flex h-full flex-col rounded-lg border border-border bg-card text-card-foreground shadow-[var(--card-shadow)]"
+      className={cn(
+        "flex h-full flex-col",
+        !plain &&
+          "rounded-lg border border-border bg-card text-card-foreground shadow-[var(--card-shadow)]",
+      )}
     >
       {(title !== undefined || action !== undefined) && (
-        <header className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-2 px-4 pt-3.5">
+        <header
+          className={cn(
+            "flex shrink-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-2",
+            !plain && "px-4 pt-3.5",
+          )}
+        >
           <div className="flex min-w-0 flex-col gap-0.5">
             {title !== undefined &&
               (titleBadge === undefined ? (
-                <h2 className="text-sm font-semibold break-words">{title}</h2>
+                <h2 className={headingClass}>{heading}</h2>
               ) : (
                 <div className="flex min-w-0 items-center gap-2">
-                  <h2 className="text-sm font-semibold break-words">{title}</h2>
+                  <h2 className={headingClass}>{heading}</h2>
                   {titleBadge}
                 </div>
               ))}
@@ -279,9 +321,26 @@ export function PanelShell({
           )}
         </header>
       )}
-      <div className={cn("grow px-4 pt-3", footer === undefined && "pb-4")}>{children}</div>
-      {footer !== undefined && (
-        <footer className="mx-4 mb-4 mt-2.5 flex shrink-0 flex-wrap items-center gap-x-1 border-t border-border-row pt-2.5 text-[12.5px] text-muted-foreground">
+      {open && (
+        <div
+          className={cn(
+            "grow",
+            plain
+              ? "pt-1 [&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th:first-child]:pl-0 [&_th:last-child]:pr-0"
+              : "px-4 pt-3",
+            !plain && footer === undefined && "pb-4",
+          )}
+        >
+          {children}
+        </div>
+      )}
+      {open && footer !== undefined && (
+        <footer
+          className={cn(
+            "mt-2.5 flex shrink-0 flex-wrap items-center gap-x-1 border-t border-border-row pt-2.5 text-[12.5px] text-muted-foreground",
+            !plain && "mx-4 mb-4",
+          )}
+        >
           {footer}
         </footer>
       )}
@@ -376,6 +435,8 @@ type QueryPanelProps<TData> = {
   readonly footer?: (data: TData) => ReactNode;
   /** Replaces the whole panel shell once data is shown, e.g. a one-line summary on phones. */
   readonly replaceShell?: (data: TData) => ReactNode;
+  readonly plain?: boolean;
+  readonly collapsible?: boolean;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
   readonly skeleton: SkeletonShape;
@@ -434,6 +495,8 @@ export function QueryPanel<TData>({
   action,
   footer,
   replaceShell,
+  plain,
+  collapsible,
   screenParams,
   translate,
   skeleton,
@@ -467,6 +530,8 @@ export function QueryPanel<TData>({
       {...(subtitlePlacement !== undefined && { subtitlePlacement })}
       action={action}
       footer={shown !== undefined ? footer?.(shown) : undefined}
+      {...(plain === true && { plain })}
+      {...(collapsible === true && { collapsible })}
     >
       {body}
     </PanelShell>

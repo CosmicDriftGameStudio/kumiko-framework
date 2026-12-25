@@ -15,6 +15,9 @@ const SEED = {
     { id: "task-1", title: "Write report", owner: "Anna", priority: "high", estimate: 5 },
     { id: "task-2", title: "File taxes", owner: "Ben", priority: "low", estimate: 3 },
     { id: "task-3", title: "Plan offsite", owner: "Cleo", priority: "medium", estimate: 8 },
+    { id: "task-4", title: "Order chairs", owner: "Dana", priority: "low", estimate: 2 },
+    { id: "task-5", title: "Book venue", owner: "Emil", priority: "medium", estimate: 4 },
+    { id: "task-6", title: "Renew domain", owner: "Finn", priority: "low", estimate: 1 },
   ],
 };
 

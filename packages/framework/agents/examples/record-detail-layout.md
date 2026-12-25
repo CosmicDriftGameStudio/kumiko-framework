@@ -77,6 +77,8 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
     `metricsPlacement.wide: "after-guidance"`, banner `layout: "stacked"` with a `busy` notice (from
     `answerOrderDetail`), `header.secondaryStatusFormat`, and the download-invoice
     action with a `{ key, params }` label plus `disabledReason` (shown under the label in the overflow menu)
+- `order-facts` opens with a `nextStep` box (step, due date, contact with a dialable number and one action)
+  and ends with a `relatedList` as `display: "history"` (dated feed)
 - not shown: row action `active` (pressed button), `rowActionsWhen` and `allowEdit: false`, `photosBeside` (needs a stored image file for `photoGrid`), `recordSections.omitFirstTitle` and `stepList.titleField` (this page has no `stepList` section)
   (a renderer prop, not reachable from a screen declaration)
 - boot-validator catching two common author mistakes: a `metrics` entry
@@ -1537,7 +1539,9 @@ describe("record-detail-layout showcase — facts page options", () => {
       "contact",
       "daily",
       "notes",
+      "history",
     ]);
+    expect(facts()[4]).toMatchObject({ display: "history", metaField: "paidAt" });
     expect(facts()[0]).toMatchObject({ width: "two-thirds" });
     expect(facts()[1]).toMatchObject({ width: "third" });
     expect(facts()[2]).toMatchObject({
@@ -2150,6 +2154,7 @@ export const ORDER_DESK_I18N = {
   "order-desk.facts.range-all": { en: "Since start" },
   "order-desk.facts.range-7d": { en: "7 days" },
   "order-desk.facts.notes": { en: "Notes" },
+  "order-desk.facts.history": { en: "History" },
   "order-desk.today.now-footnote": { en: "Sorted by urgency." },
   "order-desk.payments.all": { en: "Every payment" },
   "order-desk.payments.settled": { en: "Settled" },
@@ -2762,6 +2767,10 @@ export function answerOrderDetail(id: string) {
     shippingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     billingAddress: "Karl-Marx-Straße 12, 12043 Berlin",
     salesRep: "Jonas Weber",
+    salesRepPhone: "+49 30 5550 142",
+    nextStep: "Send payment reminder",
+    nextStepDue: "2026-09-04",
+    nextStepNote: "The invoice is 14 days overdue.",
     path: [{ label: "Orders" }, { label: "Aiko Tanaka" }, { label: "SO-10482" }],
     summaryLine: "Waiting for the second payment",
     summaryShort: "Second payment open.",
@@ -3498,6 +3507,24 @@ export const orderFactsScreen: ScreenDefinition = {
   query: "order-desk:query:order:detail",
   listScreenId: "orders",
   header: { title: "customerName" },
+  // The box above the fields: what to do next, by when, and whom to reach for it.
+  nextStep: {
+    field: "nextStep",
+    dueField: "nextStepDue",
+    noteField: "nextStepNote",
+    contact: {
+      fields: ["salesRep"],
+      phoneField: "salesRepPhone",
+      action: {
+        kind: "writeHandler",
+        id: "remind-contact",
+        label: "order-desk.action.remind",
+        handler: "order-desk:write:order:remind",
+        display: "link",
+        icon: "bell",
+      },
+    },
+  },
   // Two short stacked sections need no "On this page" index.
   pageNavigation: false,
   layout: {
@@ -3571,6 +3598,19 @@ export const orderFactsScreen: ScreenDefinition = {
             handler: "order-desk:write:order:remind",
           },
         ],
+      },
+      {
+        // A dated feed, newest entry as the query returns it: `titleField` names the kind of the
+        // entry, `valueField` its text and `metaField` its date.
+        id: "history",
+        kind: "relatedList",
+        title: "order-desk.facts.history",
+        display: "history",
+        titleField: "status",
+        valueField: "method",
+        metaField: "paidAt",
+        query: "order-desk:query:order:payments",
+        columns: [{ field: "status" }, { field: "method" }, { field: "paidAt" }],
       },
     ],
   },

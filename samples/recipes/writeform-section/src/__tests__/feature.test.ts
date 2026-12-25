@@ -145,6 +145,27 @@ describe("writeform-section sample — optionsQuery plan field", () => {
   });
 });
 
+describe("writeform-section sample — form and header shortcuts", () => {
+  test.each([
+    ["followUpOn", { prefill: { kind: "today", addDays: 7 } }],
+    ["remark", { textChips: [expect.anything()] }],
+  ])("the triage form declares its shortcut on %s", (field, shortcut) => {
+    const screen = registry.getScreen("note-desk:screen:note-triage");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    const [section] = screen.layout.sections;
+    expect(section !== undefined && "fields" in section && section.fields).toContainEqual(
+      expect.objectContaining({ field, ...shortcut }),
+    );
+  });
+
+  test("the note board changes the category at its header badge", () => {
+    expect(detailScreen("note-board").header?.statusEdit).toEqual({
+      entity: "note",
+      handler: "note-desk:write:note:set-category",
+    });
+  });
+});
+
 describe("writeform-section sample — boot-validator catches author mistakes", () => {
   test("a writeForm field without its pseudo-entity translation key fails boot", () => {
     const broken = deskFeature("broken-note-desk", { query: "foo:detail", write: "save" }, (r) => {
@@ -484,6 +505,46 @@ describe("writeform-section sample — footer writeForm and editable select cell
     expect(bootFooter([fieldsSection, section])).toThrow("is not one");
   });
 
+  const crudEdit = { handler: "crud-desk:write:item:update" };
+  test.each<[string, Pick<ProjectionDetailScreenDefinition, "header" | "layout">, string]>([
+    [
+      "a column",
+      {
+        layout: {
+          sections: [
+            {
+              kind: "relatedList",
+              title: "Items",
+              query: "crud-desk:query:desk:detail",
+              entity: "item",
+              columns: [{ field: "status", edit: crudEdit }],
+            },
+          ],
+        },
+      },
+      'column "status" edit handler "crud-desk:write:item:update" expects { id, version, changes }',
+    ],
+    [
+      "the header badge",
+      {
+        header: { title: "name", status: "status", statusEdit: { entity: "item", ...crudEdit } },
+        layout: { sections: [{ fields: ["name"] }] },
+      },
+      "expects { id, version, changes }",
+    ],
+  ])("%s may not edit through a CRUD update", (_where, detail, error) => {
+    const feature = deskFeature("crud-desk", { query: "desk:detail" }, (r) => {
+      r.crud(itemEntity, { write: { access }, read: { access } });
+      r.screen({
+        id: "x",
+        type: "projectionDetail",
+        query: "crud-desk:query:desk:detail",
+        ...detail,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(error);
+  });
+
   test("edit.field must name a select field of the entity", () => {
     const section = (field: string) => ({
       ...rows({ handler: "footer-desk:write:save" }),
@@ -544,7 +605,7 @@ describe("writeform-section sample — footer writeForm and editable select cell
           field: "priority",
           edit: {
             field: "category",
-            handler: "note-desk:write:note:update",
+            handler: "note-desk:write:note:set-category",
             when: { field: "priority", ne: 0 },
             required: true,
           },

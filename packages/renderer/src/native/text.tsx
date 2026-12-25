@@ -29,11 +29,12 @@ const textStyles = createThemedStyles((colors) => {
       ...headingFont,
     },
     sectionAndroid: androidSectionHeading(colors),
+    caption: { fontSize: 14, fontWeight: "600", color: colors.mutedForeground, ...headingFont },
     group: { fontSize: 16, fontWeight: "600", color: colors.foreground, ...headingFont },
   });
 });
 
-const HEADING_LEVEL = { page: 1, section: 2, group: 2 } as const;
+const HEADING_LEVEL = { page: 1, section: 2, group: 2, caption: 2 } as const;
 
 export function NativeText({
   variant = "body",

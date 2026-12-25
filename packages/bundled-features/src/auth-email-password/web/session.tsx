@@ -17,6 +17,7 @@ import {
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken, setActiveTenant } from "@cosmicdrift/kumiko-renderer/live";
 import {
+  clearMailtoDrafts,
   clearNavCollapseState,
   clearRememberedListState,
   type NotificationTenantSwitch,
@@ -393,6 +394,7 @@ async function signOutAndLeave(
   // The reload below would hide the identity change from the list-state boot.
   clearRememberedListState();
   clearNavCollapseState();
+  clearMailtoDrafts();
   if (typeof window === "undefined") {
     setState(UNAUTHENTICATED);
     return;
@@ -525,6 +527,10 @@ export function SessionProvider({
           window.location.reload();
           return;
         }
+      }
+      if (next.status === "authenticated" && next.user) {
+        // A session that ran out or changed in another tab never signed out here.
+        clearMailtoDrafts(next.user.id);
       }
       setState(next);
     } catch (err) {

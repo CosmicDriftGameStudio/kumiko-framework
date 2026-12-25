@@ -1,4 +1,5 @@
 import { type cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { Sparkles } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import {
@@ -6,6 +7,7 @@ import {
   isMoneyValue,
   NUMERIC_COLUMN_TYPES,
 } from "../../../headless/cell-text.ts";
+import { telHref } from "../../../headless/format/phone.ts";
 import type {
   ListColumnHintViewModel,
   ListColumnViewModel,
@@ -18,6 +20,7 @@ import {
   DataTableCell,
   hasEmptyLabelFormat,
   isBadgeColumn,
+  isPhoneRenderer,
   isUnlabeledFalse,
   showsBareCheckMark,
 } from "../data-table-cell.tsx";
@@ -27,7 +30,75 @@ import { isDateColumn, RowNote } from "./table-data-cell.tsx";
 import { showFullTextOnHover } from "./table-footer.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
-export type CardRoles = ReturnType<typeof cardColumnRoles<ListColumnViewModel>>;
+export type CardRoles = ReturnType<typeof cardColumnRoles<ListColumnViewModel>> & {
+  /** Hint detail, plain text columns and the number, read as one grey line. */
+  readonly contactLine?: string;
+};
+
+export type CardCall = { readonly label: string; readonly number: string; readonly href: string };
+
+function textValue(row: ListRowViewModel, field: string): string | undefined {
+  const value = row.values[field];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function joinsContactLine(row: ListRowViewModel, col: ListColumnViewModel): boolean {
+  return (
+    col.type === "text" &&
+    col.renderer === undefined &&
+    col.hint === undefined &&
+    col.pillField === undefined &&
+    col.cardLabel !== true &&
+    col.cardAbove !== true &&
+    col.narrowInline !== true &&
+    col.emphasis !== true &&
+    col.multiline !== true &&
+    !isBadgeColumn(col) &&
+    !hasCardLink(row, col) &&
+    // An erased value stays in its own cell, which translates the sentinel.
+    row.values[col.field] !== PII_ERASED_SENTINEL &&
+    textValue(row, col.field)?.includes("\n") === false
+  );
+}
+
+// A card with a phone number reads like the compact overview row: one contact line and a call button.
+export function splitCardContact(
+  row: ListRowViewModel,
+  roles: CardRoles,
+): { readonly roles: CardRoles; readonly call: CardCall | undefined } {
+  const phone = roles.meta.find(
+    (col) =>
+      isPhoneRenderer(col.renderer) && telHref(textValue(row, col.field) ?? "") !== undefined,
+  );
+  if (phone === undefined) return { roles, call: undefined };
+  const number = textValue(row, phone.field) ?? "";
+  const href = telHref(number);
+  if (href === undefined) return { roles, call: undefined };
+
+  let title = roles.title;
+  const parts: string[] = [];
+  if (title?.hint !== undefined) {
+    const { detailField, narrowDetailField, ...hint } = title.hint;
+    const field = narrowDetailField ?? detailField;
+    const detail = field === undefined ? undefined : textValue(row, field);
+    if (detail !== undefined && !detail.includes("\n")) {
+      parts.push(detail);
+      title = { ...title, hint };
+    }
+  }
+  const joined = roles.meta.filter((col) => col !== phone && joinsContactLine(row, col));
+  for (const col of joined) parts.push(textValue(row, col.field) ?? "");
+  parts.push(number);
+  return {
+    roles: {
+      ...roles,
+      title,
+      meta: roles.meta.filter((col) => col !== phone && !joined.includes(col)),
+      contactLine: parts.join(", "),
+    },
+    call: { label: phone.label, number, href },
+  };
+}
 
 // The phone card shows the sentence and its (narrow) detail; the reason toggle stays a table feature.
 function cardHint(hint: ListColumnHintViewModel): ListColumnHintViewModel {
@@ -381,7 +452,17 @@ export function cardBodyParts(
         </>
       ),
     heading: renderCardHeading(m, row, roles),
-    meta: metaColumns.length > 0 ? renderCardMeta(m, row, metaColumns) : null,
+    meta:
+      metaColumns.length === 0 && roles.contactLine === undefined ? null : (
+        <>
+          {metaColumns.length > 0 && renderCardMeta(m, row, metaColumns)}
+          {roles.contactLine !== undefined && (
+            <div className="min-w-0 break-words text-[12.5px] leading-5 tabular-nums text-muted-foreground">
+              {roles.contactLine}
+            </div>
+          )}
+        </>
+      ),
   };
 }
 

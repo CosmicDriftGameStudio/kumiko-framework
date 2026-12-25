@@ -417,4 +417,6 @@ export type SignupConfig = {
   // AuthHandlers.signupConfirm). Returns a SessionUser shape — the route
   // handles it like a successful login.
   confirmHandler: string;
+  // System-only query describing a link before it is confirmed; mounts POST /auth/signup-link-info.
+  infoHandler?: string;
 };

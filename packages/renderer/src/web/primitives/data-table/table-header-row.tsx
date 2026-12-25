@@ -35,7 +35,7 @@ function renderColumnHeader(m: DataTableModel, col: ListColumnViewModel): ReactN
       // Rows in a hand-made order: a click on the header would take the grips away.
       sortable={col.sortable === true && m.arrange === undefined}
       highlighted={col.highlighted === true}
-      numeric={NUMERIC_COLUMN_TYPES.has(col.type)}
+      numeric={NUMERIC_COLUMN_TYPES.has(col.type) || col.display === "due"}
       actionColumn={isRowActionColumn(col)}
       labelHidden={drawsImageOnly(col)}
       fitContent={col.fileDisplay !== undefined}

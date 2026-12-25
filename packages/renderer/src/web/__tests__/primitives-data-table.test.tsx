@@ -271,7 +271,7 @@ describe("DataTable pager", () => {
 // scrollBody bounds the table to the available height: rows scroll, toolbar and footer do not.
 describe("DataTable scrollBody", () => {
   const rows = manyRows(3);
-  const pager = { page: 1, limit: 50, total: 3, onPageChange: () => {} };
+  const pager = { page: 1, limit: 50, total: 60, onPageChange: () => {} };
   const scrolls = (testId: string) => byId("t-scroll").contains(byId(testId));
 
   test("by default the table grows with its rows and has neither scroller nor footer", () => {

@@ -70,3 +70,18 @@ describe("applyEditPrefill", () => {
     expect(out["inspectorId"]).toBe("u1");
   });
 });
+
+describe("applyEditPrefill with addDays", () => {
+  const due: readonly Spec[] = [{ field: "due", prefill: { kind: "today", addDays: 1 } }];
+  const fill = (now: string) =>
+    applyEditPrefill({ due: "" }, due, {
+      now: new Date(now),
+      fallbackTimeZone: "Europe/Berlin",
+      user: undefined,
+    });
+
+  test("counts from the calendar day of the zone, shortly before midnight and across a month end", () => {
+    expect(fill("2026-03-31T21:50:00Z")).toEqual({ due: "2026-04-01" });
+    expect(fill("2026-02-28T12:00:00Z")).toEqual({ due: "2026-03-01" });
+  });
+});

@@ -1,4 +1,4 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import * as z from "zod";
 import { createAnonymousUser, createSystemUser } from "../engine/system-user.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
@@ -6,6 +6,7 @@ import { toKumikoError } from "../errors/to-kumiko-error.ts";
 import { toClientWriteErrorInfo, toWriteErrorInfo } from "../errors/write-error-info.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { Routes } from "./api-constants.ts";
+import { identifyOptionalSession } from "./auth-middleware.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
 import { LoginLinkRequestBody, registerTokenRequestRoute } from "./auth-routes-shared.ts";
@@ -70,10 +71,62 @@ export function registerPasswordResetRoutes(ctx: AuthRouteContext): void {
   }
 }
 
-const LoginLinkInfoBody = z.object({ token: z.string().min(1).max(512) });
+const LinkInfoBody = z.object({ token: z.string().min(1).max(512) });
+
+// A link page asks what the link in its URL is, without using it. The route dispatches the
+// system-only query itself, so the page needs no session and no anonymous query access; the
+// 256-bit token is the only key.
+function registerLinkInfoRoute(
+  { api, dispatcher, config, getRateLimitClientKey }: AuthRouteContext,
+  route: {
+    path: string;
+    infoHandler: string;
+    bucket: string;
+    sessionPayload?: (c: Context) => Promise<Record<string, string>>;
+  },
+): void {
+  // Dispatched as SYSTEM, which skips the handler's own rate limit, so the route bounds probing
+  // by IP itself (same limiter and bucketing as login-with-code).
+  const rateLimiter =
+    config.loginRateLimit === null
+      ? null
+      : (config.loginRateLimit ?? inMemoryLoginRateLimiterFallback());
+  api.post(route.path, async (c) => {
+    const parsed = LinkInfoBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
+    if (rateLimiter && !(await rateLimiter.check(`${getRateLimitClientKey(c)}|${route.bucket}`))) {
+      return c.json({ isSuccess: false, error: "rate_limited" }, 429);
+    }
+    const sessionPayload = await route.sessionPayload?.(c);
+    try {
+      const data = await dispatcher.query(
+        route.infoHandler,
+        { ...parsed.data, ...sessionPayload },
+        createSystemUser(SYSTEM_TENANT_ID),
+      );
+      return c.json({ isSuccess: true, data });
+    } catch (e) {
+      const err = toKumikoError(e);
+      return c.json(
+        { isSuccess: false, error: toClientWriteErrorInfo(toWriteErrorInfo(err)) },
+        toContentfulStatus(err.httpStatus),
+      );
+    }
+  });
+}
+
+export function registerSignupLinkInfoRoute(ctx: AuthRouteContext): void {
+  const infoHandler = ctx.config.signup?.infoHandler;
+  if (!infoHandler) return;
+  registerLinkInfoRoute(ctx, {
+    path: Routes.authSignupLinkInfo,
+    infoHandler,
+    bucket: "signup-link-info",
+  });
+}
 
 export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getRateLimitClientKey } = ctx;
+  const { api, dispatcher, jwt, config } = ctx;
   // POST /auth/request-login-link — public, silent-success like the other token requests.
   if (config.loginLink) {
     registerTokenRequestRoute({
@@ -84,40 +137,16 @@ export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
       schema: LoginLinkRequestBody,
     });
   }
-  // POST /auth/login-link-info — the link page asks what the link in its URL is, without using it.
-  // The route dispatches the system-only query itself, so the page needs no session and no
-  // anonymous query access; the 256-bit token is the only key.
   if (config.loginLink?.infoHandler) {
-    const infoHandler = config.loginLink.infoHandler;
-    // Dispatched as SYSTEM, which skips the handler's own rate limit, so the route bounds probing
-    // by IP itself (same limiter and bucketing as login-with-code).
-    const rateLimiter =
-      config.loginRateLimit === null
-        ? null
-        : (config.loginRateLimit ?? inMemoryLoginRateLimiterFallback());
-    api.post(Routes.authLoginLinkInfo, async (c) => {
-      const parsed = LoginLinkInfoBody.safeParse(await c.req.json().catch(() => null));
-      if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
-      if (
-        rateLimiter &&
-        !(await rateLimiter.check(`${getRateLimitClientKey(c)}|login-link-info`))
-      ) {
-        return c.json({ isSuccess: false, error: "rate_limited" }, 429);
-      }
-      try {
-        const data = await dispatcher.query(
-          infoHandler,
-          parsed.data,
-          createSystemUser(SYSTEM_TENANT_ID),
-        );
-        return c.json({ isSuccess: true, data });
-      } catch (e) {
-        const err = toKumikoError(e);
-        return c.json(
-          { isSuccess: false, error: toClientWriteErrorInfo(toWriteErrorInfo(err)) },
-          toContentfulStatus(err.httpStatus),
-        );
-      }
+    registerLinkInfoRoute(ctx, {
+      path: Routes.authLoginLinkInfo,
+      infoHandler: config.loginLink.infoHandler,
+      bucket: "login-link-info",
+      // From the verified token only: the body schema strips a client-sent value.
+      sessionPayload: async (c): Promise<Record<string, string>> => {
+        const signedInUserId = await identifyOptionalSession(c, jwt);
+        return signedInUserId === undefined ? {} : { signedInUserId };
+      },
     });
   }
 }

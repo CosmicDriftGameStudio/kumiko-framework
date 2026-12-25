@@ -11,6 +11,7 @@ import {
   registerTokenRequestRoute,
   SignupRequestBody,
 } from "./auth-routes-shared.ts";
+import { registerSignupLinkInfoRoute } from "./auth-routes-token-flows.ts";
 import { toContentfulStatus } from "./contentful-status.ts";
 
 const SignupConfirmBody = z.object({
@@ -29,6 +30,7 @@ export function registerSignupRoutes(ctx: AuthRouteContext): void {
   const { api, dispatcher, config, mintSessionAndRespond, landingPathFragment } = ctx;
   // Signup confirm mints the session (auto-login) unless the MFA gate applies;
   // then it answers with the MFA step only, no session or cookies.
+  registerSignupLinkInfoRoute(ctx);
   if (config.signup) {
     const sg = config.signup;
     registerTokenRequestRoute({

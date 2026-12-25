@@ -8,16 +8,18 @@ import { ArrowLeftIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DrawerProps } from "../../index.ts";
 import { useTranslation } from "../../index.ts";
+import { DrawerOmitsFormCancelProvider } from "../../inside-drawer.ts";
 import { cn } from "../lib/cn.ts";
 import { SheetTitle } from "../ui/sheet.tsx";
 import { Drawer } from "../widgets/drawer.tsx";
+import { ModalShell, OVERLAY_DIM_PERCENT, PHONE_SHEET_CLASS } from "./modal-shell.tsx";
 
-const DRAWER_DIM_PERCENT = 32;
 // The widget caps any explicit width at 85vw, so a phone-sized window keeps a usable panel.
 const WIDE_DRAWER_WIDTH_PX = 1280;
 const ICON_BUTTON_CLASS =
   "flex size-8 items-center justify-center rounded-md text-foreground-secondary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden";
-const PANEL_CLASS = "bg-background border-border-strong shadow-[-12px_0_32px_rgb(0_0_0/0.14)]";
+// Same surface as the page content (the shell inset).
+const PANEL_CLASS = "bg-card border-border-strong shadow-[-12px_0_32px_rgb(0_0_0/0.14)]";
 // 24px to every viewport edge; the `max-w-none` pair lifts the side panel's 85vw / sm cap.
 const POPUP_PANEL_CLASS =
   "inset-6 h-auto w-auto max-w-none sm:max-w-none rounded-xl border border-border-strong bg-card shadow-2xl";
@@ -60,7 +62,7 @@ function DrawerHeader({
     <div
       data-testid={testId !== undefined ? `${testId}-header` : undefined}
       className={cn(
-        "flex min-h-14 shrink-0 items-center gap-3 border-b border-border py-2 pr-3",
+        "flex min-h-14 shrink-0 items-center gap-3 border-b border-border bg-card py-2 pr-3",
         hasBack ? "pl-3" : "pl-6",
       )}
     >
@@ -103,6 +105,49 @@ export function DefaultDrawer({
   testId,
 }: DrawerProps): ReactNode {
   const close = (): void => onOpenChange(false);
+  // React re-parents portal content into the enclosing React tree for event bubbling (it only
+  // escapes the DOM tree, not the fiber tree) — without stopping it here, submitting the hosted
+  // actionForm would also bubble into an ancestor <form>'s onSubmit if the drawer was opened
+  // from inside one (same fix as DefaultModal).
+  const body = (
+    <div
+      data-testid={testId !== undefined ? `${testId}-body` : undefined}
+      onSubmit={(e) => e.stopPropagation()}
+      className="flex min-h-0 flex-1 flex-col bg-card"
+    >
+      {/* The header's close or back button already cancels. */}
+      <DrawerOmitsFormCancelProvider value={true}>{children}</DrawerOmitsFormCancelProvider>
+    </div>
+  );
+  if (width === "dialog") {
+    return (
+      <ModalShell
+        open={open}
+        onOpenChange={onOpenChange}
+        testId={testId}
+        noAriaDescription
+        showCloseButton={false}
+        contentClassName={cn(
+          "flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-lg border bg-card shadow-lg",
+          PHONE_SHEET_CLASS,
+        )}
+        {...(onEscapeKey !== undefined && {
+          onEscapeKeyDown: (event: KeyboardEvent) => {
+            if (onEscapeKey()) event.preventDefault();
+          },
+        })}
+      >
+        <DrawerHeader
+          title={title}
+          subtitle={subtitle}
+          hasBack={back === true}
+          onClose={close}
+          testId={testId}
+        />
+        {body}
+      </ModalShell>
+    );
+  }
   return (
     <Drawer
       open={open}
@@ -111,7 +156,7 @@ export function DefaultDrawer({
       variant="flush"
       side="right"
       {...(width === "wide" && { width: WIDE_DRAWER_WIDTH_PX })}
-      backdrop={{ dimPercent: DRAWER_DIM_PERCENT }}
+      backdrop={{ dimPercent: OVERLAY_DIM_PERCENT }}
       showCloseButton={false}
       panelClassName={width === "popup" ? POPUP_PANEL_CLASS : PANEL_CLASS}
       {...(onEscapeKey !== undefined && {
@@ -135,17 +180,7 @@ export function DefaultDrawer({
           testId={testId}
         />
       )}
-      {/* React re-parents portal content into the enclosing React tree for event bubbling (it only
-         escapes the DOM tree, not the fiber tree) — without stopping it here, submitting the
-         hosted actionForm would also bubble into an ancestor <form>'s onSubmit if the drawer was
-         opened from inside one (same fix as DefaultModal). */}
-      <div
-        data-testid={testId !== undefined ? `${testId}-body` : undefined}
-        onSubmit={(e) => e.stopPropagation()}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        {children}
-      </div>
+      {body}
     </Drawer>
   );
 }

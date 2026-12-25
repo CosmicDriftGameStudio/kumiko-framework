@@ -70,6 +70,7 @@ export const AuthQueries = {
   inviteInfo: "auth-email-password:query:invite-info",
   // Anonymous, read-only description of a sign-in link for its page; does not consume the token.
   loginLinkInfo: "auth-email-password:query:login-link-info",
+  signupLinkInfo: "auth-email-password:query:signup-link-info",
 } as const;
 
 // Error codes — kept intentionally generic so clients can't distinguish
@@ -178,6 +179,8 @@ export const AUTH_INVITE_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
 // at its own translation key.
 export const AUTH_LOGIN_LINK_DEFAULT_REASON_KEY = "auth.loginLink.reason";
 export const AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
+// A link that signs in on opening is for an immediate redirect, so it lives seconds at most.
+export const AUTH_LOGIN_LINK_REDEEM_ON_OPEN_MAX_TTL_SECONDS = 60;
 
 export const LOGIN_METHODS = ["password", "code"] as const;
 export type LoginMethod = (typeof LOGIN_METHODS)[number];

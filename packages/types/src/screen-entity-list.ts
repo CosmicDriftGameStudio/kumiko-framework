@@ -202,7 +202,7 @@ export type ListRowDecoration = {
   readonly params?: Readonly<Record<string, unknown>>;
 };
 
-export type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
+export type ListColumnDisplay = "bar" | "badge" | "datetime" | "button" | "due";
 /** `info` is blue and `violet` is violet; both come from the theme's status tokens. */
 export const LIST_BADGE_TONES = [
   "positive",
@@ -372,8 +372,9 @@ type DrawerTarget = {
    *  same name wins, a missing value renders as an empty string. A toolbar has a record only in a relatedList (the parent). */
   readonly headingFields?: readonly string[];
   /** `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a
-   *  24px margin. Narrow viewports keep the full-screen drawer. */
-  readonly width?: "wide" | "popup";
+   *  24px margin; both stay a full-screen drawer on narrow viewports. `"dialog"` shows the content in a centered
+   *  dialog, from the bottom edge on narrow viewports; native always uses its sheet. */
+  readonly width?: "wide" | "popup" | "dialog";
 };
 
 type DownloadSource = {

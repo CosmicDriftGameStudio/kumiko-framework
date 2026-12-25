@@ -9,6 +9,7 @@
 
 import { IN_APP_NOTIFICATION_FEATURE } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { type ReactNode, type Ref, useMemo } from "react";
+import type { BreadcrumbCrumb } from "../../app/shell-breadcrumb.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
 import {
   type ActionMenuItemSpec,
@@ -17,13 +18,13 @@ import {
   useTranslation,
 } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
-import { SidebarTrigger } from "../ui/sidebar.tsx";
+import { SidebarTrigger, useSidebar } from "../ui/sidebar.tsx";
 import { collectPinnedHeaderActions } from "./header-action-pinned.tsx";
 import { HeaderScreenTypeContext } from "./header-overflow-menu.ts";
 import { NotificationBell } from "./notification-bell.tsx";
 import { usePageHeaderSlot } from "./page-header-slot.tsx";
 import { useShellFocused } from "./shell-focus.tsx";
-import { ShellBreadcrumb, useHeaderRoute } from "./shell-header-breadcrumb.tsx";
+import { ShellBackArrow, ShellBreadcrumb, useHeaderRoute } from "./shell-header-breadcrumb.tsx";
 import { foldsIntoOverflow, HeaderOverflow } from "./shell-header-overflow.tsx";
 import { useShellNavStyle } from "./shell-style.tsx";
 import { SHELL_HEADER_CONTROLS_CLASSES } from "./uniform-bar-controls.ts";
@@ -32,6 +33,41 @@ type ShellHeaderUser = {
   readonly id: string;
   readonly roles: readonly string[];
 };
+
+// With room for the open sidebar its button only shows on keyboard focus.
+function useSidebarButtonHiddenOnWide(): boolean {
+  const { state, isMobile } = useSidebar();
+  return state === "expanded" && !isMobile;
+}
+
+// styles.css takes the bar away while its slots stay empty. The sidebar button counts as
+// absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
+function quietMode(bar: {
+  readonly holdsNothing: boolean;
+  readonly navInBar: boolean;
+  readonly focused: boolean;
+  readonly plainNav: boolean;
+  readonly buttonHiddenOnWide: boolean;
+}): "always" | "wide" | undefined {
+  if (!bar.holdsNothing) return undefined;
+  if (bar.navInBar || (bar.focused && !bar.plainNav)) return "always";
+  return bar.buttonHiddenOnWide ? "wide" : undefined;
+}
+
+// Schema screens carry their short id; a notification target is the qualified one.
+function useAllScreenQns(features: AppSchema["features"]): ReadonlySet<string> {
+  return useMemo(
+    () =>
+      new Set(
+        features.flatMap((f) =>
+          f.screens.map((s) =>
+            s.id.includes(":screen:") ? s.id : `${f.featureName}:screen:${s.id}`,
+          ),
+        ),
+      ),
+    [features],
+  );
+}
 
 export function ShellHeader({
   schema,
@@ -43,6 +79,7 @@ export function ShellHeader({
   headerActions,
   allowedNavQns,
   notificationBellPlacement = "header",
+  navInBar = false,
 }: {
   readonly schema: AppSchema | FeatureSchema;
   readonly user?: ShellHeaderUser;
@@ -50,22 +87,13 @@ export function ShellHeader({
   // The sidebar's nav set: when two navs point at the same screen, the title follows the one the sidebar shows.
   readonly allowedNavQns?: ReadonlySet<string>;
   readonly notificationBellPlacement?: "header" | "overflow";
+  /** The navigation stands in a bar at the bottom, so there is no drawer to open. */
+  readonly navInBar?: boolean;
 }): ReactNode {
   const focused = useShellFocused();
   const plainNav = useShellNavStyle() === "plain";
   const appSchema = toAppSchema(schema);
-  // Schema screens carry their short id; a notification target is the qualified one.
-  const allScreenQns = useMemo(
-    () =>
-      new Set(
-        appSchema.features.flatMap((f) =>
-          f.screens.map((s) =>
-            s.id.includes(":screen:") ? s.id : `${f.featureName}:screen:${s.id}`,
-          ),
-        ),
-      ),
-    [appSchema.features],
-  );
+  const allScreenQns = useAllScreenQns(appSchema.features);
   const hasInAppChannel = appSchema.features.some(
     (feature) => feature.featureName === IN_APP_NOTIFICATION_FEATURE,
   );
@@ -73,22 +101,47 @@ export function ShellHeader({
   const compact = usePageHeaderCompact();
   const showsBell = !focused && user !== undefined && hasInAppChannel;
   const bellInOverflow = showsBell && notificationBellPlacement === "overflow";
-  const { screenType, ...breadcrumb } = useHeaderRoute({ appSchema, user, allowedNavQns });
+  const { screenType, backCrumb, ...breadcrumb } = useHeaderRoute({
+    appSchema,
+    user,
+    allowedNavQns,
+    navInBar,
+  });
+  // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
+  const bodyHeadingOnly = breadcrumb.bodyTitle && !breadcrumb.crumbs?.length;
+  const buttonHiddenOnWide = useSidebarButtonHiddenOnWide();
+  const holdsNothing =
+    bodyHeadingOnly &&
+    slot?.title === undefined &&
+    !showsBell &&
+    (slot?.overflowItems?.length ?? 0) === 0;
+  const quiet = quietMode({ holdsNothing, navInBar, focused, plainNav, buttonHiddenOnWide });
 
   return (
     <header
       data-kumiko-layout="shell-header"
       {...(plainNav && { "data-nav-style": "plain" })}
+      {...(quiet !== undefined && { "data-quiet": quiet })}
       className={cn(
         "flex h-14 shrink-0 print:hidden items-center gap-3 border-b border-border pl-1.5 pr-3 md:pl-4 md:pr-6",
         plainNav && "h-[58px] md:gap-2.5 md:px-5",
+        // No button in front of the title: it starts where the content below starts.
+        buttonHiddenOnWide && "lg:pl-6",
         (compact || bellInOverflow) && "relative",
+        // No button in front of the title: it lines up with the content below.
+        navInBar && backCrumb === undefined && "max-md:pl-4",
         focused && "max-md:hidden",
+        bodyHeadingOnly && "lg:border-transparent",
       )}
     >
       {/* A size container: what the actions leave over decides whether the parent crumb still fits. */}
       <div className="@container flex min-w-0 flex-1 items-center gap-3">
-        <ShellSidebarTrigger focused={focused} plainNav={plainNav} />
+        <HeaderLead
+          navInBar={navInBar}
+          backCrumb={backCrumb}
+          focused={focused}
+          plainNav={plainNav}
+        />
         {/* Compact: the status goes on its own line under the title, so the title keeps the width. */}
         <div
           className={cn("flex min-w-0", compact ? "flex-col justify-center" : "items-center gap-3")}
@@ -116,6 +169,21 @@ export function ShellHeader({
       </HeaderScreenTypeContext.Provider>
     </header>
   );
+}
+
+function HeaderLead({
+  navInBar,
+  backCrumb,
+  focused,
+  plainNav,
+}: {
+  readonly navInBar: boolean;
+  readonly backCrumb: BreadcrumbCrumb | undefined;
+  readonly focused: boolean;
+  readonly plainNav: boolean;
+}): ReactNode {
+  if (!navInBar) return <ShellSidebarTrigger focused={focused} plainNav={plainNav} />;
+  return backCrumb === undefined ? null : <ShellBackArrow crumb={backCrumb} />;
 }
 
 // On a phone the app's headerActions fold into the menu, except the ones wrapped in HeaderActionPinned.
@@ -197,10 +265,16 @@ function ShellSidebarTrigger({
   readonly plainNav: boolean;
 }): ReactNode {
   const t = useTranslation();
+  const hiddenOnWide = useSidebarButtonHiddenOnWide();
   if (focused && !plainNav) return null;
   return (
     <SidebarTrigger
       label={t("kumiko.sidebar.toggle")}
+      // Rail and Cmd/Ctrl+B stay.
+      {...(hiddenOnWide && {
+        className:
+          "lg:pointer-events-none lg:absolute lg:opacity-0 lg:focus-visible:pointer-events-auto lg:focus-visible:static lg:focus-visible:opacity-100",
+      })}
       {...(plainNav && { icon: "panel-all-widths" as const })}
     />
   );

@@ -206,7 +206,8 @@ function eur(amountEuro: number) {
 function generatedLease(index: number): BoardLease & { readonly terminated: boolean } {
   const month = String((index % 12) + 1).padStart(2, "0");
   const year = 2025 - Math.floor(index / 150);
-  const terminated = index === 0;
+  // With the ended board leases at least 11, so the terminated list is long enough for a pager.
+  const terminated = index < 9;
   return {
     mieter: `${FIRST_NAMES[index % FIRST_NAMES.length]} ${LAST_NAMES[index % LAST_NAMES.length]}`,
     einheit: `WE-${String(100 + index)}`,
@@ -251,7 +252,7 @@ export const seedRental: SeedFn = async (stack) => {
   }
   for (let index = 0; index < GENERATED_LEASE_COUNT; index++) {
     const lease = generatedLease(index);
-    await createLease(lease, lease.terminated, lease.terminated ? TERMINATED_LEASE_ID : undefined);
+    await createLease(lease, lease.terminated, index === 0 ? TERMINATED_LEASE_ID : undefined);
   }
 
   const maxId = boardLeaseId(MAX_NACHMIETER_INDEX);

@@ -277,14 +277,19 @@ function extractToken(
   return { error: "missing" };
 }
 
-// Best-effort for public routes that only want to attribute the log line: a bad or absent token is ignored.
-export async function identifyOptionalSession(c: Context, jwt: JwtHelper): Promise<void> {
+// Best-effort for public routes: attributes the log line and returns the user id of a verifiable token; a
+// bad or absent one is ignored. Revocation is not checked, so the id must never grant anything.
+export async function identifyOptionalSession(
+  c: Context,
+  jwt: JwtHelper,
+): Promise<string | undefined> {
   const extracted = extractToken(c);
   // skip: without a token the report stays anonymous
   if ("error" in extracted) return;
   try {
     const payload = await jwt.verify(extracted.token);
     setRequestIdentity({ tenantId: payload.tenantId, userId: payload.sub });
+    return payload.sub;
   } catch {
     // skip: an unverifiable token only means the report stays anonymous
   }

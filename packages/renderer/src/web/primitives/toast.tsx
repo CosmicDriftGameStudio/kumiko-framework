@@ -22,6 +22,7 @@ import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import type { StatusTone } from "../widgets/status-badge.tsx";
 import { CopyButton } from "./share-actions.tsx";
+import { useKeyboardInset } from "./use-keyboard-inset.ts";
 
 export type ToastVariant = StatusTone;
 
@@ -75,6 +76,7 @@ export function ToastProvider({ children }: ToastProviderProps): ReactNode {
   // receives a guaranteed-unique ID.
   const idPrefix = useId();
   const counterRef = useRef(0);
+  const keyboardInset = useKeyboardInset();
 
   const toast = useCallback(
     (opts: ToastOptions) => {
@@ -100,10 +102,14 @@ export function ToastProvider({ children }: ToastProviderProps): ReactNode {
         ))}
         <Primitive.Viewport
           label={t("kumiko.toast.viewport-label")}
+          style={
+            keyboardInset > 0
+              ? { bottom: `calc(${keyboardInset}px + var(--kumiko-toast-bar, 0px))` }
+              : undefined
+          }
           className={cn(
-            "fixed top-(--shell-header-height) right-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-2 p-4",
-            // Clears a sticky form footer or pinned pagination (see --shell-footer-height in styles.css) so a toast never sits on the next click.
-            "sm:bottom-(--shell-footer-height) sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
+            "fixed bottom-(--shell-footer-height) right-0 z-[100] flex max-h-screen w-full flex-col gap-2 p-4 md:max-w-[420px]",
+            // Clears the bars at the bottom (see --shell-footer-height in styles.css) so a toast never sits on the next click.
           )}
         />
       </Primitive.Provider>
@@ -118,7 +124,7 @@ const rootClass =
   "data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none " +
   "data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out " +
   "data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full " +
-  "data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full";
+  "data-[state=open]:slide-in-from-bottom-full";
 
 const TONE_CLASS: Record<StatusTone, string> = {
   ok: "border-status-ok/30 bg-status-ok-surface text-status-ok",

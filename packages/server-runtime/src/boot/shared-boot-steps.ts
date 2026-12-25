@@ -216,6 +216,7 @@ function buildAuthFlowRoutes(effectiveAuth: SharedAuthFlowFields): AuthFlowRoute
       signup: {
         requestHandler: AuthHandlers.signupRequest,
         confirmHandler: AuthHandlers.signupConfirm,
+        infoHandler: AuthQueries.signupLinkInfo,
       },
     }),
     ...(effectiveAuth.invite && {

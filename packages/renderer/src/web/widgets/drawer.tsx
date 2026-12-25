@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
+import { focusContainerOnOpen } from "../primitives/modal-shell.tsx";
 import { useIsNarrowViewport } from "../primitives/use-narrow-viewport.ts";
 import { Sheet, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../ui/sheet.tsx";
 import { isNarrowFullscreen, sidePanelClass } from "./drawer-panel-class.ts";
@@ -211,11 +212,6 @@ export function Drawer({
       </DrawerSheetContent>
     </Sheet>
   );
-}
-
-function focusContainerOnOpen(event: Event): void {
-  event.preventDefault();
-  if (event.target instanceof HTMLElement) event.target.focus();
 }
 
 // Close and maximize sit absolutely in the top right corner; a long title has to stop before them.

@@ -6,7 +6,7 @@ import { ScreenGates } from "../app/kumiko-screen.tsx";
 import { type NavRoute, useNav } from "../app/nav.tsx";
 import { lastSegment } from "../app/qn.ts";
 import { findRowClickAction } from "../app/row-actions.ts";
-import { findEditScreenForEntity } from "../app/screen-lookup.ts";
+import { findEditScreenForEntity, rowTargetScreenIdFor } from "../app/screen-lookup.ts";
 import {
   ErrorBoundary,
   hasDetailScreen,
@@ -85,6 +85,10 @@ export function ScreenEntry({
         }
       }
     : undefined;
+  const rowTargetScreenId =
+    rowClickPossible && screen.type === "entityList"
+      ? rowTargetScreenIdFor(features, screen.entity)
+      : undefined;
   return (
     <GapCollectorProvider collector={board.collectorFor(routeKey(route))}>
       <DroppedToolbarGaps>
@@ -125,6 +129,7 @@ export function ScreenEntry({
                   qn={`${owner.featureName}:screen:${screen.id}`}
                   {...(route.entityId !== undefined && { entityId: route.entityId })}
                   {...(onRowClick !== undefined && { onRowClick })}
+                  {...(rowTargetScreenId !== undefined && { rowTargetScreenId })}
                 />
               </RowsOpenOwnPageContext>
             )}

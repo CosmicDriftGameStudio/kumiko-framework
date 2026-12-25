@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
+import type { DataTableRowAction } from "../../index.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
 import { hintSentenceClass } from "../primitives/data-table/hint-cell.tsx";
 import { nonEmptyText } from "../primitives/hint-reason-row.tsx";
+import { RowActionsCell } from "../primitives/row-actions.tsx";
 import { cardToneClass } from "../primitives/row-tone-classes.ts";
 import {
   DashboardListCell,
   type DashboardListColumn,
   type DashboardListRow,
+  listRowOf,
   rowToneOf,
 } from "./dashboard-list.tsx";
 
@@ -22,6 +25,7 @@ type CardsProps = {
   readonly rowToneField?: string;
   /** Row field replacing the hint sentence as card title. */
   readonly titleField?: string;
+  readonly rowActions?: readonly DataTableRowAction[];
 };
 
 type HintColumn = DashboardListColumn & { readonly hint: NonNullable<DashboardListColumn["hint"]> };
@@ -73,6 +77,7 @@ export function DashboardListCards({
   testId,
   rowToneField,
   titleField,
+  rowActions,
   ...cellProps
 }: CardsProps): ReactNode {
   const hintColumn = columns.find((column): column is HintColumn => column.hint !== undefined);
@@ -143,6 +148,11 @@ export function DashboardListCards({
                     {buttons.map((column) => cell(column, row))}
                   </div>
                 )}
+              </div>
+            )}
+            {rowActions !== undefined && (
+              <div className="flex justify-end">
+                <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
               </div>
             )}
           </li>

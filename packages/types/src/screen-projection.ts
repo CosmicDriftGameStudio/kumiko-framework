@@ -13,6 +13,7 @@ import type {
 } from "./screen-entity-edit.ts";
 import type {
   ListBadgeTone,
+  ListColumnEdit,
   ListColumnSpec,
   ListNotice,
   ListPaginationMode,
@@ -35,6 +36,7 @@ import type {
 import type {
   RecordBannerSpec,
   RecordBreadcrumbSpec,
+  RecordGuidanceAction,
   RecordProgressSpec,
   RecordStepsSpec,
   RecordSummarySpec,
@@ -263,6 +265,12 @@ export type RecordHeaderSpec = {
   /** Record field whose value selects the `statusTones` entry, for a badge text that
    *  carries more than the state (e.g. "Terminated on 31.03.2027"). Defaults to `status`. */
   readonly statusToneField?: string;
+  /** Makes the `status` badge a picker: the options come from the select field `edit.field ??
+   *  status` of `entity`, and a choice dispatches `handler` with `{ id: record.id, [field]: value }`,
+   *  then reloads. Callers without access to the handler see the plain badge. */
+  readonly statusEdit?: Pick<ListColumnEdit, "handler" | "field" | "when"> & {
+    readonly entity: string;
+  };
   /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. `violet` is the list badge palette's violet. */
   readonly statusTones?: { readonly [statusValue: string]: SelectOptionTone | "violet" };
 };
@@ -310,6 +318,22 @@ export type MetricSpec = {
 /** An entry of `ProjectionDetailScreenDefinition.actions`: any record action, or a `download` that only a detail header can show. */
 export type ProjectionDetailAction =
   EntityEditAction | (RowActionDownload & { readonly placement?: EntityEditActionPlacement });
+
+/** Emphasized box under the record header: what to do next, when, and whom to call. A block without a value drops out, so no empty labels stand there. */
+export type RecordNextStepSpec = {
+  /** Record field holding the headline; without a value the whole left side drops out. */
+  readonly field: string;
+  /** Date or timestamp field shown as a due pill: overdue (red), today (amber), else the day. */
+  readonly dueField?: string;
+  readonly noteField?: string;
+  readonly contact?: {
+    /** Record fields joined with ", " as the small title ("Name, Role"). */
+    readonly fields: readonly string[];
+    /** Telephone number, drawn large as a `tel:` link. */
+    readonly phoneField?: string;
+    readonly action?: RecordGuidanceAction;
+  };
+};
 
 export type ProjectionDetailScreenDefinition = ScreenFrame &
   ScreenFillHeight & {
@@ -361,6 +385,7 @@ export type ProjectionDetailScreenDefinition = ScreenFrame &
     readonly breadcrumb?: RecordBreadcrumbSpec;
     /** One emphasized sentence below the header. */
     readonly summary?: RecordSummarySpec;
+    readonly nextStep?: RecordNextStepSpec;
     /** Notice below the summary. Its `actions` are evaluated against the notice like a list row (`visible`, `params`, `payload` read the notice); a writeHandler without `payload` sends the shown record's id; `rowClick` and `showOnTabs` are rejected. */
     readonly banner?: RecordBannerSpec;
     /** "Next steps" panel. Its `actions` are evaluated against the step like a list row (`visible`, `params`, `payload` read the step); a writeHandler without `payload` sends the shown record's id; `rowClick` and `showOnTabs` are rejected. */

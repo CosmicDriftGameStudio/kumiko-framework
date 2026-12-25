@@ -192,10 +192,14 @@ describe("ShellHeader", () => {
   });
 
   describe("bodyTitle: the screen's title block is the h1", () => {
-    function renderBodyTitle(withRecordTitle: boolean, navigate: (to: unknown) => void): void {
+    function renderBodyTitle(
+      withRecordTitle: boolean,
+      navigate: (to: unknown) => void,
+      navInBar = false,
+    ): void {
       renderWithSlots(
         <>
-          <ShellHeader schema={itemSchema} />
+          <ShellHeader schema={itemSchema} navInBar={navInBar} />
           <DefaultPageHeader
             title="Edit vehicle"
             bodyTitle
@@ -226,13 +230,25 @@ describe("ShellHeader", () => {
       });
     });
 
-    test("on desktop the bar names the record as a plain crumb behind the parent, the body owns the h1", () => {
-      renderBodyTitle(true, () => {});
-      const items = breadcrumbItems();
-      expect(items).toHaveLength(2);
-      expect(items[0]?.textContent).toContain("item-list");
-      expect(items[1]?.textContent).toBe("VW Golf");
+    test("with a bottom bar an arrow before the record title leads to the list", () => {
+      const navigate = mock((_to: unknown) => {});
+      atViewportWidth(500, () => {
+        renderBodyTitle(true, navigate, true);
+        fireEvent.click(screen.getByRole("link", { name: /item-list/ }));
+        expect(breadcrumbItems()[0]?.textContent).toBe("VW Golf");
+      });
+      expect(navigate).toHaveBeenCalledWith({ screenId: "item-list" });
+    });
+
+    test("on desktop the bar shows only the way back, the body owns the title", () => {
+      const navigate = mock((_to: unknown) => {});
+      renderBodyTitle(true, navigate);
+      expect(breadcrumbItems()).toHaveLength(1);
+      expect(screen.queryByText("VW Golf")).toBeNull();
+      expect(document.querySelector("[data-slot='breadcrumb-separator']")).toBeNull();
       expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+      fireEvent.click(screen.getByRole("link", { name: /item-list/ }));
+      expect(navigate).toHaveBeenCalledWith({ screenId: "item-list" });
     });
   });
 

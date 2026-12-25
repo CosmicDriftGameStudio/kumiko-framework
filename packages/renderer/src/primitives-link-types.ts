@@ -19,6 +19,11 @@ export type LinkProps = {
   /** Plain left-click handler (SPA navigation); `href` stays set for
    *  modifier/middle clicks, which the browser handles itself. */
   readonly onPress?: () => void;
+  /** Called when the link is followed; unlike `onPress` the target still opens. `copied` tells
+   *  whether `copyOnFollow` reached the clipboard. */
+  readonly onFollow?: (copied: boolean) => void;
+  /** Text put on the clipboard while following the link. */
+  readonly copyOnFollow?: string;
   /** The target is a file of this app: native shows it in the system viewer under this name
    *  instead of navigating. Web follows `href`. */
   readonly opensFile?: { readonly name: string; readonly mimeType: string };

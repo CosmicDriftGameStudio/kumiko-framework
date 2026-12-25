@@ -28,7 +28,7 @@ function formatClock(atMs: number, locale: string, timeZone: string | undefined)
   return new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(atMs);
 }
 
-function calendarDayNumber(ms: number, timeZone: string | undefined): number {
+export function calendarDayNumber(ms: number, timeZone: string | undefined): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "numeric",

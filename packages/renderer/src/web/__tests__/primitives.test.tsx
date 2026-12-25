@@ -416,9 +416,14 @@ describe("Dialog", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  test("with children focus is not pulled onto Confirm", () => {
-    showDialog({ children: <input type="text" /> });
-    expect(document.activeElement).not.toBe(el("x-confirm"));
+  test("with a text entry in its content focus starts there", async () => {
+    showDialog({ children: <input type="text" aria-label="note" /> });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("note")));
+  });
+
+  test("with only buttons in its content the dialog itself takes the focus", async () => {
+    showDialog({ children: <button type="button">Tomorrow</button> });
+    await waitFor(() => expect(document.activeElement).toBe(el("x")));
   });
 });
 

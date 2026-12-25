@@ -69,7 +69,7 @@ describe("WorkspaceShell focus mode", () => {
     window.localStorage.clear();
     render(<Harness focused={false} />);
     expect(focusRail()).toBeNull();
-    screen.getByPlaceholderText("Search navigation…");
+    expect(document.querySelector('[data-kumiko-layout="nav-tree"]')).not.toBeNull();
     screen.getByText("Footer row");
     screen.getByText("Global action");
   });
@@ -79,7 +79,7 @@ describe("WorkspaceShell focus mode", () => {
     const rail = focusRail();
     expect(rail).not.toBeNull();
     expect(railTiles().length).toBe(2);
-    expect(screen.queryByPlaceholderText("Search navigation…")).toBeNull();
+    expect(document.querySelector('[data-kumiko-layout="nav-tree"]')).toBeNull();
     expect(rail?.querySelector('[data-kumiko-layout="focus-rail-footer"]')?.textContent).toBe(
       "Footer row",
     );
@@ -97,7 +97,7 @@ describe("WorkspaceShell focus mode", () => {
     expect(screen.queryByRole("button", { name: "Bestand" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(focusRail()).toBeNull();
-    screen.getByPlaceholderText("Search navigation…");
+    expect(document.querySelector('[data-kumiko-layout="nav-tree"]')).not.toBeNull();
   });
 
   test("focusRailNavQns finds grouped entries in list order, only the nested tile is active", () => {

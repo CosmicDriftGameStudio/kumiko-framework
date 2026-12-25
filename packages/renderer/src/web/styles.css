@@ -340,6 +340,21 @@
 :root:has([data-kumiko-sticky-footer]) {
   --shell-footer-height: 4rem;
 }
+/* On a phone the menu bar and a sticky action bar stand at the bottom, alone or stacked. */
+@media (max-width: 639px) {
+  :root {
+    --kumiko-toast-nav: 0px;
+    --kumiko-toast-bar: 0px;
+    --shell-footer-height: calc(var(--kumiko-toast-nav) + var(--kumiko-toast-bar));
+  }
+  :root:has([data-kumiko-layout="mobile-nav-bar"]) {
+    --kumiko-toast-nav: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+  }
+  :root:has([data-kumiko-sticky-footer], [data-kumiko-sticky-bar]) {
+    --kumiko-toast-bar: 5.25rem;
+    --shell-footer-height: calc(var(--kumiko-toast-nav) + var(--kumiko-toast-bar));
+  }
+}
 
 /* The offline banner (app/offline-banner.tsx) sits in the page flow above the shell: viewport-fit
    shells shrink by its height and the fixed sidebar starts below it, so nothing is covered. 2.5rem
@@ -374,6 +389,52 @@
 }
 :root:has([data-kumiko-layout="shell-header"]):has([data-collapsible="icon"]) {
   --shell-header-height: calc(3.5rem + var(--kumiko-offline-banner-height));
+}
+
+/* A shell header with nothing above a body heading takes no room. It stays in the DOM: its slots are
+   portal targets, and the desktop sidebar button appears on keyboard focus. */
+[data-kumiko-layout="shell-header"][data-quiet="always"]:not(:focus-within):not(
+  :has(
+    :is([data-kumiko-layout^="header-actions"], [data-kumiko-layout^="page-header-"]):not(:empty)
+  )
+) {
+  height: 0;
+  border: 0;
+  overflow: hidden;
+}
+:root:has([data-kumiko-layout="shell-header"][data-quiet="always"]):not(
+  :has(
+    [data-kumiko-layout="shell-header"]
+      :is([data-kumiko-layout^="header-actions"], [data-kumiko-layout^="page-header-"]):not(:empty)
+  )
+) {
+  --shell-header-height: var(--kumiko-offline-banner-height);
+}
+@media (min-width: 64rem) {
+  [data-kumiko-layout="shell-header"][data-quiet="wide"]:not(:focus-within):not(
+    :has(
+      :is([data-kumiko-layout^="header-actions"], [data-kumiko-layout^="page-header-"]):not(:empty)
+    )
+  ) {
+    height: 0;
+    border: 0;
+    overflow: hidden;
+  }
+  :root:has([data-kumiko-layout="shell-header"][data-quiet="wide"]):not(
+    :has(
+      [data-kumiko-layout="shell-header"]
+        :is([data-kumiko-layout^="header-actions"], [data-kumiko-layout^="page-header-"]):not(
+          :empty
+        )
+    )
+  ) {
+    --shell-header-height: var(--kumiko-offline-banner-height);
+  }
+}
+/* The overflow button of a menu whose app actions drew nothing. */
+[data-kumiko-layout="shell-header"]
+  button:has(+ [data-actions-only] > [data-kumiko-layout="header-actions"]:empty) {
+  display: none;
 }
 
 /* A non-modal side Drawer publishes the width it occupies (widgets/drawer.tsx); the content area

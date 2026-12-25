@@ -91,7 +91,7 @@ export function DefaultButton({
   // The link variant renders text-like (inline link in running text/banner),
   // not as a padded surface; width="full" stretches CTA buttons in cards/panels.
   const resolvedClassName = cn(
-    variant === "link" ? "h-auto px-0 py-0" : "",
+    variant === "link" ? "h-auto px-0 py-0 has-[>svg]:px-0" : "",
     variant === "danger-ghost"
       ? "text-destructive hover:text-destructive hover:bg-destructive/10"
       : "",

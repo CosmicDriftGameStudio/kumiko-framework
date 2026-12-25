@@ -79,6 +79,7 @@ export const ORDER_DESK_I18N = {
   "order-desk.facts.range-all": { en: "Since start" },
   "order-desk.facts.range-7d": { en: "7 days" },
   "order-desk.facts.notes": { en: "Notes" },
+  "order-desk.facts.history": { en: "History" },
   "order-desk.today.now-footnote": { en: "Sorted by urgency." },
   "order-desk.payments.all": { en: "Every payment" },
   "order-desk.payments.settled": { en: "Settled" },

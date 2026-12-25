@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef } from "react";
+import { isSecretFormField } from "../app/action-form-support.tsx";
 import { layoutEditFields } from "../app/layout-fields.ts";
 import type { FormValues } from "../headless/index.ts";
 import { type UseFormResult, useForm } from "../hooks/use-form.ts";
 import { changedDerivedValues } from "./form-derivation-patch.ts";
+import { type FillOnChangeState, useFillOnChange } from "./render-edit-fill-on-change.ts";
 import { deriveFormFields } from "./render-edit-helpers.tsx";
 import { issuesAfterEdit } from "./render-edit-logic.ts";
 import type { ResolvedRenderEditProps } from "./render-edit-render-model.ts";
+import { type MailtoDraft, useMailtoDraft } from "./use-mailto-draft.ts";
 import { type RenderEditLive, useRenderEditLiveAdopt } from "./use-render-edit-live-adopt.ts";
 import type { RenderEditState } from "./use-render-edit-state.ts";
 
@@ -17,6 +20,8 @@ export type RenderEditForm<TValues extends FormValues> = UseFormResult<TValues> 
   readonly markFieldLeft: (fieldName: string) => void;
   readonly hasLeftField: (fieldName: string) => boolean;
   readonly live: RenderEditLive;
+  readonly fill: FillOnChangeState;
+  readonly mailtoDraft: MailtoDraft;
 };
 
 // Must be computed before submitConfig/useForm bakes it in (the controller
@@ -109,6 +114,17 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
     if (patch !== undefined) controller.setValues(patch as Partial<TValues>); // @cast-boundary form-values
   }, [snapshot.values, formDerivation, controller]);
 
+  const secretFields = useMemo(
+    () =>
+      Object.entries(props.entity.fields).flatMap(([name, def]) =>
+        isSecretFormField(def) ? [name] : [],
+      ),
+    [props.entity],
+  );
+  // Ahead of fillOnChange, so a restored text counts as typed.
+  const mailtoDraft = useMailtoDraft(controller, snapshot, props.mailtoDraftKey, secretFields);
+  const fill = useFillOnChange(controller, snapshot.values, props.fillOnChange);
+
   // Wired at the user-input boundary, not in controller.setField: computed
   // fields, prefill, draft restore and action patches also call setValues
   // after a failed submit and must not wipe the errors.
@@ -156,5 +172,7 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
     markFieldLeft,
     hasLeftField,
     live,
+    fill,
+    mailtoDraft,
   };
 }

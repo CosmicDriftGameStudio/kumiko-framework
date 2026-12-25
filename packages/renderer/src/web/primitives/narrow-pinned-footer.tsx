@@ -134,7 +134,7 @@ function PrimaryButton({
   const element = asFooterElement(node);
   if (element === undefined || !isPrimaryNode(node)) {
     return (
-      <div className="relative min-w-0 flex-1 [&>button]:w-full">
+      <div className="relative flex min-w-0 flex-1 items-center gap-2 [&>:first-child]:flex-1">
         {node}
         {indicator}
       </div>

@@ -9,9 +9,12 @@ import { Fragment, type ReactNode } from "react";
 import { cardTitleOptions } from "../components/card-title-options.ts";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
+import { dueLabel } from "../headless/format/day-label.ts";
+import { telHref } from "../headless/format/phone.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import type { BannerProps } from "../primitives.tsx";
+import { serverNowMs } from "../server-clock.ts";
 import { InsetContainer } from "./inset-container.tsx";
 import {
   isRecordProgressArray,
@@ -28,6 +31,8 @@ import type { ReferenceLinkResolver } from "./reference-link.ts";
 type GuidanceActions = NonNullable<RecordBannerSpec["actions"]>;
 
 export type DetailGuidanceModel = DetailHeaderModel & {
+  /** The viewer's zone, for "today" and overdue days. */
+  readonly timeZone: string;
   readonly activeSection?: { readonly id?: string } | undefined;
   readonly resolveReference: ReferenceLinkResolver;
   readonly buildItemActions: (
@@ -35,6 +40,19 @@ export type DetailGuidanceModel = DetailHeaderModel & {
     item: Readonly<Record<string, unknown>>,
   ) => readonly RenderEditAction[] | undefined;
 };
+
+/** What the next-step box needs; the native record page has no more than this of a detail model. */
+export type NextStepModel = Pick<
+  DetailGuidanceModel,
+  | "screen"
+  | "record"
+  | "locale"
+  | "timeZone"
+  | "effectiveTranslate"
+  | "primitives"
+  | "buildItemActions"
+  | "setActionError"
+>;
 
 const BANNER_VARIANT: Record<SelectOptionTone, NonNullable<BannerProps["variant"]>> = {
   neutral: "info",
@@ -56,7 +74,7 @@ const BANNER_ICON: Record<SelectOptionTone, NonNullable<BannerProps["icon"]>> = 
 
 // The app layer may not render DOM tags, so layout classes ride on FillContainer.
 export function wrapLayout(
-  primitives: DetailGuidanceModel["primitives"],
+  primitives: NextStepModel["primitives"],
   className: string,
   node: ReactNode,
 ): ReactNode {
@@ -77,9 +95,11 @@ function wrapInset(
 }
 
 function renderActionButtons(
-  model: DetailGuidanceModel,
+  model: NextStepModel,
   resolved: readonly RenderEditAction[],
   specs: GuidanceActions | undefined,
+  /** false: the contact's text link, in body size and flush with the number above it. */
+  compact = true,
 ): ReactNode {
   const { Button, Dialog, Grid } = model.primitives;
   const hiddenIconIds = hiddenIconIdsOf(specs);
@@ -88,7 +108,7 @@ function renderActionButtons(
       <RenderEditActionButton
         key={action.id}
         action={action}
-        size="sm"
+        {...(compact ? { size: "sm" as const } : { className: "text-base" })}
         hideIcon={hideIcon}
         reasonBelow
         Button={Button}
@@ -132,7 +152,7 @@ function hiddenIconIdsOf(actions: GuidanceActions | undefined): ReadonlySet<stri
 }
 
 function resolveItemActions(
-  model: DetailGuidanceModel,
+  model: NextStepModel,
   actions: GuidanceActions | undefined,
   item: Readonly<Record<string, unknown>>,
 ): readonly RenderEditAction[] {
@@ -384,9 +404,101 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
   return cards.length === 0 ? undefined : cards;
 }
 
+function filledText(value: unknown): string | undefined {
+  if (typeof value === "number") return String(value);
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function nextSide(model: NextStepModel, spec: NonNullable<NextStepModel["screen"]["nextStep"]>) {
+  const headline = filledText(model.record[spec.field]);
+  if (headline === undefined) return undefined;
+  const t = model.effectiveTranslate;
+  const due =
+    spec.dueField === undefined
+      ? undefined
+      : dueLabel(model.record[spec.dueField], serverNowMs(), model.locale, model.timeZone, t);
+  const note = spec.noteField === undefined ? undefined : filledText(model.record[spec.noteField]);
+  return {
+    title: t("kumiko.detail.next.title"),
+    headline,
+    ...(due !== undefined && { due }),
+    ...(note !== undefined && { note }),
+  };
+}
+
+function contactSide(
+  model: NextStepModel,
+  contact: NonNullable<NextStepModel["screen"]["nextStep"]>["contact"],
+) {
+  if (contact === undefined) return undefined;
+  const title = contact.fields.flatMap((field) => filledText(model.record[field]) ?? []).join(", ");
+  const phone =
+    contact.phoneField === undefined ? undefined : filledText(model.record[contact.phoneField]);
+  const specs = contact.action === undefined ? undefined : [contact.action];
+  const links = resolveItemActions(model, specs, model.record).map((resolved) => ({
+    ...resolved,
+    display: "link" as const,
+  }));
+  const action = links.length === 0 ? undefined : renderActionButtons(model, links, specs, false);
+  if (title === "" && phone === undefined && action === undefined) return undefined;
+  return {
+    ...(title !== "" && { title }),
+    ...(phone !== undefined && { phone }),
+    ...(action !== undefined && { action }),
+  };
+}
+
+function PhoneLine({
+  phone,
+  primitives: { Link, Text },
+}: {
+  readonly phone: string;
+  readonly primitives: NextStepModel["primitives"];
+}): ReactNode {
+  const href = telHref(phone);
+  return href === undefined ? <Text>{phone}</Text> : <Link href={href}>{phone}</Link>;
+}
+
+export function renderNextStep(model: NextStepModel): ReactNode {
+  const spec = model.screen.nextStep;
+  if (spec === undefined) return undefined;
+  const next = nextSide(model, spec);
+  const contact = contactSide(model, spec.contact);
+  if (next === undefined && contact === undefined) return undefined;
+  const { RecordNextStep, FillContainer, Text } = model.primitives;
+  const testId = "kumiko-screen-projection-detail-next-step";
+  if (RecordNextStep !== undefined) {
+    return (
+      <RecordNextStep
+        {...(next !== undefined && { next })}
+        {...(contact !== undefined && { contact })}
+        testId={testId}
+      />
+    );
+  }
+  return (
+    <FillContainer testId={testId} className="gap-2 px-4 py-2">
+      {next !== undefined && (
+        <>
+          <Text variant="muted">{next.title}</Text>
+          <Text>
+            {next.due === undefined ? next.headline : `${next.headline} · ${next.due.text}`}
+          </Text>
+          {next.note !== undefined && <Text>{next.note}</Text>}
+        </>
+      )}
+      {contact?.title !== undefined && <Text variant="muted">{contact.title}</Text>}
+      {contact?.phone !== undefined && (
+        <PhoneLine phone={contact.phone} primitives={model.primitives} />
+      )}
+      {contact?.action}
+    </FillContainer>
+  );
+}
+
 const PROGRESS_INSET = "flex min-w-0 flex-col gap-4 py-2";
 
-/** Summary, banner, progress and steps in reading order; blocks whose record field holds nothing drop out. */
+/** Next step, banner, progress and steps in reading order; blocks whose record field holds nothing drop out. */
 export function renderDetailGuidance(model: DetailGuidanceModel, bannerClassName = ""): ReactNode {
   const { progress, steps } = model.screen;
   const beside = progress?.placement === "beside-steps" && steps !== undefined;
@@ -423,6 +535,7 @@ export function renderDetailGuidance(model: DetailGuidanceModel, bannerClassName
   );
   return (
     <>
+      {renderNextStep(model)}
       {renderBanner(model, bannerClassName)}
       {model.screen.metricsPlacement?.narrow === "before-steps"
         ? wrapLayout(model.primitives, "max-md:order-2", lower)

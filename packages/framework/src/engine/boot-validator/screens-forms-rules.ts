@@ -27,6 +27,18 @@ export const FORM_FIELD_RULES = {
     summary: "embeddedList is set only on an embedded list field.",
     fix: "Remove embeddedList or point it at an embedded list field.",
   },
+  quickChoicesInvalid: {
+    id: "form/quick-choices-invalid",
+    summary:
+      "quickChoices targets a date field without fillAction and lists distinct whole-day offsets with a label.",
+    fix: "Use a date field, drop fillAction, and give every choice a label and its own addDays.",
+  },
+  textChipsInvalid: {
+    id: "form/text-chips-invalid",
+    summary:
+      "textChips targets a multi-line, non-sensitive text field and lists a label and a text per chip.",
+    fix: "Use a longText or multiline text field without editor, and give every chip a label and a text.",
+  },
   prefillTodayNeedsDate: {
     id: "form/prefill-today-needs-date",
     summary: 'The "today" prefill is set only on a date field.',
@@ -41,6 +53,17 @@ export const FORM_FIELD_RULES = {
     id: "form/affix-unknown-field",
     summary: "A { field } prefix or suffix names another field of the same form.",
     fix: "Name a field of the same form.",
+  },
+  fillOnChange: {
+    id: "form/fill-on-change",
+    summary: "fillOnChange reads fields of the same form and fills its text fields.",
+    fix: "Name fields of the same form in params and fields; fill only text or longText fields.",
+  },
+  mailtoFields: {
+    id: "form/mailto-fields",
+    summary:
+      "mailto names text fields of the form for to, subject and body, and layout fields in confirmFields, without footerActions.",
+    fix: "Name fields of the same form, and drop footerActions from a mailto form.",
   },
   fillActionUnknownField: {
     id: "form/fill-action-unknown-field",

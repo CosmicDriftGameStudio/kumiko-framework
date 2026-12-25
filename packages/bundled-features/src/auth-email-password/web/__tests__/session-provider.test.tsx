@@ -101,6 +101,22 @@ test("logout forgets all kumiko.list.* and kumiko.nav.* entries, keeps foreign k
   expect(remaining).toEqual(["other.app.key"]);
 });
 
+test("loading the session drops unsent messages of other people, keeps the own in every tenant", async () => {
+  const draft = (tenantId: string, userId: string) =>
+    `kumiko:draft-id:mailto|${userId}|${JSON.stringify([tenantId, "note"])}`;
+  const own = draft("t1", "u1");
+  const ownElsewhere = draft("t2", "u1");
+  for (const key of [own, ownElsewhere, draft("t1", "u2")]) {
+    window.sessionStorage.setItem(key, "text");
+  }
+  backend.user = { id: "u1", email: "ines@example.com", displayName: "Ines", roles: "[]" };
+
+  await openSignedInPage();
+
+  const kept = Object.keys(window.sessionStorage).filter((key) => key.includes("draft-id"));
+  expect(kept.sort()).toEqual([own, ownElsewhere]);
+});
+
 describe("the notification list switches the tenant", () => {
   const steps: string[] = [];
 

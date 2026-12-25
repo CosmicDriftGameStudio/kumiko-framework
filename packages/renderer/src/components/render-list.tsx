@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
+import { resolveRowActions } from "../app/data-table-model.ts";
 import { UnregisteredSlotGap } from "../app/extension-sections.tsx";
 import { useIsStandInScreen } from "../app/locked-screen-header.tsx";
 import type { Translate } from "../headless/index.ts";
@@ -45,6 +46,7 @@ import {
 import type { RenderListProps } from "./render-list-types.ts";
 import { useRenderListColumns } from "./use-render-list-columns.ts";
 import { useRenderListSearch } from "./use-render-list-search.ts";
+import { useSearchNeeded } from "./use-search-needed.ts";
 
 export type { ToolbarActionButton };
 
@@ -71,6 +73,32 @@ function headerSlotOf(notices: ReactNode, mounted: ReactNode): ReactNode {
       {mounted}
     </>
   );
+}
+
+// One two-line column explains itself. A longer sortable list keeps its header: the sort sits there.
+function oneColumnFrame({
+  columns,
+  hasRowMenu,
+  searchNeeded,
+  showHeader,
+  hideCountFooter,
+}: {
+  readonly columns: readonly { readonly hint?: unknown; readonly sortable?: boolean }[];
+  readonly hasRowMenu: boolean;
+  readonly searchNeeded: boolean;
+  readonly showHeader: false | undefined;
+  readonly hideCountFooter: boolean | undefined;
+}): { readonly showHeader: false | undefined; readonly hideCountFooter: boolean | undefined } {
+  const [only, ...others] = columns;
+  const menuRows =
+    !hasRowMenu &&
+    others.length === 0 &&
+    only?.hint !== undefined &&
+    (only.sortable !== true || !searchNeeded);
+  return {
+    showHeader: showHeader ?? (menuRows ? false : undefined),
+    hideCountFooter: hideCountFooter ?? (menuRows && !searchNeeded ? true : undefined),
+  };
 }
 
 export function RenderList(props: RenderListProps): ReactNode {
@@ -181,9 +209,24 @@ export function RenderList(props: RenderListProps): ReactNode {
   };
   const { effectiveCreateLabel, effectiveSearchPlaceholder } = resolveToolbarLabels(labelInput);
   const itemNoun = resolveItemNoun(labelInput);
-  const toolbarStart = searchable
-    ? renderSearchInput(Input, localQ, setLocalQ, effectiveSearchPlaceholder)
-    : undefined;
+  const searchNeeded = useSearchNeeded({
+    query: localQ !== "" ? localQ : (searchValue ?? ""),
+    narrowed,
+    rowCount: rows.length,
+    total: pager?.total,
+    hasMore: hasMore === true,
+  });
+  const frame = oneColumnFrame({
+    columns: enrichedVm.columns,
+    hasRowMenu: (resolveRowActions(props).tableActions?.length ?? 0) > 0 || bulk !== undefined,
+    searchNeeded,
+    showHeader,
+    hideCountFooter,
+  });
+  const toolbarStart =
+    searchable && searchNeeded
+      ? renderSearchInput(Input, localQ, setLocalQ, effectiveSearchPlaceholder)
+      : undefined;
 
   // Toolbar-end slot: an optional header slot (for example, a cap counter,
   // at the left of the right-hand cluster), toolbar actions from the schema,
@@ -316,10 +359,10 @@ export function RenderList(props: RenderListProps): ReactNode {
           chromeless,
           headerTone,
           scrollBody,
-          hideCountFooter,
+          hideCountFooter: frame.hideCountFooter,
           isStandIn,
           plainPhoneCards,
-          showHeader,
+          showHeader: frame.showHeader,
           bodyOverride,
           screenPadding,
           expandedRowIds,

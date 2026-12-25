@@ -74,7 +74,7 @@ function dataCellClassName(
     cellTextClass(m, row, col, colIndex),
     col.ellipsis === true && "truncate",
     col.multiline === true && "whitespace-pre-line",
-    NUMERIC_COLUMN_TYPES.has(col.type) && "text-right",
+    (NUMERIC_COLUMN_TYPES.has(col.type) || col.display === "due") && "text-right",
     isRowActionColumn(col) && "sm:text-right",
     isStickyRowActionColumn(m.columns, col, m.hasTableActions) &&
       stickyActionsCellClass(m.fillsHeight),
@@ -191,6 +191,11 @@ function TrailingRowNote({
   );
 }
 
+// Two-line rows without a header read as a menu; a chevron says they open.
+export function readsAsMenu(m: DataTableModel): boolean {
+  return m.showHeader === false && m.columns.length === 1 && m.columns[0]?.hint !== undefined;
+}
+
 export function renderDataCell(
   m: DataTableModel,
   row: ListRowViewModel,
@@ -204,6 +209,7 @@ export function renderDataCell(
   const wrapsCellInOpener = linksFirstCell && col.hint === undefined;
   const editor = m.cellEditor?.(row, col.field);
   const note = m.rowNote?.(row);
+  const showsChevron = opensOnClick && readsAsMenu(m);
   return (
     <TableCell
       key={col.field}
@@ -212,6 +218,7 @@ export function renderDataCell(
       className={cn(
         dataCellClassName(m, row, col, colIndex, bodyPin.className),
         note !== undefined && "grayscale",
+        showsChevron && "relative pr-16!",
       )}
       style={{ ...bodyPin.style, ...hintColumnWidthStyle(col, m.sizing !== undefined) }}
       title={cellTitle(row.values[col.field])}
@@ -247,6 +254,12 @@ export function renderDataCell(
             />
           </ConcealedCell>
         </FirstCellLink>
+      )}
+      {showsChevron && (
+        <Icon
+          name="chevron-right"
+          className="absolute top-1/2 right-6 size-4 -translate-y-1/2 text-muted-foreground"
+        />
       )}
       <TrailingRowNote note={note} colIndex={colIndex} />
       {col.copyable === true && (

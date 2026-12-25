@@ -3,10 +3,10 @@ import type {
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ListRowViewModel } from "../headless/index.ts";
-import type { useDrawerAction } from "./action-form-body.tsx";
 import { rowLinkResolverOf } from "./dashboard-row-link.ts";
 import type { ScreenLinkResolver } from "./reference-link.ts";
 import { findRowClickAction, isRowActionDisabled, runDrawerRowAction } from "./row-actions.ts";
+import type { useDrawerAction } from "./use-drawer-action.ts";
 
 type RowClickInput = {
   readonly screen: ProjectionListScreenDefinition;

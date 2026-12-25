@@ -1,13 +1,13 @@
 import type { EditWriteFormFooterSection } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useState } from "react";
+import type { FeatureSchema } from "./feature-schema.ts";
+import { isInPlaceFormAction } from "./projection-detail-inplace-form.tsx";
+import { useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
 import {
   type DrawerLikeAction,
   type DrawerTargetScreen,
   useDrawerAction,
-} from "./action-form-body.tsx";
-import type { FeatureSchema } from "./feature-schema.ts";
-import { isInPlaceFormAction } from "./projection-detail-inplace-form.tsx";
-import { useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
+} from "./use-drawer-action.ts";
 import { useWriteFormTracking } from "./use-write-form-tracking.ts";
 
 type DrawerState = ReturnType<typeof useDrawerAction>;
@@ -28,13 +28,16 @@ function inPlaceFormOf(drawer: DrawerState, scrollContentOnly: boolean): InPlace
 /** Drawer, in-place form and writeForm state of a projection detail, and the one discard question they share. */
 export function useDetailDrawerState(input: {
   readonly schema: FeatureSchema;
+  readonly screenId: string;
+  readonly recordId: string | undefined;
   readonly scrollContentOnly: boolean;
   readonly footerSection: EditWriteFormFooterSection | undefined;
   readonly reloadDetail: () => Promise<void>;
   readonly onDirtyChange: ((dirty: boolean) => void) | undefined;
 }) {
-  const { schema, scrollContentOnly, footerSection, reloadDetail, onDirtyChange } = input;
-  const drawer = useDrawerAction(schema);
+  const { schema, screenId, recordId, scrollContentOnly } = input;
+  const { footerSection, reloadDetail, onDirtyChange } = input;
+  const drawer = useDrawerAction(schema, screenId, recordId);
   // Writing forms and a form shown in place both ask before the hosting drawer discards them.
   const [writeFormsDirty, setWriteFormsDirty] = useState(false);
   const { writeForms, dirtyWriteForms, reportWriteFormDirty } =

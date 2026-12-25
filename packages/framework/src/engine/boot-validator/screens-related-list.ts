@@ -1,5 +1,7 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { unwrapObjectSchema } from "../handler-field-references.ts";
 import { parseRefTarget } from "../parse-ref-target.ts";
+import { qualifyEntityName } from "../qualified-name.ts";
 import { conditionFields, normalizeListColumn } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import type { EditRelatedListSection } from "../types/screen.ts";
@@ -101,7 +103,7 @@ function validateRelatedListColumns(
   const sectionEntity = ref && featureMap.get(ref.featureName)?.entities?.[ref.entityName];
   for (const column of section.columns.map(normalizeListColumn)) {
     validateColumnRendererForm(site, column, { allowEdit: true });
-    validateRelatedListColumnEdit(ctx, site, {
+    validateInlineSelectEdit(ctx, site, {
       column,
       sectionEntity,
       targetEntity: section.entity,
@@ -124,12 +126,12 @@ function validateRelatedListColumns(
   }
 }
 
-// The cell's dropdown takes its options from the row entity's select field.
-function validateRelatedListColumnEdit(
+// The dropdown (list cell or header badge) takes its options from the entity's select field.
+export function validateInlineSelectEdit(
   ctx: ScreenValidationContext,
-  site: ListActionSite,
+  site: Pick<ListActionSite, "featureName" | "listPlace" | "listWhere">,
   cell: {
-    readonly column: ReturnType<typeof normalizeListColumn>;
+    readonly column: Pick<ReturnType<typeof normalizeListColumn>, "field" | "edit">;
     readonly sectionEntity: EntityDefinition | undefined;
     readonly targetEntity: string | undefined;
   },
@@ -141,8 +143,12 @@ function validateRelatedListColumnEdit(
   const cellWhere = `column "${column.field}" edit`;
   const where = `${site.listPlace} ${cellWhere}`;
   if (sectionEntity === undefined) {
+    const missing =
+      targetEntity === undefined
+        ? "the section to set entity"
+        : `"${targetEntity}" to be an entity of this feature`;
     throw bootRuleError(LIST_SCREEN_RULES.columnEditInvalid, {
-      message: `${where} needs the section to set entity — the dropdown reads its options from that entity's select field.`,
+      message: `${where} needs ${missing} — the dropdown reads its options from that entity's select field.`,
     });
   }
   const editField = edit.field ?? column.field;
@@ -167,6 +173,27 @@ function validateRelatedListColumnEdit(
     edit.handler,
     ctx.allWriteHandlerQns,
   );
+  if (takesUpdateEnvelope(ctx.featureMap, edit.handler)) {
+    throw bootRuleError(LIST_SCREEN_RULES.columnEditInvalid, {
+      message:
+        `${where} handler "${edit.handler}" expects { id, version, changes } like a CRUD update, ` +
+        `but the inline select sends { id, ${editField} }. Point it at a write handler with that payload.`,
+    });
+  }
+}
+
+function takesUpdateEnvelope(
+  featureMap: ReadonlyMap<string, FeatureDefinition>,
+  handlerQn: string,
+): boolean {
+  for (const feature of featureMap.values()) {
+    for (const [name, handler] of Object.entries(feature.writeHandlers)) {
+      if (qualifyEntityName(feature.name, "write", name) !== handlerQn) continue;
+      const shape = unwrapObjectSchema(handler.schema)?.shape;
+      return shape !== undefined && "changes" in shape && "version" in shape;
+    }
+  }
+  return false;
 }
 
 function assertRowClickHasDetailScreen(

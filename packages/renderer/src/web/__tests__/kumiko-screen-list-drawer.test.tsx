@@ -145,3 +145,16 @@ describe("KumikoScreen list drawer: opened from a row", () => {
     expect(header.queryByLabelText("Back")).toBeNull();
   });
 });
+
+describe("KumikoScreen list drawer: shape", () => {
+  test("width dialog shows the form in a dialog, columns stand side by side", async () => {
+    await openHost(onRow({ width: "dialog" }), {
+      fields: { note, due: note },
+      layout: { sections: [{ columns: 2, fields: ["note", "due"] }] },
+    });
+    await press(rowButton);
+    const dialog = screen.getByTestId(drawer);
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.querySelector(".\\@container .grid")?.children.length).toBe(2);
+  });
+});

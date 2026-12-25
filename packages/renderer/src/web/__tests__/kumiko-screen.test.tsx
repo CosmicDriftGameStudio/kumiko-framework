@@ -143,8 +143,13 @@ describe("KumikoScreen: entityEdit and entityList", () => {
         entities: { widget },
         ...(searchAdapterMissing !== undefined && { searchAdapterMissing }),
       },
+      // Short lists draw no search field.
+      data: {
+        rows: Array.from({ length: 6 }, (_, i) => ({ id: `r${i}`, title: "Foo" })),
+        nextCursor: null,
+      },
     });
-    await screen.findByTestId("render-list-table-empty");
+    await screen.findByTestId("row-r0");
     expect(document.querySelector("#render-list-search") !== null).toBe(visible);
   });
 

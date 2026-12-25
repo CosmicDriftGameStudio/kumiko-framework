@@ -360,8 +360,12 @@ export type DashboardListPanel = DashboardPanelQueryOptions &
     readonly icon?: PlatformComponent;
     /** Neutral icon key for the same place as `icon`; used when `icon` is not set, and the only icon a native shell draws (left of the panel heading). */
     readonly iconKey?: NavIconKey;
-    /** `false` drops the column header row; default true. */
+    /** `false` leaves the column header row to screen readers only, stacks the cells on the phone, sets the first column bold and gives full-width panels equal column widths; default true. */
     readonly showHeader?: boolean;
+    /** Buttons at the end of each row, same shape as list `rowActions`. */
+    readonly rowActions?: readonly RowAction[];
+    /** The panel starts closed: only its heading with the row count, opened by a button. With `labelParams` the label places the count itself. */
+    readonly collapsedByDefault?: true;
     /** i18n key, a muted note drawn below the table (like `ListFootnote` on lists). */
     readonly footnote?: string;
     /** i18n key, a line under `label`; with `showTotal` it stands before the count. */
@@ -557,8 +561,23 @@ export type DashboardCustomPanel = DashboardPanelNarrow & {
   readonly visibleWhen?: DashboardPanelVisibility;
 };
 
-/** A header link without a record: navigates to a screen, optionally locked like a toolbar action (`disabled` plus `disabledReason`). */
-export type DashboardNavigateAction = Extract<ToolbarAction, { readonly kind: "navigate" }>;
+/** A header button without a record: navigates to a screen or opens an actionForm in a drawer, optionally locked like a toolbar action (`disabled` plus `disabledReason`). */
+export type DashboardNavigateAction = Extract<
+  ToolbarAction,
+  { readonly kind: "navigate" | "drawer" }
+>;
+
+/** What the dashboard shows while `query` answers no rows: a heading and its buttons, no header actions and no panels. */
+export type DashboardEmptyStart = {
+  /** Query (QN) answering `{ rows, total? }`, read without filter or time range. */
+  readonly query: string;
+  /** i18n key of the heading. */
+  readonly title: string;
+  /** The first one is drawn as the primary button. */
+  readonly actions:
+    | readonly [DashboardNavigateAction]
+    | readonly [DashboardNavigateAction, DashboardNavigateAction];
+};
 
 // Text panel of static blocks, optionally replaced by a query's blocks. A string
 // `text`/`items` entry is an i18n key (a missing translation falls back to the
@@ -747,7 +766,7 @@ export type DashboardScreenDefinition = ScreenFrame & {
    *  query. After a success the record and all panels refetch. Needs `record`;
    *  no drawer, redirect or rowClick. */
   readonly actions?: readonly RowAction[];
-  /** Header buttons that only navigate and need no `record`; a `disabled` query gate reads the screen's own queries. */
+  /** Header buttons that need no `record` (navigate or drawer); a `disabled` query gate reads the screen's own queries. With `showTitle` they stand next to the heading. */
   readonly headerNavigation?: readonly DashboardNavigateAction[];
   /** CSV download buttons at the right of the header, next to `actions` and `headerNavigation`. */
   readonly headerActions?: readonly DashboardHeaderCsvAction[];
@@ -758,10 +777,12 @@ export type DashboardScreenDefinition = ScreenFrame & {
   readonly timeRange?: DashboardTimeRangeDefinition;
   /** Marks the screen as spanning more than the caller's own scope. */
   readonly scope?: DashboardScopeDefinition;
-  /** Show today's date (server clock, weekday and day, no time) in the top bar next to the title; hidden below `sm`.
+  /** Show today's date (weekday and day, no time): next to the heading with `showTitle`, else in the top bar where it is hidden below `sm`.
    *  Default true; turn off for dashboards that host forms rather than live metrics. */
   readonly showUpdatedAt?: boolean;
   /** Show the screen title (`screen:<id>.title`) as the page heading, with `headerSubtitle` directly below it. Default false. */
   readonly showTitle?: boolean;
+  /** First-run state, see DashboardEmptyStart. */
+  readonly emptyStart?: DashboardEmptyStart;
   readonly slots?: ScreenSlots;
 };

@@ -30,7 +30,7 @@ export function hintViewModel(
   };
 }
 
-// Only "badge" is drawn by list tables; "button" is boot-rejected there (a row button is a rowAction) and "bar"/"datetime" are dashboard-only.
+// Only "badge" and "due" are drawn by list tables; "button" is boot-rejected there (a row button is a rowAction) and "bar"/"datetime" are dashboard-only.
 export function withDisplayColumns(
   columns: readonly ListColumnViewModel[],
   screen: EntityListScreenDefinition,
@@ -43,6 +43,7 @@ export function withDisplayColumns(
   );
   return columns.map((col) => {
     const spec = specs.get(col.field);
+    if (spec?.display === "due") return { ...col, display: spec.display };
     if (spec?.display !== "badge") return col;
     return {
       ...col,

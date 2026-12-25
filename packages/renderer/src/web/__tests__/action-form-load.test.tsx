@@ -54,6 +54,21 @@ describe("load", () => {
     await waitFor(() => expect(sent()).toEqual([{ id: "p1", name: "Pencil" }]));
   });
 
+  test("an empty date of the loaded record stays empty despite the field's prefill", async () => {
+    const due = { field: "due", prefill: { kind: "today" } } as const;
+    const { sent } = showForm(
+      {
+        fields: { id: required, name: required, due: { type: "date" } },
+        layout: { sections: [{ fields: [hiddenId, "name", due] }] },
+        load,
+      },
+      { entityId: "p1", record: { id: "p1", name: "Pen", due: null } },
+    );
+    await showsValue("name", "Pen");
+    await submitWith("name", "Pencil");
+    await waitFor(() => expect(sent()).toEqual([{ id: "p1", name: "Pencil" }]));
+  });
+
   test("with submitPrefilled it can be submitted unchanged", async () => {
     const { sent } = showForm(
       { ...rename, submitPrefilled: true },

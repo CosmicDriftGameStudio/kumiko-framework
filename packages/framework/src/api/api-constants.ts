@@ -40,6 +40,7 @@ export const Routes = {
   authConfirmAccountUnlock: "/auth/confirm-account-unlock",
   authSignupRequest: "/auth/signup-request",
   authSignupConfirm: "/auth/signup-confirm",
+  authSignupLinkInfo: "/auth/signup-link-info",
   // Tenant invite (magic link): 3 separate accept endpoints for clear
   // branch separation. Plus invite-info as public-readable details so
   // the frontend can show "You're invited to tenant X as role Y" before
@@ -78,6 +79,7 @@ export const PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.authConfirmAccountUnlock}`,
   `/api${Routes.authSignupRequest}`,
   `/api${Routes.authSignupConfirm}`,
+  `/api${Routes.authSignupLinkInfo}`,
   // invite-accept requires a JWT (logged-in user, branch 1) — NOT public.
   // invite-accept-with-login (branch 2) and invite-signup-complete
   // (branch 3) are anonymous and need the public skip.

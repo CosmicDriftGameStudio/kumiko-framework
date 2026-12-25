@@ -7,7 +7,6 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
-import { useDrawerAction } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { FacetCountBridges } from "./facet-count-bridge.tsx";
@@ -33,6 +32,7 @@ import {
   ScreenStateFrame,
   useNoticesInListHeader,
 } from "./screen-state-frame.tsx";
+import { useDrawerAction } from "./use-drawer-action.ts";
 import { useProjectionListActions } from "./use-projection-list-actions.ts";
 import { useProjectionListData } from "./use-projection-list-data.ts";
 import { useProjectionListDefinitions } from "./use-projection-list-definitions.ts";
@@ -82,7 +82,7 @@ function ProjectionListContent({
   const userRoles = useUserRoles();
   const appFeatures = useAppFeatures();
   const resolveScreenLink = useScreenLinkResolver();
-  const drawer = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, screen.id);
   const { openDrawer } = drawer;
   const definitions = useProjectionListDefinitions(screen, appFeatures, userRoles);
   const { defaultEditScreen, searchable, sortable, paginated, entity } = definitions;

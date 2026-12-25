@@ -40,11 +40,15 @@ export function CopyButton({
   return (
     <UiButton
       type="button"
-      variant={uiVariantFor(variant)}
+      variant={variant === "ghost" ? "ghost" : uiVariantFor(variant)}
       onClick={copyText}
       data-testid={testId}
       data-copied={copied ? "true" : undefined}
-      className={cn("min-h-11", className)}
+      className={cn(
+        "min-h-11",
+        variant === "ghost" && "text-primary hover:bg-primary/10 hover:text-primary",
+        className,
+      )}
     >
       {copied ? (
         <Check aria-hidden="true" className="text-status-ok" />

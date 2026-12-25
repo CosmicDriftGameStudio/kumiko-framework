@@ -44,6 +44,8 @@ export const commentPayloadSchema = z.object({
   priority: z.number().optional(),
   plan: z.string().optional(),
   reviewBy: z.string().optional(),
+  followUpOn: z.string().optional(),
+  remark: z.string().optional(),
 });
 
 export const approvePayloadSchema = z.object({

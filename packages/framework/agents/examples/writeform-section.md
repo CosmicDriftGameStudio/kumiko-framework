@@ -793,6 +793,27 @@ describe("writeform-section sample — optionsQuery plan field", () => {
   });
 });
 
+describe("writeform-section sample — form and header shortcuts", () => {
+  test.each([
+    ["followUpOn", { prefill: { kind: "today", addDays: 7 } }],
+    ["remark", { textChips: [expect.anything()] }],
+  ])("the triage form declares its shortcut on %s", (field, shortcut) => {
+    const screen = registry.getScreen("note-desk:screen:note-triage");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    const [section] = screen.layout.sections;
+    expect(section !== undefined && "fields" in section && section.fields).toContainEqual(
+      expect.objectContaining({ field, ...shortcut }),
+    );
+  });
+
+  test("the note board changes the category at its header badge", () => {
+    expect(detailScreen("note-board").header?.statusEdit).toEqual({
+      entity: "note",
+      handler: "note-desk:write:note:set-category",
+    });
+  });
+});
+
 describe("writeform-section sample — boot-validator catches author mistakes", () => {
   test("a writeForm field without its pseudo-entity translation key fails boot", () => {
     const broken = deskFeature("broken-note-desk", { query: "foo:detail", write: "save" }, (r) => {
@@ -1132,6 +1153,46 @@ describe("writeform-section sample — footer writeForm and editable select cell
     expect(bootFooter([fieldsSection, section])).toThrow("is not one");
   });
 
+  const crudEdit = { handler: "crud-desk:write:item:update" };
+  test.each<[string, Pick<ProjectionDetailScreenDefinition, "header" | "layout">, string]>([
+    [
+      "a column",
+      {
+        layout: {
+          sections: [
+            {
+              kind: "relatedList",
+              title: "Items",
+              query: "crud-desk:query:desk:detail",
+              entity: "item",
+              columns: [{ field: "status", edit: crudEdit }],
+            },
+          ],
+        },
+      },
+      'column "status" edit handler "crud-desk:write:item:update" expects { id, version, changes }',
+    ],
+    [
+      "the header badge",
+      {
+        header: { title: "name", status: "status", statusEdit: { entity: "item", ...crudEdit } },
+        layout: { sections: [{ fields: ["name"] }] },
+      },
+      "expects { id, version, changes }",
+    ],
+  ])("%s may not edit through a CRUD update", (_where, detail, error) => {
+    const feature = deskFeature("crud-desk", { query: "desk:detail" }, (r) => {
+      r.crud(itemEntity, { write: { access }, read: { access } });
+      r.screen({
+        id: "x",
+        type: "projectionDetail",
+        query: "crud-desk:query:desk:detail",
+        ...detail,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(error);
+  });
+
   test("edit.field must name a select field of the entity", () => {
     const section = (field: string) => ({
       ...rows({ handler: "footer-desk:write:save" }),
@@ -1192,7 +1253,7 @@ describe("writeform-section sample — footer writeForm and editable select cell
           field: "priority",
           edit: {
             field: "category",
-            handler: "note-desk:write:note:update",
+            handler: "note-desk:write:note:set-category",
             when: { field: "priority", ne: 0 },
             required: true,
           },
@@ -1265,10 +1326,12 @@ describe("plan options query", () => {
 import {
   createDateField,
   createSelectField,
+  createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
+import { setCategoryHandler, suggestReviewDateHandler } from "./handlers/note-handlers";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
 import { NOTE_TEXTS } from "./note-texts";
 import {
@@ -1370,6 +1433,8 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
         radioVariant: "card",
       }),
       reviewBy: createDateField(),
+      followUpOn: createDateField(),
+      remark: createTextField({ personal: false, reason: "is_business_data", multiline: true }),
     },
     layout: {
       sections: [
@@ -1381,6 +1446,25 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
             { field: "category" },
             { field: "body", hintField: "category" },
             { field: "priority", suffix: "note-desk:triage.priority-suffix" },
+            // One tap picks the day; the form stores the date, not the choice.
+            {
+              field: "followUpOn",
+              prefill: { kind: "today", addDays: 7 },
+              quickChoices: [
+                { label: "note-desk:triage.tomorrow", addDays: 1 },
+                { label: "note-desk:triage.in-a-week", addDays: 7 },
+              ],
+            },
+            // A tap writes the sentence into the field, in front of what is already there.
+            {
+              field: "remark",
+              textChips: [
+                {
+                  label: "note-desk:triage.needs-details",
+                  text: "note-desk:triage.needs-details-text",
+                },
+              ],
+            },
             // A date fillAction: the button shows only for a bug, the query reads the priority, and
             // `facts` list more of its answer under the field until the date is typed over.
             {
@@ -1460,19 +1544,8 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     footerActions: ["approve"],
     access: open.access,
   });
-  r.queryHandler({
-    name: "note:suggest-review-date",
-    schema: z.object({ priority: z.number().nullish() }),
-    handler: async (query) => {
-      const urgent = (query.payload.priority ?? 0) >= 3;
-      return {
-        date: urgent ? "2027-01-08" : "2027-01-22",
-        windowDays: urgent ? 7 : 21,
-        openedOn: "2026-12-31",
-      };
-    },
-    ...open,
-  });
+  r.writeHandler(setCategoryHandler);
+  r.queryHandler(suggestReviewDateHandler);
   r.queryHandler({
     name: "note:rows",
     schema: z.object({ id: z.string() }),
@@ -1487,6 +1560,12 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     id: "note-board",
     type: "projectionDetail",
     query: "note-desk:query:note:summary",
+    // The category badge opens a choice; its handler takes `{ id, category }`.
+    header: {
+      title: "title",
+      status: "category",
+      statusEdit: { entity: "note", handler: "note-desk:write:note:set-category" },
+    },
     layout: {
       sections: [
         {
@@ -1501,7 +1580,7 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
               field: "priority",
               edit: {
                 field: "category",
-                handler: "note-desk:write:note:update",
+                handler: "note-desk:write:note:set-category",
                 when: { field: "priority", ne: 0 },
                 required: true,
               },
@@ -1533,6 +1612,35 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
     },
     access: open.access,
   });
+});
+```
+
+### src/handlers/note-handlers.ts
+
+```ts
+import { defineQueryHandler, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+import { NOTE_CATEGORIES, open } from "../schema/note";
+
+export const setCategoryHandler = defineWriteHandler({
+  name: "note:set-category",
+  schema: z.object({ id: z.string(), category: z.enum(NOTE_CATEGORIES) }),
+  handler: async () => ({ isSuccess: true as const, data: null }),
+  ...open,
+});
+
+export const suggestReviewDateHandler = defineQueryHandler({
+  name: "note:suggest-review-date",
+  schema: z.object({ priority: z.number().nullish() }),
+  handler: async (query) => {
+    const urgent = (query.payload.priority ?? 0) >= 3;
+    return {
+      date: urgent ? "2027-01-08" : "2027-01-22",
+      windowDays: urgent ? 7 : 21,
+      openedOn: "2026-12-31",
+    };
+  },
+  ...open,
 });
 ```
 
@@ -1690,6 +1798,12 @@ export const NOTE_TEXTS = {
   "note-desk:triage.review-window": { en: "Review window (days)" },
   "note-desk:triage.review-opened": { en: "Opened on" },
   "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
+  "note-desk:entity:__action-form__:field:followUpOn": { en: "Follow up on" },
+  "note-desk:entity:__action-form__:field:remark": { en: "Remark" },
+  "note-desk:triage.tomorrow": { en: "Tomorrow" },
+  "note-desk:triage.in-a-week": { en: "In 1 week" },
+  "note-desk:triage.needs-details": { en: "Needs details" },
+  "note-desk:triage.needs-details-text": { en: "Please add the missing details." },
   "note-desk:entity:note:field:title": { en: "Title" },
   "note-desk:entity:note:field:body": { en: "Body" },
   "note-desk:entity:note:field:category": { en: "Category" },
@@ -1755,6 +1869,8 @@ export const commentPayloadSchema = z.object({
   priority: z.number().optional(),
   plan: z.string().optional(),
   reviewBy: z.string().optional(),
+  followUpOn: z.string().optional(),
+  remark: z.string().optional(),
 });
 
 export const approvePayloadSchema = z.object({

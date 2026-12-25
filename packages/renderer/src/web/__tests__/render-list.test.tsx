@@ -194,7 +194,11 @@ describe("empty list", () => {
 
   test("the description has its own row below the toolbar", () => {
     const text = "Open leases of the current month";
-    const { container } = mountList({ searchable: true, description: text });
+    const { container } = mountList({
+      searchable: true,
+      description: text,
+      rows: Array.from({ length: 6 }, (_, i) => ({ id: `r${i}`, title: "Foo" })),
+    });
     const description = screen.getByTestId("render-list-table-description");
     expect(description.textContent).toBe(text);
     expect(container.querySelector("#render-list-search")).not.toBeNull();

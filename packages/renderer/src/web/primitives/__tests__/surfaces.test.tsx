@@ -72,8 +72,8 @@ describe("toast viewport above the sticky footer", () => {
   test("the viewport offsets by --shell-footer-height instead of a fixed length", () => {
     render(<ToastProvider>{null}</ToastProvider>);
     const viewport = screen.getByRole("list");
-    expect(viewport.className).toContain("sm:bottom-(--shell-footer-height)");
-    expect(viewport.className).not.toContain("sm:bottom-16");
+    expect(viewport.className).toContain("bottom-(--shell-footer-height)");
+    expect(viewport.className).not.toContain("bottom-16");
   });
 
   test("the variable is 0 by default and set while a pinned footer is on the page", async () => {

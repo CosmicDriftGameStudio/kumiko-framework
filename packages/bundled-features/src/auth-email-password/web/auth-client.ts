@@ -516,6 +516,7 @@ const LoginLinkInfoSchema = z.discriminatedUnion("state", [
     accountName: z.string().optional(),
     expiresAt: z.string(),
     reasonKey: z.string(),
+    redeemOnOpen: z.boolean().optional(),
   }),
   z.object({
     state: z.literal("expired"),

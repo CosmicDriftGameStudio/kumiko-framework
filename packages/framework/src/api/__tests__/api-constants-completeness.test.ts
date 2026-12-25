@@ -51,6 +51,7 @@ describe("classification of the API routes", () => {
       Routes.authRequestAccountUnlock,
       Routes.authConfirmAccountUnlock,
       Routes.authSignupRequest,
+      Routes.authSignupLinkInfo,
       Routes.authInviteInfo,
       Routes.authSessionRenew,
       Routes.health,

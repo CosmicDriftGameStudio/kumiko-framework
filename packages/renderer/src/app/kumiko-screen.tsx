@@ -57,6 +57,9 @@ export type KumikoScreenProps = {
   // createKumikoApp does exactly that; override to open a drawer,
   // inline-expand, etc.
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  // Screen onRowClick opens, when the framework routes the click itself. An
+  // entityList then drops an Edit row menu that only repeats the tap.
+  readonly rowTargetScreenId?: string;
   // Copy-link action for entityEdit update screens. The default implementation
   // is provided by createKumikoApp/RoutedScreen; this platform-neutral package
   // does not build URLs or call the clipboard (guard-renderer-boundaries).
@@ -72,6 +75,7 @@ export function KumikoScreen({
   translate,
   entityId,
   onRowClick,
+  rowTargetScreenId,
   onCopyLink,
 }: KumikoScreenProps): ReactNode {
   const screen = useMemo(
@@ -88,7 +92,15 @@ export function KumikoScreen({
 
   return (
     <ScreenGates schema={schema} screen={screen} qn={qn} translate={translate} entityId={entityId}>
-      {renderScreenBody({ schema, screen, translate, entityId, onRowClick, onCopyLink })}
+      {renderScreenBody({
+        schema,
+        screen,
+        translate,
+        entityId,
+        onRowClick,
+        rowTargetScreenId,
+        onCopyLink,
+      })}
     </ScreenGates>
   );
 }
@@ -199,6 +211,7 @@ function renderScreenBody({
   translate,
   entityId,
   onRowClick,
+  rowTargetScreenId,
   onCopyLink,
 }: {
   readonly schema: FeatureSchema;
@@ -206,6 +219,7 @@ function renderScreenBody({
   readonly translate?: Translate;
   readonly entityId?: string;
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  readonly rowTargetScreenId?: string;
   readonly onCopyLink?: () => Promise<void> | void;
 }): ReactNode {
   switch (screen.type) {
@@ -226,6 +240,7 @@ function renderScreenBody({
           screen={screen}
           translate={translate}
           {...(onRowClick !== undefined && { onRowClick })}
+          {...(rowTargetScreenId !== undefined && { rowTargetScreenId })}
         />
       );
     case "projectionList":

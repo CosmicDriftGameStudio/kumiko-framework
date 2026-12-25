@@ -1,0 +1,95 @@
+// An unsent mail in a drawer belongs to the record it was written for.
+
+import { afterEach, expect, test } from "bun:test";
+import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { cleanup } from "@testing-library/react";
+import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
+import { createBrowserDraftStorage } from "../app/draft-storage.ts";
+import {
+  type DetailOverrides,
+  order,
+  PAYMENTS_QUERY,
+  part,
+  paymentRows,
+  paymentsList,
+  showDetail,
+} from "./_projection-detail-stage.tsx";
+import { click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
+
+const drawer = { kind: "drawer" as const, label: "Write", screen: "mail-form" };
+const open = { ...drawer, id: "open", screen: "order-detail", rowClick: true } as const;
+const orderList: ScreenDefinition = {
+  id: "order-list",
+  type: "projectionList",
+  query: "shop:query:order:list",
+  columns: [{ field: "title", label: "Title" }],
+  rowActions: [{ ...open, width: "popup" as const }],
+};
+const mailForm: ScreenDefinition = {
+  id: "mail-form",
+  type: "actionForm",
+  handler: "shop:write:mail",
+  fields: { to: { type: "text" }, subject: { type: "text" }, body: { type: "longText" } },
+  mailto: { to: "to", subject: "subject", body: "body" },
+  layout: { sections: [{ fields: ["to", "subject", "body"] }] },
+};
+const details = { id: "details", title: "Details", fields: ["state"] };
+
+async function openRecord(id: string, detail: DetailOverrides) {
+  cleanup();
+  showDetail(
+    { idParam: "orderId", sections: [details], ...detail },
+    {
+      from: orderList,
+      screens: [mailForm],
+      user: { id: "u1", email: "u1@example.org", displayName: "u1" },
+      frame: (view) => (
+        <DraftStorageProvider value={createBrowserDraftStorage()}>{view}</DraftStorageProvider>
+      ),
+      record: (payload) => ({ ...order, id: payload["orderId"] }),
+      answers: {
+        "shop:query:order:list": ["o-1", "o-2"].map((row) => ({ id: row, title: `Order ${row}` })),
+        [PAYMENTS_QUERY]: paymentRows,
+      },
+    },
+  );
+  await click(await screen.findByText(`Order ${id}`));
+  await screen.findByTestId("toolbar-drawer-open");
+}
+
+async function openMail(testId: string): Promise<HTMLInputElement> {
+  await click(await screen.findByTestId(testId));
+  await screen.findByTestId("field-subject");
+  return inputOf("subject");
+}
+
+afterEach(() => sessionStorage.clear());
+
+test("stays with its record, also after a reload", async () => {
+  const detail = { actions: [{ ...drawer, id: "write" }] };
+  await openRecord("o-1", detail);
+  await openMail("render-edit-action-write");
+  typeInto("subject", "For one");
+
+  await openRecord("o-2", detail);
+  await screen.findByTestId("field-value-state");
+  expect(screen.queryByTestId("toolbar-drawer-write")).toBeNull();
+  expect((await openMail("render-edit-action-write")).value).toBe("");
+
+  await openRecord("o-1", detail);
+  await waitFor(() => expect(inputOf("subject").value).toBe("For one"));
+});
+
+test("a discarded one of a row action shown in place is gone", async () => {
+  const rowActions = [{ ...drawer, id: "write", back: true as const }];
+  const payments = { ...paymentsList, id: "payments", parentParam: "orderId", rowActions };
+  await openRecord("o-1", { tabs: true, sections: [details, payments] });
+  await click(part("tabs-payments"));
+  await openMail("row-pay-1-action-write");
+  typeInto("subject", "Discard me");
+  await click(screen.getByRole("button", { name: "Back" }));
+  await screen.findByTestId("drawer-discard-dialog");
+  await click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(screen.queryByTestId("field-subject")).toBeNull());
+  expect((await openMail("row-pay-1-action-write")).value).toBe("");
+});

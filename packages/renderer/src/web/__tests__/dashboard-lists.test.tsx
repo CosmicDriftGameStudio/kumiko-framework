@@ -1,7 +1,10 @@
 // List panels on a wide screen; the phone forms are in dashboard-narrow.test.tsx.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import userEvent from "@testing-library/user-event";
+import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
+import { createBrowserDraftStorage } from "../app/draft-storage.ts";
 import { LINK_BUTTON_CLASS, LINK_BUTTON_PRIMARY_CLASS } from "../primitives/data-table-cell.tsx";
 import {
   type DashboardSetup,
@@ -12,7 +15,7 @@ import {
   resetBrowserAfterEach,
   showDashboard,
 } from "./_dashboard-stage.tsx";
-import { click, fireEvent, screen, waitFor, within } from "./test-utils.tsx";
+import { click, fireEvent, screen, typeInto, waitFor, within } from "./test-utils.tsx";
 
 resetBrowserAfterEach();
 
@@ -165,18 +168,20 @@ describe("cells", () => {
   });
 
   test.each([
-    [{ showHeader: false }, 0, true],
-    [{}, 1, false],
-  ])("%p draws %d column headers, rows stack below sm: %p", async (extra, headers, stacks) => {
-    showList(["name"], [{ name: "Invoice 1" }], extra);
-    await screen.findByText("Invoice 1");
-    const row = cellOf("Invoice 1").closest("tr");
-    expect(screen.queryAllByRole("columnheader")).toHaveLength(headers);
-    expect(row?.className.includes("max-sm:grid")).toBe(stacks);
-    expect(cellOf("Invoice 1").className.includes("max-sm:block")).toBe(stacks);
-    const head = row?.closest("table")?.querySelector("thead");
-    expect(head?.className ?? "").not.toContain("max-sm:hidden");
-  });
+    [{}, false],
+    [{ showHeader: false }, true],
+    [{ showHeader: true }, false],
+  ])(
+    "%p keeps the column name for screen readers, header hidden from sight: %p",
+    async (extra, hidden) => {
+      showList(["name"], [{ name: "Invoice 1" }], extra);
+      await screen.findByText("Invoice 1");
+      const row = cellOf("Invoice 1").closest("tr");
+      expect(screen.queryAllByRole("columnheader")).toHaveLength(1);
+      const head = row?.closest("table")?.querySelector("thead");
+      expect(head?.className.includes("sr-only") ?? false).toBe(hidden);
+    },
+  );
 
   describe("reference columns", () => {
     const columns: Columns = [
@@ -391,6 +396,30 @@ describe("rowLink", () => {
     expect(screen.queryByTestId("toolbar-drawer-open")).toBeNull();
   });
 
+  test("choosing from the row's menu runs that action only, without following the row", async () => {
+    const rowActions = ["first", "second"].map((id) => ({
+      kind: "drawer" as const,
+      id,
+      label: id,
+      screen: "task-detail",
+    }));
+    showDashboard(
+      list("open", ["title"], { rowLink: toDetail, rowActions }),
+      { open: { rows: [task] }, "task:detail": { id: "e0", title: "Task 0 detail" } },
+      { screens: [detail], locale: "en" },
+    );
+    await screen.findByText("Task 0");
+    const before = window.location.href;
+    const user = userEvent.setup();
+
+    const row = screen.getByText("Task 0").closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { expanded: false }));
+    await user.click(await screen.findByRole("menuitem", { name: "second" }));
+
+    await screen.findByTestId("toolbar-drawer-second");
+    expect(window.location.href).toBe(before);
+  });
+
   test("screenField and paramsField take the target from the row, one without has no link", async () => {
     const linked = { ...task, screen: "demo:screen:task-detail" };
     const unlinked = { id: "t1", title: "Task 1", target: { entityId: "e1" } };
@@ -425,5 +454,150 @@ describe("rowLink", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("toolbar-drawer-open")).toBeNull());
     await waitFor(() => expect(asked("open").length).toBeGreaterThan(loads));
+  });
+});
+
+describe("call list", () => {
+  const callDrawer: ScreenDefinition = {
+    id: "log-call",
+    type: "actionForm",
+    handler: "demo:write:log-call",
+    fields: {},
+    layout: { sections: [] },
+  } as ScreenDefinition;
+  const columns: Columns = ["name", { field: "phone", renderer: { format: "phone" } as const }];
+  const rowActions = [
+    { kind: "drawer" as const, id: "call", label: "Log call", screen: "log-call" },
+  ];
+
+  test("a row carries its button and a tappable number", async () => {
+    showList(
+      columns,
+      [{ id: "c1", name: "Ada", phone: "+49 30 1234" }],
+      { rowActions },
+      {
+        screens: [callDrawer],
+      },
+    );
+    await screen.findByText("Ada");
+    screen.getByRole("button", { name: "Log call" });
+    expect(screen.getByRole("link", { name: "+49 30 1234" }).getAttribute("href")).toStartWith(
+      "tel:",
+    );
+  });
+
+  test("a hint detail stands muted under the bold name in the same cell", async () => {
+    const hint = { detailField: "contact", plainSentence: true } as const;
+    showList([{ field: "company", hint }, "step"], [{ company: "Acme", contact: "Jo Doe" }], {
+      showHeader: false,
+    });
+    await screen.findByText("Acme");
+    expect(cellOf("Jo Doe")).toBe(cellOf("Acme"));
+    expect(screen.getByText("Jo Doe").className).toContain("text-muted-foreground");
+  });
+
+  test("a date column reads the next day as a word", async () => {
+    setSystemTime(new Date("2027-03-10T12:00:00Z"));
+    try {
+      const due = { field: "due", renderer: { format: "date" } as const };
+      showList(["name", due], [{ name: "Ada", due: "2027-03-11" }]);
+      expect((await screen.findByText("tomorrow")).textContent).toBe("tomorrow");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("on a phone a row without header row is a block with a call button", async () => {
+    const hint = { detailField: "contact", plainSentence: true } as const;
+    showList(
+      [
+        { field: "company", hint },
+        "step",
+        { field: "phone", label: "Phone", renderer: { format: "phone" } as const },
+      ],
+      [{ id: "c1", company: "Acme", contact: "Jo Doe", step: "Send offer", phone: "+49 30 1234" }],
+      { showHeader: false, rowActions },
+      { screens: [callDrawer], width: 390 },
+    );
+    const row = (await screen.findByText("Acme")).closest("li") as HTMLElement;
+    expect(document.querySelector("table")).toBeNull();
+    within(row).getByText("Send offer");
+    within(row).getByText("Jo Doe, +49 30 1234");
+    within(row).getByRole("button", { name: "Log call" });
+    expect(within(row).getByRole("link", { name: "Phone: +49 30 1234" }).getAttribute("href")).toBe(
+      "tel:+49301234",
+    );
+  });
+
+  test("on a phone a row action shown as text stays text, not a button", async () => {
+    const state = {
+      kind: "drawer" as const,
+      id: "done",
+      label: "Called",
+      screen: "log-call",
+      display: "text" as const,
+    };
+    showList(
+      columns,
+      [{ id: "c1", name: "Ada" }],
+      { showHeader: false, rowActions: [state] },
+      { screens: [callDrawer], width: 390 },
+    );
+    await screen.findByText("Called");
+    expect(screen.queryByRole("button", { name: "Called" })).toBeNull();
+  });
+
+  test("after a reload only the panel that opened the drawer reopens it", async () => {
+    const mailForm = {
+      id: "write",
+      type: "actionForm",
+      handler: "demo:write:write",
+      fields: { to: { type: "text" }, subject: { type: "text" }, body: { type: "longText" } },
+      mailto: { to: "to", subject: "subject", body: "body" },
+      layout: { sections: [{ fields: ["to", "subject", "body"] }] },
+    } as ScreenDefinition;
+    const extra = {
+      rowActions: [{ kind: "drawer" as const, id: "write", label: "Write", screen: "write" }],
+    };
+    const show = () =>
+      showDashboard(
+        [list("open", ["name"], extra), list("late", ["name"], extra)],
+        { open: { rows: [{ id: "a", name: "Ada" }] }, late: { rows: [{ id: "b", name: "Bo" }] } },
+        {
+          screens: [mailForm],
+          user: { id: "u1", email: "u1@example.org", displayName: "u1" },
+          frame: (view) => (
+            <DraftStorageProvider value={createBrowserDraftStorage()}>{view}</DraftStorageProvider>
+          ),
+        },
+      );
+    const first = show();
+    await screen.findByText("Bo");
+    await click(screen.getAllByRole("button", { name: "Write" })[0] as HTMLElement);
+    await screen.findByTestId("field-subject");
+    typeInto("subject", "Hello");
+    first.unmount();
+
+    show();
+    await screen.findAllByTestId("field-subject");
+    expect(screen.getAllByTestId("field-subject")).toHaveLength(1);
+    sessionStorage.clear();
+  });
+
+  test("a due column joins the text of the column before it", async () => {
+    showList(["name", { field: "next", display: "due" }], [{ name: "Ada", next: "2000-01-03" }]);
+    await screen.findByText("Ada");
+    expect(screen.getByRole("row", { name: /Ada/ }).querySelectorAll("td")).toHaveLength(1);
+  });
+
+  test("a collapsed panel names its count and opens from the keyboard", async () => {
+    showList(["name"], [{ name: "Ada" }, { name: "Bo" }], { collapsedByDefault: true });
+    const toggle = await screen.findByRole("button", { name: /: 2/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Ada")).toBeNull();
+    toggle.focus();
+    await userEvent.setup().keyboard("{Enter}");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    screen.getByText("Ada");
   });
 });

@@ -153,7 +153,21 @@ function checkDashboardQueryRefs(
   for (const action of screen.headerNavigation ?? []) {
     checkActionGateQueryRefs(queryHandlers, action, `${where} headerNavigation "${action.id}"`);
   }
+  if (screen.emptyStart !== undefined) {
+    checkQueryRef(queryHandlers, screen.emptyStart.query, () => `${where} emptyStart`);
+    for (const action of screen.emptyStart.actions) {
+      checkActionGateQueryRefs(queryHandlers, action, `${where} emptyStart action "${action.id}"`);
+    }
+  }
   checkDashboardPanelQueryRefs(queryHandlers, where, screen.panels);
+  for (const panel of screen.panels) {
+    if (panel.kind !== "list") continue;
+    checkDownloadQueryRefs(
+      queryHandlers,
+      `${where} panel "${panel.id}" rowAction`,
+      panel.rowActions,
+    );
+  }
   if (screen.filter?.optionsQuery !== undefined) {
     checkQueryRef(
       queryHandlers,
@@ -269,6 +283,9 @@ function checkEditFormScreenQueryRefs(
 ): void {
   const { featureName, screenId, where } = site;
   checkEditLayoutQueryRefs(queryHandlers, where, screen.layout);
+  if (screen.type === "actionForm" && screen.fillOnChange !== undefined) {
+    checkQueryRef(queryHandlers, screen.fillOnChange.query, () => `${where} fillOnChange`);
+  }
   if (screen.type === "actionForm" || screen.type === "secretMint") {
     checkFormLoadQueryRef(queryHandlers, where, screen);
   }

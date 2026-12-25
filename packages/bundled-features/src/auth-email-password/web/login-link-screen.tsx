@@ -1,6 +1,7 @@
 // LoginLinkScreen: the page a sign-in link opens. Opening the page does not use the link: mail
 // scanners (Safe Links and similar) load the page with its scripts and would burn the single-use
-// token before the person clicks. Only the button redeems it, once per click; when the link is
+// token before the person clicks. Only the button redeems it, once per click, except for a link
+// issued with redeemOnOpen (the app redirected the browser here itself); when the link is
 // unknown, used or expired the page shows one sentence and a field that requests a fresh link by
 // mail (the answer is the same for every address).
 
@@ -117,6 +118,19 @@ function LoginLinkBody({
       () => setRedeemPhase("expired"),
     );
   };
+
+  const redeemsOnOpen = info?.state === "valid" && info.redeemOnOpen === true;
+  useOnKeyChange(redeemsOnOpen ? token : null, redeem);
+
+  if (phase !== "expired" && redeemsOnOpen) {
+    return (
+      <AuthCard title={info.appName ?? t("auth.loginLink.title")}>
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("auth.loginLink.oneMoment")}
+        </p>
+      </AuthCard>
+    );
+  }
 
   if (phase !== "expired" && infoState.kind === "loading") {
     return (

@@ -33,7 +33,17 @@ describe("search and facets", () => {
   async function searchAli(overrides: SectionOverrides, hideTitle = false) {
     const { listCalls, table } = await showRelatedList(
       { searchable: true, ...overrides },
-      { props: { hideTitle } },
+      {
+        props: { hideTitle },
+        // Short lists draw no search field, so the unsearched answer is longer than that.
+        answer: (call) => ({
+          rows: Array.from({ length: "search" in call.payload ? 1 : 6 }, (_, i) => ({
+            id: `r${i}`,
+            name: "Alice",
+          })),
+          nextCursor: null,
+        }),
+      },
     );
     fireEvent.change(screen.getByTestId("render-list-search"), { target: { value: "ali" } });
     // The search box waits for a pause in typing.

@@ -129,6 +129,22 @@ describe("boot of a projectionDetail", () => {
       },
       /header\.secondaryStatusFormat without header\.secondaryStatus/,
     ],
+    [
+      "header.statusEdit without header.status",
+      { header: { title: "name", statusEdit: { entity: "order", handler: "app:write:save" } } },
+      /header\.statusEdit without header\.status/,
+    ],
+    [
+      "header.statusEdit on an unknown entity",
+      {
+        header: {
+          title: "name",
+          status: "state",
+          statusEdit: { entity: "ghost", handler: "app:write:save" },
+        },
+      },
+      /needs "ghost" to be an entity of this feature/,
+    ],
     // A singleton query picks its row from the session; both options need a row id in the path.
     [
       "singleton and idParam",

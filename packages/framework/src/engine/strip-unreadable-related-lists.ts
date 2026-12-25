@@ -4,6 +4,7 @@ import { hasAccess } from "./access.ts";
 import type {
   ActionFormScreenDefinition,
   EditLayout,
+  EditRelatedListSection,
   EditSectionSpec,
   EntityEditScreenDefinition,
   EntityListScreenDefinition,
@@ -22,7 +23,8 @@ type RoleCan = {
 
 // A relatedList section runs its own query; a caller whose roles cannot execute that query would
 // see a tab that only ever errors, so the section is removed from the role's schema. Likewise a
-// drag grip (arrange) or undo button whose write the caller is not allowed to run.
+// drag grip (arrange), undo button or inline select (cell, header badge) whose write the caller is
+// not allowed to run.
 export function stripUnreadableRelatedLists(
   schema: AppSchema,
   roles: readonly string[],
@@ -55,9 +57,9 @@ function stripFeature(feature: FeatureSchema, can: RoleCan): FeatureSchema {
 function stripScreen(screen: ScreenDefinition, can: RoleCan): ScreenDefinition {
   switch (screen.type) {
     case "projectionDetail":
-      return stripProjectionDetail(screen, can.query);
+      return stripProjectionDetail(screen, can);
     case "entityEdit":
-      return stripEntityEdit(screen, can.query);
+      return stripEntityEdit(screen, can);
     case "entityList":
       return stripExpandableRow(screen, can);
     case "actionForm":
@@ -74,10 +76,11 @@ function stripExpandableRow(screen: EntityListScreenDefinition, can: RoleCan): S
     const { expandableRow: _removed, ...rest } = screen;
     return rest;
   }
-  if (expandableRow.arrange === undefined || can.write(expandableRow.arrange.handler)) {
-    return screen;
+  const editable = stripColumnEdits(expandableRow, can);
+  if (editable.arrange === undefined || can.write(editable.arrange.handler)) {
+    return editable === expandableRow ? screen : { ...screen, expandableRow: editable };
   }
-  const { arrange: _removed, ...rest } = expandableRow;
+  const { arrange: _removed, ...rest } = editable;
   return { ...screen, expandableRow: rest };
 }
 
@@ -87,35 +90,70 @@ function stripUndo(screen: ActionFormScreenDefinition, can: RoleCan): ScreenDefi
   return rest;
 }
 
-function stripEntityEdit(
-  screen: EntityEditScreenDefinition,
-  canRun: (qn: string) => boolean,
-): ScreenDefinition {
-  const { layout } = stripLayout(screen.layout, canRun);
+function stripEntityEdit(screen: EntityEditScreenDefinition, can: RoleCan): ScreenDefinition {
+  const { layout } = stripLayout(screen.layout, can);
   return layout === screen.layout ? screen : { ...screen, layout };
 }
 
 function stripProjectionDetail(
   screen: ProjectionDetailScreenDefinition,
-  canRun: (qn: string) => boolean,
+  can: RoleCan,
 ): ScreenDefinition {
-  const { layout, removedIds } = stripLayout(screen.layout, canRun);
-  if (layout === screen.layout) return screen;
+  const { layout, removedIds } = stripLayout(screen.layout, can);
+  const header = stripStatusEdit(screen.header, can);
+  if (layout === screen.layout && header === screen.header) return screen;
   const metrics = screen.metrics?.map((metric) => stripDeadTabNavigate(metric, removedIds));
-  return { ...screen, layout, ...(metrics !== undefined && { metrics }) };
+  return {
+    ...screen,
+    layout,
+    ...(header !== undefined && { header }),
+    ...(metrics !== undefined && { metrics }),
+  };
+}
+
+function stripStatusEdit(
+  header: ProjectionDetailScreenDefinition["header"],
+  can: RoleCan,
+): ProjectionDetailScreenDefinition["header"] {
+  if (header?.statusEdit === undefined || can.write(header.statusEdit.handler)) return header;
+  const { statusEdit: _removed, ...rest } = header;
+  return rest;
+}
+
+function stripColumnEdits<TSection extends Pick<EditRelatedListSection, "columns">>(
+  section: TSection,
+  can: RoleCan,
+): TSection {
+  let changed = false;
+  const columns = section.columns.map((column) => {
+    if (typeof column === "string" || column.edit === undefined || can.write(column.edit.handler)) {
+      return column;
+    }
+    changed = true;
+    const { edit: _removed, ...rest } = column;
+    return rest;
+  });
+  return changed ? { ...section, columns } : section;
 }
 
 function stripLayout(
   layout: EditLayout,
-  canRun: (qn: string) => boolean,
+  can: RoleCan,
 ): { readonly layout: EditLayout; readonly removedIds: readonly string[] } {
   const removedIds: string[] = [];
-  const sections = layout.sections.filter((section) => {
-    if (!isUnrunnableRelatedList(section, canRun)) return true;
-    if (section.id !== undefined) removedIds.push(section.id);
-    return false;
+  let changed = false;
+  const sections = layout.sections.flatMap((section): EditSectionSpec[] => {
+    if (isUnrunnableRelatedList(section, can.query)) {
+      changed = true;
+      if (section.id !== undefined) removedIds.push(section.id);
+      return [];
+    }
+    if (section.kind !== "relatedList") return [section];
+    const next = stripColumnEdits(section, can);
+    if (next !== section) changed = true;
+    return [next];
   });
-  if (sections.length === layout.sections.length) return { layout, removedIds };
+  if (!changed) return { layout, removedIds };
   return { layout: { ...layout, sections }, removedIds };
 }
 

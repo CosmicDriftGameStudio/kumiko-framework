@@ -11,6 +11,7 @@ import type {
 import { bootRuleError } from "./boot-rule.ts";
 import { validateListRowGuidance } from "./list-row-guidance.ts";
 import { screenPlace } from "./place.ts";
+import { isRowClickAction } from "./screens-actions.ts";
 import { validateDashboardChartDisplay } from "./screens-dashboard-chart.ts";
 import {
   validateDashboardPanelLink,
@@ -26,6 +27,7 @@ import {
 } from "./screens-dashboard-panel-options.ts";
 import { DASHBOARD_RULES } from "./screens-dashboard-rules.ts";
 import type { ScreenValidationContext } from "./screens-kind-shared.ts";
+import { listActionSite, validateListActionTargets } from "./screens-list-actions.ts";
 import { validateColumnRendererForm } from "./screens-lists.ts";
 import {
   assertRefTargetRegistered,
@@ -125,7 +127,7 @@ export function validateDashboardQueryPanel(
   if (panel.kind === "stat") validateStatPanel(where, panel);
   validateDashboardPanelVisibleWhen(panelWhere, panel.visibleWhen);
   if (panel.kind === "chart") validateDashboardChartDisplay(site, panel);
-  if (panel.kind === "list") validateListPanel(site, panel, ctx.featureMap);
+  if (panel.kind === "list") validateListPanel(ctx, site, panel);
 }
 
 function validateStatPanel(
@@ -145,12 +147,34 @@ function validateStatPanel(
   );
 }
 
-function validateListPanel(
+function validateListPanelRowActions(
+  ctx: ScreenValidationContext,
   site: ScreenSite<"dashboard">,
   panel: Extract<DashboardQueryPanel, { readonly kind: "list" }>,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
+): void {
+  const listSite = listActionSite(
+    site,
+    undefined,
+    `Screen "${site.screenId}" (dashboard) list-panel "${panel.id}"`,
+  );
+  for (const action of panel.rowActions ?? []) {
+    if (isRowClickAction(action)) {
+      throw bootRuleError(DASHBOARD_RULES.actionRowClick, {
+        message: `${site.where} list-panel "${panel.id}" rowAction "${action.id}" sets rowClick: true — link the rows with rowLink instead.`,
+      });
+    }
+    validateListActionTargets(ctx, listSite, action, { actionLabel: "rowAction" });
+  }
+}
+
+function validateListPanel(
+  ctx: ScreenValidationContext,
+  site: ScreenSite<"dashboard">,
+  panel: Extract<DashboardQueryPanel, { readonly kind: "list" }>,
 ): void {
   const { featureName } = site;
+  const { featureMap } = ctx;
+  validateListPanelRowActions(ctx, site, panel);
   const context = `${site.where} list-panel "${panel.id}"`;
   validateStatIconKey(`${site.where} list "${panel.id}"`, panel.iconKey);
   validateDashboardPanelLink(`${context} footerLink`, panel.footerLink, featureName, featureMap);

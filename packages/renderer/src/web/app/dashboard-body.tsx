@@ -56,6 +56,7 @@
 import type {
   DashboardPanelDefinition,
   DashboardPanelSpan,
+  DashboardScreenDefinition,
   DashboardScreenPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
@@ -74,6 +75,7 @@ import {
 import { PageSection } from "../primitives/layout.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { ChartPanelBody } from "./dashboard-chart-panel.tsx";
+import { DashboardEmptyStartGate } from "./dashboard-empty-start.tsx";
 import {
   buildScopeBadge,
   type DashboardHeaderModel,
@@ -235,6 +237,21 @@ function PanelBody({
   );
 }
 
+function isLonePrimaryNavigation(
+  screen: DashboardScreenDefinition,
+  recordActions: readonly unknown[] | undefined,
+): boolean {
+  const [action, ...others] = screen.headerNavigation ?? [];
+  return (
+    action !== undefined &&
+    others.length === 0 &&
+    action.style === "primary" &&
+    action.icon !== undefined &&
+    screen.headerActions === undefined &&
+    (recordActions?.length ?? 0) === 0
+  );
+}
+
 function renderDashboardPanel(
   panel: DashboardPanelDefinition,
   featureName: string,
@@ -302,7 +319,7 @@ export function WebDashboardBody({
   const nav = useNav();
   const headerSlotAvailable = usePageHeaderSlotAvailable();
   const headerCompactContext = usePageHeaderCompact();
-  const { formatLongDate } = useDashboardFormats();
+  const { formatLongDate, formatWeekdayDate } = useDashboardFormats();
   const belowSm = useIsBelowSmViewport();
 
   const params = useDashboardScreenParams(screen, effectiveTranslate, nav);
@@ -328,7 +345,9 @@ export function WebDashboardBody({
     );
   }
 
-  const usesPageHeaderSlot = headerSlotAvailable;
+  const screenTitle = screen.showTitle === true ? t(screenTitleKey(screen.id)) : undefined;
+  // A phone keeps a screen's own title as the body heading; wider, it stands in the shell bar like a list's.
+  const usesPageHeaderSlot = headerSlotAvailable && (screenTitle === undefined || !belowSm);
   // Below sm the compact header has no room for a segmented switch beside the actions.
   const rangeInHeader = screen.timeRange?.placement === "header" && usesPageHeaderSlot && !belowSm;
   const model: DashboardHeaderModel = {
@@ -340,17 +359,22 @@ export function WebDashboardBody({
     headerActions,
     setActionError,
     headerCompactContext,
+    headerSlotAvailable,
     usesPageHeaderSlot,
     recordTitle: recordTitleText(recordRow, params.recordBinding?.titleField),
-    screenTitle: screen.showTitle === true ? t(screenTitleKey(screen.id)) : undefined,
+    screenTitle,
     scopeBadge,
     picker: params.picker,
     rangeControl: rangeInHeader ? null : params.rangeControl,
     loadedAtMs: params.loadedAtMs,
     formatLongDate,
+    formatWeekdayDate,
     belowSm,
   };
   const recordActionsBar = renderHeaderActionsBar(model);
+  // On a phone a lone primary button stands beside the heading as an icon.
+  const actionBesideTitle =
+    belowSm && screenTitle !== undefined && isLonePrimaryNavigation(screen, headerActions);
   const headerActionsBar =
     screen.headerNavigation === undefined &&
     screen.headerActions === undefined &&
@@ -361,9 +385,12 @@ export function WebDashboardBody({
         {rangeInHeader && params.rangeControl}
         {screen.headerNavigation !== undefined && (
           <DashboardHeaderNavigation
+            featureName={featureName}
+            refetchAll={record.queryRuntime.refetchAll}
             screenId={screen.id}
             actions={screen.headerNavigation}
             translate={effectiveTranslate}
+            primaryIconOnly={actionBesideTitle}
           />
         )}
         {screen.headerActions !== undefined && (
@@ -379,38 +406,51 @@ export function WebDashboardBody({
     );
   // The shell header owns the title; the badge and the actions sit in it there.
   const badgeInHeader = scopeBadge !== null && usesPageHeaderSlot;
+  const content = (
+    <>
+      {renderPageHeaderSlot(model, headerActionsBar, badgeInHeader)}
+      {renderHeaderActionReasons(model)}
+      {renderTitleRow(model, headerActionsBar, badgeInHeader, actionBesideTitle)}
+      {renderActionErrorBanner(primitives, actionError)}
+      {renderRecordError(model, recordQuery.error, recordRow, refetchRecord)}
+      {renderDescriptionAndNotice(model, description)}
+      <VisibilityQueryContext.Provider value={visibility.gateResultsWithPending}>
+        <VisibilityGateQueries
+          gates={visibility.visibilityGates}
+          onResult={visibility.gateResults.report}
+          onForget={visibility.gateResults.forget}
+        />
+        <DashboardPanelGrid
+          layout={screen.layout}
+          sideWidth={screen.sideWidth}
+          panels={panelsInNarrowOrder(screen.panels, belowSm)}
+          belowSm={belowSm}
+          renderPanel={(panel) =>
+            renderDashboardPanel(panel, featureName, screen.id, screenParams, effectiveTranslate)
+          }
+        />
+      </VisibilityQueryContext.Provider>
+    </>
+  );
   return (
     <PanelLoadedContext.Provider value={params.reportLoaded}>
       <DashboardQueryContext.Provider value={record.queryRuntime}>
         <PageSection className="flex flex-col gap-4" testId={`dashboard-${screen.id}`}>
-          {renderPageHeaderSlot(model, headerActionsBar, badgeInHeader)}
-          {renderHeaderActionReasons(model)}
-          {renderTitleRow(model, headerActionsBar, badgeInHeader)}
-          {renderActionErrorBanner(primitives, actionError)}
-          {renderRecordError(model, recordQuery.error, recordRow, refetchRecord)}
-          {renderDescriptionAndNotice(model, description)}
-          <VisibilityQueryContext.Provider value={visibility.gateResultsWithPending}>
-            <VisibilityGateQueries
-              gates={visibility.visibilityGates}
-              onResult={visibility.gateResults.report}
-              onForget={visibility.gateResults.forget}
-            />
-            <DashboardPanelGrid
-              layout={screen.layout}
-              sideWidth={screen.sideWidth}
-              panels={panelsInNarrowOrder(screen.panels, belowSm)}
-              belowSm={belowSm}
-              renderPanel={(panel) =>
-                renderDashboardPanel(
-                  panel,
-                  featureName,
-                  screen.id,
-                  screenParams,
-                  effectiveTranslate,
-                )
-              }
-            />
-          </VisibilityQueryContext.Provider>
+          {screen.emptyStart === undefined ? (
+            content
+          ) : (
+            <DashboardEmptyStartGate
+              emptyStart={screen.emptyStart}
+              featureName={featureName}
+              screenId={screen.id}
+              screenTitle={screenTitle}
+              headerSlotAvailable={headerSlotAvailable}
+              titleInBar={usesPageHeaderSlot}
+              translate={effectiveTranslate}
+            >
+              {content}
+            </DashboardEmptyStartGate>
+          )}
         </PageSection>
       </DashboardQueryContext.Provider>
     </PanelLoadedContext.Provider>

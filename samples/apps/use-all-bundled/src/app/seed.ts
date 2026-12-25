@@ -17,7 +17,10 @@ import {
   tagEntity,
 } from "@cosmicdrift/kumiko-bundled-features/tags";
 import { seedTextBlock } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
+import {
+  seedTenant,
+  seedTenantMembership,
+} from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import {
   tierAssignmentAggregateId,
   tierAssignmentEntity,
@@ -152,6 +155,10 @@ async function seedTagsAndNotes(
     { id: DEMO_NOTE_ID, title: "Refactor auth flow" },
     { title: "Q3 budget review" },
     { title: "Landing page copy" },
+    // Six notes, so the note list is long enough to offer a search.
+    { title: "Onboarding checklist" },
+    { title: "Release retrospective" },
+    { title: "Vendor shortlist" },
   ];
   const noteIds: string[] = [];
   for (const n of notes) {
@@ -411,6 +418,12 @@ export const seedScreenshotData: SeedFn = async (stack) => {
   // with a realistic seed count instead of needing hundreds of rows.
   await seedTierAssignment(stack.db, devTenant, "free", devAdminId);
   await seedTierAssignment(stack.db, betaTenant, "pro", devAdminId);
+
+  // Further tenants without members or tier, so the tenant-cap-list is long enough to offer a search.
+  for (const name of ["Gamma Workshop", "Delta Studio", "Epsilon Labs", "Zeta Bakery"]) {
+    const key = name.toLowerCase().replace(" ", "-");
+    await seedTenant(stack.db, { id: generateId() as TenantId, key, name });
+  }
 
   // Push the dev tenant's "notes" cap past its free-tier limit (10) so the
   // my-caps/platform-tenant-caps cards screenshot shows the danger tone

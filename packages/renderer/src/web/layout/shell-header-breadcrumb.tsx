@@ -25,10 +25,12 @@ export function useHeaderRoute({
   appSchema,
   user,
   allowedNavQns,
+  navInBar,
 }: {
   readonly appSchema: AppSchema;
   readonly user: { readonly id: string; readonly roles: readonly string[] } | undefined;
   readonly allowedNavQns: ReadonlySet<string> | undefined;
+  readonly navInBar: boolean;
 }) {
   const nav = useNav();
   const t = useTranslation();
@@ -87,29 +89,46 @@ export function useHeaderRoute({
   // The screen's own title block is the h1, so the bar names the list the record belongs to. It is
   // picked from the nav crumbs, not from visibleCrumbs: a record title inserted there must not
   // take the parent's place.
-  // Phone: only "‹ parent", never the screen's own title (the body shows it). Desktop: "parent › record title".
+  // The body shows the title, so the bar offers "‹ parent"; a phone shows the record's short title instead.
   // A screen that draws its own breadcrumb hides the bar's crumbs, but its parent link stays.
   const titleCrumbs = standInUntitled ? undefined : crumbs;
   const parentCrumb = titleCrumbs?.at(-2);
   // A record's short title replaces the "‹ parent" link on the phone; going back is the gesture or menu.
   const phoneRecordTitle = slot?.narrowRecordTitle ?? recordTitle;
   const phoneShowsRecordTitle = bodyTitle && compact && phoneRecordTitle !== undefined;
-  const parentOnly = bodyTitle && compact && parentCrumb !== undefined && !phoneShowsRecordTitle;
+  const parentOnly = bodyTitle && parentCrumb !== undefined && !phoneShowsRecordTitle;
+  // The bottom bar leaves no drawer to go back through, so the record title gets an arrow.
+  const backCrumb = phoneShowsRecordTitle && navInBar ? parentCrumb : undefined;
   const bodyTitleCrumbs = (): readonly BreadcrumbCrumb[] => {
     if (phoneShowsRecordTitle) return [{ label: phoneRecordTitle }];
-    if (compact) return parentCrumb === undefined ? [] : [parentCrumb];
-    const ownTitle = recordTitle ?? titleCrumbs?.at(-1)?.label;
-    return [
-      ...(parentCrumb === undefined ? [] : [parentCrumb]),
-      ...(ownTitle === undefined ? [] : [{ label: ownTitle }]),
-    ];
+    return parentCrumb === undefined ? [] : [parentCrumb];
   };
   return {
     screenType,
     crumbs: bodyTitle ? bodyTitleCrumbs() : visibleCrumbs,
     parentOnly,
+    backCrumb,
     bodyTitle,
   };
+}
+
+export function ShellBackArrow({ crumb }: { readonly crumb: BreadcrumbCrumb }): ReactNode {
+  const nav = useNav();
+  const screenId = crumb.screenId;
+  if (screenId === undefined) return null;
+  return (
+    <BreadcrumbLink
+      href="#"
+      aria-label={crumb.label}
+      className="-me-3 flex size-11 shrink-0 items-center justify-center rounded-md text-foreground"
+      onClick={(e) => {
+        e.preventDefault();
+        nav.navigate({ screenId });
+      }}
+    >
+      <ChevronLeft className="size-5" aria-hidden="true" />
+    </BreadcrumbLink>
+  );
 }
 
 // The bar's breadcrumb: only the page title truncates, parents stay whole and leave when the space is too narrow.
@@ -135,16 +154,14 @@ export function ShellBreadcrumb({
           href="#"
           className={cn(
             "whitespace-nowrap text-foreground-secondary",
-            parentOnly && "text-[17px] font-semibold text-foreground",
+            parentOnly && "inline-flex items-center gap-1 text-base",
           )}
           onClick={(e) => {
             e.preventDefault();
             nav.navigate({ screenId });
           }}
         >
-          {parentOnly && (
-            <ChevronLeft className="me-0.5 inline size-4 align-text-bottom" aria-hidden="true" />
-          )}
+          {parentOnly && <ChevronLeft className="-ms-1 size-4 shrink-0" aria-hidden="true" />}
           {crumb.label}
         </BreadcrumbLink>
       );

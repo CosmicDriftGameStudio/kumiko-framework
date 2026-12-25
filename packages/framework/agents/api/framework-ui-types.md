@@ -62,6 +62,11 @@ const WRITE_FORM_SECTION_ENTITY: "__write-form-section__"; // Pseudo-entity for 
 ## Types
 
 ```ts
+type ActionFormFillOnChange = {
+  query: string; // Qualified query name, run once every value picked by `params` is filled in.
+  params: RowFieldExtractor;
+  fields: Readonly<Record<string, string>>; // Form field to the result key filling it.
+};
 type ActionFormFooterAction = {
   id: string; // Stable id (kebab-case), used for the test id.
   label: string; // i18n key.
@@ -69,11 +74,22 @@ type ActionFormFooterAction = {
   variant?: "primary" | "secondary" | "danger"; // Button style.
   patch: Readonly<Record<string, string | number | boolean | null>>; // Form values set before the submit.
 };
+type ActionFormFormLink = {
+  prompt?: string; // i18n key of the text before the link.
+  label: string; // i18n key of the link text.
+  screen: string; // Short id of a screen in the same feature that opens without a record id.
+};
 type ActionFormLoad = {
   query: string; // Query QN that returns the record.
   idParam?: string; // Payload key carrying the record id (default "id").
   singleton?: boolean; // The query picks the row from the caller's tenant/session context, so the form loads without a record id and the query is called WITHOUT `idParam` (same semantics as `ProjectionDetailScreenDefinition.singleton`).
   passPrefill?: boolean; // Sends the values the form is opened with, from a drawer (row-action params, e.g. `vehicleId`) or a navigation handoff (e.g. an assistant step's values), in the load payload next to `idParam`, so the query can pre-fill for the chosen item.
+};
+type ActionFormMailto = {
+  to: string; // Form field holding the single recipient address (may be hidden in the layout).
+  subject: string;
+  body: string;
+  confirmFields?: string[]; // Fields of the layout shown only in the "did you send it?" dialog, not in the form.
 };
 type ActionFormPreview = { // Preview panel above the submit button: runs a query over the current form values and shows what the submit would do.
   query: string; // Query QN.
@@ -234,6 +250,11 @@ type DashboardDateParam = { // Epoch ms, rendered as a medium date in the user t
   kind: "date";
   atMs: number;
 };
+type DashboardEmptyStart = { // What the dashboard shows while `query` answers no rows: a heading and its buttons, no header actions and no panels.
+  query: string; // Query (QN) answering `{ rows, total?
+  title: string; // i18n key of the heading.
+  actions: [ DashboardNavigateAction ] | [ DashboardNavigateAction, DashboardNavigateAction ]; // The first one is drawn as the primary button.
+};
 type DashboardFeedPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState & DashboardPanelGate & DashboardPanelNarrow & {
   kind: "feed";
   id: string;
@@ -283,7 +304,9 @@ type DashboardListPanel = DashboardPanelQueryOptions & DashboardPanelEmptyState 
   rowToneMarker?: DashboardListRowToneMarker; // How `rowToneField` marks a table row from `sm` up: "bar" (default) draws a stripe at the left edge, "dot" a small dot in front of the first cell.
   icon?: PlatformComponent; // Icon left of the one-line phone variant (`narrow.layout: "line"`); not drawn from `sm` up.
   iconKey?: NavIconKey; // Neutral icon key for the same place as `icon`; used when `icon` is not set, and the only icon a native shell draws (left of the panel heading).
-  showHeader?: boolean; // `false` drops the column header row; default true.
+  showHeader?: boolean; // `false` leaves the column header row to screen readers only, stacks the cells on the phone, sets the first column bold and gives full-width panels equal column widths; default true.
+  rowActions?: RowAction[]; // Buttons at the end of each row, same shape as list `rowActions`.
+  collapsedByDefault?: true; // The panel starts closed: only its heading with the row count, opened by a button.
   footnote?: string; // i18n key, a muted note drawn below the table (like `ListFootnote` on lists).
   subtitle?: string; // i18n key, a line under `label`; with `showTotal` it stands before the count.
   subtitlePlacement?: "below" | "aside"; // "below" puts the subtitle in a line under the title; "aside" puts it as muted text right of the title in the same line.
@@ -299,7 +322,7 @@ type DashboardMoneyParam = { // Minor units (like Money fields), formatted with 
   amountMinor: number;
   currency: string;
 };
-type DashboardNavigateAction = Extract<ToolbarAction, { kind: "navigate"; }>; // A header link without a record: navigates to a screen, optionally locked like a toolbar action (`disabled` plus `disabledReason`).
+type DashboardNavigateAction = Extract<ToolbarAction, { kind: "navigate" | "drawer"; }>; // A header button without a record: navigates to a screen or opens an actionForm in a drawer, optionally locked like a toolbar action (`disabled` plus `disabledReason`).
 type DashboardPanelColumn = "side" | "top"; // "top" spans both columns above the main and side column, in declared order.
 type DashboardPanelDefinition = DashboardStatPanel | DashboardStatGroupPanel | DashboardChartPanel | DashboardListPanel | DashboardFeedPanel | DashboardProgressListPanel | DashboardTextPanel | DashboardCustomPanel | DashboardScreenPanel;
 type DashboardPanelEmptyState = {
@@ -357,14 +380,15 @@ type DashboardScreenDefinition = ScreenFrame & {
   sideWidth?: "wide"; // Only with `layout: "main-side"`: "wide" gives the side column 2/5 of the width (main 3/5) instead of 1/3.
   record?: DashboardRecordBinding; // Binds the dashboard to one record via a URL search param, see DashboardRecordBinding.
   actions?: RowAction[]; // Header actions on the bound record (writeHandler, navigate, clientAction).
-  headerNavigation?: DashboardNavigateAction[]; // Header buttons that only navigate and need no `record`; a `disabled` query gate reads the screen's own queries.
+  headerNavigation?: DashboardNavigateAction[]; // Header buttons that need no `record` (navigate or drawer); a `disabled` query gate reads the screen's own queries.
   headerActions?: DashboardHeaderCsvAction[]; // CSV download buttons at the right of the header, next to `actions` and `headerNavigation`.
   refresh?: DashboardRefresh;
   filter?: DashboardFilterDefinition;
   timeRange?: DashboardTimeRangeDefinition; // Segmented control in the toolbar; the value lives in URL search param `id` and is merged into EVERY panel query (also ignoreScreenFilter ones).
   scope?: DashboardScopeDefinition; // Marks the screen as spanning more than the caller's own scope.
-  showUpdatedAt?: boolean; // Show today's date (server clock, weekday and day, no time) in the top bar next to the title; hidden below `sm`.
+  showUpdatedAt?: boolean; // Show today's date (weekday and day, no time): next to the heading with `showTitle`, else in the top bar where it is hidden below `sm`.
   showTitle?: boolean; // Show the screen title (`screen:<id>.title`) as the page heading, with `headerSubtitle` directly below it.
+  emptyStart?: DashboardEmptyStart; // First-run state, see DashboardEmptyStart.
   slots?: ScreenSlots;
 };
 type DashboardScreenPanel = DashboardPanelNarrow & {
@@ -512,7 +536,9 @@ type EditExtensionSection = EditSectionShared & {
   countField?: string; // Record field rendered as a count badge in the tab label when the enclosing `EditLayout.mode` is "tabs" (e.g. an open-items counter).
   actions?: RowAction[]; // Rendered top-right in the section's Card title row — same navigate/drawer/writeHandler dispatch as `ProjectionDetailScreenDefinition.actions`, evaluated against the same record.
 };
-type EditFieldsSection = EditFieldsSectionBase & ({ fields: EditFieldSpec[]; } | { groups: EditFieldGroup[]; }); // Either a flat `fields` grid or titled `groups` cards, never both: the groups branch has no `fields` key, so a raw `.fields` read on a section does not compile — use `sectionFieldSpecs`.
+type EditFieldsSection = EditFieldsSectionBase & ({ fields: EditFieldSpec[]; } | { groups: EditFieldGroup[]; }) & { // Either a flat `fields` grid or titled `groups` cards, never both: the groups branch has no `fields` key, so a raw `.fields` read on a section does not compile — use `sectionFieldSpecs`.
+  collapsed?: true; // Starts closed behind its title; keyboard-operable.
+};
 type EditLayout = {
   sections: EditSectionSpec[];
   width?: FormWidth; // Default "4xl" (a centered column, narrower than list chrome), unless the app overrides it via `createKumikoApp({ screenWidth })`.
@@ -620,6 +646,10 @@ type FieldBadge = // Pill next to a field label: a fixed i18n `label`, or the te
     tone: SelectOptionTone;
   }
 ;
+type FieldDateQuickChoice = {
+  label: string; // i18n key (falls back to the literal) of the chip.
+  addDays: number; // Whole days from today; negative is the past.
+};
 type FieldFillAction = {
   label: string; // i18n key (falls back to the literal) of the button label.
   query: string; // Qualified query name, run with the current form values picked by `params`.
@@ -630,6 +660,10 @@ type FieldFillAction = {
 };
 type FieldIconKey = "mail" | "lock" | "hash" | "search" | "user" | "phone" | "calendar" | "link" | "tag" | "building" | "globe" | "key" | "map-pin";
 type FieldRenderer = PlatformComponent | string | FormatSpec;
+type FieldTextChip = {
+  label: string; // i18n key (falls back to the literal) of the chip.
+  text: string; // i18n key (falls back to the literal) of the text written into the field.
+};
 type FieldTextRef = // A label or help text: an i18n key, a key whose `{placeholder}`s are filled from form values (`params` maps each placeholder to the name of a form field, hidden fields count), or a key picked by the current value of another form field (`byField`): `keys[value]`, else `otherwise`.
   | string
   | {
@@ -792,6 +826,16 @@ type RecordHeaderSubtitlePart =
     prefix?: string; // i18n key of a text before the value ("Owner "); it stays plain text, a `navigate` link covers only the value.
   }
 ;
+type RecordNextStepSpec = { // Emphasized box under the record header: what to do next, when, and whom to call.
+  field: string; // Record field holding the headline; without a value the whole left side drops out.
+  dueField?: string; // Date or timestamp field shown as a due pill: overdue (red), today (amber), else the day.
+  noteField?: string;
+  contact?: {
+    fields: string[]; // Record fields joined with ", " as the small title ("Name, Role").
+    phoneField?: string; // Telephone number, drawn large as a `tel:` link.
+    action?: RecordGuidanceAction;
+  };
+};
 type RecordNotice = {
   title: string;
   i18nKey?: string; // i18n key of the title; the client translates it with `params`, `title` stays the fallback for a missing key.

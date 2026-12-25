@@ -100,6 +100,42 @@ describe("invite routes", () => {
   });
 });
 
+describe("signup link info", () => {
+  const signup = {
+    requestHandler: "auth-email-password:write:signup-request",
+    confirmHandler: "auth-email-password:write:signup-confirm",
+  };
+  const infoHandler = "auth-email-password:query:signup-link-info";
+
+  function infoRoute(config: Partial<AuthRoutesConfig>) {
+    const asked: unknown[] = [];
+    const query = async (_type: unknown, payload: unknown) => {
+      asked.push(payload);
+      return {};
+    };
+    const app = authApp(config, stubDispatcher({ query }));
+    return { asked, info: (body: unknown) => post(app, "/api/auth/signup-link-info", body) };
+  }
+
+  test("is 429 after the IP's cap, before dispatching", async () => {
+    const loginRateLimit = createInMemoryLoginRateLimiter(2, 60_000);
+    const { asked, info } = infoRoute({ signup: { ...signup, infoHandler }, loginRateLimit });
+    const answers = await answersInTurn(Array(3).fill(() => info({ token: "t" })));
+    expect(answers).toEqual(["200", "200", "429 rate_limited"]);
+    expect(asked).toHaveLength(2);
+  });
+
+  test("is 400 without a token, and 404 without an infoHandler", async () => {
+    const mounted = infoRoute({ signup: { ...signup, infoHandler } });
+    expect((await mounted.info({})).status).toBe(400);
+    expect((await infoRoute({ signup }).info({ token: "t" })).status).toBe(404);
+  });
+
+  test("is reachable without a session", () => {
+    expect(PUBLIC_API_PATHS).toContain("/api/auth/signup-link-info");
+  });
+});
+
 describe("login link", () => {
   const requestHandler = "auth-email-password:write:request-login-link";
   const infoHandler = "auth-email-password:query:login-link-info";

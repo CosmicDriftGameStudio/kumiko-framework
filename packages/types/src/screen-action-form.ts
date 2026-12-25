@@ -2,6 +2,7 @@ import type { FormFieldDefinition, SelectOptionTone } from "./fields.ts";
 import type { IconKey } from "./nav-icon.ts";
 import type { ScreenFillHeight, ScreenFrame, ScreenSlots } from "./screen.ts";
 import type { EditLayout, FieldTextRef } from "./screen-entity-edit.ts";
+import type { RowFieldExtractor } from "./screen-entity-list.ts";
 
 // --- actionForm ---
 
@@ -170,6 +171,12 @@ export type ActionFormScreenDefinition = ScreenFrame &
      *  kept, typed values cleared). Only applies while the screen stays put,
      *  i.e. without `redirect`. */
     readonly resetOnSuccess?: boolean;
+    /** Fills fields from a query whenever a field named in its `params` changes. */
+    readonly fillOnChange?: ActionFormFillOnChange;
+    /** Sends the form's text through the user's own mail program before the handler saves it. */
+    readonly mailto?: ActionFormMailto;
+    /** A line with a link to another screen under the form. */
+    readonly formLink?: ActionFormFormLink;
     /** Load the initial values from a query. The record id comes from the route
      *  (or the drawer row id) and is sent as `{ [idParam]: id }`; the result,
      *  picked to `fields`, becomes the initial values. Turns URL prefill off:
@@ -194,6 +201,32 @@ export type ActionFormScreenDefinition = ScreenFrame &
     readonly listScreenId?: string;
     readonly slots?: ScreenSlots;
   };
+
+export type ActionFormFillOnChange = {
+  /** Qualified query name, run once every value picked by `params` is filled in. */
+  readonly query: string;
+  readonly params: RowFieldExtractor;
+  /** Form field to the result key filling it. A field the user edited is not overwritten without asking. */
+  readonly fields: Readonly<Record<string, string>>;
+};
+
+export type ActionFormMailto = {
+  /** Form field holding the single recipient address (may be hidden in the layout). */
+  readonly to: string;
+  readonly subject: string;
+  readonly body: string;
+  /** Fields of the layout shown only in the "did you send it?" dialog, not in the form. */
+  readonly confirmFields?: readonly string[];
+};
+
+export type ActionFormFormLink = {
+  /** i18n key of the text before the link. */
+  readonly prompt?: string;
+  /** i18n key of the link text. */
+  readonly label: string;
+  /** Short id of a screen in the same feature that opens without a record id. */
+  readonly screen: string;
+};
 
 export type ActionFormFooterAction = {
   /** Stable id (kebab-case), used for the test id. */

@@ -23,6 +23,8 @@ import { findAuthUserAsCaller } from "./token-request-handler.ts";
 
 const LoginLinkInfoSchema = z.object({
   token: z.string().min(1).max(512),
+  // Set by the public route from the visitor's session, never taken from the client.
+  signedInUserId: z.string().optional(),
 });
 
 // "expired" stands for used, expired, replaced and unknown alike.
@@ -34,6 +36,8 @@ export type LoginLinkInfoData =
       /** ISO instant until which the link works. */
       readonly expiresAt: string;
       readonly reasonKey: string;
+      /** The page redeems the link while loading, without a click. */
+      readonly redeemOnOpen?: true;
     }
   | {
       readonly state: "expired";
@@ -85,12 +89,17 @@ export function createLoginLinkInfoQuery(opts: LoginLinkOptions) {
       }
 
       const accountName = await readAccountName(ctx, owner);
+      // Signed in as someone else: opening the link must not switch accounts without a click.
+      const { signedInUserId } = query.payload;
+      const redeemOnOpen =
+        grant.redeemOnOpen && (signedInUserId === undefined || signedInUserId === grant.userId);
       return {
         state: "valid",
         ...appName,
         ...(accountName !== undefined && { accountName }),
         expiresAt: Temporal.Instant.fromEpochMilliseconds(grant.expiresAtMs).toString(),
         reasonKey,
+        ...(redeemOnOpen && { redeemOnOpen: true as const }),
       };
     },
   });

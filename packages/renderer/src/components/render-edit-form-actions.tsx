@@ -9,6 +9,7 @@ import { SUBMIT_LABEL_PROP } from "../submit-label-prop.ts";
 import { EditSlotMount } from "./edit-mounts.tsx";
 import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
 import { isSubmitBlockedByLayoutCondition, resolveExtensionEntityId } from "./render-edit-logic.ts";
+import { MailtoActions } from "./render-edit-mailto.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import type { RenderEditState } from "./use-render-edit-state.ts";
 
@@ -180,7 +181,7 @@ function fieldsBlockingSubmit<TValues extends FormValues, TCtx>({
   return blocking;
 }
 
-function rootFieldName(path: string): string {
+export function rootFieldName(path: string): string {
   return path.split(".")[0] ?? path;
 }
 
@@ -245,6 +246,16 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
 ): ReactNode {
   const { props, state } = model.engine;
   const { Button } = state.primitives;
+  if (model.footer.showSubmit && props.mailto !== undefined) {
+    return (
+      <MailtoActions
+        {...{ [STICKY_PRIMARY_ACTION_PROP]: true }}
+        model={model}
+        mailto={props.mailto}
+        disabled={isSubmitDisabled(model, blockedFieldCount)}
+      />
+    );
+  }
   return (
     model.footer.showSubmit && (
       <Button

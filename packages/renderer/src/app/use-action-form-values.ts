@@ -1,6 +1,8 @@
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useMemo } from "react";
 import { withDerivedValues } from "../components/form-derivation-patch.ts";
+import { useOptionalCurrentUser } from "../current-user.tsx";
+import { useOptionalTimeZone } from "../i18n.tsx";
 import {
   actionFormSubmittableFields,
   synthesizeActionFormEntity,
@@ -12,8 +14,9 @@ import {
   resolveActionFormRecordId,
   useActionFormLoad,
 } from "./action-form-support.tsx";
+import { applyEditPrefill } from "./edit-prefill.ts";
 import { mergeSearchParamsIntoInitial } from "./entity-edit-prefill.ts";
-import { layoutFieldNames } from "./layout-fields.ts";
+import { layoutEditFields, layoutFieldNames } from "./layout-fields.ts";
 import { tenantCurrencyMoneyFieldNames, useMoneyCurrencyOverrides } from "./money-currency.ts";
 import { useNav } from "./nav.tsx";
 import { useCarriedReturnInput, useReturnHost } from "./return-to.tsx";
@@ -32,6 +35,8 @@ export function useActionFormValues(
   },
 ) {
   const nav = useNav();
+  const currentUser = useOptionalCurrentUser();
+  const fallbackTimeZone = useOptionalTimeZone();
   const submittableFields = useMemo(() => actionFormSubmittableFields(screen), [screen]);
   const synthEntity = useMemo(
     () => synthesizeActionFormEntity(submittableFields),
@@ -99,7 +104,7 @@ export function useActionFormValues(
             ...(initialOverrides !== undefined && { drawerOverrides: initialOverrides }),
             ...(handoffValues !== undefined && { handoffValues }),
           };
-    return {
+    const seeded = {
       ...mergeSearchParamsIntoInitial(submittableFields, {
         ...prefillSources,
         renderableFields: layoutFieldNames(synthScreen),
@@ -109,7 +114,16 @@ export function useActionFormValues(
       // Typed by the user before a returnTo round trip, so it wins over the record.
       ...carriedInput,
     };
+    // Prefill is for new records; an empty value of a loaded record is deliberate.
+    if (screen.load !== undefined) return seeded;
+    return applyEditPrefill(seeded, layoutEditFields(synthScreen), {
+      now: Date.now(),
+      fallbackTimeZone,
+      user: currentUser,
+    });
   }, [
+    currentUser,
+    fallbackTimeZone,
     carriedInput,
     submittableFields,
     screen.load,

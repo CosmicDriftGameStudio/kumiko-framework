@@ -279,3 +279,12 @@ test.each([
   expect(screen.queryByTestId("row-p1-action-mark") !== null).toBe(drawn);
   expect(screen.queryByTestId("column-actions") !== null).toBe(drawn);
 });
+
+test("a history stands on the page without a card", async () => {
+  mountSection(
+    { entity: "post", display: "history", titleField: "kanal", valueField: "status" },
+    { framedCard: true },
+  );
+  const heading = await screen.findByRole("heading", { name: "Posts" });
+  expect(heading.closest("[data-slot=card]")).toBeNull();
+});

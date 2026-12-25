@@ -9,6 +9,7 @@ import { appendTokenAndReturnTo, resolveAppUrl } from "../magic-link-mail.ts";
 import {
   AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES,
   AUTH_LOGIN_LINK_MAX_TTL_MINUTES,
+  AUTH_LOGIN_LINK_REDEEM_ON_OPEN_MAX_TTL_SECONDS,
 } from "../web/constants.ts";
 import { findAuthUser } from "./token-request-handler.ts";
 
@@ -30,6 +31,9 @@ const IssueLoginLinkSchema = z.object({
   userId: z.uuid(),
   // The link points at the page for this language when appUrl varies by locale.
   locale: z.string().max(35).optional(),
+  // For a server that redirects the person's browser to the link itself. Never for a link that is
+  // sent: a mail scanner opening the page would use it up.
+  redeemOnOpen: z.boolean().optional(),
 });
 
 export type IssueLoginLinkData = {
@@ -58,7 +62,7 @@ export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
         "before it issues a link; the caller is a system identity, not a tenant member.",
     },
     description:
-      "System-only: issues a one-time sign-in link for an existing account and returns the finished URL without sending any mail; the app delivers it itself. A newer link for the same account replaces the older one.",
+      "System-only: issues a one-time sign-in link for an existing account and returns the finished URL without sending any mail; the app delivers it itself. A newer link for the same account replaces the older one; redeem-on-open links replace only each other.",
     handler: async (event, ctx) => {
       if (!ctx.services.redis) {
         return writeFailure(
@@ -74,7 +78,11 @@ export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
 
       const token = generateToken();
       const issuedAt = ctx.tz.now();
-      const expiresAt = issuedAt.add({ seconds: ttlSeconds });
+      const { redeemOnOpen } = event.payload;
+      const linkTtlSeconds = redeemOnOpen
+        ? Math.min(ttlSeconds, AUTH_LOGIN_LINK_REDEEM_ON_OPEN_MAX_TTL_SECONDS)
+        : ttlSeconds;
+      const expiresAt = issuedAt.add({ seconds: linkTtlSeconds });
       await storeLoginLink(ctx.services.redis, {
         token,
         grant: {
@@ -82,8 +90,9 @@ export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
           source: "issued",
           expiresAtMs: expiresAt.epochMilliseconds,
           issuedAtMs: Date.now(),
+          ...(redeemOnOpen && { redeemOnOpen }),
         },
-        ttlSeconds,
+        ttlSeconds: linkTtlSeconds,
       });
 
       const locale = event.payload.locale ?? resolveHandlerMailLocale(ctx, opts.locale) ?? "en";

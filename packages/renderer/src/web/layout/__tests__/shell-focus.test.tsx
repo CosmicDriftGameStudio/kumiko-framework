@@ -53,7 +53,7 @@ describe("shell focus mode", () => {
   test("without a focused screen the shell keeps full nav, toggle and header actions", () => {
     render(<Harness initiallyFocused={false} />);
     expect(document.querySelector('[data-kumiko-layout="focus-rail"]')).toBeNull();
-    screen.getByPlaceholderText("Search navigation…");
+    expect(document.querySelector('[data-kumiko-layout="nav-tree"]')).not.toBeNull();
     screen.getByText("Global action");
     expect(screen.getAllByRole("button", { name: "Toggle sidebar" }).length).toBeGreaterThan(0);
   });
@@ -61,7 +61,7 @@ describe("shell focus mode", () => {
   test("a focused screen leaves an expanded sidebar expanded", () => {
     render(<Harness />);
     expect(document.querySelector('[data-kumiko-layout="focus-rail"]')).toBeNull();
-    screen.getByPlaceholderText("Search navigation…");
+    expect(document.querySelector('[data-kumiko-layout="nav-tree"]')).not.toBeNull();
   });
 
   test("a sidebar the user collapsed stays collapsed across focused and unfocused screens", () => {
@@ -85,7 +85,7 @@ describe("shell focus mode", () => {
     expect(rail?.querySelectorAll("nav > *").length).toBe(2);
     screen.getByRole("link", { name: "Posteingang" });
     screen.getByRole("button", { name: "Bestand" });
-    expect(screen.queryByPlaceholderText("Search navigation…")).toBeNull();
+    expect(document.querySelector('[data-kumiko-layout="nav-tree"]')).toBeNull();
     expect(screen.queryByText("Einheiten")).toBeNull();
     screen.getByText("Global action");
     const header = screen.getByRole("banner");

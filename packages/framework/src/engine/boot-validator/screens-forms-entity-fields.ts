@@ -77,14 +77,19 @@ function validateEmbeddedListSpec(
   assertCardHiddenCellsReadOnly(where, listSpec.cardHiddenCells, listSpec.readOnlyCells);
 }
 
-function validatePrefill(
+export function validatePrefill(
   where: string,
-  fieldDef: EntityField,
+  fieldDef: { readonly type: string },
   prefill: EditFieldObjectSpec["prefill"],
 ): void {
   // skip: no prefill declared
   if (prefill === undefined) return;
   if (prefill.kind === "today") {
+    if (prefill.addDays !== undefined && !Number.isInteger(prefill.addDays)) {
+      throw bootRuleError(FORM_FIELD_RULES.prefillTodayNeedsDate, {
+        message: `${where} prefill "today" addDays must be a whole number.`,
+      });
+    }
     if (fieldDef.type !== "date") {
       throw bootRuleError(FORM_FIELD_RULES.prefillTodayNeedsDate, {
         message: `${where} prefill "today" needs a date field; the field is type "${fieldDef.type}". Use a date field or a different prefill.`,

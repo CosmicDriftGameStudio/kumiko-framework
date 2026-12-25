@@ -97,6 +97,13 @@ describe("projectionDetail", () => {
       "a metric with visibleWhen": metric({ visibleWhen: { field: "tone", eq: "x" } }),
       mobileSummary: detail({ mobileSummary: "line" }),
       "textBlocks on a column": hints(textBlocks),
+      "a next step with contact and action": detail({
+        nextStep: {
+          field: "title",
+          dueField: "line",
+          contact: { fields: ["sub"], action: archive },
+        },
+      }),
       "showHeader false on a plain table": hints({ showHeader: false }),
       "a section width with sectionStyle cards": card({ width: "half" }),
       "a download with a registered query": download("shop:query:order:pdf"),
@@ -146,6 +153,9 @@ describe("projectionDetail", () => {
       },
       "query/output-field-missing": {
         "an unknown summary field": detail({ summary: { field: "ghost" } }),
+        "an unknown nextStep.dueField": detail({
+          nextStep: { field: "title", dueField: "ghost" },
+        }),
         "an unknown steps.subtitleField": detail({
           steps: { field: "steps", subtitleField: "ghost" },
         }),
@@ -178,6 +188,7 @@ describe("projectionDetail", () => {
         "textBlocks metaField that is no column": hints({ ...textBlocks, metaField: "typo" }),
         "textBlocks valueField that is no column": hints({ ...textBlocks, valueField: "typo" }),
         "valueField without textBlocks": hints({ valueField: "body" }),
+        "history without valueField": hints({ display: "history", titleField: "name" }),
         "headerProgress on a field that is no column": hints({
           headerProgress: { field: "typo", equals: true },
         }),

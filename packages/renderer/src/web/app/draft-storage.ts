@@ -6,6 +6,7 @@
 // RenderEdit's `form-draft:query:list` mount-time fallback, so this is only
 // about not losing the draftId on an accidental same-tab reload.
 
+import { MAILTO_DRAFT_PREFIX, mailtoDraftOwnerPrefix } from "../../components/use-mailto-draft.ts";
 import type { DraftStorage } from "../../index.ts";
 
 const KEY_PREFIX = "kumiko:draft-id:";
@@ -49,4 +50,19 @@ export function createBrowserDraftStorage(): DraftStorage {
       }
     },
   };
+}
+
+/** Signing out drops every unsent message; loading a session passes the person's id and drops
+ *  only those of other people. */
+export function clearMailtoDrafts(keepUserId?: string): void {
+  if (typeof sessionStorage === "undefined") return;
+  const kept = keepUserId === undefined ? undefined : keyFor(mailtoDraftOwnerPrefix(keepUserId));
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (!key.startsWith(keyFor(MAILTO_DRAFT_PREFIX))) continue;
+      if (kept === undefined || !key.startsWith(kept)) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // skip: nothing to clean up if storage is unreachable.
+  }
 }

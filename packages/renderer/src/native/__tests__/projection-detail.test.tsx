@@ -292,6 +292,12 @@ const answers: Record<string, unknown> = {
     unpaid: null,
   },
   "contacts:query:privacy-empty:detail": { id: "c-1", email: "" },
+  "contacts:query:next:detail": {
+    id: "c-1",
+    status: "Call back",
+    name: "Maren Petersen",
+    phone: "+49 40 1234",
+  },
   "contacts:query:phased:detail": { id: "c-1", phase: "done" },
   "contacts:query:usage:detail": {
     id: "c-1",
@@ -399,11 +405,29 @@ function expectFollows(first: HTMLElement, later: HTMLElement): void {
 const firstEmailField = () =>
   screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
 
+const nextStepScreen = detailOf(
+  "next-detail",
+  "next",
+  [{ title: "All details", collapsed: true, fields: ["email"] }],
+  { nextStep: { field: "status", contact: { fields: ["name"], phoneField: "phone" } } },
+);
+
 const toAccount = [expect.objectContaining({ screenId: "account-detail", entityId: "c-1" })];
 
 const brand: NativeTheme = { ...COLORS, brandLook: true };
 
 describe("NativeProjectionDetail", () => {
+  test("shows the next-step box with its number and folds a collapsed section", async () => {
+    show(nextStepScreen, { nativePrimitives: true });
+
+    await waitFor(() => screen.getByRole("link", { name: "+49 40 1234" }));
+    screen.getByText("Call back");
+    const header = screen.getByRole("button", { name: /All details/ });
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+  });
+
   test("a subtitle part with a target opens it, the others stay text", async () => {
     const calls = show(linkedSubtitleScreen);
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { fitsShortPage } from "../../../headless/pager-range.ts";
 import { cn } from "../../lib/cn.ts";
 import { InfiniteSentinel, Pager } from "../pager.tsx";
 import { CARD_SURFACE_CLASS, hasSeparateCardRows, isInsideCardFrame } from "./card-frame.ts";
@@ -16,6 +17,7 @@ import type { DataTableModel } from "./use-data-table-state.ts";
 function renderPager(m: DataTableModel): ReactNode {
   const { pager, serverGroups, testId } = m;
   if (pager === undefined || serverGroups !== undefined || pager.total === 0) return undefined;
+  if (fitsShortPage(pager)) return undefined;
   return (
     <Pager
       page={pager.page}
@@ -53,6 +55,7 @@ function renderTableBodyContent(m: DataTableModel): ReactNode {
 }
 
 function showsCountFooter(m: DataTableModel): boolean {
+  if (m.pager !== undefined && fitsShortPage(m.pager)) return false;
   return m.fillsHeight && m.hideCountFooter !== true && !m.isEmpty;
 }
 

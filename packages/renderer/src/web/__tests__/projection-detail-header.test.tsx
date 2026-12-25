@@ -1,6 +1,7 @@
 // Record header: title, subtitle, badges, breadcrumb, slot, column width and place of the actions.
 
 import { describe, expect, test } from "bun:test";
+import { createEntity, createSelectField } from "@cosmicdrift/kumiko-framework/engine";
 import type { ReactNode } from "react";
 import type { FeatureSchema, NavApi } from "../../index.ts";
 import { usePageHeaderSlot } from "../layout/page-header-slot.tsx";
@@ -11,6 +12,7 @@ import {
   detailScreen,
   mountDetail,
   nameSection,
+  ORDER_ID,
   openCustomer,
   order,
   part,
@@ -19,7 +21,18 @@ import {
   twoTabs,
   withSwitchingTabs,
 } from "./_projection-detail-stage.tsx";
-import { cardOf, click, inShell, precedes, screen, waitFor, within } from "./test-utils.tsx";
+import {
+  cardOf,
+  click,
+  fireEvent,
+  inShell,
+  precedes,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+  waitFor,
+  within,
+} from "./test-utils.tsx";
 
 type Header = NonNullable<DetailOverrides["header"]>;
 
@@ -97,6 +110,22 @@ describe("title block", () => {
       },
     );
     await waitFor(() => expect(screen.getByTestId("slot-narrow").textContent).toBe("Request"));
+  });
+});
+
+describe("phone", () => {
+  restoreViewportWidthAfterEach();
+
+  test("the bar names the record once and the main action sits at the bottom edge", async () => {
+    setViewportWidth(390);
+    await mountDetail(
+      { header: { title: "customer" }, actions: [{ ...openCustomer, style: "primary" }] },
+      inShell,
+    );
+    expect(part("title").closest("[class*='max-sm:sr-only']")).not.toBeNull();
+    const button = actionButton("open-customer");
+    expect(button.closest("[class*='max-sm:fixed']")).not.toBeNull();
+    expect(queryPart("actions")?.contains(button) ?? false).toBe(false);
   });
 });
 
@@ -397,5 +426,105 @@ describe("slots.header", () => {
       "[data-kumiko-layout='shell-header'] [data-slot='breadcrumb-item']",
     );
     expect([...crumbs].map((crumb) => crumb.textContent)).toEqual([expect.any(String), lastCrumb]);
+  });
+});
+
+describe("status edit in the header", () => {
+  const statusEdit = { entity: "order", handler: "shop:write:set-state" };
+  const entities = {
+    order: createEntity({
+      name: "order",
+      fields: { state: createSelectField({ options: ["active", "done"] }) },
+    }),
+  };
+  const header: Header = { title: "customer", status: "state", statusEdit };
+  const picker = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "state" });
+
+  test("choosing a status writes it for this record and reloads the page", async () => {
+    let state = "active";
+    const { dispatcher } = await mountDetail(
+      { header },
+      {
+        record: () => ({ ...order, state }),
+        feature: { entities },
+        server: {
+          write: async () => {
+            state = "done";
+            return { isSuccess: true, data: {} };
+          },
+        },
+      },
+    );
+
+    fireEvent.change(picker(), { target: { value: "done" } });
+
+    await waitFor(() => expect(part("status").textContent).toContain("done"));
+    expect(dispatcher.sent).toEqual([
+      { type: "shop:write:set-state", payload: { id: ORDER_ID, state: "done" } },
+    ]);
+  });
+
+  test("a refused write shows the error and keeps the status", async () => {
+    await mountDetail(
+      { header },
+      {
+        feature: { entities },
+        server: {
+          write: async () => ({
+            isSuccess: false,
+            error: {
+              code: "locked",
+              httpStatus: 409,
+              i18nKey: "kumiko.errors.locked",
+              message: "locked",
+            },
+          }),
+        },
+      },
+    );
+
+    fireEvent.change(picker(), { target: { value: "done" } });
+
+    expect((await screen.findByRole("alert")).textContent).toContain("locked");
+    expect(picker().value).toBe("active");
+  });
+
+  test("a later header action that works takes the status error away", async () => {
+    await mountDetail(
+      {
+        header,
+        actions: [
+          { kind: "writeHandler", id: "accept", label: "Accept", handler: "shop:write:accept" },
+        ],
+      },
+      {
+        feature: { entities },
+        server: {
+          write: async (type) =>
+            type === "shop:write:set-state"
+              ? {
+                  isSuccess: false,
+                  error: {
+                    code: "locked",
+                    httpStatus: 409,
+                    i18nKey: "kumiko.errors.locked",
+                    message: "locked",
+                  },
+                }
+              : { isSuccess: true, data: {} },
+        },
+      },
+    );
+    fireEvent.change(picker(), { target: { value: "done" } });
+    await screen.findByRole("alert");
+
+    await click(actionButton("accept"));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  test("without statusEdit the badge offers no choice", async () => {
+    await mountDetail({ header: fullHeader }, { feature: { entities } });
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 });

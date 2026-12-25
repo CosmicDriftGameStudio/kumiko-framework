@@ -1,5 +1,7 @@
 import type {
+  ActionFormFillOnChange,
   ActionFormFooterAction,
+  ActionFormMailto,
   EntityDefinition,
   EntityEditScreenDefinition,
   FormDerivationScreen,
@@ -125,6 +127,10 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   /** Extra footer buttons (actionForm `footerActions`): each sets its `patch`
    *  on the form values, then submits through the normal validate + write path. */
   readonly footerActions?: readonly ActionFormFooterAction[];
+  readonly fillOnChange?: ActionFormFillOnChange;
+  readonly mailto?: ActionFormMailto;
+  /** Where a `mailto` form keeps its unsent message across a reload. */
+  readonly mailtoDraftKey?: string;
   /** Context box above the drawer form (title + optional subtitle, already resolved). */
   readonly summary?: { readonly title: string; readonly subtitle?: string };
   /** Per-field extra content inline after the label (e.g.

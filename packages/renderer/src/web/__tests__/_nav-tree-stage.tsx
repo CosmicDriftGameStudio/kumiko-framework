@@ -36,6 +36,12 @@ export function schemaOf(navs: Navs, screens?: Screens, featureName = "cms"): Fe
   return { featureName, entities: {}, screens: screens ?? linked, navs: ordered };
 }
 
+/** The same menu, long enough to show the search field. */
+export const withSearch = (schema: FeatureSchema): FeatureSchema => {
+  const more = Array.from({ length: 8 }, (_, index) => link(`more-${index}`, `More ${index}`));
+  return schemaOf([...(schema.navs ?? []), ...more]);
+};
+
 type TreeOptions = Partial<Omit<ComponentProps<typeof NavTree>, "schema">> & {
   readonly route?: { readonly screenId: string; readonly entityId?: string };
   readonly shell?: ComponentProps<typeof ShellNavStyleProvider>["value"];

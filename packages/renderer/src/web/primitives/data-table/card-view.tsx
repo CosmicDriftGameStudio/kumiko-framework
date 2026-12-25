@@ -1,5 +1,6 @@
 import { cardColumnRoles } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
+import { fitsShortPage, SHORT_LIST_MAX_ROWS } from "../../../headless/pager-range.ts";
 import { cn } from "../../lib/cn.ts";
 import { hasSeparateCardRows, isInsideCardFrame } from "./card-frame.ts";
 import { renderCard } from "./card-row.tsx";
@@ -53,6 +54,12 @@ function renderCardsTrailer(m: DataTableModel): ReactNode {
   );
 }
 
+function isShortList(m: DataTableModel): boolean {
+  if (m.pager !== undefined) return fitsShortPage(m.pager);
+  const loadsMore = m.onReachEnd !== undefined && m.hasMore !== false;
+  return !loadsMore && m.rows.length <= SHORT_LIST_MAX_ROWS;
+}
+
 export function renderCardsView(m: DataTableModel): ReactNode {
   const { testId, columns } = m;
   // Below sm the card sort line also carries the list size; from sm up the toolbar shows it.
@@ -65,7 +72,7 @@ export function renderCardsView(m: DataTableModel): ReactNode {
         data-testid={testId !== undefined ? `${testId}-cards` : "render-list-cards"}
         className="flex flex-col"
       >
-        {!toolbarOwnsSort && m.plainPhoneCards !== true && (
+        {!toolbarOwnsSort && m.plainPhoneCards !== true && !(m.belowSm && isShortList(m)) && (
           <CardSortSelect
             columns={columns}
             sort={m.sort}

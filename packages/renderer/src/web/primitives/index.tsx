@@ -23,6 +23,7 @@ import { DefaultPageHeader } from "./page-header.tsx";
 import { DefaultPhotoGrid } from "./photo-grid.tsx";
 import { PromoPanel } from "./promo-panel.tsx";
 import { DefaultRecordBreadcrumb } from "./record-breadcrumb.tsx";
+import { DefaultDisclosure, DefaultHistoryList, DefaultRecordNextStep } from "./record-detail.tsx";
 import { DefaultRecordSteps } from "./record-steps.tsx";
 import { DefaultRecordSummary } from "./record-summary.tsx";
 import { CopyButton, ShareButton } from "./share-actions.tsx";
@@ -100,6 +101,9 @@ export const defaultPrimitives: CorePrimitives = {
   Chart: DefaultChart,
   RecordSummary: DefaultRecordSummary,
   RecordSteps: DefaultRecordSteps,
+  RecordNextStep: DefaultRecordNextStep,
+  HistoryList: DefaultHistoryList,
+  Disclosure: DefaultDisclosure,
   PageHeader: DefaultPageHeader,
   JsonView: DefaultJsonView,
   FileValueList,

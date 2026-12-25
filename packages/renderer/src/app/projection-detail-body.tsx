@@ -1,6 +1,7 @@
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useState } from "react";
 import { pageHelpButtonOf } from "../components/page-help-button.tsx";
+import { useRelatedListCellEditor } from "../components/related-list-cell-editor.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
 import {
   WriteFormDirtyReporterProvider,
@@ -9,6 +10,7 @@ import {
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { Translate } from "../headless/index.ts";
+import { useViewerTimeZone } from "../hooks/use-viewer-time-zone.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { FlushDrawerBodyProvider } from "../inside-drawer.ts";
 import { usePageHeaderCompact, usePageHeaderSlotAvailable } from "../page-header-slot.ts";
@@ -23,11 +25,13 @@ import { useNav } from "./nav.tsx";
 import { detailEditLayoutProps } from "./projection-detail-edit-layout.ts";
 import { hasFlatDetailHeader } from "./projection-detail-flat-header.ts";
 import {
+  PinnedPrimaryAction,
   ProjectionDetailFooterForm,
   useDetailScreenWithoutFooter,
 } from "./projection-detail-footer.tsx";
 import { detailStepsInTabProps } from "./projection-detail-guidance.tsx";
 import { hasRecordGuidance } from "./projection-detail-guidance-data.ts";
+import { footerPrimaryOf } from "./projection-detail-header.tsx";
 import { isShownOnTab } from "./projection-detail-header-model.ts";
 import {
   type DetailRegionModel,
@@ -73,6 +77,37 @@ export const renderDetailInDrawer: DrawerDetailRenderer = ({
   </DrawerDetailScope>
 );
 
+// The badge edit is the related list's cell edit applied to the one record on screen.
+function useHeaderStatusEditor(args: {
+  readonly screen: ProjectionDetailScreenWithTarget;
+  readonly schema: FeatureSchema;
+  readonly record: Readonly<Record<string, unknown>> | null | undefined;
+  readonly translate: Translate;
+  readonly refetch: () => Promise<void>;
+  readonly onError: (notice: ErrorNotice | null) => void;
+}) {
+  const { screen, schema, record, translate, refetch, onError } = args;
+  const statusField = screen.header?.status;
+  const edit = screen.header?.statusEdit;
+  const columns =
+    statusField === undefined || edit === undefined ? [] : [{ field: statusField, edit }];
+  const cellEditor = useRelatedListCellEditor({
+    columns,
+    sourceEntity: edit === undefined ? undefined : schema.entities[edit.entity],
+    feature: schema.featureName,
+    entityName: edit?.entity,
+    translate,
+    refetch,
+    onError,
+  });
+  const recordId = record?.["id"];
+  const statusEditor =
+    statusField !== undefined && typeof recordId === "string" && record
+      ? cellEditor?.({ id: recordId, values: record }, statusField)
+      : undefined;
+  return statusEditor;
+}
+
 function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
   // Header actions render outside RenderEdit, so the detail itself owns the
   // state that surfaces their failures.
@@ -87,6 +122,15 @@ function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
     await reloadDetailForSections();
   }, [reloadDetailForSections]);
   return { actionError, setActionError, reloadDetailForSections, reloadDetail };
+}
+
+// One bottom edge: a footer form, footer actions or the in-place form's own bar keep it.
+function pinnedPrimaryOf(
+  model: DetailRegionModel,
+  { onPhonePage, bottomEdge }: { onPhonePage: boolean; bottomEdge: readonly unknown[] },
+) {
+  const bottomEdgeFree = bottomEdge.every((owner) => owner === undefined);
+  return onPhonePage && bottomEdgeFree ? footerPrimaryOf(model) : undefined;
 }
 
 // Projection detail body: read-only single-row inspector over an explicit
@@ -123,6 +167,7 @@ export function ProjectionDetailBody({
   const primitives = usePrimitives();
   const t = useTranslation();
   const locale = useLocale().locale();
+  const timeZone = useViewerTimeZone();
   const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
   const pageHeaderCompactContext = usePageHeaderCompact();
   const effectiveTranslate = translate ?? t;
@@ -170,6 +215,8 @@ export function ProjectionDetailBody({
     reloadAfterDrawer,
   } = useDetailDrawerState({
     schema,
+    screenId: screen.id,
+    recordId: effectiveEntityId,
     scrollContentOnly,
     footerSection,
     reloadDetail,
@@ -213,6 +260,15 @@ export function ProjectionDetailBody({
     parentId: effectiveEntityId ?? (typeof recordId === "string" ? recordId : undefined),
   });
 
+  const statusEditor = useHeaderStatusEditor({
+    screen,
+    schema,
+    record: detailQuery.data,
+    translate: effectiveTranslate,
+    refetch: reloadDetail,
+    onError: setActionError,
+  });
+
   const unavailableState = renderDetailUnavailableState({
     primitives,
     screen,
@@ -245,6 +301,7 @@ export function ProjectionDetailBody({
     primitives,
     effectiveTranslate,
     locale,
+    timeZone,
     nav,
     appFeatures,
     userRoles,
@@ -254,6 +311,7 @@ export function ProjectionDetailBody({
     ...(pageHelp !== undefined && { pageHelp }),
     setActionError,
     actionError,
+    ...(statusEditor !== undefined && { statusEditor }),
     pageHeaderSlotAvailable,
     pageHeaderCompactContext,
     hasHeaderActions,
@@ -285,8 +343,14 @@ export function ProjectionDetailBody({
   const showsHeaderRegion =
     !flatHeader &&
     (hasHeaderRegion(screen, hasHeaderCard, hasTabs) || aboveTabsStepLists.length > 0);
+  const pinnedPrimary = pinnedPrimaryOf(regionModel, {
+    onPhonePage: regionPieces.pageHeaderCompact && showsHeaderRegion && !scrollContentOnly,
+    bottomEdge: [footerSection, footerActions?.[0], inPlaceForm],
+  });
+  const headerModel: DetailRegionModel =
+    pinnedPrimary === undefined ? regionModel : { ...regionModel, primaryInFooter: true };
   const renderHeaderContent = (headerSlot: ReactNode | undefined): ReactNode =>
-    renderDetailHeaderContent(regionModel, regionPieces, headerSlot);
+    renderDetailHeaderContent(headerModel, regionPieces, headerSlot);
   return (
     <WriteFormRegistryProvider value={writeForms}>
       <WriteFormDirtyReporterProvider value={reportWriteFormDirty}>
@@ -297,8 +361,7 @@ export function ProjectionDetailBody({
             schema={schema}
             action={inPlaceForm.action}
             screen={inPlaceForm.screen}
-            initialValues={drawer.drawerInitialValues}
-            headingValues={drawer.drawerHeadingValues}
+            drawer={drawer}
             translate={translate}
             userRoles={userRoles}
             guard={inPlaceFormGuard}
@@ -355,6 +418,9 @@ export function ProjectionDetailBody({
             </PaneWrap>
           )}
         </FooterColumn>
+        {pinnedPrimary !== undefined && (
+          <PinnedPrimaryAction action={pinnedPrimary} onActionError={setActionError} />
+        )}
         {renderProjectionDrawerHost({
           schema,
           translate,

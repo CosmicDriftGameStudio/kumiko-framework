@@ -102,6 +102,21 @@ describe("requesting a signup", () => {
   });
 });
 
+describe("describing a signup link", () => {
+  const info = async (token: string) => (await post("signup-link-info", { token })).json();
+
+  test("masks the address of a live link without consuming it", async () => {
+    const token = await signupToken("anna@example.com");
+    expect(await info(token)).toEqual({ isSuccess: true, data: { maskedEmail: "a***@e***.com" } });
+    expect(await answerOf(await confirm(token))).toBe("200");
+    expect(await info(token)).toEqual({ isSuccess: true, data: {} });
+  });
+
+  test("says nothing about an unknown token", async () => {
+    expect(await info("nonexistent-token-xxxxxxxxxx")).toEqual({ isSuccess: true, data: {} });
+  });
+});
+
 describe("confirming a signup", () => {
   test("creates user, tenant, membership and tier, runs the hooks and signs in", async () => {
     const email = unusedEmail();
