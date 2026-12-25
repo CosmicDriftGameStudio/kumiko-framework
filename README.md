@@ -169,7 +169,7 @@ For OpenAI-compatible services add `@cosmicdrift/kumiko-ai-provider-openai-compa
 
 ## Connect from outside: MCP
 
-The assistant lives inside your app. Claude, Claude Code or n8n can also call your app from outside: the bundled `mcp-server` feature answers MCP with the handlers you release, using a personal access token. With [`@cosmicdrift/kumiko-oauth-server`](packages/oauth-server/README.md) a client signs the user in with OAuth, so nobody has to paste a token. See [Your app as an MCP server](docs/guides/mcp-server.md).
+The assistant lives inside your app. Claude, Claude Code or n8n can also call your app from outside: the bundled `mcp-server` feature answers MCP with the handlers you release, using a personal access token. With [`@cosmicdrift/kumiko-oauth-server`](packages/oauth-server/README.md) a client signs the user in with OAuth, so nobody has to paste a token. See [Your app as an MCP server](docs/guides/mcp-server.md). The recipe [`mcp-sign-in`](samples/recipes/mcp-sign-in/README.md) shows the wiring.
 
 ## For coding agents
 

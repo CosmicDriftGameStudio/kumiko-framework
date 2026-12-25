@@ -1,0 +1,14 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-mcp-sign-in",
+  "description": "An MCP client such as Claude signs a user in with OAuth instead of a pasted token, then reads that workspace's orders without their personal fields.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-oauth-server": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

@@ -1369,6 +1369,18 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/mcp-sign-in": {
+      "name": "@cosmicdrift/kumiko-sample-mcp-sign-in",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-oauth-server": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/notes-history-basic": {
       "name": "@cosmicdrift/kumiko-sample-notes-history-basic",
       "dependencies": {
@@ -2077,6 +2089,8 @@
     "@cosmicdrift/kumiko-sample-managed-config": ["@cosmicdrift/kumiko-sample-managed-config@workspace:samples/recipes/managed-config"],
 
     "@cosmicdrift/kumiko-sample-managed-pages": ["@cosmicdrift/kumiko-sample-managed-pages@workspace:samples/recipes/managed-pages"],
+
+    "@cosmicdrift/kumiko-sample-mcp-sign-in": ["@cosmicdrift/kumiko-sample-mcp-sign-in@workspace:samples/recipes/mcp-sign-in"],
 
     "@cosmicdrift/kumiko-sample-notes-history-basic": ["@cosmicdrift/kumiko-sample-notes-history-basic@workspace:samples/recipes/notes-history-basic"],
 

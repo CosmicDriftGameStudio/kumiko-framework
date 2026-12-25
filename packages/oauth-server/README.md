@@ -18,10 +18,14 @@ bun add @cosmicdrift/kumiko-oauth-server
 
 ## Usage
 
-The access token is a personal access token of kind `mcp`. `createPatMcpTokenPort()` issues, rotates and revokes it through the system API of `personal-access-tokens`, as the tenant's system user inside the grant's transaction. The app mounts `personal-access-tokens` with `kinds` containing `"mcp"`, plus `mcp-server`. `tenantId` and `userId` come only from the stored code or refresh record, never from a request field.
+The access token is a personal access token of kind `mcp`. `createPatMcpTokenPort()` issues, rotates and revokes it through the system API of `personal-access-tokens`, as the tenant's system user inside the grant's transaction. The app mounts `personal-access-tokens` with `kinds` containing `"mcp"`, plus `mcp-server`. For a client to find the sign-in, also set `createMcpServerFeature({ oauth: { authorizationServers: [issuer] } })` and `auth.publicOrigin`. The runnable wiring is the recipe [`mcp-sign-in`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/mcp-sign-in). `tenantId` and `userId` come only from the stored code or refresh record, never from a request field.
 
 ```ts
-import { createOauthServerFeature, createPatMcpTokenPort } from "@cosmicdrift/kumiko-oauth-server";
+import {
+  CLAUDE_REDIRECT_URIS,
+  createOauthServerFeature,
+  createPatMcpTokenPort,
+} from "@cosmicdrift/kumiko-oauth-server";
 
 export const oauth = createOauthServerFeature({
   issuer: "https://app.example.com",
@@ -30,6 +34,7 @@ export const oauth = createOauthServerFeature({
   connectionMaxDays: 365, // hard limit from the first sign-in
   scopes: ["tokens:read"], // needs a `tokens` area in the scope catalog of personal-access-tokens, checked at boot
   defaultScopes: ["tokens:read"], // granted when the client names no scope (default: all of scopes)
+  allowedRedirectUris: [...CLAUDE_REDIRECT_URIS], // the default; add the callback of any other client
   clientLabels: { "https://claude.ai/oauth/client.json": "Claude" }, // token label per known client_id, any other client gets its host
   codeTtlSeconds: 60, // 1 to 600
   grantRateLimitPerMinute: 600, // per IP, on /oauth/token and /oauth/revoke
