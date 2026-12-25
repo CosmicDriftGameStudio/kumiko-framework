@@ -666,6 +666,7 @@ export const aiEs: Readonly<Record<string, string>> = {
   "ai-agent:ui.setupNeededUser":
     "El asistente aún no está configurado. Ponte en contacto con tu administración.",
   "ai-agent:ui.setupReason.noModelSelected": "Aún no se ha elegido un modelo de texto.",
+  "ai-agent:ui.setupReason.noConnection": "Aún no hay ningún proveedor de IA conectado.",
   "ai-agent:ui.setupReason.noKey": "Falta la clave API de la conexión de plataforma elegida.",
   "ai-agent:ui.setupReason.noProviderCapable": "Ningún proveedor instalado admite texto.",
   "ai-agent:ui.setupReason.modelNotAllowed":

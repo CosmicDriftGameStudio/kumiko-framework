@@ -103,7 +103,11 @@ export function makeDispatcher(options: {
     | ((statusQueryNumber: number) => readonly AttachmentStatusEntry[]);
   readonly speechEnabled?: boolean;
   /** Text entry of the capability-availability query; defaults to available. */
-  readonly textAvailability?: { readonly available: boolean; readonly reason?: unknown };
+  readonly textAvailability?: {
+    readonly available: boolean;
+    readonly reason?: unknown;
+    readonly hasConnection?: boolean;
+  };
   /** Answer of the transcribe-policy query; the mic only renders when it resolves. */
   readonly transcribeEnabled?: boolean;
   /** The transcribe-policy query reports live (WebSocket) dictation as available. */

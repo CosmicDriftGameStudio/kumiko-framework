@@ -19,6 +19,15 @@ function zeroArgEntry(name: string, exportName: string): ScaffoldFeatureEntry {
   };
 }
 
+function aiEntry(
+  name: string,
+  packageName: string,
+  exportName: string,
+  callExpression = exportName,
+): ScaffoldFeatureEntry {
+  return { name, importPath: `@cosmicdrift/kumiko-${packageName}`, exportName, callExpression };
+}
+
 export const FEATURE_CONSTRUCTORS: Readonly<Record<string, ScaffoldFeatureEntry>> = {
   // --- Identity ---
   tenant: zeroArgEntry("tenant", "createTenantFeature"),
@@ -99,6 +108,27 @@ export const FEATURE_CONSTRUCTORS: Readonly<Record<string, ScaffoldFeatureEntry>
 
   // --- Data ---
   "custom-fields": zeroArgEntry("custom-fields", "createCustomFieldsFeature"),
+
+  // --- AI ---
+  "ai-foundation": aiEntry("ai-foundation", "ai-foundation", "aiFoundationFeature"),
+  "prompt-store": aiEntry("prompt-store", "prompt-store", "promptStoreFeature"),
+  "prompt-store-user-data": aiEntry(
+    "prompt-store-user-data",
+    "prompt-store",
+    "promptStoreUserDataFeature",
+  ),
+  "ai-agent": aiEntry("ai-agent", "ai-agent", "createAiAgentFeature", "createAiAgentFeature()"),
+  "ai-agent-user-data": aiEntry("ai-agent-user-data", "ai-agent", "aiAgentUserDataFeature"),
+  "ai-provider-anthropic": aiEntry(
+    "ai-provider-anthropic",
+    "ai-provider-anthropic",
+    "aiProviderAnthropicFeature",
+  ),
+  "ai-provider-openai-compat": aiEntry(
+    "ai-provider-openai-compat",
+    "ai-provider-openai-compat",
+    "aiProviderOpenAICompatFeature",
+  ),
 };
 
 // The default GDPR mails need an app name as soon as a mail transport is

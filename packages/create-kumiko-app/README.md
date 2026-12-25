@@ -11,11 +11,16 @@ The interactive picker asks which bundled features you want
 are resolved automatically — picking `auth-email-password` pulls in
 `user` and `tenant` for you.
 
+The **AI assistant** is preselected: a button in the app header that opens a chat
+window. It comes with the Anthropic and OpenAI-compatible providers, the prompt
+store and the secrets feature. No model is connected out of the box: sign in as
+admin, add a connection under "AI providers" and pick a standard text model.
+
 ## Non-interactive
 
 ```sh
 bun create kumiko-app my-app --yes      # take every recommended feature
-bun create kumiko-app my-app --blank    # no demo tasks, no seeded password; set it via "forgot password"
+bun create kumiko-app my-app --blank    # no demo tasks, no assistant, no seeded password; set it via "forgot password"
 bun create kumiko-app --print-manifest  # JSON dump of the picker choices
 ```
 
@@ -33,7 +38,6 @@ First boot:
 ```sh
 cd my-app
 bun install
-cp .env.example .env  # edit JWT_SECRET + KUMIKO_SECRETS_MASTER_KEY_V1
 bun run boot
 ```
 

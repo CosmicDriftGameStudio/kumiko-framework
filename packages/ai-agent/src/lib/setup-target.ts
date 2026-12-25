@@ -18,6 +18,14 @@ function isOwnConnectionFault(
   return isPlatform === false && PLATFORM_SCREEN_REASONS.includes(reason);
 }
 
+/** No connection yet: the model screens would offer an empty list. */
+function lacksConnection(
+  reason: AiAvailabilityReason,
+  hasConnection: boolean | undefined,
+): boolean {
+  return reason === "noModelSelected" && hasConnection === false;
+}
+
 export type SetupTarget = {
   readonly screenId: string;
   readonly labelKey: string;
@@ -27,9 +35,14 @@ export function setupTargetFor(
   roles: readonly string[] | undefined,
   reason: AiAvailabilityReason | undefined,
   isPlatform?: boolean,
+  hasConnection?: boolean,
 ): SetupTarget | null {
   const isAdmin = roles?.includes("SystemAdmin") || roles?.includes("TenantAdmin");
-  if (isAdmin && reason !== undefined && isOwnConnectionFault(reason, isPlatform)) {
+  if (
+    isAdmin &&
+    reason !== undefined &&
+    (isOwnConnectionFault(reason, isPlatform) || lacksConnection(reason, hasConnection))
+  ) {
     return { screenId: CONNECTIONS_SCREEN_ID, labelKey: "ai-agent:ui.setupOpenConnections" };
   }
   if (roles?.includes("SystemAdmin")) {
@@ -51,7 +64,9 @@ export function setupReasonKey(
   reason: AiAvailabilityReason,
   isSystemAdmin: boolean,
   isPlatform?: boolean,
+  hasConnection?: boolean,
 ): string {
+  if (lacksConnection(reason, hasConnection)) return "ai-agent:ui.setupReason.noConnection";
   if (isOwnConnectionFault(reason, isPlatform)) return `ai-agent:ui.setupReasonOwn.${reason}`;
   return !isSystemAdmin && PLATFORM_SCREEN_REASONS.includes(reason)
     ? `ai-agent:ui.setupReasonOperator.${reason}`

@@ -28,6 +28,7 @@ const AI_FOUNDATION_WITH_STANDARD_MODELS: FeatureSchema = {
   featureName: "ai-foundation",
   entities: {},
   screens: [
+    { id: "connections", type: "custom" },
     { id: "standard-models", type: "custom" },
     { id: "platform-standard-models", type: "custom" },
     { id: "platform", type: "custom" },
@@ -64,11 +65,20 @@ describe("AgentLayer — assistant without a text connection", () => {
   type SetupCase = {
     roles: string[];
     reason: string;
+    hasConnection?: boolean;
     screenId: string;
     button: string;
     text: string;
   };
   const SETUP_CASES: SetupCase[] = [
+    ...[["TenantAdmin"], ["SystemAdmin"]].map((roles) => ({
+      roles,
+      reason: "noModelSelected",
+      hasConnection: false,
+      screenId: "connections",
+      button: "ai-agent:ui.setupOpenConnections",
+      text: "ai-agent:ui.setupReason.noConnection",
+    })),
     {
       roles: ["TenantAdmin"],
       reason: "noModelSelected",
@@ -108,8 +118,10 @@ describe("AgentLayer — assistant without a text connection", () => {
 
   test.each(SETUP_CASES)(
     "$roles with $reason: reason text only, button opens $screenId",
-    async ({ roles, reason, screenId, button, text }) => {
-      const { dispatcher } = makeDispatcher({ textAvailability: { available: false, reason } });
+    async ({ roles, reason, hasConnection, screenId, button, text }) => {
+      const { dispatcher } = makeDispatcher({
+        textAvailability: { available: false, reason, hasConnection },
+      });
       const navigate = mock();
       renderAgentTree(dispatcher, [AI_FOUNDATION_WITH_STANDARD_MODELS], { navigate, roles });
 

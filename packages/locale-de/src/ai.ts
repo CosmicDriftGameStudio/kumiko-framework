@@ -660,6 +660,7 @@ export const aiDe: Readonly<Record<string, string>> = {
   "ai-agent:ui.setupNeededUser":
     "Der Assistent ist noch nicht eingerichtet. Bitte wende dich an deine Administration.",
   "ai-agent:ui.setupReason.noModelSelected": "Es ist noch kein Text-Modell gewählt.",
+  "ai-agent:ui.setupReason.noConnection": "Es ist noch kein KI-Anbieter verbunden.",
   "ai-agent:ui.setupReason.noKey": "Für die gewählte Plattform-Verbindung fehlt der API-Schlüssel.",
   "ai-agent:ui.setupReason.noProviderCapable": "Kein installierter Anbieter kann Text.",
   "ai-agent:ui.setupReason.modelNotAllowed":

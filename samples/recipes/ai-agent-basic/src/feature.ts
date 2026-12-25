@@ -30,8 +30,8 @@ export const serviceDeskFeature = defineFeature(FEATURE_NAME, (r) => {
     // an existing ticket, and not through a ticket it creates itself.
     excludeFields: { update: ["status", "customerEmail"] },
     agents: { create: { expose: false } },
-    // Per-verb descriptions are what turn generated CRUD into agent tools —
-    // a verb without one reaches the model with no description of what it does.
+    // Per-verb descriptions turn generated CRUD into agent tools:
+    // a write verb without one stays invisible to the model.
     descriptions: {
       create: "Create a support ticket with a subject line and the customer's email address.",
       update: "Update a support ticket's subject.",

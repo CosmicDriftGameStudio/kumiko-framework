@@ -38,6 +38,18 @@ describe("setupTargetFor", () => {
     );
   });
 
+  test("without any connection a missing model leads to the connections list, admins only", () => {
+    for (const roles of [["TenantAdmin"], ["SystemAdmin"]]) {
+      expect(setupTargetFor(roles, "noModelSelected", undefined, false)?.screenId).toBe(
+        "connections",
+      );
+    }
+    expect(setupTargetFor(["TenantAdmin"], "noModelSelected", undefined, true)?.screenId).toBe(
+      "standard-models",
+    );
+    expect(setupTargetFor(["Member"], "noModelSelected", undefined, false)).toBeNull();
+  });
+
   test("anyone else gets no target", () => {
     expect(setupTargetFor(["Member"], "noKey")).toBeNull();
     expect(setupTargetFor(undefined, undefined)).toBeNull();

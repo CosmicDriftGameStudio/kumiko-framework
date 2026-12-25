@@ -35,9 +35,9 @@ afterAll(() => {
 
 // The boot step checks the live row-level security state whenever DATABASE_URL is set, and the
 // test preload points it at the shared dev database; a fresh scaffold has no database of its own.
+// Empty instead of absent: Bun would fill an absent one from the scaffold's own .env.
 function envWithoutDatabase(): Record<string, string | undefined> {
-  const { DATABASE_URL: _databaseUrl, ...rest } = process.env;
-  return rest;
+  return { ...process.env, DATABASE_URL: "" };
 }
 
 // The blank starter must boot without a demo password, whatever the machine env carries.

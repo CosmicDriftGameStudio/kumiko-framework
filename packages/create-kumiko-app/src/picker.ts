@@ -7,9 +7,19 @@
 // Output is the user-confirmed selection; the caller (cli.ts) feeds it
 // through resolveDeps + maps each name to its ScaffoldFeatureEntry.
 
+import type { ScaffoldStarter } from "@cosmicdrift/kumiko-dev-server";
 import { checkbox, Separator } from "@inquirer/prompts";
+import { ASSISTANT_FEATURE_NAME, ASSISTANT_PARTS, USER_DATA_COMPANIONS } from "./dep-resolver";
 import { FEATURE_CONSTRUCTORS } from "./feature-constructors";
 import type { Manifest, ManifestFeatureEntry } from "./manifest";
+
+// Mounted along with the assistant, so the picker offers one entry instead of its parts.
+const HIDDEN_ASSISTANT_PARTS: ReadonlySet<string> = new Set([
+  "ai-foundation",
+  "prompt-store",
+  ...ASSISTANT_PARTS.filter((name) => name.startsWith("ai-")),
+  ...USER_DATA_COMPANIONS,
+]);
 
 export type PickerChoice = {
   readonly name: string;
@@ -19,10 +29,22 @@ export type PickerChoice = {
   readonly description: string | null;
 };
 
-export function buildChoices(manifest: Manifest): readonly PickerChoice[] {
+export function buildChoices(
+  manifest: Manifest,
+  starter?: ScaffoldStarter,
+): readonly PickerChoice[] {
   return manifest.features
     .filter((f) => Object.hasOwn(FEATURE_CONSTRUCTORS, f.name))
-    .map((f) => toChoice(f));
+    .filter((f) => !HIDDEN_ASSISTANT_PARTS.has(f.name))
+    .map((f) =>
+      f.name === ASSISTANT_FEATURE_NAME
+        ? {
+            ...toChoice(f),
+            displayLabel: "AI assistant",
+            recommended: starter !== "blank",
+          }
+        : toChoice(f),
+    );
 }
 
 function toChoice(f: ManifestFeatureEntry): PickerChoice {
@@ -35,8 +57,11 @@ function toChoice(f: ManifestFeatureEntry): PickerChoice {
   };
 }
 
-export async function runPicker(manifest: Manifest): Promise<readonly string[]> {
-  const choices = buildChoices(manifest);
+export async function runPicker(
+  manifest: Manifest,
+  starter?: ScaffoldStarter,
+): Promise<readonly string[]> {
+  const choices = buildChoices(manifest, starter);
   const grouped = groupByCategory(choices);
   const items: Array<
     { name: string; value: string; checked: boolean } | InstanceType<typeof Separator>

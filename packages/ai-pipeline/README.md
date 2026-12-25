@@ -1,5 +1,9 @@
 # @cosmicdrift/kumiko-ai-pipeline
 
+Lets a tenant switch and tune the steps of an AI pipeline you define in code.
+
+MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/ai-wiring.md).
+
 Tenant-editable per-step policy (enabled, params) for AI pipelines that are defined in code. It also stores golden examples and trial runs. It requires `ai-foundation`, `prompt-store` and `tenant`.
 
 ## Install

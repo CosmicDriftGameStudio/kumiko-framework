@@ -242,8 +242,13 @@
         "create-kumiko-app": "./bin/cli.ts",
       },
       "dependencies": {
+        "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-anthropic": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
         "@cosmicdrift/kumiko-dev-server": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
         "@cosmicdrift/kumiko-server-runtime": "workspace:*",
         "@cosmicdrift/kumiko-testing": "workspace:*",
         "@inquirer/core": "^10.3.2",

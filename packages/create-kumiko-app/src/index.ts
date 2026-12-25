@@ -41,7 +41,7 @@ export async function runCreate(args: CliArgs): Promise<number> {
   const manifest = loadManifest();
 
   if (args.printManifest) {
-    log(JSON.stringify(buildChoices(manifest), null, 2));
+    log(JSON.stringify(buildChoices(manifest, args.starter), null, 2));
     return 0;
   }
 
@@ -51,7 +51,9 @@ export async function runCreate(args: CliArgs): Promise<number> {
     return 1;
   }
 
-  const selected = args.yes ? defaultSelection(manifest) : await runPicker(manifest);
+  const selected = args.yes
+    ? defaultSelection(manifest, args.starter)
+    : await runPicker(manifest, args.starter);
   if (selected.length === 0) {
     log("No features selected — aborting.");
     return 1;
@@ -69,7 +71,7 @@ export async function runCreate(args: CliArgs): Promise<number> {
     Object.hasOwn(FEATURE_CONSTRUCTORS, n),
   );
   if (reportableAutoAdds.length > 0) {
-    log(`Auto-included via requires: ${reportableAutoAdds.join(", ")}`);
+    log(`Auto-included: ${reportableAutoAdds.join(", ")}`);
   }
   log("");
   log(
@@ -95,8 +97,7 @@ export async function runCreate(args: CliArgs): Promise<number> {
   log("Next steps:");
   log(`  cd ${args.dest ?? args.name}`);
   log("  bun install");
-  log("  cp .env.example .env  # set JWT_SECRET + KUMIKO_SECRETS_MASTER_KEY_V1");
-  log("  docker compose up -d   # if you don't have Postgres + Redis running yet");
+  log("  docker compose up -d --wait   # if you don't have Postgres + Redis running yet");
   log(
     args.starter === "blank"
       ? "  bun dev                # URL + local dev login in the banner; prod admin: see README"
@@ -105,8 +106,8 @@ export async function runCreate(args: CliArgs): Promise<number> {
   return 0;
 }
 
-function defaultSelection(manifest: Manifest): readonly string[] {
-  return buildChoices(manifest)
+function defaultSelection(manifest: Manifest, starter?: ScaffoldStarter): readonly string[] {
+  return buildChoices(manifest, starter)
     .filter((c) => c.recommended)
     .map((c) => c.name);
 }

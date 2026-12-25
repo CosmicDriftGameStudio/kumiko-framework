@@ -841,7 +841,7 @@ describe("AgentLayer — the proposal responses are all reachable buttons", () =
       seq: 1,
       role: "assistant",
       kind: "proposal",
-      payload: { kind: "proposal", calls: [call] },
+      payload: { kind: "proposal", calls: [call], alwaysApprovable: true },
     };
     const { dispatcher } = makeDispatcher({ streamScripts: [[turn]] });
     renderAgentTree(dispatcher, features);
@@ -879,7 +879,7 @@ describe("AgentLayer — proposal continuation and field list", () => {
     seq: 1,
     role: "assistant",
     kind: "proposal",
-    payload: { kind: "proposal", calls: [CALL] },
+    payload: { kind: "proposal", calls: [CALL], alwaysApprovable: true },
   };
 
   test("an approve continues the conversation once, without a prompt", async () => {

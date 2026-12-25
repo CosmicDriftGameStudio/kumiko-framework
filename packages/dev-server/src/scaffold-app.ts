@@ -10,6 +10,7 @@
 // order, 100-col wrapping, trailing commas) so a fresh app passes `biome check`.
 // Static files (package.json, tsconfig, .env, README) stay text-based.
 
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { APP_CONFIG_FILE } from "@cosmicdrift/kumiko-framework/config";
@@ -142,15 +143,21 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
     ...(isBlank && { starter }),
   });
 
+  const mounted = effectiveScaffoldFeatures(options.features, starter);
+  const hasAssistant = mounted.some((f) => f.name === "ai-agent");
+
   const files: string[] = [];
-  const emit = (relativePath: string, content: string): void => {
+  const emit = (relativePath: string, content: string, mode?: number): void => {
     const path = join(destination, relativePath);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
+    writeFileSync(path, content, { mode });
     files.push(relativePath);
   };
 
-  emit("package.json", renderPackageJson(options.name, version, testSetup, options.infraRef));
+  emit(
+    "package.json",
+    renderPackageJson(options.name, version, mounted, testSetup, options.infraRef),
+  );
   emit("kumiko.json", renderKumikoManifest());
   emit(".gitignore", SCAFFOLD_GITIGNORE);
   emit("src/run-config.ts", renderRunConfig(options.features, starter));
@@ -165,10 +172,12 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
   emit("bin/main.ts", isBlank ? renderBlankMain(options.name) : renderMain(options.name));
   emit("bin/server.ts", isBlank ? renderBlankServer(options.name) : renderServer(options.name));
   emit("bin/env-schema.ts", isBlank ? renderBlankEnvSchema() : renderEnvSchema(options.name));
-  emit("src/client.tsx", renderClient(options.name, starter));
-  emit("src/styles.css", renderStylesCss());
+  emit("src/client.tsx", renderClient(options.name, starter, hasAssistant));
+  emit("src/styles.css", renderStylesCss(hasAssistant));
   emit("public/index.html", renderIndexHtml(options.name));
-  emit(".env.example", renderEnvExample(options.name, starter));
+  const envExample = renderEnvExample(options.name, starter);
+  emit(".env.example", envExample);
+  emit(".env", withGeneratedSecrets(envExample), 0o600);
   emit("docker-compose.yml", renderDockerCompose());
 
   await writeInitMigration(destination, options.features, starter);
@@ -223,9 +232,14 @@ function appScripts(testSetup: ScaffoldTestSetup | undefined): Record<string, st
 function renderPackageJson(
   name: string,
   version: string,
+  features: ReadonlyArray<ScaffoldFeatureEntry>,
   testSetup: ScaffoldTestSetup | undefined,
   infraRef: string | undefined,
 ): string {
+  // Feature packages outside the base set (the AI packages) are pinned like the framework.
+  const featurePackages = features
+    .map((f) => f.importPath.split("/").slice(0, 2).join("/"))
+    .filter((packageName) => packageName.startsWith("@cosmicdrift/"));
   return `${JSON.stringify(
     {
       name,
@@ -236,7 +250,8 @@ function renderPackageJson(
       engines: { bun: ">=1.4.5" },
       ...(infraRef !== undefined && { kumiko: { deploy: { infraRef } } }),
       scripts: appScripts(testSetup),
-      dependencies: {
+      dependencies: sortedByName({
+        ...Object.fromEntries(featurePackages.map((packageName) => [packageName, version])),
         "@cosmicdrift/kumiko-bundled-features": version,
         "@cosmicdrift/kumiko-dev-server": version,
         "@cosmicdrift/kumiko-framework": version,
@@ -246,7 +261,7 @@ function renderPackageJson(
         react: "^19.2.6",
         "react-dom": "^19.2.6",
         zod: "^4.6.7",
-      },
+      }),
       devDependencies: sortedByName({
         "@biomejs/biome": SCAFFOLD_BIOME_VERSION,
         "@cosmicdrift/kumiko-cli": version,
@@ -474,9 +489,14 @@ ${authBlock}
 `;
 }
 
-function renderClient(appName: string, starter: ScaffoldStarter): string {
+function renderClient(appName: string, starter: ScaffoldStarter, hasAssistant: boolean): string {
+  const assistantImport = {
+    specifier: "@cosmicdrift/kumiko-ai-agent/web",
+    names: ["AgentLayer", "AgentTrigger", "aiAgentClient"],
+  };
   const hasTasks = starter === "demo";
   const imports = renderSortedImports([
+    ...(hasAssistant ? [assistantImport] : []),
     {
       specifier: "@cosmicdrift/kumiko-bundled-features/auth-email-password/web",
       names: ["emailPasswordClient", "useShellUser"],
@@ -508,15 +528,15 @@ ${imports}
 function AppShell({ children, schema }: { children: ReactNode; schema: AppSchema }): ReactNode {
   const user = useShellUser();
   return (
-${renderDefaultAppShellElement(appName)}
-      {children}
+${renderDefaultAppShellElement(appName, hasAssistant ? ["headerActions={<AgentTrigger />}"] : [])}
+      {children}${hasAssistant ? "\n      <AgentLayer />" : ""}
     </DefaultAppShell>
   );
 }
 
 createKumikoApp({
   shell: AppShell,
-  clientFeatures: [localeDeClient(), emailPasswordClient()${hasTasks ? ", tasksClient" : ""}],
+  clientFeatures: [localeDeClient(), emailPasswordClient()${hasTasks ? ", tasksClient" : ""}${hasAssistant ? ", aiAgentClient()" : ""}],
 });
 `;
 }
@@ -528,8 +548,8 @@ function renderEnvExample(appName: string, starter: ScaffoldStarter): string {
       ? BLANK_ENV_EXAMPLE_ADMIN_BLOCK
       : `# DEMO_ADMIN_PASSWORD: password of the admin seeded on first prod boot
 # (admin@${appName}.local). Required by \`bun run boot\` and \`bun run start\`,
-# min 12 chars. Generate with: openssl rand -hex 24
-DEMO_ADMIN_PASSWORD=
+# min 12 chars. Uncomment and generate with: openssl rand -hex 24
+# DEMO_ADMIN_PASSWORD=
 `;
   return `# bun dev (runDevApp → setupTestStack) needs TEST_DATABASE_URL.
 # Production (bun bin/main.ts → runProdApp) needs DATABASE_URL.
@@ -574,6 +594,13 @@ KUMIKO_DEV_DB_NAME=${devDb}
 `;
 }
 
+function withGeneratedSecrets(envExample: string): string {
+  return envExample.replace(
+    /^(JWT_SECRET|KUMIKO_SECRETS_MASTER_KEY_V1)=.*$/gm,
+    (_line, name: string) => `${name}=${randomBytes(32).toString("base64")}`,
+  );
+}
+
 // Ports + credentials match the *_URL defaults in renderEnvExample, so
 // `docker compose up -d` just works with the generated .env. Named pg volume
 // so dev data survives `docker compose down` (pairs with KUMIKO_DEV_DB_NAME
@@ -581,7 +608,7 @@ KUMIKO_DEV_DB_NAME=${devDb}
 // own comment (657/1), no need to duplicate it here.
 function renderDockerCompose(): string {
   return `# Local Postgres + Redis for \`bun dev\`. Matches the *_URL defaults in .env.example.
-# Start: docker compose up -d   ·   Stop: docker compose down   ·   Reset: docker compose down -v
+# Start: docker compose up -d --wait   ·   Stop: docker compose down   ·   Reset: docker compose down -v
 # Ports bind to 127.0.0.1 only — weak dev credentials must not be exposed on the LAN.
 services:
   postgres:
@@ -590,6 +617,11 @@ services:
     image: postgres:18.3-alpine
     # Bun.SQL dials its whole pool eagerly; the default of 100 is too tight for app + tests.
     command: postgres -c max_connections=300
+    # -h: the temporary server of the first init listens on the socket only.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      retries: 60
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -615,7 +647,7 @@ function demoReadmeCopy(appName: string): ReadmeCopy {
       "Edit `src/run-config.ts` to add bundled features. The demo lives in\n`src/features/tasks/`.",
     devLogin: `The welcome banner prints the URL (default \`http://localhost:4173\`) and admin\nlogin. Sign in as \`admin@${appName}.local\` / \`changeme\`, then open **Tasks**\nin the sidebar — demo rows are pre-seeded.`,
     bootEnvNote:
-      "a missing one exits 0 without validating the wiring, so set\n`DEMO_ADMIN_PASSWORD` (min 12 chars, `openssl rand -hex 24`) in `.env`.",
+      "a missing one exits 0 without validating the wiring, so uncomment\nand set `DEMO_ADMIN_PASSWORD` (min 12 chars, `openssl rand -hex 24`) in `.env`.",
     prodSeed: `The first prod boot seeds \`admin@${appName}.local\` with the password from\n\`DEMO_ADMIN_PASSWORD\` (required, min 12 chars). Log in with that.`,
     demoArchitectureLines:
       "- `src/features/tasks/` — demo feature (entity + handlers + screens + nav).\n- `src/seed.ts` — dev seed for demo tasks (`bun dev` only).\n",
@@ -643,11 +675,12 @@ ${copy.runConfigNote}
 
 \`\`\`sh
 bun install
-cp .env.example .env
-# set JWT_SECRET + KUMIKO_SECRETS_MASTER_KEY_V1 in .env
-docker compose up -d   # local Postgres + Redis (skip if you already have them)
+docker compose up -d --wait   # local Postgres + Redis (skip if you already have them)
 bun dev
 \`\`\`
+
+\`.env\` is not committed. If it is missing (a fresh clone), copy \`.env.example\` to
+\`.env\` and set \`JWT_SECRET\` and \`KUMIKO_SECRETS_MASTER_KEY_V1\`.
 
 ${copy.devLogin}
 
@@ -729,9 +762,10 @@ function renderIndexHtml(appName: string): string {
 `;
 }
 
-function renderStylesCss(): string {
+function renderStylesCss(hasAssistant: boolean): string {
   return [
     '@import "@cosmicdrift/kumiko-renderer/web/styles.css";',
+    ...(hasAssistant ? ['@import "@cosmicdrift/kumiko-ai-agent/web/styles.css";'] : []),
     "",
     '@source "./**/*.{ts,tsx}";',
     "",
