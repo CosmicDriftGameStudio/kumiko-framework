@@ -5,6 +5,9 @@ creates or pastes a token. Other MCP clients need one more option, see [Going li
 
 ## What it shows
 
+An app with one entity that Claude reads after the user signed in with OAuth: which features to
+mount, and what the client can and cannot see.
+
 - **Sign-in.** A call without a token gets a 401 that points to the sign-in. The client sends
   the user to your consent page and exchanges the code it gets back (PKCE) for an access token.
 - **Reading.** With that token the client calls tools such as `list_order` on `/api/mcp`.
