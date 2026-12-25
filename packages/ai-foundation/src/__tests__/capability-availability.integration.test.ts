@@ -124,7 +124,10 @@ const probeFeature = defineFeature("test-avail-probe", (r) => {
 });
 
 type Availability = {
-  capabilities: Record<string, { available: boolean; reason?: string; isPlatform?: boolean }>;
+  capabilities: Record<
+    string,
+    { available: boolean; reason?: string; isPlatform?: boolean; hasConnection?: boolean }
+  >;
 };
 type Catalog = {
   modality: string;
@@ -209,6 +212,21 @@ describe("capability availability", () => {
     expect(asAdmin.capabilities["text"]).toEqual({
       available: false,
       reason: "noModelSelected",
+      hasConnection: false,
+    });
+  });
+
+  test("an admin with a connection but no chosen model is told there is one", async () => {
+    await stack.http.writeOk(
+      "ai-foundation:write:ai-connection:create",
+      { name: "Unused", kind: "anthropic", apiKey: TENANT_KEY },
+      adminOf(21),
+    );
+    const asAdmin = await availability(21, true);
+    expect(asAdmin.capabilities["text"]).toEqual({
+      available: false,
+      reason: "noModelSelected",
+      hasConnection: true,
     });
   });
 

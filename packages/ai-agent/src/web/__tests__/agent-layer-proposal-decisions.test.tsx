@@ -37,7 +37,7 @@ describe("AgentLayer — proposal approve-always gating", () => {
     seq: 1,
     role: "assistant",
     kind: "proposal",
-    payload: { kind: "proposal", calls: [LOW_RISK_CALL] },
+    payload: { kind: "proposal", calls: [LOW_RISK_CALL], alwaysApprovable: true },
   };
 
   test("without the ai-agent-edit feature: approve-always is absent; approve dispatches write:approve and replaces the actions with a done state", async () => {
@@ -116,25 +116,18 @@ describe("AgentLayer — proposal approve-always gating", () => {
     expect((always as HTMLButtonElement).disabled).toBe(false);
   });
 
-  test("high risk never offers approve-always, even with the ai-agent-edit feature enabled — the client must not offer what the server would reject", async () => {
-    const highRiskCall: ProposedToolCall = {
-      ...LOW_RISK_CALL,
-      toolCallId: "call-high-risk",
-      risk: "high",
-    };
-    const highRiskTurn: AgentTurn = {
+  test("a proposal the server did not mark as approvable for good offers no approve-always", async () => {
+    const turn: AgentTurn = {
       ...LOW_RISK_TURN,
-      id: "turn-proposal-high",
-      payload: { kind: "proposal", calls: [highRiskCall] },
+      id: "turn-proposal-unmarked",
+      payload: { kind: "proposal", calls: [LOW_RISK_CALL] },
     };
-    const { dispatcher } = makeDispatcher({ streamScripts: [[highRiskTurn]] });
+    const { dispatcher } = makeDispatcher({ streamScripts: [[turn]] });
     renderAgentTree(dispatcher, FEATURES_WITH_EDIT);
 
     const layer = await openDrawerAndSend("close this invoice");
-    await within(layer).findByTestId(`ai-agent-plan-approve-${highRiskTurn.id}`);
-    expect(
-      within(layer).queryByTestId(`ai-agent-plan-approve-always-${highRiskTurn.id}`),
-    ).toBeNull();
+    await within(layer).findByTestId(`ai-agent-plan-approve-${turn.id}`);
+    expect(within(layer).queryByTestId(`ai-agent-plan-approve-always-${turn.id}`)).toBeNull();
   });
 });
 
@@ -896,20 +889,13 @@ describe("AgentLayer — proposal batch actions", () => {
     }
   });
 
-  test("a high-risk call in the batch withdraws approve-always from the whole plan, since the server writes a rule for all of them", async () => {
-    const calls = [callOf("alw-low", "low"), callOf("alw-high", "high")];
-    const turn = turnOf("turn-always-batch", calls);
-    const { dispatcher } = makeDispatcher({ streamScripts: [[turn]] });
-    renderAgentTree(dispatcher, FEATURES_WITH_EDIT);
-
-    const layer = await openDrawerAndSend("close these");
-    await within(layer).findByTestId(`ai-agent-plan-approve-${turn.id}`);
-    expect(within(layer).queryByTestId(`ai-agent-plan-approve-always-${turn.id}`)).toBeNull();
-  });
-
   test("an all-low-risk batch still offers approve-always for the whole plan", async () => {
     const calls = [callOf("all-low-1", "low"), callOf("all-low-2", "low")];
-    const turn = turnOf("turn-always-low-batch", calls);
+    const base = turnOf("turn-always-low-batch", calls);
+    const turn: AgentTurn = {
+      ...base,
+      payload: { kind: "proposal", calls, alwaysApprovable: true },
+    };
     const { dispatcher } = makeDispatcher({ streamScripts: [[turn]] });
     renderAgentTree(dispatcher, FEATURES_WITH_EDIT);
 

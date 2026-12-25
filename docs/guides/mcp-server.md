@@ -140,13 +140,13 @@ createMcpServerFeature({
 - Every 401 on `/api/mcp` (no token, invalid or expired token) carries `WWW-Authenticate: Bearer resource_metadata="https://<your-app>/.well-known/oauth-protected-resource/api/mcp"`, plus `scope="..."` when `scopesSupported` is set.
 - The absolute URLs come from `auth.publicOrigin`. Without it the app refuses to start when `oauth` is set. The option is optional; without it nothing changes.
 
-This only announces the authorization server. The token a client then presents must still be one the route accepts; the app does not issue OAuth tokens itself. In Claude, a connector is added under claude.ai/customize/connectors with "Add" and then "Add custom connector".
+This only announces the authorization server. The token a client then presents must still be one the route accepts, and `mcp-server` does not issue OAuth tokens. The ready-made way is [`@cosmicdrift/kumiko-oauth-server`](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/packages/oauth-server/README.md): an OAuth 2.1 server inside your app with a consent page, the authorization code flow with PKCE, rotating refresh tokens and revocation. It issues `mcp` tokens. Set `authorizationServers` to the `issuer` you give it, which is your app's own address. It identifies clients by a client ID metadata document and offers no dynamic client registration. To run your own server instead, see the next section. In Claude, a connector is added under claude.ai/customize/connectors with "Add" and then "Add custom connector".
 
 Every tool in `tools/list` also carries a `title` and, for write tools, `destructiveHint: true`; read tools carry `readOnlyHint: true`.
 
 ## Tokens from your own authorization server
 
-An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach (the runnable pattern is the recipe `samples/recipes/http-route-dispatch`):
+This is the alternative to `@cosmicdrift/kumiko-oauth-server`. An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach (the runnable pattern is the recipe `samples/recipes/http-route-dispatch`):
 
 ```ts illustration
 r.httpRoute({

@@ -1,5 +1,9 @@
 # @cosmicdrift/kumiko-ai-provider-openai-compat
 
+Connects your Kumiko app to OpenAI, Ollama and other servers that speak the same API.
+
+MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/ai-wiring.md).
+
 Provider plugin for `ai-foundation` that speaks the OpenAI Chat Completions API over plain `fetch`, without the OpenAI SDK. It covers OpenAI, Ollama, vLLM, llama.cpp and OpenRouter, and also provides transcription and speech providers.
 
 ## Install

@@ -2,6 +2,9 @@
   "name": "@cosmicdrift/kumiko-sample-ai-agent-basic",
   "description": "Service desk whose tickets an in-app AI agent can search, close on approval, and never purge.",
   "private": true,
+  "scripts": {
+    "demo": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgresql://kumiko:kumiko@localhost:15432/kumiko_test} REDIS_URL=${REDIS_URL:-redis://localhost:16379} JWT_SECRET=${JWT_SECRET:-demo-only-jwt-secret-not-for-production} KUMIKO_SECRETS_MASTER_KEY_V1=${KUMIKO_SECRETS_MASTER_KEY_V1:-ZGVtby1vbmx5LW1hc3Rlci1rZXktMzItYnl0ZXMhISE=} KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION=${KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION:-1} FILE_STORAGE_PROVIDER=${FILE_STORAGE_PROVIDER:-inmemory} bun run src/app/server.ts"
+  },
   "dependencies": {
     "@cosmicdrift/kumiko-ai-agent": "workspace:*",
     "@cosmicdrift/kumiko-ai-foundation": "workspace:*",

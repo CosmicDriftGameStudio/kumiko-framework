@@ -48,12 +48,16 @@ export function renderSortedImports(imports: readonly ImportSpec[]): string {
 
 // Tiers mirror how Biome wraps the JSX as the name grows. The user spread
 // is part of every tier so the line-width math covers it.
-export function renderDefaultAppShellElement(appName: string): string {
+export function renderDefaultAppShellElement(
+  appName: string,
+  extraAttributes: readonly string[] = [],
+): string {
   const spanOpen = '<span className="font-semibold tracking-tight">';
   const userSpread = "{...(user !== undefined && { user })}";
   // html-ok: appName is kebab-validated (a-z/0-9/-); this is generated .tsx source, not runtime HTML.
   const brandInline = `${spanOpen}${appName}</span>`;
-  const singleLine = `    <DefaultAppShell brand={${brandInline}} schema={schema} ${userSpread}>`;
+  const attributes = ["schema={schema}", ...extraAttributes, userSpread];
+  const singleLine = `    <DefaultAppShell brand={${brandInline}} ${attributes.join(" ")}>`;
   if (singleLine.length <= MAX_LINE_WIDTH) return singleLine;
   const brandAttrInline = `      brand={${brandInline}}`;
   const brandAttribute =
@@ -69,8 +73,7 @@ export function renderDefaultAppShellElement(appName: string): string {
   return [
     "    <DefaultAppShell",
     brandAttribute,
-    "      schema={schema}",
-    `      ${userSpread}`,
+    ...attributes.map((attribute) => `      ${attribute}`),
     "    >",
   ].join("\n");
 }

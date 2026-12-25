@@ -41,7 +41,7 @@ import {
   resolveRanStepReferences,
   withResolvedStepReferences,
 } from "./agent-loop-step-references.ts";
-import { isProposalChange, requiresApproval } from "./approval-requirement.ts";
+import { isAlwaysApprovable, isProposalChange, requiresApproval } from "./approval-requirement.ts";
 import { type ApprovedRecordLabeler, labeledToolPayload } from "./approved-record-labeler.ts";
 import {
   bindStepReferences,
@@ -728,6 +728,7 @@ async function emitWriteProposalOrReadOnlyError(
       ...(summary.length > 0 && { summary }),
       calls: kept,
       ...(heldBack.length > 0 && { heldBack }),
+      ...(isAlwaysApprovable(deps.mode, kept, dispatchTable) && { alwaysApprovable: true }),
       providerId: deps.provider.id,
       ...(response.respondedModel !== undefined && { model: response.respondedModel }),
     },

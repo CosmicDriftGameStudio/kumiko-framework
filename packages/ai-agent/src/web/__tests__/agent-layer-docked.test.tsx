@@ -134,7 +134,7 @@ const PLAN_TURN: AgentTurn = {
   seq: 1,
   role: "assistant",
   kind: "proposal",
-  payload: { kind: "proposal", calls: [LOW_CALL, MID_CALL] },
+  payload: { kind: "proposal", calls: [LOW_CALL, MID_CALL], alwaysApprovable: true },
 };
 
 async function sendHello(layer: HTMLElement) {

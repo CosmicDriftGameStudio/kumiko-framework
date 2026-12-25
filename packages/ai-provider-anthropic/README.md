@@ -1,5 +1,9 @@
 # @cosmicdrift/kumiko-ai-provider-anthropic
 
+Makes Claude models available to your Kumiko app.
+
+MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/ai-wiring.md).
+
 Anthropic provider plugin for `ai-foundation`. It owns the `@anthropic-ai/sdk` dependency; keys and model choices live in `ai-foundation`. Mount it to make Claude models selectable.
 
 ## Install

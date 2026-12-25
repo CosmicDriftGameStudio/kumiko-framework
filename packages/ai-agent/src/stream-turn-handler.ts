@@ -13,6 +13,7 @@ import {
   runAgentLoopTurn,
 } from "./agent-turn-core.ts";
 import { type AppContextResolver, resolveAppContextOrUndefined } from "./app-context.ts";
+import { isAlwaysApprovable } from "./approval-requirement.ts";
 import { withAttachmentIdLabels } from "./attachment-id-label-dispatcher.ts";
 import { newIngestedTextBudget, resolveAttachmentContentBlocks } from "./attachment-store.ts";
 import { attachmentIdByLabel, attachmentIdsInLabelOrder } from "./attachments.ts";
@@ -295,6 +296,9 @@ async function offerDueHeldBackCalls(
       kind: "proposal",
       calls: kept,
       ...(heldBack.length > 0 && { heldBack }),
+      ...(isAlwaysApprovable(deps.mode, kept, deps.catalog.dispatchTable) && {
+        alwaysApprovable: true,
+      }),
       ...(due.proposal.providerId !== undefined && { providerId: due.proposal.providerId }),
       ...(due.proposal.model !== undefined && { model: due.proposal.model }),
     },

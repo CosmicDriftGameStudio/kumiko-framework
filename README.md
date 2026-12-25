@@ -120,7 +120,7 @@ You get, for free:
 ```bash
 bun create kumiko-app my-app
 cd my-app
-cp .env.example .env   # set JWT_SECRET + KUMIKO_SECRETS_MASTER_KEY_V1
+[ -f .env ] || cp .env.example .env   # only if the app came without a .env: then set JWT_SECRET + KUMIKO_SECRETS_MASTER_KEY_V1
 bun install
 bun dev
 ```

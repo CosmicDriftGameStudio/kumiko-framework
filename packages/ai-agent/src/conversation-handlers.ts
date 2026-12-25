@@ -19,7 +19,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
-import { requiresApproval } from "./approval-requirement.ts";
+import { alwaysRuleRefusal, hasConsequence, requiresApproval } from "./approval-requirement.ts";
 import { APPROVAL_RATE_LIMITS } from "./approve-handlers.ts";
 import {
   type ApproveResult,
@@ -91,13 +91,8 @@ function validateHandlerForRule(
   if (!handler) {
     return failUnprocessable(AGENT_REASONS.toolNotAllowed, { handlerQn: args.handlerQn });
   }
-  if (args.decision === "always" && handler.risk === "high") {
-    return failUnprocessable(AGENT_REASONS.highRiskNoAlways, { handlerQn: args.handlerQn });
-  }
-  if (args.decision === "always" && handler.effect === "outbound") {
-    return failUnprocessable(AGENT_REASONS.outboundNoAlways, { handlerQn: args.handlerQn });
-  }
-  return undefined;
+  const refusal = args.decision === "always" ? alwaysRuleRefusal(handler) : undefined;
+  return refusal && failUnprocessable(refusal, { handlerQn: args.handlerQn });
 }
 
 /** A rule is identified by the same (scope, ownerUserId, handlerQn) triple
@@ -316,8 +311,7 @@ export function buildApproveAlwaysHandler(
         const rejection = validateHandlerForRule(manifest, { handlerQn, decision: "always" });
         if (rejection) return rejection;
       }
-      // A consequence is declared per input, so a rule for its handler could later skip a public or paid step.
-      const consequenceCall = proposalPayload.calls.find((call) => call.consequence !== undefined);
+      const consequenceCall = proposalPayload.calls.find(hasConsequence);
       if (consequenceCall !== undefined) {
         return failUnprocessable(AGENT_REASONS.consequenceNoAlways, {
           handlerQn: consequenceCall.handlerQn,

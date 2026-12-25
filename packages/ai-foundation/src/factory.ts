@@ -894,6 +894,8 @@ export type CapabilityAvailability = {
   readonly reason?: AiAvailabilityReason;
   /** Set with `noKey` and `euZdrBlocked` only: whether the failing connection is a platform one the operator fixes. */
   readonly isPlatform?: boolean;
+  /** Set with a text `noModelSelected` when the admin can change that: false = there is no connection to pick from yet. */
+  readonly hasConnection?: boolean;
 };
 
 const AVAILABILITY_HANDLER_NAME = "ai-foundation:capability-availability";
@@ -954,6 +956,15 @@ async function modalityAvailability(
         modality,
       );
       return { available: false, reason, isPlatform: onPlatform };
+    }
+    if (
+      includeReason &&
+      modality === "text" &&
+      reason === "noModelSelected" &&
+      !isTenantConfigurationLockedFor(registry)
+    ) {
+      const connections = await connectionsServing(ctx, tenantId, modality);
+      return { available: false, reason, hasConnection: connections.length > 0 };
     }
     return unavailable(reason);
   }

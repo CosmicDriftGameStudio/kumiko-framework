@@ -9,6 +9,21 @@
 
 import type { Manifest, ManifestFeatureEntry } from "./manifest";
 
+export const ASSISTANT_FEATURE_NAME = "ai-agent";
+
+// `requires` cannot express these: the assistant answers nothing without a provider adapter and
+// stores API keys through secrets, and the user-data hooks are separate features that the
+// user-data-rights boot rule demands.
+export const ASSISTANT_PARTS: readonly string[] = [
+  "ai-provider-anthropic",
+  "ai-provider-openai-compat",
+  "secrets",
+];
+export const USER_DATA_COMPANIONS: readonly string[] = [
+  "prompt-store-user-data",
+  "ai-agent-user-data",
+];
+
 export type DepResolutionResult = {
   /** Selected + transitively required features, in stable scaffold order. */
   readonly featureNames: readonly string[];
@@ -37,6 +52,13 @@ export function resolveDeps(selected: readonly string[], manifest: Manifest): De
   }
 
   for (const name of selected) visit(name);
+  if (visited.has(ASSISTANT_FEATURE_NAME)) ASSISTANT_PARTS.forEach(visit);
+  if (visited.has("user-data-rights")) {
+    for (const companion of USER_DATA_COMPANIONS) {
+      const requires = byName.get(companion)?.requires;
+      if (requires?.every((dep) => visited.has(dep))) visit(companion);
+    }
+  }
 
   return {
     featureNames: [...visited],
