@@ -28,13 +28,14 @@ function inPlaceFormOf(drawer: DrawerState, scrollContentOnly: boolean): InPlace
 /** Drawer, in-place form and writeForm state of a projection detail, and the one discard question they share. */
 export function useDetailDrawerState(input: {
   readonly schema: FeatureSchema;
+  readonly screenId: string;
   readonly scrollContentOnly: boolean;
   readonly footerSection: EditWriteFormFooterSection | undefined;
   readonly reloadDetail: () => Promise<void>;
   readonly onDirtyChange: ((dirty: boolean) => void) | undefined;
 }) {
-  const { schema, scrollContentOnly, footerSection, reloadDetail, onDirtyChange } = input;
-  const drawer = useDrawerAction(schema);
+  const { schema, screenId, scrollContentOnly, footerSection, reloadDetail, onDirtyChange } = input;
+  const drawer = useDrawerAction(schema, screenId);
   // Writing forms and a form shown in place both ask before the hosting drawer discards them.
   const [writeFormsDirty, setWriteFormsDirty] = useState(false);
   const { writeForms, dirtyWriteForms, reportWriteFormDirty } =

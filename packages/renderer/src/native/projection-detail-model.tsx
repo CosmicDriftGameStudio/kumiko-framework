@@ -116,6 +116,7 @@ export function useNativeDetailModel(input: {
   const returnTarget = screen.singleton === true ? undefined : returnTargetParam;
   const drawerState = useDetailDrawerState({
     schema,
+    screenId: screen.id,
     scrollContentOnly: false,
     footerSection,
     reloadDetail,

@@ -148,9 +148,16 @@ export function NativeHistoryList({
 }
 
 // The content stays mounted while closed, as on the web, so values typed inside are kept.
-export function NativeDisclosure({ title, actions, children, testId }: DisclosureProps): ReactNode {
+export function NativeDisclosure({
+  title,
+  actions,
+  children,
+  reveal,
+  testId,
+}: DisclosureProps): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const [open, setOpen] = useState(false);
+  if (reveal === true && !open) setOpen(true);
   return (
     <View testID={testId}>
       <View style={styles.disclosureRow}>

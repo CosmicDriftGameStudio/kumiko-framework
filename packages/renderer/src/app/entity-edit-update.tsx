@@ -279,7 +279,7 @@ function EntityEditUpdateForm({
     drawerHeadingValues,
     openDrawer,
     closeDrawer,
-  } = useDrawerAction(schema);
+  } = useDrawerAction(schema, screen.id);
   // Header action buttons (fw entityEdit-actions) — same shape/dispatch
   // pattern as ProjectionDetailBody.headerActions (the edited record
   // stands in for the "row"), minus the cross-feature defaultEditAction

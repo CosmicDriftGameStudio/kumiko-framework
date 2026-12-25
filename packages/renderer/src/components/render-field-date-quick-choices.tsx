@@ -1,10 +1,10 @@
 import type { FieldDateQuickChoice } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import { dayFromToday } from "../app/edit-prefill.ts";
-import { useOptionalCurrentUser } from "../current-user.tsx";
 import { parseIso } from "../headless/format/date-parse.ts";
 import type { EditFieldViewModel } from "../headless/index.ts";
-import { useOptionalTimeZone, useTranslation } from "../i18n.tsx";
+import { useViewerTimeZone } from "../hooks/use-viewer-time-zone.ts";
+import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { choiceChipClass } from "./choice-chip-class.ts";
 import { stringValue } from "./render-field-values.ts";
@@ -26,9 +26,7 @@ export function DateQuickChoicesControl({
 }): ReactNode {
   const { Button, Grid, Input, Text } = usePrimitives();
   const t = useTranslation();
-  const userTimeZone = useOptionalCurrentUser()?.timeZone;
-  const fallbackTimeZone = useOptionalTimeZone();
-  const timeZone = userTimeZone ?? fallbackTimeZone;
+  const timeZone = useViewerTimeZone();
   const value = stringValue(field.value);
   const now = Date.now();
   const chosen = parseIso(value);

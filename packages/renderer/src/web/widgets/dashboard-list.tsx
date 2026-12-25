@@ -27,7 +27,7 @@ import {
 } from "../primitives/data-table-cell.tsx";
 import { HintReasonRowScope, hintReasonOf } from "../primitives/hint-reason-row.tsx";
 import { RowActionsCell } from "../primitives/row-actions.tsx";
-import { rowToneClass, toneDotClass } from "../primitives/row-tone-classes.ts";
+import { cardToneClass, rowToneClass, toneDotClass } from "../primitives/row-tone-classes.ts";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { StatusBadge } from "./status-badge.tsx";
 
@@ -356,12 +356,40 @@ function ToneDot({ tone }: { readonly tone: SelectOptionTone }): ReactNode {
   );
 }
 
-// Badges in front of the "to do" column belong to its line: they sit inline before the sentence.
-function leadingBadgeColumnsOf(
-  columns: readonly DashboardListColumn[],
-): readonly DashboardListColumn[] {
-  const hintIndex = columns.findIndex((column) => column.hint !== undefined);
-  return columns.slice(0, Math.max(hintIndex, 0)).filter((column) => column.display === "badge");
+// Which column plays which part, decided once for the table row and the phone block.
+type ListArrangement = {
+  /** Badge columns in front of the "to do" column; they join its first line. */
+  readonly badges: readonly DashboardListColumn[];
+  /** All other columns, in declared order. */
+  readonly columns: readonly DashboardListColumn[];
+  /** `columns` without the due labels, which stand beside their host's text. */
+  readonly cells: readonly DashboardListColumn[];
+  readonly dueBeside: ReadonlyMap<string, DashboardListColumn>;
+  readonly hint: DashboardListColumn | undefined;
+};
+
+function arrangeColumns(allColumns: readonly DashboardListColumn[]): ListArrangement {
+  const visible = allColumns.filter((column) => column.narrowOnly !== true);
+  const hintIndex = visible.findIndex((column) => column.hint !== undefined);
+  const badges = visible
+    .slice(0, Math.max(hintIndex, 0))
+    .filter((column) => column.display === "badge");
+  const columns = visible.filter((column) => !badges.includes(column));
+  const dueBeside = new Map<string, DashboardListColumn>();
+  columns.forEach((column, index) => {
+    const host = columns[index - 1];
+    if (column.display !== "due" || host === undefined || host.display === "due") return;
+    dueBeside.set(host.field, column);
+  });
+  const joined = new Set(dueBeside.values());
+  const cells = columns.filter((column) => !joined.has(column));
+  return { badges, columns, cells, dueBeside, hint: visible[hintIndex] };
+}
+
+function hasContent(column: DashboardListColumn, row: Row): boolean {
+  return column.display === "due"
+    ? column.due?.(row[column.field]) !== undefined
+    : !isBlankCellValue(row[column.field]);
 }
 
 /** Compact table for dashboard lists with optional bar/badge columns. Badge columns in front of a
@@ -404,13 +432,8 @@ export function DashboardListTable({
   /** Column widths by position, so lists stacked on one page line up whatever their columns hold. */
   readonly aligned?: boolean;
 }): ReactNode {
-  const visibleColumns = allColumns.filter((column) => column.narrowOnly !== true);
-  const leadingBadgeColumns = leadingBadgeColumnsOf(visibleColumns);
-  const inlineDueColumns = inlineDueColumnsOf(visibleColumns);
-  const columns = visibleColumns.filter(
-    (column) =>
-      !leadingBadgeColumns.includes(column) && ![...inlineDueColumns.values()].includes(column),
-  );
+  const arrangement = arrangeColumns(allColumns);
+  const columns = arrangement.cells;
   const cellKeys = [
     ...columns.map((column) => column.field),
     ...(rowActions !== undefined ? ["row-actions"] : []),
@@ -428,21 +451,23 @@ export function DashboardListTable({
     <DashboardListTableRow
       key={typeof row["id"] === "string" ? row["id"] : index}
       row={row}
-      columns={columns}
-      leadingBadgeColumns={leadingBadgeColumns}
+      arrangement={arrangement}
       cellProps={cellProps}
       rowToneField={rowToneField}
       rowToneMarker={rowToneMarker}
       showHeader={showHeader}
       rowLink={rowLink}
       rowActions={rowActions}
-      inlineDueColumns={inlineDueColumns}
       isEndAligned={isEndAligned}
-      phoneColumns={asPhoneList ? visibleColumns : undefined}
+      asPhoneList={asPhoneList}
     />
   ));
   if (asPhoneList) {
-    return <ul className="text-sm">{tableRows}</ul>;
+    return (
+      <ul data-testid={testId} className="text-sm">
+        {tableRows}
+      </ul>
+    );
   }
   return (
     // `relative` keeps the absolutely placed sr-only link labels inside the scrollport.
@@ -484,19 +509,6 @@ export function DashboardListTable({
   );
 }
 
-// A due label sits beside the text of the column in front of it, not in a column of its own.
-function inlineDueColumnsOf(
-  columns: readonly DashboardListColumn[],
-): ReadonlyMap<string, DashboardListColumn> {
-  const byHost = new Map<string, DashboardListColumn>();
-  columns.forEach((column, index) => {
-    const host = columns[index - 1];
-    if (column.display !== "due" || host === undefined || host.display === "due") return;
-    byHost.set(host.field, column);
-  });
-  return byHost;
-}
-
 function alignedWidthClass(position: number, count: number): string | undefined {
   if (position === 0) return "md:w-[28%]";
   if (position === count - 1) return "md:w-44";
@@ -507,58 +519,57 @@ function isRightAligned(column: DashboardListColumn): boolean {
   return column.display === "button" || column.numeric === true;
 }
 
+type DrawCell = (column: DashboardListColumn, isFirst?: boolean) => ReactNode;
+
 function DashboardListTableRow({
   row,
-  columns,
-  leadingBadgeColumns,
+  arrangement,
   cellProps,
   rowToneField,
   rowToneMarker,
   showHeader,
   rowLink,
   rowActions,
-  inlineDueColumns,
   isEndAligned,
-  phoneColumns,
+  asPhoneList,
 }: Pick<
   Parameters<typeof DashboardListTable>[0],
-  "columns" | "rowToneField" | "rowToneMarker" | "showHeader" | "rowLink" | "rowActions"
+  "rowToneField" | "rowToneMarker" | "showHeader" | "rowLink" | "rowActions"
 > & {
-  readonly inlineDueColumns: ReadonlyMap<string, DashboardListColumn>;
+  readonly arrangement: ListArrangement;
   readonly isEndAligned: (column: DashboardListColumn) => boolean;
-  /** Set on a phone: the row is a list item drawing these columns as lines. */
-  readonly phoneColumns: readonly DashboardListColumn[] | undefined;
+  /** Set on a phone: the row is a list item drawing the columns as lines. */
+  readonly asPhoneList: boolean;
   readonly row: Row;
-  readonly leadingBadgeColumns: readonly DashboardListColumn[];
   readonly cellProps: Pick<
     DashboardListCellProps,
     "formatPercent" | "formatNumber" | "formatDateTime" | "translate"
   >;
 }): ReactNode {
+  const { badges, cells, dueBeside, hint } = arrangement;
   const rowTarget = rowLink?.linkFor(row);
   const tone = rowToneOf(row, rowToneField);
   const dot = rowToneMarker === "dot" && tone !== undefined ? <ToneDot tone={tone} /> : null;
-  const hintColumn = columns.find((column) => column.hint !== undefined);
-  const deadlineField = hintColumn?.hint?.narrowDetailField;
-  const padded = rowToneField !== undefined || leadingBadgeColumns.length > 0;
+  const deadlineField = tone === "warn" ? hint?.hint?.narrowDetailField : undefined;
+  const press =
+    rowTarget === undefined
+      ? {}
+      : { onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget) };
 
-  const leadingFor = (column: DashboardListColumn, columnIndex: number): ReactNode => {
-    const badges = column === hintColumn ? leadingBadgeColumns : [];
-    const front = columnIndex === 0 ? dot : null;
-    if (front === null && badges.length === 0) return undefined;
-    return (
-      <>
-        {front}
-        {badges.map((badge) => (
-          <DashboardListCell key={badge.field} column={badge} row={row} {...cellProps} />
-        ))}
-      </>
-    );
-  };
-
-  const renderCell = (column: DashboardListColumn, columnIndex: number): ReactNode => {
-    const leading = leadingFor(column, columnIndex);
-    let cell = (
+  // Only a hint cell takes the dot and the badges into its own line.
+  const draw: DrawCell = (column, isFirst = false) => {
+    const front = isFirst ? dot : null;
+    const joined = column.field === hint?.field ? badges : [];
+    const leading =
+      front === null && joined.length === 0 ? undefined : (
+        <>
+          {front}
+          {joined.map((badge) => (
+            <DashboardListCell key={badge.field} column={badge} row={row} {...cellProps} />
+          ))}
+        </>
+      );
+    const cell = (
       <DashboardListCell
         column={column}
         row={row}
@@ -566,20 +577,25 @@ function DashboardListTableRow({
         {...(column.hint !== undefined && { leading })}
       />
     );
-    if (tone === "warn" && column.field === deadlineField) {
-      cell = <span className="font-medium text-status-warn">{cell}</span>;
-    }
-    const due = inlineDueColumns.get(column.field);
-    if (due !== undefined && due.due?.(row[due.field]) !== undefined) {
+    return column.field === deadlineField ? (
+      <span className="font-medium text-status-warn">{cell}</span>
+    ) : (
+      cell
+    );
+  };
+
+  const renderCell = (column: DashboardListColumn, columnIndex: number): ReactNode => {
+    const isFirst = columnIndex === 0;
+    let cell = draw(column, isFirst);
+    const due = dueBeside.get(column.field);
+    if (due !== undefined && hasContent(due, row)) {
       cell = (
         <span className="flex flex-wrap items-center gap-2">
           {cell}
-          <DashboardListCell column={due} row={row} {...cellProps} />
+          {draw(due)}
         </span>
       );
     }
-    // A hint cell takes the dot as part of `leading`.
-    const dotBesideCell = column.hint === undefined && dot !== null && columnIndex === 0;
     return (
       <td
         key={column.field}
@@ -589,10 +605,10 @@ function DashboardListTableRow({
           column.numeric === true && "tabular-nums",
           // Free text keeps wrapping; a one-third panel would otherwise cut its headline.
           (column.numeric === true || column.singleLine === true) && "whitespace-nowrap",
-          !showHeader && columnIndex === 0 && column.hint === undefined && "font-semibold",
+          !showHeader && isFirst && column.hint === undefined && "font-semibold",
         )}
       >
-        {dotBesideCell ? (
+        {column.hint === undefined && dot !== null && isFirst ? (
           <span className="flex items-center gap-2">
             {dot}
             {cell}
@@ -604,7 +620,7 @@ function DashboardListTableRow({
     );
   };
 
-  const reasonHint = columns.find(
+  const reasonHint = cells.find(
     (column) => column.hint !== undefined && hintReasonOf(column.hint, row) !== undefined,
   )?.hint;
 
@@ -613,7 +629,7 @@ function DashboardListTableRow({
       hint={reasonHint}
       row={row}
       renderBoxRow={(box) =>
-        phoneColumns !== undefined ? (
+        asPhoneList ? (
           <li data-reason-row="true" className="border-b border-border-row pb-3 last:border-b-0">
             {box}
           </li>
@@ -621,9 +637,7 @@ function DashboardListTableRow({
           <tr data-reason-row="true" className="border-b border-border-row last:border-b-0">
             <td
               colSpan={
-                columns.length +
-                (rowLink !== undefined ? 1 : 0) +
-                (rowActions !== undefined ? 1 : 0)
+                cells.length + (rowLink !== undefined ? 1 : 0) + (rowActions !== undefined ? 1 : 0)
               }
               className="pb-3"
             >
@@ -633,35 +647,36 @@ function DashboardListTableRow({
         )
       }
     >
-      {phoneColumns !== undefined ? (
+      {asPhoneList ? (
         <DashboardListPhoneRow
           row={row}
-          columns={phoneColumns}
-          leadingFor={leadingFor}
-          leadingBadgeColumns={leadingBadgeColumns}
-          cellProps={cellProps}
-          deadlineField={tone === "warn" ? deadlineField : undefined}
-          toneClass={rowToneMarker === "bar" ? rowToneClass(tone) : undefined}
+          columns={arrangement.columns}
+          draw={draw}
+          dot={dot}
+          translate={cellProps.translate}
+          // A list item has no cells to carry the row's stripe, so it takes the card's.
+          toneClass={
+            rowToneMarker === "bar" && tone !== "neutral" ? cardToneClass(tone) : undefined
+          }
+          press={press}
           rowTarget={rowTarget}
           rowLink={rowLink}
           rowActions={rowActions}
         />
       ) : (
         <tr
-          {...(rowTarget !== undefined && {
-            onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget),
-          })}
+          {...press}
           className={cn(
             "h-10 border-b border-border-row last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
             rowTarget !== undefined && "cursor-pointer",
             // Rows without a header row carry two lines and need the air around them.
-            (padded || !showHeader) && "sm:[&>td]:py-3",
+            (rowToneField !== undefined || badges.length > 0 || !showHeader) && "sm:[&>td]:py-3",
             rowToneMarker === "bar" && rowToneClass(tone),
             // Keeps the text off the tone stripe.
             rowToneMarker === "bar" && rowToneClass(tone) !== "" && "[&>td:first-child]:pl-3",
           )}
         >
-          {columns.map((column, columnIndex) => renderCell(column, columnIndex))}
+          {cells.map((column, columnIndex) => renderCell(column, columnIndex))}
           {rowActions !== undefined && (
             <td className="px-4 text-right last:pr-0">
               <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
@@ -685,48 +700,40 @@ function DashboardListTableRow({
 // Line 1 name and date, then one line per column, then contact and number; the call button at the right.
 function DashboardListPhoneRow({
   row,
-  columns: allColumns,
-  leadingFor,
-  leadingBadgeColumns,
-  cellProps,
-  deadlineField,
+  columns,
+  draw,
+  dot,
+  translate,
   toneClass,
+  press,
   rowTarget,
   rowLink,
   rowActions,
 }: {
   readonly row: Row;
   readonly columns: readonly DashboardListColumn[];
-  readonly leadingFor: (column: DashboardListColumn, columnIndex: number) => ReactNode;
-  readonly leadingBadgeColumns: readonly DashboardListColumn[];
-  readonly cellProps: Parameters<typeof DashboardListTableRow>[0]["cellProps"];
-  readonly deadlineField: string | undefined;
+  readonly draw: DrawCell;
+  readonly dot: ReactNode;
+  readonly translate: (key: string) => string;
   readonly toneClass: string | undefined;
+  readonly press: { readonly onClick?: (event: MouseEvent<HTMLElement>) => void };
   readonly rowTarget: CellLink | undefined;
   readonly rowLink: Parameters<typeof DashboardListTable>[0]["rowLink"];
   readonly rowActions: readonly DataTableRowAction[] | undefined;
 }): ReactNode {
-  const columns = allColumns.filter((column) => !leadingBadgeColumns.includes(column));
   const [title, ...rest] = columns;
   if (title === undefined) return null;
   const aside = rest.find(
-    (column) =>
-      (column.display === "due" && column.due?.(row[column.field]) !== undefined) ||
-      (column.date === true && !isBlankCellValue(row[column.field])),
+    (column) => (column.display === "due" || column.date === true) && hasContent(column, row),
   );
-  const phone = rest.find(
-    (column) => column.phone === true && !isBlankCellValue(row[column.field]),
-  );
+  const phone = rest.find((column) => column.phone === true && hasContent(column, row));
   const number = phone === undefined ? undefined : String(row[phone.field]);
   const href = number === undefined ? undefined : telHref(number);
   const lines = rest.filter(
     (column) =>
       column !== aside &&
       column !== phone &&
-      (column.hint !== undefined ||
-        (column.display === "due"
-          ? column.due?.(row[column.field]) !== undefined
-          : !isBlankCellValue(row[column.field]))),
+      (column.hint !== undefined || hasContent(column, row)),
   );
   // The hint's second line (the contact) moves down to the number.
   let titleColumn = title;
@@ -738,20 +745,9 @@ function DashboardListPhoneRow({
     contact = typeof raw === "string" && raw !== "" ? raw : undefined;
   }
   const contactLine = [contact, number].filter((part) => part !== undefined).join(", ");
-  const cell = (column: DashboardListColumn, leading?: ReactNode): ReactNode => (
-    <DashboardListCell
-      column={column}
-      row={row}
-      {...cellProps}
-      {...(leading !== undefined && { leading })}
-    />
-  );
-  const titleLeading = leadingFor(title, 0);
   return (
     <li
-      {...(rowTarget !== undefined && {
-        onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget),
-      })}
+      {...press}
       className={cn(
         "relative flex items-center gap-3 border-b border-border-row py-3 last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
         rowTarget !== undefined && "cursor-pointer",
@@ -760,33 +756,33 @@ function DashboardListPhoneRow({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          {title.hint === undefined && titleLeading}
-          <span className="min-w-0 font-semibold">
-            {cell(titleColumn, title.hint === undefined ? undefined : titleLeading)}
-          </span>
+          {title.hint === undefined && dot}
+          <span className="min-w-0 font-semibold">{draw(titleColumn, true)}</span>
           {aside !== undefined && (
             <span className="text-muted-foreground">
               <span className="sr-only">{aside.label}: </span>
-              {cell(aside)}
+              {draw(aside)}
             </span>
           )}
         </div>
         {lines.map((column) => (
-          <div
-            key={column.field}
-            className={cn(column.field === deadlineField && "font-medium text-status-warn")}
-          >
+          <div key={column.field}>
             <span className="sr-only">{column.label}: </span>
-            {cell(column)}
+            {draw(column)}
           </div>
         ))}
         {contactLine !== "" && <div className="text-muted-foreground">{contactLine}</div>}
         {rowActions !== undefined && (
           <div className="[&_button:first-child]:px-0">
-            {/* Without their `display` the first action reads as a text link, the rest sit in its menu. */}
+            {/* Without their `display` the first action reads as a text link, the rest sit in its menu.
+                "text" is a state, not an action: without it the label would become a button. */}
             <RowActionsCell
               row={listRowOf(row)}
-              actions={rowActions.map(({ display: _display, ...action }) => action)}
+              actions={rowActions.map((action) => {
+                if (action.display === "text") return action;
+                const { display: _display, ...rest } = action;
+                return rest;
+              })}
               small
             />
           </div>
@@ -806,7 +802,7 @@ function DashboardListPhoneRow({
           <RowLinkIcon
             link={rowTarget}
             icon={rowLink.icon}
-            label={cellProps.translate("kumiko.dashboard.list.open-row")}
+            label={translate("kumiko.dashboard.list.open-row")}
           />
         </span>
       )}

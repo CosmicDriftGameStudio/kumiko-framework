@@ -17,6 +17,7 @@ import { calendarDayNumber } from "../../headless/format/relative-time.ts";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import { applyFormatSpec, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
+import { useViewerTimeZone } from "../../hooks/use-viewer-time-zone.ts";
 import {
   type DataTableRowAction,
   useAppFeatures,
@@ -149,6 +150,7 @@ function ListFooter({
 function formatSpecCell(
   column: ReturnType<typeof normalizeListColumn>,
   locale: string,
+  timeZone: string,
   translate: Translate,
 ): { renderValue?: (value: unknown) => string } {
   const { renderer } = column;
@@ -158,7 +160,7 @@ function formatSpecCell(
   return {
     renderValue:
       renderer.format === "date" && !("dateStyle" in renderer)
-        ? (value) => dashboardDayText(value, locale) ?? format(value)
+        ? (value) => dashboardDayText(value, locale, timeZone) ?? format(value)
         : format,
   };
 }
@@ -191,12 +193,13 @@ function useFirstLineText(
     )?.field;
   const formats = useDashboardFormats();
   const locale = useLocale().locale();
+  const timeZone = useViewerTimeZone();
   const lineColumn = columns.find((column) => column.field === lineField);
   if (lineField === undefined || firstRow === undefined) return undefined;
   return dashboardListCellText(
     lineColumn === undefined
       ? {}
-      : { ...lineColumn, ...formatSpecCell(lineColumn, locale, translate) },
+      : { ...lineColumn, ...formatSpecCell(lineColumn, locale, timeZone, translate) },
     firstRow,
     lineField,
     formats,
@@ -353,24 +356,25 @@ const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 86_400_000;
 
 // The coming week reads as weekdays; anything else as the plain day.
-function dashboardDayText(value: unknown, locale: string): string | undefined {
+function dashboardDayText(value: unknown, locale: string, timeZone: string): string | undefined {
   if (typeof value !== "string" || !CALENDAR_DATE.test(value)) return undefined;
   const at = Date.parse(value);
   if (!Number.isFinite(at)) return undefined;
   const now = serverNowMs();
-  const ahead = at / MS_PER_DAY - calendarDayNumber(now, undefined);
+  const ahead = at / MS_PER_DAY - calendarDayNumber(now, timeZone);
   return ahead >= 0 && ahead < 7
     ? new Intl.DateTimeFormat(resolveSafeLocale(locale), {
         weekday: "long",
         timeZone: "UTC",
       }).format(at)
-    : formatDayLabel(value, now, locale);
+    : formatDayLabel(value, now, locale, timeZone);
 }
 
 function toTableColumn(
   column: DashboardListPanel["columns"][number],
   panel: DashboardListPanel,
   locale: string,
+  timeZone: string,
   translate: Translate,
   resolveScreenLink: ScreenLinkResolver,
 ): DashboardListTableColumn {
@@ -379,10 +383,10 @@ function toTableColumn(
   return {
     field: normalized.field,
     label: translate(normalized.label ?? normalized.field),
-    ...formatSpecCell(normalized, locale, translate),
+    ...formatSpecCell(normalized, locale, timeZone, translate),
     ...columnLookProps(normalized),
     ...(normalized.display === "due" && {
-      due: (value: unknown) => dueLabel(value, serverNowMs(), locale, translate),
+      due: (value: unknown) => dueLabel(value, serverNowMs(), locale, timeZone, translate),
     }),
     ...(isFormatSpec(normalized.renderer) &&
       normalized.renderer.format === "phone" && { phone: true as const }),
@@ -467,8 +471,9 @@ export function ListPanelBody({
   const narrowLayout = narrow !== undefined ? (narrow.layout ?? "cards") : undefined;
   const resolveScreenLink = useScreenLinkResolver();
   const locale = useLocale().locale();
+  const timeZone = useViewerTimeZone();
   const columns = panel.columns.map((c) =>
-    toTableColumn(c, panel, locale, translate, resolveScreenLink),
+    toTableColumn(c, panel, locale, timeZone, translate, resolveScreenLink),
   );
   const { footerLink } = panel;
   const { withPopup, openDrawer, popupHost } = useListPanelDrawer({

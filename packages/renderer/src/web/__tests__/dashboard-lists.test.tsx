@@ -2,7 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
+import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
+import { createBrowserDraftStorage } from "../app/draft-storage.ts";
 import { LINK_BUTTON_CLASS, LINK_BUTTON_PRIMARY_CLASS } from "../primitives/data-table-cell.tsx";
 import {
   type DashboardSetup,
@@ -13,7 +15,7 @@ import {
   resetBrowserAfterEach,
   showDashboard,
 } from "./_dashboard-stage.tsx";
-import { click, fireEvent, screen, waitFor, within } from "./test-utils.tsx";
+import { click, fireEvent, screen, typeInto, waitFor, within } from "./test-utils.tsx";
 
 resetBrowserAfterEach();
 
@@ -490,6 +492,61 @@ describe("call list", () => {
     expect(within(row).getByRole("link", { name: "Phone: +49 30 1234" }).getAttribute("href")).toBe(
       "tel:+49301234",
     );
+  });
+
+  test("on a phone a row action shown as text stays text, not a button", async () => {
+    const state = {
+      kind: "drawer" as const,
+      id: "done",
+      label: "Called",
+      screen: "log-call",
+      display: "text" as const,
+    };
+    showList(
+      columns,
+      [{ id: "c1", name: "Ada" }],
+      { showHeader: false, rowActions: [state] },
+      { screens: [callDrawer], width: 390 },
+    );
+    await screen.findByText("Called");
+    expect(screen.queryByRole("button", { name: "Called" })).toBeNull();
+  });
+
+  test("after a reload only the panel that opened the drawer reopens it", async () => {
+    const mailForm = {
+      id: "write",
+      type: "actionForm",
+      handler: "demo:write:write",
+      fields: { to: { type: "text" }, subject: { type: "text" }, body: { type: "longText" } },
+      mailto: { to: "to", subject: "subject", body: "body" },
+      layout: { sections: [{ fields: ["to", "subject", "body"] }] },
+    } as ScreenDefinition;
+    const extra = {
+      rowActions: [{ kind: "drawer" as const, id: "write", label: "Write", screen: "write" }],
+    };
+    const show = () =>
+      showDashboard(
+        [list("open", ["name"], extra), list("late", ["name"], extra)],
+        { open: { rows: [{ id: "a", name: "Ada" }] }, late: { rows: [{ id: "b", name: "Bo" }] } },
+        {
+          screens: [mailForm],
+          user: { id: "u1", email: "u1@example.org", displayName: "u1" },
+          frame: (view) => (
+            <DraftStorageProvider value={createBrowserDraftStorage()}>{view}</DraftStorageProvider>
+          ),
+        },
+      );
+    const first = show();
+    await screen.findByText("Bo");
+    await click(screen.getAllByRole("button", { name: "Write" })[0] as HTMLElement);
+    await screen.findByTestId("field-subject");
+    typeInto("subject", "Hello");
+    first.unmount();
+
+    show();
+    await screen.findAllByTestId("field-subject");
+    expect(screen.getAllByTestId("field-subject")).toHaveLength(1);
+    sessionStorage.clear();
   });
 
   test("a due column joins the text of the column before it", async () => {

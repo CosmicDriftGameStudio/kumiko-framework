@@ -478,7 +478,7 @@ function EntityListBody({
   const host = useReturnHost();
   const userRoles = useUserRoles();
   const appFeatures = useAppFeatures();
-  const drawer = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, screen.id);
   const { openDrawer, closeDrawer } = drawer;
   const defaultEditScreen = useMemo(
     () => findEditScreenFor(screen.entity, appFeatures, userRoles),

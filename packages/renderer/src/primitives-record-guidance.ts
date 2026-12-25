@@ -153,5 +153,7 @@ export type DisclosureProps = {
   /** Sit in the title's row, only while open. */
   readonly actions?: ReactNode;
   readonly children: ReactNode;
+  /** Opens the content, e.g. to show an error inside it; it stays open afterwards. */
+  readonly reveal?: true;
   readonly testId?: string;
 };

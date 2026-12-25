@@ -10,6 +10,7 @@ import {
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { Translate } from "../headless/index.ts";
+import { useViewerTimeZone } from "../hooks/use-viewer-time-zone.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { FlushDrawerBodyProvider } from "../inside-drawer.ts";
 import { usePageHeaderCompact, usePageHeaderSlotAvailable } from "../page-header-slot.ts";
@@ -164,6 +165,7 @@ export function ProjectionDetailBody({
   const primitives = usePrimitives();
   const t = useTranslation();
   const locale = useLocale().locale();
+  const timeZone = useViewerTimeZone();
   const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
   const pageHeaderCompactContext = usePageHeaderCompact();
   const effectiveTranslate = translate ?? t;
@@ -211,6 +213,7 @@ export function ProjectionDetailBody({
     reloadAfterDrawer,
   } = useDetailDrawerState({
     schema,
+    screenId: screen.id,
     scrollContentOnly,
     footerSection,
     reloadDetail,
@@ -294,6 +297,7 @@ export function ProjectionDetailBody({
     primitives,
     effectiveTranslate,
     locale,
+    timeZone,
     nav,
     appFeatures,
     userRoles,

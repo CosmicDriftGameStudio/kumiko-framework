@@ -10,6 +10,7 @@ import { cardTitleOptions } from "../components/card-title-options.ts";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { RenderEditAction } from "../components/render-edit-types.ts";
 import { dueLabel } from "../headless/format/day-label.ts";
+import { telHref } from "../headless/format/phone.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import type { BannerProps } from "../primitives.tsx";
@@ -30,6 +31,8 @@ import type { ReferenceLinkResolver } from "./reference-link.ts";
 type GuidanceActions = NonNullable<RecordBannerSpec["actions"]>;
 
 export type DetailGuidanceModel = DetailHeaderModel & {
+  /** The viewer's zone, for "today" and overdue days. */
+  readonly timeZone: string;
   readonly activeSection?: { readonly id?: string } | undefined;
   readonly resolveReference: ReferenceLinkResolver;
   readonly buildItemActions: (
@@ -44,6 +47,7 @@ export type NextStepModel = Pick<
   | "screen"
   | "record"
   | "locale"
+  | "timeZone"
   | "effectiveTranslate"
   | "primitives"
   | "buildItemActions"
@@ -412,7 +416,7 @@ function nextSide(model: NextStepModel, spec: NonNullable<NextStepModel["screen"
   const due =
     spec.dueField === undefined
       ? undefined
-      : dueLabel(model.record[spec.dueField], serverNowMs(), model.locale, t);
+      : dueLabel(model.record[spec.dueField], serverNowMs(), model.locale, model.timeZone, t);
   const note = spec.noteField === undefined ? undefined : filledText(model.record[spec.noteField]);
   return {
     title: t("kumiko.detail.next.title"),
@@ -444,13 +448,24 @@ function contactSide(
   };
 }
 
+function PhoneLine({
+  phone,
+  primitives: { Link, Text },
+}: {
+  readonly phone: string;
+  readonly primitives: NextStepModel["primitives"];
+}): ReactNode {
+  const href = telHref(phone);
+  return href === undefined ? <Text>{phone}</Text> : <Link href={href}>{phone}</Link>;
+}
+
 export function renderNextStep(model: NextStepModel): ReactNode {
   const spec = model.screen.nextStep;
   if (spec === undefined) return undefined;
   const next = nextSide(model, spec);
   const contact = contactSide(model, spec.contact);
   if (next === undefined && contact === undefined) return undefined;
-  const { RecordNextStep, FillContainer, Text, Link } = model.primitives;
+  const { RecordNextStep, FillContainer, Text } = model.primitives;
   const testId = "kumiko-screen-projection-detail-next-step";
   if (RecordNextStep !== undefined) {
     return (
@@ -474,7 +489,7 @@ export function renderNextStep(model: NextStepModel): ReactNode {
       )}
       {contact?.title !== undefined && <Text variant="muted">{contact.title}</Text>}
       {contact?.phone !== undefined && (
-        <Link href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}>{contact.phone}</Link>
+        <PhoneLine phone={contact.phone} primitives={model.primitives} />
       )}
       {contact?.action}
     </FillContainer>

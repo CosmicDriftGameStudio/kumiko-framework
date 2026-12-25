@@ -2,6 +2,7 @@ import type { NavIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { formatDayLabel } from "../headless/format/day-label.ts";
+import { useViewerTimeZone } from "../hooks/use-viewer-time-zone.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { serverNowMs } from "../server-clock.ts";
@@ -31,6 +32,7 @@ export function RelatedFeed({
   const locale = useLocale().locale();
   const { HistoryList, FillContainer, Text } = usePrimitives();
   const now = serverNowMs();
+  const timeZone = useViewerTimeZone();
   const items = rows.map((row, index) => {
     const id = String(row["id"] ?? index);
     const kind = textOf(row, fields.titleField);
@@ -38,7 +40,7 @@ export function RelatedFeed({
     const date =
       fields.metaField === undefined
         ? undefined
-        : formatDayLabel(row[fields.metaField], now, locale);
+        : formatDayLabel(row[fields.metaField], now, locale, timeZone);
     return {
       id,
       title: kind === "" ? "" : optionLabel(kind),

@@ -265,13 +265,13 @@ export type RecordHeaderSpec = {
   /** Record field whose value selects the `statusTones` entry, for a badge text that
    *  carries more than the state (e.g. "Terminated on 31.03.2027"). Defaults to `status`. */
   readonly statusToneField?: string;
-  /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. `violet` is the list badge palette's violet. */
   /** Makes the `status` badge a picker: the options come from the select field `edit.field ??
    *  status` of `entity`, and a choice dispatches `handler` with `{ id: record.id, [field]: value }`,
    *  then reloads. Callers without access to the handler see the plain badge. */
   readonly statusEdit?: Pick<ListColumnEdit, "handler" | "field" | "when"> & {
     readonly entity: string;
   };
+  /** Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic. `violet` is the list badge palette's violet. */
   readonly statusTones?: { readonly [statusValue: string]: SelectOptionTone | "violet" };
 };
 

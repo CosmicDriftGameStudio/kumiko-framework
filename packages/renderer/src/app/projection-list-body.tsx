@@ -82,7 +82,7 @@ function ProjectionListContent({
   const userRoles = useUserRoles();
   const appFeatures = useAppFeatures();
   const resolveScreenLink = useScreenLinkResolver();
-  const drawer = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, screen.id);
   const { openDrawer } = drawer;
   const definitions = useProjectionListDefinitions(screen, appFeatures, userRoles);
   const { defaultEditScreen, searchable, sortable, paginated, entity } = definitions;

@@ -120,13 +120,16 @@ export function showDashboard(
     ),
     feature: { featureName: "demo", entities, screens: screens ?? [] },
     into: shell ? inShell.into : undefined,
-    frame: (screenNode, schema) => (
-      <BrowserNav features={rest.appFeatures ?? (screens && [schema])}>
-        <DashboardBodyProvider value={WebDashboardBody}>
-          {shell ? inShell.frame?.(screenNode, schema) : screenNode}
-        </DashboardBodyProvider>
-      </BrowserNav>
-    ),
+    frame: (screenNode, schema) => {
+      const body = shell ? inShell.frame?.(screenNode, schema) : screenNode;
+      return (
+        <BrowserNav features={rest.appFeatures ?? (screens && [schema])}>
+          <DashboardBodyProvider value={WebDashboardBody}>
+            {rest.frame === undefined ? body : rest.frame(body, schema)}
+          </DashboardBodyProvider>
+        </BrowserNav>
+      );
+    },
   });
   /** Payloads of one query, in the order they were asked. */
   const asked = (name: string) =>

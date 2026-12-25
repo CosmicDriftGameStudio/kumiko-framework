@@ -6,6 +6,7 @@ import { narrowAwareDescription } from "./narrow-description.tsx";
 import { omitsFirstSectionTitle } from "./omits-first-section-title.ts";
 import { renderAllRequiredHint } from "./render-edit-banners.tsx";
 import { renderFieldGrid } from "./render-edit-field-grid.tsx";
+import { rootFieldName } from "./render-edit-form-actions.tsx";
 import { sectionNavAnchorId } from "./render-edit-helpers.tsx";
 import type { FieldsSection, SectionRenderContext } from "./render-edit-render-model.ts";
 
@@ -197,8 +198,10 @@ function inDisclosure<TValues extends FormValues, TCtx>(
   if (section.collapsed !== true || Disclosure === undefined || title === undefined) {
     return render(title, actions);
   }
+  const invalid = new Set(Object.keys(model.engine.form.snapshot.errors).map(rootFieldName));
   return (
     <Disclosure
+      {...(section.fields.some((field) => invalid.has(field.field)) && { reveal: true as const })}
       key={sectionKey}
       title={title}
       {...(actions !== undefined && { actions })}

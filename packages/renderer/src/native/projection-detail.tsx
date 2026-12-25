@@ -10,6 +10,7 @@ import { RelatedListSection } from "../components/related-list-section.tsx";
 import type { RenderEditAction } from "../components/render-edit.tsx";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { EditSectionViewModel } from "../headless/index.ts";
+import { useViewerTimeZone } from "../hooks/use-viewer-time-zone.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { DetailChartSection, DetailStepListSection } from "./detail-data-section.tsx";
@@ -75,11 +76,13 @@ function NextStepBlock({
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const primitives = usePrimitives();
+  const timeZone = useViewerTimeZone();
   const [error, setError] = useState<ErrorNotice | null>(null);
   const box = renderNextStep({
     screen: model.screen,
     record,
     locale: model.locale,
+    timeZone,
     effectiveTranslate: model.translate,
     primitives,
     buildItemActions: model.buildItemActions,

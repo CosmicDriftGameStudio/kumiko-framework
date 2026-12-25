@@ -7,7 +7,17 @@ import { requestLeave } from "../../leave-guard.ts";
 import { LeaveGuardDialog } from "../../leave-guard-dialog.tsx";
 import { clearMailtoDrafts, createBrowserDraftStorage } from "../app/draft-storage.ts";
 import { type FormSpec, rejected, showForm } from "./_action-form-stage.tsx";
-import { click, fireEvent, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
+import {
+  click,
+  fireEvent,
+  inputOf,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+  typeInto,
+  waitFor,
+  within,
+} from "./test-utils.tsx";
 
 const text = { type: "text" } as const;
 const invite: FormSpec = {
@@ -58,6 +68,18 @@ describe("actionForm mailto", () => {
   test("shows the line below the form that leads to another screen", () => {
     showForm(invite, { answers });
     expect(screen.getByTestId("action-form-link").textContent).toBe("Have a list?Import it");
+  });
+});
+
+describe("actionForm mailto on a phone", () => {
+  restoreViewportWidthAfterEach();
+
+  test("both mail buttons stay in the pinned footer, not behind the menu", () => {
+    setViewportWidth(390);
+    showForm(invite, { answers });
+    const bar = within(screen.getByTestId("render-edit-form-actions"));
+    bar.getByTestId("render-edit-mailto-open");
+    bar.getByTestId("render-edit-mailto-copy");
   });
 });
 
@@ -149,6 +171,14 @@ describe("actionForm mailto draft", () => {
     first.unmount();
     clearMailtoDrafts();
     expect(sessionStorage.length).toBe(0);
+  });
+
+  test("a confirmed message leaves nothing in the browser", async () => {
+    const { sent } = showForm(invite, { answers, ...signedIn("u1") });
+    await writeAndOpen();
+    await click(await screen.findByTestId("render-edit-mailto-confirm-confirm"));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await waitFor(() => expect(sessionStorage.length).toBe(0));
   });
 
   test("a refused save stays in the dialog with its error", async () => {

@@ -1,6 +1,7 @@
 import { Phone } from "lucide-react";
 import { type ReactNode, useContext, useId, useState } from "react";
 import { foldedText, isLongText } from "../../app/long-text.ts";
+import { telHref } from "../../headless/format/phone.ts";
 import { useDisclosure } from "../../hooks/use-disclosure.ts";
 import type { DisclosureProps, HistoryListProps, RecordNextStepProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
@@ -53,20 +54,7 @@ export function DefaultRecordNextStep({ next, contact }: RecordNextStepProps): R
             {contact.title !== undefined && (
               <p className={cn(OVERLINE, "max-sm:w-full")}>{contact.title}</p>
             )}
-            {contact.phone !== undefined && (
-              <a
-                href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}
-                className={cn(
-                  BIG,
-                  "underline-offset-4 hover:underline",
-                  PHONE_BUTTON,
-                  "max-sm:flex-auto",
-                )}
-              >
-                <Phone aria-hidden="true" className="size-4 shrink-0 sm:hidden" />
-                {contact.phone}
-              </a>
-            )}
+            {contact.phone !== undefined && <ContactPhone phone={contact.phone} />}
             {contact.action !== undefined && (
               <div className={cn("max-sm:flex-auto", PHONE_ACTION)}>{contact.action}</div>
             )}
@@ -74,6 +62,21 @@ export function DefaultRecordNextStep({ next, contact }: RecordNextStepProps): R
         )}
       </section>
     </div>
+  );
+}
+
+function ContactPhone({ phone }: { readonly phone: string }): ReactNode {
+  const href = telHref(phone);
+  // A field without any digit ("on request") is a note, not a number to dial.
+  if (href === undefined) return <span className={BIG}>{phone}</span>;
+  return (
+    <a
+      href={href}
+      className={cn(BIG, "underline-offset-4 hover:underline", PHONE_BUTTON, "max-sm:flex-auto")}
+    >
+      <Phone aria-hidden="true" className="size-4 shrink-0 sm:hidden" />
+      {phone}
+    </a>
   );
 }
 
@@ -138,8 +141,15 @@ export function DefaultHistoryList({ items, moreLabel, lessLabel }: HistoryListP
 
 // Not <details>: the actions share the title's row, and a button inside <summary> is not
 // reachable for every reader.
-export function DefaultDisclosure({ title, actions, children }: DisclosureProps): ReactNode {
-  const { open, onToggle } = useDisclosure();
+export function DefaultDisclosure({
+  title,
+  actions,
+  children,
+  reveal,
+}: DisclosureProps): ReactNode {
+  const { open, onOpen, onToggle } = useDisclosure();
+  // Opened in the same render, so the form can focus the field that carries the error.
+  if (reveal === true && !open) onOpen();
   const contentId = useId();
   return (
     <div>

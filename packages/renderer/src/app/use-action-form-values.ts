@@ -114,6 +114,8 @@ export function useActionFormValues(
       // Typed by the user before a returnTo round trip, so it wins over the record.
       ...carriedInput,
     };
+    // Prefill is for new records; an empty value of a loaded record is deliberate.
+    if (screen.load !== undefined) return seeded;
     return applyEditPrefill(seeded, layoutEditFields(synthScreen), {
       now: Date.now(),
       fallbackTimeZone,

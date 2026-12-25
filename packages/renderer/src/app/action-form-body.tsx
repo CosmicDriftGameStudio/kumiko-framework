@@ -174,7 +174,11 @@ function drawerFormDraftKey(
   });
 }
 
-export function useDrawerAction(schema: FeatureSchema): {
+/** `hostId` tells apart several drawer hosts on one page, so only the one that opened reopens. */
+export function useDrawerAction(
+  schema: FeatureSchema,
+  hostId: string,
+): {
   readonly drawerAction: DrawerLikeAction | null;
   readonly drawerScreen: DrawerTargetScreen | undefined;
   readonly drawerInitialValues: DrawerState["initialValues"];
@@ -188,7 +192,7 @@ export function useDrawerAction(schema: FeatureSchema): {
   const storage = useDraftStorage();
   const { screenId, entityId } = nav.route ?? {};
   // A drawer with an unsent mail reopens with its page; once the mail draft is discarded it stays shut.
-  const openKey = mailtoDraftKey(user, "open", screenId, entityId);
+  const openKey = mailtoDraftKey(user, "open", screenId, entityId, hostId);
   const [drawerState, setDrawerState] = useState<DrawerState | null>(() => {
     const stored = readStored(storage, openKey);
     if (!isStoredDrawer(stored)) return null;

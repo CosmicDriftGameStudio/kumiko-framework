@@ -36,7 +36,7 @@ export function useListPanelDrawer(input: {
       },
     [appFeatures, featureName],
   );
-  const drawer = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, panel.id);
   const { openDrawer } = drawer;
   const { rowLink } = panel;
   const popupScreen = rowLink?.presentation === "popup" ? rowLink.screen : undefined;

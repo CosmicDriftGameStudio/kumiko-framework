@@ -10,7 +10,7 @@ type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => st
 
 // A date-only value names a calendar day and must not shift with the zone; a moment counts
 // as the day it falls on for the viewer.
-function dayNumberOf(value: unknown): number | undefined {
+function dayNumberOf(value: unknown, timeZone: string): number | undefined {
   if (typeof value === "string") {
     const dateOnly = DATE_ONLY.exec(value);
     if (dateOnly !== null) {
@@ -21,17 +21,21 @@ function dayNumberOf(value: unknown): number | undefined {
   }
   const ms =
     typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
-  return Number.isFinite(ms) ? calendarDayNumber(ms, undefined) : undefined;
+  return Number.isFinite(ms) ? calendarDayNumber(ms, timeZone) : undefined;
 }
 
 /** "15 December", with the year when it is not the current one. */
-export function formatDayLabel(value: unknown, nowMs: number, locale: string): string | undefined {
-  const day = dayNumberOf(value);
+export function formatDayLabel(
+  value: unknown,
+  nowMs: number,
+  locale: string,
+  timeZone: string,
+): string | undefined {
+  const day = dayNumberOf(value, timeZone);
   if (day === undefined) return undefined;
   const at = day * MS_PER_DAY;
   const year = new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "UTC" });
-  const sameYear =
-    year.format(at) === year.format(calendarDayNumber(nowMs, undefined) * MS_PER_DAY);
+  const sameYear = year.format(at) === year.format(calendarDayNumber(nowMs, timeZone) * MS_PER_DAY);
   return new Intl.DateTimeFormat(resolveSafeLocale(locale), {
     day: "numeric",
     month: "long",
@@ -45,16 +49,17 @@ export function dueLabel(
   value: unknown,
   nowMs: number,
   locale: string,
+  timeZone: string,
   translate: Translate,
 ): DueLabel | undefined {
-  const day = dayNumberOf(value);
+  const day = dayNumberOf(value, timeZone);
   if (day === undefined) return undefined;
-  const overdue = calendarDayNumber(nowMs, undefined) - day;
+  const overdue = calendarDayNumber(nowMs, timeZone) - day;
   if (overdue > 0) {
     const key = overdue === 1 ? "kumiko.date.overdue.one" : "kumiko.date.overdue.other";
     return { text: translate(key, { count: overdue }), tone: "bad" };
   }
   if (overdue === 0) return { text: translate("kumiko.date.today"), tone: "warn" };
-  const text = formatDayLabel(value, nowMs, locale);
+  const text = formatDayLabel(value, nowMs, locale, timeZone);
   return text === undefined ? undefined : { text };
 }

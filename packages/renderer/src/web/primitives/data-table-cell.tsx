@@ -31,6 +31,7 @@ import {
   isSafeHref,
   telHref,
 } from "../../headless/index.ts";
+import { useViewerTimeZone } from "../../hooks/use-viewer-time-zone.ts";
 import {
   type PrimitivesRegistry,
   statusToneForOptionTone,
@@ -475,7 +476,7 @@ function pillList(
 }
 
 // A list column's `display` (badge pill, outline link button); undefined = fall through to the normal paths.
-function renderDisplayCell(cell: DataTableCellProps): ReactNode | undefined {
+function renderDisplayCell(cell: DataTableCellProps, timeZone: string): ReactNode | undefined {
   const { display, value, row, badgeToneField, badgeDot, emptyPlaceholder, link } = cell;
   // A column renderer skips the generic empty-cell path, so a pill or button would otherwise wrap nothing.
   if (display !== undefined && isEmptyCellValue(value)) {
@@ -486,6 +487,7 @@ function renderDisplayCell(cell: DataTableCellProps): ReactNode | undefined {
       value,
       serverNowMs(),
       cell.locale ?? "en",
+      timeZone,
       cell.translate ?? ((key) => key),
     );
     if (due === undefined) return undefined;
@@ -655,6 +657,7 @@ function DataTableCellBody(cell: DataTableCellProps): ReactNode {
   const { value, row, renderer, translate, hint, iconField, iconToneField, onOpenRow } = cell;
   const componentRef = isComponentRendererRef(renderer);
   const ResolvedComponent = useColumnRenderer(componentRef?.name);
+  const timeZone = useViewerTimeZone();
   const RegisteredStatusBadge = useOptionalPrimitives()?.StatusBadge;
   if (hint !== undefined) {
     return (
@@ -678,7 +681,7 @@ function DataTableCellBody(cell: DataTableCellProps): ReactNode {
   }
   // Each step answers undefined when the cell is not its case.
   const special =
-    renderDisplayCell(cell) ??
+    renderDisplayCell(cell, timeZone) ??
     renderDateOnlyCell(cell) ??
     booleanTonePill(cell, RegisteredStatusBadge) ??
     renderBooleanCell(cell) ??

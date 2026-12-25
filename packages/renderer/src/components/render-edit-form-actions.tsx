@@ -181,7 +181,7 @@ function fieldsBlockingSubmit<TValues extends FormValues, TCtx>({
   return blocking;
 }
 
-function rootFieldName(path: string): string {
+export function rootFieldName(path: string): string {
   return path.split(".")[0] ?? path;
 }
 
@@ -249,6 +249,7 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
   if (model.footer.showSubmit && props.mailto !== undefined) {
     return (
       <MailtoActions
+        {...{ [STICKY_PRIMARY_ACTION_PROP]: true }}
         model={model}
         mailto={props.mailto}
         disabled={isSubmitDisabled(model, blockedFieldCount)}

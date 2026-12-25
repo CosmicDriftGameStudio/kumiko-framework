@@ -41,7 +41,7 @@ export function DashboardHeaderNavigation({
       },
     [appFeatures, featureName],
   );
-  const drawer = useDrawerAction(schema);
+  const drawer = useDrawerAction(schema, "headerNavigation");
   const { openDrawer } = drawer;
   const { Button, Dialog, Banner, Grid } = usePrimitives();
   const resolved = useMemo(

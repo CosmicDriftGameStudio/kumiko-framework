@@ -103,9 +103,11 @@ export function useMailtoDraft(
       openedRef.current = next;
       setOpenedState(next);
       // Written at once: the phone may drop the page before the next effect runs.
-      write();
+      if (next || controller.getSnapshot().isDirty) write();
+      // Nothing unsent is left, so the message text must not stay in the browser.
+      else if (key !== undefined) storage.clearDraftId(key);
     },
-    [write],
+    [write, controller, storage, key],
   );
 
   return { opened, setOpened };
