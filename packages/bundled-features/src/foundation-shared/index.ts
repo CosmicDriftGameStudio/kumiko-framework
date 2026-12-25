@@ -7,6 +7,9 @@ export {
   BOOTSTRAP_ADMIN_EMAIL_ENV,
   bootstrapAdminEnvSchema,
   demoAdminEnvSchema,
+  RELEASE_PROBE_EMAIL_ENV,
+  RELEASE_PROBE_PASSWORD_ENV,
+  releaseProbeEnvSchema,
 } from "./demo-admin-env.ts";
 export { isHostAllowlisted, readHostAllowlistFromEnv } from "./host-allowlist.ts";
 export { sanitizeMailDisplayName } from "./mail-display-name.ts";

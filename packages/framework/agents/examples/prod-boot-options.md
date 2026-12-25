@@ -40,7 +40,15 @@ the boot with a clear message when the env is incomplete.
   `boot-seed:<key>` marker (in `kumiko_es_operations`, no app migration) and
   never runs again, `"retry"` or a throw runs it on the next boot. Keys are
   unique per app, renaming a key runs the seed again; replicas boot one at a
-  time per seed.
+  time per seed. `releaseProbeFromEnv: { tenant: { id, key, name }, roles }`
+  seeds one verified account without global roles from
+  `KUMIKO_RELEASE_PROBE_EMAIL` and `KUMIKO_RELEASE_PROBE_PASSWORD` (at least 32
+  characters) for a post-deploy check; nothing happens while both are unset, and
+  a failing probe seed is logged without stopping the app. A
+  changed password replaces the stored one and ends the old sessions, unless the
+  account has global roles, a membership in another tenant or other roles than
+  configured. Roles are only set when the account is created, so new `roles` need
+  a new probe email; never use the address of a person.
 - **`previewLogin`**: `{ loginKey }` mounts `GET /__kumiko/preview-login?exp=&sig=`,
   which signs the bootstrap owner in (302 to `/`, the normal auth cookies) when
   `sig` is the hex HMAC-SHA256 of `kumiko-preview-login:<exp>` under `loginKey`
