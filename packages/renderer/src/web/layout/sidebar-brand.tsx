@@ -35,10 +35,14 @@ export function SidebarBrand({
           "size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground group-data-[focus-rail]/focus-rail:size-8 group-data-[focus-rail]/focus-rail:rounded-md",
           logo === undefined
             ? "hidden group-data-[collapsible=icon]:flex group-data-[focus-rail]/focus-rail:flex"
-            : "flex",
+            : // A logo element that draws nothing leaves only the initial: same as no logo.
+              "flex has-[>[data-brand-initial]:only-child]:hidden group-data-[collapsible=icon]:flex! group-data-[focus-rail]/focus-rail:flex!",
         )}
       >
-        {logo ?? <span>{name.charAt(0)}</span>}
+        {logo}
+        <span data-brand-initial className={cn(logo !== undefined && "hidden only:inline")}>
+          {name.charAt(0)}
+        </span>
       </div>
       <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
         <span className="truncate text-sm font-semibold text-sidebar-foreground">{name}</span>

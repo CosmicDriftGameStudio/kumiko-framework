@@ -2,6 +2,7 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
   EntityListScreenDefinition,
+  ListRowAction,
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
@@ -418,20 +419,29 @@ function EntityListDrawer({
 // A "..." column holding nothing but what a tap on the row does is noise.
 function editScreenForRowMenu({
   allowEdit,
-  hasRowActions,
+  rowActions,
   editScreen,
   rowTargetScreenId,
   features,
 }: {
   readonly allowEdit: boolean | undefined;
-  readonly hasRowActions: boolean;
+  readonly rowActions: readonly ListRowAction[] | undefined;
   readonly editScreen: EntityEditScreenDefinition | undefined;
   readonly rowTargetScreenId: string | undefined;
   readonly features: readonly FeatureSchema[];
 }): EntityEditScreenDefinition | undefined {
   if (allowEdit === false || editScreen === undefined) return undefined;
-  if (hasRowActions || rowTargetScreenId === undefined) return editScreen;
-  return rowTargetReachesEdit(rowTargetScreenId, features, editScreen.id) ? undefined : editScreen;
+  const opener = findRowClickAction(rowActions);
+  const hasMenuActions = rowActions?.some((action) => {
+    const inMenu = "inMenu" in action ? action.inMenu : undefined;
+    return inMenu ?? action !== opener;
+  });
+  const target = opener === undefined ? rowTargetScreenId : opener.screen;
+  // A conditional opener leaves some rows without it, so those still need the menu.
+  if (hasMenuActions === true || opener?.visible !== undefined || target === undefined) {
+    return editScreen;
+  }
+  return rowTargetReachesEdit(target, features, editScreen) ? undefined : editScreen;
 }
 
 function EntityListBody({
@@ -687,7 +697,7 @@ function EntityListBody({
   const downloadUrl = useUrlDownloader();
   const editRowScreen = editScreenForRowMenu({
     allowEdit: screen.allowEdit,
-    hasRowActions,
+    rowActions: screen.rowActions,
     editScreen: defaultEditScreen,
     rowTargetScreenId,
     features: appFeatures,

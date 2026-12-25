@@ -160,7 +160,10 @@ function subtreeMatches(node: NavNode, matches: (node: NavNode) => boolean): boo
   return matches(node) || node.children.some((c) => subtreeMatches(c, matches));
 }
 
-function useActiveScreenMarker(app: AppSchema, tree: readonly NavNode[]): ActiveScreenMarker {
+export function useActiveScreenMarker(
+  app: AppSchema,
+  tree: readonly NavNode[],
+): ActiveScreenMarker {
   const nav = useNav();
   const activeScreenId = nav.route?.screenId;
   const activeEntityId = nav.route?.entityId;

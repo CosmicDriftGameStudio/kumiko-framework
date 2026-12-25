@@ -27,7 +27,9 @@ import {
   fireEvent,
   inShell,
   precedes,
+  restoreViewportWidthAfterEach,
   screen,
+  setViewportWidth,
   waitFor,
   within,
 } from "./test-utils.tsx";
@@ -108,6 +110,22 @@ describe("title block", () => {
       },
     );
     await waitFor(() => expect(screen.getByTestId("slot-narrow").textContent).toBe("Request"));
+  });
+});
+
+describe("phone", () => {
+  restoreViewportWidthAfterEach();
+
+  test("the bar names the record once and the main action sits at the bottom edge", async () => {
+    setViewportWidth(390);
+    await mountDetail(
+      { header: { title: "customer" }, actions: [{ ...openCustomer, style: "primary" }] },
+      inShell,
+    );
+    expect(part("title").closest("[class*='max-sm:sr-only']")).not.toBeNull();
+    const button = actionButton("open-customer");
+    expect(button.closest("[class*='max-sm:fixed']")).not.toBeNull();
+    expect(queryPart("actions")?.contains(button) ?? false).toBe(false);
   });
 });
 

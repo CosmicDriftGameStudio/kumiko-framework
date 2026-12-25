@@ -39,6 +39,7 @@ afterAll(() => window.removeEventListener("click", keepPage));
 describe("actionForm mailto", () => {
   test("fills from the template, keeps typed text, saves only after the confirmation", async () => {
     const { sent } = showForm(invite, { answers });
+    screen.getByText("The message is saved once you confirm that you sent it.");
     typeInto("to", "a@example.org");
     typeInto("template", "one");
     await waitFor(() => expect(inputOf("subject").value).toBe("Subject one"));

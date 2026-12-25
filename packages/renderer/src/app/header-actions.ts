@@ -87,6 +87,7 @@ export type HeaderButtonOptions = {
   readonly inlineActionIds?: readonly string[];
   readonly menuActionIds?: readonly string[];
   readonly collapseAfterPrimary?: boolean;
+  readonly primaryInFooter?: true;
 };
 
 // Which actions stay buttons and which go into the overflow menu on a desktop header bar.

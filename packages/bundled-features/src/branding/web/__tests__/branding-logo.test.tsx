@@ -27,10 +27,9 @@ beforeEach(() => {
 });
 
 describe("BrandingLogoTile", () => {
-  test("without a logoFile it shows the letter", () => {
+  test("without a logoFile it draws nothing, also no letter", () => {
     const { container } = render(<BrandingLogoTile letter="K" />);
-    expect(container.textContent).toBe("K");
-    expect(container.querySelector("img")).toBeNull();
+    expect(container.innerHTML).toBe("");
     expect(useQuerySpy.mock.calls[0]?.[0]).toBe(BRANDING_TOKENS_QUERY_QN);
   });
 

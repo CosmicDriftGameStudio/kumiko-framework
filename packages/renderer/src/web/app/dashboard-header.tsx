@@ -14,6 +14,7 @@ import {
   usePrimitives,
   type useRecordActions,
 } from "../../index.ts";
+import { cn } from "../lib/cn.ts";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 import {
   panelPayload,
@@ -158,13 +159,19 @@ export function renderTitleRow(
   model: DashboardHeaderModel,
   headerActionsBar: ReactNode,
   badgeInHeader: boolean,
+  actionBesideTitle: boolean,
 ): ReactNode {
   const { Heading } = model.primitives;
   const { screen, usesPageHeaderSlot, recordTitle, screenTitle, scopeBadge, picker, rangeControl } =
     model;
   const dateBesideTitle = screenTitle !== undefined;
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
+    <div
+      className={cn(
+        "flex justify-between gap-3",
+        actionBesideTitle ? "items-center" : "flex-wrap items-end",
+      )}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {screenTitle !== undefined && (
           <Heading variant="page" testId={`dashboard-${screen.id}-title`}>

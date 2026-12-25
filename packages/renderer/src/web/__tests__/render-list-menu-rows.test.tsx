@@ -15,6 +15,13 @@ describe("RenderList with a single two-line column", () => {
     expect(screen.getByTestId("cell-t1-title").querySelector("svg")).not.toBeNull();
   });
 
+  test("a hidden row-click action is no menu, so the header stays off", () => {
+    const edit = { id: "edit", label: "Edit", onTrigger: () => {}, rowClick: true, inMenu: false };
+    mountList({ ...menu, rowActions: [edit], onRowClick: () => {} });
+    expect(screen.queryByRole("columnheader")).toBeNull();
+    expect(screen.getByTestId("cell-t1-title").querySelector("svg")).not.toBeNull();
+  });
+
   test("keeps the header as soon as a second column is shown", () => {
     mountList({ ...menu, columns: [...menu.columns, "note"] });
     expect(screen.queryAllByRole("columnheader")).not.toHaveLength(0);

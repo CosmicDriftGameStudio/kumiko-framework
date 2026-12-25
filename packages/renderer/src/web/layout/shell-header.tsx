@@ -43,6 +43,7 @@ export function ShellHeader({
   headerActions,
   allowedNavQns,
   notificationBellPlacement = "header",
+  navInBar = false,
 }: {
   readonly schema: AppSchema | FeatureSchema;
   readonly user?: ShellHeaderUser;
@@ -50,6 +51,8 @@ export function ShellHeader({
   // The sidebar's nav set: when two navs point at the same screen, the title follows the one the sidebar shows.
   readonly allowedNavQns?: ReadonlySet<string>;
   readonly notificationBellPlacement?: "header" | "overflow";
+  /** The navigation stands in a bar at the bottom, so there is no drawer to open. */
+  readonly navInBar?: boolean;
 }): ReactNode {
   const focused = useShellFocused();
   const plainNav = useShellNavStyle() === "plain";
@@ -74,23 +77,41 @@ export function ShellHeader({
   const showsBell = !focused && user !== undefined && hasInAppChannel;
   const bellInOverflow = showsBell && notificationBellPlacement === "overflow";
   const { screenType, ...breadcrumb } = useHeaderRoute({ appSchema, user, allowedNavQns });
+  const { state, isMobile } = useSidebar();
+  // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
+  const bodyHeadingOnly = breadcrumb.bodyTitle && !breadcrumb.crumbs?.length;
+  // styles.css takes the bar away while its slots stay empty. The sidebar button counts as
+  // absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
+  const holdsNothing =
+    bodyHeadingOnly &&
+    slot?.title === undefined &&
+    !showsBell &&
+    (slot?.overflowItems?.length ?? 0) === 0;
+  const triggerAbsent = navInBar || (focused && !plainNav);
+  const quiet = !holdsNothing
+    ? undefined
+    : triggerAbsent
+      ? "always"
+      : state === "expanded" && !isMobile
+        ? "wide"
+        : undefined;
 
   return (
     <header
       data-kumiko-layout="shell-header"
       {...(plainNav && { "data-nav-style": "plain" })}
+      {...(quiet !== undefined && { "data-quiet": quiet })}
       className={cn(
         "flex h-14 shrink-0 print:hidden items-center gap-3 border-b border-border pl-1.5 pr-3 md:pl-4 md:pr-6",
         plainNav && "h-[58px] md:gap-2.5 md:px-5",
         (compact || bellInOverflow) && "relative",
         focused && "max-md:hidden",
-        // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
-        breadcrumb.bodyTitle && !breadcrumb.crumbs?.length && "lg:border-transparent",
+        bodyHeadingOnly && "lg:border-transparent",
       )}
     >
       {/* A size container: what the actions leave over decides whether the parent crumb still fits. */}
       <div className="@container flex min-w-0 flex-1 items-center gap-3">
-        <ShellSidebarTrigger focused={focused} plainNav={plainNav} />
+        {!navInBar && <ShellSidebarTrigger focused={focused} plainNav={plainNav} />}
         {/* Compact: the status goes on its own line under the title, so the title keeps the width. */}
         <div
           className={cn("flex min-w-0", compact ? "flex-col justify-center" : "items-center gap-3")}

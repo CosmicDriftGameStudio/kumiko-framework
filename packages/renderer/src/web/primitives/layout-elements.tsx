@@ -660,6 +660,7 @@ const HEADING_CLASS: Readonly<Record<NonNullable<HeadingProps["variant"]>, strin
   page: "text-xl font-semibold tracking-tight sm:text-2xl",
   section: "text-xs font-semibold uppercase tracking-wider text-muted-foreground",
   group: "text-base font-semibold text-foreground",
+  caption: "m-0 text-sm font-semibold text-muted-foreground",
 };
 
 export function DefaultHeading({ variant = "page", children, testId }: HeadingProps): ReactNode {

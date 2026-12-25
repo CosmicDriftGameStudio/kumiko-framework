@@ -894,7 +894,7 @@ export type TextProps = {
  *  implementations map these to `<Text>` with the corresponding font weight
  *  and size. */
 export type HeadingProps = {
-  readonly variant?: "page" | "section" | "group";
+  readonly variant?: "page" | "section" | "group" | "caption";
   readonly children: ReactNode;
   readonly testId?: string;
 };

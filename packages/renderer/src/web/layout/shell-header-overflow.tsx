@@ -168,6 +168,8 @@ export function HeaderOverflow({
         hidden={!open}
         onKeyDown={onPanelKeyDown}
         data-testid="shell-header-overflow"
+        // An app action may draw nothing; styles.css then drops the trigger of the empty menu.
+        {...(items.length === 0 && bellScreenQns === undefined && { "data-actions-only": true })}
         className="absolute right-2 top-full z-30 mt-1 w-max min-w-[8rem] max-w-[calc(100vw-1rem)] rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
       >
         {bellScreenQns !== undefined && (

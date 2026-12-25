@@ -301,27 +301,19 @@ describe("field actions in a fields section", () => {
   });
 });
 
-describe("actionForm Cancel in a drawer", () => {
-  test("cancelTarget: false leaves the drawer form without Cancel", async () => {
-    const { noteDrawer } = await openNoteFromRow({
-      screens: [{ ...noteForm, cancelTarget: false }],
-    });
+describe("actionForm in a drawer", () => {
+  test("has no second Cancel beside the drawer's close button", async () => {
+    const { noteDrawer } = await openNoteFromRow();
     within(noteDrawer).getByTestId("render-edit-submit");
     expect(within(noteDrawer).queryByTestId("render-edit-cancel")).toBeNull();
-  });
-
-  test("Cancel closes the pristine drawer, labelled Cancel", async () => {
-    const { noteDrawer } = await openNoteFromRow();
-    const cancel = within(noteDrawer).getByTestId("render-edit-cancel");
-    expect(cancel.textContent).toBe("Cancel");
-    await click(cancel);
+    await click(within(noteDrawer).getByRole("button", { name: "Close" }));
     await gone("annotate");
   });
 
-  test("Cancel asks before discarding unsent input", async () => {
+  test("closing asks before discarding unsent input", async () => {
     const { noteDrawer } = await openNoteFromRow();
     typeInto("note", "unsent");
-    await click(within(noteDrawer).getByTestId("render-edit-cancel"));
+    await click(within(noteDrawer).getByRole("button", { name: "Close" }));
     await discardDialog();
     screen.getByTestId("toolbar-drawer-annotate");
   });

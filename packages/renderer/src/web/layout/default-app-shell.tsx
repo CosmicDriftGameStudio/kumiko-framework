@@ -34,6 +34,7 @@ import {
 } from "../ui/sidebar.tsx";
 import { fillClasses } from "./fill-classes.ts";
 import { FocusAwareSidebarBody, sidebarProviderProps } from "./focus-aware-sidebar.tsx";
+import { MobileNavBar, useBottomBarModel } from "./mobile-nav-bar.tsx";
 import { NavTree } from "./nav-tree.tsx";
 import { PageHeaderSlotProvider } from "./page-header-slot.tsx";
 import {
@@ -117,6 +118,13 @@ export function DefaultAppShell({
     ) : (
       <SidebarSettingsLink screenId={settingsScreenId} />
     );
+  const bottomBar = useBottomBarModel({
+    schema,
+    user,
+    settingsScreenId,
+    drawerHoldsMore:
+      sidebarActions !== undefined || (settingsScreenId === undefined && footer !== undefined),
+  });
   return (
     <ScreenFocusProvider>
       <SidebarProvider {...fillCls.provider} {...sidebarProviderProps(focus, sidebarOpen)}>
@@ -178,10 +186,14 @@ export function DefaultAppShell({
                     schema={schema}
                     {...(user !== undefined && { user })}
                     {...(headerActions !== undefined && { headerActions })}
+                    navInBar={bottomBar !== undefined}
                   />
                   <main className={fillCls.main}>
                     <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
                   </main>
+                  {bottomBar !== undefined && !focus.focused && (
+                    <MobileNavBar model={bottomBar} navBadges={navBadges} />
+                  )}
                 </PageHeaderSlotProvider>
               </SidebarInset>
             </SidebarPanelProvider>

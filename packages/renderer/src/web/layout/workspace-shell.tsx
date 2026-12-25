@@ -63,6 +63,7 @@ import { ActiveScreenProvider } from "./active-screen.tsx";
 import { EditorPanel } from "./editor-panel.tsx";
 import { fillClasses } from "./fill-classes.ts";
 import { FocusAwareSidebarBody, sidebarProviderProps } from "./focus-aware-sidebar.tsx";
+import { MobileNavBar, useBottomBarModel } from "./mobile-nav-bar.tsx";
 import { NavGroupTabs } from "./nav-group-tabs.tsx";
 import { buildScreenAccessMap, lastSegment, NavTree, qualifyScreenId } from "./nav-tree.tsx";
 import { PageHeaderSlotProvider } from "./page-header-slot.tsx";
@@ -243,17 +244,27 @@ export function WorkspaceShell({
     (screenQn: string) => findWorkspaceIdForScreen(app, visible, activeId, screenQn),
     [app, visible, activeId],
   );
+  const settingsWorkspaceId =
+    settingsScreenId === undefined
+      ? undefined
+      : workspaceIdForScreen(resolveScreenQn(app, settingsScreenId) ?? settingsScreenId);
   const footer =
     settingsScreenId === undefined ? (
       sidebarFooter
     ) : (
-      <SidebarSettingsLink
-        screenId={settingsScreenId}
-        workspaceId={workspaceIdForScreen(
-          resolveScreenQn(app, settingsScreenId) ?? settingsScreenId,
-        )}
-      />
+      <SidebarSettingsLink screenId={settingsScreenId} workspaceId={settingsWorkspaceId} />
     );
+  const bottomBar = useBottomBarModel({
+    schema: app,
+    user,
+    allowedNavQns,
+    settingsScreenId,
+    drawerHoldsMore:
+      visible.length > 1 ||
+      hasFooterLinks ||
+      activeWorkspace?.definition.note !== undefined ||
+      (settingsScreenId === undefined && footer !== undefined),
+  });
   const sidebar = (
     <Sidebar
       collapsible="icon"
@@ -299,6 +310,7 @@ export function WorkspaceShell({
           {...(allowedNavQns !== undefined && { allowedNavQns })}
           {...(topbarActions !== undefined && { headerActions: topbarActions })}
           notificationBellPlacement={notificationBellPlacement}
+          navInBar={bottomBar !== undefined}
         />
         <main className={fillCls.main}>
           <NavGroupTabs schema={app} user={user} allowedNavQns={allowedNavQns} />
@@ -308,6 +320,13 @@ export function WorkspaceShell({
             <UserRolesProvider roles={user?.roles}>{children}</UserRolesProvider>
           )}
         </main>
+        {bottomBar !== undefined && !focus.focused && (
+          <MobileNavBar
+            model={bottomBar}
+            navBadges={navBadges}
+            settingsWorkspaceId={settingsWorkspaceId}
+          />
+        )}
       </PageHeaderSlotProvider>
     </SidebarInset>
   );

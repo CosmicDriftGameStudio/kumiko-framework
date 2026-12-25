@@ -19,7 +19,10 @@ export function DashboardHeaderNavigation({
   actions,
   translate,
   refetchAll,
+  primaryIconOnly = false,
 }: {
+  /** The primary button shows its icon alone, its label stays the accessible name. */
+  readonly primaryIconOnly?: boolean;
   readonly featureName: string;
   readonly refetchAll: () => Promise<void>;
   readonly screenId: string;
@@ -64,6 +67,7 @@ export function DashboardHeaderNavigation({
             <ToolbarActionView
               key={action.id}
               action={action}
+              iconOnly={primaryIconOnly && action.style === "primary"}
               Button={Button}
               Dialog={Dialog}
               Banner={Banner}

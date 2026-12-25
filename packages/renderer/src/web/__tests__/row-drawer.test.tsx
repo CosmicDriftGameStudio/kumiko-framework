@@ -77,7 +77,7 @@ describe("rowActions kind:'drawer'", () => {
     within(header).getByText(label);
     expect(isOpen("render-edit-form-title")).toBe(false);
     within(scroll).getByTestId("render-edit-form-subtitle");
-    within(footer).getByTestId("render-edit-cancel");
+    expect(isOpen("render-edit-cancel")).toBe(false);
     within(footer).getByTestId("render-edit-submit");
   });
 

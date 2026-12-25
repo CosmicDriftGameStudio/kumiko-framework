@@ -94,6 +94,8 @@ function renderActionButtons(
   model: NextStepModel,
   resolved: readonly RenderEditAction[],
   specs: GuidanceActions | undefined,
+  /** false: the contact's text link, in body size and flush with the number above it. */
+  compact = true,
 ): ReactNode {
   const { Button, Dialog, Grid } = model.primitives;
   const hiddenIconIds = hiddenIconIdsOf(specs);
@@ -102,7 +104,7 @@ function renderActionButtons(
       <RenderEditActionButton
         key={action.id}
         action={action}
-        size="sm"
+        {...(compact ? { size: "sm" as const } : { className: "text-base" })}
         hideIcon={hideIcon}
         reasonBelow
         Button={Button}
@@ -433,7 +435,7 @@ function contactSide(
     ...resolved,
     display: "link" as const,
   }));
-  const action = links.length === 0 ? undefined : renderActionButtons(model, links, specs);
+  const action = links.length === 0 ? undefined : renderActionButtons(model, links, specs, false);
   if (title === "" && phone === undefined && action === undefined) return undefined;
   return {
     ...(title !== "" && { title }),

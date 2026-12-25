@@ -2,7 +2,7 @@ import type {
   DashboardListRowToneMarker,
   SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { ArrowUpRight, ChevronRight, Sparkles } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Phone, Sparkles } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import type { DueLabel } from "../../headless/format/day-label.ts";
 import { telHref } from "../../headless/format/phone.ts";
@@ -28,6 +28,7 @@ import {
 import { HintReasonRowScope, hintReasonOf } from "../primitives/hint-reason-row.tsx";
 import { RowActionsCell } from "../primitives/row-actions.tsx";
 import { rowToneClass, toneDotClass } from "../primitives/row-tone-classes.ts";
+import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
 import { StatusBadge } from "./status-badge.tsx";
 
 export type DashboardListColumn = {
@@ -39,6 +40,8 @@ export type DashboardListColumn = {
   readonly due?: (value: unknown) => DueLabel | undefined;
   /** A phone number: bold and tappable. */
   readonly phone?: true;
+  /** A day or point in time. */
+  readonly date?: true;
   /** `display: "button"` only: filled primary instead of outline. */
   readonly buttonVariant?: "primary";
   readonly badgeToneField?: string;
@@ -264,7 +267,9 @@ function dueCell(label: DueLabel | undefined, empty: string): ReactNode {
   return label.tone === undefined ? (
     <span className="text-muted-foreground">{label.text}</span>
   ) : (
-    <StatusBadge tone={label.tone}>{label.text}</StatusBadge>
+    <StatusBadge tone={label.tone} dot={false}>
+      {label.text}
+    </StatusBadge>
   );
 }
 
@@ -413,6 +418,36 @@ export function DashboardListTable({
   const cellCount = cellKeys.length;
   const fixed = aligned && (cellCount === 3 || cellCount === 4);
   const cellProps = { formatPercent, formatNumber, formatDateTime, translate };
+  const lastColumn = columns.at(-1);
+  const isEndAligned = (column: DashboardListColumn): boolean =>
+    isRightAligned(column) || (column.date === true && column === lastColumn);
+  // Without a header row nothing labels the columns, so a phone draws each row as its own block.
+  const belowSm = useIsBelowSmViewport();
+  const asPhoneList = !showHeader && belowSm;
+  const tableRows = rows.map((row, index) => (
+    <DashboardListTableRow
+      key={typeof row["id"] === "string" ? row["id"] : index}
+      row={row}
+      columns={columns}
+      leadingBadgeColumns={leadingBadgeColumns}
+      cellProps={cellProps}
+      rowToneField={rowToneField}
+      rowToneMarker={rowToneMarker}
+      showHeader={showHeader}
+      rowLink={rowLink}
+      rowActions={rowActions}
+      inlineDueColumns={inlineDueColumns}
+      isEndAligned={isEndAligned}
+      phoneColumns={asPhoneList ? visibleColumns : undefined}
+    />
+  ));
+  if (asPhoneList) {
+    return (
+      <ul data-testid={testId} className="text-sm">
+        {tableRows}
+      </ul>
+    );
+  }
   return (
     // `relative` keeps the absolutely placed sr-only link labels inside the scrollport.
     <div className="relative overflow-x-auto">
@@ -431,7 +466,7 @@ export function DashboardListTable({
               <th
                 key={column.field}
                 scope="col"
-                className={cn("px-4 font-medium", isRightAligned(column) && "text-right")}
+                className={cn("px-4 font-medium", isEndAligned(column) && "text-right")}
               >
                 {column.label}
               </th>
@@ -444,23 +479,7 @@ export function DashboardListTable({
             {rowLink !== undefined && <th scope="col" className="w-8" />}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <DashboardListTableRow
-              key={typeof row["id"] === "string" ? row["id"] : index}
-              row={row}
-              columns={columns}
-              leadingBadgeColumns={leadingBadgeColumns}
-              cellProps={cellProps}
-              rowToneField={rowToneField}
-              rowToneMarker={rowToneMarker}
-              showHeader={showHeader}
-              rowLink={rowLink}
-              rowActions={rowActions}
-              inlineDueColumns={inlineDueColumns}
-            />
-          ))}
-        </tbody>
+        <tbody>{tableRows}</tbody>
       </table>
     </div>
   );
@@ -500,11 +519,16 @@ function DashboardListTableRow({
   rowLink,
   rowActions,
   inlineDueColumns,
+  isEndAligned,
+  phoneColumns,
 }: Pick<
   Parameters<typeof DashboardListTable>[0],
   "columns" | "rowToneField" | "rowToneMarker" | "showHeader" | "rowLink" | "rowActions"
 > & {
   readonly inlineDueColumns: ReadonlyMap<string, DashboardListColumn>;
+  readonly isEndAligned: (column: DashboardListColumn) => boolean;
+  /** Set on a phone: the row is a list item drawing these columns as lines. */
+  readonly phoneColumns: readonly DashboardListColumn[] | undefined;
   readonly row: Row;
   readonly leadingBadgeColumns: readonly DashboardListColumn[];
   readonly cellProps: Pick<
@@ -562,11 +586,10 @@ function DashboardListTableRow({
         key={column.field}
         className={cn(
           "px-4",
-          isRightAligned(column) && "text-right",
+          isEndAligned(column) && "text-right",
           column.numeric === true && "tabular-nums",
           // Free text keeps wrapping; a one-third panel would otherwise cut its headline.
           (column.numeric === true || column.singleLine === true) && "whitespace-nowrap",
-          !showHeader && "max-sm:block",
           !showHeader && columnIndex === 0 && column.hint === undefined && "font-semibold",
         )}
       >
@@ -590,48 +613,205 @@ function DashboardListTableRow({
     <HintReasonRowScope
       hint={reasonHint}
       row={row}
-      renderBoxRow={(box) => (
-        <tr data-reason-row="true" className="border-b border-border-row last:border-b-0">
-          <td
-            colSpan={
-              columns.length + (rowLink !== undefined ? 1 : 0) + (rowActions !== undefined ? 1 : 0)
-            }
-            className="px-4 pb-3"
+      renderBoxRow={(box) =>
+        phoneColumns !== undefined ? (
+          <li
+            data-reason-row="true"
+            className="border-b border-border-row px-4 pb-3 last:border-b-0"
           >
             {box}
-          </td>
+          </li>
+        ) : (
+          <tr data-reason-row="true" className="border-b border-border-row last:border-b-0">
+            <td
+              colSpan={
+                columns.length +
+                (rowLink !== undefined ? 1 : 0) +
+                (rowActions !== undefined ? 1 : 0)
+              }
+              className="px-4 pb-3"
+            >
+              {box}
+            </td>
+          </tr>
+        )
+      }
+    >
+      {phoneColumns !== undefined ? (
+        <DashboardListPhoneRow
+          row={row}
+          columns={phoneColumns}
+          leadingFor={leadingFor}
+          leadingBadgeColumns={leadingBadgeColumns}
+          cellProps={cellProps}
+          deadlineField={tone === "warn" ? deadlineField : undefined}
+          toneClass={rowToneMarker === "bar" ? rowToneClass(tone) : undefined}
+          rowTarget={rowTarget}
+          rowLink={rowLink}
+          rowActions={rowActions}
+        />
+      ) : (
+        <tr
+          {...(rowTarget !== undefined && {
+            onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget),
+          })}
+          className={cn(
+            "h-10 border-b border-border-row last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
+            rowTarget !== undefined && "cursor-pointer",
+            // Rows without a header row carry two lines and need the air around them.
+            (padded || !showHeader) && "sm:[&>td]:py-3",
+            rowToneMarker === "bar" && rowToneClass(tone),
+          )}
+        >
+          {columns.map((column, columnIndex) => renderCell(column, columnIndex))}
+          {rowActions !== undefined && (
+            <td className="px-4 text-right">
+              <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
+            </td>
+          )}
+          {rowLink !== undefined && (
+            <td className="w-8 px-2 text-right">
+              <RowLinkIcon
+                link={rowTarget}
+                icon={rowLink.icon}
+                label={cellProps.translate("kumiko.dashboard.list.open-row")}
+              />
+            </td>
+          )}
         </tr>
       )}
-    >
-      <tr
-        {...(rowTarget !== undefined && {
-          onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget),
-        })}
-        className={cn(
-          "h-10 border-b border-border-row last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
-          rowTarget !== undefined && "cursor-pointer",
-          padded && "sm:[&>td]:py-3",
-          // Without a header row nothing labels the columns, so narrow screens stack them.
-          !showHeader && "max-sm:grid max-sm:h-auto max-sm:grid-cols-1 max-sm:gap-1 max-sm:py-2",
-          rowToneMarker === "bar" && rowToneClass(tone),
-        )}
-      >
-        {columns.map((column, columnIndex) => renderCell(column, columnIndex))}
-        {rowActions !== undefined && (
-          <td className={cn("px-4 text-right", !showHeader && "max-sm:block max-sm:text-left")}>
-            <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
-          </td>
-        )}
-        {rowLink !== undefined && (
-          <td className="w-8 px-2 text-right">
-            <RowLinkIcon
-              link={rowTarget}
-              icon={rowLink.icon}
-              label={cellProps.translate("kumiko.dashboard.list.open-row")}
-            />
-          </td>
-        )}
-      </tr>
     </HintReasonRowScope>
+  );
+}
+
+// Line 1 name and date, then one line per column, then contact and number; the call button at the right.
+function DashboardListPhoneRow({
+  row,
+  columns: allColumns,
+  leadingFor,
+  leadingBadgeColumns,
+  cellProps,
+  deadlineField,
+  toneClass,
+  rowTarget,
+  rowLink,
+  rowActions,
+}: {
+  readonly row: Row;
+  readonly columns: readonly DashboardListColumn[];
+  readonly leadingFor: (column: DashboardListColumn, columnIndex: number) => ReactNode;
+  readonly leadingBadgeColumns: readonly DashboardListColumn[];
+  readonly cellProps: Parameters<typeof DashboardListTableRow>[0]["cellProps"];
+  readonly deadlineField: string | undefined;
+  readonly toneClass: string | undefined;
+  readonly rowTarget: CellLink | undefined;
+  readonly rowLink: Parameters<typeof DashboardListTable>[0]["rowLink"];
+  readonly rowActions: readonly DataTableRowAction[] | undefined;
+}): ReactNode {
+  const columns = allColumns.filter((column) => !leadingBadgeColumns.includes(column));
+  const [title, ...rest] = columns;
+  if (title === undefined) return null;
+  const aside = rest.find(
+    (column) =>
+      (column.display === "due" && column.due?.(row[column.field]) !== undefined) ||
+      (column.date === true && !isBlankCellValue(row[column.field])),
+  );
+  const phone = rest.find(
+    (column) => column.phone === true && !isBlankCellValue(row[column.field]),
+  );
+  const number = phone === undefined ? undefined : String(row[phone.field]);
+  const href = number === undefined ? undefined : telHref(number);
+  const lines = rest.filter(
+    (column) =>
+      column !== aside &&
+      column !== phone &&
+      (column.hint !== undefined ||
+        (column.display === "due"
+          ? column.due?.(row[column.field]) !== undefined
+          : !isBlankCellValue(row[column.field]))),
+  );
+  // The hint's second line (the contact) moves down to the number.
+  let titleColumn = title;
+  let contact: string | undefined;
+  if (title.hint !== undefined) {
+    const { detailField, ...hint } = title.hint;
+    titleColumn = { ...title, hint };
+    const raw = detailField === undefined ? undefined : row[detailField];
+    contact = typeof raw === "string" && raw !== "" ? raw : undefined;
+  }
+  const contactLine = [contact, number].filter((part) => part !== undefined).join(", ");
+  const cell = (column: DashboardListColumn, leading?: ReactNode): ReactNode => (
+    <DashboardListCell
+      column={column}
+      row={row}
+      {...cellProps}
+      {...(leading !== undefined && { leading })}
+    />
+  );
+  const titleLeading = leadingFor(title, 0);
+  return (
+    <li
+      {...(rowTarget !== undefined && {
+        onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget),
+      })}
+      className={cn(
+        "relative flex items-center gap-3 border-b border-border-row px-4 py-3 last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
+        rowTarget !== undefined && "cursor-pointer",
+        toneClass,
+      )}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          {title.hint === undefined && titleLeading}
+          <span className="min-w-0 font-semibold">
+            {cell(titleColumn, title.hint === undefined ? undefined : titleLeading)}
+          </span>
+          {aside !== undefined && (
+            <span className="text-muted-foreground">
+              <span className="sr-only">{aside.label}: </span>
+              {cell(aside)}
+            </span>
+          )}
+        </div>
+        {lines.map((column) => (
+          <div
+            key={column.field}
+            className={cn(column.field === deadlineField && "font-medium text-status-warn")}
+          >
+            <span className="sr-only">{column.label}: </span>
+            {cell(column)}
+          </div>
+        ))}
+        {contactLine !== "" && <div className="text-muted-foreground">{contactLine}</div>}
+        {rowActions !== undefined && (
+          <div>
+            {/* Without their `display` the first action reads as a text link, the rest sit in its menu. */}
+            <RowActionsCell
+              row={listRowOf(row)}
+              actions={rowActions.map(({ display: _display, ...action }) => action)}
+              small
+            />
+          </div>
+        )}
+      </div>
+      {href !== undefined && (
+        <a
+          href={href}
+          aria-label={`${phone?.label}: ${number}`}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-input text-primary hover:bg-accent"
+        >
+          <Phone className="size-5" aria-hidden="true" />
+        </a>
+      )}
+      {rowLink !== undefined && (
+        <span className="sr-only">
+          <RowLinkIcon
+            link={rowTarget}
+            icon={rowLink.icon}
+            label={cellProps.translate("kumiko.dashboard.list.open-row")}
+          />
+        </span>
+      )}
+    </li>
   );
 }

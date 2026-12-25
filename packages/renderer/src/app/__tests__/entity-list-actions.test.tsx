@@ -162,10 +162,40 @@ describe("default edit row action", () => {
   });
 
   const customDetail = { id: "rent-page", type: "custom", detailFor: "rent" } as ScreenDefinition;
+  const detailPage = (detailFor: string | undefined) =>
+    ({
+      id: "rent-page",
+      type: "projectionDetail",
+      query: "app:query:rent:detail",
+      layout: { sections: [] },
+      ...(detailFor !== undefined && { detailFor }),
+    }) as ScreenDefinition;
+
+  test.each<[boolean, string[]]>([
+    [false, []],
+    [true, ["archive"]],
+  ])(
+    "a hidden row-click action leaves the Edit column out (further action: %p)",
+    async (more, ids) => {
+      const open = { kind: "navigate", id: "view", label: "View", screen: "rent-page" } as const;
+      const rowActions = [{ ...open, rowClick: true, inMenu: false }, ...(more ? [archive] : [])];
+      showScreen(listScreen({ rowActions }), {
+        data: RENTS,
+        screens: [editForm(), detailPage("rent")],
+        roles: [],
+      });
+      await screen.findByTestId("row-rent-42");
+      const shown = (await table()).rowActions?.filter((action) => action.id !== "view");
+      expect(shown?.map(({ id }) => id)).toEqual(more ? ["edit", ...ids] : ids);
+    },
+  );
+
   test.each<[string, string | undefined, ScreenDefinition[], string[]]>([
     ["the row itself opens the edit form", "rent-edit", [], []],
     ["the row runs the app's own handler", undefined, [], ["edit"]],
     ["the row opens a page without a way to edit", "rent-page", [customDetail], ["edit"]],
+    ["the row opens a detail page that offers the edit", "rent-page", [detailPage("rent")], []],
+    ["the detail page names no detailFor", "rent-page", [detailPage(undefined)], ["edit"]],
   ])("Edit column when %s", async (_why, rowTargetScreenId, extra, expected) => {
     showScreen(listScreen(), {
       data: RENTS,

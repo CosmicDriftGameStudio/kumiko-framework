@@ -69,6 +69,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.form.fill.apply": "Replace with the template",
     "kumiko.mailto.open": "Open in mail app",
     "kumiko.mailto.copy": "Copy text",
+    "kumiko.mailto.savedOnConfirm": "The message is saved once you confirm that you sent it.",
     "kumiko.mailto.copied": "Copied",
     "kumiko.mailto.sentQuestion": "Did you send the message?",
     "kumiko.mailto.recipient": "To {address}",

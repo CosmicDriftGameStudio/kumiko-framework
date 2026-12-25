@@ -24,11 +24,13 @@ import { useNav } from "./nav.tsx";
 import { detailEditLayoutProps } from "./projection-detail-edit-layout.ts";
 import { hasFlatDetailHeader } from "./projection-detail-flat-header.ts";
 import {
+  PinnedPrimaryAction,
   ProjectionDetailFooterForm,
   useDetailScreenWithoutFooter,
 } from "./projection-detail-footer.tsx";
 import { detailStepsInTabProps } from "./projection-detail-guidance.tsx";
 import { hasRecordGuidance } from "./projection-detail-guidance-data.ts";
+import { footerPrimaryOf } from "./projection-detail-header.tsx";
 import { isShownOnTab } from "./projection-detail-header-model.ts";
 import {
   type DetailRegionModel,
@@ -324,8 +326,20 @@ export function ProjectionDetailBody({
   const showsHeaderRegion =
     !flatHeader &&
     (hasHeaderRegion(screen, hasHeaderCard, hasTabs) || aboveTabsStepLists.length > 0);
+  // One bottom edge: a footer form, footer actions or the in-place form's own bar keep it.
+  const pinnedPrimary =
+    regionPieces.pageHeaderCompact &&
+    showsHeaderRegion &&
+    !scrollContentOnly &&
+    footerSection === undefined &&
+    (footerActions?.length ?? 0) === 0 &&
+    inPlaceForm === undefined
+      ? footerPrimaryOf(regionModel)
+      : undefined;
+  const headerModel: DetailRegionModel =
+    pinnedPrimary === undefined ? regionModel : { ...regionModel, primaryInFooter: true };
   const renderHeaderContent = (headerSlot: ReactNode | undefined): ReactNode =>
-    renderDetailHeaderContent(regionModel, regionPieces, headerSlot);
+    renderDetailHeaderContent(headerModel, regionPieces, headerSlot);
   return (
     <WriteFormRegistryProvider value={writeForms}>
       <WriteFormDirtyReporterProvider value={reportWriteFormDirty}>
@@ -394,6 +408,9 @@ export function ProjectionDetailBody({
             </PaneWrap>
           )}
         </FooterColumn>
+        {pinnedPrimary !== undefined && (
+          <PinnedPrimaryAction action={pinnedPrimary} onActionError={setActionError} />
+        )}
         {renderProjectionDrawerHost({
           schema,
           translate,

@@ -21,6 +21,7 @@ export function HeaderActionsBar({
   onError,
   collapseAfterPrimary = false,
   compact = false,
+  primaryInFooter = false,
   preferredPrimaryId,
   inlineActionIds,
   menuActionIds,
@@ -43,6 +44,8 @@ export function HeaderActionsBar({
   readonly collapseAfterPrimary?: boolean;
   /** Phone-width shell header: an icon-only primary button, the rest in the shell's overflow menu. */
   readonly compact?: boolean;
+  /** With `compact`: the caller draws the primary button itself, at the bottom edge. */
+  readonly primaryInFooter?: boolean;
   readonly PageHeader?: ReturnType<typeof usePrimitives>["PageHeader"];
   readonly actions: readonly RenderEditAction[];
   readonly Button: ReturnType<typeof usePrimitives>["Button"];
@@ -66,7 +69,7 @@ export function HeaderActionsBar({
     const overflowActions = actions.filter((a) => a !== compactPrimary?.action);
     return (
       <>
-        {compactPrimary !== undefined && (
+        {compactPrimary !== undefined && !primaryInFooter && (
           <RenderEditActionButton
             key={compactPrimary.action.id}
             action={compactPrimary.action}

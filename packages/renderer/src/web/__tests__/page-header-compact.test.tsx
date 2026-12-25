@@ -215,14 +215,19 @@ describe("compact shell header with a projection detail on a phone", () => {
     expect(await screen.findAllByRole("dialog")).toHaveLength(1);
   });
 
-  test.each<[string, Partial<WriteAction>]>([
-    ["confirm-gated", { icon: "check", style: "primary", confirm: "actions.sure" }],
-    ["danger", { icon: "trash", style: "danger" }],
-  ])("a %s primaryAction is a named icon button that confirms", async (_name, gate) => {
+  // The primary one stands at the bottom with its label, a danger one stays an icon in the bar.
+  test.each<[string, Partial<WriteAction>, string]>([
+    [
+      "confirm-gated",
+      { icon: "check", style: "primary", confirm: "actions.sure" },
+      "actions.chosen",
+    ],
+    ["danger", { icon: "trash", style: "danger" }, ""],
+  ])("a %s primaryAction is one named button that confirms", async (_name, gate, text) => {
     const chosen = write("chosen", gate);
     await openDetail(PHONE, { primaryAction: "chosen", actions: [...actions, chosen] });
     expect(ownButtons()).toStrictEqual(["chosen"]);
-    expect(iconButton("render-edit-action-chosen")).toEqual(iconOnly("actions.chosen"));
+    expect(iconButton("render-edit-action-chosen").text).toBe(text);
     expect(panelItems()).toStrictEqual(["edit", "duplicate", "archive"]);
     fireEvent.click(screen.getByRole("button", { name: "actions.chosen" }));
     expect(await screen.findAllByRole("dialog")).toHaveLength(1);

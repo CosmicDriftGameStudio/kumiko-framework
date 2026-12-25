@@ -56,6 +56,7 @@
 import type {
   DashboardPanelDefinition,
   DashboardPanelSpan,
+  DashboardScreenDefinition,
   DashboardScreenPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
@@ -236,6 +237,21 @@ function PanelBody({
   );
 }
 
+function isLonePrimaryNavigation(
+  screen: DashboardScreenDefinition,
+  recordActions: readonly unknown[] | undefined,
+): boolean {
+  const [action, ...others] = screen.headerNavigation ?? [];
+  return (
+    action !== undefined &&
+    others.length === 0 &&
+    action.style === "primary" &&
+    action.icon !== undefined &&
+    screen.headerActions === undefined &&
+    (recordActions?.length ?? 0) === 0
+  );
+}
+
 function renderDashboardPanel(
   panel: DashboardPanelDefinition,
   featureName: string,
@@ -355,6 +371,9 @@ export function WebDashboardBody({
     belowSm,
   };
   const recordActionsBar = renderHeaderActionsBar(model);
+  // On a phone a lone primary button stands beside the heading as an icon.
+  const actionBesideTitle =
+    belowSm && screenTitle !== undefined && isLonePrimaryNavigation(screen, headerActions);
   const headerActionsBar =
     screen.headerNavigation === undefined &&
     screen.headerActions === undefined &&
@@ -370,6 +389,7 @@ export function WebDashboardBody({
             screenId={screen.id}
             actions={screen.headerNavigation}
             translate={effectiveTranslate}
+            primaryIconOnly={actionBesideTitle}
           />
         )}
         {screen.headerActions !== undefined && (
@@ -389,7 +409,7 @@ export function WebDashboardBody({
     <>
       {renderPageHeaderSlot(model, headerActionsBar, badgeInHeader)}
       {renderHeaderActionReasons(model)}
-      {renderTitleRow(model, headerActionsBar, badgeInHeader)}
+      {renderTitleRow(model, headerActionsBar, badgeInHeader, actionBesideTitle)}
       {renderActionErrorBanner(primitives, actionError)}
       {renderRecordError(model, recordQuery.error, recordRow, refetchRecord)}
       {renderDescriptionAndNotice(model, description)}

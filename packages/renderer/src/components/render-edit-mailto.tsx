@@ -31,6 +31,16 @@ function confirmFieldCells<TValues extends FormValues, TCtx>(
   return { cells, missing };
 }
 
+/** Under the fields of a `mailto` form: says beforehand when the message is saved. */
+export function renderMailtoNote<TValues extends FormValues, TCtx>({
+  engine: { props, state },
+  footer,
+}: RenderEditModel<TValues, TCtx>): ReactNode {
+  if (props.mailto === undefined || !footer.showSubmit) return null;
+  const { Text } = state.primitives;
+  return <Text variant="small">{state.translate("kumiko.mailto.savedOnConfirm")}</Text>;
+}
+
 /** The footer of a `mailto` form: open the mail program, copy the text, then save only after the
  *  user confirms the message is on its way. */
 export function MailtoActions<TValues extends FormValues, TCtx>({
@@ -82,6 +92,7 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
         text={body}
         label={t("kumiko.mailto.copy")}
         copiedLabel={t("kumiko.mailto.copied")}
+        variant="ghost"
         testId="render-edit-mailto-copy"
       />
       {asking && (

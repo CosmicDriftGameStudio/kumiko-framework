@@ -21,6 +21,7 @@ import {
   renderSidebarSlot,
 } from "./render-edit-header-actions.tsx";
 import { renderLiveFocus, renderLiveNotice } from "./render-edit-live.tsx";
+import { renderMailtoNote } from "./render-edit-mailto.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import { renderEditSections } from "./render-edit-section-kinds.tsx";
 import { deriveWizardRail } from "./render-edit-wizard-rail.ts";
@@ -246,6 +247,7 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               {state.isTabs && state.isStepped && renderTabStrip(model)}
               {renderEditSections(model)}
               {renderFillNotice(model)}
+              {renderMailtoNote(model)}
               {props.belowSections?.(form.snapshot.values)}
               {!model.layout.isScreenForm && renderSidebarSlot(model)}
               {renderAfterFormSlot(model)}

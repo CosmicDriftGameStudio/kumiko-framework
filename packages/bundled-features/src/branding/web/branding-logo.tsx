@@ -15,15 +15,11 @@ export function useBrandingLogoSrc(): string | null {
     : `${BRANDING_LOGO_ROUTE}?v=${encodeURIComponent(logoFile)}`;
 }
 
-export function BrandingLogoTile({ letter }: { readonly letter: string }): ReactNode {
+// Draws nothing without an own logo. `letter` stays accepted so existing apps compile.
+export function BrandingLogoTile(_props: { readonly letter?: string }): ReactNode {
   const src = useBrandingLogoSrc();
-  if (src !== null) {
-    return <img alt="" src={src} className="size-7 shrink-0 rounded-md object-contain" />;
-  }
-  return (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground">
-      {letter}
-    </span>
+  return src === null ? null : (
+    <img alt="" src={src} className="size-7 shrink-0 rounded-md object-contain" />
   );
 }
 

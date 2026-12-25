@@ -51,15 +51,6 @@ export function NativeLink({
       : undefined,
   );
   const { copyText } = useSystemControls();
-  const copy = async (): Promise<boolean> => {
-    if (copyOnFollow === undefined || copyText === undefined) return false;
-    try {
-      await copyText(copyOnFollow);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   const press = (): void => {
     if (opensFile !== undefined) {
       opener?.open();
@@ -71,12 +62,18 @@ export function NativeLink({
     }
     if (!isSafeHref(href)) return;
     if (download !== undefined || EXTERNAL_HREF.test(href.trim())) {
-      // No handler for the address: there is nothing the app could recover.
-      // Copy first: switching to the other app may suspend this one.
-      void copy().then((copied) => {
+      const follow = (copied: boolean): void => {
+        // No handler for the address: there is nothing the app could recover.
         Linking.openURL(href).catch(() => {});
         onFollow?.(copied);
-      });
+      };
+      if (copyOnFollow === undefined || copyText === undefined) follow(false);
+      // Copy first: switching to the other app may suspend this one.
+      else
+        copyText(copyOnFollow).then(
+          () => follow(true),
+          () => follow(false),
+        );
       return;
     }
     if (nav === undefined) return;

@@ -170,14 +170,12 @@ describe("cells", () => {
     [{ showHeader: false }, true],
     [{ showHeader: true }, false],
   ])(
-    "%p keeps the column name for screen readers, rows stack below sm: %p",
+    "%p keeps the column name for screen readers, header hidden from sight: %p",
     async (extra, hidden) => {
       showList(["name"], [{ name: "Invoice 1" }], extra);
       await screen.findByText("Invoice 1");
       const row = cellOf("Invoice 1").closest("tr");
       expect(screen.queryAllByRole("columnheader")).toHaveLength(1);
-      expect(row?.className.includes("max-sm:grid")).toBe(hidden);
-      expect(cellOf("Invoice 1").className.includes("max-sm:block")).toBe(hidden);
       const head = row?.closest("table")?.querySelector("thead");
       expect(head?.className.includes("sr-only") ?? false).toBe(hidden);
     },
@@ -470,6 +468,28 @@ describe("call list", () => {
     await screen.findByText("Acme");
     expect(cellOf("Jo Doe")).toBe(cellOf("Acme"));
     expect(screen.getByText("Jo Doe").className).toContain("text-muted-foreground");
+  });
+
+  test("on a phone a row without header row is a block with a call button", async () => {
+    const hint = { detailField: "contact", plainSentence: true } as const;
+    showList(
+      [
+        { field: "company", hint },
+        "step",
+        { field: "phone", label: "Phone", renderer: { format: "phone" } as const },
+      ],
+      [{ id: "c1", company: "Acme", contact: "Jo Doe", step: "Send offer", phone: "+49 30 1234" }],
+      { showHeader: false, rowActions },
+      { screens: [callDrawer], width: 390 },
+    );
+    const row = (await screen.findByText("Acme")).closest("li") as HTMLElement;
+    expect(document.querySelector("table")).toBeNull();
+    within(row).getByText("Send offer");
+    within(row).getByText("Jo Doe, +49 30 1234");
+    within(row).getByRole("button", { name: "Log call" });
+    expect(within(row).getByRole("link", { name: "Phone: +49 30 1234" }).getAttribute("href")).toBe(
+      "tel:+49301234",
+    );
   });
 
   test("a due column joins the text of the column before it", async () => {

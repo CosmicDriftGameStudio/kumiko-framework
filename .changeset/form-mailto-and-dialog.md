@@ -14,14 +14,14 @@ Forms: send through the user's mail program, fill fields from a query, a link be
 feature: framework
 type: improvement
 title: actionForm options mailto, fillOnChange and formLink
-detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen.
+detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen. A `mailto` form says under its fields when the message is saved, and copying the text is a frameless button.
 -->
 
 <!-- kumiko-changes
 feature: framework
 type: improvement
 title: Drawers can open as a dialog and keep their columns
-detail: A drawer action takes `width: "dialog"`. Sections declaring `columns` now lay out side by side inside a drawer from 380px width. Confirm dialogs open from the bottom on phones.
+detail: A drawer action takes `width: "dialog"`. Sections declaring `columns` now lay out side by side inside a drawer from 380px width. Confirm dialogs open from the bottom on phones. Drawers use the surface of the page content, dialogs and the image lightbox the same dark unblurred veil as drawers, and a form in a drawer no longer shows a Cancel button beside the drawer's close button.
 -->
 
 Discarding unsaved input in the leave dialog also drops the unsent mail draft.

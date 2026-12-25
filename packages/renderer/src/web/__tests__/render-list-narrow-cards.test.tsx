@@ -181,6 +181,11 @@ describe("what stands where in a card", () => {
     expect(cellOf("u1", "role").textContent).toBe("Admin");
   });
 
+  test("a due column stands on the card with its label", () => {
+    mountCard([name, col("dueOn", { display: "due" })], { name: "Anna", dueOn: "2000-01-03" });
+    expect(cellOf("u1", "dueOn").textContent).not.toBe("");
+  });
+
   const hint = { emptyLabel: "", reasonLabel: "Why?", detailField: "due" };
 
   test("a hint sentence leads the card with its detail, an empty one leaves no line", () => {

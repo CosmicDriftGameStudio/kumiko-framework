@@ -1197,6 +1197,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.fill.apply": "Remplacer par le modèle",
   "kumiko.mailto.open": "Ouvrir dans la messagerie",
   "kumiko.mailto.copy": "Copier le texte",
+  "kumiko.mailto.savedOnConfirm": "Le message est enregistré dès que vous confirmez l'envoi.",
   "kumiko.mailto.copied": "Copié",
   "kumiko.mailto.sentQuestion": "Avez-vous envoyé le message ?",
   "kumiko.mailto.recipient": "À {address}",

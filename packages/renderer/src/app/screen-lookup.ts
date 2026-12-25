@@ -51,14 +51,15 @@ export function rowTargetScreenIdFor(
 export function rowTargetReachesEdit(
   rowTargetScreenId: string,
   features: readonly FeatureSchema[],
-  editScreenId: string,
+  editScreen: { readonly id: string; readonly entity: string },
 ): boolean {
-  if (lastSegment(rowTargetScreenId) === lastSegment(editScreenId)) return true;
-  // A projectionDetail offers the entity's edit screen in its header by itself.
+  if (lastSegment(rowTargetScreenId) === lastSegment(editScreen.id)) return true;
+  // A projectionDetail offers the edit screen in its header only for its `detailFor` entity.
   return features.some((feature) =>
     feature.screens.some(
       (screen) =>
         screen.type === "projectionDetail" &&
+        screen.detailFor === editScreen.entity &&
         lastSegment(screen.id) === lastSegment(rowTargetScreenId),
     ),
   );

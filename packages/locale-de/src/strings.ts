@@ -1185,6 +1185,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.form.fill.apply": "Durch die Vorlage ersetzen",
   "kumiko.mailto.open": "Im Mailprogramm öffnen",
   "kumiko.mailto.copy": "Text kopieren",
+  "kumiko.mailto.savedOnConfirm":
+    "Gespeichert wird die Nachricht, sobald Sie das Abschicken bestätigen.",
   "kumiko.mailto.copied": "Kopiert",
   "kumiko.mailto.sentQuestion": "Haben Sie die Nachricht abgeschickt?",
   "kumiko.mailto.recipient": "An {address}",

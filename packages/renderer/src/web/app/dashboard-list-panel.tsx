@@ -171,6 +171,12 @@ function isNumericColumn(column: ReturnType<typeof normalizeListColumn>): boolea
   return column.valueType !== undefined;
 }
 
+function isDateColumn(column: ReturnType<typeof normalizeListColumn>): boolean {
+  if (column.display === "datetime") return true;
+  const { renderer } = column;
+  return isFormatSpec(renderer) && (renderer.format === "date" || renderer.format === "timestamp");
+}
+
 function useFirstLineText(
   panel: DashboardListPanel,
   rows: readonly Record<string, unknown>[],
@@ -396,6 +402,7 @@ function toTableColumn(
       ),
     }),
     ...(isNumericColumn(normalized) && { numeric: true as const }),
+    ...(isDateColumn(normalized) && { date: true as const }),
     ...(normalized.showOnNarrowOnly === true && { narrowOnly: true as const }),
     ...(normalized.hideOnNarrow === true && { hiddenInCards: true as const }),
     ...(normalized.ellipsis === true && { singleLine: true as const }),

@@ -8,6 +8,11 @@ import { StatusBadge } from "../widgets/status-badge.tsx";
 
 const OVERLINE = "m-0 text-sm text-muted-foreground";
 const BIG = "m-0 text-xl font-semibold text-foreground sm:text-2xl";
+// On the phone number and contact action are two buttons side by side.
+const PHONE_BUTTON =
+  "max-sm:flex max-sm:h-13 max-sm:items-center max-sm:justify-center max-sm:gap-2 max-sm:rounded-lg max-sm:border max-sm:border-border-strong max-sm:bg-card max-sm:px-3 max-sm:no-underline";
+const PHONE_ACTION =
+  "max-sm:[&_button]:h-13 max-sm:[&_button]:w-full max-sm:[&_button]:rounded-lg max-sm:[&_button]:border max-sm:[&_button]:border-border-strong max-sm:[&_button]:bg-card max-sm:[&_button]:px-4 max-sm:[&_button]:text-foreground";
 
 export function DefaultRecordNextStep({ next, contact }: RecordNextStepProps): ReactNode {
   const insideScreenFormColumn = useContext(InsideScreenFormColumnContext);
@@ -38,21 +43,28 @@ export function DefaultRecordNextStep({ next, contact }: RecordNextStepProps): R
         {contact !== undefined && (
           <div
             className={cn(
-              "flex min-w-0 flex-col items-start gap-1 md:w-2/5",
+              "flex min-w-0 flex-col items-start gap-1 max-sm:flex-row max-sm:flex-wrap max-sm:gap-2 md:w-2/5",
               next !== undefined &&
                 "border-t border-border pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6",
             )}
           >
-            {contact.title !== undefined && <p className={OVERLINE}>{contact.title}</p>}
+            {contact.title !== undefined && (
+              <p className={cn(OVERLINE, "max-sm:w-full")}>{contact.title}</p>
+            )}
             {contact.phone !== undefined && (
               <a
                 href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}
-                className={cn(BIG, "underline-offset-4 hover:underline")}
+                className={cn(
+                  BIG,
+                  "underline-offset-4 hover:underline",
+                  PHONE_BUTTON,
+                  "max-sm:flex-1",
+                )}
               >
                 {contact.phone}
               </a>
             )}
-            {contact.action}
+            {contact.action !== undefined && <div className={PHONE_ACTION}>{contact.action}</div>}
           </div>
         )}
       </section>

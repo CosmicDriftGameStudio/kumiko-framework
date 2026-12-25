@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
+import { resolveRowActions } from "../app/data-table-model.ts";
 import { UnregisteredSlotGap } from "../app/extension-sections.tsx";
 import { useIsStandInScreen } from "../app/locked-screen-header.tsx";
 import type { Translate } from "../headless/index.ts";
@@ -217,7 +218,7 @@ export function RenderList(props: RenderListProps): ReactNode {
   });
   const frame = oneColumnFrame({
     columns: enrichedVm.columns,
-    hasRowMenu: (rowActions?.length ?? 0) > 0 || bulk !== undefined,
+    hasRowMenu: (resolveRowActions(props).tableActions?.length ?? 0) > 0 || bulk !== undefined,
     searchNeeded,
     showHeader,
     hideCountFooter,
