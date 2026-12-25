@@ -857,6 +857,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{name} konnte nicht gelesen werden: Die Datei ist größer als 5 MB oder ließ sich nicht öffnen. Wählen Sie eine kleinere Datei.",
   "kumiko.native.emailRequest.sentSignedIn":
     "Wenn alles passt, ist eine E-Mail an {email} unterwegs. Der Link darin öffnet die Website, dort legen Sie das neue Passwort fest.",
+  "kumiko.form.fill.held": "Ihr eigener Text bleibt stehen.",
+  "kumiko.mailto.savedOnConfirm":
+    "Gespeichert wird die Nachricht, sobald Sie das Abschicken bestätigen.",
+  "kumiko.mailto.sentQuestion": "Haben Sie die Nachricht abgeschickt?",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

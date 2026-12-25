@@ -201,8 +201,8 @@ function inDisclosure<TValues extends FormValues, TCtx>(
   const invalid = new Set(Object.keys(model.engine.form.snapshot.errors).map(rootFieldName));
   return (
     <Disclosure
-      {...(section.fields.some((field) => invalid.has(field.field)) && { reveal: true as const })}
       key={sectionKey}
+      {...(section.fields.some((field) => invalid.has(field.field)) && { reveal: true as const })}
       title={title}
       {...(actions !== undefined && { actions })}
       testId={`section-${sectionKey}-disclosure`}

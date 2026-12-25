@@ -11,6 +11,7 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "audit:query:token-access expose=true risk=low",
   "auth-email-password:query:invite-info expose=false risk=low",
   "auth-email-password:query:login-options expose=true risk=low",
+  "auth-email-password:query:signup-link-info expose=false risk=low",
   "auth-email-password:query:signup-registration-status expose=true risk=low",
   "auth-email-password:write:change-password expose=false risk=mid",
   "auth-email-password:write:confirm-account-unlock expose=false risk=mid",
