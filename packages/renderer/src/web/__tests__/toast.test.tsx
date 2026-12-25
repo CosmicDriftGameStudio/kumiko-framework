@@ -69,12 +69,11 @@ test("a toast is tinted by its variant", () => {
   expect(screen.getByRole("listitem").className).toContain("status-bad");
 });
 
-test("on a phone the toast starts below the shell header on an opaque surface", () => {
+test("the toast stands above the bars at the bottom on an opaque surface", () => {
   showToasts({ title: "Submitted", variant: "ok" });
   const item = screen.getByRole("listitem");
-  expect(item.closest("ol")?.className).toContain("top-(--shell-header-height)");
-  expect(item.closest("ol")?.classList.contains("top-0")).toBe(false);
-  // A see-through tint lets the header text show through the toast.
+  expect(item.closest("ol")?.className).toContain("bottom-(--shell-footer-height)");
+  // A see-through tint lets the page text show through the toast.
   expect(item.className).toContain("bg-status-ok-surface");
   expect(item.className).not.toContain("bg-status-ok/10");
 });

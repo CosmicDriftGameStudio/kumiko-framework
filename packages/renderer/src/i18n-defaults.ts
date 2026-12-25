@@ -151,7 +151,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.detail.steps.more.other": "{count} more steps",
     "kumiko.detail.steps.reason": "Why?",
     "kumiko.detail.breadcrumb": "Path",
-    "kumiko.detail.next.title": "Next up",
+    "kumiko.detail.next.title": "Next step",
     "kumiko.date.today": "today",
     "kumiko.date.overdue.one": "{count} day overdue",
     "kumiko.date.overdue.other": "{count} days overdue",

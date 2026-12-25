@@ -14,7 +14,7 @@ describe("record detail blocks native", () => {
   test("the number in the next-step box is a link to tap", () => {
     render(
       <NativeRecordNextStep
-        next={{ title: "Next up", headline: "Call back" }}
+        next={{ title: "Next step", headline: "Call back" }}
         contact={{ title: "Maren Petersen", phone: "+49 40 1234" }}
       />,
     );

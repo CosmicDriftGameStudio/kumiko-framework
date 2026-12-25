@@ -340,6 +340,21 @@
 :root:has([data-kumiko-sticky-footer]) {
   --shell-footer-height: 4rem;
 }
+/* On a phone the menu bar and a sticky action bar stand at the bottom, alone or stacked. */
+@media (max-width: 639px) {
+  :root {
+    --kumiko-toast-nav: 0px;
+    --kumiko-toast-bar: 0px;
+    --shell-footer-height: calc(var(--kumiko-toast-nav) + var(--kumiko-toast-bar));
+  }
+  :root:has([data-kumiko-layout="mobile-nav-bar"]) {
+    --kumiko-toast-nav: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+  }
+  :root:has([data-kumiko-sticky-footer], [data-kumiko-sticky-bar]) {
+    --kumiko-toast-bar: 5.25rem;
+    --shell-footer-height: calc(var(--kumiko-toast-nav) + var(--kumiko-toast-bar));
+  }
+}
 
 /* The offline banner (app/offline-banner.tsx) sits in the page flow above the shell: viewport-fit
    shells shrink by its height and the fixed sidebar starts below it, so nothing is covered. 2.5rem

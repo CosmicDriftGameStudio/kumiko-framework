@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { ListRowViewModel } from "../../../headless/index.ts";
 import type { DataTableRowAction } from "../../../index.ts";
+import { Icon } from "../../icons.tsx";
 import { cn } from "../../lib/cn.ts";
 import { CallButton } from "../call-button.tsx";
 import { RowActionsCell } from "../row-actions.tsx";
@@ -21,6 +22,7 @@ import {
 import { ARRANGE_ROW_CLASS } from "./row-arrange.tsx";
 import { rowClickHandler } from "./row-click-guard.ts";
 import { renderArrangeGrip, renderExpandToggle, renderExpansion } from "./row-render-parts.tsx";
+import { readsAsMenu } from "./table-data-cell.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
 // The card's <li> opens the row on click; controls inside must not reach it.
@@ -288,6 +290,9 @@ export function renderCard(m: DataTableModel, row: ListRowViewModel, roles: Card
       {sections.content}
       {contact.call !== undefined &&
         renderStopPropagation("shrink-0", undefined, <CallButton {...contact.call} />)}
+      {openRow !== undefined && !hasMenu && contact.call === undefined && readsAsMenu(m) && (
+        <Icon name="chevron-right" className="size-4 shrink-0 text-muted-foreground" />
+      )}
       {hasMenu && renderCardMenu(m, row, menuActions, menuBesideTitle)}
       {sections.below}
     </li>

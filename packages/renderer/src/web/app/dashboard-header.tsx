@@ -167,6 +167,15 @@ export function renderTitleRow(
     model;
   const headingTitle = usesPageHeaderSlot ? undefined : screenTitle;
   const dateBesideTitle = headingTitle !== undefined;
+  // Everything stands in the shell header: an empty row would still cost its gap.
+  const bodyParts = [
+    !usesPageHeaderSlot,
+    !model.headerSlotAvailable && recordTitle !== undefined,
+    !badgeInHeader && scopeBadge !== null,
+    picker,
+    rangeControl,
+  ];
+  if (!bodyParts.some(Boolean)) return null;
   return (
     <div
       className={cn(

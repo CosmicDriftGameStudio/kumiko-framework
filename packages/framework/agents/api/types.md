@@ -2913,6 +2913,7 @@ type DisclosureProps = { // Content that starts closed behind its title and open
   title: string;
   actions?: ReactNode; // Sit in the title's row, only while open.
   children: ReactNode;
+  reveal?: true; // Opens the content, e.g. to show an error inside it; it stays open afterwards.
   testId?: string;
 };
 type HistoryListProps = { // Feed of past entries, newest as given; long texts fold behind `moreLabel`.
@@ -6063,7 +6064,7 @@ type RecordHeaderSpec = {
   statusEdit?: Pick<ListColumnEdit, "handler" | "field" | "when"> & { entity: string; }; // Makes the `status` badge a picker: the options come from the select field `edit.field ??
   statusTones?: {
     [statusValue: string]: SelectOptionTone | "violet";
-  };
+  }; // Badge tone per `statusToneField` value (default: the `status` value); unlisted values fall back to the value heuristic.
 };
 ```
 

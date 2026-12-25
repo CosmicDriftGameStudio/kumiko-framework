@@ -191,6 +191,11 @@ function TrailingRowNote({
   );
 }
 
+// Two-line rows without a header read as a menu; a chevron says they open.
+export function readsAsMenu(m: DataTableModel): boolean {
+  return m.showHeader === false && m.columns.length === 1 && m.columns[0]?.hint !== undefined;
+}
+
 export function renderDataCell(
   m: DataTableModel,
   row: ListRowViewModel,
@@ -204,9 +209,7 @@ export function renderDataCell(
   const wrapsCellInOpener = linksFirstCell && col.hint === undefined;
   const editor = m.cellEditor?.(row, col.field);
   const note = m.rowNote?.(row);
-  // Two-line rows without a header read as a menu; the chevron says they open.
-  const showsChevron =
-    opensOnClick && m.showHeader === false && m.columns.length === 1 && col.hint !== undefined;
+  const showsChevron = opensOnClick && readsAsMenu(m);
   return (
     <TableCell
       key={col.field}

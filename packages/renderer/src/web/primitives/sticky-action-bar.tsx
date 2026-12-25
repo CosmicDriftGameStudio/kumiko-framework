@@ -21,6 +21,7 @@ export function StickyActionBar({ children, back, testId }: StickyActionBarProps
       <div aria-hidden="true" className={cn("sm:hidden", STICKY_FOOTER_SPACER_CLASS)} />
       <div
         data-testid={testId}
+        data-kumiko-sticky-bar=""
         style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}
         className={cn(
           "flex items-center gap-3",

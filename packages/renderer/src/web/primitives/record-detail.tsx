@@ -171,7 +171,7 @@ export function DefaultDisclosure({
           <div className="flex shrink-0 items-center gap-2">{actions}</div>
         )}
       </div>
-      <div id={contentId} hidden={!open}>
+      <div id={contentId} hidden={!open} className="pt-2">
         {children}
       </div>
     </div>

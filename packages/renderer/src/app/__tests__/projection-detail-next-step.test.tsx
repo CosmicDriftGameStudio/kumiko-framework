@@ -28,8 +28,8 @@ describe("projectionDetail nextStep", () => {
       role: "Owner",
       phone: "+49 40 123-45",
     });
-    const box = screen.getByRole("region", { name: "Next up" });
-    expect(box.textContent).toContain("Next up");
+    const box = screen.getByRole("region", { name: "Next step" });
+    expect(box.textContent).toContain("Next step");
     expect(box.textContent).toContain("Send the offer");
     expect(box.textContent).toContain("days overdue");
     expect(box.textContent).toContain("Maren Petersen, Owner");
@@ -44,7 +44,7 @@ describe("projectionDetail nextStep", () => {
 
   test("no values, no box", async () => {
     await open({});
-    expect(screen.queryByRole("region", { name: "Next up" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
   });
 });
 

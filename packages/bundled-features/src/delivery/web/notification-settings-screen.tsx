@@ -135,7 +135,7 @@ function IntroText({
     <Text variant="muted">
       {t("delivery.settings.introBefore")}{" "}
       <Bell
-        className="inline size-4 align-text-bottom"
+        className="inline size-4"
         role="img"
         aria-label={t("delivery.settings.introIconLabel")}
       />
