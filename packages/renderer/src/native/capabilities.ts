@@ -118,6 +118,13 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
       note: "A trailing action inside the password field is not drawn.",
     },
     {
+      key: "color",
+      label: "Color",
+      ...PARTIAL_ON_PHONES,
+      missing: ["Input color picker"],
+      note: "The swatch shows the color; phones have no system color picker to open.",
+    },
+    {
       key: "boolean",
       label: "Boolean (switch)",
       ...EVERYWHERE,

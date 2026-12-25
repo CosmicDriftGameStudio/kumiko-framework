@@ -20,6 +20,7 @@ import {
 } from "./input-temporal-kinds.tsx";
 import {
   renderCodeKind,
+  renderColorKind,
   renderEmailKind,
   renderMonthKind,
   renderPasswordKind,
@@ -33,6 +34,7 @@ type KindRenderers = { readonly [K in InputKind]: KindRenderer<K> };
 const KIND_RENDERERS: KindRenderers = {
   text: renderTextKind,
   code: renderCodeKind,
+  color: renderColorKind,
   email: renderEmailKind,
   month: renderMonthKind,
   password: renderPasswordKind,

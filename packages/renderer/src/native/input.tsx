@@ -19,6 +19,7 @@ import {
   View,
 } from "react-native";
 import { ToggleInsideListContext } from "../components/multi-select-checkboxes.tsx";
+import { colorSwatchValue } from "../headless/color-swatch-value.ts";
 import { formatLocaleNumber, localeSeparators } from "../headless/format/locale-number.ts";
 import { resolveSafeLocale } from "../headless/format/safe-locale.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -51,7 +52,7 @@ import {
   type NumberDraftRules,
   parseNumberDraft,
 } from "./number-draft.ts";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { NativeSelectInput } from "./select-input.tsx";
 import { useSystemControls } from "./system-controls.ts";
@@ -97,6 +98,14 @@ const inputStyles = createThemedStyles((colors) =>
       minHeight: MIN_TAP_SIZE,
       justifyContent: "center",
     },
+    swatch: {
+      width: MIN_TAP_SIZE,
+      height: MIN_TAP_SIZE,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: radiusScale(colors.radius).md,
+    },
+    swatchDisabled: { opacity: 0.5 },
     switchBox: { minHeight: MIN_TAP_SIZE, alignItems: "flex-start", justifyContent: "center" },
     stack: { gap: 4 },
     draftError: { fontSize: 13, color: colors.destructive, ...fontFamilyStyle(colors.fontFamily) },
@@ -428,6 +437,30 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   return <View style={styles.switchBox}>{control}</View>;
 }
 
+function NativeColorSwatch(props: Extract<InputProps, { kind: "color" }>): ReactNode {
+  const styles = useThemedStyles(inputStyles);
+  const fieldLabel = useContext(FieldLabelContext);
+  const color = colorSwatchValue(props.value, props.fallback);
+  return (
+    <>
+      <ReportGap name="Input color picker" />
+      <View
+        accessible
+        role="img"
+        nativeID={props.id}
+        accessibilityLabel={props.ariaLabel ?? fieldLabel}
+        accessibilityValue={{ text: color }}
+        aria-disabled={props.disabled}
+        style={[
+          styles.swatch,
+          props.disabled === true ? styles.swatchDisabled : undefined,
+          { backgroundColor: color },
+        ]}
+      />
+    </>
+  );
+}
+
 function TextKindInput(props: TextKindProps): ReactNode {
   const isUrl = props.format === "url";
   const isIdentity = IDENTITY_AUTO_COMPLETES.has(props.autoComplete);
@@ -495,6 +528,8 @@ export function NativeInput(props: InputProps): ReactNode {
       return <NativeNumberField {...props} />;
     case "code":
       return <NativeCodeField {...props} />;
+    case "color":
+      return <NativeColorSwatch {...props} />;
     case "boolean":
       return <NativeSwitchField {...props} />;
     case "select":
