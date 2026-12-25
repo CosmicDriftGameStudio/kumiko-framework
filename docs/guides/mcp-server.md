@@ -59,6 +59,8 @@ claude mcp add --transport http my-app https://<your-app>/api/mcp --header "Auth
 
 On Team and Enterprise plans an Owner adds the connector for the whole organization. Every member then uses this one token and sees what its owner may see. Claude's own guide shows the dialog: [Authenticate with request headers](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers).
 
+To let users sign in instead of pasting a token, add the OAuth server: the recipe [`mcp-sign-in`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/mcp-sign-in) shows the whole wiring.
+
 **n8n**: the MCP client node with HTTP Streamable, the same URL and an `Authorization` header credential.
 
 ### 4. Ask the first question

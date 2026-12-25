@@ -18,7 +18,7 @@ bun add @cosmicdrift/kumiko-oauth-server
 
 ## Usage
 
-The access token is a personal access token of kind `mcp`. `createPatMcpTokenPort()` issues, rotates and revokes it through the system API of `personal-access-tokens`, as the tenant's system user inside the grant's transaction. The app mounts `personal-access-tokens` with `kinds` containing `"mcp"`, plus `mcp-server`. `tenantId` and `userId` come only from the stored code or refresh record, never from a request field.
+The access token is a personal access token of kind `mcp`. `createPatMcpTokenPort()` issues, rotates and revokes it through the system API of `personal-access-tokens`, as the tenant's system user inside the grant's transaction. The app mounts `personal-access-tokens` with `kinds` containing `"mcp"`, plus `mcp-server`. For a client to find the sign-in, also set `createMcpServerFeature({ oauth: { authorizationServers: [issuer] } })` and `auth.publicOrigin`. The runnable wiring is the recipe [`mcp-sign-in`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/mcp-sign-in). `tenantId` and `userId` come only from the stored code or refresh record, never from a request field.
 
 ```ts
 import { createOauthServerFeature, createPatMcpTokenPort } from "@cosmicdrift/kumiko-oauth-server";
