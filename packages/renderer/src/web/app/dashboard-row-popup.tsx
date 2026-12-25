@@ -1,11 +1,11 @@
 import type { DashboardListPanel } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useContext, useMemo } from "react";
-import { type DrawerLikeAction, useDrawerAction } from "../../app/action-form-body.tsx";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import { renderDetailInDrawer } from "../../app/projection-detail-body.tsx";
 import { renderProjectionDrawerHost } from "../../app/projection-drawer-host.tsx";
 import { lastSegment } from "../../app/qn.ts";
+import { type DrawerLikeAction, useDrawerAction } from "../../app/use-drawer-action.ts";
 import type { CellLink, Translate } from "../../headless/index.ts";
 import { useAppFeatures, useUserRoles } from "../../index.ts";
 import { DashboardQueryContext } from "./dashboard-shared.tsx";

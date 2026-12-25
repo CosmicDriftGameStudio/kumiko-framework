@@ -1,10 +1,10 @@
 import type { DashboardNavigateAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useMemo } from "react";
-import { useDrawerAction } from "../../app/action-form-body.tsx";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import { renderDetailInDrawer } from "../../app/projection-detail-body.tsx";
 import { renderProjectionDrawerHost } from "../../app/projection-drawer-host.tsx";
 import { buildProjectionToolbarActions } from "../../app/toolbar-actions.ts";
+import { useDrawerAction } from "../../app/use-drawer-action.ts";
 import { useGatedToolbarActions } from "../../app/use-gated-toolbar-actions.tsx";
 import { ToolbarActionView } from "../../components/render-list-toolbar-action.tsx";
 import type { Translate } from "../../headless/index.ts";

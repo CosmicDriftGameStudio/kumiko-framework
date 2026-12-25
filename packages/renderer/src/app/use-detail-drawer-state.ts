@@ -1,13 +1,13 @@
 import type { EditWriteFormFooterSection } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useCallback, useEffect, useState } from "react";
+import type { FeatureSchema } from "./feature-schema.ts";
+import { isInPlaceFormAction } from "./projection-detail-inplace-form.tsx";
+import { useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
 import {
   type DrawerLikeAction,
   type DrawerTargetScreen,
   useDrawerAction,
-} from "./action-form-body.tsx";
-import type { FeatureSchema } from "./feature-schema.ts";
-import { isInPlaceFormAction } from "./projection-detail-inplace-form.tsx";
-import { useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
+} from "./use-drawer-action.ts";
 import { useWriteFormTracking } from "./use-write-form-tracking.ts";
 
 type DrawerState = ReturnType<typeof useDrawerAction>;

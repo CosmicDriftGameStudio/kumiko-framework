@@ -14,7 +14,6 @@ import {
 import type { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import type { useUserRoles } from "../context/user-roles-context.tsx";
 import type { Translate } from "../headless/index.ts";
-import type { useDrawerAction } from "./action-form-body.tsx";
 import type { useAppFeatures } from "./app-features-context.tsx";
 import type { useClientActionRuntime } from "./client-actions.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
@@ -33,6 +32,7 @@ import {
 import { findEditScreenFor } from "./screen-access.ts";
 import { findEntityListScreen } from "./screen-shared.tsx";
 import { useUrlDownloader } from "./text-file-saver-context.tsx";
+import type { useDrawerAction } from "./use-drawer-action.ts";
 import type { useProjectionDetailData } from "./use-projection-detail-data.ts";
 
 type DetailActionsInput = {

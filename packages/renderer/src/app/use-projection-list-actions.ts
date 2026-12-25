@@ -6,7 +6,6 @@ import { useCallback, useMemo } from "react";
 import type { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import type { useUserRoles } from "../context/user-roles-context.tsx";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
-import type { useDrawerAction } from "./action-form-body.tsx";
 import type { useAppFeatures } from "./app-features-context.tsx";
 import type { useClientActionRuntime } from "./client-actions.tsx";
 import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
@@ -21,6 +20,7 @@ import {
 } from "./row-actions.ts";
 import { useTextFileSaver, useUrlDownloader } from "./text-file-saver-context.tsx";
 import { buildProjectionToolbarActions } from "./toolbar-actions.ts";
+import type { useDrawerAction } from "./use-drawer-action.ts";
 import { useGatedToolbarActions } from "./use-gated-toolbar-actions.tsx";
 import type { useProjectionListDefinitions } from "./use-projection-list-definitions.ts";
 

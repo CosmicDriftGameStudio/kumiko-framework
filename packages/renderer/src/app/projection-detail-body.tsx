@@ -361,9 +361,7 @@ export function ProjectionDetailBody({
             schema={schema}
             action={inPlaceForm.action}
             screen={inPlaceForm.screen}
-            initialValues={drawer.drawerInitialValues}
-            draftRecordId={drawer.drawerDraftRecordId}
-            headingValues={drawer.drawerHeadingValues}
+            drawer={drawer}
             translate={translate}
             userRoles={userRoles}
             guard={inPlaceFormGuard}

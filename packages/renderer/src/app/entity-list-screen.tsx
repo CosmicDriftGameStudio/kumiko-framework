@@ -21,7 +21,7 @@ import { useTranslation } from "../i18n.tsx";
 import { type DataTableFacet, type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { toggleSetMember } from "../toggle-set-member.ts";
-import { DrawerHost, useDrawerAction } from "./action-form-body.tsx";
+import { DrawerHost } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { type ArrangeApi, ArrangeProvider, useArrangeApi } from "./arrange-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
@@ -91,6 +91,7 @@ import {
 import { useTextFileSaver, useUrlDownloader } from "./text-file-saver-context.tsx";
 import { buildProjectionToolbarActions } from "./toolbar-actions.ts";
 import { buildTrashFacet, TRASH_FACET_FIELD, withTrashValue } from "./trash-facet.ts";
+import { useDrawerAction } from "./use-drawer-action.ts";
 import { useEntityFacetValueCounts } from "./use-entity-facet-value-counts.ts";
 import { useEntityListPayload } from "./use-entity-list-payload.ts";
 import { useEntityRangeFacets } from "./use-entity-range-facets.ts";
@@ -397,20 +398,13 @@ function EntityListDrawer({
   readonly translate: Translate | undefined;
   readonly onSuccess: () => void;
 }): ReactNode {
-  const { drawerAction, drawerScreen, drawerInitialValues, drawerRecordId, drawerHeadingValues } =
-    drawer;
   return (
     <DrawerHost
       schema={schema}
-      drawerAction={drawerAction}
-      drawerScreen={drawerScreen}
-      {...(drawerInitialValues !== undefined && { drawerInitialValues })}
-      {...(drawerRecordId !== undefined && { drawerRecordId })}
-      {...(drawerHeadingValues !== undefined && { drawerHeadingValues })}
+      drawer={drawer}
       renderDetail={renderDetailInDrawer}
       userRoles={userRoles}
       {...(translate !== undefined && { translate })}
-      onClose={drawer.closeDrawer}
       onSuccess={onSuccess}
     />
   );

@@ -1,9 +1,4 @@
-import type {
-  ActionFormScreenDefinition,
-  RowActionDrawer,
-  ToolbarAction,
-} from "@cosmicdrift/kumiko-framework/ui-types";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
   type ReactNode,
   useCallback,
@@ -15,9 +10,8 @@ import {
 } from "react";
 import { AiAssistPayloadProvider } from "../components/ai-assist-payload.tsx";
 import { RenderEdit } from "../components/render-edit.tsx";
-import { mailtoDraftKey, readStored } from "../components/use-mailto-draft.ts";
 import { useDraftStorage } from "../context/draft-storage-context.tsx";
-import { type CurrentUser, useOptionalCurrentUser } from "../current-user.tsx";
+import { useOptionalCurrentUser } from "../current-user.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { FormSnapshot, FormValues, Translate } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
@@ -45,7 +39,6 @@ import { formatSummaryParams, resolveActionFormSummary } from "./action-form-sum
 import {
   ActionFormLoadStatus,
   ActionFormSuccessBanner,
-  DEFAULT_LOAD_ID_PARAM,
   fieldDescriptionResolver,
 } from "./action-form-support.tsx";
 import { resolveRowText } from "./action-parts.ts";
@@ -69,6 +62,12 @@ import { ScreenStateFrame } from "./screen-state-frame.tsx";
 import { UnsavedInputDialog, useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
 import { useActionFormSubmit } from "./use-action-form-submit.ts";
 import { useActionFormValues } from "./use-action-form-values.ts";
+import {
+  actionFormDraftKey,
+  type DrawerLikeAction,
+  type DrawerTargetScreen,
+  type useDrawerAction,
+} from "./use-drawer-action.ts";
 
 // ---- drawer-kind actions: ToolbarAction + RowAction ----
 //
@@ -82,10 +81,6 @@ import { useActionFormValues } from "./use-action-form-values.ts";
 // between the toolbar and row variants is prefill: a row action extracts
 // `initialValues` from the clicked row (see buildProjectionRowActions /
 // EntityListBody's rowActions builder); the toolbar variant has none.
-export type DrawerLikeAction = Extract<ToolbarAction, { kind: "drawer" }> | RowActionDrawer;
-
-export type DrawerTargetScreen = ActionFormScreenDefinition | ProjectionDetailScreenWithTarget;
-
 export type DrawerDetailRenderer = (props: {
   readonly schema: FeatureSchema;
   readonly screen: ProjectionDetailScreenWithTarget;
@@ -93,173 +88,6 @@ export type DrawerDetailRenderer = (props: {
   readonly entityId: string;
   readonly onDirtyChange: (dirty: boolean) => void;
 }) => ReactNode;
-
-type OpenDrawer = (
-  action: DrawerLikeAction,
-  initialValues?: Readonly<Record<string, unknown>>,
-  recordId?: string,
-  headingValues?: Readonly<Record<string, unknown>>,
-) => void;
-
-type DrawerState = {
-  readonly action: DrawerLikeAction;
-  readonly initialValues: Readonly<Record<string, unknown>> | undefined;
-  readonly recordId: string | undefined;
-  readonly headingValues: Readonly<Record<string, unknown>> | undefined;
-};
-
-function isStoredDrawer(value: unknown): value is DrawerState {
-  const action = propertyOf(value, "action");
-  return (
-    propertyOf(action, "kind") === "drawer" &&
-    typeof propertyOf(action, "id") === "string" &&
-    typeof propertyOf(action, "screen") === "string"
-  );
-}
-
-function findDrawerScreen(
-  schema: FeatureSchema,
-  action: DrawerLikeAction,
-): DrawerTargetScreen | undefined {
-  // Same same-feature, short-id resolution as runNavigate — the drawer's
-  // `screen` reference is scoped to schema.screens, not cross-feature.
-  return schema.screens.find(
-    (s): s is DrawerTargetScreen =>
-      (s.type === "actionForm" || s.type === "projectionDetail") &&
-      lastSegment(s.id) === action.screen,
-  );
-}
-
-/** Everything that decides which record the form is about, so a draft never shows up on another one. */
-function actionFormDraftKey(
-  user: CurrentUser | undefined,
-  featureName: string,
-  screen: ActionFormScreenDefinition,
-  {
-    entityId,
-    prefill,
-    searchParams,
-  }: {
-    readonly entityId: string | undefined;
-    readonly prefill: unknown;
-    readonly searchParams: Readonly<Record<string, string>>;
-  },
-): string | undefined {
-  if (screen.mailto === undefined) return undefined;
-  const recordParams = [
-    ...(screen.urlPrefillFields ?? []),
-    ...(screen.load === undefined ? [] : [screen.load.idParam ?? DEFAULT_LOAD_ID_PARAM]),
-  ].map((name) => [name, searchParams[name]]);
-  return mailtoDraftKey(user, featureName, screen.id, entityId, prefill, recordParams);
-}
-
-/** Behind a drawer the route names no record, so a record-bound host adds its own to the draft. */
-function draftRecordIdOf(hostRecordId: string | undefined, state: DrawerState): string | undefined {
-  return hostRecordId === undefined
-    ? state.recordId
-    : JSON.stringify([hostRecordId, state.recordId ?? state.initialValues]);
-}
-
-function drawerFormDraftKey(
-  schema: FeatureSchema,
-  user: CurrentUser | undefined,
-  {
-    entityId,
-    searchParams,
-    hostRecordId,
-  }: {
-    readonly entityId: string | undefined;
-    readonly searchParams: Readonly<Record<string, string>>;
-    readonly hostRecordId: string | undefined;
-  },
-  state: DrawerState,
-): string | undefined {
-  const target = findDrawerScreen(schema, state.action);
-  if (target?.type !== "actionForm") return undefined;
-  return actionFormDraftKey(user, schema.featureName, target, {
-    entityId,
-    prefill: draftRecordIdOf(hostRecordId, state) ?? state.initialValues,
-    searchParams,
-  });
-}
-
-/** `hostId` tells apart several drawer hosts on one page, so only the one that opened reopens. */
-export function useDrawerAction(
-  schema: FeatureSchema,
-  hostId: string,
-  hostRecordId?: string,
-): {
-  readonly drawerAction: DrawerLikeAction | null;
-  readonly drawerScreen: DrawerTargetScreen | undefined;
-  readonly drawerInitialValues: DrawerState["initialValues"];
-  readonly drawerRecordId: string | undefined;
-  readonly drawerDraftRecordId: string | undefined;
-  readonly drawerHeadingValues: DrawerState["headingValues"];
-  readonly openDrawer: OpenDrawer;
-  readonly closeDrawer: () => void;
-} {
-  const nav = useNav();
-  const user = useOptionalCurrentUser();
-  const storage = useDraftStorage();
-  const { screenId, entityId } = nav.route ?? {};
-  // A drawer with an unsent mail reopens with its page; once the mail draft is discarded it stays shut.
-  const openKey = mailtoDraftKey(user, "open", screenId, entityId, hostId, hostRecordId);
-  const [drawerState, setDrawerState] = useState<DrawerState | null>(() => {
-    const stored = readStored(storage, openKey);
-    if (!isStoredDrawer(stored)) return null;
-    const formKey = drawerFormDraftKey(
-      schema,
-      user,
-      { entityId, searchParams: nav.searchParams, hostRecordId },
-      stored,
-    );
-    return formKey !== undefined && storage.getDraftId(formKey) !== null ? stored : null;
-  });
-  const drawerAction = drawerState?.action ?? null;
-  const drawerScreen = useMemo(
-    () => (drawerAction === null ? undefined : findDrawerScreen(schema, drawerAction)),
-    [drawerAction, schema],
-  );
-  const openDrawer = useCallback<OpenDrawer>(
-    (action, initialValues, recordId, headingValues) => {
-      const next = { action, initialValues, recordId, headingValues };
-      const target = findDrawerScreen(schema, action);
-      if (openKey !== undefined && target?.type === "actionForm" && target.mailto !== undefined) {
-        storage.setDraftId(openKey, JSON.stringify(next));
-      }
-      setDrawerState(next);
-    },
-    [schema, openKey, storage],
-  );
-  // Closing is the deliberate discard, and also how a saved form leaves.
-  const closeDrawer = useCallback(() => {
-    const formKey =
-      drawerState === null
-        ? undefined
-        : drawerFormDraftKey(
-            schema,
-            user,
-            { entityId, searchParams: nav.searchParams, hostRecordId },
-            drawerState,
-          );
-    if (formKey !== undefined) {
-      storage.clearDraftId(formKey);
-      if (openKey !== undefined) storage.clearDraftId(openKey);
-    }
-    setDrawerState(null);
-  }, [drawerState, user, schema, entityId, nav.searchParams, hostRecordId, openKey, storage]);
-  return {
-    drawerAction,
-    drawerScreen,
-    drawerInitialValues: drawerState?.initialValues,
-    drawerRecordId: drawerState?.recordId,
-    drawerDraftRecordId:
-      drawerState === null ? undefined : draftRecordIdOf(hostRecordId, drawerState),
-    drawerHeadingValues: drawerState?.headingValues,
-    openDrawer,
-    closeDrawer,
-  };
-}
 
 /** Title and subtitle of a drawer-kind action; `{name}` placeholders come from the clicked row, never from the form. */
 export function resolveDrawerHeading(input: {
@@ -297,13 +125,8 @@ function drawerLabelText(
 
 type DrawerContentProps = {
   readonly schema: FeatureSchema;
-  readonly drawerScreen: DrawerTargetScreen | undefined;
-  readonly drawerInitialValues?: Readonly<Record<string, unknown>> | undefined;
-  readonly drawerRecordId?: string | undefined;
-  /** Tells unsent mails apart where a record-bound host opened the form; else `drawerRecordId`. */
-  readonly drawerDraftRecordId?: string | undefined;
-  /** Feeds only the `{name}` placeholders of title, subtitle and a `{ key, params }` submit label, never the form values. */
-  readonly drawerHeadingValues?: Readonly<Record<string, unknown>> | undefined;
+  /** `drawerHeadingValues` feed only the `{name}` placeholders of title, subtitle and a `{ key, params }` submit label, never the form values. */
+  readonly drawer: ReturnType<typeof useDrawerAction>;
   /** Required for a projectionDetail target; the host owns the import that avoids a module cycle. */
   readonly renderDetail?: DrawerDetailRenderer;
   readonly userRoles: readonly string[] | undefined;
@@ -311,16 +134,14 @@ type DrawerContentProps = {
 };
 
 export function DrawerHost({
-  drawerAction,
-  onClose,
   onSuccess,
   ...content
 }: DrawerContentProps & {
-  readonly drawerAction: DrawerLikeAction | null;
-  readonly onClose: () => void;
   readonly onSuccess: () => void;
 }): ReactNode {
-  const { drawerScreen, drawerInitialValues, drawerHeadingValues, userRoles, translate } = content;
+  const { drawer, userRoles, translate } = content;
+  const { drawerAction, drawerScreen, drawerInitialValues, drawerHeadingValues } = drawer;
+  const onClose = drawer.closeDrawer;
   const { Drawer } = usePrimitives();
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
@@ -375,6 +196,7 @@ export function DrawerHost({
                 <DrawerActionContent
                   {...content}
                   drawerAction={drawerAction}
+                  drawerScreen={drawerScreen}
                   onDirtyChange={guard.setHasUnsavedInput}
                   onFormSuccess={() => {
                     guard.setHasUnsavedInput(false);
@@ -394,12 +216,9 @@ export function DrawerHost({
 /** What a drawer-kind action shows: the target form or detail, or the missing/denied state. Shared by the drawer and by a form shown in place. */
 export function DrawerActionContent({
   schema,
+  drawer,
   drawerAction,
   drawerScreen,
-  drawerInitialValues,
-  drawerRecordId,
-  drawerDraftRecordId,
-  drawerHeadingValues,
   renderDetail,
   userRoles,
   translate,
@@ -408,12 +227,14 @@ export function DrawerActionContent({
   showCancel,
 }: DrawerContentProps & {
   readonly drawerAction: DrawerLikeAction;
+  readonly drawerScreen: DrawerTargetScreen | undefined;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly onFormSuccess: () => void;
   /** Cancel even where the hosting drawer leaves it out (a form shown in place). */
   readonly showCancel?: boolean;
 }): ReactNode {
   const hookTranslate = useTranslation();
+  const { drawerInitialValues, drawerRecordId, drawerDraftKey, drawerHeadingValues } = drawer;
   if (drawerScreen === undefined) {
     return (
       <ScreenMissingState screenQn={drawerAction.screen} testId="kumiko-toolbar-drawer-not-found" />
@@ -447,14 +268,13 @@ export function DrawerActionContent({
       onDirtyChange,
     });
   }
-  const draftRecordId = drawerDraftRecordId ?? drawerRecordId;
   return (
     <ActionFormBody
       schema={schema}
       screen={drawerScreen}
       {...(translate !== undefined && { translate })}
       {...(drawerInitialValues !== undefined && { initialOverrides: drawerInitialValues })}
-      {...(draftRecordId !== undefined && { draftRecordId })}
+      {...(drawerDraftKey !== undefined && { drawerDraftKey })}
       onSuccess={onFormSuccess}
       onDirtyChange={onDirtyChange}
       {...(showCancel === true && { showCancel })}
@@ -535,7 +355,7 @@ function useActionFormLeave(
   {
     featureName,
     entityId,
-    draftRecordId,
+    drawerDraftKey,
     initialOverrides,
     handoffValues,
     showCancel,
@@ -543,7 +363,7 @@ function useActionFormLeave(
   }: {
     readonly featureName: string;
     readonly entityId: string | undefined;
-    readonly draftRecordId: string | undefined;
+    readonly drawerDraftKey: string | undefined;
     readonly initialOverrides: Readonly<Record<string, unknown>> | undefined;
     readonly handoffValues: Readonly<Record<string, unknown>> | undefined;
     readonly showCancel: boolean | undefined;
@@ -583,12 +403,14 @@ function useActionFormLeave(
     requestDrawerClose,
     returnTarget,
   ]);
-  // Same key as closeDrawer in useDrawerAction, which drops this draft.
-  const draftKey = actionFormDraftKey(user, featureName, screen, {
-    entityId: entityId ?? nav.route?.entityId,
-    prefill: draftRecordId ?? initialOverrides ?? handoffValues,
-    searchParams: nav.searchParams,
-  });
+  // A drawer brings the key it drops on close, so the two cannot drift apart.
+  const draftKey =
+    drawerDraftKey ??
+    actionFormDraftKey(user, featureName, screen, {
+      entityId: entityId ?? nav.route?.entityId,
+      prefill: initialOverrides ?? handoffValues,
+      searchParams: nav.searchParams,
+    });
   const onCancel =
     handleCancel === undefined
       ? undefined
@@ -657,13 +479,13 @@ export function ActionFormBody({
   onDirtyChange,
   showCancel,
   submitLabelFallback,
-  draftRecordId,
+  drawerDraftKey,
 }: {
   readonly schema: FeatureSchema;
   readonly screen: ActionFormScreenDefinition;
   readonly translate?: Translate;
-  /** Drawer-hosted usage: the record the opening row names; only tells unsent mails apart. */
-  readonly draftRecordId?: string;
+  /** Drawer-hosted usage: where the host keeps this form's unsent mail. */
+  readonly drawerDraftKey?: string;
   /** Record id from the route path; the source of the `load` query's id. */
   readonly entityId?: string;
   /** Row-drawer usage (RowAction kind:"drawer"): prefill extracted
@@ -749,7 +571,7 @@ export function ActionFormBody({
   const { insideDrawer, mailDraftProps, onCancel } = useActionFormLeave(screen, {
     featureName: schema.featureName,
     entityId,
-    draftRecordId,
+    drawerDraftKey,
     initialOverrides,
     handoffValues: handoff?.values,
     showCancel,

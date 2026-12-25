@@ -363,7 +363,6 @@ function ToneDot({ tone }: { readonly tone: SelectOptionTone }): ReactNode {
 type ListArrangement = {
   /** Badge columns in front of the "to do" column; they join its first line. */
   readonly badges: readonly DashboardListColumn[];
-  /** All other columns, in declared order. */
   readonly columns: readonly DashboardListColumn[];
   /** `columns` without the due labels, which stand beside their host's text. */
   readonly cells: readonly DashboardListColumn[];
@@ -430,7 +429,6 @@ export function DashboardListTable({
     readonly linkFor: (row: Row) => CellLink | undefined;
     readonly icon: "arrow" | "chevron";
   };
-  /** Buttons at the end of each row. */
   readonly rowActions?: readonly DataTableRowAction[];
   /** Column widths by position, so lists stacked on one page line up whatever their columns hold. */
   readonly aligned?: boolean;
@@ -555,6 +553,14 @@ function DashboardListTableRow({
   const tone = rowToneOf(row, rowToneField);
   const dot = rowToneMarker === "dot" && tone !== undefined ? <ToneDot tone={tone} /> : null;
   const deadlineField = tone === "warn" ? hint?.hint?.narrowDetailField : undefined;
+  const linkIcon =
+    rowLink === undefined ? undefined : (
+      <RowLinkIcon
+        link={rowTarget}
+        icon={rowLink.icon}
+        label={cellProps.translate("kumiko.dashboard.list.open-row")}
+      />
+    );
   const press =
     rowTarget === undefined
       ? {}
@@ -657,14 +663,12 @@ function DashboardListTableRow({
           columns={arrangement.columns}
           draw={draw}
           dot={dot}
-          translate={cellProps.translate}
           // A list item has no cells to carry the row's stripe, so it takes the card's.
           toneClass={
             rowToneMarker === "bar" && tone !== "neutral" ? cardToneClass(tone) : undefined
           }
           press={press}
-          rowTarget={rowTarget}
-          rowLink={rowLink}
+          linkIcon={linkIcon}
           rowActions={rowActions}
         />
       ) : (
@@ -686,15 +690,7 @@ function DashboardListTableRow({
               <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
             </td>
           )}
-          {rowLink !== undefined && (
-            <td className="w-8 px-2 text-right">
-              <RowLinkIcon
-                link={rowTarget}
-                icon={rowLink.icon}
-                label={cellProps.translate("kumiko.dashboard.list.open-row")}
-              />
-            </td>
-          )}
+          {linkIcon !== undefined && <td className="w-8 px-2 text-right">{linkIcon}</td>}
         </tr>
       )}
     </HintReasonRowScope>
@@ -707,22 +703,18 @@ function DashboardListPhoneRow({
   columns,
   draw,
   dot,
-  translate,
   toneClass,
   press,
-  rowTarget,
-  rowLink,
+  linkIcon,
   rowActions,
 }: {
   readonly row: Row;
   readonly columns: readonly DashboardListColumn[];
   readonly draw: DrawCell;
   readonly dot: ReactNode;
-  readonly translate: (key: string) => string;
   readonly toneClass: string | undefined;
   readonly press: { readonly onClick?: (event: MouseEvent<HTMLElement>) => void };
-  readonly rowTarget: CellLink | undefined;
-  readonly rowLink: Parameters<typeof DashboardListTable>[0]["rowLink"];
+  readonly linkIcon: ReactNode;
   readonly rowActions: readonly DataTableRowAction[] | undefined;
 }): ReactNode {
   const [title, ...rest] = columns;
@@ -754,7 +746,7 @@ function DashboardListPhoneRow({
       {...press}
       className={cn(
         "relative flex items-center gap-3 border-b border-border-row py-3 last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
-        rowTarget !== undefined && "cursor-pointer",
+        press.onClick !== undefined && "cursor-pointer",
         toneClass,
       )}
     >
@@ -795,15 +787,7 @@ function DashboardListPhoneRow({
       {phone !== undefined && number !== undefined && href !== undefined && (
         <CallButton label={phone.label} number={number} href={href} />
       )}
-      {rowLink !== undefined && (
-        <span className="sr-only">
-          <RowLinkIcon
-            link={rowTarget}
-            icon={rowLink.icon}
-            label={translate("kumiko.dashboard.list.open-row")}
-          />
-        </span>
-      )}
+      {linkIcon !== undefined && <span className="sr-only">{linkIcon}</span>}
     </li>
   );
 }
