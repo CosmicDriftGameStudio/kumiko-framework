@@ -1,7 +1,7 @@
 import { Phone } from "lucide-react";
 import { type ReactNode, useContext, useId, useState } from "react";
 import { foldedText, isLongText } from "../../app/long-text.ts";
-import { useDisclosure } from "../../hooks/use-disclosure";
+import { useDisclosure } from "../../hooks/use-disclosure.ts";
 import type { DisclosureProps, HistoryListProps, RecordNextStepProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
