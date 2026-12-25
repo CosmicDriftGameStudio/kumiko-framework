@@ -54,8 +54,10 @@ const suite = bootSuite({ entities: [noteEntity] });
 const admin = new Redis(REDIS_URL, { lazyConnect: true });
 const createdAclUsers: string[] = [];
 const touchedKeyPatterns: string[] = [];
+const openedQueues: Queue[] = [];
 
 afterAll(async () => {
+  for (const queue of openedQueues) await queue.close();
   for (const user of createdAclUsers) await admin.call("ACL", "DELUSER", user);
   for (const pattern of touchedKeyPatterns) {
     const keys = await admin.keys(pattern);
@@ -113,6 +115,15 @@ function dispatchJob(app: ProdAppHandle, jobName: string): Promise<string> {
   return app.entrypoint.jobRunner.dispatch(`nsprobe:job:${jobName}`, {});
 }
 
+function openQueue(name: string, prefix?: string): Queue {
+  const { hostname, port } = new URL(REDIS_URL);
+  const connection = { host: hostname, port: Number(port) };
+  const queue = new Queue(name, { connection, ...(prefix !== undefined && { prefix }) });
+  queue.on("error", () => {});
+  openedQueues.push(queue);
+  return queue;
+}
+
 /** Runs `during` while the "held" job is running; the job goes on when it calls `release`. */
 async function whileJobRuns(
   app: ProdAppHandle,
@@ -156,18 +167,9 @@ test("behind a prefix-scoped ACL user all runs without NOPERM, inside the prefix
   });
   expect(frames.length).toBeGreaterThan(0);
 
-  const { hostname, port } = new URL(REDIS_URL);
-  const queue = new Queue(`${queueNamePrefix}-worker`, {
-    connection: { host: hostname, port: Number(port) },
-    prefix: `${prefix}:bull`,
-  });
-  queue.on("error", () => {});
-  try {
-    const schedulers = await queue.getJobSchedulers();
-    expect(schedulers.some((s) => (s.name ?? s.key ?? "").includes("scheduled"))).toBe(true);
-  } finally {
-    await queue.close();
-  }
+  const queue = openQueue(`${queueNamePrefix}-worker`, `${prefix}:bull`);
+  const schedulers = await queue.getJobSchedulers();
+  expect(schedulers.some((s) => (s.name ?? s.key ?? "").includes("scheduled"))).toBe(true);
 
   const ownKeys = await admin.keys(`*${queueNamePrefix}*`);
   expect(ownKeys.length).toBeGreaterThan(0);
@@ -191,17 +193,20 @@ test("without a Redis prefix the app keeps the unprefixed key layout", async () 
 
 describe("runProdApp shutdown with a running job", () => {
   test("stop() waits for the running job and takes no new job", async () => {
-    const app = await boot(testRunQueueNamePrefix("nsdrain"), {
-      KUMIKO_SHUTDOWN_DRAIN_TIMEOUT_MS: "20000",
-    });
+    const queueNamePrefix = testRunQueueNamePrefix("nsdrain");
+    const app = await boot(queueNamePrefix, { KUMIKO_SHUTDOWN_DRAIN_TIMEOUT_MS: "20000" });
+    const queue = openQueue(`${queueNamePrefix}-worker`);
     extraJobRuns = 0;
 
     await whileJobRuns(app, async (release) => {
+      expect(await queue.getWorkersCount()).toBe(1);
       let stopped = false;
       const stopping = suite.stopNow(app).then(() => {
         stopped = true;
       });
-      await waitFor(() => app.entrypoint.lifecycle.state() === "draining");
+      // Not "draining": until the worker drops its blocking connection, a BullMQ fetch that
+      // already waits may still take one job.
+      await waitFor(async () => (await queue.getWorkersCount()) === 0);
       await dispatchJob(app, "extra");
       for (let roundTrip = 0; roundTrip < 5; roundTrip += 1) await admin.ping();
       expect({ stopped, heldJobFinished, extraJobRuns }).toEqual({
