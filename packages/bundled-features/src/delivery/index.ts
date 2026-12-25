@@ -52,6 +52,7 @@ export {
   postChatWebhook,
   truncateChars,
 } from "./chat-webhook-sender.ts";
+export { zoneOfTenant } from "./collected-mail-schedule.ts";
 export type { DeliveryStatusValue } from "./constants.ts";
 export {
   DEFAULT_PROOF_KEEP_DAYS,
@@ -129,6 +130,7 @@ export {
   notificationPreferencesTable,
 } from "./tables.ts";
 export { loadTenantNames } from "./tenant-names.ts";
+export { zoneOrUtc } from "./tenant-zone.ts";
 export { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "./testing.ts";
 export {
   type AttachmentOrigin,

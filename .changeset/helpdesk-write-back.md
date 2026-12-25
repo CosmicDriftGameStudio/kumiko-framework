@@ -7,6 +7,8 @@
 
 Reporters can write back on a helpdesk request, and the mails name the request.
 
+The reporter's request page shows the status translated.
+
 <!-- kumiko-changes
 feature: helpdesk
 type: improvement

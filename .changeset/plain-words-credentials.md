@@ -11,6 +11,8 @@
 
 Default texts say "credentials" instead of "secrets" and "AI assistant" instead of "agent" in all languages. Keys and routes are unchanged.
 
+German texts say "Wiederherstellungscode" instead of "Recovery-Code", and delivery log and proof call the customer column "Firma".
+
 <!-- kumiko-changes
 feature: secrets
 type: improvement

@@ -45,6 +45,9 @@ function autoLayoutCellClassName(
 ): string {
   if (m.sizing !== undefined && isDateColumn(col)) return "whitespace-nowrap";
   if (col.multiline === true) return "max-w-md whitespace-pre-line break-words";
+  // A one-line neighbour would hold its full width and leave the text a sliver.
+  if (m.columns.some((other) => other.multiline === true) && !isDateColumn(col))
+    return "max-w-xs break-words";
   // max-w-xs would cap a hint column that states a wider width.
   if (col.hint !== undefined && col.width !== undefined) return "whitespace-normal break-words";
   if (col.hint !== undefined) return "max-w-xs whitespace-normal break-words";

@@ -26,7 +26,7 @@ export const GDPR_MAIL_EN: Readonly<Record<string, string>> = {
     "Not you? Then someone else has got into your account. Sign in and check your sign-in details and devices under Account & Security.",
   "gdpr.mail.exportReady.subject": "{app}: Your data export is ready",
   "gdpr.mail.exportReady.intro":
-    "your requested data export for {app} is ready. Download it using the link below:",
+    "your requested data export for {app} is ready. Click the button to download it.",
   "gdpr.mail.exportReady.button": "Download data export",
   "gdpr.mail.exportReady.expiry": "The download link expires on {when}.",
   "gdpr.mail.exportFailed.subject": "{app}: Your data export failed",

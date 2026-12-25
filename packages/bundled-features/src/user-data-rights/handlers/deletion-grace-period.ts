@@ -1,17 +1,10 @@
-import {
-  addDurationSpec,
-  type DurationSpec,
-  type EffectiveComplianceProfile,
-} from "@cosmicdrift/kumiko-framework/compliance";
+import { addDurationSpec, type DurationSpec } from "@cosmicdrift/kumiko-framework/compliance";
 import { type DbRunner, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  declareEscapeHatch,
-  type HandlerContext,
-} from "@cosmicdrift/kumiko-framework/engine";
+import type { HandlerContext, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { resolveProfileForTenant } from "../../compliance-profiles/index.ts";
 import { decryptStoredPii, resolveHandlerMailLocale } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
@@ -28,27 +21,6 @@ import { buildDeletionVerifyUrl } from "./request-deletion-by-email.write.ts";
 const log = createFallbackLogger("user-data-rights");
 
 type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
-
-// Single trust-boundary cast for the compliance-profile lookup: the query
-// handler's declared return type is EffectiveComplianceProfile, but queryAs
-// only hands back unknown. Needs the calling handler's escapeHatch (system
-// queryAs).
-export async function resolveGracePeriod(
-  ctx: HandlerContext,
-  tenantId: string,
-): Promise<DurationSpec> {
-  declareEscapeHatch({
-    grants: ["systemIdentity"],
-    reason:
-      "reads the tenant compliance profile via queryAs(SYSTEM, ...) to compute the grace period end; the calling user's own identity has no read access to that tenant-config projection",
-  });
-  const profile = (await ctx.dispatch.queryAs(
-    createSystemUser(tenantId),
-    "compliance-profiles:query:for-tenant",
-    {},
-  )) as EffectiveComplianceProfile; // @cast-boundary engine-payload
-  return profile.profile.userRights.gracePeriod;
-}
 
 // Deletion hits the global user row, so no single tenant's profile may shorten the window:
 // a TenantAdmin can set its own gracePeriod to 0 days via compliance-profiles set-profile.
@@ -74,24 +46,30 @@ function clampToDeletionBounds(spec: DurationSpec): DurationSpec {
 // Longest grace period over every tenant the user belongs to, clamped to [floor, ceiling].
 // Falls back to the calling tenant for a user without memberships.
 export async function resolveDeletionGracePeriod(
-  ctx: HandlerContext,
   userId: string,
-  callerTenantId: string,
+  callerTenantId: TenantId,
   runner: DbRunner,
 ): Promise<DurationSpec> {
-  const memberships = await selectMany<{ tenantId: string }>(runner, tenantMembershipsTable, {
+  const memberships = await selectMany<{ tenantId: TenantId }>(runner, tenantMembershipsTable, {
     userId,
   });
   const tenantIds = [...new Set(memberships.map((m) => m.tenantId))];
   if (tenantIds.length === 0) tenantIds.push(callerTenantId);
 
-  const specs = await Promise.all(tenantIds.map((tenantId) => resolveGracePeriod(ctx, tenantId)));
-  return specs
+  const profiles = await Promise.all(
+    tenantIds.map((tenantId) => resolveProfileForTenant({ db: runner, tenantId })),
+  );
+  return profiles
+    .map(({ profile }) => profile.userRights.gracePeriod)
     .map(clampToDeletionBounds)
     .reduce(
       (longest, spec) => (durationSpecMs(spec) > durationSpecMs(longest) ? spec : longest),
       MIN_DELETION_GRACE_PERIOD,
     );
+}
+
+export function deletionGraceDays(spec: DurationSpec): number {
+  return Math.floor(durationSpecMs(spec) / durationSpecMs({ days: 1 }));
 }
 
 export type StartGracePeriodResult =
@@ -132,7 +110,7 @@ export type StartGracePeriodResult =
 // a pendingDeletionRequestId to begin with.
 //
 // `resolveGracePeriodSpec` and `lifecycleRunner` are supplied by the caller:
-// both require an escalation (reading the tenant compliance profile,
+// both require an escalation (reading the tenant compliance profiles,
 // appending to the SYSTEM_TENANT_ID user stream) that only the declaring
 // handler's escapeHatch covers. The grace period is a lazy provider so the
 // privileged compliance-profile query only runs for a user that is still
@@ -269,17 +247,16 @@ export type ArmDeletionResult =
 // Self-service and admin-for-user deletion share this: arm the grace period for `userId`, then
 // mail that user (never the actor) the confirmation with the cancel link. `tenantId` is the
 // acting session's tenant; it only seeds the grace-period lookup for a user without memberships
-// and the mail's tenant context. The calling handler must declare the systemIdentity and
-// unsafeRaw escapeHatch.
+// and the mail's tenant context. The calling handler must declare the unsafeRaw escapeHatch.
 export async function armDeletion(
   ctx: HandlerContext,
-  args: { readonly userId: string; readonly tenantId: string },
+  args: { readonly userId: string; readonly tenantId: TenantId },
 ): Promise<StartGracePeriodResult> {
   const runner = ctx.db.unsafeRawAllTenants();
   return startDeletionGracePeriod(
     ctx,
     args.userId,
-    () => resolveDeletionGracePeriod(ctx, args.userId, args.tenantId, runner),
+    () => resolveDeletionGracePeriod(args.userId, args.tenantId, runner),
     runner,
   );
 }

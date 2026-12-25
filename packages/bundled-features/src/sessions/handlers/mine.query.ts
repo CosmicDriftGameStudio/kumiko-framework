@@ -80,6 +80,7 @@ export const mineQuery = definePagedQueryHandler({
         : r.userAgent;
       const device = parseUserAgent(userAgent);
       const current = currentSid === r.id;
+      const ip = r.ip ? readableIp(await decryptStoredPii(r.ip, "ip", "sessions:mine")) : r.ip;
       return {
         // The current session is never folded into another row: it cannot be signed out here.
         deviceKey: current ? null : await deviceKeyOf(r, "sessions:mine"),
@@ -87,7 +88,8 @@ export const mineQuery = definePagedQueryHandler({
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
         lastSeenAt: r.lastSeenAt,
-        ip: r.ip ? readableIp(await decryptStoredPii(r.ip, "ip", "sessions:mine")) : r.ip,
+        // A loopback address tells the person nothing about the device.
+        ip: ip === "::1" || ip === "127.0.0.1" ? null : ip,
         userAgent,
         device,
         deviceLabel: formatDeviceLabel(device) ?? SESSION_UNKNOWN_DEVICE_KEY,

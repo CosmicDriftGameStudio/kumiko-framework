@@ -65,12 +65,11 @@ export function createConfirmDeletionByTokenHandler(opts: ConfirmDeletionByToken
       anySignedIn: true,
     },
     escapeHatch: {
-      grants: ["systemIdentity", "unsafeRaw"],
+      grants: ["unsafeRaw"],
       reason:
-        "resolveDeletionGracePeriod reads the tenant compliance profiles via ctx.dispatch.queryAs(SYSTEM, " +
-        "...) to compute the grace period end — the anonymous token holder has no read access " +
-        "to that tenant-config projection. startDeletionGracePeriod also appends the user " +
-        "lifecycle event on the SYSTEM_TENANT_ID user stream.",
+        "resolveDeletionGracePeriod reads the memberships and compliance profiles of every tenant " +
+        "of the user; startDeletionGracePeriod appends the user lifecycle event on the " +
+        "SYSTEM_TENANT_ID user stream.",
     },
     agent: { expose: false },
     rateLimit: { per: "ip+handler", limit: 10, windowSeconds: 60 },
@@ -92,7 +91,7 @@ export function createConfirmDeletionByTokenHandler(opts: ConfirmDeletionByToken
           const res = await startDeletionGracePeriod(
             ctx,
             userId,
-            () => resolveDeletionGracePeriod(ctx, userId, event.user.tenantId, runner),
+            () => resolveDeletionGracePeriod(userId, event.user.tenantId, runner),
             runner,
             { pendingDeletionRequestId: requestId },
           );

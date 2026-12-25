@@ -37,6 +37,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import type { MetricsHandle } from "@cosmicdrift/kumiko-framework/observability";
 import type { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import type { ConfigResolver } from "@cosmicdrift/kumiko-types/config";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { resolveProfileForTenant } from "../compliance-profiles/index.ts";
 import {
@@ -113,6 +114,8 @@ export interface RunExportJobsArgs {
    * HandlerContext.
    */
   readonly buildStorageProvider: (tenantId: TenantId) => Promise<FileStorageProvider>;
+  /** Resolves the tenant's zone for a recipient without a profile zone; absent = UTC. */
+  readonly configResolver?: ConfigResolver;
   /** Injected time lets tests avoid mocking the system clock. */
   readonly now: Instant;
 

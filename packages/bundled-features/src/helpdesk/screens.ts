@@ -257,6 +257,7 @@ const myRequestScreen: ProjectionDetailScreenDefinition = {
       },
     ],
     status: "status",
+    statusFormat: { format: "enumOption", keyPrefix: `${REQUEST_FIELD}:status:option:` },
     statusTones: requestStatusTones,
   },
   fieldLabels: {},

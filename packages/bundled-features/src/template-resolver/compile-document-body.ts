@@ -413,16 +413,31 @@ function stripScriptsAndActiveContent(
   forEachMatch(root, "*", stripActiveContent);
 }
 
+// A mail button never links nowhere, and rows saved before the model kept the button's paragraph
+// hold a bare anchor without block spacing.
+function finishMailButton(link: ScanElement, href: string, state: CompileState): void {
+  if (link.closest("p") === null) {
+    const paragraph = link.ownerDocument.createElement("p");
+    link.replaceWith(paragraph);
+    paragraph.appendChild(link);
+  }
+  if (!isDocumentPlaceholderHref(href)) return;
+  const name = href.slice(2, -2);
+  if (!isDocumentReferenceName(name)) return;
+  surroundWithCondition(link, state, resolveReference(name, link, state).path);
+}
+
 function rewriteLinks(
   root: ScanElement,
   state: CompileState,
   options: CompileDocumentBodyOptions,
 ): void {
   forEachMatch(root, "a[href]", (link) => {
+    const href = link.getAttribute("href") ?? "";
     rewriteLink(link, state);
-    if (options.buttonAsInlineStyle === true) {
-      link.setAttribute("style", mailLinkStyle(link, options));
-    }
+    if (options.buttonAsInlineStyle !== true) return;
+    link.setAttribute("style", mailLinkStyle(link, options));
+    if (link.hasAttribute("data-button")) finishMailButton(link, href, state);
   });
 }
 

@@ -6,7 +6,7 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.proof.subline": "E-Mail an {name}, {when}",
   "delivery.proof.section.send": "Versandnachweis",
   "delivery.proof.section.known": "Was wir wissen",
-  "delivery.proof.field.tenant": "Verwaltung",
+  "delivery.proof.field.tenant": "Firma",
   "delivery.proof.field.kind": "Art der Mitteilung",
   "delivery.proof.field.address": "Adresse",
   "delivery.proof.field.when": "Datum und Uhrzeit",

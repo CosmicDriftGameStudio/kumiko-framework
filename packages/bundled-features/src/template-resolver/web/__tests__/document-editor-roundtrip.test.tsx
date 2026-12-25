@@ -19,7 +19,7 @@ const CANONICAL_BODIES: readonly (readonly [string, string])[] = [
   ["variable", '<p><span data-variable="a.b"></span></p>'],
   ["resource with alt", '<img data-resource="logo" alt="Logo">'],
   ["resource without alt", '<img data-resource="logo">'],
-  ["button", '<a data-button="" href="{{u}}">Go</a>'],
+  ["button", '<p><a data-button="" href="{{u}}">Go</a></p>'],
   ["link", '<p><a href="https://example.org">x</a></p>'],
   ["divider", "<hr>"],
   ["page break", '<div data-page-break=""></div>'],

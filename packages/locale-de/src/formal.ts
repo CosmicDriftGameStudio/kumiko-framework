@@ -230,7 +230,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Falls Sie sich nicht registriert haben, können Sie diese E-Mail ignorieren. Es wird kein Account erstellt, solange Sie den Link nicht öffnen.",
   "auth.mail.activation.intro":
-    "klicken Sie auf den folgenden Link, um Ihr Konto zu aktivieren. Im nächsten Schritt setzen Sie Ihr Passwort:",
+    "klicken Sie auf den Knopf, um Ihr Konto zu aktivieren. Im nächsten Schritt setzen Sie Ihr Passwort.",
   "auth.mail.initialPassword.expiry":
     "Der Link ist {duration} gültig (bis {when}). Danach fordern Sie über „Passwort vergessen?“ auf der Anmeldeseite einen neuen an.",
   "auth.mail.initialPassword.ignore":
@@ -263,34 +263,34 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.ignore":
     "Wenn Sie das nicht waren, öffnen Sie den Link nicht. Dann ändert sich nichts.",
   "auth.mail.emailChange.intro":
-    "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klicken Sie auf den Link, dann gilt sie ab sofort:",
+    "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klicken Sie auf den Knopf, dann gilt sie ab sofort.",
   "auth.mail.emailChange.subject": "Bestätigen Sie Ihre neue E-Mail-Adresse",
   "auth.mail.reset.ignore":
     "Falls Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren. Ihr Passwort bleibt gleich.",
-  "auth.mail.reset.intro": "Über den Knopf legen Sie ein neues Passwort fest:",
+  "auth.mail.reset.intro": "Über den Knopf legen Sie ein neues Passwort fest.",
   "auth.mail.reset.subjectApp": "Passwort für {app} festlegen",
   "auth.mail.unlock.ignore":
     "Sie waren das nicht? Dann hat jemand falsche Passwörter für Ihr Konto eingegeben. Zur Sicherheit: Legen Sie auf der Anmeldeseite über „Passwort vergessen?“ ein neues Passwort fest.",
   "auth.mail.unlock.intro":
-    "Ihr Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klicken Sie auf den folgenden Link, um es sofort zu entsperren:",
+    "Ihr Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klicken Sie auf den Knopf, um es sofort zu entsperren.",
   "auth.mail.verify.ignore":
     "Falls Sie dieses Konto nicht angelegt haben, können Sie diese E-Mail ignorieren.",
   "auth.mail.verify.intro": "bitte bestätigen Sie Ihre E-Mail-Adresse, um Ihr Konto zu aktivieren:",
   "auth.mfa.disable.description":
-    "Bestätigen Sie mit einem Code aus Ihrer Authenticator-App oder einem Recovery-Code. Ihr Konto ist danach nur noch durch Ihr Passwort geschützt.",
+    "Bestätigen Sie mit einem Code aus Ihrer Authenticator-App oder einem Wiederherstellungscode. Ihr Konto ist danach nur noch durch Ihr Passwort geschützt.",
   "auth.mfa.enable.recoveryHint":
     "Speichern Sie diese Codes an einem sicheren Ort. Sie werden nur dieses eine Mal angezeigt und erlauben Ihnen den Zugriff, falls Sie Ihr Gerät verlieren.",
   "auth.mfa.regenerate.description":
-    "Bestätigen Sie mit einem Code aus Ihrer Authenticator-App. Alle bisherigen Recovery-Codes werden sofort ungültig.",
+    "Bestätigen Sie mit einem Code aus Ihrer Authenticator-App. Alle bisherigen Wiederherstellungscodes werden sofort ungültig.",
   "auth.mfa.regenerate.newCodesHint":
     "Speichern Sie diese Codes an einem sicheren Ort. Die alten Codes funktionieren ab sofort nicht mehr.",
-  "auth.mfa.regenerate.newCodesTitle": "Ihre neuen Recovery-Codes",
+  "auth.mfa.regenerate.newCodesTitle": "Ihre neuen Wiederherstellungscodes",
   "auth.mfa.errors.resetNeedsOwnMfa":
     "Zum Zurücksetzen braucht Ihr eigenes Konto eine Authenticator-App. Richten Sie sie ein (einen aktiven E-Mail-Code vorher ausschalten) und versuchen Sie es erneut.",
   "auth.mfa.setup.subtitle":
     "Ihr Konto braucht bei der Anmeldung einen zweiten Schritt. Wählen Sie, wie Sie ihn bekommen.",
   "auth.mfa.verify.recoverySubtitle":
-    "Geben Sie einen der Recovery-Codes ein, die Sie beim Einrichten gespeichert haben.",
+    "Geben Sie einen der Wiederherstellungscodes ein, die Sie beim Einrichten gespeichert haben.",
   "auth.mfa.verify.subtitle":
     "Öffnen Sie die Authenticator-App auf Ihrem Handy und geben Sie den 6-stelligen Code ein. Kein Handy zur Hand? Nehmen Sie einen Wiederherstellungscode.",
   "auth.requestUnlock.intro":
@@ -411,7 +411,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihr angeforderter Datenexport für {app} konnte leider nicht erstellt werden. Bitte fordern Sie den Export erneut an.",
   "gdpr.mail.exportFailed.subject": "{app}: Ihr Datenexport ist fehlgeschlagen",
   "gdpr.mail.exportReady.intro":
-    "Ihr angeforderter Datenexport für {app} ist fertig. Laden Sie ihn über den folgenden Link herunter:",
+    "Ihr angeforderter Datenexport für {app} ist fertig. Klicken Sie auf den Knopf, um ihn herunterzuladen.",
   "gdpr.mail.exportReady.subject": "{app}: Ihr Datenexport ist bereit",
   "inactivity.mail.warning.after":
     "Auch nach dem Löschantrag können Sie die Löschung bis zum Ende der Wartefrist in den Kontoeinstellungen abbrechen.",
@@ -615,7 +615,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "tenant.errors.cannotRemoveSelf":
     "Sie können sich nicht selbst aus dem Team entfernen. Bitten Sie einen anderen Admin.",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Recovery-Codes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Bestätigen Sie mit Ihrem eigenen Passwort und Code.",
+    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Wiederherstellungscodes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Bestätigen Sie mit Ihrem eigenen Passwort und Code.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Ihr Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Ihr Code aus der Authenticator-App",
   "templateResolver.errors.template_not_tenant_editable":
@@ -625,7 +625,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "documentDesigner.applyLayout.systemWarning.other":
     "{count} System-Vorlagen werden zu Anpassungen Ihrer Firma. Neue Texte dieser System-Vorlagen kommen dann nicht mehr automatisch an.",
   "auth.mail.activation.introPasswordless":
-    "klicken Sie auf den folgenden Link, um Ihr Konto zu bestätigen:",
+    "klicken Sie auf den Knopf, um Ihr Konto zu bestätigen.",
   "auth.passkey.add.codeSent": "Wir haben einen 6-stelligen Code an Ihre E-Mail-Adresse geschickt.",
   "auth.passkey.mail.code.intro":
     "Mit diesem Code bestätigen Sie das Hinzufügen eines Passkeys zu Ihrem Konto:",

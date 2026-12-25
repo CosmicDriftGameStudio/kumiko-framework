@@ -164,6 +164,10 @@ export type CreateKumikoAppOptions = {
    *  schema, mounting shows a loading/unauthorized/error state until the
    *  fetch resolves instead of throwing at boot. */
   readonly schema?: AppSchema | FeatureSchema;
+  /** Changes the schema for the web app only, once per load, before the shell and the
+   *  screens see it: swap a dashboard for a web component while native apps keep the
+   *  server's screen. Not a permission check, the server still decides who may read what. */
+  readonly adaptSchema?: (schema: AppSchema) => AppSchema;
   readonly rootId?: string;
   readonly dispatcher?: Dispatcher;
   /** URL of the authenticated schema endpoint, fetched when no `schema` is
@@ -314,7 +318,8 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
       app={app}
       options={props.options}
       navAdapter={props.navAdapter}
-      onAppLoaded={(loaded) => {
+      onAppLoaded={(fetched) => {
+        const loaded = props.options.adaptSchema?.(fetched) ?? fetched;
         warnMissingCustomScreens(loaded, props.extensions.customScreens);
         setApp(loaded);
       }}
@@ -544,7 +549,8 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
   const rawSchema = options.schema ?? readInjectedSchema();
   let initialApp: AppSchema | undefined;
   if (rawSchema !== undefined) {
-    initialApp = toAppSchema(rawSchema);
+    const given = toAppSchema(rawSchema);
+    initialApp = options.adaptSchema?.(given) ?? given;
     const fallbackQn = options.screenQn ?? firstOpenScreenQn(initialApp.features);
     if (!fallbackQn) {
       throw new Error(

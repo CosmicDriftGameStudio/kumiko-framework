@@ -229,15 +229,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Si no te has registrado, puedes ignorar este correo — no se crea ninguna cuenta hasta que abras el enlace.",
   "auth.mail.activation.intro":
-    "haz clic en el siguiente enlace para activar tu cuenta. El siguiente paso es elegir tu contraseña:",
+    "haz clic en el botón para activar tu cuenta. El siguiente paso es elegir tu contraseña.",
   "auth.mail.activation.subject": "Activa tu cuenta",
   "auth.mail.initialPassword.button": "Establecer contraseña",
   "auth.mail.initialPassword.expiry":
     "El enlace es válido durante {duration} (hasta {when}). Después, usa «¿Olvidaste tu contraseña?» en la página de inicio de sesión.",
   "auth.mail.initialPassword.greeting": "Hola,",
   "auth.mail.initialPassword.ignore": "Si no esperabas esta cuenta, puedes ignorar este correo.",
-  "auth.mail.initialPassword.intro":
-    "Haz clic en el siguiente enlace para establecer tu contraseña:",
+  "auth.mail.initialPassword.intro": "Haz clic en el botón para establecer tu contraseña.",
   "auth.mail.initialPassword.subject": "Tu acceso: establece tu contraseña",
   "auth.mail.initialPassword.appLine": "Se ha creado una cuenta para ti en {app}.",
   "auth.mail.initialPassword.subjectApp": "Tu acceso a {app}: establece tu contraseña",
@@ -266,14 +265,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.ignore":
     "Si no has pedido este cambio, no abras el enlace. Así no cambiará nada.",
   "auth.mail.emailChange.intro":
-    "esta dirección se ha indicado como nueva dirección de correo de una cuenta. Haz clic en el enlace para usarla a partir de ahora:",
+    "esta dirección se ha indicado como nueva dirección de correo de una cuenta. Haz clic en el botón para usarla a partir de ahora.",
   "auth.mail.emailChange.subject": "Confirma tu nueva dirección de correo",
   "auth.mail.reset.button": "Establecer contraseña",
   "auth.mail.reset.expiry": "El enlace es válido durante {duration} (hasta {when}).",
   "auth.mail.reset.greeting": "Hola,",
   "auth.mail.reset.ignore":
     "Si no lo has solicitado, puedes ignorar este correo. Tu contraseña no cambia.",
-  "auth.mail.reset.intro": "Haz clic en el siguiente enlace para establecer una nueva contraseña:",
+  "auth.mail.reset.intro": "Haz clic en el botón para establecer una nueva contraseña.",
   "auth.mail.reset.subject": "Establecer contraseña",
   "auth.mail.reset.subjectApp": "Establecer contraseña de {app}",
   "auth.mail.loginCode.subject": "{code} es tu código de acceso",
@@ -290,7 +289,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.unlock.ignore":
     "¿No fuiste tú? Entonces alguien ha introducido contraseñas incorrectas para tu cuenta. Por seguridad, crea una contraseña nueva con «¿Olvidaste tu contraseña?» en la página de inicio de sesión.",
   "auth.mail.unlock.intro":
-    "tu cuenta se bloqueó temporalmente tras varios inicios de sesión fallidos. Haz clic en el siguiente enlace para desbloquearla de inmediato:",
+    "tu cuenta se bloqueó temporalmente tras varios inicios de sesión fallidos. Haz clic en el botón para desbloquearla de inmediato.",
   "auth.mail.unlock.subject": "Desbloquear cuenta",
   "auth.mail.verify.button": "Confirmar correo",
   "auth.mail.verify.expiry": "El enlace es válido durante {duration} (hasta {when}).",
@@ -926,7 +925,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.exportReady.button": "Descargar exportación",
   "gdpr.mail.exportReady.expiry": "El enlace de descarga caduca el {when}.",
   "gdpr.mail.exportReady.intro":
-    "la exportación de datos que solicitaste para {app} está lista. Descárgala con el siguiente enlace:",
+    "la exportación de datos de {app} que pediste está lista. Haz clic en el botón para descargarla.",
   "gdpr.mail.exportReady.subject": "{app}: Tu exportación de datos está lista",
   "gdpr.mail.greeting": "Hola,",
   "inactivity.mail.warning.after":
@@ -4603,8 +4602,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.emailCode": "Código del correo",
   "auth.passkey.add.codeSent": "Hemos enviado un código de 6 dígitos a tu correo electrónico.",
   "auth.passkey.errors.codeInvalid": "El código no es correcto o ha caducado.",
-  "auth.mail.activation.introPasswordless":
-    "haz clic en el siguiente enlace para confirmar tu cuenta:",
+  "auth.mail.activation.introPasswordless": "haz clic en el botón para confirmar tu cuenta.",
   "auth.passkey.mail.code.subject": "{code} es tu código para el passkey",
   "auth.passkey.mail.code.title": "Confirma que añades un passkey",
   "auth.passkey.mail.code.intro": "Usa este código para añadir un passkey a tu cuenta:",

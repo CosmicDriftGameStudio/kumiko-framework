@@ -232,7 +232,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Si vous ne vous êtes pas inscrit, vous pouvez ignorer cet e-mail — aucun compte n'est créé tant que vous n'ouvrez pas le lien.",
   "auth.mail.activation.intro":
-    "cliquez sur le lien ci-dessous pour activer votre compte. L'étape suivante consiste à choisir votre mot de passe :",
+    "cliquez sur le bouton pour activer votre compte. L'étape suivante consiste à choisir votre mot de passe.",
   "auth.mail.activation.subject": "Activez votre compte",
   "auth.mail.initialPassword.button": "Définir le mot de passe",
   "auth.mail.initialPassword.expiry":
@@ -240,8 +240,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.greeting": "Bonjour,",
   "auth.mail.initialPassword.ignore":
     "Si vous n'attendiez pas ce compte, vous pouvez ignorer cet e-mail.",
-  "auth.mail.initialPassword.intro":
-    "Cliquez sur le lien ci-dessous pour définir votre mot de passe :",
+  "auth.mail.initialPassword.intro": "Cliquez sur le bouton pour définir votre mot de passe.",
   "auth.mail.initialPassword.subject": "Votre accès : définissez votre mot de passe",
   "auth.mail.initialPassword.appLine": "Un compte a été créé pour vous sur {app}.",
   "auth.mail.initialPassword.subjectApp": "Votre accès à {app} : définissez votre mot de passe",
@@ -271,14 +270,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.ignore":
     "Si vous n'avez pas demandé cette modification, n'ouvrez pas le lien. Rien ne changera.",
   "auth.mail.emailChange.intro":
-    "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le lien pour l'utiliser dès maintenant :",
+    "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le bouton pour l'utiliser dès maintenant.",
   "auth.mail.emailChange.subject": "Confirmez votre nouvelle adresse e-mail",
   "auth.mail.reset.button": "Définir le mot de passe",
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
   "auth.mail.reset.ignore":
     "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail. Votre mot de passe ne change pas.",
-  "auth.mail.reset.intro": "Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
+  "auth.mail.reset.intro": "Cliquez sur le bouton pour définir un nouveau mot de passe.",
   "auth.mail.reset.subject": "Définissez votre mot de passe",
   "auth.mail.reset.subjectApp": "Définissez votre mot de passe pour {app}",
   "auth.mail.loginCode.subject": "{code} est votre code de connexion",
@@ -296,7 +295,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.unlock.ignore":
     "Ce n'était pas vous ? Alors quelqu'un a saisi de mauvais mots de passe pour votre compte. Par sécurité, définissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion.",
   "auth.mail.unlock.intro":
-    "votre compte a été temporairement verrouillé après plusieurs tentatives de connexion échouées. Cliquez sur le lien ci-dessous pour le déverrouiller immédiatement :",
+    "votre compte a été temporairement verrouillé après plusieurs tentatives de connexion échouées. Cliquez sur le bouton pour le déverrouiller immédiatement.",
   "auth.mail.unlock.subject": "Déverrouillez votre compte",
   "auth.mail.verify.button": "Confirmer l'e-mail",
   "auth.mail.verify.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
@@ -947,7 +946,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.exportReady.button": "Télécharger l'export de données",
   "gdpr.mail.exportReady.expiry": "Le lien de téléchargement expire le {when}.",
   "gdpr.mail.exportReady.intro":
-    "l'export de données que vous avez demandé pour {app} est prêt. Téléchargez-le avec le lien ci-dessous :",
+    "l'export de données {app} que vous avez demandé est prêt. Cliquez sur le bouton pour le télécharger.",
   "gdpr.mail.exportReady.subject": "{app}: Votre export de données est prêt",
   "gdpr.mail.greeting": "Bonjour,",
   "inactivity.mail.warning.after":
@@ -4666,8 +4665,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.emailCode": "Code reçu par e-mail",
   "auth.passkey.add.codeSent": "Nous avons envoyé un code à 6 chiffres à votre adresse e-mail.",
   "auth.passkey.errors.codeInvalid": "Le code est incorrect ou a expiré.",
-  "auth.mail.activation.introPasswordless":
-    "cliquez sur le lien ci-dessous pour confirmer votre compte :",
+  "auth.mail.activation.introPasswordless": "cliquez sur le bouton pour confirmer votre compte.",
   "auth.passkey.mail.code.subject": "{code} est votre code pour la passkey",
   "auth.passkey.mail.code.title": "Confirmer l'ajout d'une passkey",
   "auth.passkey.mail.code.intro": "Utilisez ce code pour ajouter une passkey à votre compte :",

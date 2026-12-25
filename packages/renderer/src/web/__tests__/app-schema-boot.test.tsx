@@ -2,6 +2,7 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { type PropsWithChildren, type ReactNode, useSyncExternalStore } from "react";
 import {
+  type AppSchema,
   createSessionEndedSignal,
   SessionEndedSignalProvider,
   toAppSchema,
@@ -70,6 +71,20 @@ function Gate({ children }: PropsWithChildren): ReactNode {
   return open ? children : <span data-testid="gate-closed" />;
 }
 
+function ScreenIdsShell({
+  children,
+  schema,
+}: PropsWithChildren<{ readonly schema: AppSchema }>): ReactNode {
+  return (
+    <div>
+      <span data-testid="shell-screens">
+        {schema.features.flatMap((f) => f.screens.map((s) => s.id)).join()}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 describe("createKumikoApp schema fetch", () => {
   const crossOrigin = `https://api.example.com${APP_SCHEMA_API_PATH}`;
   test.each([
@@ -89,6 +104,16 @@ describe("createKumikoApp schema fetch", () => {
     await openApp(options);
     await editForm();
     expect(requests).toEqual(fetched);
+  });
+
+  // Shell and screen have to see the same adapted schema, or a swapped screen exists only in the menu.
+  test("adaptSchema swaps the screen itself, not only what the shell gets", async () => {
+    serveSchema(taskSchema);
+    const swapFormForList = () => toAppSchema(taskFeature("tasks", [taskList]));
+    await openApp({ adaptSchema: swapFormForList, shell: ScreenIdsShell });
+    await screen.findByTestId("render-list-table-empty");
+    expect(screen.getByTestId("shell-screens").textContent).toBe("task-list");
+    expect(screen.queryByTestId("render-edit-form")).toBeNull();
   });
 
   const restrictedOnly = {

@@ -112,7 +112,7 @@ describe("sanitizeDocumentHtml", () => {
 
   test("keeps a placeholder inside a button label", () => {
     const html =
-      '<a data-button="" href="{{pageUrl}}">View <span data-variable="pageName"></span> now</a>';
+      '<p><a data-button="" href="{{pageUrl}}">View <span data-variable="pageName"></span> now</a></p>';
     expect(sanitizeDocumentHtml(html)).toEqual({ ok: true, html });
   });
 
@@ -331,7 +331,7 @@ describe("sanitizeDocumentHtml :: hostile input", () => {
     [
       "button extras",
       '<a data-button="" href="{{x}}" target="_blank" rel="noopener" style="color:red">go</a>',
-      '<a data-button="" href="{{x}}">go</a>',
+      '<p><a data-button="" href="{{x}}">go</a></p>',
     ],
     [
       "link extras",

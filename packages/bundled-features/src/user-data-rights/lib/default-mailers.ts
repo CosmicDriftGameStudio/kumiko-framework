@@ -23,6 +23,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { hasMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
+import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
@@ -31,8 +32,10 @@ import {
   DELIVERY_CHANNEL_EXTENSION,
   type DeliveryChannel,
   EMAIL_CHANNEL_NAME,
+  zoneOrUtc,
 } from "../../delivery/index.ts";
 import { collectRendererPlugins, selectRendererPlugin } from "../../renderer-foundation/index.ts";
+import { recipientTimeZone } from "../../shared/index.ts";
 import {
   formatGdprMailTimestamp,
   type GdprMailLocale,
@@ -186,6 +189,7 @@ export type DeletionVerificationMailArgs = {
   readonly userTimeZone?: string | null;
   readonly verifyUrl: string;
   readonly expiresAt: string;
+  readonly graceDays: number;
 };
 
 export async function sendDefaultDeletionVerificationEmail(
@@ -206,6 +210,7 @@ export async function sendDefaultDeletionVerificationEmail(
       actionUrl: args.verifyUrl,
       validUntil: formatGdprMailTimestamp(args.expiresAt, locale, args.userTimeZone ?? undefined),
       accountEmail: args.email,
+      graceDays: String(args.graceDays),
     },
   });
 }
@@ -248,6 +253,10 @@ export function makeDefaultDeletionExecutedEmail(
     const locale = mailLocaleFor(type, args.userLocale, defaults);
     const plugin = selectRendererPlugin(collectRendererPlugins(deps.registry), "mail");
     const config = deps.configFor(tenantId);
+    const timeZone = recipientTimeZone(
+      { timezone: args.userTimeZone },
+      zoneOrUtc(await config?.(TENANT_TIMEZONE_CONFIG_KEY)),
+    );
     const rendered = await plugin.render(
       {
         kind: "mail",
@@ -256,11 +265,7 @@ export function makeDefaultDeletionExecutedEmail(
           locale,
           variables: {
             appName: defaults.appName,
-            executedAt: formatGdprMailTimestamp(
-              args.executedAt,
-              locale,
-              args.userTimeZone ?? undefined,
-            ),
+            executedAt: formatGdprMailTimestamp(args.executedAt, locale, timeZone),
             accountEmail: args.userEmail,
           },
         },

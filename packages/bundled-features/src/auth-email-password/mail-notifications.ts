@@ -219,8 +219,8 @@ function mailBody(locale: string, translationKey: string, introPart = "intro"): 
     ...(translationKey === "initialPassword"
       ? [`<p data-if="appName">${html("appLine")}</p>`]
       : []),
-    ...accountLine(locale, translationKey),
     ...intro,
+    ...accountLine(locale, translationKey),
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
     `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,
     `<p><a href="{{actionUrl}}"><span data-variable="actionUrl"></span></a></p>`,

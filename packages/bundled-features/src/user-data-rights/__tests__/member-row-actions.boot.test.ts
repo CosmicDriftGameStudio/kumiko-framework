@@ -43,7 +43,7 @@ const writeHandlerOf = (action: ListRowAction | undefined): string | undefined =
 describe("tenant members screen with data-rights row actions", () => {
   test("without memberRowActions the menu has no data-rights entries", () => {
     const ids = memberRowActionsOf(createTenantFeature()).map((a) => a.id);
-    expect(ids).toEqual(["edit-roles", "cancel-invitation", "sign-out-member"]);
+    expect(ids).toEqual(["edit-roles", "cancel-invitation", "sign-out-member", "remove-member"]);
   });
 
   test("with memberRowActions the four actions follow the tenant's own, bound to the admin handlers with userId", () => {
@@ -54,12 +54,13 @@ describe("tenant members screen with data-rights row actions", () => {
       "edit-roles",
       "cancel-invitation",
       "sign-out-member",
+      "remove-member",
       "export-member-data",
       "restrict-member-account",
       "lift-member-restriction",
       "delete-member-account",
     ]);
-    const added = actions.slice(3);
+    const added = actions.slice(4);
     expect(added.map(writeHandlerOf)).toStrictEqual([
       UserDataRightsHandlers.requestExportForUser,
       UserDataRightsHandlers.restrictAccount,

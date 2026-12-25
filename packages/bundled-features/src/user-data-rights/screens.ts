@@ -175,8 +175,6 @@ export function privacyCenterScreen(showDeletion: boolean): ProjectionDetailScre
               handler: UserDataRightsHandlers.restrictAccount,
               confirm: i18nKey("userDataRights.privacyCenter.restriction.dialogDescription"),
               visible: { field: "status", ne: "restricted" },
-              // Warning colour: it signs the person out and only support lets them back in.
-              style: "danger",
             },
           ],
         },

@@ -231,7 +231,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Falls du dich nicht registriert hast, kannst du diese E-Mail ignorieren. Es wird kein Konto erstellt, solange du den Link nicht öffnest.",
   "auth.mail.activation.intro":
-    "klicke auf den folgenden Link, um dein Konto zu aktivieren. Im nächsten Schritt setzt du dein Passwort:",
+    "klick auf den Knopf, um dein Konto zu aktivieren. Im nächsten Schritt setzt du dein Passwort.",
   "auth.mail.activation.subject": "Konto aktivieren",
   "auth.mail.initialPassword.button": "Passwort festlegen",
   "auth.mail.initialPassword.expiry":
@@ -269,14 +269,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.ignore":
     "Wenn du das nicht warst, öffne den Link nicht. Dann ändert sich nichts.",
   "auth.mail.emailChange.intro":
-    "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klick auf den Link, dann gilt sie ab sofort:",
+    "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klick auf den Knopf, dann gilt sie ab sofort.",
   "auth.mail.emailChange.subject": "Bestätige deine neue E-Mail-Adresse",
   "auth.mail.reset.button": "Passwort festlegen",
   "auth.mail.reset.expiry": "Der Link ist {duration} gültig (bis {when}).",
   "auth.mail.reset.greeting": "Hallo,",
   "auth.mail.reset.ignore":
     "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren. Dein Passwort bleibt gleich.",
-  "auth.mail.reset.intro": "Über den Knopf legst du ein neues Passwort fest:",
+  "auth.mail.reset.intro": "Über den Knopf legst du ein neues Passwort fest.",
   "auth.mail.reset.subject": "Passwort festlegen",
   "auth.mail.reset.subjectApp": "Passwort für {app} festlegen",
   "auth.mail.loginCode.subject": "{code} ist dein Anmeldecode",
@@ -293,7 +293,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.unlock.ignore":
     "Du warst das nicht? Dann hat jemand falsche Passwörter für dein Konto eingegeben. Zur Sicherheit: Lege auf der Anmeldeseite über „Passwort vergessen?“ ein neues Passwort fest.",
   "auth.mail.unlock.intro":
-    "dein Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klicke auf den folgenden Link, um es sofort zu entsperren:",
+    "dein Konto wurde nach mehreren fehlgeschlagenen Anmeldeversuchen vorübergehend gesperrt. Klick auf den Knopf, um es sofort zu entsperren.",
   "auth.mail.unlock.subject": "Konto entsperren",
   "auth.mail.verify.button": "E-Mail bestätigen",
   "auth.mail.verify.expiry": "Der Link ist {duration} gültig (bis {when}).",
@@ -306,23 +306,23 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.code": "Code aus der Authenticator-App",
   "auth.mfa.disable.confirm": "Deaktivieren",
   "auth.mfa.disable.description":
-    "Bestätige mit einem Code aus deiner Authenticator-App oder einem Recovery-Code. Dein Konto ist danach nur noch durch dein Passwort geschützt.",
+    "Bestätige mit einem Code aus deiner Authenticator-App oder einem Wiederherstellungscode. Dein Konto ist danach nur noch durch dein Passwort geschützt.",
   "auth.mfa.disable.title": "Bestätigung in zwei Schritten deaktivieren",
   "auth.mfa.disable.trigger": "Bestätigung in zwei Schritten deaktivieren",
-  "auth.mfa.enable.acknowledge": "Ich habe die Recovery-Codes gespeichert.",
+  "auth.mfa.enable.acknowledge": "Ich habe die Wiederherstellungscodes gespeichert.",
   "auth.mfa.enable.code": "Code aus der Authenticator-App",
   "auth.mfa.enable.copyKey": "Schlüssel kopieren",
-  "auth.mfa.enable.copyRecoveryCodes": "Recovery-Codes kopieren",
+  "auth.mfa.enable.copyRecoveryCodes": "Wiederherstellungscodes kopieren",
   "auth.mfa.enable.manualEntry": "Oder manuell eingeben:",
   "auth.mfa.enable.recoveryHint":
     "Speichere diese Codes an einem sicheren Ort. Sie werden nur dieses eine Mal angezeigt und erlauben dir den Zugriff, falls du dein Gerät verlierst.",
-  "auth.mfa.enable.recoveryTitle": "Recovery-Codes",
+  "auth.mfa.enable.recoveryTitle": "Wiederherstellungscodes",
   "auth.mfa.enable.scanTitle": "QR-Code scannen",
   "auth.mfa.errors.challengeExpired": "Die Anmeldung ist abgelaufen. Bitte erneut einloggen.",
   "auth.mfa.errors.invalidChallengeToken": "Die Anmeldung ist abgelaufen. Bitte erneut einloggen.",
   "auth.mfa.errors.invalidCode": "Ungültiger Code. Bitte erneut versuchen.",
   "auth.mfa.errors.codeIncomplete": "Bitte alle 6 Ziffern eingeben.",
-  "auth.mfa.errors.invalidRecoveryCode": "Ungültiger Recovery-Code.",
+  "auth.mfa.errors.invalidRecoveryCode": "Ungültiger Wiederherstellungscode.",
   "auth.mfa.errors.invalidSetupToken": "Die Einrichtung ist abgelaufen. Bitte erneut starten.",
   "auth.mfa.errors.invalidTotpCode": "Ungültiger Code. Bitte erneut versuchen.",
   "auth.mfa.errors.mfaAlreadyEnabled": "Bestätigung in zwei Schritten ist bereits aktiv.",
@@ -332,18 +332,18 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.errors.tooManyAttemptsWithSeconds":
     "Zu viele Fehlversuche. Bitte in {seconds} Sekunden erneut versuchen oder neu einloggen.",
   "auth.mfa.errors.verifyFailed": "Bestätigung fehlgeschlagen.",
-  "auth.mfa.regenerate.acknowledge": "Ich habe die neuen Recovery-Codes gespeichert.",
+  "auth.mfa.regenerate.acknowledge": "Ich habe die neuen Wiederherstellungscodes gespeichert.",
   "auth.mfa.regenerate.cancel": "Abbrechen",
   "auth.mfa.regenerate.code": "Code aus der Authenticator-App",
   "auth.mfa.regenerate.confirm": "Neu erzeugen",
   "auth.mfa.regenerate.description":
-    "Bestätige mit einem Code aus deiner Authenticator-App. Alle bisherigen Recovery-Codes werden sofort ungültig.",
+    "Bestätige mit einem Code aus deiner Authenticator-App. Alle bisherigen Wiederherstellungscodes werden sofort ungültig.",
   "auth.mfa.regenerate.done": "Fertig",
   "auth.mfa.regenerate.newCodesHint":
     "Speichere diese Codes an einem sicheren Ort. Die alten Codes funktionieren ab sofort nicht mehr.",
-  "auth.mfa.regenerate.newCodesTitle": "Deine neuen Recovery-Codes",
-  "auth.mfa.regenerate.title": "Neue Recovery-Codes erzeugen",
-  "auth.mfa.regenerate.trigger": "Neue Recovery-Codes erzeugen",
+  "auth.mfa.regenerate.newCodesTitle": "Deine neuen Wiederherstellungscodes",
+  "auth.mfa.regenerate.title": "Neue Wiederherstellungscodes erzeugen",
+  "auth.mfa.regenerate.trigger": "Neue Wiederherstellungscodes erzeugen",
   "auth.mfa.setup.confirm": "Einrichtung abschließen",
   "auth.mfa.setup.intro":
     "Scanne den QR-Code mit einer Authenticator-App wie Google Authenticator oder 1Password.",
@@ -355,7 +355,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.verify.code": "Code",
   "auth.mfa.verify.recoveryCode": "Wiederherstellungscode",
   "auth.mfa.verify.recoverySubtitle":
-    "Gib einen der Recovery-Codes ein, die du beim Einrichten gespeichert hast.",
+    "Gib einen der Wiederherstellungscodes ein, die du beim Einrichten gespeichert hast.",
   "auth.mfa.verify.submit": "Bestätigen",
   "auth.mfa.verify.submitting": "…",
   "auth.mfa.verify.subtitle":
@@ -775,7 +775,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.log.col.channel": "Kanal",
   "delivery.log.col.recipient": "Empfänger",
   "delivery.log.col.status": "Status",
-  "delivery.log.col.tenantId": "Verwaltung",
+  "delivery.log.col.tenantId": "Firma",
   "delivery.log.col.type": "Nachricht",
   "delivery:nav.deliveryLog": "Zustellungen",
   "dispatcher.errors.aborted": "Anfrage abgebrochen.",
@@ -936,7 +936,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.exportReady.button": "Datenexport herunterladen",
   "gdpr.mail.exportReady.expiry": "Der Download-Link läuft am {when} ab.",
   "gdpr.mail.exportReady.intro":
-    "dein angeforderter Datenexport für {app} ist fertig. Lade ihn über den folgenden Link herunter:",
+    "dein angeforderter Datenexport für {app} ist fertig. Klick auf den Knopf, um ihn herunterzuladen.",
   "gdpr.mail.exportReady.subject": "{app}: Dein Datenexport ist bereit",
   "gdpr.mail.greeting": "Hallo,",
   "inactivity.mail.warning.after":
@@ -1815,16 +1815,16 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mfa.enable.confirm.done": "Bestätigung in zwei Schritten ist jetzt aktiviert.",
   "mfa.enable.confirm.submit": "Aktivieren",
   "mfa.enable.reveal.qr": "Diesen QR-Code scannen",
-  "mfa.enable.reveal.recoveryCodes": "Recovery-Codes",
-  "mfa.enable.reveal.savedCodes": "Ich habe meine Recovery-Codes gespeichert.",
+  "mfa.enable.reveal.recoveryCodes": "Wiederherstellungscodes",
+  "mfa.enable.reveal.savedCodes": "Ich habe meine Wiederherstellungscodes gespeichert.",
   "mfa.enable.reveal.secret": "Oder diesen Code manuell eingeben",
   "mfa.enable.reveal.title": "Authenticator-App einrichten",
   "mfa.enable.reveal.warning":
-    "Recovery-Codes jetzt speichern — aus Sicherheitsgründen wird alles auf diesem Bildschirm nur ein einziges Mal angezeigt.",
+    "Wiederherstellungscodes jetzt speichern. Aus Sicherheitsgründen wird alles auf diesem Bildschirm nur ein einziges Mal angezeigt.",
   "mfa.enable.start": "Authenticator-App einrichten",
-  "mfa.regenerate.reveal.title": "Neue Recovery-Codes",
+  "mfa.regenerate.reveal.title": "Neue Wiederherstellungscodes",
   "mfa.regenerate.reveal.warning":
-    "Diese Codes jetzt speichern — sie werden nur ein einziges Mal angezeigt, die bisherigen Codes funktionieren nicht mehr.",
+    "Diese Codes jetzt speichern. Jeder Code erscheint nur ein einziges Mal, die bisherigen Codes funktionieren nicht mehr.",
   "mfa.regenerate.submit": "Neue Codes erzeugen",
   "notesHistory.section.add": "Notiz hinzufügen",
   "notesHistory.section.authorUnknown": "Unbekannter Autor",
@@ -1968,7 +1968,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "screen:audit-log.title": "Ereignisprotokoll",
   "screen:auth-mfa-disable.title": "Bestätigung in zwei Schritten deaktivieren",
   "screen:auth-mfa-enable.title": "Bestätigung in zwei Schritten",
-  "screen:auth-mfa-regenerate-recovery.title": "Neue Recovery-Codes erzeugen",
+  "screen:auth-mfa-regenerate-recovery.title": "Neue Wiederherstellungscodes erzeugen",
   "screen:billing-plans.title": "Abrechnung",
   "billing-foundation:feature.label": "Abrechnung",
   "billing-foundation:notify.contract-confirmation.label": "Vertragsbestätigung",
@@ -2735,7 +2735,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
     "Bei der Anmeldung gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password. Du brauchst nur eines von beiden: die App oder den Code per E-Mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
-    "Alle Recovery-Codes ersetzen. Die neuen Codes werden nur einmal angezeigt.",
+    "Alle Wiederherstellungscodes ersetzen. Die neuen Codes werden nur einmal angezeigt.",
   "jobs.screen.job-run-detail.subtitle": "Status, Zeiten, Fehler und Logzeilen eines Job-Laufs.",
   "jobs.screen.job-trigger.subtitle":
     "Einen Job per Name manuell starten, optional mit JSON-Payload.",
@@ -4621,8 +4621,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.codeSent":
     "Wir haben einen 6-stelligen Code an deine E-Mail-Adresse geschickt.",
   "auth.passkey.errors.codeInvalid": "Der Code ist nicht korrekt oder abgelaufen.",
-  "auth.mail.activation.introPasswordless":
-    "klicke auf den folgenden Link, um dein Konto zu bestätigen:",
+  "auth.mail.activation.introPasswordless": "klick auf den Knopf, um dein Konto zu bestätigen.",
   "auth.passkey.mail.code.subject": "{code} ist dein Code für den Passkey",
   "auth.passkey.mail.code.title": "Passkey hinzufügen bestätigen",
   "auth.passkey.mail.code.intro":
@@ -4722,7 +4721,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Falls das unerwartet kommt, bitte sofort die Administratoren der Firma kontaktieren.",
   "screen:auth-mfa-admin-reset.title": "Bestätigung in zwei Schritten zurücksetzen",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Recovery-Codes mehr hat. Gehört die Person nur zu dieser Firma, werden auch ihre Passkeys entfernt und sie wird überall abgemeldet. Sonst bleiben die Passkeys bestehen und sie wird nur in dieser Firma abgemeldet. Sie bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Wiederherstellungscodes mehr hat. Gehört die Person nur zu dieser Firma, werden auch ihre Passkeys entfernt und sie wird überall abgemeldet. Sonst bleiben die Passkeys bestehen und sie wird nur in dieser Firma abgemeldet. Sie bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
   "mfa.adminReset.submit": "Zurücksetzen",
   "mfa.adminReset.done":
     "Die Bestätigung in zwei Schritten wurde zurückgesetzt, die Person ist in dieser Firma abgemeldet und per E-Mail informiert. Passkeys werden nur entfernt, wenn die Person zu keiner anderen Firma gehört; sonst bleiben sie bestehen, und die Person entfernt den Passkey eines verlorenen Geräts selbst unter Konto & Sicherheit.",

@@ -16,7 +16,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.reset.subject": "Set your password",
   "auth.mail.reset.subjectApp": "Set your password for {app}",
   "auth.mail.reset.greeting": "Hi,",
-  "auth.mail.reset.intro": "Click the link below to set a new password:",
+  "auth.mail.reset.intro": "Click the button to set a new password.",
   "auth.mail.reset.button": "Set password",
   "auth.mail.reset.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.reset.ignore":
@@ -25,7 +25,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.subjectApp": "Your access to {app}: set your password",
   "auth.mail.initialPassword.appLine": "An account for you has been created for {app}.",
   "auth.mail.initialPassword.greeting": "Hi,",
-  "auth.mail.initialPassword.intro": "Click the link below to set your password:",
+  "auth.mail.initialPassword.intro": "Click the button to set your password.",
   "auth.mail.initialPassword.button": "Set password",
   "auth.mail.initialPassword.expiry":
     "The link is valid for {duration} (until {when}). After that, use “Forgot password?” on the sign-in page.",
@@ -40,7 +40,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.subject": "Confirm your new email address",
   "auth.mail.emailChange.greeting": "Hi,",
   "auth.mail.emailChange.intro":
-    "this address was entered as the new email address of an account. Click the link below to use it from now on:",
+    "this address was entered as the new email address of an account. Click the button to use it from now on.",
   "auth.mail.emailChange.button": "Use this address",
   "auth.mail.emailChange.expiry":
     "The link is valid for {duration} (until {when}). Until you open it, the old address stays in use.",
@@ -60,8 +60,8 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.activation.subject": "Activate your account",
   "auth.mail.activation.greeting": "Hi,",
   "auth.mail.activation.intro":
-    "click the link below to activate your account. The next step is choosing your password:",
-  "auth.mail.activation.introPasswordless": "click the link below to confirm your account:",
+    "click the button to activate your account. The next step is choosing your password.",
+  "auth.mail.activation.introPasswordless": "click the button to confirm your account.",
   "auth.mail.activation.button": "Activate account",
   "auth.mail.activation.expiry": "The link is valid for {duration}.",
   "auth.mail.activation.consentNote":
@@ -86,7 +86,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.unlock.subject": "Unlock your account",
   "auth.mail.unlock.greeting": "Hi,",
   "auth.mail.unlock.intro":
-    "your account was temporarily locked after several failed sign-in attempts. Click the link below to unlock it immediately:",
+    "your account was temporarily locked after several failed sign-in attempts. Click the button to unlock it immediately.",
   "auth.mail.loginCode.subject": "{code} is your sign-in code",
   "auth.mail.loginCode.title": "Your sign-in code",
   "auth.mail.loginCode.intro": "Use this code to sign in:",

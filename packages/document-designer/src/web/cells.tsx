@@ -135,11 +135,7 @@ export function UsedByCell({ row }: ColumnRendererProps): ReactNode {
   const t = useTranslation();
   return withRow(row, (r) => {
     const label = usedByLabel(t, r);
-    return (
-      <span className="block max-w-[4.5rem] truncate" title={label}>
-        {label}
-      </span>
-    );
+    return <span className="block max-w-[16rem] whitespace-normal">{label}</span>;
   });
 }
 

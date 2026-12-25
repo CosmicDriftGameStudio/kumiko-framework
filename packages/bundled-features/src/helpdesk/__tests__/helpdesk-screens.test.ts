@@ -116,3 +116,14 @@ describe("report form message label", () => {
     expect(i18n["helpdesk:report.field.message"]?.en).toBe("What happened?");
   });
 });
+
+describe("reporter's request detail", () => {
+  test("translates the status badge in the header", () => {
+    const full: HelpdeskOptions = { appName: "Acme" };
+    const screens = createHelpdeskScreens(full, resolveHelpdeskSettings(full));
+    const screen = screens.find((candidate) => candidate.id === "my-request");
+    expect(screen).toMatchObject({
+      header: { statusFormat: { format: "enumOption" } },
+    });
+  });
+});

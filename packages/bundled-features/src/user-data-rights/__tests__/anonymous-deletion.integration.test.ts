@@ -78,6 +78,12 @@ describe("requesting a deletion by email", () => {
     expect(await statusOf(alice)).toBe(Active);
   });
 
+  test("the mail names the grace period the deletion will get, not the shortest possible one", async () => {
+    const alice = await member();
+    await requestByEmail(alice.email);
+    expect(sent[0]?.text).toContain("mindestens 30 Tage");
+  });
+
   test("an unknown and a not active account answer like a known one, without a mail", async () => {
     const known = await member();
     const pending = await member({ status: DeletionRequested });

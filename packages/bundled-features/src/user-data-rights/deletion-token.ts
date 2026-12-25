@@ -11,7 +11,7 @@ import {
   signRowBoundGrant,
 } from "../shared/index.ts";
 
-// Shortest grace period any tenant profile can set; the confirmation mail promises it.
+// Floor for every tenant profile: no tenant may shorten the window of a global deletion below it.
 export const MIN_DELETION_GRACE_DAYS = 7;
 
 const DELETION_REQUEST_PURPOSE = "deletion-request";
