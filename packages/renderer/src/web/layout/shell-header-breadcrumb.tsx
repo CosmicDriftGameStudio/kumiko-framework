@@ -25,10 +25,12 @@ export function useHeaderRoute({
   appSchema,
   user,
   allowedNavQns,
+  navInBar,
 }: {
   readonly appSchema: AppSchema;
   readonly user: { readonly id: string; readonly roles: readonly string[] } | undefined;
   readonly allowedNavQns: ReadonlySet<string> | undefined;
+  readonly navInBar: boolean;
 }) {
   const nav = useNav();
   const t = useTranslation();
@@ -95,6 +97,8 @@ export function useHeaderRoute({
   const phoneRecordTitle = slot?.narrowRecordTitle ?? recordTitle;
   const phoneShowsRecordTitle = bodyTitle && compact && phoneRecordTitle !== undefined;
   const parentOnly = bodyTitle && compact && parentCrumb !== undefined && !phoneShowsRecordTitle;
+  // The bottom bar leaves no drawer to go back through, so the record title gets an arrow.
+  const backCrumb = phoneShowsRecordTitle && navInBar ? parentCrumb : undefined;
   const bodyTitleCrumbs = (): readonly BreadcrumbCrumb[] => {
     if (phoneShowsRecordTitle) return [{ label: phoneRecordTitle }];
     return parentCrumb === undefined ? [] : [parentCrumb];
@@ -103,9 +107,29 @@ export function useHeaderRoute({
     screenType,
     crumbs: bodyTitle ? bodyTitleCrumbs() : visibleCrumbs,
     parentOnly,
+    backCrumb,
     bodyTitle,
     leadsToBodyTitle: bodyTitle && !compact,
   };
+}
+
+export function ShellBackArrow({ crumb }: { readonly crumb: BreadcrumbCrumb }): ReactNode {
+  const nav = useNav();
+  const screenId = crumb.screenId;
+  if (screenId === undefined) return null;
+  return (
+    <BreadcrumbLink
+      href="#"
+      aria-label={crumb.label}
+      className="-me-3 flex size-11 shrink-0 items-center justify-center rounded-md text-foreground"
+      onClick={(e) => {
+        e.preventDefault();
+        nav.navigate({ screenId });
+      }}
+    >
+      <ChevronLeft className="size-5" aria-hidden="true" />
+    </BreadcrumbLink>
+  );
 }
 
 // The bar's breadcrumb: only the page title truncates, parents stay whole and leave when the space is too narrow.

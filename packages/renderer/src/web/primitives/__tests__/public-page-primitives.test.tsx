@@ -34,7 +34,7 @@ describe("StickyActionBar", () => {
     );
     const bar = screen.getByTestId("bar");
     expect(bar.className).toContain("max-sm:fixed");
-    expect(bar.className).toContain("max-sm:bottom-0");
+    expect(bar.className).toContain("max-sm:bottom-(--kumiko-bottom-nav,0px)");
     expect(bar.className).toContain("env(safe-area-inset-bottom)");
     expect(screen.queryByTestId("bar-back")).toBeNull();
     // The spacer in front keeps the last content row scrollable above the bar.

@@ -2911,6 +2911,7 @@ type ChartProps = { // Chart of a record screen: `data` is the value the chart k
 };
 type DisclosureProps = { // Content that starts closed behind its title and opens by click or keyboard.
   title: string;
+  actions?: ReactNode; // Sit in the title's row, only while open.
   children: ReactNode;
   testId?: string;
 };

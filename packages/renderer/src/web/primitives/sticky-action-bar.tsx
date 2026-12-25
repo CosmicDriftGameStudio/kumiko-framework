@@ -7,7 +7,8 @@ import { useKeyboardInset } from "./use-keyboard-inset.ts";
 
 // env(safe-area-inset-bottom) is 0 unless the page's viewport meta sets
 // viewport-fit=cover; with it, the home indicator would otherwise cover the bar.
-export const STICKY_FOOTER_SAFE_AREA_CLASS = "max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]";
+export const STICKY_FOOTER_SAFE_AREA_CLASS =
+  "max-sm:pb-[max(1rem,calc(env(safe-area-inset-bottom)_-_var(--kumiko-bottom-nav,0px)))]";
 
 // Keeps the last content row reachable above the fixed bar (one 44px button
 // row plus the bar's own padding), grown by the same safe-area inset.
@@ -23,7 +24,7 @@ export function StickyActionBar({ children, back, testId }: StickyActionBarProps
         style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}
         className={cn(
           "flex items-center gap-3",
-          "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:pt-3",
+          "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-(--kumiko-bottom-nav,0px) max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:pt-3",
           STICKY_FOOTER_SAFE_AREA_CLASS,
         )}
       >

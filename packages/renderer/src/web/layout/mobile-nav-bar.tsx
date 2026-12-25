@@ -98,7 +98,7 @@ export function MobileNavBar({
       <nav
         aria-label={t("kumiko.sidebar.title")}
         data-kumiko-layout="mobile-nav-bar"
-        className="sticky bottom-0 z-20 flex shrink-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] print:hidden"
+        className="sticky bottom-0 z-20 flex h-(--kumiko-bottom-nav) shrink-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] print:hidden"
       >
         {model.entries.map(({ node, screen, Icon }) => {
           const active = marker !== undefined && nodeShowsScreen(node, marker.screenId);

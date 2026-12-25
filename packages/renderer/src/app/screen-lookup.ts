@@ -69,7 +69,9 @@ export function rowTargetReachesEdit(
           [
             ...(screen.actions ?? []),
             ...screen.layout.sections.flatMap((section) =>
-              section.kind === "fields" || section.kind === undefined ? (section.actions ?? []) : [],
+              section.kind === "fields" || section.kind === undefined
+                ? (section.actions ?? [])
+                : [],
             ),
           ].some(opensEdit)),
     ),

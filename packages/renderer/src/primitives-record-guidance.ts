@@ -150,6 +150,8 @@ export type HistoryListProps = {
 /** Content that starts closed behind its title and opens by click or keyboard. */
 export type DisclosureProps = {
   readonly title: string;
+  /** Sit in the title's row, only while open. */
+  readonly actions?: ReactNode;
   readonly children: ReactNode;
   readonly testId?: string;
 };

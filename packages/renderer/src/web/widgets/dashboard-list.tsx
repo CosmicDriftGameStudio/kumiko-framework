@@ -462,13 +462,16 @@ export function DashboardListTable({
               <th
                 key={column.field}
                 scope="col"
-                className={cn("px-4 font-medium", isEndAligned(column) && "text-right")}
+                className={cn(
+                  "px-4 font-medium first:pl-0 last:pr-0",
+                  isEndAligned(column) && "text-right",
+                )}
               >
                 {column.label}
               </th>
             ))}
             {rowActions !== undefined && (
-              <th scope="col" className="px-4">
+              <th scope="col" className="px-4 last:pr-0">
                 <span className="sr-only">{translate("kumiko.list.actions")}</span>
               </th>
             )}
@@ -581,7 +584,7 @@ function DashboardListTableRow({
       <td
         key={column.field}
         className={cn(
-          "px-4",
+          "px-4 first:pl-0 last:pr-0",
           isEndAligned(column) && "text-right",
           column.numeric === true && "tabular-nums",
           // Free text keeps wrapping; a one-third panel would otherwise cut its headline.
@@ -611,10 +614,7 @@ function DashboardListTableRow({
       row={row}
       renderBoxRow={(box) =>
         phoneColumns !== undefined ? (
-          <li
-            data-reason-row="true"
-            className="border-b border-border-row px-4 pb-3 last:border-b-0"
-          >
+          <li data-reason-row="true" className="border-b border-border-row pb-3 last:border-b-0">
             {box}
           </li>
         ) : (
@@ -625,7 +625,7 @@ function DashboardListTableRow({
                 (rowLink !== undefined ? 1 : 0) +
                 (rowActions !== undefined ? 1 : 0)
               }
-              className="px-4 pb-3"
+              className="pb-3"
             >
               {box}
             </td>
@@ -657,11 +657,13 @@ function DashboardListTableRow({
             // Rows without a header row carry two lines and need the air around them.
             (padded || !showHeader) && "sm:[&>td]:py-3",
             rowToneMarker === "bar" && rowToneClass(tone),
+            // Keeps the text off the tone stripe.
+            rowToneMarker === "bar" && rowToneClass(tone) !== "" && "[&>td:first-child]:pl-3",
           )}
         >
           {columns.map((column, columnIndex) => renderCell(column, columnIndex))}
           {rowActions !== undefined && (
-            <td className="px-4 text-right">
+            <td className="px-4 text-right last:pr-0">
               <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
             </td>
           )}
@@ -751,7 +753,7 @@ function DashboardListPhoneRow({
         onClick: (event: MouseEvent<HTMLElement>) => pressRowLink(event, rowTarget),
       })}
       className={cn(
-        "relative flex items-center gap-3 border-b border-border-row px-4 py-3 last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
+        "relative flex items-center gap-3 border-b border-border-row py-3 last:border-b-0 [&:has(+[data-reason-row])]:border-b-0",
         rowTarget !== undefined && "cursor-pointer",
         toneClass,
       )}
@@ -780,7 +782,7 @@ function DashboardListPhoneRow({
         ))}
         {contactLine !== "" && <div className="text-muted-foreground">{contactLine}</div>}
         {rowActions !== undefined && (
-          <div>
+          <div className="[&_button:first-child]:px-0">
             {/* Without their `display` the first action reads as a text link, the rest sit in its menu. */}
             <RowActionsCell
               row={listRowOf(row)}

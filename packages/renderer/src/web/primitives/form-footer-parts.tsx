@@ -127,7 +127,7 @@ export function renderPrimaryActionsGroup(model: FormFooterModel): ReactNode {
         stickyActions === true &&
           !pinned &&
           cn(
-            "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:bg-background max-sm:p-4 max-sm:shadow-[0_-4px_12px_-4px_rgb(0_0_0_/_0.15)]",
+            "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-(--kumiko-bottom-nav,0px) max-sm:z-20 max-sm:bg-background max-sm:p-4 max-sm:shadow-[0_-4px_12px_-4px_rgb(0_0_0_/_0.15)]",
             STICKY_FOOTER_SAFE_AREA_CLASS,
           ),
       )}

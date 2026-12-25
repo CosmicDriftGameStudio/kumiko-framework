@@ -60,8 +60,8 @@ describe("collapsed fields section", () => {
         primitives: { Disclosure: DefaultDisclosure },
       },
     );
-    const disclosure = (await screen.findByText("All details")).closest("details");
-    expect(disclosure?.hasAttribute("open")).toBe(false);
-    expect(disclosure?.textContent?.split("All details")).toHaveLength(2);
+    const toggle = await screen.findByRole("button", { name: "All details" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.parentElement?.parentElement?.textContent?.split("All details")).toHaveLength(2);
   });
 });

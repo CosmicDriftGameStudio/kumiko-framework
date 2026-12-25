@@ -1,5 +1,7 @@
-import { type ReactNode, useContext, useState } from "react";
-import { isLongText } from "../../app/long-text.ts";
+import { Phone } from "lucide-react";
+import { type ReactNode, useContext, useId, useState } from "react";
+import { foldedText, isLongText } from "../../app/long-text.ts";
+import { useDisclosure } from "../../hooks/use-disclosure";
 import type { DisclosureProps, HistoryListProps, RecordNextStepProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
@@ -10,7 +12,7 @@ const OVERLINE = "m-0 text-sm text-muted-foreground";
 const BIG = "m-0 text-xl font-semibold text-foreground sm:text-2xl";
 // On the phone number and contact action are two buttons side by side.
 const PHONE_BUTTON =
-  "max-sm:flex max-sm:h-13 max-sm:items-center max-sm:justify-center max-sm:gap-2 max-sm:rounded-lg max-sm:border max-sm:border-border-strong max-sm:bg-card max-sm:px-3 max-sm:no-underline";
+  "max-sm:flex max-sm:h-13 max-sm:items-center max-sm:justify-center max-sm:gap-2 max-sm:rounded-lg max-sm:border max-sm:border-border-strong max-sm:bg-card max-sm:px-3 max-sm:text-base max-sm:whitespace-nowrap max-sm:no-underline";
 const PHONE_ACTION =
   "max-sm:[&_button]:h-13 max-sm:[&_button]:w-full max-sm:[&_button]:rounded-lg max-sm:[&_button]:border max-sm:[&_button]:border-border-strong max-sm:[&_button]:bg-card max-sm:[&_button]:px-4 max-sm:[&_button]:text-foreground";
 
@@ -58,13 +60,16 @@ export function DefaultRecordNextStep({ next, contact }: RecordNextStepProps): R
                   BIG,
                   "underline-offset-4 hover:underline",
                   PHONE_BUTTON,
-                  "max-sm:flex-1",
+                  "max-sm:flex-auto",
                 )}
               >
+                <Phone aria-hidden="true" className="size-4 shrink-0 sm:hidden" />
                 {contact.phone}
               </a>
             )}
-            {contact.action !== undefined && <div className={PHONE_ACTION}>{contact.action}</div>}
+            {contact.action !== undefined && (
+              <div className={cn("max-sm:flex-auto", PHONE_ACTION)}>{contact.action}</div>
+            )}
           </div>
         )}
       </section>
@@ -97,7 +102,7 @@ function HistoryEntry({
               long && !open && "line-clamp-3",
             )}
           >
-            {item.text}
+            {long && !open ? foldedText(item.text) : item.text}
           </p>
         )}
         {long && (
@@ -131,17 +136,34 @@ export function DefaultHistoryList({ items, moreLabel, lessLabel }: HistoryListP
   );
 }
 
-export function DefaultDisclosure({ title, children }: DisclosureProps): ReactNode {
+// Not <details>: the actions share the title's row, and a button inside <summary> is not
+// reachable for every reader.
+export function DefaultDisclosure({ title, actions, children }: DisclosureProps): ReactNode {
+  const { open, onToggle } = useDisclosure();
+  const contentId = useId();
   return (
-    <details className="group/disclosure">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm py-3 font-semibold focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <Icon
-          name="chevron-right"
-          className="size-4 transition-transform group-open/disclosure:rotate-90"
-        />
-        {title}
-      </summary>
-      {children}
-    </details>
+    <div>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-3 text-left font-semibold focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <Icon
+            name="chevron-right"
+            className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
+          />
+          {title}
+        </button>
+        {open && actions !== undefined && (
+          <div className="flex shrink-0 items-center gap-2">{actions}</div>
+        )}
+      </div>
+      <div id={contentId} hidden={!open}>
+        {children}
+      </div>
+    </div>
   );
 }

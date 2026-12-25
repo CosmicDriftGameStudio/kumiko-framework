@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { FOLDED_LINES, isLongText } from "../app/long-text.ts";
+import { FOLDED_LINES, foldedText, isLongText } from "../app/long-text.ts";
 import type {
   DisclosureProps,
   HistoryListProps,
@@ -37,6 +37,7 @@ const detailStyles = createThemedStyles((colors) => {
     entryIcon: { width: ICON_SIZE, alignItems: "center" },
     entryText: { flex: 1, gap: 2 },
     entryTitle: { fontSize: 15, fontWeight: "600", color: colors.foreground, ...font },
+    disclosureRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     header: {
       flexDirection: "row",
       alignItems: "center",
@@ -111,7 +112,7 @@ function HistoryEntry({
         {item.date === undefined ? null : <Text style={styles.muted}>{item.date}</Text>}
         {item.text === "" ? null : (
           <Text style={styles.body} numberOfLines={long && !open ? FOLDED_LINES : undefined}>
-            {item.text}
+            {long && !open ? foldedText(item.text) : item.text}
           </Text>
         )}
         {long ? (
@@ -147,20 +148,23 @@ export function NativeHistoryList({
 }
 
 // The content stays mounted while closed, as on the web, so values typed inside are kept.
-export function NativeDisclosure({ title, children, testId }: DisclosureProps): ReactNode {
+export function NativeDisclosure({ title, actions, children, testId }: DisclosureProps): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const [open, setOpen] = useState(false);
   return (
     <View testID={testId}>
-      <Pressable
-        role="button"
-        aria-expanded={open}
-        style={styles.header}
-        onPress={() => setOpen(!open)}
-      >
-        <ControlSymbol name={open ? "chevron-down" : "chevron-right"} size={ICON_SIZE} />
-        <Text style={styles.entryTitle}>{title}</Text>
-      </Pressable>
+      <View style={styles.disclosureRow}>
+        <Pressable
+          role="button"
+          aria-expanded={open}
+          style={styles.header}
+          onPress={() => setOpen(!open)}
+        >
+          <ControlSymbol name={open ? "chevron-down" : "chevron-right"} size={ICON_SIZE} />
+          <Text style={styles.entryTitle}>{title}</Text>
+        </Pressable>
+        {open ? actions : null}
+      </View>
       <View style={open ? undefined : styles.closed}>{children}</View>
     </View>
   );

@@ -62,7 +62,7 @@ function DrawerHeader({
     <div
       data-testid={testId !== undefined ? `${testId}-header` : undefined}
       className={cn(
-        "flex min-h-14 shrink-0 items-center gap-3 border-b border-border py-2 pr-3",
+        "flex min-h-14 shrink-0 items-center gap-3 border-b border-border bg-card py-2 pr-3",
         hasBack ? "pl-3" : "pl-6",
       )}
     >
@@ -113,7 +113,7 @@ export function DefaultDrawer({
     <div
       data-testid={testId !== undefined ? `${testId}-body` : undefined}
       onSubmit={(e) => e.stopPropagation()}
-      className="flex min-h-0 flex-1 flex-col"
+      className="flex min-h-0 flex-1 flex-col bg-card"
     >
       {/* The header's close or back button already cancels. */}
       <DrawerOmitsFormCancelProvider value={true}>{children}</DrawerOmitsFormCancelProvider>

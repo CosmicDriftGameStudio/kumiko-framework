@@ -187,19 +187,24 @@ function sectionHintProp(
 
 // The disclosure carries the title, so the section inside drops it.
 function inDisclosure<TValues extends FormValues, TCtx>(
-  { model }: SectionRenderContext<TValues, TCtx>,
+  { model, sectionActionsEl: actions }: SectionRenderContext<TValues, TCtx>,
   section: FieldsSection,
   sectionKey: string,
   title: string | undefined,
-  render: (title: string | undefined) => ReactNode,
+  render: (title: string | undefined, actions: ReactNode) => ReactNode,
 ): ReactNode {
   const { Disclosure } = model.engine.state.primitives;
   if (section.collapsed !== true || Disclosure === undefined || title === undefined) {
-    return render(title);
+    return render(title, actions);
   }
   return (
-    <Disclosure key={sectionKey} title={title} testId={`section-${sectionKey}-disclosure`}>
-      {render(undefined)}
+    <Disclosure
+      key={sectionKey}
+      title={title}
+      {...(actions !== undefined && { actions })}
+      testId={`section-${sectionKey}-disclosure`}
+    >
+      {render(undefined, undefined)}
     </Disclosure>
   );
 }
@@ -209,7 +214,7 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
   section: FieldsSection,
   sectionKey: string,
 ): ReactNode {
-  const { model, sectionIndex, sectionActionsEl } = rc;
+  const { model, sectionIndex } = rc;
   const { Section } = model.engine.state.primitives;
   const anchorId = sectionNavAnchorId(model.titles.sectionNavItems, sectionIndex);
   const sectionTitle = resolveSectionTitle(rc, section);
@@ -218,7 +223,7 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
   const labelTitles = model.engine.props.recordSections?.labelTitles === true;
   const hintBelow = labelTitles && typeof section.description === "string";
   const sectionSubtitle = hintBelow ? undefined : resolveSectionSubtitle(rc, section);
-  const sectionEl = inDisclosure(rc, section, sectionKey, sectionTitle, (title) => (
+  const sectionEl = inDisclosure(rc, section, sectionKey, sectionTitle, (title, actions) => (
     <Section
       key={sectionKey}
       {...(anchorId !== undefined && { id: anchorId })}
@@ -230,7 +235,7 @@ function renderDefaultFieldsSection<TValues extends FormValues, TCtx>(
       {...(labelTitles && { titleStyle: "label" as const })}
       {...(section.titleOnNarrow === false && { titleOnNarrow: false as const })}
       {...sectionHintProp(section, sectionKey, hintBelow)}
-      {...(sectionActionsEl !== undefined && { actions: sectionActionsEl })}
+      {...(actions !== undefined && { actions })}
       {...(model.footer.isSettingsList && { layout: "settings-list" as const })}
       testId={`section-${sectionKey}`}
     >
@@ -251,17 +256,17 @@ function renderCardFieldsSection<TValues extends FormValues, TCtx>(
   const cardTitle = omitsFirstSectionTitle(rc.model.engine.props, rc.sectionIndex)
     ? undefined
     : section.title;
-  const slots = (title: string | undefined) => ({
+  const slots = (title: string | undefined, actions: ReactNode) => ({
     ...(title !== undefined && { title }),
     ...(subtitle !== undefined && { subtitle }),
-    ...(rc.sectionActionsEl !== undefined && { headerActions: rc.sectionActionsEl }),
+    ...(actions !== undefined && { headerActions: actions }),
   });
   return rc.wrapWizardStep(
     sectionKey,
-    inDisclosure(rc, section, sectionKey, cardTitle, (title) => (
+    inDisclosure(rc, section, sectionKey, cardTitle, (title, actions) => (
       <Card
         key={sectionKey}
-        slots={slots(title)}
+        slots={slots(title, actions)}
         options={cardTitleOptions(section)}
         testId={`section-${sectionKey}`}
       >

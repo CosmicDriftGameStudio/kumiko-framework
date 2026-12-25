@@ -61,14 +61,12 @@ export function RelatedFeed({
   });
   if (HistoryList !== undefined) {
     return (
-      <FillContainer className="px-4">
-        <HistoryList
-          items={items}
-          moreLabel={t("kumiko.feed.more")}
-          lessLabel={t("kumiko.feed.less")}
-          testId="related-feed"
-        />
-      </FillContainer>
+      <HistoryList
+        items={items}
+        moreLabel={t("kumiko.feed.more")}
+        lessLabel={t("kumiko.feed.less")}
+        testId="related-feed"
+      />
     );
   }
   return (

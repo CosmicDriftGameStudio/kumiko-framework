@@ -23,7 +23,7 @@ import { HeaderScreenTypeContext } from "./header-overflow-menu.ts";
 import { NotificationBell } from "./notification-bell.tsx";
 import { usePageHeaderSlot } from "./page-header-slot.tsx";
 import { useShellFocused } from "./shell-focus.tsx";
-import { ShellBreadcrumb, useHeaderRoute } from "./shell-header-breadcrumb.tsx";
+import { ShellBackArrow, ShellBreadcrumb, useHeaderRoute } from "./shell-header-breadcrumb.tsx";
 import { foldsIntoOverflow, HeaderOverflow } from "./shell-header-overflow.tsx";
 import { useShellNavStyle } from "./shell-style.tsx";
 import { SHELL_HEADER_CONTROLS_CLASSES } from "./uniform-bar-controls.ts";
@@ -91,7 +91,12 @@ export function ShellHeader({
   const compact = usePageHeaderCompact();
   const showsBell = !focused && user !== undefined && hasInAppChannel;
   const bellInOverflow = showsBell && notificationBellPlacement === "overflow";
-  const { screenType, ...breadcrumb } = useHeaderRoute({ appSchema, user, allowedNavQns });
+  const { screenType, backCrumb, ...breadcrumb } = useHeaderRoute({
+    appSchema,
+    user,
+    allowedNavQns,
+    navInBar,
+  });
   // Without a way back the bar holds no text above a body heading, so its rule would only box it in.
   const bodyHeadingOnly = breadcrumb.bodyTitle && !breadcrumb.crumbs?.length;
   const quiet = useQuietHeader({
@@ -112,6 +117,8 @@ export function ShellHeader({
         "flex h-14 shrink-0 print:hidden items-center gap-3 border-b border-border pl-1.5 pr-3 md:pl-4 md:pr-6",
         plainNav && "h-[58px] md:gap-2.5 md:px-5",
         (compact || bellInOverflow) && "relative",
+        // No button in front of the title: it lines up with the content below.
+        navInBar && backCrumb === undefined && "max-md:pl-4",
         focused && "max-md:hidden",
         bodyHeadingOnly && "lg:border-transparent",
       )}
@@ -119,6 +126,7 @@ export function ShellHeader({
       {/* A size container: what the actions leave over decides whether the parent crumb still fits. */}
       <div className="@container flex min-w-0 flex-1 items-center gap-3">
         {!navInBar && <ShellSidebarTrigger focused={focused} plainNav={plainNav} />}
+        {backCrumb !== undefined && <ShellBackArrow crumb={backCrumb} />}
         {/* Compact: the status goes on its own line under the title, so the title keeps the width. */}
         <div
           className={cn("flex min-w-0", compact ? "flex-col justify-center" : "items-center gap-3")}

@@ -192,10 +192,14 @@ describe("ShellHeader", () => {
   });
 
   describe("bodyTitle: the screen's title block is the h1", () => {
-    function renderBodyTitle(withRecordTitle: boolean, navigate: (to: unknown) => void): void {
+    function renderBodyTitle(
+      withRecordTitle: boolean,
+      navigate: (to: unknown) => void,
+      navInBar = false,
+    ): void {
       renderWithSlots(
         <>
-          <ShellHeader schema={itemSchema} />
+          <ShellHeader schema={itemSchema} navInBar={navInBar} />
           <DefaultPageHeader
             title="Edit vehicle"
             bodyTitle
@@ -224,6 +228,16 @@ describe("ShellHeader", () => {
         expect(items[0]?.textContent).toBe("VW Golf");
         expect(screen.queryByRole("link", { name: /item-list/ })).toBeNull();
       });
+    });
+
+    test("with a bottom bar an arrow before the record title leads to the list", () => {
+      const navigate = mock((_to: unknown) => {});
+      atViewportWidth(500, () => {
+        renderBodyTitle(true, navigate, true);
+        fireEvent.click(screen.getByRole("link", { name: /item-list/ }));
+        expect(breadcrumbItems()[0]?.textContent).toBe("VW Golf");
+      });
+      expect(navigate).toHaveBeenCalledWith({ screenId: "item-list" });
     });
 
     test("on desktop the bar shows only the way back, the body owns the title", () => {
