@@ -10,13 +10,13 @@ This guide is for the developer who deploys an app with `ai-foundation` and for 
 
 ## Add the assistant to an existing app
 
-First move every `@cosmicdrift/*` package in your app to the same version, 0.431.0 or newer. Then add the packages at that version (replace `0.431.0` if yours is newer):
+The AI packages are part of the regular version from 0.431.0; until it is out, use the preview (`@next`). First move every `@cosmicdrift/*` package in your app to the same version, then add the AI packages at that version:
 
 ```bash
-bun add @cosmicdrift/kumiko-ai-agent@0.431.0 @cosmicdrift/kumiko-ai-foundation@0.431.0 \
-  @cosmicdrift/kumiko-prompt-store@0.431.0 \
-  @cosmicdrift/kumiko-ai-provider-anthropic@0.431.0 \
-  @cosmicdrift/kumiko-ai-provider-openai-compat@0.431.0
+bun add @cosmicdrift/kumiko-ai-agent@next @cosmicdrift/kumiko-ai-foundation@next \
+  @cosmicdrift/kumiko-prompt-store@next \
+  @cosmicdrift/kumiko-ai-provider-anthropic@next \
+  @cosmicdrift/kumiko-ai-provider-openai-compat@next
 ```
 
 In `src/run-config.ts`, add the imports and append the entries to `APP_FEATURES`. The assistant also needs `tenant`, `config` and `secrets`, which a scaffolded app already has.
