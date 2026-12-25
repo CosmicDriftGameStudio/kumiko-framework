@@ -26,7 +26,7 @@ bun dev
 
 Open `http://localhost:4173` and sign in as `admin@my-app.local` / `changeme`. Then connect a model:
 
-1. Open **AI providers** and press **Add provider**. Pick Anthropic, OpenAI or OpenAI-compatible, give the connection a name, paste your API key and press **Save**.
+1. Open **AI providers** and press **Add provider**. Pick Anthropic, OpenAI or OpenAI-compatible, give the connection a name, paste your API key and press **Save**. OpenAI-compatible also asks for an address, including its path: for OpenRouter that is `https://openrouter.ai/api/v1`.
 2. Open **Standard models**, choose the connection and a model for **Text** and press **Save changes**.
 3. Open the assistant with the button in the header or with `Cmd+K` / `Ctrl+K`.
 
