@@ -1,83 +1,62 @@
 # Kumiko
 
-> A backend framework for business software in TypeScript. You describe the domain and get the backend for it: schema, auth, roles, audit log, multi-tenancy and realtime updates, as TypeScript code in your own repo.
+Kumiko is a TypeScript framework for business apps with a built-in AI assistant that works on your app's own data, released under the [MIT license](./LICENSE).
 
-[![CI](https://github.com/CosmicDriftGameStudio/kumiko-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/CosmicDriftGameStudio/kumiko-framework/actions/workflows/ci.yml) [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/CosmicDriftGameStudio/kumiko-framework/badges/.github/badges/coverage.json)](https://github.com/CosmicDriftGameStudio/kumiko-framework/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![npm](https://img.shields.io/npm/v/@cosmicdrift/kumiko-framework.svg)](https://www.npmjs.com/package/@cosmicdrift/kumiko-framework) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue.svg)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-%E2%89%A51.4.4-black.svg)](https://bun.sh) [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=CosmicDriftGameStudio_kumiko-framework&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=CosmicDriftGameStudio_kumiko-framework) [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=CosmicDriftGameStudio_kumiko-framework&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=CosmicDriftGameStudio_kumiko-framework) [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=CosmicDriftGameStudio_kumiko-framework&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=CosmicDriftGameStudio_kumiko-framework) [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/n97fs3n3H8)
+[![CI](https://github.com/CosmicDriftGameStudio/kumiko-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/CosmicDriftGameStudio/kumiko-framework/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![npm](https://img.shields.io/npm/v/@cosmicdrift/kumiko-framework.svg)](https://www.npmjs.com/package/@cosmicdrift/kumiko-framework) [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/n97fs3n3H8)
 
-<details>
-<summary>Other things people say about Kumiko</summary>
+![The assistant in a Kumiko app: a proposed change waits for approval](docs/readme/ai-assistant-proposal.jpg)
 
-> **"With Kumiko, everything is faster!"** <sup>\*faster than building it all from scratch again without Kumiko. Sample size: n=1 (the author).</sup>
->
-> **"90% of developers say: Kumiko makes everything faster."** <sup>\*we asked 10.</sup>
->
-> **"Enterprise-ready since day one."** <sup>\*day one hasn't arrived yet.</sup>
->
-> **"Battle-tested in production."** <sup>\*the production of demo samples.</sup>
->
-> **"Multi-tenant out of the box."** <sup>\*box not included.</sup>
->
-> **"Zero-config."** <sup>\*after the initial 47-step setup.</sup>
->
-> **"Realtime with <1ms latency."** <sup>\*on localhost, Wi-Fi off, exactly one tenant named "test".</sup>
->
-> **"Scales to millions of users."** <sup>\*theoretically, provided Postgres, Redis, Meilisearch, and your wallet all cooperate.</sup>
->
-> **"Type-safe down to the last line."** <sup>\*`any` is also a type.</sup>
->
-> **"Kumiko — because framework frameworks need a framework too."**
+*You ask for a change. The assistant answers with a card, "What will happen", that lists the steps. Nothing is written until you press "Apply".*
 
-</details>
+No API key? [See it without a key](#see-it-without-a-key).
 
-## What's new
+## Start an app with an assistant
 
-### Native iOS and Android app from the same schema
+You need [Bun](https://bun.sh/) 1.4.5 or newer, [Docker](https://www.docker.com/) for Postgres and Redis (ports 4173, 5432 and 6379 free) and a model that supports tool calling: Anthropic, OpenAI or another OpenAI-compatible service. The API key goes into a screen of your app. Kumiko itself costs nothing; you pay your model provider.
 
-You write no second app for the phone. An empty app shell fetches the schema from the server and renders every declared screen with the platform's own controls. The same shell already runs two apps, publicstatus and Veridom. Web on the left, iPhone on the right, both from one schema (German UI):
-
-| Web | iPhone |
-|:---:|:---:|
-| <img src="docs/readme/native-publicstatus-web.jpg" width="640" alt="publicstatus: new incident form on the web"> | <img src="docs/readme/native-publicstatus-iphone.jpg" width="200" alt="The same form in the iPhone app"> |
-| <img src="docs/readme/native-veridom-web.jpg" width="640" alt="Veridom: lease contract on the web"> | <img src="docs/readme/native-veridom-iphone.jpg" width="200" alt="The same detail page in the iPhone app"> |
-
-Lists, forms, sheets, dialogs, record pages and dark mode run natively. A hand-built screen gets a native version or an "Open on the web" page. Published since 0.428.0 as `@cosmicdrift/kumiko-renderer/native`, `/native-ios` and `/native-android`. What runs natively per screen and field type is on [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/), the way to a run on a device in [Kumiko mobile version](https://docs.kumiko.rocks/en/guides/mobile-version/).
-
-### AI assistant
-
-The assistant proposes a plan, a person reviews each step, and nothing runs before approval. Each step shows a traffic light, the assistant keeps working in the background with one member's rights, rebuilds document templates from a PDF and lists every AI call with its cache share. Example: the Veridom inbox turns a tenant's mail into a case, a tradesperson order and a reply.
-
-![Veridom inbox: an incoming mail, the AI's plan with one light per step](docs/readme/ai-assistant-veridom-inbox.jpg)
-
-### AI packages under MIT
-
-Eight packages bring AI features into an app. AI foundation and providers: `@cosmicdrift/kumiko-ai-foundation` with `-ai-provider-anthropic` and `-ai-provider-openai-compat` handles model connections and AI calls. Agent: `@cosmicdrift/kumiko-ai-agent` is an assistant that proposes actions and runs them after approval. Tasks and pipeline: `-ai-tasks` extracts and triages, `-ai-pipeline` chains steps with trial runs. Prompt store: `-prompt-store` keeps versioned prompts. OAuth server: `-oauth-server` signs in MCP clients. Start with [AI wiring](docs/guides/ai-wiring.md) and the recipes [ai-agent-basic](samples/recipes/ai-agent-basic), [ai-triage](samples/recipes/ai-triage) and [field-service-mobile](samples/recipes/field-service-mobile).
-
-### Timeline Murder: an AI pipeline on Kumiko
-
-[Timeline Murder](https://timelinemurder.de) is a detective game with an Expo app and Kumiko as the server. Its cases come out of an AI pipeline: every text step writes three variants, checks them against rules and lets three judges pick one. Cases and app exist in nine languages. The back office plans seasons and events on a schedule that flags gaps, built with the new `timeline` screen type.
-
-| Pipeline | App |
-|:---:|:---:|
-| <img src="docs/readme/timeline-murder-pipeline.svg" width="520" alt="Pipeline from schedule to published case: three variants, rule check, three judges, puzzle generator, media, review"> | <img src="docs/readme/timeline-murder-app-case.jpg" width="260" alt="A 1924 case in the app"> |
-
-![Back-office schedule (German UI): seasons, events and gaps by quarter](docs/readme/timeline-murder-schedule.jpg)
-
-### Try what's next
-
-Every merge to `main` ships as a pre-release on the `next` channel: Help Center, the `timeline` screen type, sign-in with a mail code, mail as a second factor and passkeys. Bump all Kumiko packages together:
+With `--yes` the new app already contains the assistant, so there is nothing to build in. Without it, `bun create kumiko-app my-app` opens a picker for the bundled features, with "AI assistant" preselected. Creating the app also writes a `.env` with fresh secrets, so you edit no file before the first start.
 
 ```bash
-bun add \
-  @cosmicdrift/kumiko-framework@next \
-  @cosmicdrift/kumiko-bundled-features@next \
-  @cosmicdrift/kumiko-renderer@next
+bun create kumiko-app my-app --yes
+cd my-app
+bun install
+docker compose up -d --wait
+bun dev
 ```
 
-More on [kumiko.rocks/updates](https://kumiko.rocks/updates/).
+Open `http://localhost:4173` and sign in as `admin@my-app.local` / `changeme`. Then connect a model:
 
-## What it does
+1. Open **AI providers** and press **Add provider**. Pick Anthropic, OpenAI or OpenAI-compatible, give the connection a name, paste your API key and press **Save**.
+2. Open **Standard models**, choose the connection and a model for **Text** and press **Save changes**.
+3. Open the assistant with the button in the header or with `Cmd+K` / `Ctrl+K`.
 
-You write:
+A local server such as Ollama works too: add `KUMIKO_AI_ALLOW_LOOPBACK_ENDPOINTS=true` to `.env`, restart `bun dev`, then pick OpenAI-compatible with `http://localhost:11434/v1` and no key. Start with a hosted model, because a 9B model on a laptop (Qwen 3.5 9B) gave no usable answer within the two minutes per model call in our test.
+
+Add a domain feature later with `bun kumiko add feature product-catalog`.
+
+Ask `Which tasks exist?`. The assistant reads the demo tasks and names them, such as "Welcome to Kumiko" and "Try editing me". Then ask `Add a task called Order coffee`. You get the "What will happen" card, and the task is created after you press **Apply**. The screens follow your browser language; in German they read "KI-Anbieter", "Das wird gemacht" and "Übernehmen".
+
+The AI packages are on npm from version 0.431.0. Kumiko is pre-1.0.
+
+## See it without a key
+
+The [service desk example](samples/recipes/ai-agent-basic) runs on a mock model. **Without a key it understands one prepared sentence, `Close this ticket`.** Anything else gets a fixed reply saying that no model was called.
+
+The demo uses the framework repo's containers on their own ports (Postgres 15432, Redis 16379, app 4190), so it can run next to your own app.
+
+```bash
+git clone https://github.com/CosmicDriftGameStudio/kumiko-framework.git && cd kumiko-framework
+bun install
+docker compose up -d postgres redis
+cd samples/recipes/ai-agent-basic
+bun run demo
+```
+
+Open `http://localhost:4190`, sign in as `admin@service-desk.test` / `service-desk-demo`, open a ticket, open the assistant and send `Close this ticket`. An approval card appears. After **Apply** the ticket is closed.
+
+## Describe your data
+
+In Kumiko you describe your data as entities and group them into features:
 
 ```typescript
 const taskEntity = createEntity({
@@ -95,11 +74,118 @@ export const taskFeature = defineFeature("tasks", (r) => {
   r.crud(taskEntity, {
     write: { access: { roles: ["Admin", "User"] } },
     read: { access: { openToAll: { reason: "any signed-in user may list and view tasks" } } },
+    descriptions: {
+      create: "Creates a task.",
+      update: "Updates a task.",
+      delete: "Deletes a task.",
+    },
   });
 });
 ```
 
-Every text field states whether it holds personal data. A field without that stance fails at boot.
+`r.crud` creates the handlers that read and write tasks. The assistant can list, search and read these tasks without further code. It can create, update and delete them only for the actions named in `descriptions`, and then each change waits for **Apply**. Every text field states whether it holds personal data. A field without that stance fails at boot.
+
+In `my-app` this is `src/features/tasks/feature.ts`. Edit it and `bun dev` restarts, creates new tables and adds new optional fields (a new required field without a default stops the start). For production run `bun run schema:generate`, commit the migration and run `bun run schema:apply`. Then ask `Which tasks exist?` in the chat.
+
+## Let the assistant work on your data
+
+A handler is a function that reads or writes your data. Give it a `description` and the assistant can use it. `agent.risk` (`low`, `mid` or `high`) says how careful it has to be. From the service desk example in [`samples/recipes/ai-agent-basic/src/`](samples/recipes/ai-agent-basic/src/), shortened:
+
+```typescript
+// handlers/ticket-close.write.ts
+const ticketCloseActionSchema = z.object({
+  id: z.uuid(),
+  version: z.number(),
+  status: z.literal("closed").default("closed"),
+});
+
+export const ticketCloseHandler = defineWriteHandler({
+  name: "ticket:close",
+  schema: ticketCloseActionSchema,
+  handler: async (event, ctx) =>
+    transitionTicket(event.payload, "closed", ["open"], event.user, ctx.db),
+  access: writeAccess,
+  description: "Close a support ticket by id once the customer issue is resolved.",
+  agent: { risk: "mid" },
+});
+
+// feature.ts: register the handler in your feature
+export const serviceDeskFeature = defineFeature(FEATURE_NAME, (r) => {
+  r.writeHandler(ticketCloseHandler);
+});
+
+// run-config.ts: mount the assistant next to the feature
+import { createAiAgentFeature } from "@cosmicdrift/kumiko-ai-agent";
+
+// The AI features it needs are listed in docs/guides/ai-wiring.md
+export const APP_FEATURES = [serviceDeskFeature, createAiAgentFeature()];
+```
+
+In `my-app`, your own handlers go into a feature under `src/features/`, such as `src/features/tasks/`.
+
+The same example marks `ticket:purge` with `agent: { risk: "high" }`, so it can never run without a confirmation.
+
+## What the assistant may do
+
+- **It sees only what the user may read.** It can list, search and read every such entity. Your own handlers need a `description` first, and `agent: { expose: false }` hides an entity or handler.
+- **It acts as the signed-in user**, with that user's roles, inside that user's tenant (one customer's workspace).
+- **It asks before it writes.** Nothing changes until you press **Apply**, apart from low-risk drafts a developer [marks as such](docs/guides/ai-wiring.md#when-the-assistant-asks). A link "Run without asking from now on" is opt-in: it appears on the card only when the developer mounts the edit add-on and an admin switches the assistant to edit mode, and it saves an exception for the user who clicks it. High-risk, public, paid, irreversible and outbound steps never offer it. An app from `bun create kumiko-app` comes without it.
+- **It is logged and capped.** Every tool call and model call is recorded. Each tenant has a monthly token limit, 1,000,000 by default.
+- **Data goes to your model provider**, personal fields included. You cannot exclude single fields from the assistant, only whole entities or handlers. So hide the entity or run your own model.
+
+## The AI packages
+
+All eight are MIT, pre-1.0 and on npm from 0.431.0. Keep every `@cosmicdrift/*` package on the same version.
+
+| Needed for the assistant | What it does |
+|---|---|
+| [`@cosmicdrift/kumiko-ai-agent`](packages/ai-agent/README.md) | The assistant: chat window, tool calls and approval cards |
+| [`@cosmicdrift/kumiko-ai-foundation`](packages/ai-foundation/README.md) | Model connections, API keys and usage records |
+| [`@cosmicdrift/kumiko-prompt-store`](packages/prompt-store/README.md) | Versioned prompts that an operator can edit |
+| [`@cosmicdrift/kumiko-ai-provider-anthropic`](packages/ai-provider-anthropic/README.md) | Claude models (one provider package is enough) |
+| [`@cosmicdrift/kumiko-ai-provider-openai-compat`](packages/ai-provider-openai-compat/README.md) | OpenAI, Ollama, vLLM, llama.cpp and OpenRouter |
+
+| Extra | What it does |
+|---|---|
+| [`@cosmicdrift/kumiko-ai-tasks`](packages/ai-tasks/README.md) | Extracts data from documents and sorts incoming messages |
+| [`@cosmicdrift/kumiko-ai-pipeline`](packages/ai-pipeline/README.md) | Settings and trial runs for AI steps you define in code |
+| [`@cosmicdrift/kumiko-oauth-server`](packages/oauth-server/README.md) | Lets MCP clients sign a user in with OAuth |
+
+More on the setup: [Wiring up AI](docs/guides/ai-wiring.md), [ai-triage](samples/recipes/ai-triage) and [field-service-mobile](samples/recipes/field-service-mobile).
+
+## Add the assistant to an existing app
+
+You add four packages, a few lines in three files (`src/run-config.ts`, `src/client.tsx`, `src/styles.css`) and a migration. Every `@cosmicdrift/*` package has to be on the same version, 0.431.0 or newer.
+
+```bash
+bun add \
+  @cosmicdrift/kumiko-ai-agent@0.431.0 \
+  @cosmicdrift/kumiko-ai-foundation@0.431.0 \
+  @cosmicdrift/kumiko-prompt-store@0.431.0 \
+  @cosmicdrift/kumiko-ai-provider-anthropic@0.431.0
+```
+
+For OpenAI-compatible services add `@cosmicdrift/kumiko-ai-provider-openai-compat` instead or as well. The command only installs. The full steps (features in `run-config.ts`, two lines in the client, the stylesheet, the migration) are in [Wiring up AI](docs/guides/ai-wiring.md#add-the-assistant-to-an-existing-app).
+
+## Connect from outside: MCP
+
+The assistant lives inside your app. Claude, Claude Code or n8n can also call your app from outside: the bundled `mcp-server` feature answers MCP with the handlers you release, using a personal access token. With [`@cosmicdrift/kumiko-oauth-server`](packages/oauth-server/README.md) a client signs the user in with OAuth, so nobody has to paste a token. See [Your app as an MCP server](docs/guides/mcp-server.md).
+
+## For coding agents
+
+The framework package ships its own guide for coding agents: `node_modules/@cosmicdrift/kumiko-framework/AGENTS.md`. Next to it, `agents/` holds files generated from the framework source: an index of the bundled features, the API signatures of every entry point, the UI widgets, every boot rule and one tested example per concept. A guard fails the build when they drift from the source, so they match the installed version and an agent doesn't work from an API that no longer exists. Point your app's own `AGENTS.md` or `CLAUDE.md` at them.
+
+To copy into Claude Code, Cursor or your app's `CLAUDE.md`:
+
+```text
+This is a Kumiko app. Before you write code, read
+node_modules/@cosmicdrift/kumiko-framework/AGENTS.md and the files it names in agents/.
+Use only the APIs listed there.
+```
+
+## What it does
+
+Kumiko is more than the assistant. It is a framework for the whole business app in TypeScript, backend and UI. You describe the domain and get the pieces below, with the code in your own repo.
 
 You get, for free:
 
@@ -111,31 +197,12 @@ You get, for free:
 - Realtime updates over SSE, delivered by the async event-dispatcher.
 - A schema-driven UI: lists, forms, record pages and dashboards declared with `r.screen`, custom screens where you need them.
 - Boot validation: an inconsistent declaration stops the app with a message that names the fix.
+- An assistant in the app that answers from your data and proposes changes for approval (the AI packages above). It can also prepare drafts in the background and rebuild a document template from a PDF.
 - Strict types throughout, without `any` or magic strings.
 
-## Quickstart
+## Work on the framework itself
 
-### New app (recommended)
-
-```bash
-bun create kumiko-app my-app
-cd my-app
-[ -f .env ] || cp .env.example .env   # only if the app came without a .env: then set JWT_SECRET + KUMIKO_SECRETS_MASTER_KEY_V1
-bun install
-bun dev
-```
-
-The interactive picker wires bundled features (auth, tenant, files, delivery channels, …) and resolves hard dependencies for you.
-
-Add a domain feature later:
-
-```bash
-kumiko add feature product-catalog
-```
-
-### Framework repo (contributors)
-
-You need [Bun](https://bun.sh/) ≥ 1.4.4 and [Docker](https://www.docker.com/) for PostgreSQL, Redis, Meilisearch and an S3-compatible file store (RustFS).
+You need [Bun](https://bun.sh/) ≥ 1.4.5 and [Docker](https://www.docker.com/) for PostgreSQL, Redis, Meilisearch and an S3-compatible file store (RustFS).
 
 ```bash
 git clone git@github.com:cosmicdriftgamestudio/kumiko-framework.git
@@ -169,10 +236,6 @@ It talks to Postgres directly through Bun.SQL and EntityTableMeta, without an OR
 Features are declarations on the `r` registrar, so a coding agent can read and change them like any other code.
 
 You can self-host on your own server, at a host of your choice or in your own Kubernetes cluster, which keeps your data in the EU if you need it there.
-
-## For coding agents
-
-The framework package ships its own guide for coding agents: `node_modules/@cosmicdrift/kumiko-framework/AGENTS.md`. Next to it, `agents/` holds files generated from the framework source: an index of the bundled features, the API signatures of every entry point, the UI widgets, every boot rule and one tested example per concept. A guard fails the build when they drift from the source, so they match the installed version and an agent doesn't work from an API that no longer exists. Point your app's own `AGENTS.md` or `CLAUDE.md` at them.
 
 ## Architecture
 
@@ -218,12 +281,7 @@ after commit through the dispatcher, outside the request's transaction.
 [Show Pony](https://show-pony.kumiko.rocks) is a multi-tenant RSVP app built entirely on Kumiko.
 Tutorial: [docs.kumiko.rocks/en/show-pony](https://docs.kumiko.rocks/en/show-pony/) · Source: [show-pony](https://github.com/CosmicDriftGameStudio/show-pony)
 
-| Public invite (no account) | Host dashboard (schema-driven) | Platform ops (multi-tenant) |
-|:---:|:---:|:---:|
-| ![Public RSVP page](docs/readme/show-pony-public-rsvp.png) | ![Host events list](docs/readme/show-pony-host-events.png) | ![Platform overview](docs/readme/show-pony-platform.png) |
-
-These are the same screenshots [docs.kumiko.rocks](https://docs.kumiko.rocks/en/show-pony/) uses, taken by the Playwright matrix in show-pony.
-After UI changes, run `cd show-pony && bun run screenshots`, copy the result to `kumiko-platform/apps/docs/public/screenshots/show-pony/`, then run `bun run sync:readme-screenshots` in this repo.
+<img src="docs/readme/show-pony-public-rsvp.png" width="640" alt="Show Pony: the public invite page, no account needed">
 
 ## Live apps
 
@@ -248,6 +306,8 @@ Full docs: [docs.kumiko.rocks](https://docs.kumiko.rocks).
 
 ## Status
 
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/CosmicDriftGameStudio/kumiko-framework/badges/.github/badges/coverage.json)](https://github.com/CosmicDriftGameStudio/kumiko-framework/actions/workflows/ci.yml) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue.svg)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-%E2%89%A51.4.5-black.svg)](https://bun.sh) [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=CosmicDriftGameStudio_kumiko-framework&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=CosmicDriftGameStudio_kumiko-framework) [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=CosmicDriftGameStudio_kumiko-framework&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=CosmicDriftGameStudio_kumiko-framework) [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=CosmicDriftGameStudio_kumiko-framework&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=CosmicDriftGameStudio_kumiko-framework)
+
 Kumiko is pre-1.0 and under active development. APIs may change between minor versions until 1.0 ([stability policy](docs/reference/stability-policy.md)).
 
 A minor version already means a breaking change. The beta starts in January 2027: from then on, `latest` moves with a release train every two weeks and `next` carries a canary build of every merge to `main`. 1.0 is targeted for June 2027 ([plan](docs/plans/release-channels-beta-1.0.md)). Every breaking change ships with a migration note in its package changelog, indexed in [CHANGELOG.md](./CHANGELOG.md). In an app, `bunx kumiko-upgrade` lists what changed since your installed version and `--apply` runs the codemods.
@@ -255,6 +315,42 @@ A minor version already means a breaking change. The beta starts in January 2027
 Used in production at [publicstatus.eu](https://publicstatus.eu), [offlot.app](https://offlot.app), [cashcolt.kumiko.rocks](https://cashcolt.kumiko.rocks) and [timelinemurder.de](https://timelinemurder.de).
 
 Since 0.428.0: native iOS and Android apps from the same schema as the web UI (see [What's new](#whats-new)).
+
+## What's new
+
+### Native iOS and Android app from the same schema
+
+You write no second app for the phone. An empty app shell fetches the schema from the server and renders every declared screen with the platform's own controls. The same shell already runs two apps, publicstatus and Veridom. Web on the left, iPhone on the right, both from one schema (German UI):
+
+| Web | iPhone |
+|:---:|:---:|
+| <img src="docs/readme/native-publicstatus-web.jpg" width="640" alt="publicstatus: new incident form on the web"> | <img src="docs/readme/native-publicstatus-iphone.jpg" width="200" alt="The same form in the iPhone app"> |
+| <img src="docs/readme/native-veridom-web.jpg" width="640" alt="Veridom: lease contract on the web"> | <img src="docs/readme/native-veridom-iphone.jpg" width="200" alt="The same detail page in the iPhone app"> |
+
+Lists, forms, sheets, dialogs, record pages and dark mode run natively. A hand-built screen gets a native version or an "Open on the web" page. Published since 0.428.0 as `@cosmicdrift/kumiko-renderer/native`, `/native-ios` and `/native-android`. What runs natively per screen and field type is on [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/), the way to a run on a device in [Kumiko mobile version](https://docs.kumiko.rocks/en/guides/mobile-version/).
+
+### Timeline Murder: an AI pipeline on Kumiko
+
+[Timeline Murder](https://timelinemurder.de) is a detective game with an Expo app and Kumiko as the server. Its cases come out of an AI pipeline: every text step writes three variants, checks them against rules and lets three judges pick one. Cases and app exist in nine languages. The back office plans seasons and events on a schedule that flags gaps, built with the new `timeline` screen type.
+
+| Pipeline | App |
+|:---:|:---:|
+| <img src="docs/readme/timeline-murder-pipeline.svg" width="520" alt="Pipeline from schedule to published case: three variants, rule check, three judges, puzzle generator, media, review"> | <img src="docs/readme/timeline-murder-app-case.jpg" width="260" alt="A 1924 case in the app"> |
+
+![Back-office schedule (German UI): seasons, events and gaps by quarter](docs/readme/timeline-murder-schedule.jpg)
+
+### Try what's next
+
+Every merge to `main` ships as a pre-release on the `next` channel: Help Center, the `timeline` screen type, sign-in with a mail code, mail as a second factor and passkeys. Bump all Kumiko packages together:
+
+```bash
+bun add \
+  @cosmicdrift/kumiko-framework@next \
+  @cosmicdrift/kumiko-bundled-features@next \
+  @cosmicdrift/kumiko-renderer@next
+```
+
+More on [kumiko.rocks/updates](https://kumiko.rocks/updates/).
 
 ## Join in
 
@@ -272,9 +368,34 @@ Questions go to [GitHub Issues](https://github.com/CosmicDriftGameStudio/kumiko-
 
 Every merged PR needs tests where they make sense; every new framework feature needs a recipe. By contributing, you agree your contributions are licensed under the same MIT terms (see [LICENSE](./LICENSE)).
 
+<details>
+<summary>Other things people say about Kumiko</summary>
+
+> **"With Kumiko, everything is faster!"** <sup>\*faster than building it all from scratch again without Kumiko. Sample size: n=1 (the author).</sup>
+>
+> **"90% of developers say: Kumiko makes everything faster."** <sup>\*we asked 10.</sup>
+>
+> **"Enterprise-ready since day one."** <sup>\*day one hasn't arrived yet.</sup>
+>
+> **"Battle-tested in production."** <sup>\*the production of demo samples.</sup>
+>
+> **"Multi-tenant out of the box."** <sup>\*box not included.</sup>
+>
+> **"Zero-config."** <sup>\*after the initial 47-step setup.</sup>
+>
+> **"Realtime with <1ms latency."** <sup>\*on localhost, Wi-Fi off, exactly one tenant named "test".</sup>
+>
+> **"Scales to millions of users."** <sup>\*theoretically, provided Postgres, Redis, Meilisearch, and your wallet all cooperate.</sup>
+>
+> **"Type-safe down to the last line."** <sup>\*`any` is also a type.</sup>
+>
+> **"Kumiko — because framework frameworks need a framework too."**
+
+</details>
+
 ## License
 
-Kumiko is released under the [MIT License](./LICENSE). Build, run and sell anything with it, including hosted services. Releases published before this change carry BUSL-1.1 and stay under that license.
+Kumiko is released under the [MIT License](./LICENSE). Build, run and sell anything with it, including hosted services. MIT applies from version 0.387.0; versions up to 0.386.0 carry BUSL-1.1 and stay under that license.
 
 ## Kumiko Studio
 
