@@ -124,9 +124,10 @@ function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
 // One bottom edge: a footer form, footer actions or the in-place form's own bar keep it.
 function pinnedPrimaryOf(
   model: DetailRegionModel,
-  { onPhonePage, bottomEdgeTaken }: { onPhonePage: boolean; bottomEdgeTaken: boolean },
+  { onPhonePage, bottomEdge }: { onPhonePage: boolean; bottomEdge: readonly unknown[] },
 ) {
-  return onPhonePage && !bottomEdgeTaken ? footerPrimaryOf(model) : undefined;
+  const bottomEdgeFree = bottomEdge.every((owner) => owner === undefined);
+  return onPhonePage && bottomEdgeFree ? footerPrimaryOf(model) : undefined;
 }
 
 // Projection detail body: read-only single-row inspector over an explicit
@@ -336,8 +337,7 @@ export function ProjectionDetailBody({
     (hasHeaderRegion(screen, hasHeaderCard, hasTabs) || aboveTabsStepLists.length > 0);
   const pinnedPrimary = pinnedPrimaryOf(regionModel, {
     onPhonePage: regionPieces.pageHeaderCompact && showsHeaderRegion && !scrollContentOnly,
-    bottomEdgeTaken:
-      footerSection !== undefined || (footerActions?.length ?? 0) > 0 || inPlaceForm !== undefined,
+    bottomEdge: [footerSection, footerActions?.[0], inPlaceForm],
   });
   const headerModel: DetailRegionModel =
     pinnedPrimary === undefined ? regionModel : { ...regionModel, primaryInFooter: true };
