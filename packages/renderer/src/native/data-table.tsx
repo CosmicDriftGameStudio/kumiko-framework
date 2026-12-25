@@ -89,6 +89,8 @@ const tableStyles = createThemedStyles((colors) => {
     // Padding, not margin: a scroll view leaves the content's bottom margin out of its scroll range.
     sliced: { paddingBottom: 32 },
     belowFab: { paddingBottom: FAB_CLEARANCE },
+    // The notice rides above the labelled button, so the last row needs room for both.
+    belowFabAndNotice: { paddingBottom: FAB_CLEARANCE * 2 },
     aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
     headerSlot: { marginHorizontal: 16 },
     headerSlotFilled: { marginVertical: 12 },
@@ -198,7 +200,6 @@ function useScreenListHeader(
   bar: SelectionBarModel | undefined,
   startSelect: (() => void) | undefined,
   expandAll: HeaderButtonSpec | undefined,
-  arranged: boolean,
 ) {
   const t = useTranslation();
   const { sfSymbolFor } = useSystemControls();
@@ -218,8 +219,7 @@ function useScreenListHeader(
   // Beside the text button at the other end a bare plus would be the odd one out.
   const namesCreate = wide && expandAll !== undefined;
   const ownsHeader = screenHeader !== undefined;
-  // Android's floating button would cover the openers at the end of the rows.
-  const createFloats = Platform.OS === "android" && !arranged;
+  const android = Platform.OS === "android";
   const [filtersOpen, setFiltersOpen] = useState(false);
   const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
@@ -232,6 +232,7 @@ function useScreenListHeader(
     startSelect,
     openFilterSheet: () => setFiltersOpen(true),
     foldsFilter: Platform.OS === "ios" && !wide && expandAll !== undefined,
+    expandAll: android ? expandAll : undefined,
   });
   // iPhone select mode: the count titles the page and "Done" ends it.
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
@@ -239,11 +240,9 @@ function useScreenListHeader(
   useEffect(() => {
     // The selection replaces the bar.
     const createButtons =
-      create === undefined || createFloats
-        ? []
-        : [createButtonSpec(create, reportFailure, namesCreate)];
+      create === undefined || android ? [] : [createButtonSpec(create, reportFailure, namesCreate)];
     screenHeader?.setSpec({
-      ...(expandAll !== undefined && bar === undefined && { leading: expandAll }),
+      ...(!android && expandAll !== undefined && bar === undefined && { leading: expandAll }),
       buttons:
         iosSelectBar === undefined
           ? [...createButtons, ...listButtons]
@@ -278,7 +277,7 @@ function useScreenListHeader(
     searchText: searchTextOf(toolbarStart),
     /** The header carries a search, which on the iPhone floats over the bottom of the list. */
     hasSearch: search !== undefined && selecting === undefined,
-    floatingCreate: createFloats ? create : undefined,
+    floatingCreate: android ? create : undefined,
     /** The toolbar's other actions, moved into the "more" menu while the list owns the header. */
     menuActions,
     /** The navigation header is this list's: it holds the selection bar and the create action. */
@@ -342,6 +341,7 @@ function contentStyleOf(
     readonly sliced: boolean;
     readonly selecting: boolean;
     readonly hasNotice: boolean;
+    readonly noticeAboveFab: boolean;
   },
 ): StyleProp<ViewStyle> {
   return [
@@ -349,6 +349,7 @@ function contentStyleOf(
     state.selecting && Platform.OS === "ios" && styles.aboveToolbar,
     // react-native-web has neither contentInset nor selection, so a floating notice needs padding there too.
     (Platform.OS === "android" || (Platform.OS === "web" && state.hasNotice)) && styles.belowFab,
+    state.noticeAboveFab && styles.belowFabAndNotice,
   ];
 }
 
@@ -556,13 +557,13 @@ function tableShapeOf({
   arranged,
   inset,
   sections: { grouped, letterSections },
-  anyOpen,
+  splitsIntoCards,
   rowCount,
 }: {
   readonly arranged: boolean;
   readonly inset: boolean;
   readonly sections: ReturnType<typeof useListSections>;
-  readonly anyOpen: boolean;
+  readonly splitsIntoCards: boolean;
   readonly rowCount: number;
 }) {
   const onAndroid = Platform.OS === "android";
@@ -573,7 +574,7 @@ function tableShapeOf({
     // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
     sliced: arranged || (inset && (onAndroid || hasSections)),
     // A section heading ends the toolbar's card, and Android's empty state stands on the page, not on a card.
-    closesBelow: sectionCount > 0 || anyOpen || (onAndroid && rowCount === 0),
+    closesBelow: sectionCount > 0 || splitsIntoCards || (onAndroid && rowCount === 0),
   };
 }
 
@@ -586,14 +587,15 @@ function scrollClearanceOf(
     readonly toastClearance: number;
   },
 ) {
-  const { arranged, selecting, hasNotice, searchInset, toastClearance } = state;
+  const { arranged, selecting, hasNotice, noticeAboveFab, searchInset, toastClearance } = state;
+  const androidClearance = noticeAboveFab ? FAB_CLEARANCE * 2 : FAB_CLEARANCE;
   const bottomInset = Math.max(!selecting && hasNotice ? FAB_CLEARANCE : 0, searchInset);
   return {
     contentContainerStyle: [
       contentStyleOf(styles, state),
       arranged && {
         paddingBottom: Math.max(
-          Platform.OS === "android" ? FAB_CLEARANCE : ARRANGED_BOTTOM_PADDING,
+          Platform.OS === "android" ? androidClearance : ARRANGED_BOTTOM_PADDING,
           selecting ? SELECTION_TOOLBAR_SPACE : 0,
           toastClearance,
         ),
@@ -611,11 +613,8 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const inset = useInsetList();
   const { selection, bar, start } = useListSelection(props);
   const arranged = useArrange() !== undefined;
-  // Stays once true, so the create button does not jump while a search pauses arranging.
-  const wasArranged = useRef(arranged);
-  if (arranged) wasArranged.current = true;
   const expandAll = useExpandAll(props, arranged);
-  const header = useScreenListHeader(props, bar, start, expandAll.button, wasArranged.current);
+  const header = useScreenListHeader(props, bar, start, expandAll.button);
   const { ownsHeader } = header;
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const searchInset = useSearchCapsuleInset(header.hasSearch);
@@ -632,11 +631,13 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const onAndroid = Platform.OS === "android";
   const selecting = bar !== undefined;
   const hasNotice = isRenderedNode(props.toolbarNotice);
+  // Material keeps the list one card while rows open; elsewhere an open list splits into a card per row.
+  const splitsIntoCards = !onAndroid && expandAll.anyOpen;
   const { hasSections, sliced, closesBelow } = tableShapeOf({
     arranged,
     inset,
     sections: listSections,
-    anyOpen: expandAll.anyOpen,
+    splitsIntoCards,
     rowCount: rows.length,
   });
   const { toolbar, pageChips } = toolbarOf(props, header, { sliced, closesBelow });
@@ -654,6 +655,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         sliced,
         selecting,
         hasNotice,
+        noticeAboveFab: hasNotice && !selecting && header.floatingCreate !== undefined,
         arranged,
         searchInset,
         toastClearance,
@@ -700,7 +702,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
       renderItem={({ item, index, section }) => {
         const last = index === section.data.length - 1;
         if (arranged) {
-          const alone = expandAll.anyOpen;
+          const alone = splitsIntoCards;
           return (
             <ArrangeCard
               rowId={item.id}

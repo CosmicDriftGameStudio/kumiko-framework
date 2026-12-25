@@ -43,7 +43,7 @@ export function buildSecretsScreen(
     label: "config.secrets.title",
     parent: audienceNavShortId("tenant"),
     screen: "secrets",
-    icon: "key",
+    icon: "lock",
     order: 900,
     ...(access !== undefined && { access }),
   };

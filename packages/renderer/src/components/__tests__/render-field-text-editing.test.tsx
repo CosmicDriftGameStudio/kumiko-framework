@@ -45,8 +45,13 @@ describe("length counter", () => {
     return { text, variant: counter?.getAttribute("data-variant"), issues: issues() };
   };
 
-  test("shows the typed length against the limit", () => {
-    expect(showText(143)).toEqual({ text: "143 / 200", variant: "small", issues: [] });
+  test("stays away below 80 percent of the limit", () => {
+    expect(showText(0).text).toBeUndefined();
+    expect(showText(159).text).toBeUndefined();
+  });
+
+  test("shows the typed length against the limit from 80 percent on", () => {
+    expect(showText(160)).toEqual({ text: "160 / 200", variant: "small", issues: [] });
   });
 
   test("turns into an error over the limit", () => {
@@ -61,7 +66,7 @@ describe("length counter", () => {
     ["a field without a limit", { maxLength: undefined }],
     ["a read-only field", { readOnly: true }],
   ])("is missing for %s", (_name, overrides) => {
-    expect(showText(5, overrides).text).toBeUndefined();
+    expect(showText(190, overrides).text).toBeUndefined();
   });
 });
 

@@ -123,6 +123,8 @@ function DrawnSheet({
     [title, saveLabel],
   );
   const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
+  // A full page with a cross is closed there; a grab bar would promise a sheet to drag.
+  const showsCross = mainButton !== undefined && dismiss === "close";
   const rootStyle =
     Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
   return (
@@ -135,7 +137,7 @@ function DrawnSheet({
     >
       <View style={rootStyle} testID={testID}>
         <KeyboardRoom>
-          <AndroidSheetHandle />
+          {showsCross ? null : <AndroidSheetHandle />}
           <View style={styles.header}>
             {mainButton === undefined ? (
               <View style={styles.side}>

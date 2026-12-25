@@ -198,15 +198,14 @@ describe("on Android", () => {
       />,
     );
     expect(screen.queryByTestId("list-empty-create")).toBeNull();
-    expect(screen.queryByText("New lease")).toBeNull();
-    expect(screen.getByTestId("fab").getAttribute("aria-label")).toBe("New lease");
+    expect(screen.getAllByText("New lease")).toHaveLength(1);
+    expect(screen.getByTestId("fab").textContent).toContain("New lease");
   });
 
-  test("a list arranged by hand has its create action in the bar, off the ends of the rows", () => {
+  test("a list arranged by hand names its create action on the floating button, none in the bar", () => {
     const specs = renderListWithCreate({ hint: undefined, move: async () => true });
-    const create = specs.at(-1)?.buttons?.find((button) => button.key === "create");
-    expect(create).toMatchObject({ label: "New lease", iconKey: "plus" });
-    expect(screen.queryByTestId("fab")).toBeNull();
+    expect(specs.at(-1)?.buttons?.find((button) => button.key === "create")).toBeUndefined();
+    expect(screen.getByTestId("fab").textContent).toContain("New lease");
   });
 
   test("an empty grouped list also leaves its text off the card", () => {

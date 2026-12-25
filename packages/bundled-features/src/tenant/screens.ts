@@ -110,12 +110,12 @@ export function createMembersScreen(options?: {
       {
         field: "createdAt",
         label: i18nKey("tenant.members.col.created"),
-        renderer: { format: "timestamp" },
+        renderer: { format: "date" },
       },
       {
         field: "lastSeenAt",
         label: i18nKey("tenant.members.col.lastActivity"),
-        renderer: { format: "timestamp" },
+        renderer: { format: "date" },
         hideOnNarrow: true,
       },
     ],

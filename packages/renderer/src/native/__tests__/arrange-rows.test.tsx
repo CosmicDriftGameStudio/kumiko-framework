@@ -5,6 +5,7 @@ import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index
 import { act, fireEvent, screen, waitFor, within } from "../../web/__tests__/test-utils.tsx";
 import type { NativeSystemControls } from "../system-controls.ts";
 import {
+  onPlatform,
   recordedHeader,
   renderNative,
   restoreWindowSizeAfterEach,
@@ -106,6 +107,7 @@ function renderBoxes(api: ArrangeApi | undefined, open?: readonly string[]) {
   const header = recordedHeader();
   const view = renderNative(<Boxes api={api} open={open} />, { controls, header });
   return {
+    spec: () => header.specs.at(-1),
     bar: () => header.specs.at(-1)?.leading,
     arrange: (next: ArrangeApi) => view.update(<Boxes api={next} open={open} />),
   };
@@ -217,6 +219,23 @@ describe("a list whose rows can be arranged", () => {
     setWindowSize(TABLET_WIDTH);
     renderBoxes(arrangeApi().api);
     await waitFor(() => expect(shows("row-a-expansion", "row-b-expansion")).toEqual([true, true]));
+  });
+});
+
+describe("an arranged list on Android", () => {
+  onPlatform("android");
+
+  test("opens and closes all rows from the menu of the bar", () => {
+    const { spec } = renderBoxes(arrangeApi().api);
+    const entry = () =>
+      spec()
+        ?.buttons?.find((button) => button.key === "more")
+        ?.menu?.find((item) => item.key === "expand-all");
+    expect(spec()?.leading).toBeUndefined();
+    expect(entry()?.label).toBe("Expand all");
+    act(() => entry()?.onPress());
+    expect(shows("row-a-expansion", "row-b-expansion")).toEqual([true, true]);
+    expect(entry()?.label).toBe("Collapse all");
   });
 });
 

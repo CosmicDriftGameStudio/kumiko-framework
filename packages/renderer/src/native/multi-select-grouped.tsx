@@ -12,6 +12,8 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 
 const MARKER_SIZE = 22;
 const ROW_INSET = 16;
+/** A list up to this many choices is read at a glance; a search field would only push it down. */
+export const GROUPED_SEARCH_MIN_CHOICES = 11;
 
 const groupedStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -63,6 +65,7 @@ const groupedStyles = createThemedStyles((colors) => {
       borderWidth: 2,
       borderColor: colors.mutedForeground,
     },
+    markerSquare: { borderRadius: 4 },
     markerFilled: { borderColor: colors.primary, backgroundColor: colors.primary },
     partial: { width: 10, height: 2, backgroundColor: colors.primaryForeground },
     texts: { flex: 1, gap: 2 },
@@ -79,7 +82,11 @@ function Marker({ state }: { readonly state: GroupState }): ReactNode {
   return (
     <View
       testID={`grouped-marker-${state}`}
-      style={[styles.marker, state === "unchecked" ? undefined : styles.markerFilled]}
+      style={[
+        styles.marker,
+        Platform.OS === "android" && styles.markerSquare,
+        state === "unchecked" ? undefined : styles.markerFilled,
+      ]}
     >
       {state === "checked" ? (
         <ControlSymbol name="check" size={14} color={theme.primaryForeground} />
@@ -142,20 +149,25 @@ export function NativeGroupedSelection({
   const theme = useNativeTheme();
   const t = useTranslation();
   const searchLabel = t("kumiko.list.search-placeholder");
+  const choiceCount = groups.reduce((count, group) => count + 1 + group.members.length, 0);
+  // A query narrows the groups, so the field stays while one is typed.
+  const searchable = query !== "" || choiceCount >= GROUPED_SEARCH_MIN_CHOICES;
   return (
     <View style={styles.root}>
-      <View style={styles.search}>
-        <ControlSymbol name="search" size={18} color={theme.mutedForeground} />
-        <TextInput
-          accessibilityLabel={searchLabel}
-          placeholder={searchLabel}
-          placeholderTextColor={theme.mutedForeground}
-          value={query}
-          onChangeText={onQueryChange}
-          autoCorrect={false}
-          style={styles.searchInput}
-        />
-      </View>
+      {searchable ? (
+        <View style={styles.search}>
+          <ControlSymbol name="search" size={18} color={theme.mutedForeground} />
+          <TextInput
+            accessibilityLabel={searchLabel}
+            placeholder={searchLabel}
+            placeholderTextColor={theme.mutedForeground}
+            value={query}
+            onChangeText={onQueryChange}
+            autoCorrect={false}
+            style={styles.searchInput}
+          />
+        </View>
+      ) : null}
       <View testID={`${id}-grouped`} style={styles.card}>
         {groups.length === 0 ? (
           <Text style={[styles.description, styles.empty]}>{t("kumiko.combobox.empty")}</Text>
@@ -186,7 +198,7 @@ export function NativeGroupedSelection({
                     style={styles.expand}
                   >
                     <ControlSymbol
-                      name={group.expanded ? "chevron-down" : "chevron-right"}
+                      name={group.expanded ? "chevron-up" : "chevron-down"}
                       size={16}
                       color={theme.mutedForeground}
                     />

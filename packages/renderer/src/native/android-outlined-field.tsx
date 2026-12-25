@@ -16,6 +16,7 @@ import {
   Pressable,
   type PressableProps,
   StyleSheet,
+  Text,
   TextInput,
   type TextInputProps,
   View,
@@ -135,11 +136,13 @@ function OutlinedLabel({
   floated,
   progress,
   color,
+  requiredColor,
 }: {
   readonly chrome: FieldChrome;
   readonly floated: boolean;
   readonly progress: Animated.Value;
   readonly color: string;
+  readonly requiredColor: string;
 }): ReactNode {
   const styles = useThemedStyles(outlinedStyles);
   return (
@@ -163,7 +166,8 @@ function OutlinedLabel({
         },
       ]}
     >
-      {chrome.required ? `${chrome.label} *` : chrome.label}
+      {chrome.label}
+      {chrome.required ? <Text style={{ color: requiredColor }}> *</Text> : null}
     </Animated.Text>
   );
 }
@@ -213,7 +217,13 @@ export function AndroidOutlinedField({
   const body = (
     <>
       <View style={styles.content}>{children}</View>
-      <OutlinedLabel chrome={chrome} floated={floated} progress={progress} color={labelColor} />
+      <OutlinedLabel
+        chrome={chrome}
+        floated={floated}
+        progress={progress}
+        color={labelColor}
+        requiredColor={colors.destructive}
+      />
     </>
   );
   return (

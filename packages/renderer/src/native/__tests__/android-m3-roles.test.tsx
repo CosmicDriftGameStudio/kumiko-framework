@@ -47,6 +47,14 @@ describe("the floating action button", () => {
     render(<NativeFab label="Neu" targets={targets} />);
     expect(backgroundOf("fab")).toBe(rgb(COLORS.primary));
   });
+
+  test("a blocked action shows its name and keeps the reason for screen readers", () => {
+    setPlatform("android");
+    const blocked = [{ key: "create", label: "Neu", disabled: true, onPress: () => {} }];
+    render(<NativeFab label="Neu, Limit erreicht" targets={blocked} />);
+    expect(screen.getByTestId("fab").textContent).not.toContain("Limit erreicht");
+    expect(screen.getByTestId("fab").getAttribute("aria-label")).toBe("Neu, Limit erreicht");
+  });
 });
 
 describe("the selected row on Android", () => {

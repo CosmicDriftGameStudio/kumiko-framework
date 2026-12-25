@@ -75,6 +75,8 @@ function typedLengthOf(field: EditFieldViewModel): number {
   return typeof field.value === "string" ? field.value.length : 0;
 }
 
+const LENGTH_COUNTER_VISIBLE_FROM_RATIO = 0.8;
+
 function lengthCounter(
   field: EditFieldViewModel,
   maximum: number | undefined,
@@ -82,6 +84,7 @@ function lengthCounter(
 ): ReactNode {
   if (maximum === undefined) return null;
   const typedLength = typedLengthOf(field);
+  if (typedLength < maximum * LENGTH_COUNTER_VISIBLE_FROM_RATIO) return null;
   return (
     <Text variant={typedLength > maximum ? "error" : "small"}>
       {typedLength} / {maximum}

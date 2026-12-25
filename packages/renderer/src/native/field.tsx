@@ -612,7 +612,12 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
       <FieldLabelContext value={label}>
         {/* The key mounts the control anew when the shape changes. */}
         <View key={shape} ref={groupRef} {...groupProps} style={styles.field}>
-          {labelElement === null ? null : <View style={styles.groupHeader}>{labelElement}</View>}
+          {labelElement === null ? null : (
+            // Material aligns the heading with the outlined fields around it.
+            <View style={Platform.OS === "android" ? undefined : styles.groupHeader}>
+              {labelElement}
+            </View>
+          )}
           {shape === "cards" ? (
             props.children
           ) : (
