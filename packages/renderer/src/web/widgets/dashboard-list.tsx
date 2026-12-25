@@ -17,7 +17,7 @@ import type { DataTableRowAction } from "../../index.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
 import { CallButton } from "../primitives/call-button.tsx";
-import { HintCell, keepsOwnLine } from "../primitives/data-table/hint-cell.tsx";
+import { HintCell } from "../primitives/data-table/hint-cell.tsx";
 import {
   BadgeDetailLine,
   CellIcon,
@@ -742,11 +742,8 @@ function DashboardListPhoneRow({
   if (title.hint !== undefined) {
     const { detailField, ...hint } = title.hint;
     const raw = detailField === undefined ? undefined : row[detailField];
-    // A long text keeps its own single line under the title.
-    if (!keepsOwnLine(title.hint, typeof raw === "string" ? raw : "")) {
-      titleColumn = { ...title, hint };
-      contact = typeof raw === "string" && raw !== "" ? raw : undefined;
-    }
+    titleColumn = { ...title, hint };
+    contact = typeof raw === "string" && raw !== "" ? raw : undefined;
   }
   const contactLine = [contact, number].filter((part) => part !== undefined).join(", ");
   return (

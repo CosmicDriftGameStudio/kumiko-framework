@@ -209,8 +209,6 @@ export type ListColumnCellDisplay = "badge" | "button" | "due";
 
 export type ListColumnHintViewModel = {
   readonly detailField?: string;
-  /** The detail field is a `longText`: the cell keeps it to one line. */
-  readonly detailLongText?: true;
   /** `ListColumnHint.detailPlacement`. */
   readonly detailPlacement?: "below" | "inline";
   /** `ListColumnHint.narrowDetailField`: replaces `detailField` in the phone card. */

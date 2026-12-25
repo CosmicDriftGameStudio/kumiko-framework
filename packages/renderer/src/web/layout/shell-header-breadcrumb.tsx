@@ -154,16 +154,14 @@ export function ShellBreadcrumb({
           href="#"
           className={cn(
             "whitespace-nowrap text-foreground-secondary",
-            parentOnly && "text-[17px] font-semibold text-foreground",
+            parentOnly && "inline-flex items-center gap-1 text-base",
           )}
           onClick={(e) => {
             e.preventDefault();
             nav.navigate({ screenId });
           }}
         >
-          {parentOnly && (
-            <ChevronLeft className="me-0.5 inline size-4 align-text-bottom" aria-hidden="true" />
-          )}
+          {parentOnly && <ChevronLeft className="-ms-1 size-4 shrink-0" aria-hidden="true" />}
           {crumb.label}
         </BreadcrumbLink>
       );

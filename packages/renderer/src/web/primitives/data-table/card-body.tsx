@@ -25,7 +25,6 @@ import {
 } from "../data-table-cell.tsx";
 import { CardLeadingImage } from "../file-thumbnail.tsx";
 import { columnCellPresentationProps } from "./data-cell-props.ts";
-import { keepsOwnLine } from "./hint-cell.tsx";
 import { isDateColumn, RowNote } from "./table-data-cell.tsx";
 import { showFullTextOnHover } from "./table-footer.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
@@ -81,7 +80,7 @@ export function splitCardContact(
     const { detailField, narrowDetailField, ...hint } = title.hint;
     const field = narrowDetailField ?? detailField;
     const detail = field === undefined ? undefined : textValue(row, field);
-    if (field !== undefined && detail !== undefined && !keepsOwnLine(title.hint, detail)) {
+    if (field !== undefined && detail !== undefined && !detail.includes("\n")) {
       parts.push({ field, text: detail });
       title = { ...title, hint };
     }

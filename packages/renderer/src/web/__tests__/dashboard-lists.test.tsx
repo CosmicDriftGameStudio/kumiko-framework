@@ -483,17 +483,6 @@ describe("call list", () => {
     }
   });
 
-  test("a long text detail stays one line with the full text in the tooltip", async () => {
-    showList(
-      [{ field: "company", hint: { detailField: "contact" } }],
-      [{ company: "Acme", contact: "Hello,\n\nwrite back" }],
-      { showHeader: false },
-    );
-    const detail = await screen.findByTitle(/Hello/);
-    expect(detail.textContent).toBe("Hello, write back");
-    expect(detail.className).toContain("truncate");
-  });
-
   test("on a phone a row without header row is a block with a call button", async () => {
     const hint = { detailField: "contact", plainSentence: true } as const;
     showList(

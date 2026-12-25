@@ -120,38 +120,6 @@ function hintDetailOf(
   return hint.detailField === undefined ? undefined : nonEmptyText(row[hint.detailField]);
 }
 
-// Such a detail is never joined with others into one contact line.
-export function keepsOwnLine(hint: ListColumnHintViewModel, detail: string): boolean {
-  return hint.detailLongText === true || detail.includes("\n");
-}
-
-// A long or multi-line detail stays one line; the full text is in the tooltip. `w-0 min-w-full`
-// keeps the unwrapped text from widening its table column.
-function HintDetail({
-  detail,
-  hint,
-  inline,
-}: {
-  readonly detail: string;
-  readonly hint: ListColumnHintViewModel;
-  readonly inline: boolean;
-}): ReactNode {
-  const oneLine = keepsOwnLine(hint, detail);
-  return (
-    <small
-      {...(inline && { "data-hint-detail-inline": "true" })}
-      {...(oneLine && { title: detail })}
-      className={cn(
-        "text-xs text-muted-foreground",
-        inline ? "self-center" : "font-normal",
-        oneLine && (inline ? "min-w-0 truncate" : "w-0 min-w-full truncate"),
-      )}
-    >
-      {oneLine ? detail.replace(/\s+/g, " ").trim() : detail}
-    </small>
-  );
-}
-
 /** "To do" cell: an emphasized sentence in the row tone with an optional muted second line. */
 export function HintCell({
   value,
@@ -182,7 +150,14 @@ export function HintCell({
           <span className="flex h-[1lh] shrink-0 items-center">{leading}</span>
         )}
         <SentenceText text={sentence} className={sentenceClass} onOpen={onOpen} />
-        {inlineDetail && <HintDetail detail={detail} hint={hint} inline />}
+        {inlineDetail && (
+          <small
+            data-hint-detail-inline="true"
+            className="self-center text-xs text-muted-foreground"
+          >
+            {detail}
+          </small>
+        )}
         {reason !== undefined && (
           <ReasonInfoButton
             label={hint.reasonLabel}
@@ -194,7 +169,7 @@ export function HintCell({
         )}
       </span>
       {detail !== undefined && !inlineDetail && (
-        <HintDetail detail={detail} hint={hint} inline={false} />
+        <small className="text-xs font-normal text-muted-foreground">{detail}</small>
       )}
       {reason !== undefined && reasonOpen && !boxInRow && (
         <ReasonBox

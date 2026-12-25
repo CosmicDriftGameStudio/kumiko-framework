@@ -55,6 +55,7 @@ function renderTableBodyContent(m: DataTableModel): ReactNode {
 }
 
 function showsCountFooter(m: DataTableModel): boolean {
+  if (m.pager !== undefined && fitsShortPage(m.pager)) return false;
   return m.fillsHeight && m.hideCountFooter !== true && !m.isEmpty;
 }
 
