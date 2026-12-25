@@ -268,6 +268,15 @@ describe("NavTree search field", () => {
   });
 });
 
+test("the search field stays while its filter hides entries of a menu that got short", () => {
+  const short = schemaOf([link("apex", "Apex")]);
+  const view = mountTree(withSearch(short));
+  search("zzz");
+  view.rerender(navTree(short));
+  search("");
+  expect(shown("Apex")).toEqual(["Apex"]);
+});
+
 describe("NavTree top-level runs", () => {
   const schema = schemaOf([
     link("one", "One"),

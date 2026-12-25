@@ -384,7 +384,6 @@ describe("looking at a link before signing in", () => {
   });
 });
 
-// The user row holds ciphertext here, so the link has to be bound to the decrypted address.
 describe("a link issued to be used on opening", () => {
   async function redirectToken({ id, tenantId }: Account): Promise<string> {
     const result = await stack.dispatcher.write(
@@ -495,6 +494,7 @@ describe("a link issued to be used on opening", () => {
   });
 });
 
+// The user row holds ciphertext here, so the link has to be bound to the decrypted address.
 describe("a mailed link of an account with an encrypted address", () => {
   let kms: InMemoryKmsAdapter;
   beforeEach(() => {

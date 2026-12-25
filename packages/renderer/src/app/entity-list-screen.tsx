@@ -417,12 +417,14 @@ function editScreenForRowMenu({
   editScreen,
   rowTargetScreenId,
   features,
+  userRoles,
 }: {
   readonly allowEdit: boolean | undefined;
   readonly rowActions: readonly ListRowAction[] | undefined;
   readonly editScreen: EntityEditScreenDefinition | undefined;
   readonly rowTargetScreenId: string | undefined;
   readonly features: readonly FeatureSchema[];
+  readonly userRoles: readonly string[] | undefined;
 }): EntityEditScreenDefinition | undefined {
   if (allowEdit === false || editScreen === undefined) return undefined;
   const opener = findRowClickAction(rowActions);
@@ -435,7 +437,7 @@ function editScreenForRowMenu({
   if (hasMenuActions === true || opener?.visible !== undefined || target === undefined) {
     return editScreen;
   }
-  return rowTargetReachesEdit(target, features, editScreen) ? undefined : editScreen;
+  return rowTargetReachesEdit(target, features, editScreen, userRoles) ? undefined : editScreen;
 }
 
 function EntityListBody({
@@ -695,6 +697,7 @@ function EntityListBody({
     editScreen: defaultEditScreen,
     rowTargetScreenId,
     features: appFeatures,
+    userRoles,
   });
   const rowActions = useMemo(
     () =>

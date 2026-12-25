@@ -5,6 +5,7 @@
 // happy-dom's real innerWidth backs the matchMedia query of useIsNarrowViewport, no mock needed.
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { cellOf } from "./_render-list-stage.tsx";
 import { type Column, col, PHONE, type TableProps } from "./_table-stage.tsx";
@@ -92,6 +93,13 @@ describe("card with a phone number", () => {
     await click(call);
     expect(onRowClick).not.toHaveBeenCalled();
     expect(metaOf("u1").textContent).toBe("Send offer");
+  });
+
+  test("an erased value stays out of the contact line", () => {
+    const erased = { ...values, contact: PII_ERASED_SENTINEL };
+    mountTable({ columns, rows: [{ id: "u1", values: erased }] });
+    screen.getByText("Berlin, +49 30 1234");
+    expect(metaOf("u1").textContent).not.toContain(PII_ERASED_SENTINEL);
   });
 
   test("without a number the card keeps its lines", () => {

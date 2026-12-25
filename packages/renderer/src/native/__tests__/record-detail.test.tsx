@@ -22,6 +22,12 @@ describe("record detail blocks native", () => {
     screen.getByRole("link", { name: "+49 40 1234" });
   });
 
+  test("a phone field without any digit is plain text, not a link", () => {
+    render(<NativeRecordNextStep contact={{ phone: "on request" }} />);
+    screen.getByText("on request");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   test("a long entry unfolds and folds again, a short one has no toggle", async () => {
     const user = userEvent.setup();
     render(

@@ -275,7 +275,7 @@ export function NavTree({
             data-kumiko-layout="nav-tree"
             className="flex w-full flex-col gap-3"
           >
-            {needsNavSearch(tree) && (
+            {(filter !== "" || needsNavSearch(tree)) && (
               <div className="relative mb-0 group-data-[collapsible=icon]:hidden">
                 <DrawnSearch
                   aria-hidden="true"

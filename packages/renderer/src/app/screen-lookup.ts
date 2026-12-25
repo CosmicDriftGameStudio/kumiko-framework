@@ -2,6 +2,7 @@ import type { FeatureSchema } from "./feature-schema.ts";
 import { findDetailForScreen } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
+import { screenAccessAllows } from "./screen-access.ts";
 
 type ScreenDef = FeatureSchema["screens"][number];
 
@@ -52,6 +53,7 @@ export function rowTargetReachesEdit(
   rowTargetScreenId: string,
   features: readonly FeatureSchema[],
   editScreen: { readonly id: string; readonly entity: string },
+  userRoles: readonly string[] | undefined,
 ): boolean {
   if (lastSegment(rowTargetScreenId) === lastSegment(editScreen.id)) return true;
   const opensEdit = (action: { readonly kind?: string; readonly screen?: unknown }): boolean =>
@@ -65,6 +67,7 @@ export function rowTargetReachesEdit(
       (screen) =>
         screen.type === "projectionDetail" &&
         lastSegment(screen.id) === lastSegment(rowTargetScreenId) &&
+        screenAccessAllows(screen.access, userRoles) &&
         (screen.detailFor === editScreen.entity ||
           [
             ...(screen.actions ?? []),

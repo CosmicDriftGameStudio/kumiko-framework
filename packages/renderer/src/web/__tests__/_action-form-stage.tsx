@@ -1,6 +1,7 @@
 // Stage for the actionForm tests: form `form` of feature `demo` with recorded submits.
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { FeatureSchema } from "../../index.ts";
+import { requestLeave } from "../../leave-guard.ts";
 import {
   type Answer,
   click,
@@ -51,7 +52,8 @@ export function showForm(form: FormSpec, setup: FormSetup = {}) {
       answers: { ...(record !== undefined && { [load.query]: record }), ...answers },
       nav: {
         searchParams: params,
-        navigate: (...target) => opened.push(target),
+        // Like the real nav, a navigation asks first while a form holds unsaved input.
+        navigate: (...target) => requestLeave(() => opened.push(target)),
         hrefFor: (target) => JSON.stringify(target),
       },
       server: {

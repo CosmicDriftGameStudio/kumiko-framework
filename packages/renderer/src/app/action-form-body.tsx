@@ -10,7 +10,6 @@ import {
 } from "react";
 import { AiAssistPayloadProvider } from "../components/ai-assist-payload.tsx";
 import { RenderEdit } from "../components/render-edit.tsx";
-import { useDraftStorage } from "../context/draft-storage-context.tsx";
 import { useOptionalCurrentUser } from "../current-user.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { FormSnapshot, FormValues, Translate } from "../headless/index.ts";
@@ -372,7 +371,6 @@ function useActionFormLeave(
 ) {
   const nav = useNav();
   const user = useOptionalCurrentUser();
-  const draftStorage = useDraftStorage();
   const insideDrawer = useInsideDrawer();
   const requestDrawerClose = useDrawerCloseRequest();
   const drawerOmitsCancel = useDrawerOmitsFormCancel();
@@ -382,7 +380,7 @@ function useActionFormLeave(
   // cancel would just be submit-without-sending).
   // returnTo wins over the declared target when both are present.
   // In a drawer, Cancel goes through the host's close request, so it confirms unsaved input like ×.
-  const handleCancel = useMemo<(() => void) | undefined>(() => {
+  const onCancel = useMemo<(() => void) | undefined>(() => {
     if (insideDrawer) {
       if (screen.cancelTarget === false) return undefined;
       return drawerOmitsCancel && showCancel !== true ? undefined : requestDrawerClose;
@@ -411,14 +409,6 @@ function useActionFormLeave(
       prefill: initialOverrides ?? handoffValues,
       searchParams: nav.searchParams,
     });
-  const onCancel =
-    handleCancel === undefined
-      ? undefined
-      : (): void => {
-          // In a drawer the host asks first and drops the draft when it closes.
-          if (!insideDrawer && draftKey !== undefined) draftStorage.clearDraftId(draftKey);
-          handleCancel();
-        };
   const mailDraftProps = {
     ...(screen.mailto !== undefined && { mailto: screen.mailto }),
     ...(draftKey !== undefined && { mailtoDraftKey: draftKey }),

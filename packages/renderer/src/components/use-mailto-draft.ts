@@ -43,17 +43,10 @@ function withoutFields(
   return Object.fromEntries(Object.entries(values).filter(([field]) => !names.includes(field)));
 }
 
-function fingerprint(
-  initial: Readonly<Record<string, unknown>>,
-  secretFields: readonly string[],
-): string {
-  return JSON.stringify(withoutFields(initial, secretFields));
-}
-
 /**
  * Keeps the unsent message across a reload of the page, which phones do while the mail app is open.
- * Only edited fields are kept, together with the values the form opened with: a draft made on other
- * values belongs to another record and is dropped.
+ * Only edited fields are kept; the key tells records apart, so values the form opens with may change
+ * (a date prefilled with today) without costing the draft.
  */
 export function useMailtoDraft(
   controller: Pick<FormController<FormValues>, "getSnapshot" | "setValues">,
@@ -62,24 +55,19 @@ export function useMailtoDraft(
   secretFields: readonly string[],
 ): MailtoDraft {
   const storage = useDraftStorage();
-  const [stored] = useState(() => {
-    const draft = readStored(storage, key);
-    const current = fingerprint(controller.getSnapshot().initial, secretFields);
-    return propertyOf(draft, "openedWith") === current ? draft : undefined;
-  });
+  const [stored] = useState(() => readStored(storage, key));
   const [opened, setOpenedState] = useState(() => propertyOf(stored, "opened") === true);
   const openedRef = useRef(opened);
   const wroteRef = useRef(false);
 
   const write = useCallback((): void => {
     if (key === undefined) return;
-    const { changes, initial } = controller.getSnapshot();
+    const { changes } = controller.getSnapshot();
     wroteRef.current = true;
     storage.setDraftId(
       key,
       JSON.stringify({
         values: withoutFields(changes, secretFields),
-        openedWith: fingerprint(initial, secretFields),
         opened: openedRef.current,
       }),
     );

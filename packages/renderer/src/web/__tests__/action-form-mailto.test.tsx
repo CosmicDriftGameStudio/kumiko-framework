@@ -1,5 +1,5 @@
 // An actionForm that fills its text from a query and sends through the mail program.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
@@ -84,7 +84,10 @@ describe("actionForm mailto on a phone", () => {
 });
 
 describe("actionForm mailto draft", () => {
-  afterEach(() => sessionStorage.clear());
+  afterEach(() => {
+    sessionStorage.clear();
+    setSystemTime();
+  });
   const signedIn = (id: string) => ({
     user: { id, email: `${id}@example.org`, displayName: id },
     frame: (view: ReactNode) => (
@@ -130,6 +133,47 @@ describe("actionForm mailto draft", () => {
     act(() => requestLeave(() => view.unmount()));
     await click(await screen.findByTestId("leave-guard-dialog-confirm"));
     await waitFor(() => expect(sessionStorage.length).toBe(0));
+  });
+
+  test("Cancel keeps the text when the user stays and drops it on discard", async () => {
+    const withLeaveDialog = (form: ReactNode) => (
+      <DraftStorageProvider value={createBrowserDraftStorage()}>
+        {form}
+        <LeaveGuardDialog />
+      </DraftStorageProvider>
+    );
+    const cancellable = { ...invite, cancelTarget: "import" };
+    showForm(cancellable, { answers, ...signedIn("u1"), frame: withLeaveDialog });
+    await writeAndOpen();
+    await click(screen.getByTestId("render-edit-mailto-confirm-cancel"));
+    await click(screen.getByTestId("render-edit-cancel"));
+    await click(await screen.findByTestId("leave-guard-dialog-cancel"));
+    expect(JSON.stringify({ ...sessionStorage })).toContain("Hello");
+
+    await click(screen.getByTestId("render-edit-cancel"));
+    await click(await screen.findByTestId("leave-guard-dialog-confirm"));
+    await waitFor(() => expect(sessionStorage.length).toBe(0));
+  });
+
+  test("a date prefilled with today does not cost the draft after midnight", async () => {
+    const dated: FormSpec = {
+      ...invite,
+      fillOnChange: undefined,
+      fields: { ...invite.fields, due: { type: "date" } },
+      layout: {
+        sections: [
+          { fields: ["to", "subject", "body", { field: "due", prefill: { kind: "today" } }] },
+        ],
+      },
+    };
+    setSystemTime(new Date("2026-03-01T12:00:00Z"));
+    const before = showForm(dated, signedIn("u1"));
+    await writeAndOpen();
+    before.unmount();
+
+    setSystemTime(new Date("2026-03-02T12:00:00Z"));
+    showForm(dated, signedIn("u1"));
+    await waitFor(() => expect(inputOf("subject").value).toBe("Hello"));
   });
 
   test("a draft about one record from the URL does not show up on another one", async () => {

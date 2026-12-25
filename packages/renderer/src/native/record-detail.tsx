@@ -69,14 +69,14 @@ export function NativeRecordNextStep({ next, contact, testId }: RecordNextStepPr
       {contact === undefined ? null : (
         <View style={[styles.side, next === undefined ? undefined : styles.divided]}>
           {contact.title === undefined ? null : <Text style={styles.muted}>{contact.title}</Text>}
-          {phone === undefined ? null : (
+          {phone === undefined ? null : href === undefined ? (
+            <Text style={styles.big}>{phone}</Text>
+          ) : (
             <Pressable
               role="link"
               aria-label={phone}
               style={styles.link}
-              onPress={() => {
-                if (href !== undefined) openContactLink(href);
-              }}
+              onPress={() => openContactLink(href)}
             >
               <Text style={styles.big}>{phone}</Text>
             </Pressable>

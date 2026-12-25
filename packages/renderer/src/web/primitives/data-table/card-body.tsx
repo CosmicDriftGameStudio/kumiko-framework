@@ -1,4 +1,5 @@
 import { type cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { Sparkles } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import {
@@ -54,6 +55,8 @@ function joinsContactLine(row: ListRowViewModel, col: ListColumnViewModel): bool
     col.multiline !== true &&
     !isBadgeColumn(col) &&
     !hasCardLink(row, col) &&
+    // An erased value stays in its own cell, which translates the sentinel.
+    row.values[col.field] !== PII_ERASED_SENTINEL &&
     textValue(row, col.field)?.includes("\n") === false
   );
 }

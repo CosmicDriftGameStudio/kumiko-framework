@@ -203,6 +203,12 @@ describe("default edit row action", () => {
       [],
     ],
     ["the detail page names no detailFor", "rent-page", [detailPage(undefined)], ["edit"]],
+    [
+      "the user may not open the detail page",
+      "rent-page",
+      [{ ...detailPage("rent"), access: { roles: ["admin"] } }],
+      ["edit"],
+    ],
   ])("Edit column when %s", async (_why, rowTargetScreenId, extra, expected) => {
     showScreen(listScreen(), {
       data: RENTS,
