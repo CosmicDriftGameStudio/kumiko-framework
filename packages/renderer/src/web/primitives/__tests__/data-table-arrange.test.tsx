@@ -71,7 +71,7 @@ describe("DataTable arranging rows", () => {
     dragTo(grip, 60, 5);
     expect(screen.getByTestId("row-r1").getAttribute("data-arrange-line")).toBe("top");
     expect(screen.getByTestId("row-r2").getAttribute("data-arrange-dragged")).toBe("true");
-    expect(screen.getByRole("status").parentElement?.style.top).toBe("17px");
+    expect(screen.getByRole("status").parentElement?.style.top).toBe("5px");
     expect(move).not.toHaveBeenCalled();
 
     fireEvent.pointerUp(grip, { pointerId: 1, clientY: 5 });
