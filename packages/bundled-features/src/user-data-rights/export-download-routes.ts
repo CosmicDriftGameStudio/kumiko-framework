@@ -1,5 +1,5 @@
 import { UNKNOWN_CLIENT_IP } from "@cosmicdrift/kumiko-framework/api";
-import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
+import { type FeatureRegistrar, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 export function registerExportDownloadRoutes(r: FeatureRegistrar<"user-data-rights">): void {
@@ -65,44 +65,27 @@ export function registerExportDownloadRoutes(r: FeatureRegistrar<"user-data-righ
   //      the browser (see the GET path above). Without this route every
   //      fragment-path download would land in download-attempt with
   //      lastUsedFromIp/UA = null.
-  //   2. /api/query is the reserved dispatcher namespace for
-  //      authenticated writes/queries — an anonymous cross-origin POST
-  //      there isn't guaranteed to be reachable (origin guard).
+  //   2. The link is opened on whatever host the app mails, which need not
+  //      resolve to a tenant. The token alone names the export, so the query
+  //      runs through systemQuery instead of an internal /api/query request,
+  //      which would fail tenant resolution there.
   r.httpRoute({
     method: "POST",
     path: "/user-export/by-token",
     anonymous: true,
-    handler: async (c, { app, clientIp }) => {
-      const url = new URL(c.req.url);
+    handler: async (c, { systemQuery, clientIp }) => {
       const parsedBody = await c.req.json().catch(() => null);
       const token = isPlainObject(parsedBody) ? parsedBody["token"] : undefined;
       if (typeof token !== "string" || token.length === 0) {
         return c.json({ error: "missing_token" }, 400);
       }
       const auditMeta = extractAuditMeta(c.req.raw.headers, clientIp);
-      return app.fetch(
-        new Request(`${url.origin}/api/query`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            type: "user-data-rights:query:download-by-token",
-            payload: { token, auditMeta },
-          }),
-        }),
-        // download-by-token.query.ts's `rateLimit: { per: "ip", limit: 30 }`
-        // resolves the client IP from this internal request's env (2nd
-        // app.fetch arg), same as Bun.serve's socket address — without it,
-        // the resolver has neither a trusted XFF entry (trustedProxyHops
-        // defaults to 0, ignoring headers entirely) nor a socket, so every
-        // fragment-POST download would fall to the shared "unknown" bucket,
-        // turning the per-user 30/min backstop into one global bucket an
-        // attacker can exhaust for everyone. Passing `clientIp`
-        // directly as env — the same server-resolved, trustedProxyHops-
-        // aware value the outer request already trusted — reaches
-        // extractSocketAddress() without going through header/hop-count
-        // logic at all.
-        clientIp,
+      const data = await systemQuery(
+        "user-data-rights:query:download-by-token",
+        { token, auditMeta },
+        SYSTEM_TENANT_ID,
       );
+      return c.json({ data });
     },
   });
 }
