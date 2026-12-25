@@ -136,6 +136,7 @@ describe("MCP sign-in with OAuth", () => {
   test("revoking ends the connection: the access token and the refresh token stop working", async () => {
     const user = await signedInMember(testTenantId(5), "revoke@example.com");
     const tokens = await connect(user);
+    expect(tokens.refresh_token).toBeString();
     expect((await mcp("tools/list", tokens.access_token)).status).toBe(200);
 
     const revoked = await postForm(OAUTH_PATHS.revoke, {
@@ -150,6 +151,9 @@ describe("MCP sign-in with OAuth", () => {
       refresh_token: tokens.refresh_token,
       client_id: CLIENT_ID,
     });
-    expect(refreshed.status).toBe(400);
+    expect(await refreshed.json()).toMatchObject({
+      error: "invalid_grant",
+      error_description: "the refresh token has been revoked",
+    });
   });
 });

@@ -8,8 +8,8 @@ An MCP client such as Claude signs a user in with OAuth instead of a pasted toke
 
 # MCP sign-in with OAuth
 
-Claude, or any other MCP client, connects to your app by sending the user to your sign-in
-page. Nobody creates or pastes a token.
+Claude and Claude Code connect to your app by sending the user to your sign-in page. Nobody
+creates or pastes a token. Other MCP clients need one more option, see [Going live](#going-live).
 
 ## What it shows
 
@@ -85,6 +85,10 @@ Pass the features to `runProdApp` together with `auth`, then add:
   trailing slash) as `issuer` and as `auth.publicOrigin`.
 - **The consent page.** Mount `oauthServerClient()` from `@cosmicdrift/kumiko-oauth-server/web`
   as a client feature after `emailPasswordClient()`. This recipe is server only.
+- **Clients other than Claude.** By default only the redirect addresses of Claude and Claude Code
+  are accepted. For another client pass
+  `allowedRedirectUris: [...CLAUDE_REDIRECT_URIS, "https://<client>/callback"]` to
+  `createOauthServerFeature`; the list replaces the default.
 - **Redis**, and a migration for the new tables.
 - **Encryption for personal fields.** Set `kmsMode: "required"` so they are not stored in
   plain text.
@@ -246,6 +250,7 @@ describe("MCP sign-in with OAuth", () => {
   test("revoking ends the connection: the access token and the refresh token stop working", async () => {
     const user = await signedInMember(testTenantId(5), "revoke@example.com");
     const tokens = await connect(user);
+    expect(tokens.refresh_token).toBeString();
     expect((await mcp("tools/list", tokens.access_token)).status).toBe(200);
 
     const revoked = await postForm(OAUTH_PATHS.revoke, {
@@ -260,7 +265,10 @@ describe("MCP sign-in with OAuth", () => {
       refresh_token: tokens.refresh_token,
       client_id: CLIENT_ID,
     });
-    expect(refreshed.status).toBe(400);
+    expect(await refreshed.json()).toMatchObject({
+      error: "invalid_grant",
+      error_description: "the refresh token has been revoked",
+    });
   });
 });
 ```

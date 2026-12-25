@@ -1,7 +1,7 @@
 # MCP sign-in with OAuth
 
-Claude, or any other MCP client, connects to your app by sending the user to your sign-in
-page. Nobody creates or pastes a token.
+Claude and Claude Code connect to your app by sending the user to your sign-in page. Nobody
+creates or pastes a token. Other MCP clients need one more option, see [Going live](#going-live).
 
 ## What it shows
 
@@ -77,6 +77,10 @@ Pass the features to `runProdApp` together with `auth`, then add:
   trailing slash) as `issuer` and as `auth.publicOrigin`.
 - **The consent page.** Mount `oauthServerClient()` from `@cosmicdrift/kumiko-oauth-server/web`
   as a client feature after `emailPasswordClient()`. This recipe is server only.
+- **Clients other than Claude.** By default only the redirect addresses of Claude and Claude Code
+  are accepted. For another client pass
+  `allowedRedirectUris: [...CLAUDE_REDIRECT_URIS, "https://<client>/callback"]` to
+  `createOauthServerFeature`; the list replaces the default.
 - **Redis**, and a migration for the new tables.
 - **Encryption for personal fields.** Set `kmsMode: "required"` so they are not stored in
   plain text.
