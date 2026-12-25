@@ -14,7 +14,7 @@ Forms: send through the user's mail program, fill fields from a query, a link be
 feature: framework
 type: improvement
 title: actionForm options mailto, fillOnChange and formLink
-detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen. A `mailto` form says under its fields when the message is saved, and copying the text is a frameless button.
+detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen. A `mailto` form says under its fields when the message is saved, and copying the text is a frameless button before the main one.
 -->
 
 <!-- kumiko-changes

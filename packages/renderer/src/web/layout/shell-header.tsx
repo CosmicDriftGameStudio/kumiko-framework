@@ -42,12 +42,31 @@ function useSidebarButtonHiddenOnWide(): boolean {
 
 // styles.css takes the bar away while its slots stay empty. The sidebar button counts as
 // absent when it is not drawn ("always") or only shows on keyboard focus ("wide").
-function quietMode(
-  triggerAbsent: boolean,
-  buttonHiddenOnWide: boolean,
-): "always" | "wide" | undefined {
-  if (triggerAbsent) return "always";
-  return buttonHiddenOnWide ? "wide" : undefined;
+function quietMode(bar: {
+  readonly holdsNothing: boolean;
+  readonly navInBar: boolean;
+  readonly focused: boolean;
+  readonly plainNav: boolean;
+  readonly buttonHiddenOnWide: boolean;
+}): "always" | "wide" | undefined {
+  if (!bar.holdsNothing) return undefined;
+  if (bar.navInBar || (bar.focused && !bar.plainNav)) return "always";
+  return bar.buttonHiddenOnWide ? "wide" : undefined;
+}
+
+// Schema screens carry their short id; a notification target is the qualified one.
+function useAllScreenQns(features: AppSchema["features"]): ReadonlySet<string> {
+  return useMemo(
+    () =>
+      new Set(
+        features.flatMap((f) =>
+          f.screens.map((s) =>
+            s.id.includes(":screen:") ? s.id : `${f.featureName}:screen:${s.id}`,
+          ),
+        ),
+      ),
+    [features],
+  );
 }
 
 export function ShellHeader({
@@ -74,18 +93,7 @@ export function ShellHeader({
   const focused = useShellFocused();
   const plainNav = useShellNavStyle() === "plain";
   const appSchema = toAppSchema(schema);
-  // Schema screens carry their short id; a notification target is the qualified one.
-  const allScreenQns = useMemo(
-    () =>
-      new Set(
-        appSchema.features.flatMap((f) =>
-          f.screens.map((s) =>
-            s.id.includes(":screen:") ? s.id : `${f.featureName}:screen:${s.id}`,
-          ),
-        ),
-      ),
-    [appSchema.features],
-  );
+  const allScreenQns = useAllScreenQns(appSchema.features);
   const hasInAppChannel = appSchema.features.some(
     (feature) => feature.featureName === IN_APP_NOTIFICATION_FEATURE,
   );
@@ -107,8 +115,7 @@ export function ShellHeader({
     slot?.title === undefined &&
     !showsBell &&
     (slot?.overflowItems?.length ?? 0) === 0;
-  const triggerAbsent = navInBar || (focused && !plainNav);
-  const quiet = holdsNothing ? quietMode(triggerAbsent, buttonHiddenOnWide) : undefined;
+  const quiet = quietMode({ holdsNothing, navInBar, focused, plainNav, buttonHiddenOnWide });
 
   return (
     <header
