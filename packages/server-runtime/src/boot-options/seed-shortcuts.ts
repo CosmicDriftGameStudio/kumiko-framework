@@ -1,6 +1,7 @@
 import { AuthHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import {
   ensureBootstrapAdminRoles,
+  type OutdatedProbeAccount,
   type SeedAdminOptions,
   seedAdminGuarded,
   seedBootstrapAdmin,
@@ -12,7 +13,6 @@ import {
   RELEASE_PROBE_EMAIL_ENV,
   RELEASE_PROBE_PASSWORD_ENV,
 } from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
-import { hashPassword } from "@cosmicdrift/kumiko-bundled-features/shared";
 import { UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
@@ -294,19 +294,12 @@ function causeOf(error: unknown): string {
   return errorCodeOf(error) ?? (error instanceof Error ? error.name : "unknown");
 }
 
-function replaceProbePassword(
-  account: { readonly id: string; readonly version: number },
-  password: string,
-): SeedFollowUp {
+function replaceProbePassword({ id, version, passwordHash }: OutdatedProbeAccount): SeedFollowUp {
   return async ({ dispatcher }) => {
     try {
       const result = await dispatcher.write(
         UserHandlers.update,
-        {
-          id: account.id,
-          version: account.version,
-          changes: { passwordHash: await hashPassword(password) },
-        },
+        { id, version, changes: { passwordHash } },
         createSystemUser(SYSTEM_TENANT_ID),
       );
       if (result.isSuccess) return;
@@ -346,7 +339,7 @@ function buildReleaseProbeSeed(
   return async (db) => {
     try {
       const outdated = await seedReleaseProbeAccount(db, admin);
-      return outdated && replaceProbePassword(outdated, account.password);
+      return outdated && replaceProbePassword(outdated);
     } catch (error) {
       // The boot waits for the database and runs the seeds again.
       if (isTransientConnectionError(error)) throw error;

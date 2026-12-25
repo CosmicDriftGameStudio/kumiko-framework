@@ -598,6 +598,13 @@ async function isOwnProbeAccount(
   );
 }
 
+export type OutdatedProbeAccount = {
+  readonly id: string;
+  readonly version: number;
+  /** Hash of the configured password, to replace the stored one with. */
+  readonly passwordHash: string;
+};
+
 /**
  * Boot seed for the account a post-deploy check signs in with. A foreign account holding the email
  * stays untouched. Returns the account when its stored password differs from the given one; the
@@ -606,7 +613,7 @@ async function isOwnProbeAccount(
 export async function seedReleaseProbeAccount(
   db: DbRunner,
   options: SeedAdminOptions & { readonly password: string },
-): Promise<{ readonly id: string; readonly version: number } | undefined> {
+): Promise<OutdatedProbeAccount | undefined> {
   const existing = await findExistingUserRowForEmail(db, options.email);
   if (existing && !(await isOwnProbeAccount(db, existing, options))) {
     log.warn(
@@ -617,7 +624,11 @@ export async function seedReleaseProbeAccount(
   const { id } = await seedAdminGuarded(db, options, () => true);
   const row = await fetchOne(db, userTable, { id });
   if (await matchesStoredPassword(row, options.password)) return undefined;
-  return { id, version: Number(row?.["version"]) };
+  return {
+    id,
+    version: Number(row?.["version"]),
+    passwordHash: await hashPassword(options.password),
+  };
 }
 
 /**
