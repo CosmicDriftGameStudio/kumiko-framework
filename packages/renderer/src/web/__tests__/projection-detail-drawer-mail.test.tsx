@@ -2,6 +2,7 @@
 
 import { afterEach, expect, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { cleanup } from "@testing-library/react";
 import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { createBrowserDraftStorage } from "../app/draft-storage.ts";
 import {
@@ -17,13 +18,19 @@ import { click, inputOf, screen, typeInto, waitFor } from "./test-utils.tsx";
 
 const LIST_QUERY = "shop:query:order:list";
 const drawer = { kind: "drawer" as const, label: "Write", screen: "mail-form" };
-const open = { ...drawer, id: "open", screen: "order-detail", rowClick: true } as const;
+const open = {
+  ...drawer,
+  id: "open",
+  screen: "order-detail",
+  rowClick: true,
+  width: "popup",
+} as const;
 const orderList: ScreenDefinition = {
   id: "order-list",
   type: "projectionList",
   query: LIST_QUERY,
   columns: [{ field: "title", label: "Title" }],
-  rowActions: [{ ...open, width: "popup" }],
+  rowActions: [open],
 };
 const mailForm: ScreenDefinition = {
   id: "mail-form",
@@ -36,7 +43,8 @@ const mailForm: ScreenDefinition = {
 const details = { id: "details", title: "Details", fields: ["state"] };
 
 async function openRecord(id: string, detail: DetailOverrides) {
-  const page = showDetail(
+  cleanup();
+  showDetail(
     { idParam: "orderId", sections: [details], ...detail },
     {
       from: orderList,
@@ -54,7 +62,6 @@ async function openRecord(id: string, detail: DetailOverrides) {
   );
   await click(await screen.findByText(`Order ${id}`));
   await screen.findByTestId("toolbar-drawer-open");
-  return page;
 }
 async function openMail(testId: string): Promise<HTMLInputElement> {
   await click(await screen.findByTestId(testId));
@@ -66,16 +73,14 @@ afterEach(() => sessionStorage.clear());
 
 test("stays with its record, also after a reload", async () => {
   const detail = { actions: [{ ...drawer, id: "write" }] };
-  const first = await openRecord("o-1", detail);
+  await openRecord("o-1", detail);
   await openMail("render-edit-action-write");
   typeInto("subject", "For one");
-  first.unmount();
 
-  const other = await openRecord("o-2", detail);
+  await openRecord("o-2", detail);
   await screen.findByTestId("field-value-state");
   expect(screen.queryByTestId("toolbar-drawer-write")).toBeNull();
   expect((await openMail("render-edit-action-write")).value).toBe("");
-  other.unmount();
 
   await openRecord("o-1", detail);
   await waitFor(() => expect(inputOf("subject").value).toBe("For one"));
