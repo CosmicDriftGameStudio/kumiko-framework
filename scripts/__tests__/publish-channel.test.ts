@@ -238,24 +238,20 @@ describe("publish-with-oidc.sh dist-tag channel", () => {
     expect(publishCalls(npmCalls)).toHaveLength(1);
   });
 
-  // The registry points `latest` at a package's first-ever version whatever tag
-  // the publish names, so a canary must never be that first version.
-  test("next skips a package that has never been released", () => {
-    const { exitCode, stderr, npmCalls } = runPublish(CANARY, ["next"], {
+  test("next publishes a package that has never been released", () => {
+    const { exitCode, npmCalls } = runPublish(CANARY, ["next"], {
       ...ON_REGISTRY,
       STUB_UNRELEASED_NAMES: "@cosmicdrift/kumiko-framework",
     });
 
     expect(exitCode).toBe(0);
     const publishes = publishCalls(npmCalls);
-    expect(publishes).toHaveLength(1);
-    expect(publishes[0]).toContain("cosmicdrift-kumiko-types-");
-    expect(stderr).toContain("[skip] @cosmicdrift/kumiko-framework");
-    expect(stderr).toContain("::warning::@cosmicdrift/kumiko-framework has no release on npm yet");
+    expect(publishes).toHaveLength(2);
+    expect(publishes.join("\n")).toContain("cosmicdrift-kumiko-framework-");
+    for (const call of publishes) expect(call).toEndWith("--tag next");
   });
 
-  // Reading an outage as "never released" would skip the package while the other
-  // canaries pin it to a version that never reaches the registry.
+  // An outage is not proof that the package is new.
   test("next fails a package whose registry lookup errors without E404", () => {
     const { exitCode, stderr, npmCalls } = runPublish(CANARY, ["next"], {
       ...ON_REGISTRY,
@@ -334,6 +330,27 @@ describe("publish-with-oidc.sh never moves latest backwards", () => {
 
   test("an older version that is not on npm yet is refused before any publish", () => {
     const { exitCode, stderr, npmCalls } = runPublish("0.430.0", [], { STUB_LATEST: "0.430.1" });
+
+    expect(exitCode).toBe(1);
+    expect(publishCalls(npmCalls)).toEqual([]);
+    expect(stderr).toContain("(npm latest is newer)");
+  });
+
+  test("a release is published over its own canary on latest", () => {
+    const { exitCode, npmCalls } = runPublish("0.431.0", [], {
+      STUB_LATEST: "0.431.0-next-20261228101010-abcdef1",
+    });
+
+    expect(exitCode).toBe(0);
+    const publishes = publishCalls(npmCalls);
+    expect(publishes).toHaveLength(2);
+    for (const call of publishes) expect(call).toEndWith("--tag latest");
+  });
+
+  test("a canary of a later version on latest still counts as ahead", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.431.0", [], {
+      STUB_LATEST: "0.432.0-next-20261228101010-abcdef1",
+    });
 
     expect(exitCode).toBe(1);
     expect(publishCalls(npmCalls)).toEqual([]);

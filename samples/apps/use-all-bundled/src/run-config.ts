@@ -14,6 +14,29 @@
 // (subscription-stripe, channel-email, …). Those stubs are only for
 // boot-validation — no real transport/provider call happens.
 
+import {
+  aiAgentAttachmentsTenantDataFeature,
+  aiAgentAttachmentsUserDataFeature,
+  aiAgentTenantDataFeature,
+  aiAgentUserDataFeature,
+  createAiAgentAttachmentsFeature,
+  createAiAgentFeature,
+} from "@cosmicdrift/kumiko-ai-agent";
+import { createAiAgentEditFeature } from "@cosmicdrift/kumiko-ai-agent/edit";
+import { createTemplateImportFeature } from "@cosmicdrift/kumiko-ai-agent/template-import";
+import { createTemplateRecordPreviewFeature } from "@cosmicdrift/kumiko-ai-agent/template-preview";
+import {
+  aiFoundationTenantDataFeature,
+  createAiFoundationFeature,
+} from "@cosmicdrift/kumiko-ai-foundation";
+import {
+  aiPipelineTenantDataFeature,
+  createAiPipelineFeature,
+} from "@cosmicdrift/kumiko-ai-pipeline";
+import { aiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic";
+import { aiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";
+import { aiExtractFeature } from "@cosmicdrift/kumiko-ai-tasks/extract";
+import { aiTriageFeature } from "@cosmicdrift/kumiko-ai-tasks/triage";
 import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-features/account-security";
 import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell";
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
@@ -117,6 +140,15 @@ import {
 import { createDocumentDesignerFeature } from "@cosmicdrift/kumiko-document-designer";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
+import {
+  createOauthServerFeature,
+  createPatMcpTokenPort,
+  oauthUserDataFeature,
+} from "@cosmicdrift/kumiko-oauth-server";
+import {
+  createPromptStoreFeature,
+  promptStoreUserDataFeature,
+} from "@cosmicdrift/kumiko-prompt-store";
 import { ADMIN_NAV_QN, ADMIN_NAV_WORKSPACES, adminNavFeature } from "./app/admin-nav-feature";
 import { DEV_TENANT_ID } from "./app/auth-constants";
 import { CAP_OVERVIEW_CAPS } from "./app/cap-overview-caps";
@@ -513,6 +545,33 @@ export const APP_FEATURES = [
   createDocumentIngestFoundationFeature(),
   createAgentToolsFeature(),
   createMcpServerFeature(),
+  // AI packages. The pipeline has no steps here: step specs are app code.
+  createAiFoundationFeature(),
+  aiFoundationTenantDataFeature,
+  aiProviderAnthropicFeature,
+  aiProviderOpenAICompatFeature,
+  createPromptStoreFeature(),
+  promptStoreUserDataFeature,
+  createAiPipelineFeature([]),
+  aiPipelineTenantDataFeature,
+  aiExtractFeature,
+  aiTriageFeature,
+  createAiAgentFeature({ editEnabled: true }),
+  aiAgentTenantDataFeature,
+  aiAgentUserDataFeature,
+  createAiAgentEditFeature(),
+  createAiAgentAttachmentsFeature(),
+  aiAgentAttachmentsTenantDataFeature,
+  aiAgentAttachmentsUserDataFeature,
+  createTemplateRecordPreviewFeature(),
+  createTemplateImportFeature(),
+  // OAuth sign-in for MCP clients; the issued tokens are personal access tokens of kind mcp.
+  createOauthServerFeature({
+    issuer: SAMPLE_APP_ORIGIN,
+    scopes: ["pages:read", "pages:write"],
+    mcpTokens: createPatMcpTokenPort(),
+  }),
+  oauthUserDataFeature,
 ] as const;
 
 // runProdApp / runDevApp mount feature-toggles themselves with `featureToggles: true`

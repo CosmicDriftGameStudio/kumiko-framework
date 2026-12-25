@@ -1,0 +1,81 @@
+{
+  "name": "@cosmicdrift/kumiko-ai-foundation",
+  "version": "0.430.0",
+  "description": "AI-Foundation — provider abstraction, AI connections and metering for the AI feature packages",
+  "license": "MIT",
+  "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
+  "type": "module",
+  "kumiko": {
+    "runtime": "runtime",
+    "bunOnlyExports": [
+      "./testing"
+    ]
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./ai-calls": {
+      "types": "./src/ai-calls.ts",
+      "default": "./src/ai-calls.ts"
+    },
+    "./web": {
+      "types": "./src/web.ts",
+      "default": "./src/web.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "default": "./src/testing.ts"
+    }
+  },
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-types": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-dev-server": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CosmicDriftGameStudio/kumiko-framework.git",
+    "directory": "packages/ai-foundation"
+  },
+  "homepage": "https://kumiko.rocks",
+  "bugs": {
+    "url": "https://github.com/CosmicDriftGameStudio/kumiko-framework/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./ai-calls": {
+        "types": "./dist/ai-calls.d.ts",
+        "default": "./dist/ai-calls.js"
+      },
+      "./web": {
+        "types": "./dist/web.d.ts",
+        "default": "./dist/web.js"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "src/changes.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

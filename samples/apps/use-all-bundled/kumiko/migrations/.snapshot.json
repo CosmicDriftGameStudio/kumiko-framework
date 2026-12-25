@@ -1,7 +1,1196 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-21T23:04:38.029Z",
+  "generatedAt": "2026-12-25T02:19:07.472Z",
   "tables": [
+    {
+      "tableName": "ai_agent_attachments",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "conversation_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "file",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "file_name",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "mime_type",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "size",
+          "pgType": "integer",
+          "notNull": true
+        },
+        {
+          "name": "author_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_agent_attachments_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_agent_attachments_file_idx",
+          "columns": ["file"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["fileName"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_agent_conversations",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "conversation_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "title",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "origin",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "last_activity_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_agent_conversations_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_agent_conversations_tenant_conv_uniq",
+          "columns": ["tenant_id", "conversation_id"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["title"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_agent_permissions",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "handler_qn",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "scope",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "owner_user_id",
+          "pgType": "text",
+          "notNull": true,
+          "defaultSql": "''"
+        },
+        {
+          "name": "decision",
+          "pgType": "text",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_agent_permissions_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_agent_permissions_tenant_scope_owner_handler_uniq",
+          "columns": ["tenant_id", "scope", "owner_user_id", "handler_qn"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_agent_tool_calls",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "conversation_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "run_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "tool_call_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "tool_name",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "handler_qn",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "outcome",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "approval",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "approval_risk",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "approval_rule_scope",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "provider_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "model",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_agent_tool_calls_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_agent_tool_calls_tenant_run_call_uniq",
+          "columns": ["tenant_id", "run_id", "tool_call_id"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_agent_turns",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "conversation_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "seq",
+          "pgType": "integer",
+          "notNull": true
+        },
+        {
+          "name": "role",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "payload",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "author_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "answers_turn_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "run_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_agent_turns_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_agent_turns_tenant_conv_seq_uniq",
+          "columns": ["tenant_id", "conversation_id", "seq"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["payload"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_connections",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "name",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "endpoint",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "api_key",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "provider_routing",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "require_eu_zdr",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "status",
+          "pgType": "text",
+          "notNull": true,
+          "defaultSql": "'unchecked'"
+        },
+        {
+          "name": "model_count",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "models_refreshed_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_connections_tenant_id_idx",
+          "columns": ["tenant_id"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["apiKey"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_goldens",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "step_key",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "input",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "expected_output",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "description",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_goldens_tenant_id_idx",
+          "columns": ["tenant_id"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["input", "expectedOutput"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_model_catalogs",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "connection_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "models",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "refreshed_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "model_count",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "status",
+          "pgType": "text",
+          "notNull": true,
+          "defaultSql": "'unchecked'"
+        },
+        {
+          "name": "error_reason",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_model_catalogs_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_model_catalogs_tenant_connection_uniq",
+          "columns": ["tenant_id", "connection_id"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "systemRowsReadable": true,
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_openai_compat_model_profiles",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modality",
+          "pgType": "text",
+          "notNull": true,
+          "defaultSql": "'text'"
+        },
+        {
+          "name": "model",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "connection_id",
+          "pgType": "uuid",
+          "notNull": false
+        },
+        {
+          "name": "efforts",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'[]'::jsonb"
+        },
+        {
+          "name": "max_output_tokens",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "16000"
+        },
+        {
+          "name": "input_mime_types",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'[]'::jsonb"
+        },
+        {
+          "name": "tool_use",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "true"
+        },
+        {
+          "name": "forced_tool_choice",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "true"
+        },
+        {
+          "name": "reasoning_api",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "audio_input_mime_types",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'[]'::jsonb"
+        },
+        {
+          "name": "streaming",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "voices",
+          "pgType": "text",
+          "notNull": false,
+          "defaultSql": "''"
+        },
+        {
+          "name": "output_formats",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'[]'::jsonb"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_openai_compat_model_profiles_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_openai_compat_model_profiles_connection_id_idx",
+          "columns": ["connection_id"]
+        },
+        {
+          "name": "ai_openai_compat_model_profiles_tenant_modality_model_uniq",
+          "columns": ["tenant_id", "modality", "model"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_prompt_template_versions",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "prompt_key",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "revision",
+          "pgType": "integer",
+          "notNull": true
+        },
+        {
+          "name": "content",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "note",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "provider_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "model",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "effort",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "max_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "model_settings_set_by_system_admin",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "author_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_prompt_template_versions_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_prompt_template_versions_tenant_key_revision_uniq",
+          "columns": ["tenant_id", "prompt_key", "revision"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_step_policy_revisions",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "step_key",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "revision",
+          "pgType": "integer",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "enabled",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "params",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "note",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_step_policy_revisions_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_step_policy_revisions_tenant_step_revision_uniq",
+          "columns": ["tenant_id", "step_key", "revision"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "ai_trial_runs",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "ran_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "step_key",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "golden_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "record_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "example_label",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "variant",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "prompt_override",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "connection_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "model",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "input",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "output",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "expected_output",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "verdict",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "cost_usd",
+          "pgType": "double precision",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_trial_runs_tenant_id_idx",
+          "columns": ["tenant_id"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["input", "output", "expectedOutput"],
+      "entityEventVersion": 1
+    },
     {
       "tableName": "file_refs",
       "columns": [
@@ -213,6 +1402,174 @@
         }
       ],
       "source": "unmanaged"
+    },
+    {
+      "tableName": "read_ai_calls",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "run_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "handler_name",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "provider_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "requested_model",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "responded_model",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "model",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "prompt_version",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "stop_reason",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "requested_effort",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "applied_effort",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "input_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "output_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "cache_creation_input_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "cache_read_input_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "requested_max_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "applied_max_tokens",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "usage_estimated",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "streamed",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "reported_cost_usd",
+          "pgType": "double precision",
+          "notNull": false
+        },
+        {
+          "name": "cost_usd",
+          "pgType": "double precision",
+          "notNull": false
+        },
+        {
+          "name": "malformed",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_ai_calls_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ai_calls_tenant_created_idx",
+          "columns": ["tenant_id", "created_at"]
+        }
+      ],
+      "source": "managed"
     },
     {
       "tableName": "read_broadcasts",
@@ -7961,6 +9318,240 @@
       "source": "unmanaged"
     },
     {
+      "tableName": "store_oauth_codes",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "code_hash",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "client_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "redirect_uri",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "code_challenge",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "scopes",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "expires_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "used_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "pat_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_oauth_codes_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "store_oauth_codes_hash_unique",
+          "columns": ["code_hash"],
+          "unique": true
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
+      "tableName": "store_oauth_refresh_tokens",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "token_hash",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "pat_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "access_token_hash",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "client_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "scopes",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "last_used_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "connection_expires_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "used_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "revoked_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "successor_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_oauth_refresh_tokens_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "store_oauth_refresh_tokens_hash_unique",
+          "columns": ["token_hash"],
+          "unique": true
+        },
+        {
+          "name": "store_oauth_refresh_tokens_pat_id_idx",
+          "columns": ["pat_id"]
+        },
+        {
+          "name": "store_oauth_refresh_tokens_access_token_hash_idx",
+          "columns": ["access_token_hash"]
+        },
+        {
+          "name": "store_oauth_refresh_tokens_user_id_idx",
+          "columns": ["user_id"]
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
       "tableName": "store_tenant_inactivity_state",
       "columns": [
         {
@@ -8367,6 +9958,157 @@
     }
   ],
   "rowLevelSecurity": {
+    "ai_agent_attachments": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_agent_conversations": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_agent_permissions": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_agent_tool_calls": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_agent_turns": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_connections": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_goldens": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_model_catalogs": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        },
+        {
+          "name": "kumiko_system_tenant_read",
+          "command": "SELECT",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = '00000000-0000-4000-8000-000000000000'::uuid AND NULLIF(current_setting('kumiko.tenant_id', true), '') IS NOT NULL"
+        }
+      ]
+    },
+    "ai_openai_compat_model_profiles": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_prompt_template_versions": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_step_policy_revisions": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "ai_trial_runs": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "file_refs": {
       "policies": [
         {
@@ -8380,6 +10122,18 @@
       ]
     },
     "in_app_messages": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_ai_calls": {
       "policies": [
         {
           "name": "kumiko_tenant_isolation",
@@ -9355,6 +11109,30 @@
         }
       ]
     },
+    "store_oauth_codes": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "store_oauth_refresh_tokens": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "store_tenant_inactivity_state": {
       "policies": [
         {
@@ -9521,6 +11299,10 @@
       "version": 1,
       "fingerprint": "98d540571be0a8a070e6200c0e9806fab8f35274f112695681fbd069e59de9fb"
     },
+    "files:event:file-purged": {
+      "version": 1,
+      "fingerprint": "d0aa3fdb1b3397539cee46ba76fedb3d337d267f560358baa73b70e8b4f8114a"
+    },
     "inbound-mail-foundation:event:inbound-message-content-fetched": {
       "version": 4,
       "fingerprint": "f26f8196f737c783b808a396bacad6891b4235cb2566f2952d6a21fdf634078c"
@@ -9588,6 +11370,14 @@
     "letter-foundation:event:submitting": {
       "version": 1,
       "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "oauth:event:connection-ended": {
+      "version": 1,
+      "fingerprint": "65b8b7c0478053e3ea025ed910d5be24841285fae26a6b83cae776b9ff7cbb3c"
+    },
+    "oauth:event:connection-granted": {
+      "version": 1,
+      "fingerprint": "fae6992b38e616431b528efb98720c640c3a0c3ef8ae63fbd7b0768f5ebf8b1d"
     },
     "personal-access-tokens:event:pat-issued": {
       "version": 2,

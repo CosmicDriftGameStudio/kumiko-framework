@@ -71,6 +71,54 @@
       ],
       "@cosmicdrift/kumiko-locale-it/*": [
         "./packages/locale-it/src/*"
+      ],
+      "@cosmicdrift/kumiko-ai-foundation": [
+        "./packages/ai-foundation/src"
+      ],
+      "@cosmicdrift/kumiko-ai-foundation/*": [
+        "./packages/ai-foundation/src/*"
+      ],
+      "@cosmicdrift/kumiko-ai-agent": [
+        "./packages/ai-agent/src"
+      ],
+      "@cosmicdrift/kumiko-ai-agent/*": [
+        "./packages/ai-agent/src/*"
+      ],
+      "@cosmicdrift/kumiko-ai-tasks": [
+        "./packages/ai-tasks/src"
+      ],
+      "@cosmicdrift/kumiko-ai-tasks/*": [
+        "./packages/ai-tasks/src/*"
+      ],
+      "@cosmicdrift/kumiko-ai-pipeline": [
+        "./packages/ai-pipeline/src"
+      ],
+      "@cosmicdrift/kumiko-ai-pipeline/*": [
+        "./packages/ai-pipeline/src/*"
+      ],
+      "@cosmicdrift/kumiko-ai-provider-anthropic": [
+        "./packages/ai-provider-anthropic/src"
+      ],
+      "@cosmicdrift/kumiko-ai-provider-anthropic/*": [
+        "./packages/ai-provider-anthropic/src/*"
+      ],
+      "@cosmicdrift/kumiko-ai-provider-openai-compat": [
+        "./packages/ai-provider-openai-compat/src"
+      ],
+      "@cosmicdrift/kumiko-ai-provider-openai-compat/*": [
+        "./packages/ai-provider-openai-compat/src/*"
+      ],
+      "@cosmicdrift/kumiko-prompt-store": [
+        "./packages/prompt-store/src"
+      ],
+      "@cosmicdrift/kumiko-prompt-store/*": [
+        "./packages/prompt-store/src/*"
+      ],
+      "@cosmicdrift/kumiko-oauth-server": [
+        "./packages/oauth-server/src"
+      ],
+      "@cosmicdrift/kumiko-oauth-server/*": [
+        "./packages/oauth-server/src/*"
       ]
     },
     "types": [
@@ -143,6 +191,30 @@
     },
     {
       "path": "./packages/feature-ast"
+    },
+    {
+      "path": "./packages/ai-foundation"
+    },
+    {
+      "path": "./packages/ai-agent"
+    },
+    {
+      "path": "./packages/ai-tasks"
+    },
+    {
+      "path": "./packages/ai-pipeline"
+    },
+    {
+      "path": "./packages/ai-provider-anthropic"
+    },
+    {
+      "path": "./packages/ai-provider-openai-compat"
+    },
+    {
+      "path": "./packages/prompt-store"
+    },
+    {
+      "path": "./packages/oauth-server"
     },
     {
       "path": "./apps/puppeteer-service"

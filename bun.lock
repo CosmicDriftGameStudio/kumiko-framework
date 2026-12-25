@@ -39,6 +39,101 @@
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
       },
     },
+    "packages/ai-agent": {
+      "name": "@cosmicdrift/kumiko-ai-agent",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
+        "react": "^19.3.1",
+        "sharp": "^0.35.6",
+        "uuid": "^14.0.3",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-document-designer": "workspace:*",
+        "@testing-library/dom": "^10.4.2",
+        "@testing-library/react": "^16.3.3",
+      },
+      "peerDependencies": {
+        "@cosmicdrift/kumiko-document-designer": "workspace:*",
+      },
+      "optionalPeers": [
+        "@cosmicdrift/kumiko-document-designer",
+      ],
+    },
+    "packages/ai-foundation": {
+      "name": "@cosmicdrift/kumiko-ai-foundation",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-dev-server": "workspace:*",
+      },
+    },
+    "packages/ai-pipeline": {
+      "name": "@cosmicdrift/kumiko-ai-pipeline",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
+        "react": "^19.3.1",
+        "uuid": "^14.0.3",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+        "@testing-library/dom": "^10.4.2",
+        "@testing-library/react": "^16.3.3",
+        "react-dom": "^19.3.1",
+      },
+    },
+    "packages/ai-provider-anthropic": {
+      "name": "@cosmicdrift/kumiko-ai-provider-anthropic",
+      "version": "0.430.0",
+      "dependencies": {
+        "@anthropic-ai/sdk": "^0.137.0",
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "zod": "^4.6.7",
+      },
+    },
+    "packages/ai-provider-openai-compat": {
+      "name": "@cosmicdrift/kumiko-ai-provider-openai-compat",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "zod": "^4.6.7",
+      },
+    },
+    "packages/ai-tasks": {
+      "name": "@cosmicdrift/kumiko-ai-tasks",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "zod": "^4.6.7",
+      },
+    },
     "packages/bundled-features": {
       "name": "@cosmicdrift/kumiko-bundled-features",
       "version": "0.430.0",
@@ -287,6 +382,45 @@
       "version": "0.430.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+    },
+    "packages/oauth-server": {
+      "name": "@cosmicdrift/kumiko-oauth-server",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
+        "hono": "^4.13.27",
+        "react": "^19.3.1",
+        "uuid": "^14.0.3",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@testing-library/dom": "^10.4.2",
+        "@testing-library/react": "^16.3.3",
+        "react-dom": "^19.3.1",
+      },
+    },
+    "packages/prompt-store": {
+      "name": "@cosmicdrift/kumiko-prompt-store",
+      "version": "0.430.0",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "react": "^19.3.1",
+        "uuid": "^14.0.3",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
+        "@testing-library/dom": "^10.4.2",
+        "@testing-library/react": "^16.3.3",
+        "react-dom": "^19.3.1",
       },
     },
     "packages/renderer": {
@@ -549,6 +683,12 @@
     "samples/apps/use-all-bundled": {
       "name": "@cosmicdrift/kumiko-sample-use-all-bundled",
       "dependencies": {
+        "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-pipeline": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-anthropic": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
+        "@cosmicdrift/kumiko-ai-tasks": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-dev-server": "workspace:*",
         "@cosmicdrift/kumiko-document-designer": "workspace:*",
@@ -557,6 +697,8 @@
         "@cosmicdrift/kumiko-locale-es": "workspace:*",
         "@cosmicdrift/kumiko-locale-fr": "workspace:*",
         "@cosmicdrift/kumiko-locale-it": "workspace:*",
+        "@cosmicdrift/kumiko-oauth-server": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
         "@cosmicdrift/kumiko-renderer": "workspace:*",
         "@cosmicdrift/kumiko-server-runtime": "workspace:*",
         "@cosmicdrift/kumiko-types": "workspace:*",
@@ -603,6 +745,40 @@
       },
       "devDependencies": {
         "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/ai-agent-basic": {
+      "name": "@cosmicdrift/kumiko-sample-ai-agent-basic",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-pipeline": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-anthropic": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-dev-server": "workspace:*",
+        "@cosmicdrift/kumiko-document-designer": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-locale-de": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@playwright/test": "^1.66.0",
+      },
+    },
+    "samples/recipes/ai-triage": {
+      "name": "@cosmicdrift/kumiko-sample-ai-triage",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-tasks": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "zod": "^4.6.7",
       },
     },
     "samples/recipes/anonymous-access": {
@@ -963,6 +1139,26 @@
       },
       "devDependencies": {
         "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/field-service-mobile": {
+      "name": "@cosmicdrift/kumiko-sample-field-service-mobile",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-dev-server": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-locale-de": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@playwright/test": "^1.66.0",
       },
     },
     "samples/recipes/files-post-processing": {
@@ -1515,6 +1711,8 @@
   "packages": {
     "@alcalzone/ansi-tokenize": ["@alcalzone/ansi-tokenize@0.3.2", "", { "dependencies": { "ansi-styles": "^6.2.1", "is-fullwidth-code-point": "^5.0.0" } }, "sha512-GZdcaU9RV2Gn9SAg1hcsSoQ4nIWZfutPqIvxayUYsOzfBPJioJ+aQIXnMJiGDz+35Gg2pskkPxioYnSblPELEw=="],
 
+    "@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.137.0", "", { "dependencies": { "@opentelemetry/api": "^1.4.1", "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-YpEnbPz8kWF1BWthwUCnRhci7OvDLSUO8NFKoevoPkjNkK9CJeibZITgxr9vhqOP8Le61e5tNDHFTxw1dc6Png=="],
+
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
     "@babel/compat-data": ["@babel/compat-data@7.29.17", "", {}, "sha512-pC/HCNB1loXYCLB9S7FDieWKJiXH8LJTUGFvVAm+7hWUKBjL07EcvVITNH9KlXdS/TTSbChZHZCYx/yag6LbRw=="],
@@ -1699,6 +1897,18 @@
 
     "@colordx/core": ["@colordx/core@5.8.0", "", {}, "sha512-cG0QJAO6VkaRUlIb0zOzX9gfJgs1pjoOL9gZ/PK1kfvBs0GCkADu5oQh6gPxXgQnZ3gV575h+lQRC0NlMDTclA=="],
 
+    "@cosmicdrift/kumiko-ai-agent": ["@cosmicdrift/kumiko-ai-agent@workspace:packages/ai-agent"],
+
+    "@cosmicdrift/kumiko-ai-foundation": ["@cosmicdrift/kumiko-ai-foundation@workspace:packages/ai-foundation"],
+
+    "@cosmicdrift/kumiko-ai-pipeline": ["@cosmicdrift/kumiko-ai-pipeline@workspace:packages/ai-pipeline"],
+
+    "@cosmicdrift/kumiko-ai-provider-anthropic": ["@cosmicdrift/kumiko-ai-provider-anthropic@workspace:packages/ai-provider-anthropic"],
+
+    "@cosmicdrift/kumiko-ai-provider-openai-compat": ["@cosmicdrift/kumiko-ai-provider-openai-compat@workspace:packages/ai-provider-openai-compat"],
+
+    "@cosmicdrift/kumiko-ai-tasks": ["@cosmicdrift/kumiko-ai-tasks@workspace:packages/ai-tasks"],
+
     "@cosmicdrift/kumiko-bundled-features": ["@cosmicdrift/kumiko-bundled-features@workspace:packages/bundled-features"],
 
     "@cosmicdrift/kumiko-cli": ["@cosmicdrift/kumiko-cli@workspace:packages/cli"],
@@ -1723,6 +1933,10 @@
 
     "@cosmicdrift/kumiko-marketing-demo": ["@cosmicdrift/kumiko-marketing-demo@workspace:samples/apps/marketing-demo"],
 
+    "@cosmicdrift/kumiko-oauth-server": ["@cosmicdrift/kumiko-oauth-server@workspace:packages/oauth-server"],
+
+    "@cosmicdrift/kumiko-prompt-store": ["@cosmicdrift/kumiko-prompt-store@workspace:packages/prompt-store"],
+
     "@cosmicdrift/kumiko-puppeteer-service": ["@cosmicdrift/kumiko-puppeteer-service@workspace:apps/puppeteer-service"],
 
     "@cosmicdrift/kumiko-renderer": ["@cosmicdrift/kumiko-renderer@workspace:packages/renderer"],
@@ -1730,6 +1944,10 @@
     "@cosmicdrift/kumiko-sample-access-control": ["@cosmicdrift/kumiko-sample-access-control@workspace:samples/recipes/access-control"],
 
     "@cosmicdrift/kumiko-sample-admin-console": ["@cosmicdrift/kumiko-sample-admin-console@workspace:samples/apps/admin-console"],
+
+    "@cosmicdrift/kumiko-sample-ai-agent-basic": ["@cosmicdrift/kumiko-sample-ai-agent-basic@workspace:samples/recipes/ai-agent-basic"],
+
+    "@cosmicdrift/kumiko-sample-ai-triage": ["@cosmicdrift/kumiko-sample-ai-triage@workspace:samples/recipes/ai-triage"],
 
     "@cosmicdrift/kumiko-sample-anonymous-access": ["@cosmicdrift/kumiko-sample-anonymous-access@workspace:samples/recipes/anonymous-access"],
 
@@ -1810,6 +2028,8 @@
     "@cosmicdrift/kumiko-sample-field-access": ["@cosmicdrift/kumiko-sample-field-access@workspace:samples/recipes/field-access"],
 
     "@cosmicdrift/kumiko-sample-field-approval": ["@cosmicdrift/kumiko-sample-field-approval@workspace:samples/recipes/field-approval"],
+
+    "@cosmicdrift/kumiko-sample-field-service-mobile": ["@cosmicdrift/kumiko-sample-field-service-mobile@workspace:samples/recipes/field-service-mobile"],
 
     "@cosmicdrift/kumiko-sample-files-post-processing": ["@cosmicdrift/kumiko-sample-files-post-processing@workspace:samples/recipes/files-post-processing"],
 
@@ -2148,6 +2368,8 @@
     "@node-rs/argon2-win32-x64-msvc": ["@node-rs/argon2-win32-x64-msvc@2.2.2", "", { "os": "win32", "cpu": "x64" }, "sha512-dQOO9S4QKBaVul0Uyk/2quJc/OBeHNZRJP+GZZTy1A5kYIaAfIJGHUYLY6oFoAlcuLIkdFouLaHX3fCl8tZm/w=="],
 
     "@one-ini/wasm": ["@one-ini/wasm@0.2.1", "", {}, "sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg=="],
+
+    "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
 
     "@parcel/watcher": ["@parcel/watcher@2.6.0", "", { "dependencies": { "detect-libc": "^2.0.3", "is-glob": "^4.0.3", "node-addon-api": "^7.0.0", "picomatch": "^4.0.4" }, "optionalDependencies": { "@parcel/watcher-android-arm64": "2.6.0", "@parcel/watcher-darwin-arm64": "2.6.0", "@parcel/watcher-darwin-x64": "2.6.0", "@parcel/watcher-freebsd-x64": "2.6.0", "@parcel/watcher-linux-arm-glibc": "2.6.0", "@parcel/watcher-linux-arm-musl": "2.6.0", "@parcel/watcher-linux-arm64-glibc": "2.6.0", "@parcel/watcher-linux-arm64-musl": "2.6.0", "@parcel/watcher-linux-x64-glibc": "2.6.0", "@parcel/watcher-linux-x64-musl": "2.6.0", "@parcel/watcher-win32-arm64": "2.6.0", "@parcel/watcher-win32-x64": "2.6.0" }, "hasInstallScript": true }, "sha512-7FNeNl8NCE7aINx7WXiKQrPYZWC/hvrTsmk6zmxbI7LTXE7hVek/n8AfVgpe2y82zl3w0HvCHN0bVKMBoJcC0w=="],
 
@@ -3061,6 +3283,8 @@
 
     "json-parse-even-better-errors": ["json-parse-even-better-errors@2.3.1", "", {}, "sha512-xyFwyhro/JEof6Ghe2iz2NcXoj2sloNsWr/XsERDK/oiPCfaNhl5ONfp+jQdAZRQQ0IJWNzH9zIZF7li91kh2w=="],
 
+    "json-schema-to-ts": ["json-schema-to-ts@3.1.1", "", { "dependencies": { "@babel/runtime": "^7.18.3", "ts-algebra": "^2.0.0" } }, "sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g=="],
+
     "json-schema-traverse": ["json-schema-traverse@1.0.0", "", {}, "sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug=="],
 
     "json-schema-typed": ["json-schema-typed@8.0.2", "", {}, "sha512-fQhoXdcvc3V28x7C7BMs4P5+kNlgUURe2jmUT1T//oBRMDrqy1QPelJimwZGo7Hg9VPV3EQV5Bnq4hbFy2vetA=="],
@@ -3685,6 +3909,8 @@
 
     "standard-navigation": ["standard-navigation@0.0.9", "", { "peerDependencies": { "react": "*" } }, "sha512-wPyhORF3kazxGp2lOOBrx5fFPzUNp3psBrKzkSrJRhs8/bk6gjjVrHq5mjz+4FBA9CfFl2zoxiirgEhqv4NOsw=="],
 
+    "standardwebhooks": ["standardwebhooks@1.4.2", "", {}, "sha512-o+vfJtMhDfyEYh9d8qdPcr4OWN7uhru7CARM+sGaGtvc4c8+Sc/tCCFIsixuZK+lGFexM1TRXY4rAKUe7QUHbA=="],
+
     "statuses": ["statuses@2.0.2", "", {}, "sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw=="],
 
     "streamx": ["streamx@2.28.1", "", { "dependencies": { "events-universal": "^1.0.0", "fast-fifo": "^1.3.2", "text-decoder": "^1.1.0" } }, "sha512-zEzXb0s5Cds7tqMH6rhZ05lcJydCWiQPEwiNngVqzsxCc962vLY4Uw+mW7od8kDH258k2Uz/JrOkdIAAhSh9VA=="],
@@ -3744,6 +3970,8 @@
     "to-rotated": ["to-rotated@1.0.0", "", {}, "sha512-KsEID8AfgUy+pxVRLsWp0VzCa69wxzUDZnzGbyIST/bcgcrMvTYoFBX/QORH4YApoD89EDuUovx4BTdpOn319Q=="],
 
     "toidentifier": ["toidentifier@1.0.1", "", {}, "sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA=="],
+
+    "ts-algebra": ["ts-algebra@2.0.0", "", {}, "sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw=="],
 
     "ts-morph": ["ts-morph@28.0.0", "", { "dependencies": { "@ts-morph/common": "~0.29.0", "code-block-writer": "^13.0.3" } }, "sha512-Wp3tnZ2bzwxyTZMtgWVzXDfm7lB1Drz+y9DmmYH/L702PQhPyVrp3pkou3yIz4qjS14GY9kcpmLiOOMvl8oG1g=="],
 

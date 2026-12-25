@@ -1,0 +1,5 @@
+@import "@cosmicdrift/kumiko-renderer/web/styles.css";
+@import "@cosmicdrift/kumiko-document-designer/web/styles.css";
+@import "@cosmicdrift/kumiko-ai-agent/web/styles.css";
+
+@source "./**/*.{ts,tsx}";

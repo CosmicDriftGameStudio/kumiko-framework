@@ -33,6 +33,8 @@ coveragePathIgnorePatterns = [
 # (siehe "Playwright Test did not expect test() to be called here").
 pathIgnorePatterns = [
   "**/*.integration.test.ts",
+  # Real-provider tests cost money and need KUMIKO_REAL_PROVIDERS=1 (`bun run test:real`).
+  "**/*.real.test.ts",
   "**/*.integration.ts",
   # *.test.tsx brauchen happy-dom → eigener CI-Step via bunfig.dom.toml
   # (`bun run test:dom`), siehe bin/check-pipeline.ts "DOM Tests" step.

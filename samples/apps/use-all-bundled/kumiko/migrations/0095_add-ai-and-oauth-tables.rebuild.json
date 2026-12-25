@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "tables": [
+    "ai_agent_attachments",
+    "ai_agent_conversations",
+    "ai_agent_permissions",
+    "ai_agent_tool_calls",
+    "ai_agent_turns",
+    "ai_connections",
+    "ai_goldens",
+    "ai_model_catalogs",
+    "ai_openai_compat_model_profiles",
+    "ai_prompt_template_versions",
+    "ai_step_policy_revisions",
+    "ai_trial_runs",
+    "read_ai_calls"
+  ]
+}

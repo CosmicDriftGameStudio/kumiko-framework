@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderAgentDocs } from "../_lib/agent-docs";
+import { firstSentence } from "../_lib/agent-docs-shared";
 import {
   API_ENTRY_FIXTURE_FILES,
   ENGINE_FIXTURE_SOURCE,
@@ -156,6 +157,12 @@ describe("agent docs API reference", () => {
   });
 });
 
+describe("firstSentence", () => {
+  test("does not end a sentence at an article reference", () => {
+    expect(firstSentence("GDPR (Art. 20) export. More text.")).toBe("GDPR (Art. 20) export.");
+  });
+});
+
 describe("agent docs feature index", () => {
   const index = (overrides?: Record<string, string>) =>
     renderedFile(repo(overrides), "features-index.md");
@@ -187,6 +194,14 @@ describe("agent docs feature index", () => {
         "export const mailLabels = {};",
       ),
       "  Import: no factory found in the package exports; requires",
+    ],
+    [
+      "imports a feature exported as a constant by its own name",
+      mailFeature(
+        'export const mailFeature = defineFeature("mail", () => {});',
+        "export function createOtherFeature() {}",
+      ),
+      "`import { mailFeature } from",
     ],
   ])("%s", (_name, overrides, expected) => {
     expect(index(overrides)).toContain(expected);

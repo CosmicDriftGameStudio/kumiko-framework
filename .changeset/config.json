@@ -20,7 +20,15 @@
       "create-kumiko-app",
       "@cosmicdrift/kumiko-guards",
       "@cosmicdrift/kumiko-testing",
-      "@cosmicdrift/kumiko-samples"
+      "@cosmicdrift/kumiko-samples",
+      "@cosmicdrift/kumiko-ai-foundation",
+      "@cosmicdrift/kumiko-ai-agent",
+      "@cosmicdrift/kumiko-ai-tasks",
+      "@cosmicdrift/kumiko-ai-pipeline",
+      "@cosmicdrift/kumiko-ai-provider-anthropic",
+      "@cosmicdrift/kumiko-ai-provider-openai-compat",
+      "@cosmicdrift/kumiko-prompt-store",
+      "@cosmicdrift/kumiko-oauth-server"
     ]
   ],
   "linked": [],

@@ -19,6 +19,8 @@ preload = [
 # (see "Playwright Test did not expect test() to be called here").
 pathIgnorePatterns = [
   "**/*.integration.test.ts",
+  # Real-provider tests cost money and need KUMIKO_REAL_PROVIDERS=1 (`bun run test:real`).
+  "**/*.real.test.ts",
   # *.test.tsx needs happy-dom → separate run via bunfig.dom.toml
   # (`bun run test:dom`). Excluded here so the node-only default gets no
   # window global.

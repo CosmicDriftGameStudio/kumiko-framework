@@ -1,6 +1,70 @@
 {
   "format": 2,
   "perFile": {
+    "packages/ai-agent/src/attachment-store.ts": {
+      "{ readonly error?: unknown }": 1
+    },
+    "packages/ai-agent/src/lib/permission-rows.ts": {
+      "{ readonly handlerQn?: unknown }": 1,
+      "{ readonly nextCursor?: unknown } | null | undefined": 1,
+      "{ readonly rows?: unknown } | null | undefined": 1
+    },
+    "packages/ai-agent/src/mode.ts": {
+      "readonly string[]": 1
+    },
+    "packages/ai-agent/src/reference-label-lookup.ts": {
+      "{ readonly rows?: unknown }": 1,
+      "Readonly<Record<string, unknown>>": 1,
+      "Record<string, unknown>": 1
+    },
+    "packages/ai-agent/src/reference-labels-batch.ts": {
+      "Record<string, unknown>": 1
+    },
+    "packages/ai-agent/src/web/attachment-upload.ts": {
+      "UploadErrorBody | undefined": 1
+    },
+    "packages/ai-agent/src/web/use-audio-level.ts": {
+      "number": 1
+    },
+    "packages/ai-agent/src/written-records.ts": {
+      "Readonly<Record<string, unknown>>": 1
+    },
+    "packages/ai-foundation/src/factory.ts": {
+      "Provider": 1,
+      "Readonly<Record<string, ModelCapabilities>>": 1,
+      "TranscribeProvider": 1
+    },
+    "packages/ai-foundation/src/foundation-options.ts": {
+      "AiFoundationFeatureOptions": 1
+    },
+    "packages/ai-foundation/src/providers/model-settings.ts": {
+      "LLMProvider": 1
+    },
+    "packages/ai-foundation/src/providers/nested-spend-meter.ts": {
+      "LLMProvider": 1
+    },
+    "packages/ai-foundation/src/providers/platform-metering.ts": {
+      "LLMProvider": 1
+    },
+    "packages/ai-foundation/src/providers/provenance.ts": {
+      "LLMProvider": 1
+    },
+    "packages/ai-foundation/src/providers/speech-metering.ts": {
+      "SpeechProvider": 1
+    },
+    "packages/ai-foundation/src/providers/transcription-metering.ts": {
+      "TranscribeProvider": 1
+    },
+    "packages/ai-provider-anthropic/src/anthropic.ts": {
+      "Anthropic.Tool[\"input_schema\"]": 1,
+      "Readonly<Record<string, unknown>>": 1
+    },
+    "packages/ai-provider-openai-compat/src/openai-compat-transcribe.ts": {
+      "BlobPart": 1
+    },
+    "packages/ai-tasks/src/triage/handler.ts": {
+      "readonly string[]": 1
+    },
     "packages/bundled-features/src/billing-foundation/checkout-core.ts": {
       "SubscriptionProviderPlugin": 1
     },
@@ -73,6 +137,9 @@
     },
     "packages/guards/src/guard-write-handler-qns.ts": {
       "{ readonly features?: ReadonlyArray<{ readonly writeHandlers": 1
+    },
+    "packages/prompt-store/src/feature.ts": {
+      "{ [Symbol.toStringTag]?: unknown }": 1
     },
     "packages/renderer/src/app/action-form-shim.ts": {
       "EntityDefinition": 1

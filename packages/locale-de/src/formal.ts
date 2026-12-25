@@ -861,6 +861,59 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.mailto.savedOnConfirm":
     "Gespeichert wird die Nachricht, sobald Sie das Abschicken bestätigen.",
   "kumiko.mailto.sentQuestion": "Haben Sie die Nachricht abgeschickt?",
+  "ai-pipeline:trial.page.description":
+    "Probieren Sie einen KI-Schritt an einem gespeicherten Beispiel aus, bevor Sie etwas live ändern. Der Lauf ändert keine Live-Daten, kostet aber echtes Guthaben beim Anbieter.",
+  "ai-pipeline:golden.page.description":
+    "Ein Beispiel besteht aus einer Eingabe und dem erwarteten Ergebnis. Im KI-Probelauf können Sie einen KI-Schritt daran ausprobieren.",
+  "ai-pipeline:golden.section.note.description":
+    "Optional, bis 200 Zeichen. Eine kurze Beschreibung, an der Sie das Beispiel in Listen wiedererkennen. Keine Personendaten eintragen: dieser Text wird nicht verschlüsselt.",
+  "agent.high_risk_no_always":
+    "Diese Aktion lässt sich nicht rückgängig machen oder hat weitreichende Folgen. Sie braucht jedes Mal Ihre Freigabe.",
+  "agent.consequence_no_always":
+    "Schritte mit Folgen außerhalb der App bestätigen Sie jedes Mal selbst.",
+  "ai-agent:ui.retryReady": "Sie können die Nachricht jetzt erneut senden.",
+  "ai-agent:ui.planBulkNote":
+    "Schritte, die Geld bewegen oder sich nicht rückgängig machen lassen, geben Sie einzeln frei. Nichts passiert ohne Ihren Klick.",
+  "ai-agent:ui.switchDiscardsAttachments":
+    "Die angehängten Dateien gehören zu dieser Konversation und gehen beim Wechsel verloren. Ihr Text bleibt erhalten.",
+  "ai-agent:ui.setupNeededUser":
+    "Der Assistent ist noch nicht eingerichtet. Bitte wenden Sie sich an Ihre Administration.",
+  "ai-agent:ui.setupReasonOperator.noKey":
+    "Für die gewählte Plattform-Verbindung ist kein API-Schlüssel hinterlegt. Das muss der Betreiber beheben, oder Sie wählen unter Standard-Modelle eine andere Verbindung.",
+  "ai-foundation:errors.standard-model-locked-on-platform":
+    "Modell und Denkaufwand legt bei einer Plattform-Verbindung der Betreiber fest. Wählen Sie eine eigene Verbindung, um sie zu ändern.",
+  "agent.model_cannot_use_tools":
+    "Das gewählte KI-Modell kann keine Tools nutzen. Wählen Sie ein Modell mit Tool-Unterstützung.",
+  "agent.model_cannot_read_images":
+    "Das gewählte KI-Modell kann keine Bilder lesen. Wählen Sie ein Modell mit Bildeingabe.",
+  "agent.selection_empty": "Wählen Sie mindestens einen Schritt aus.",
+  "errors.file.notPurged":
+    "Die Datei ist noch nicht gelöscht. Bitte versuchen Sie es später erneut.",
+  "kumiko.list.export-failed": "Der Export ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+  "kumiko.download.failed": "Der Download ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+  "agent.provider_rate_limited":
+    "Die KI ist gerade ausgelastet. Bitte versuchen Sie es gleich noch einmal.",
+  "agent.provider_unavailable":
+    "Die KI ist gerade nicht erreichbar. Bitte versuchen Sie es später noch einmal.",
+  "agent.provider_timeout":
+    "Die KI hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es noch einmal.",
+  "agent.turn_budget_exceeded":
+    "Die Antwort hat zu lange gedauert. Bitte versuchen Sie es noch einmal oder formulieren Sie die Frage kürzer.",
+  "agent.step_reference_invalid":
+    "Ein Schritt bezog sich auf keinen früheren Schritt desselben Plans. Bitte formulieren Sie die Anfrage noch einmal.",
+  "ai-agent:ui.composerPlaceholder": "Fragen oder sagen Sie, was zu tun ist",
+  "ai-agent:ui.voiceCaptureEmpty":
+    "Nichts erkannt. Halten Sie das Mikrofon und sprechen Sie noch einmal.",
+  "ai-agent:ui.noAnswer":
+    "Dazu habe ich keine Antwort bekommen. Formulieren Sie die Frage bitte anders oder versuchen Sie es noch einmal.",
+  "ai-agent:ui.setupReasonOwn.euZdrBlocked":
+    "EU/ZDR ist Pflicht, aber die Adresse der gewählten eigenen Verbindung ist kein EU-Endpunkt. Ändern Sie die Adresse unter KI-Anbieter.",
+  "agent.selection_dependency":
+    "Ein gewählter Schritt baut auf einem abgewählten auf. Wählen Sie beide oder keinen.",
+  "ai-agent:ui.setupNeededAdmin":
+    "Der Assistent ist noch nicht eingerichtet. Wählen Sie unter Standard-Modelle eine Text-Verbindung.",
+  "ai-agent:ui.setupReasonOwn.noKey":
+    "Für die gewählte eigene Verbindung ist kein API-Schlüssel hinterlegt. Tragen Sie ihn unter KI-Anbieter ein.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

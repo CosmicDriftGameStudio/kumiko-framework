@@ -41,7 +41,7 @@ export function codeList(values: readonly string[]): string {
   return values.map((value) => `\`${value}\``).join(", ");
 }
 
-const FIRST_SENTENCE_RE = /^(.+?(?<!\be\.g|\bi\.e)[.!?])(?:\s|$)/;
+const FIRST_SENTENCE_RE = /^(.+?(?<!\be\.g|\bi\.e|\bArt)[.!?])(?:\s|$)/;
 
 export function firstSentence(text: string): string {
   const flattened = text.replace(/\s+/g, " ").trim();

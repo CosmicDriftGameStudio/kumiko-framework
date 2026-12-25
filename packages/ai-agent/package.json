@@ -1,0 +1,113 @@
+{
+  "name": "@cosmicdrift/kumiko-ai-agent",
+  "version": "0.430.0",
+  "description": "AI-Agent — tool-loop agent core: turn entity, stream:turn tool loop, ask_user clarify, approve/reject proposals",
+  "license": "MIT",
+  "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
+  "type": "module",
+  "kumiko": {
+    "runtime": "runtime"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./web": {
+      "types": "./src/web/index.tsx",
+      "default": "./src/web/index.tsx"
+    },
+    "./web/styles.css": "./src/web/styles.css",
+    "./edit": {
+      "types": "./src/edit/index.ts",
+      "default": "./src/edit/index.ts"
+    },
+    "./template-preview": {
+      "types": "./src/template-preview/index.ts",
+      "default": "./src/template-preview/index.ts"
+    },
+    "./template-import": {
+      "types": "./src/template-import/index.ts",
+      "default": "./src/template-import/index.ts"
+    },
+    "./template-preview/web": {
+      "types": "./src/template-preview/web/index.ts",
+      "default": "./src/template-preview/web/index.ts"
+    }
+  },
+  "dependencies": {
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+    "@cosmicdrift/kumiko-renderer": "workspace:*",
+    "@cosmicdrift/kumiko-types": "workspace:*",
+    "react": "^19.3.1",
+    "sharp": "^0.35.6",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@cosmicdrift/kumiko-document-designer": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@cosmicdrift/kumiko-document-designer": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-document-designer": "workspace:*",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CosmicDriftGameStudio/kumiko-framework.git",
+    "directory": "packages/ai-agent"
+  },
+  "homepage": "https://kumiko.rocks",
+  "bugs": {
+    "url": "https://github.com/CosmicDriftGameStudio/kumiko-framework/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./web": {
+        "types": "./dist/web/index.d.ts",
+        "default": "./dist/web/index.js"
+      },
+      "./web/styles.css": "./src/web/styles.css",
+      "./edit": {
+        "types": "./dist/edit/index.d.ts",
+        "default": "./dist/edit/index.js"
+      },
+      "./template-import": {
+        "types": "./dist/template-import/index.d.ts",
+        "default": "./dist/template-import/index.js"
+      },
+      "./template-preview": {
+        "types": "./dist/template-preview/index.d.ts",
+        "default": "./dist/template-preview/index.js"
+      },
+      "./template-preview/web": {
+        "types": "./dist/template-preview/web/index.d.ts",
+        "default": "./dist/template-preview/web/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "src/web/styles.css",
+    "src/changes.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

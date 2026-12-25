@@ -1,0 +1,43 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "composite": true
+  },
+  "include": ["./src"],
+  "references": [
+    {
+      "path": "../framework"
+    },
+    {
+      "path": "../types"
+    },
+    {
+      "path": "../bundled-features"
+    },
+    {
+      "path": "../renderer"
+    },
+    {
+      "path": "../document-designer"
+    },
+    {
+      "path": "../server-runtime"
+    },
+    {
+      "path": "../dev-server"
+    },
+    {
+      "path": "../testing"
+    },
+    {
+      "path": "../ai-foundation"
+    },
+    {
+      "path": "../prompt-store"
+    }
+  ]
+}

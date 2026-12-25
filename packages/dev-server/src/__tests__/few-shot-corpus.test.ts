@@ -143,7 +143,8 @@ describe("pathToId", () => {
 // maximum.
 describe("the framework's own features", () => {
   const MIN_CANONICAL_COUNT = 111;
-  const MAX_PARSE_ERROR_COUNT = 60;
+  // One of them is by design too: the ai-agent-basic recipe registers its mails in a loop.
+  const MAX_PARSE_ERROR_COUNT = 61;
   // Rejected by design (runtime factory or closure arguments), so no parser regression.
   const UNREADABLE_BY_DESIGN = new Set(["storeTable", "bootCheck"]);
   const corpus = buildFewShotCorpus({ repoRoot: resolve(import.meta.dir, "../../../..") });

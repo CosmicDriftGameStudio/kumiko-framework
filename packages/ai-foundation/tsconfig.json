@@ -1,0 +1,31 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "composite": true
+  },
+  "include": ["./src"],
+  "references": [
+    {
+      "path": "../framework"
+    },
+    {
+      "path": "../types"
+    },
+    {
+      "path": "../bundled-features"
+    },
+    {
+      "path": "../server-runtime"
+    },
+    {
+      "path": "../dev-server"
+    },
+    {
+      "path": "../testing"
+    }
+  ]
+}

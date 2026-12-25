@@ -1,0 +1,14 @@
+[test]
+# Real-provider tests only (`bun run test:real`): they call a paid API and refuse to start without
+# KUMIKO_REAL_PROVIDERS=1 or in CI.
+preload = [
+  "@cosmicdrift/kumiko-testing/preload/temporal",
+  "@cosmicdrift/kumiko-testing/preload/real",
+]
+pathIgnorePatterns = [
+  "**/*.integration.test.ts",
+  "**/e2e/**",
+  "**/*.spec.ts",
+  "**/*.spec.tsx",
+  "**/dist/**",
+]

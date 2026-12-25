@@ -1,6 +1,12 @@
 {
   "format": 1,
   "perFile": {
+    "packages/ai-agent:legit-boundary": 3,
+    "packages/ai-agent:legit-bridge": 1,
+    "packages/ai-foundation:legit-boundary": 3,
+    "packages/ai-foundation:legit-bridge": 1,
+    "packages/ai-pipeline:legit-boundary": 1,
+    "packages/ai-pipeline:legit-bridge": 1,
     "packages/bundled-features:legit-boundary": 136,
     "packages/bundled-features:legit-bridge": 3,
     "packages/dev-server:legit-bridge": 2,

@@ -162,7 +162,11 @@ function resolveAt(
 ): FeatureImport | undefined {
   const functions = exportedFunctions(project, entry.file);
   const importPath = entry.importPath;
-  if (factoryName !== undefined && functions.has(factoryName)) {
+  // A feature exported as a constant is imported by its own name, like an exported factory.
+  if (
+    factoryName !== undefined &&
+    (functions.has(factoryName) || entry.file.getExportedDeclarations().has(factoryName))
+  ) {
     return { kind: "resolved", importPath, exportNames: [factoryName] };
   }
   const factories = [...functions.keys()]

@@ -1,0 +1,478 @@
+type LocalizedString = { readonly de: string; readonly en: string; readonly es: string };
+
+export const AI_PIPELINE_I18N: Readonly<Record<string, LocalizedString>> = {
+  "ai-pipeline:policy.history.title": { de: "Verlauf", en: "History", es: "Historial" },
+  "ai-pipeline:policy.history.column.revision": { de: "Revision", en: "Revision", es: "Revisión" },
+  "ai-pipeline:policy.history.column.status": { de: "Status", en: "Status", es: "Estado" },
+  "ai-pipeline:policy.history.activate": { de: "Aktivieren", en: "Activate", es: "Activar" },
+  "ai-pipeline:policy.history.activating": {
+    de: "Wird aktiviert…",
+    en: "Activating…",
+    es: "Activando…",
+  },
+  "ai-pipeline:policy.history.saveFirst": {
+    de: "Erst speichern oder als Entwurf speichern, dann eine Revision aktivieren.",
+    en: "Save or save as draft first, then activate a revision.",
+    es: "Guarda o guarda como borrador primero y después activa una revisión.",
+  },
+  "ai-pipeline:policy.action.save": { de: "Speichern", en: "Save", es: "Guardar" },
+  "ai-pipeline:policy.action.saveDraft": {
+    de: "Als Entwurf speichern",
+    en: "Save as Draft",
+    es: "Guardar como borrador",
+  },
+  "ai-pipeline:policy.loading": {
+    de: "Pipeline-Schritte werden geladen…",
+    en: "Loading pipeline steps…",
+    es: "Cargando pasos del pipeline…",
+  },
+  "ai-pipeline:policy.empty": {
+    de: "Keine Pipeline-Schritte deklariert.",
+    en: "No pipeline steps declared.",
+    es: "No se han declarado pasos de pipeline.",
+  },
+  "ai-pipeline:policy.field.enabled": { de: "Aktiviert", en: "Enabled", es: "Activado" },
+  "ai-pipeline:policy.modelHint": {
+    de: "Provider und Modell werden am Prompt dieses Schritts eingestellt (Prompt-Verwaltung, Reiter Modell).",
+    en: "Provider and model are set on this step's prompt (prompt management, Model tab).",
+    es: "El proveedor y el modelo se definen en el prompt de este paso (gestión de prompts, pestaña Modelo).",
+  },
+  "ai-pipeline:policy.error.fieldNumber": {
+    de: 'Feld "{field}" muss eine Zahl sein.',
+    en: 'Field "{field}" must be a number.',
+    es: "El campo «{field}» debe ser un número.",
+  },
+  "ai-pipeline:policy.error.fieldJson": {
+    de: 'Feld "{field}" muss gültiges JSON sein.',
+    en: 'Field "{field}" must be valid JSON.',
+    es: "El campo «{field}» debe ser un JSON válido.",
+  },
+  "ai-pipeline:policy.error.paramsObject": {
+    de: "Parameter müssen ein JSON-Objekt sein.",
+    en: "Params must be a JSON object.",
+    es: "Los parámetros deben ser un objeto JSON.",
+  },
+  "ai-pipeline:policy.error.paramsJson": {
+    de: "Parameter müssen gültiges JSON sein.",
+    en: "Params must be valid JSON.",
+    es: "Los parámetros deben ser un JSON válido.",
+  },
+  "ai-pipeline:policy.field.params": {
+    de: "Parameter (JSON)",
+    en: "Params (JSON)",
+    es: "Parámetros (JSON)",
+  },
+  "screen:trial-form.title": {
+    de: "KI-Probelauf",
+    en: "AI trial run",
+    es: "Ejecución de prueba de IA",
+  },
+  "screen:trial-runs.title": {
+    de: "Bisherige Probeläufe",
+    en: "Earlier trial runs",
+    es: "Pruebas anteriores",
+  },
+  "screen:trial-run-detail.title": {
+    de: "Ergebnis des Probelaufs",
+    en: "Trial run result",
+    es: "Resultado de la ejecución de prueba",
+  },
+  "ai-pipeline:nav.trialForm": {
+    de: "KI-Probelauf",
+    en: "AI trial run",
+    es: "Ejecución de prueba de IA",
+  },
+  "ai-pipeline:nav.trialRuns": {
+    de: "Bisherige Probeläufe",
+    en: "Earlier trial runs",
+    es: "Pruebas anteriores",
+  },
+  "ai-pipeline:trial.page.description": {
+    de: "Probiere einen KI-Schritt an einem gespeicherten Beispiel aus, bevor du etwas live änderst. Der Lauf ändert keine Live-Daten, kostet aber echtes Guthaben beim Anbieter.",
+    en: "Try an AI step on a stored example before you change anything live. The run changes no live data but costs real credit at the provider.",
+    es: "Prueba un paso de IA con un ejemplo guardado antes de cambiar nada en producción. La ejecución no modifica datos reales, pero consume crédito real en el proveedor.",
+  },
+  "ai-pipeline:trial.section.step": {
+    de: "1 KI-Schritt wählen",
+    en: "1 Choose the AI step",
+    es: "1 Elige el paso de IA",
+  },
+  "ai-pipeline:trial.section.step.description": {
+    de: "Jeder Schritt zeigt, wo er genutzt wird.",
+    en: "Each step shows where it is used.",
+    es: "Cada paso muestra dónde se utiliza.",
+  },
+  "ai-pipeline:trial.section.example": {
+    de: "2 Beispiel wählen",
+    en: "2 Choose an example",
+    es: "2 Elige un ejemplo",
+  },
+  "ai-pipeline:trial.section.example.description": {
+    de: "Ein gespeichertes Beispiel mit erwartetem Ergebnis oder ein Datensatz der App, den der Schritt dafür anbietet. Beides muss zum gewählten Schritt gehören.",
+    en: "A stored example with its expected result, or a record of the app that the step offers for this. Either must belong to the chosen step.",
+    es: "Un ejemplo guardado con su resultado esperado o un registro de la app que el paso ofrece para ello. Ambos deben pertenecer al paso elegido.",
+  },
+  "ai-pipeline:trial.section.variant": {
+    de: "3 Variante festlegen",
+    en: "3 Choose the variant",
+    es: "3 Elige la variante",
+  },
+  "ai-pipeline:trial.section.variant.description": {
+    de: "Wie live nutzt den Prompt, der gerade gilt. Eigene Variante probiert einen anderen Prompt, ohne ihn zu speichern. Keine Personendaten in den Prompt schreiben: er wird mit dem Probelauf unverschlüsselt gespeichert.",
+    en: "As live uses the prompt in effect. Own variant tries another prompt without saving it. Do not put personal data in the prompt: it is stored unencrypted with the trial run.",
+    es: "«Como en producción» usa el prompt vigente. «Variante propia» prueba otro prompt sin guardarlo. No escribas datos personales en el prompt: se guarda sin cifrar con la prueba.",
+  },
+  "ai-pipeline:trial.section.model": {
+    de: "4 Modell für diesen Lauf",
+    en: "4 Model for this run",
+    es: "4 Modelo para esta ejecución",
+  },
+  "ai-pipeline:trial.section.model.description": {
+    de: "Optional. Leer lassen: der Lauf nutzt das Modell des Prompts, sonst die Standard-Modelle. Ist die Modellwahl gesperrt, lehnt der Lauf eine Auswahl ab.",
+    en: "Optional. Leave empty: the run uses the prompt's model, otherwise the standard models. If model choice is locked, the run rejects a selection.",
+    es: "Opcional. Si lo dejas vacío, la ejecución usa el modelo del prompt o, en su defecto, los modelos estándar. Si la elección de modelo está bloqueada, la ejecución rechaza una selección.",
+  },
+  "ai-pipeline:trial.section.input": { de: "Eingabe", en: "Input", es: "Entrada" },
+  "ai-pipeline:trial.section.compare": {
+    de: "Dieser Lauf und Erwartung",
+    en: "This run and expectation",
+    es: "Esta ejecución y lo esperado",
+  },
+  "ai-pipeline:trial.submit": {
+    de: "Probelauf starten",
+    en: "Start trial run",
+    es: "Iniciar ejecución de prueba",
+  },
+  "ai-pipeline:trial.action.again": {
+    de: "Neuer Probelauf",
+    en: "New trial run",
+    es: "Nueva ejecución de prueba",
+  },
+  "ai-pipeline:trial.action.open": {
+    de: "Ergebnis öffnen",
+    en: "Open result",
+    es: "Abrir resultado",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:ranAt": { de: "Datum", en: "Date", es: "Fecha" },
+  "ai-pipeline:entity:ai-trial-run:field:stepKey": {
+    de: "KI-Schritt",
+    en: "AI step",
+    es: "Paso de IA",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:stepLabel": {
+    de: "KI-Schritt",
+    en: "AI step",
+    es: "Paso de IA",
+  },
+  "ai-pipeline:trial.noPick": {
+    de: "Wie der Prompt",
+    en: "Like the prompt",
+    es: "Como el prompt",
+  },
+  "ai-pipeline:trial.usedIn": {
+    de: "Genutzt in: {usedIn}",
+    en: "Used in: {usedIn}",
+    es: "Usado en: {usedIn}",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:recordId": {
+    de: "Datensatz",
+    en: "Record",
+    es: "Registro",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:goldenId": {
+    de: "Beispiel",
+    en: "Example",
+    es: "Ejemplo",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:exampleLabel": {
+    de: "Beispiel",
+    en: "Example",
+    es: "Ejemplo",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:variant": {
+    de: "Variante",
+    en: "Variant",
+    es: "Variante",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:promptOverride": {
+    de: "Prompt",
+    en: "Prompt",
+    es: "Prompt",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:connectionId": {
+    de: "Verbindung",
+    en: "Connection",
+    es: "Conexión",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:model": { de: "Modell", en: "Model", es: "Modelo" },
+  "ai-pipeline:entity:ai-trial-run:field:input": { de: "Eingabe", en: "Input", es: "Entrada" },
+  "ai-pipeline:entity:ai-trial-run:field:output": {
+    de: "Dieser Lauf",
+    en: "This run",
+    es: "Esta ejecución",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:expectedOutput": {
+    de: "Erwartet",
+    en: "Expected",
+    es: "Esperado",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:verdict": {
+    de: "Vergleich",
+    en: "Comparison",
+    es: "Comparación",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:tokens": { de: "Tokens", en: "Tokens", es: "Tokens" },
+  "ai-pipeline:entity:ai-trial-run:field:costUsd": {
+    de: "Kosten (USD)",
+    en: "Cost (USD)",
+    es: "Costo (USD)",
+  },
+  "ai-pipeline:entity:__action-form__:field:stepKey": {
+    de: "KI-Schritt",
+    en: "AI step",
+    es: "Paso de IA",
+  },
+  "ai-pipeline:entity:__action-form__:field:source": {
+    de: "Quelle",
+    en: "Source",
+    es: "Origen",
+  },
+  "ai-pipeline:entity:__action-form__:field:source:option:golden": {
+    de: "Gespeichertes Beispiel",
+    en: "Stored example",
+    es: "Ejemplo guardado",
+  },
+  "ai-pipeline:entity:__action-form__:field:source:option:record": {
+    de: "Datensatz der App",
+    en: "Record from the app",
+    es: "Registro de la app",
+  },
+  "ai-pipeline:entity:__action-form__:field:recordId": {
+    de: "Datensatz",
+    en: "Record",
+    es: "Registro",
+  },
+  "ai-pipeline:entity:__action-form__:field:goldenId": {
+    de: "Beispiel",
+    en: "Example",
+    es: "Ejemplo",
+  },
+  "ai-pipeline:entity:__action-form__:field:variant": {
+    de: "Variante",
+    en: "Variant",
+    es: "Variante",
+  },
+  "ai-pipeline:entity:__action-form__:field:promptOverride": {
+    de: "Prompt",
+    en: "Prompt",
+    es: "Prompt",
+  },
+  "ai-pipeline:entity:__action-form__:field:connectionId": {
+    de: "Verbindung",
+    en: "Connection",
+    es: "Conexión",
+  },
+  "ai-pipeline:entity:__action-form__:field:model": { de: "Modell", en: "Model", es: "Modelo" },
+  "ai-pipeline:entity:ai-trial-run:field:variant:option:live": {
+    de: "Wie live",
+    en: "As live",
+    es: "Como en producción",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:variant:option:custom": {
+    de: "Eigene Variante",
+    en: "Own variant",
+    es: "Variante propia",
+  },
+  "ai-pipeline:entity:__action-form__:field:variant:option:live": {
+    de: "Wie live",
+    en: "As live",
+    es: "Como en producción",
+  },
+  "ai-pipeline:entity:__action-form__:field:variant:option:custom": {
+    de: "Eigene Variante",
+    en: "Own variant",
+    es: "Variante propia",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:verdict:option:match": {
+    de: "Stimmt überein",
+    en: "Matches",
+    es: "Coincide",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:verdict:option:differs": {
+    de: "Weicht ab",
+    en: "Differs",
+    es: "Difiere",
+  },
+  "ai-pipeline:entity:ai-trial-run:field:verdict:option:readonly": {
+    de: "Zum Lesen",
+    en: "To read",
+    es: "Por leer",
+  },
+  "screen:golden-form.title": {
+    de: "Beispiel hinzufügen",
+    en: "Add an example",
+    es: "Añadir un ejemplo",
+  },
+  "screen:goldens.title": {
+    de: "Beispiele",
+    en: "Examples",
+    es: "Ejemplos",
+  },
+  "screen:golden-detail.title": {
+    de: "Beispiel",
+    en: "Example",
+    es: "Ejemplo",
+  },
+  "ai-pipeline:nav.goldens": {
+    de: "Beispiele",
+    en: "Examples",
+    es: "Ejemplos",
+  },
+  "ai-pipeline:golden.page.description": {
+    de: "Ein Beispiel besteht aus einer Eingabe und dem erwarteten Ergebnis. Im KI-Probelauf kannst du einen KI-Schritt daran ausprobieren.",
+    en: "An example is an input and the expected result. In the AI trial run you can try an AI step on it.",
+    es: "Un ejemplo consta de una entrada y el resultado esperado. En la ejecución de prueba de IA puedes probar un paso de IA con él.",
+  },
+  "ai-pipeline:golden.section.step.description": {
+    de: "Das Beispiel gehört zu genau einem Schritt.",
+    en: "The example belongs to exactly one step.",
+    es: "El ejemplo pertenece a un único paso.",
+  },
+  "ai-pipeline:golden.section.note": {
+    de: "Notiz",
+    en: "Note",
+    es: "Nota",
+  },
+  "ai-pipeline:golden.section.note.description": {
+    de: "Optional, bis 200 Zeichen. Eine kurze Beschreibung, an der du das Beispiel in Listen wiedererkennst. Keine Personendaten eintragen: dieser Text wird nicht verschlüsselt.",
+    en: "Optional, up to 200 characters. A short description that helps you recognize the example in lists. Do not enter personal data: this text is not encrypted.",
+    es: "Opcional, hasta 200 caracteres. Una breve descripción para reconocer el ejemplo en las listas. No introduzcas datos personales: este texto no se cifra.",
+  },
+  "ai-pipeline:golden.section.input.description": {
+    de: "Die Eingabe als JSON, zum Beispiel ein Text in Anführungszeichen oder ein Objekt.",
+    en: "The input as JSON, for example a text in quotes or an object.",
+    es: "La entrada como JSON, por ejemplo un texto entre comillas o un objeto.",
+  },
+  "ai-pipeline:golden.section.expected": {
+    de: "Erwartetes Ergebnis",
+    en: "Expected result",
+    es: "Resultado esperado",
+  },
+  "ai-pipeline:golden.section.expected.description": {
+    de: "Das Ergebnis, das der Schritt liefern soll, als JSON. Bei einem Schritt mit Freitext wird es im Probelauf nur daneben gezeigt, nicht bewertet.",
+    en: "The result the step should produce, as JSON. For a free text step a trial run only shows it alongside, without judging.",
+    es: "El resultado que debe producir el paso, como JSON. En un paso de texto libre, la ejecución de prueba solo lo muestra al lado, sin valorarlo.",
+  },
+  "ai-pipeline:golden.submit": {
+    de: "Beispiel speichern",
+    en: "Save example",
+    es: "Guardar ejemplo",
+  },
+  "ai-pipeline:golden.action.open": {
+    de: "Beispiel öffnen",
+    en: "Open example",
+    es: "Abrir ejemplo",
+  },
+  "ai-pipeline:golden.action.delete": {
+    de: "Beispiel löschen",
+    en: "Delete example",
+    es: "Eliminar ejemplo",
+  },
+  "ai-pipeline:golden.action.delete.confirm": {
+    de: "Das Beispiel wird endgültig gelöscht und kann nicht wiederhergestellt werden. Bisherige Probeläufe behalten ihre Kopie.",
+    en: "The example is deleted for good and cannot be restored. Earlier trial runs keep their copy.",
+    es: "El ejemplo se elimina de forma definitiva y no se puede recuperar. Las ejecuciones de prueba anteriores conservan su copia.",
+  },
+  "ai-pipeline:entity:ai-golden:field:stepKey": {
+    de: "KI-Schritt",
+    en: "AI step",
+    es: "Paso de IA",
+  },
+  "ai-pipeline:entity:ai-golden:field:description": {
+    de: "Notiz",
+    en: "Note",
+    es: "Nota",
+  },
+  "ai-pipeline:entity:ai-golden:field:input": {
+    de: "Eingabe",
+    en: "Input",
+    es: "Entrada",
+  },
+  "ai-pipeline:entity:ai-golden:field:expectedOutput": {
+    de: "Erwartetes Ergebnis",
+    en: "Expected result",
+    es: "Resultado esperado",
+  },
+  "ai-pipeline:entity:__action-form__:field:description": {
+    de: "Notiz",
+    en: "Note",
+    es: "Nota",
+  },
+  "ai-pipeline:entity:__action-form__:field:inputJson": {
+    de: "Eingabe (JSON)",
+    en: "Input (JSON)",
+    es: "Entrada (JSON)",
+  },
+  "ai-pipeline:entity:__action-form__:field:expectedOutputJson": {
+    de: "Erwartetes Ergebnis (JSON)",
+    en: "Expected result (JSON)",
+    es: "Resultado esperado (JSON)",
+  },
+  "ai-pipeline:write:activate:title": {
+    de: "Revision aktivieren",
+    en: "Activate revision",
+    es: "Activar revisión",
+  },
+  "ai-pipeline:write:activate:field:stepKey": { de: "Schritt", en: "Step", es: "Paso" },
+  "ai-pipeline:write:activate:field:revision": { de: "Revision", en: "Revision", es: "Revisión" },
+  "ai-pipeline:write:create-golden:title": {
+    de: "Beispiel hinzufügen",
+    en: "Add an example",
+    es: "Añadir un ejemplo",
+  },
+  "ai-pipeline:write:create-golden:field:stepKey": { de: "Schritt", en: "Step", es: "Paso" },
+  "ai-pipeline:write:create-golden:field:input": { de: "Eingabe", en: "Input", es: "Entrada" },
+  "ai-pipeline:write:create-golden:field:expectedOutput": {
+    de: "Erwartetes Ergebnis",
+    en: "Expected result",
+    es: "Resultado esperado",
+  },
+  "ai-pipeline:write:create-golden:field:description": {
+    de: "Beschreibung",
+    en: "Description",
+    es: "Descripción",
+  },
+  "ai-pipeline:write:delete-golden:title": {
+    de: "Beispiel löschen",
+    en: "Delete example",
+    es: "Eliminar ejemplo",
+  },
+  "ai-pipeline:write:delete-golden:field:id": { de: "ID", en: "ID", es: "ID" },
+  "ai-pipeline:write:draft:title": {
+    de: "Entwurf speichern",
+    en: "Save draft",
+    es: "Guardar borrador",
+  },
+  "ai-pipeline:write:draft:field:stepKey": { de: "Schritt", en: "Step", es: "Paso" },
+  "ai-pipeline:write:draft:field:enabled": { de: "Aktiviert", en: "Enabled", es: "Activado" },
+  "ai-pipeline:write:draft:field:params": { de: "Parameter", en: "Params", es: "Parámetros" },
+  "ai-pipeline:write:rollback:title": {
+    de: "Auf frühere Revision zurücksetzen",
+    en: "Roll back to an earlier revision",
+    es: "Volver a una revisión anterior",
+  },
+  "ai-pipeline:write:rollback:field:stepKey": { de: "Schritt", en: "Step", es: "Paso" },
+  "ai-pipeline:write:rollback:field:toRevision": {
+    de: "Zielrevision",
+    en: "Target revision",
+    es: "Revisión de destino",
+  },
+  "ai-pipeline:write:set-policy:title": {
+    de: "Schritteinstellungen speichern",
+    en: "Save step settings",
+    es: "Guardar ajustes del paso",
+  },
+  "ai-pipeline:write:set-policy:field:stepKey": { de: "Schritt", en: "Step", es: "Paso" },
+  "ai-pipeline:write:set-policy:field:enabled": { de: "Aktiviert", en: "Enabled", es: "Activado" },
+  "ai-pipeline:write:set-policy:field:params": { de: "Parameter", en: "Params", es: "Parámetros" },
+};

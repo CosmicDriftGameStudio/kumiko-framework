@@ -1,0 +1,13 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-ai-triage",
+  "description": "Support ticket inbox that classifies incoming tickets against its own action catalogue via the ai-triage feature.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+    "@cosmicdrift/kumiko-ai-tasks": "workspace:*",
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}
