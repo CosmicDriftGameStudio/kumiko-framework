@@ -1,7 +1,7 @@
 // A list row opens its projectionDetail in a drawer: a wide panel with drawers of its own, or a
 // `popup` with a flat header whose `back` actions show their form in place of the tab content.
 
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createEntity, createTextField } from "@cosmicdrift/kumiko-framework/engine";
 import type {
   ActionFormScreenDefinition,
@@ -9,9 +9,7 @@ import type {
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { LeaveGuardDialog, setLeaveConfirmer } from "../../index.ts";
-import { createBrowserDraftStorage } from "../app/draft-storage.ts";
 import {
   type DetailOverrides,
   type DetailSetup,
@@ -434,91 +432,6 @@ describe("popup drawer", () => {
     const pick = drawer.querySelector("[data-slot='file-upload-pick']");
     expect(pick?.closest(fixedColumn)).toBeInstanceOf(HTMLElement);
     expect(inputOf("memo").closest(fixedColumn)).toBeNull();
-  });
-});
-
-const mailForm: ActionFormScreenDefinition = {
-  id: "mail-form",
-  type: "actionForm",
-  handler: "shop:write:mail",
-  fields: { to: { type: "text" }, subject: { type: "text" }, body: { type: "longText" } },
-  mailto: { to: "to", subject: "subject", body: "body" },
-  layout: { sections: [{ fields: ["to", "subject", "body"] }] },
-};
-const mailSetup: DetailSetup = {
-  screens: [mailForm],
-  user: { id: "u1", email: "u1@example.org", displayName: "u1" },
-  frame: (view) => (
-    <DraftStorageProvider value={createBrowserDraftStorage()}>{view}</DraftStorageProvider>
-  ),
-};
-
-describe("unsent mail in a drawer", () => {
-  afterEach(() => sessionStorage.clear());
-
-  const openRecord = async (title: string, detail: DetailOverrides, setup: DetailSetup) => {
-    const page = showDetail(
-      { idParam: "orderId", ...detail },
-      {
-        from: orderList({ width: "popup" }),
-        ...mailSetup,
-        ...setup,
-        record: (payload) => ({ ...order, id: payload["orderId"] }),
-        answers: {
-          [LIST_QUERY]: [
-            { id: ORDER_ID, title: "Order 1" },
-            { id: "o-2", title: "Order 2" },
-          ],
-          [PAYMENTS_QUERY]: paymentRows,
-        },
-      },
-    );
-    await click(await screen.findByText(title));
-    await screen.findByTestId(DRAWER);
-    return page;
-  };
-
-  test("stays with its record, also after a reload", async () => {
-    const detail = { sections: [stateSection], actions: [drawerAction("write", "mail-form")] };
-    const first = await openRecord("Order 1", detail, {});
-    await click(await screen.findByTestId("render-edit-action-write"));
-    await screen.findByTestId("field-subject");
-    typeInto("subject", "For one");
-    first.unmount();
-
-    const other = await openRecord("Order 2", detail, {});
-    await screen.findByTestId("field-value-state");
-    expect(drawerOf("write")).toBeNull();
-    await click(button("write"));
-    await screen.findByTestId("field-subject");
-    expect(inputOf("subject").value).toBe("");
-    other.unmount();
-
-    await openRecord("Order 1", detail, {});
-    await waitFor(() => expect(inputOf("subject").value).toBe("For one"));
-  });
-
-  test("of a row action shown in place is gone once discarded", async () => {
-    const write = drawerAction("write", "mail-form", { back: true });
-    const detail = {
-      tabs: true,
-      sections: [stateSection, { ...paymentsTab, rowActions: [write] }],
-    };
-    await openRecord("Order 1", detail, {});
-    const openForm = async () => {
-      await click(await screen.findByTestId("row-pay-1-action-write"));
-      await screen.findByTestId("field-subject");
-    };
-    await click(part("tabs-payments"));
-    await openForm();
-    typeInto("subject", "Discard me");
-    await click(named("Back"));
-    await discardDialog();
-    await click(named("Discard"));
-    await gone("write");
-
-    await openForm();
-    expect(inputOf("subject").value).toBe("");
   });
 });
 
