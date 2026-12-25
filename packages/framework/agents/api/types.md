@@ -2237,7 +2237,7 @@ type DataTableViewOptions = {
   onPinsChange?: (next: DataTableColumnPins) => void;
   widths?: DataTableColumnWidths; // Present: resizing is on.
   minWidths?: DataTableColumnWidths; // Present together with `widths`; every column has an entry (px).
-  onWidthChange?: (field: string, width: number, others?: DataTableColumnWidths) => void; // `others` holds the displayed widths of the columns that had no entry yet, so they keep their size once the layout turns fixed.
+  onWidthChange?: (field: string, width: number, others?: DataTableColumnWidths) => void; // `others` holds the on-screen widths of columns that had no entry or are stretched past it; they replace the entries.
   keyboardNavigation?: boolean;
   groupBy?: DataTableGroupByChoice; // Present: the view menu has a "group by" section.
   viewIsDefault: boolean; // False once columns, order or density differ from the screen default.
