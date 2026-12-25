@@ -208,6 +208,7 @@ export function DefaultBanner({
           variant === "primary" &&
           "flex-col items-start sm:flex-row sm:items-center",
         actionsBelow && "items-start",
+        compact && hasActions && "items-center",
         wrapsActions && "max-sm:flex-wrap",
         variantClass(variant, compact, icon !== undefined),
         formColumnWidthClass,
