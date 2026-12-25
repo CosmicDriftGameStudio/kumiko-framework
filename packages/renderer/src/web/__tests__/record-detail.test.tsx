@@ -64,6 +64,7 @@ describe("disclosure", () => {
     expect(title.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
     fireEvent.click(title);
-    expect(screen.getByRole("button", { name: "Change" })).toBeDefined();
+    const change = screen.getByRole("button", { name: "Change" });
+    expect(title.parentElement?.contains(change)).toBe(true);
   });
 });

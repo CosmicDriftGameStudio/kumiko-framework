@@ -9,6 +9,7 @@
 
 import { IN_APP_NOTIFICATION_FEATURE } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { type ReactNode, type Ref, useMemo } from "react";
+import type { BreadcrumbCrumb } from "../../app/shell-breadcrumb.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
 import {
   type ActionMenuItemSpec,
@@ -125,8 +126,12 @@ export function ShellHeader({
     >
       {/* A size container: what the actions leave over decides whether the parent crumb still fits. */}
       <div className="@container flex min-w-0 flex-1 items-center gap-3">
-        {!navInBar && <ShellSidebarTrigger focused={focused} plainNav={plainNav} />}
-        {backCrumb !== undefined && <ShellBackArrow crumb={backCrumb} />}
+        <HeaderLead
+          navInBar={navInBar}
+          backCrumb={backCrumb}
+          focused={focused}
+          plainNav={plainNav}
+        />
         {/* Compact: the status goes on its own line under the title, so the title keeps the width. */}
         <div
           className={cn("flex min-w-0", compact ? "flex-col justify-center" : "items-center gap-3")}
@@ -154,6 +159,21 @@ export function ShellHeader({
       </HeaderScreenTypeContext.Provider>
     </header>
   );
+}
+
+function HeaderLead({
+  navInBar,
+  backCrumb,
+  focused,
+  plainNav,
+}: {
+  readonly navInBar: boolean;
+  readonly backCrumb: BreadcrumbCrumb | undefined;
+  readonly focused: boolean;
+  readonly plainNav: boolean;
+}): ReactNode {
+  if (!navInBar) return <ShellSidebarTrigger focused={focused} plainNav={plainNav} />;
+  return backCrumb === undefined ? null : <ShellBackArrow crumb={backCrumb} />;
 }
 
 // On a phone the app's headerActions fold into the menu, except the ones wrapped in HeaderActionPinned.
