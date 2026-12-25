@@ -2773,6 +2773,36 @@ type RefetchOutcome = {
 };
 ```
 
+## packages/renderer/src/input-props.ts
+
+```ts
+type DataAttributes = Readonly<Record<`data-${string}`, string>>; // Escape hatch for `data-*` test hooks (e.g. an E2E selector) that don't warrant a dedicated typed prop.
+type InputEndAction = ({ icon: ReactNode; ariaLabel: string; label?: undefined; } | { label: string; icon?: undefined; ariaLabel?: undefined; }) & { // Button inside the right edge of a text input: an icon (e.g. a microphone) or, with `label`, a small primary text button that submits what was typed.
+  onClick: () => void;
+  pressed?: boolean; // Toggle state, e.g. a microphone that is currently recording.
+};
+type InputFillAction = { // Fills a single-line text/number/date input with a suggestion; stays usable on a `disabled` one.
+  label: string;
+  onPress: () => void;
+  busy?: boolean; // A suggestion is being fetched: the button shows a spinner and is inert.
+  disabled?: boolean; // The surrounding form is locked as a whole.
+  testId?: string;
+};
+type PickedFile = { // Platform-neutral view of a picked file; the DOM `File` satisfies it.
+  name: string;
+  size: number;
+  type: string;
+  webkitRelativePath: string;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+};
+type TrailingInputAction = {
+  icon: "clear" | "undo";
+  label: string;
+  onPress: () => void;
+  testId?: string;
+};
+```
+
 ## packages/renderer/src/live/live-event-channel.ts
 
 ```ts
@@ -3112,7 +3142,6 @@ type ConfigSourceBadgeProps = { // Source-badge for one cascade step (User / Ten
   source: ConfigValueSource;
   screenScope?: ConfigScope; // Scope of the hosting screen.
 };
-type DataAttributes = Readonly<Record<`data-${string}`, string>>; // Escape hatch for `data-*` test hooks (e.g. an E2E selector) that don't warrant a dedicated typed prop.
 type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -3140,17 +3169,6 @@ type FillContainerProps = { // Chromeless flex-fill layout host — no title, no
 type FormSectionNavItem = { // One entry of a form's "on this page" navigation: `id` matches the `SectionProps.id` of the section it scrolls to.
   id: string;
   title: string;
-};
-type InputEndAction = ({ icon: ReactNode; ariaLabel: string; label?: undefined; } | { label: string; icon?: undefined; ariaLabel?: undefined; }) & { // Button inside the right edge of a text input: an icon (e.g. a microphone) or, with `label`, a small primary text button that submits what was typed.
-  onClick: () => void;
-  pressed?: boolean; // Toggle state, e.g. a microphone that is currently recording.
-};
-type InputFillAction = { // Fills a single-line text/number/date input with a suggestion; stays usable on a `disabled` one.
-  label: string;
-  onPress: () => void;
-  busy?: boolean; // A suggestion is being fetched: the button shows a spinner and is inert.
-  disabled?: boolean; // The surrounding form is locked as a whole.
-  testId?: string;
 };
 type LightboxBaseProps = {
   open: boolean;
@@ -3182,13 +3200,6 @@ type PageHeaderProps = { // Page title area rendered by the app shell's header i
   overflowItems?: ActionMenuItemSpec[]; // Land in the shell header's overflow menu at phone width.
   hideBreadcrumb?: boolean; // Hide the shell header's breadcrumb while mounted (a locked screen's fallback).
   breadcrumbScreenId?: string; // Label the breadcrumb with this screen (route id) instead of the routed one; wins over `hideBreadcrumb`.
-};
-type PickedFile = { // Platform-neutral view of a picked file; the DOM `File` satisfies it.
-  name: string;
-  size: number;
-  type: string;
-  webkitRelativePath: string;
-  arrayBuffer: () => Promise<ArrayBuffer>;
 };
 type ProgressProps = {
   value: number;
@@ -3222,12 +3233,6 @@ type TabsProps = { // Tab strip for a projectionDetail `layout.mode: "tabs"`.
   activeId: string;
   onSelect: (id: string) => void;
   appearance?: "pill" | "plain" | "filter"; // "pill" (default) = count badge, 44px strip.
-  testId?: string;
-};
-type TrailingInputAction = {
-  icon: "clear" | "undo";
-  label: string;
-  onPress: () => void;
   testId?: string;
 };
 type WizardStepGroupProps = { // Wraps a single wizard step so it stays mounted but inert while off- screen — `hidden` visually hides it, and implementations that have a native constraint-validation concept (web: `<fieldset disabled>`, spec- guaranteed to also bar descendants from participating) must bar it too, or a `type="submit"` step-advance button triggers the browser's full-form check against fields on unvisited, unfocusable steps.

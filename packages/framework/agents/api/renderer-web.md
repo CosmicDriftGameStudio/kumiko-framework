@@ -963,6 +963,18 @@ type InputProps =
     hasError?: boolean;
   }
   | {
+    kind: "color"; // Color swatch; the value is `#rrggbb`.
+    id: string;
+    name: string;
+    value: string;
+    onChange: (v: string) => void;
+    fallback: string; // Shown while `value` is not a `#rrggbb` code; it is never reported through `onChange`.
+    ariaLabel?: string;
+    disabled?: boolean;
+    required?: boolean;
+    hasError?: boolean;
+  }
+  | {
     kind: "boolean";
     id: string;
     name: string;

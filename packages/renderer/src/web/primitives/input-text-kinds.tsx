@@ -1,4 +1,5 @@
 import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
+import { colorSwatchValue } from "../../headless/color-swatch-value.ts";
 import { cn } from "../lib/cn.ts";
 import { Input as UiInput } from "../ui/input.tsx";
 import { Textarea } from "../ui/textarea.tsx";
@@ -72,6 +73,17 @@ export const renderEmailKind: KindRenderer<"email"> = (props, { common }) => (
     onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
     {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
     autoComplete={props.autoComplete ?? "email"}
+  />
+);
+
+export const renderColorKind: KindRenderer<"color"> = (props, { common }) => (
+  <UiInput
+    type="color"
+    {...common}
+    aria-label={props.ariaLabel}
+    value={colorSwatchValue(props.value, props.fallback)}
+    onChange={(e: ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value)}
+    className="w-[38px] shrink-0 cursor-pointer p-1 max-md:w-11 [&::-moz-color-swatch]:border-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-none"
   />
 );
 
