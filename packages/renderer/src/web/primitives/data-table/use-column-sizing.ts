@@ -11,6 +11,8 @@ export type ColumnSizing = {
   /** False until a column has a chosen width: the table keeps the auto layout and sizes columns by content. */
   readonly fixed: boolean;
   readonly widthOf: (field: string) => number;
+  /** The width on screen: without an actions column the table stretches chosen widths to fill its box. */
+  readonly shownWidthOf: (field: string) => number;
   readonly minWidthOf: (field: string) => number;
   readonly tableStyle: CSSProperties | undefined;
   /** Live width while a drag is in progress; nothing reaches the view state until `commit`. */
@@ -52,20 +54,29 @@ export function useColumnSizing({
     const fixed = live !== null || columns.some((column) => widths[column.field] !== undefined);
     // Columns without a chosen width keep the width the auto layout gave them, so the
     // first drag moves one column instead of snapping every other one to a default.
-    const displayedWidths = (): DataTableColumnWidths => live?.frozen ?? measured?.fields ?? {};
     const widthOf = (field: string): number => {
       if (live?.field === field) return live.width;
+      const held = live?.frozen[field];
+      if (held !== undefined && held > 0) return held;
       const chosen = widths[field];
       if (chosen !== undefined) return chosen;
-      const displayed = displayedWidths()[field];
+      const displayed = measured?.fields[field];
       if (displayed !== undefined && displayed > 0) return displayed;
       return fixed ? Math.max(DEFAULT_COLUMN_WIDTH_PX, minWidthOf(field)) : minWidthOf(field);
     };
-    const unchosenDisplayedWidths = (dragged: string): DataTableColumnWidths =>
+    const shownWidthOf = (field: string): number =>
+      (live?.field === field ? live.width : (live?.frozen ?? measured?.fields)?.[field]) ||
+      widthOf(field);
+    // Stretched columns are handed over too: kept at their chosen width, the table would
+    // stretch all of them again, the resized one included.
+    const otherWidths = (resized: string): DataTableColumnWidths =>
       Object.fromEntries(
-        columns
-          .filter((column) => column.field !== dragged && widths[column.field] === undefined)
-          .map((column) => [column.field, widthOf(column.field)]),
+        columns.flatMap(({ field }) => {
+          const chosen = widths[field];
+          const shown = shownWidthOf(field);
+          const unchanged = chosen !== undefined && Math.abs(chosen - shown) < 1;
+          return field === resized || unchanged ? [] : [[field, shown]];
+        }),
       );
     // The actions column keeps no width of its own: it absorbs the leftover space,
     // so a dragged width holds exactly while the table is wider than its container.
@@ -77,6 +88,7 @@ export function useColumnSizing({
     return {
       fixed,
       widthOf,
+      shownWidthOf,
       minWidthOf,
       tableStyle: fixed ? { tableLayout: "fixed", width: `max(100%, ${total}px)` } : undefined,
       setLiveWidth: (field, width) =>
@@ -86,7 +98,7 @@ export function useColumnSizing({
           frozen: previous?.frozen ?? { ...measured?.fields },
         })),
       commit: (field, width) => {
-        const others = unchosenDisplayedWidths(field);
+        const others = otherWidths(field);
         setLive(null);
         onWidthChange?.(field, width, others);
       },

@@ -41,7 +41,7 @@ export type DataTableViewOptions = {
   readonly widths?: DataTableColumnWidths;
   /** Present together with `widths`; every column has an entry (px). */
   readonly minWidths?: DataTableColumnWidths;
-  /** `others` holds the displayed widths of the columns that had no entry yet, so they keep their size once the layout turns fixed. */
+  /** `others` holds the on-screen widths of columns that had no entry or are stretched past it; they replace the entries. */
   readonly onWidthChange?: (field: string, width: number, others?: DataTableColumnWidths) => void;
   readonly keyboardNavigation?: boolean;
   /** Present: the view menu has a "group by" section. */

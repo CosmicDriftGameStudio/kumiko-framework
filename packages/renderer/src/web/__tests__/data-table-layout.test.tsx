@@ -187,6 +187,13 @@ describe("DataTable column resizing", () => {
     expect(onWidthChange).toHaveBeenLastCalledWith("age", 80, {});
   });
 
+  test("a table stretched to its box resizes by 16px from what is on screen", () => {
+    measureWidths((testId) => (testId === "column-name" ? 300 : 150));
+    const onWidthChange = mountResizable();
+    fireEvent.keyDown(handle("name"), { key: "ArrowRight" });
+    expect(onWidthChange).toHaveBeenLastCalledWith("name", 316, { age: 150 });
+  });
+
   test("the arrow keys stop at the maximum width", () => {
     const onWidthChange = mountResizable({ widths: { ...widths, name: 1990 } });
     fireEvent.keyDown(handle("name"), { key: "ArrowRight" });

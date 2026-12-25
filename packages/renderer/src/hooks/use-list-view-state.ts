@@ -256,8 +256,8 @@ export function useListViewState(args: ViewStateArgs): ListViewState {
       commit({
         ...view,
         widths: {
-          ...clampWidths(others, minWidths),
           ...view.widths,
+          ...clampWidths(others, minWidths),
           [field]: clampWidth(width, minWidths[field] ?? DEFAULT_MIN_COLUMN_WIDTH_PX),
         },
       }),

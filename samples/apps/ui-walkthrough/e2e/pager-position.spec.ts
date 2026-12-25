@@ -1,5 +1,5 @@
 // @runtime test
-// The pager sits at the same spot on a 300+ row list and on a 3 row list,
+// The pager sits at the same spot on a 300+ row list and on an 11 row list,
 // and scrolling the table body never moves it.
 
 import { expect, boundaryGuardedTest as test } from "@cosmicdrift/kumiko-testing/e2e";
@@ -9,7 +9,7 @@ import { loginAsAdmin } from "./_helpers/login";
 const VIEWPORT = { width: 1440, height: 900 } as const;
 const PAGER = '[data-testid="render-list-table-pager"]';
 const ROWS = '[data-testid="render-list-table"] tbody tr';
-const SHORT_LIST_ROW_COUNT = 3;
+const SHORT_LIST_ROW_COUNT = 11;
 const PIXEL_TOLERANCE = 1;
 
 test.use({ viewport: VIEWPORT });
@@ -23,7 +23,7 @@ async function pagerBox(page: Page, path: string) {
   return box;
 }
 
-test("pager sits at the same spot on a long and a 3-row list", async ({ page }) => {
+test("pager sits at the same spot on a long and an 11-row list", async ({ page }) => {
   const long = await pagerBox(page, "/lease-list");
   const shortBox = await pagerBox(page, "/lease-list-short");
   await expect(page.locator(ROWS)).toHaveCount(SHORT_LIST_ROW_COUNT);

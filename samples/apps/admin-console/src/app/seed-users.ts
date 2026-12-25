@@ -39,4 +39,13 @@ export const seedRoleUsers: SeedFn = async (stack) => {
     tenantId,
     roles: ["User"],
   });
+
+  // Each membership is an audit-log entry; six make the log long enough to offer a search.
+  for (const name of ["erin", "frank", "grace", "heidi"]) {
+    const { id: userId } = await seedUser(stack.db, {
+      email: `${name}@example.test`,
+      displayName: name,
+    });
+    await seedTenantMembership(stack.db, { userId, tenantId, roles: ["User"] });
+  }
 };

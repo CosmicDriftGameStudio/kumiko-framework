@@ -65,12 +65,12 @@ describe("useListViewState pinning and resizing", () => {
     expect(second.result.current.widths).toEqual({ name: 120, city: 212, age: 64 });
   });
 
-  test("the first resize keeps the displayed widths of the unsized columns, chosen widths win", () => {
+  test("a resize keeps the on-screen widths it is handed, over the saved ones", () => {
     const first = render();
     act(() => first.result.current.setWidth("age", 90, { city: 333.4, name: 500, gone: 70 }));
-    expect(first.result.current.widths).toEqual({ name: 240, city: 333, age: 90 });
+    expect(first.result.current.widths).toEqual({ name: 500, city: 333, age: 90 });
     first.unmount();
-    expect(render(first.store).result.current.widths).toEqual({ name: 240, city: 333, age: 90 });
+    expect(render(first.store).result.current.widths).toEqual({ name: 500, city: 333, age: 90 });
   });
 
   test("setWidth and a stored width stop at the maximum", () => {
