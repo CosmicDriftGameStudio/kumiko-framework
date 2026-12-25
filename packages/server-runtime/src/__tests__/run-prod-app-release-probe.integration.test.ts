@@ -161,6 +161,7 @@ describe("seeds.releaseProbeFromEnv", () => {
   test.each<[string, string, readonly string[], TenantId]>([
     ["a global role", "global@release-probe.example", ["SystemAdmin"], TENANT.id as TenantId],
     ["a membership in another tenant", "other@release-probe.example", [], OTHER.id],
+    ["other roles in the same tenant", "same@release-probe.example", [], TENANT.id as TenantId],
   ])("leaves a foreign account with %s unchanged", async (_case, email, globalRoles, tenantId) => {
     await seedAdminGuarded(suite.db, {
       email,

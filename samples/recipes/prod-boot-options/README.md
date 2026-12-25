@@ -38,7 +38,9 @@ the boot with a clear message when the env is incomplete.
   characters) for a post-deploy check; nothing happens while both are unset, and
   a failing probe seed is logged without stopping the app. A
   changed password replaces the stored one and ends the old sessions, unless the
-  account has global roles or a membership in another tenant.
+  account has global roles, a membership in another tenant or other roles than
+  configured. Roles are only set when the account is created, so new `roles` need
+  a new probe email; never use the address of a person.
 - **`previewLogin`**: `{ loginKey }` mounts `GET /__kumiko/preview-login?exp=&sig=`,
   which signs the bootstrap owner in (302 to `/`, the normal auth cookies) when
   `sig` is the hex HMAC-SHA256 of `kumiko-preview-login:<exp>` under `loginKey`

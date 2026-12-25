@@ -573,7 +573,9 @@ async function matchesStoredPassword(
   return typeof storedHash === "string" && (await verifyPassword(storedHash, password));
 }
 
-/** An account holding the probe email is the probe's own when nothing ties it to anything else.
+/** An account holding the probe email is the probe's own when nothing ties it to anything else:
+ *  no global role, no other tenant, exactly the configured roles. A person with the same roles in
+ *  the same tenant cannot be told apart, so the probe needs an email of its own.
  *  Without any membership only the matching password proves a half-finished earlier seed. */
 async function isOwnProbeAccount(
   db: DbRunner,
@@ -581,12 +583,18 @@ async function isOwnProbeAccount(
   options: SeedAdminOptions & { readonly password: string },
 ): Promise<boolean> {
   if (parseRoles(row["roles"]).length > 0) return false;
-  const memberships = await selectMany<{ readonly tenantId: string }>(db, tenantMembershipsTable, {
-    userId: String(row["id"]),
-  });
+  const memberships = await selectMany<{ readonly tenantId: string; readonly roles: unknown }>(
+    db,
+    tenantMembershipsTable,
+    { userId: String(row["id"]) },
+  );
   if (memberships.length === 0) return matchesStoredPassword(row, options.password);
-  return memberships.every(({ tenantId }) =>
-    options.memberships.some((m) => m.tenantId === tenantId),
+  return memberships.every(({ tenantId, roles }) =>
+    options.memberships.some(
+      (m) =>
+        m.tenantId === tenantId &&
+        new Set(m.roles).symmetricDifference(new Set(parseRoles(roles))).size === 0,
+    ),
   );
 }
 
@@ -602,7 +610,7 @@ export async function seedReleaseProbeAccount(
   const existing = await findExistingUserRowForEmail(db, options.email);
   if (existing && !(await isOwnProbeAccount(db, existing, options))) {
     log.warn(
-      "release probe: the account of the probe email is not the probe's own, left unchanged",
+      "release probe: the account of the probe email is not the probe's own or its roles differ from the configuration, left unchanged",
     );
     return undefined;
   }

@@ -61,7 +61,8 @@ type SeededAccountOptions = {
  *  - `releaseProbeFromEnv`: `KUMIKO_RELEASE_PROBE_EMAIL` / `KUMIKO_RELEASE_PROBE_PASSWORD` (no
  *    seed while both are unset), a verified account without global roles, member of `tenant` with
  *    `roles`, for a post-deploy check. A changed password replaces the stored one and ends the old
- *    sessions, unless the account has global roles or a membership outside `tenant`.
+ *    sessions, unless the account has global roles, a membership outside `tenant` or other roles
+ *    there than `roles`: roles are only set when the account is created.
  *    A failing seed is logged and never stops the app.
  *  - `run`: free seed functions, same contract as the array form.
  *
