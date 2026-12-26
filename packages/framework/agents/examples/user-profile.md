@@ -189,9 +189,7 @@ import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 export function createAccountFeature(): FeatureDefinition {
   return defineFeature("account", (r) => {
     r.describe(
-      "App-side wiring for the user-profile bundled feature: just the nav " +
-        "entry — user-profile registers the `profile` screen itself " +
-        "(fw#2312 declarative projectionDetail).",
+      "App-side wiring for the user-profile bundled feature: just the nav entry — user-profile registers the `profile` screen itself (fw#2312 declarative projectionDetail).",
     );
     r.requires({ features: ["user-profile"] });
 

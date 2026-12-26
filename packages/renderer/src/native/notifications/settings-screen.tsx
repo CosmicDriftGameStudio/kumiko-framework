@@ -13,11 +13,13 @@ import {
   latestCollectedAt,
   MODE_LABEL_KEYS,
   type NotificationSettingsResult,
+  pendingPushStart,
   type SettingsCategory,
   type TestAnswer,
   tenantsWithBlockedMail,
   viewOfCell,
   withOptimisticMode,
+  withoutPushChannel,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Fragment, type ReactNode, useContext, useState } from "react";
@@ -46,6 +48,7 @@ import {
   useSubpageHeader,
   ValueText,
 } from "./parts.tsx";
+import { PhoneStateBox } from "./phone-state.tsx";
 import { QuietHoursGroup } from "./quiet-hours-group.tsx";
 import { cellKey, useSettingsSave } from "./settings-save.ts";
 import { differenceLinesOf, lockNoteOf, useTestRowText } from "./settings-text.ts";
@@ -119,9 +122,15 @@ function SettingsBody({
       : { kind: "main" },
   );
   const { tenants } = data;
+  // Until phone notifications start, no switch or test for them is shown.
+  const pendingStart = pendingPushStart(data.pushStartsOn, Temporal.Now.instant());
+  const shown =
+    pendingStart === undefined
+      ? data
+      : { ...data, categories: data.categories.map(withoutPushChannel) };
   const choiceCategory =
     page.kind === "choice"
-      ? data.categories.find((category) => category.category === page.category)
+      ? shown.categories.find((category) => category.category === page.category)
       : undefined;
   useSubpageHeader(
     page.kind === "test"
@@ -173,7 +182,16 @@ function SettingsBody({
 
   return (
     <MainPage
-      data={data}
+      data={shown}
+      stateBox={
+        <PhoneStateBox
+          categories={data.categories}
+          devices={devices}
+          pendingStart={pendingStart}
+          save={save}
+          refetchDevices={refetchDevices}
+        />
+      }
       devices={devices}
       hasAlarm={hasAlarm}
       cell={cell}
@@ -260,6 +278,8 @@ function MailRows({
             <Row
               testID={`notification-${category.category}-email`}
               label={t(category.labelKey)}
+              hint={t(category.hintKey)}
+              chevron="always"
               trailing={
                 <ValueText>
                   {mail.view.mode === null
@@ -475,7 +495,9 @@ function MainPage({
   extraGroups,
   openTest,
   openChoice,
+  stateBox,
 }: {
+  readonly stateBox: ReactNode;
   readonly data: NotificationSettingsResult;
   readonly devices: DevicesData | null;
   readonly hasAlarm: boolean;
@@ -500,6 +522,10 @@ function MainPage({
   const switches = data.categories.filter((category) => !isInstantCategory(category));
   return (
     <ScrollView testID="notification-settings-page" contentInsetAdjustmentBehavior="automatic">
+      {stateBox}
+      {data.audienceNoteKey === undefined || hasAlarm ? null : (
+        <Note testID="notification-audience-note">{t(data.audienceNoteKey)}</Note>
+      )}
       {introLines.length > 0 ? (
         <Note testID="notification-scope-note">{introLines.join(" ")}</Note>
       ) : null}

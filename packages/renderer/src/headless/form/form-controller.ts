@@ -35,7 +35,7 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
     },
     validate: (scope) => validateForm(form, options, scope),
     reset: () => resetForm(form),
-    rebase: () => rebaseTo(form, form.values),
+    rebase: (saved) => rebaseTo(form, saved ?? form.values),
     rebaseFields: (fields) => rebaseFields(form, fields),
     async adoptServerValues(next) {
       // A save in flight decides the baseline; merging before it settles would mix two baselines.
@@ -50,5 +50,6 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
       form.invalidate();
     },
     submit: submitter.submit,
+    trackWrite: submitter.trackWrite,
   };
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { SelectOptionEntry } from "../../components/availability-options-select.tsx";
 import type { GroupedSelectionViewProps } from "../../components/multi-select-grouped.tsx";
 import type { GroupState } from "../../components/multi-select-grouped-model.ts";
@@ -24,6 +24,8 @@ function ChoiceRow({
   readonly isMember: boolean;
   readonly onToggle: () => void;
 }): ReactNode {
+  // The heading already says where the option belongs.
+  const underHeading = option.group !== undefined;
   const blocked = disabled || option.disabled === true;
   return (
     // The whole row is the label, so a tap anywhere on it chooses.
@@ -45,8 +47,10 @@ function ChoiceRow({
         className="data-[state=indeterminate]:border-primary data-[state=indeterminate]:text-primary"
       />
       <span className="min-w-0 text-sm">
-        <span className={cn("block truncate", !isMember && "font-medium")}>{option.label}</span>
-        {option.description !== undefined && (
+        <span className={cn("block truncate", !isMember && !underHeading && "font-medium")}>
+          {option.label}
+        </span>
+        {option.description !== undefined && !underHeading && (
           <span className="block text-[13px] text-muted-foreground">{option.description}</span>
         )}
       </span>
@@ -93,55 +97,65 @@ export function WebGroupedSelection({
         {groups.length === 0 ? (
           <li className="px-4 py-3 text-sm text-muted-foreground">{t("kumiko.combobox.empty")}</li>
         ) : null}
-        {groups.map((group) => {
+        {groups.map((group, index) => {
+          const heading = group.option.group;
+          const startsHeading =
+            heading !== undefined && heading !== groups[index - 1]?.option.group;
           const hasMembers = group.members.length > 0;
           const membersId = `${id}-members-${group.option.value}`;
           return (
-            <li key={group.option.value}>
-              <div className="flex items-center pr-2 hover:bg-muted/50">
-                <ChoiceRow
-                  id={`${id}-${group.option.value}`}
-                  option={group.option}
-                  state={stateOf(group)}
-                  disabled={disabled}
-                  isMember={false}
-                  onToggle={() => onToggleGroup(group)}
-                />
-                {hasMembers && (
-                  <RowExpandToggle
-                    expanded={group.expanded}
-                    controlsId={membersId}
-                    label={t(
-                      group.expanded ? "kumiko.list.row.collapse" : "kumiko.list.row.expand",
-                      {
-                        title: group.option.label,
-                      },
-                    )}
-                    onToggle={() => onToggleExpand(group.option.value)}
-                    testId={`${id}-expand-${group.option.value}`}
-                  />
-                )}
-              </div>
-              {group.expanded && hasMembers && (
-                <ul
-                  id={membersId}
-                  className="m-0 list-none divide-y divide-border-row border-t border-border-row bg-muted/50 p-0"
-                >
-                  {group.members.map((member) => (
-                    <li key={member.value}>
-                      <ChoiceRow
-                        id={`${id}-${member.value}`}
-                        option={member}
-                        state={selected.has(member.value) ? "checked" : "unchecked"}
-                        disabled={disabled}
-                        isMember
-                        onToggle={() => onToggleMember(group, member.value)}
-                      />
-                    </li>
-                  ))}
-                </ul>
+            <Fragment key={group.option.value}>
+              {startsHeading && (
+                <li className="bg-muted/50 px-4 py-2 text-[13px] font-semibold text-muted-foreground">
+                  {heading}
+                </li>
               )}
-            </li>
+              <li>
+                <div className="flex items-center pr-2 hover:bg-muted/50">
+                  <ChoiceRow
+                    id={`${id}-${group.option.value}`}
+                    option={group.option}
+                    state={stateOf(group)}
+                    disabled={disabled}
+                    isMember={false}
+                    onToggle={() => onToggleGroup(group)}
+                  />
+                  {hasMembers && (
+                    <RowExpandToggle
+                      expanded={group.expanded}
+                      controlsId={membersId}
+                      label={t(
+                        group.expanded ? "kumiko.list.row.collapse" : "kumiko.list.row.expand",
+                        {
+                          title: group.option.label,
+                        },
+                      )}
+                      onToggle={() => onToggleExpand(group.option.value)}
+                      testId={`${id}-expand-${group.option.value}`}
+                    />
+                  )}
+                </div>
+                {group.expanded && hasMembers && (
+                  <ul
+                    id={membersId}
+                    className="m-0 list-none divide-y divide-border-row border-t border-border-row bg-muted/50 p-0"
+                  >
+                    {group.members.map((member) => (
+                      <li key={member.value}>
+                        <ChoiceRow
+                          id={`${id}-${member.value}`}
+                          option={member}
+                          state={selected.has(member.value) ? "checked" : "unchecked"}
+                          disabled={disabled}
+                          isMember
+                          onToggle={() => onToggleMember(group, member.value)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            </Fragment>
           );
         })}
       </ul>

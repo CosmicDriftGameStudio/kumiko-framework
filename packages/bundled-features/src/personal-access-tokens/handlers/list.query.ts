@@ -48,7 +48,7 @@ export const listPatQuery = definePagedQueryHandler({
     },
   },
   description:
-    "Lists the calling user's personal access tokens with metadata only (name, key prefix, scopes, computed status, created/expiry/revoked timestamps, including revoked ones) and never the token secret.",
+    "Lists the calling user's personal access tokens with metadata only (name, key prefix, scopes, computed status, created/expiry/revoked/last-used timestamps, including revoked ones) and never the token secret.",
   outputSchema: z.object({
     rows: z.array(
       z.object({
@@ -60,6 +60,7 @@ export const listPatQuery = definePagedQueryHandler({
         createdAt: z.unknown(),
         expiresAt: z.unknown(),
         revokedAt: z.unknown(),
+        lastUsedAt: z.unknown(),
       }),
     ),
     nextCursor: z.string().nullable(),
@@ -77,6 +78,7 @@ export const listPatQuery = definePagedQueryHandler({
       createdAt: unknown;
       expiresAt: { epochMilliseconds: number } | null;
       revokedAt: unknown;
+      lastUsedAt: unknown;
     }>(
       ctx.db,
       apiTokenTable,
@@ -104,6 +106,7 @@ export const listPatQuery = definePagedQueryHandler({
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
       revokedAt: r.revokedAt,
+      lastUsedAt: r.lastUsedAt,
     }));
     return { rows: decryptedRows, nextCursor: null };
   },

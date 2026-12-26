@@ -15,7 +15,6 @@ import {
 import {
   alertText,
   clickButton,
-  fieldValue,
   fillIn,
   hrefOfLink,
   installLocationMocks,
@@ -33,7 +32,9 @@ const pageLoads = installLocationMocks();
 
 const EMAIL = /^Email/;
 const PASSWORD = /^Password/;
-const NO_ACCOUNT_YET = "I don't have an account yet";
+const NEW_PASSWORD = /^New password/;
+const NEW_HERE = "I don't have an account yet";
+const HAVE_ACCOUNT = "I already have an account";
 
 beforeEach(() => {
   answerWith(() => jsonResponse({ tenantId: "tenant-new" }));
@@ -49,10 +50,16 @@ const renderSignedIn = (loggedInHref?: LoggedInHref) =>
 
 function submitPassword(password: string): void {
   fillIn(PASSWORD, password);
-  clickButton("Accept + sign in");
+  clickButton("Sign in and accept");
+}
+
+function submitNewPassword(password: string): void {
+  fillIn(NEW_PASSWORD, password);
+  clickButton("Accept invitation");
 }
 
 function submitLogin(password = "secret123"): void {
+  clickButton(HAVE_ACCOUNT);
   fillIn(EMAIL, "a@example.com");
   submitPassword(password);
 }
@@ -60,17 +67,21 @@ function submitLogin(password = "secret123"): void {
 const expectNoRawTextKey = () => expect(document.body.textContent).not.toContain("auth.errors.");
 
 describe("opened without a session", () => {
-  test("shows the login form of an existing account", () => {
+  test("asks first whether the person is new, then shows the matching form", () => {
     renderAnonymous();
     screen.getByText("Accept invitation");
+    screen.getByRole("button", { name: NEW_HERE });
+    expect(screen.queryByLabelText(PASSWORD)).toBeNull();
+    clickButton(HAVE_ACCOUNT);
     screen.getByLabelText(PASSWORD);
     screen.getByLabelText(EMAIL);
   });
 
-  test("without a token: says so and links to the sign-in", () => {
+  test("without a token: says so, names the inviter as the way on and still links to the sign-in", () => {
     renderAnonymous({ token: "" });
-    screen.getByText("The invitation link is missing or invalid.");
-    expect(hrefOfLink("Go to sign in")).toBe("/login");
+    screen.getByText("This link is incomplete");
+    screen.getByText(/ask the person who invited you/);
+    expect(hrefOfLink(HAVE_ACCOUNT)).toBe("/login");
   });
 
   test("an existing account signs in and accepts in one request", async () => {
@@ -88,10 +99,10 @@ describe("opened without a session", () => {
   test("without an account: no email field, the new password completes the signup", async () => {
     const server = answerWith(() => jsonResponse({ tenantId: "t1" }));
     renderAnonymous();
-    clickButton(NO_ACCOUNT_YET);
+    clickButton(NEW_HERE);
     expect(screen.queryByLabelText(EMAIL)).toBeNull();
 
-    submitPassword("newpass123");
+    submitNewPassword("newpass123");
 
     const completed = postOf({ token: "tok-123", password: "newpass123" });
     await waitFor(() =>
@@ -159,9 +170,9 @@ describe("opened without a session", () => {
   test("on the signup path validation_error means the new password was rejected", async () => {
     answerWith(rejection("validation_error"));
     renderAnonymous();
-    clickButton(NO_ACCOUNT_YET);
+    clickButton(NEW_HERE);
 
-    submitPassword("weak");
+    submitNewPassword("too-common-pass");
 
     await waitFor(() => expect(alertText()).toContain("password was rejected"));
   });
@@ -206,7 +217,7 @@ describe("opened while signed in", () => {
 
     clickButton("Accept");
 
-    await waitFor(() => expect(alertText()).toContain("invitation link is invalid"));
+    await waitFor(() => expect(alertText()).toContain("invitation has expired"));
     expectNoRawTextKey();
   });
 
@@ -234,8 +245,12 @@ describe("what the server knows about the invitation", () => {
       dispatcher,
     });
 
-  const renderInvited = (data: { email: string; hasAccount: boolean }) =>
-    renderLookup(createMockDispatcher({ query: async () => ({ isSuccess: true, data }) }));
+  const renderInvited = (data: {
+    email: string;
+    hasAccount?: boolean;
+    role: string;
+    companyName?: string;
+  }) => renderLookup(createMockDispatcher({ query: async () => ({ isSuccess: true, data }) }));
 
   const renderFailedLookup = (httpStatus: number, reason: string) =>
     renderLookup(
@@ -255,32 +270,49 @@ describe("what the server knows about the invitation", () => {
 
   const buttonType = (name: string) => screen.getByRole("button", { name }).getAttribute("type");
 
-  test("no account yet: signup form with the invited email locked", async () => {
-    renderInvited({ email: "new@example.com", hasAccount: false });
-    await waitFor(() => expect(screen.getByLabelText(EMAIL).hasAttribute("disabled")).toBe(true));
-    expect(fieldValue(EMAIL)).toBe("new@example.com");
-    expect(buttonType("I already have an account")).toBe("button");
-    expect(screen.getByLabelText(PASSWORD).getAttribute("autocomplete")).toBe("new-password");
+  test("no account yet: says who invites into what and preselects the signup form", async () => {
+    renderInvited({
+      email: "new@example.com",
+      hasAccount: false,
+      role: "Editor",
+      companyName: "Acme",
+    });
+    await waitFor(() => screen.getByText(/You have been invited to Acme\./));
+    screen.getByText("Your account: new@example.com");
+    expect(screen.queryByLabelText(EMAIL)).toBeNull();
+    expect(buttonType(HAVE_ACCOUNT)).toBe("button");
+    expect(screen.getByLabelText(/^New password/).getAttribute("autocomplete")).toBe(
+      "new-password",
+    );
   });
 
-  test("an account exists: login form with the invited email prefilled", async () => {
-    renderInvited({ email: "old@example.com", hasAccount: true });
-    await waitFor(() => expect(fieldValue(EMAIL)).toBe("old@example.com"));
-    expect(buttonType(NO_ACCOUNT_YET)).toBe("button");
+  test("an account exists: preselects the login form", async () => {
+    renderInvited({ email: "old@example.com", hasAccount: true, role: "Editor" });
+    await waitFor(() => screen.getByText("Your account: old@example.com"));
+    expect(buttonType(NEW_HERE)).toBe("button");
+  });
+
+  test("an answer without hasAccount lets the person choose", async () => {
+    renderInvited({ email: "new@example.com", role: "Editor" });
+    await waitFor(() => screen.getByRole("button", { name: NEW_HERE }));
+    expect(screen.queryByLabelText(PASSWORD)).toBeNull();
+
+    clickButton(NEW_HERE);
+    screen.getByText("Your account: new@example.com");
   });
 
   test("a dead invitation shows an error card instead of the form", async () => {
     renderFailedLookup(422, "invalid_invite_token");
-    await waitFor(() => expect(alertText()).toContain("invitation link is invalid"));
+    await waitFor(() => screen.getByText("This link no longer works"));
+    screen.getByText(/invitation has expired/);
     expect(screen.queryByLabelText(PASSWORD)).toBeNull();
     expectNoRawTextKey();
   });
 
   test("other lookup failures keep the default form", async () => {
     renderFailedLookup(429, "rate_limited");
-    await waitFor(() =>
-      expect(screen.getByLabelText(PASSWORD).getAttribute("type")).toBe("password"),
-    );
-    expect(buttonType(NO_ACCOUNT_YET)).toBe("button");
+    await waitFor(() => screen.getByRole("button", { name: NEW_HERE }));
+    clickButton(HAVE_ACCOUNT);
+    expect(screen.getByLabelText(PASSWORD).getAttribute("type")).toBe("password");
   });
 });

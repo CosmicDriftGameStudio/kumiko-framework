@@ -26,6 +26,7 @@ test("update: excluded field is read-only, create: excluded field is missing", a
 
   const notes = page.getByTestId("field-notes");
   await expect(notes).toBeVisible();
-  await expect(notes.locator("input, textarea")).toBeDisabled();
+  await expect(notes).toContainText("frozen");
+  await expect(notes.locator("input, textarea")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("write-excluded-fields-edit.png") });
 });

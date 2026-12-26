@@ -76,6 +76,7 @@ export { ForgotPasswordScreen } from "./forgot-password-screen.tsx";
 export { defaultTranslations, mergeTranslations } from "./i18n.ts";
 export type { InviteAcceptScreenProps } from "./invite-accept-screen.tsx";
 export { InviteAcceptScreen } from "./invite-accept-screen.tsx";
+export { LinkUnusable } from "./link-unusable.tsx";
 export { failureFromErrorField } from "./login-failure.ts";
 export type { LoginLinkScreenProps } from "./login-link-screen.tsx";
 export { LoginLinkScreen } from "./login-link-screen.tsx";

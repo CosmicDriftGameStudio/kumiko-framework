@@ -34,7 +34,10 @@ export const passkeyMineScreen: ProjectionListScreenDefinition = {
     resizing: false,
     density: undefined,
   },
-  emptyState: { title: i18nKey("auth.passkey.list.empty") },
+  emptyState: {
+    title: i18nKey("auth.passkey.list.empty"),
+    description: i18nKey("auth.passkey.list.emptyHint"),
+  },
   columns: [
     { field: "name", label: i18nKey("auth.passkey.list.col.name") },
     {

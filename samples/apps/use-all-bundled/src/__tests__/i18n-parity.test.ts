@@ -28,6 +28,7 @@ const CLIENTS_WITHOUT_OWN_COPY: ReadonlySet<string> = new Set([
   "client:billing-foundation",
   "client:tenant",
   "client:delivery",
+  "client:helpdesk",
   "client:legal-pages",
   "client:inbound-mail-foundation",
 ]);

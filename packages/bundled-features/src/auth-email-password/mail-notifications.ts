@@ -68,13 +68,18 @@ function subjectKey(kind: AuthMailKind): string {
   return `auth.mail.${AUTH_MAIL_KINDS[kind].translationKey}.subject`;
 }
 
-// Mails that name the app in a line of their own, shown only when the mail has an app name; the
-// subject names it the same way.
-const APP_LINE_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["reset", "initialPassword"]);
+// Subjects that name the app when the mail has an app name.
+const APP_SUBJECT_TRANSLATION_KEYS: ReadonlySet<string> = new Set(["reset", "initialPassword"]);
+// Mails that say which account they are about.
+const ACCOUNT_LINE_TRANSLATION_KEYS: ReadonlySet<string> = new Set([
+  "reset",
+  "unlock",
+  "emailChanged",
+]);
 
 function subjectWithAppKey(kind: AuthMailKind): string | undefined {
   const { translationKey } = AUTH_MAIL_KINDS[kind];
-  return APP_LINE_TRANSLATION_KEYS.has(translationKey)
+  return APP_SUBJECT_TRANSLATION_KEYS.has(translationKey)
     ? `auth.mail.${translationKey}.subjectApp`
     : undefined;
 }
@@ -130,10 +135,19 @@ export const AUTH_MAIL_VARIABLES: TemplateVariables = {
   actionUrl: templateVariable.link({ required: true }),
   validFor: templateVariable.text({ required: true }),
   validUntil: templateVariable.text(),
+  accountEmail: templateVariable.text(),
 };
 
+export const UNLOCK_MAIL_VARIABLES: TemplateVariables = {
+  ...AUTH_MAIL_VARIABLES,
+  lockDuration: templateVariable.text(),
+};
+
+// accountEmail and changedAt stay optional: stored templates and own senders do without them.
 export const NOTICE_MAIL_VARIABLES: TemplateVariables = {
   appName: templateVariable.text(),
+  accountEmail: templateVariable.text(),
+  changedAt: templateVariable.text(),
 };
 
 export const SIGNUP_ACTIVATION_MAIL_VARIABLES: TemplateVariables = {
@@ -143,7 +157,11 @@ export const SIGNUP_ACTIVATION_MAIL_VARIABLES: TemplateVariables = {
 
 export const INVITE_MAIL_VARIABLES: TemplateVariables = {
   ...AUTH_MAIL_VARIABLES,
-  role: templateVariable.text({ required: true }),
+  // Neither is required: stored templates name the bare role, the shipped one the whole sentence.
+  role: templateVariable.text(),
+  // Whole sentences, chosen at dispatch time from what is known about the sender and the role.
+  inviteIntro: templateVariable.text(),
+  roleExplanation: templateVariable.text(),
 };
 
 // Translation placeholder -> template variable. The markers survive HTML
@@ -154,6 +172,9 @@ const PLACEHOLDER_VARIABLES: Readonly<Record<string, string>> = {
   when: "validUntil",
   role: "role",
   url: "actionUrl",
+  email: "accountEmail",
+  changedAt: "changedAt",
+  lockDuration: "lockDuration",
 };
 const MARKER_OPEN = "\uE000";
 const MARKER_CLOSE = "\uE001";
@@ -177,15 +198,30 @@ function translatedHtml(locale: string, key: string): string {
   });
 }
 
+function accountLine(locale: string, translationKey: string): readonly string[] {
+  if (!ACCOUNT_LINE_TRANSLATION_KEYS.has(translationKey)) return [];
+  // The change notice goes to the address the account no longer has.
+  const key = translationKey === "emailChanged" ? "auth.mail.emailChanged.account" : "mail.account";
+  return [`<p data-if="accountEmail">${translatedHtml(locale, key)}</p>`];
+}
+
 function mailBody(locale: string, translationKey: string, introPart = "intro"): string {
   const html = (part: string) => translatedHtml(locale, `auth.mail.${translationKey}.${part}`);
+  const intro =
+    translationKey === "invite"
+      ? [
+          `<p><span data-variable="inviteIntro"></span></p>`,
+          `<p data-if="roleExplanation"><span data-variable="roleExplanation"></span></p>`,
+        ]
+      : [`<p>${html(introPart)}</p>`];
   return [
-    ...(HEADED_TRANSLATION_KEYS.has(translationKey) ? [`<h1>${html("title")}</h1>`] : []),
+    ...(HEADED_TRANSLATION_KEYS.has(translationKey) ? [`<h1>${html("subject")}</h1>`] : []),
     `<p>${html("greeting")}</p>`,
-    ...(APP_LINE_TRANSLATION_KEYS.has(translationKey)
+    ...(translationKey === "initialPassword"
       ? [`<p data-if="appName">${html("appLine")}</p>`]
       : []),
-    `<p>${html(introPart)}</p>`,
+    ...intro,
+    ...accountLine(locale, translationKey),
     `<p><a data-button href="{{actionUrl}}">${html("button")}</a></p>`,
     `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,
     `<p><a href="{{actionUrl}}"><span data-variable="actionUrl"></span></a></p>`,
@@ -193,15 +229,21 @@ function mailBody(locale: string, translationKey: string, introPart = "intro"): 
     ...(translationKey === "activation"
       ? [`<p><span data-variable="consentNote"></span></p>`]
       : []),
+    ...(translationKey === "unlock" ? [`<p data-if="lockDuration">${html("lockEnds")}</p>`] : []),
     `<p>${html("ignore")}</p>`,
   ].join("");
 }
 
 // A mail that only informs: it carries no link, so there is nothing to imitate or to click.
 function noticeMailBody(locale: string, translationKey: string): string {
-  return ["greeting", "intro", "ignore"]
-    .map((part) => `<p>${translatedHtml(locale, `auth.mail.${translationKey}.${part}`)}</p>`)
-    .join("");
+  const html = (part: string) => translatedHtml(locale, `auth.mail.${translationKey}.${part}`);
+  return [
+    `<p>${html("greeting")}</p>`,
+    `<p>${html("intro")}</p>`,
+    ...accountLine(locale, translationKey),
+    `<p data-if="changedAt">${html("when")}</p>`,
+    `<p>${html("ignore")}</p>`,
+  ].join("");
 }
 
 export const authMailLocalizedTemplate = mailLocaleTemplates.localizedTemplate;

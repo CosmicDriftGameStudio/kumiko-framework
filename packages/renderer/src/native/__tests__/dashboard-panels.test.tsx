@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "@testing-library/react";
-import { fireEvent, screen } from "../../web/__tests__/test-utils.tsx";
+import { fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import {
   absent,
   found,
@@ -220,5 +220,67 @@ describe("list panel row like the web card", () => {
     expect(row.textContent).toContain("A long sentence");
     expect(row.textContent).toContain("in 2 days");
     screen.getByTestId("dashboard-panel-cases-row-1");
+  });
+});
+
+describe("screen rows and access", () => {
+  const screenRow = (
+    id: string,
+    collapsed: { actionLabel?: string; wayLabel?: string },
+  ): Panel => ({
+    kind: "screen",
+    id,
+    screen: `ops:screen:${id}`,
+    label: id,
+    collapsed: { row: "people", ...collapsed },
+  });
+  const opened = (id: string, open: boolean) => ({
+    id: `ops:screen:${id}`,
+    type: "custom" as const,
+    renderer: { react: { __component: "Page" } },
+    access: open ? undefined : { roles: ["Admin"] },
+  });
+  const allowing = (ids: readonly string[]) => ({
+    appFeatures: [
+      {
+        featureName: "ops",
+        entities: {},
+        screens: ["lead", "way"].map((id) => opened(id, ids.includes(id))),
+      },
+    ],
+  });
+  const panels = [screenRow("lead", { actionLabel: "add" }), screenRow("way", { wayLabel: "w" })];
+
+  test.each(["lead", "way"])(
+    "only the %s way is allowed: the row opens it directly",
+    async (id) => {
+      const stage = openDashboard(panels, { providers: allowing([id]) });
+      fireEvent.click(await found("dashboard-panel-lead"));
+      expect(stage.openedScreens()).toEqual([{ screenId: id }]);
+    },
+  );
+
+  test("no way is allowed: the card around the hidden rows takes no room", async () => {
+    const observer = window.ResizeObserver.prototype;
+    const original = observer.observe;
+    observer.observe = function observe(target: Element): void {
+      original.call(this, target);
+      const onLayout = Reflect.get(target, "__reactLayoutHandler");
+      if (
+        typeof onLayout === "function" &&
+        target.getAttribute("data-testid") === "dashboard-screen-rows"
+      )
+        onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 0 } } });
+    };
+    try {
+      openDashboard(panels, { providers: allowing([]) });
+      const card = (await found("dashboard-screen-rows")).parentElement;
+      if (card === null) throw new Error("the rows have no card");
+      await waitFor(() => expect(getComputedStyle(card).marginTop).toBe("0px"));
+      expect(getComputedStyle(card).borderTopWidth).toBe("0px");
+      absent("dashboard-panel-lead");
+    } finally {
+      observer.observe = original;
+    }
   });
 });

@@ -46,10 +46,10 @@ describe("withCellStyleColumns: card roles", () => {
     expect(roles.meta.map((column) => column.field)).toContain("updatedAt");
   });
 
-  test("without the flags the heuristic still applies", () => {
+  test("without the flags the title is guessed and no column stands alone as the time", () => {
     const roles = cardColumnRoles(cardColumns(["number", "customer", "createdAt", "updatedAt"]));
     expect(roles.title?.field).toBe("number");
-    expect(roles.time?.field).toBe("createdAt");
+    expect(roles.time).toBeUndefined();
   });
 });
 

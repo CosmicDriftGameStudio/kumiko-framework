@@ -71,8 +71,22 @@ function validateDashboardPanels(
     }
     panelIds.add(id);
   };
+  const headedRows = new Set(
+    screen.panels.flatMap((panel) =>
+      panel.kind === "screen" && panel.collapsed?.actionLabel !== undefined
+        ? [panel.collapsed.row]
+        : [],
+    ),
+  );
   for (const panel of screen.panels) {
     addPanelId(panel.id, panel.kind);
+    const row =
+      panel.kind === "screen" || panel.kind === "custom" ? panel.collapsed?.row : undefined;
+    if (row !== undefined && !headedRows.has(row)) {
+      throw bootRuleError(DASHBOARD_RULES.panelRowWithoutHead, {
+        message: `${site.where} panel "${panel.id}" folds into row "${row}", which no screen panel heads. Give one screen panel of the row an actionLabel.`,
+      });
+    }
     validateDashboardPanelNarrow(site, panel);
     switch (panel.kind) {
       case "stat-group":

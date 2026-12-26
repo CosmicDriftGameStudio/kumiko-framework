@@ -1,10 +1,10 @@
 // Where a config value comes from: the levels below its input, and resetting an own value.
 import { describe, expect, test } from "bun:test";
+import { type ConfigCascadeViewProps, PrimitivesProvider } from "../../primitives.tsx";
+import { defaultPrimitives } from "../primitives/index.tsx";
 import {
-  byKey,
   type ConfigSetup,
   configScreen,
-  level,
   resetCommand,
   save,
   saveWith,
@@ -16,6 +16,24 @@ import { click, inputOf, precedes, screen, typeInto, waitFor, within } from "./t
 
 const site = configScreen({ siteName: { type: "text" }, note: { type: "text" } });
 const inField = (field: string) => within(screen.getByTestId(`field-${field}`));
+
+// The web view offers no reset for an own value equal to the default, the native view does.
+function AlwaysResettable({ onReset, qualifiedKey, screenScope }: ConfigCascadeViewProps) {
+  return (
+    <button
+      type="button"
+      data-testid="config-cascade-reset"
+      onClick={() => onReset?.(qualifiedKey ?? "", screenScope)}
+    />
+  );
+}
+const alwaysResettable: ConfigSetup = {
+  frame: (view) => (
+    <PrimitivesProvider value={{ ...defaultPrimitives, ConfigCascadeView: AlwaysResettable }}>
+      {view}
+    </PrimitivesProvider>
+  ),
+};
 
 describe("the levels below the input", () => {
   test("stand once per field, never in the label; only that row aligns to the top", async () => {
@@ -31,21 +49,9 @@ describe("the levels below the input", () => {
     expect(field.closest('[class*="has-[[data-appendix-below]]:items-start"]')).not.toBeNull();
   });
 
-  test("three levels open and close with their button", async () => {
-    const levels = [
-      level("tenant-row", "Acme", true),
-      level("default", "fallback"),
-      level("system-row", "platform"),
-    ];
-    const cascade = byKey({ siteName: { value: "Acme", source: "tenant-row", levels } });
-    const answers = { "config:query:cascade": cascade };
-    await showConfig(site, { stored: { siteName: "Acme" }, source: "tenant-row", answers });
-    const toggle = await screen.findByRole("button", { name: "Show all levels" });
-    expect(screen.queryByText("fallback")).toBeNull();
-    await click(toggle);
-    await screen.findByText("fallback");
-    await click(toggle);
-    await waitFor(() => expect(screen.queryByText("fallback")).toBeNull());
+  test("a value equal to the default says nothing", async () => {
+    await showConfig(site, { overridden: { siteName: ["Site", "Site"] } });
+    expect(screen.queryByTestId("config-cascade")).toBeNull();
   });
 
   test("a read-only field shows them without a reset button, an editable one has it", async () => {
@@ -88,9 +94,8 @@ describe("own values in a settings-list", () => {
   test("a reset shows the inherited value, only Save sends it", async () => {
     const { saves, dispatcher } = await show(["Acme", "Site"]);
     const button = await screen.findByTestId("config-cascade-reset");
-    expect(button.getAttribute("aria-label")).toBe("Reset to default");
-    expect(button.getAttribute("title")).toBe("Reset to default");
-    expect(button.textContent).toBe("");
+    expect(button.textContent).toBe("Reset to default");
+    expect(inField("siteName").getByRole("button", { name: "Reset to default" })).toBe(button);
     await click(button);
     await waitFor(() => expect(shownIn("siteName")).toBe("Site"));
     expect(dispatcher.sent).toEqual([]);
@@ -119,7 +124,7 @@ describe("own values in a settings-list", () => {
   });
 
   test("an own value equal to the inherited one is removed at once, without Save", async () => {
-    const { saves, dispatcher } = await show(["Site", "Site"]);
+    const { saves, dispatcher } = await show(["Site", "Site"], alwaysResettable);
     await reset();
     await waitFor(() => expect(dispatcher.sent).toEqual([resetCommand("siteName")]));
     expect(saves).toEqual([]);
@@ -129,6 +134,7 @@ describe("own values in a settings-list", () => {
     const i18nKey = "errors.access.denied";
     const error = { code: "access_denied", httpStatus: 403, i18nKey, message: "denied" };
     const { dispatcher, asked } = await show(["Site", "Site"], {
+      ...alwaysResettable,
       write: async () => ({ isSuccess: false, error }),
     });
     await reset();

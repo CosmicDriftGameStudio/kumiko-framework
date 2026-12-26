@@ -346,6 +346,11 @@ describe("requiredKeysFromScreen — field texts and success links", () => {
   });
 });
 
+const dashboardKeys = (panels: unknown) =>
+  requiredKeysFromScreen("shop", { id: "overview", type: "dashboard", panels } as Parameters<
+    typeof requiredKeysFromScreen
+  >[1]);
+
 describe("requiredKeysFromScreen — record guidance and dashboard text", () => {
   test("projectionDetail steps title, empty label and action labels are required", () => {
     const keys = requiredKeysFromScreen("shop", {
@@ -376,22 +381,18 @@ describe("requiredKeysFromScreen — record guidance and dashboard text", () => 
   });
 
   test("text panel blocks require string keys and the i18nKey of DashboardI18nText", () => {
-    const keys = requiredKeysFromScreen("shop", {
-      id: "overview",
-      type: "dashboard",
-      panels: [
-        {
-          kind: "text",
-          id: "help",
-          query: "shop:query:help:blocks",
-          blocks: [
-            { kind: "heading", text: "shop:help:heading" },
-            { kind: "paragraph", text: { i18nKey: "shop:help:paragraph" } },
-            { kind: "list", items: ["shop:help:item", { i18nKey: "shop:help:item-two" }] },
-          ],
-        },
-      ],
-    });
+    const keys = dashboardKeys([
+      {
+        kind: "text",
+        id: "help",
+        query: "shop:query:help:blocks",
+        blocks: [
+          { kind: "heading", text: "shop:help:heading" },
+          { kind: "paragraph", text: { i18nKey: "shop:help:paragraph" } },
+          { kind: "list", items: ["shop:help:item", { i18nKey: "shop:help:item-two" }] },
+        ],
+      },
+    ]);
     expect(keys).toContain("shop:help:heading");
     expect(keys).toContain("shop:help:paragraph");
     expect(keys).toContain("shop:help:item");
@@ -400,6 +401,25 @@ describe("requiredKeysFromScreen — record guidance and dashboard text", () => 
 });
 
 describe("requiredKeysFromScreen — board-gap labels", () => {
+  test("all three texts of a folding screen row are required", () => {
+    const keys = dashboardKeys([
+      {
+        kind: "screen",
+        id: "people",
+        screen: "shop:screen:people",
+        collapsed: {
+          row: "people",
+          actionLabel: "shop:people:add",
+          hint: "shop:people:hint",
+          wayLabel: "shop:people:way",
+        },
+      },
+    ]);
+    expect(keys).toEqual(
+      expect.arrayContaining(["shop:people:add", "shop:people:hint", "shop:people:way"]),
+    );
+  });
+
   test("sortOptions labels of a list are required", () => {
     const keys = requiredKeysFromScreen("shop", {
       id: "orders",
@@ -412,28 +432,24 @@ describe("requiredKeysFromScreen — board-gap labels", () => {
   });
 
   test("list panel subtitle and footerLink label and stat-group link label are required", () => {
-    const keys = requiredKeysFromScreen("shop", {
-      id: "overview",
-      type: "dashboard",
-      panels: [
-        {
-          kind: "list",
-          id: "now",
-          label: "shop:today:now",
-          subtitle: "shop:today:now-sub",
-          query: "shop:query:order:now",
-          columns: [{ field: "number" }],
-          footerLink: { label: "shop:today:all", screen: "orders" },
-        },
-        {
-          kind: "stat-group",
-          id: "inbox",
-          label: "shop:today:inbox",
-          link: { label: "shop:today:inbox-link", screen: "orders" },
-          stats: [],
-        },
-      ],
-    });
+    const keys = dashboardKeys([
+      {
+        kind: "list",
+        id: "now",
+        label: "shop:today:now",
+        subtitle: "shop:today:now-sub",
+        query: "shop:query:order:now",
+        columns: [{ field: "number" }],
+        footerLink: { label: "shop:today:all", screen: "orders" },
+      },
+      {
+        kind: "stat-group",
+        id: "inbox",
+        label: "shop:today:inbox",
+        link: { label: "shop:today:inbox-link", screen: "orders" },
+        stats: [],
+      },
+    ]);
     expect(keys).toContain("shop:today:now-sub");
     expect(keys).toContain("shop:today:all");
     expect(keys).toContain("shop:today:inbox-link");

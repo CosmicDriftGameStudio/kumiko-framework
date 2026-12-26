@@ -37,6 +37,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import type { MetricsHandle } from "@cosmicdrift/kumiko-framework/observability";
 import type { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import type { ConfigResolver } from "@cosmicdrift/kumiko-types/config";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { resolveProfileForTenant } from "../compliance-profiles/index.ts";
 import {
@@ -82,6 +83,9 @@ export type SendExportReadyEmailFn = (args: {
   /** Stored user.locale (free-form, e.g. "de"/"en"/"de-DE"/null) — lets the
    *  default mailer render in the recipient's language. */
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
+  /** ISO instant the export was asked for. */
+  readonly requestedAt?: string;
   readonly tenantId: TenantId;
   readonly jobId: string;
   readonly downloadUrl: string;
@@ -93,6 +97,9 @@ export type SendExportFailedEmailFn = (args: {
   readonly userId: string;
   readonly userEmail: string;
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
+  /** ISO instant the export was asked for. */
+  readonly requestedAt?: string;
   readonly tenantId: TenantId;
   readonly jobId: string;
   readonly errorMessage: string;
@@ -107,6 +114,8 @@ export interface RunExportJobsArgs {
    * HandlerContext.
    */
   readonly buildStorageProvider: (tenantId: TenantId) => Promise<FileStorageProvider>;
+  /** Resolves the tenant's zone for a recipient without a profile zone; absent = UTC. */
+  readonly configResolver?: ConfigResolver;
   /** Injected time lets tests avoid mocking the system clock. */
   readonly now: Instant;
 
@@ -245,6 +254,7 @@ export interface JobRow {
   readonly version: number;
   readonly userId: string;
   readonly requestedFromTenantId: TenantId;
+  readonly requestedAt: Instant;
 }
 
 async function fetchPendingJobs(db: DbConnection): Promise<readonly JobRow[]> {

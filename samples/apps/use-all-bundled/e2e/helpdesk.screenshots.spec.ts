@@ -180,13 +180,14 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
 
   await acme.loginAs(page, acme.admin);
   await page.goto("/tenant-admin");
-  await page.getByRole("link", { name: "Support kontaktieren" }).click();
-  await expect(page.getByText("Geht direkt an das Team von publicstatus")).toBeVisible();
+  await page.getByRole("link", { name: "Problem melden" }).click();
   await expect(
-    page.getByText("Die Antwort kommt per Mail an die Adresse deines Kontos"),
+    page.getByText(
+      "Konto, App-Version und Browser schicken wir mit. Die Antwort kommt per E-Mail und steht unter „Deine Meldungen“.",
+    ),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Abbrechen" })).toBeVisible();
-  await page.getByText("Fehler", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Fehler" })).toBeChecked();
   await page.getByLabel("Telefon").fill("+49 40 66969 412");
   await page.getByLabel("Betreff").fill(MONITOR_SUBJECT);
   await page.getByLabel("Was ist passiert?").fill(MONITOR_MESSAGE);
@@ -200,8 +201,8 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
   await expect(page.getByText("monitor-api-0-prozent.png")).toBeVisible();
   await expect(page.getByText("curl-frankfurt.txt")).toBeVisible();
   await captureScreenshot(page, "b02-report", { fit: "content" });
-  await page.getByRole("button", { name: "Meldung senden" }).click();
-  await expect(page.getByText("Danke, deine Meldung ist angekommen.")).toBeVisible();
+  await page.getByRole("button", { name: "Meldung absenden" }).click();
+  await expect(page.getByText("Deine Meldung ist angekommen.")).toBeVisible();
 
   await loginAsAdmin(page);
   const rows = await listRequests(page);

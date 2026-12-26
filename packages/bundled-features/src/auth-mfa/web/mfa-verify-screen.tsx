@@ -129,6 +129,13 @@ export function MfaVerifyScreen({
     if (!verified) setAttempt((n) => n + 1);
   };
 
+  const switchRecovery = (useRecovery: boolean): void => {
+    setIsRecovery(useRecovery);
+    setCode("");
+    clearError();
+    incompleteCode.clear();
+  };
+
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
     if (!isRecovery && code.length !== MFA_CODE_LENGTH) {
@@ -168,12 +175,8 @@ export function MfaVerifyScreen({
           }}
           issues={incompleteCode.issues}
           useRecovery={isRecovery}
-          onUseRecoveryChange={(useRecovery) => {
-            setIsRecovery(useRecovery);
-            clearError();
-            incompleteCode.clear();
-          }}
-          hideRecoveryToggle={isEmail}
+          onUseRecoveryChange={switchRecovery}
+          hideRecoveryToggle
           disabled={submitting}
           required
           hasError={error !== null || incompleteCode.issues !== undefined}
@@ -193,6 +196,20 @@ export function MfaVerifyScreen({
             ? t("auth.mfa.verify.submitting")
             : (submitLabel ?? t("auth.mfa.verify.submit"))}
         </Button>
+        {!isEmail && (
+          <Button
+            type="button"
+            variant="link"
+            disabled={submitting}
+            onClick={() => switchRecovery(!isRecovery)}
+          >
+            {t(
+              isRecovery
+                ? "auth.mfa.verify.useAuthenticatorCode"
+                : "auth.mfa.verify.useRecoveryCode",
+            )}
+          </Button>
+        )}
         {isEmail && (
           <Button
             type="button"

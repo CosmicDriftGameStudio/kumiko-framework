@@ -247,7 +247,11 @@ export type {
   ListUrlState,
   ListUrlStateApi,
 } from "./hooks/use-list-url-state.ts";
-export { listFilterUrlKey, useListUrlState } from "./hooks/use-list-url-state.ts";
+export {
+  listFilterUrlKey,
+  listNamedFilterUrlKey,
+  useListUrlState,
+} from "./hooks/use-list-url-state.ts";
 export type { UseLiveRefetchOptions } from "./hooks/use-live-refetch.ts";
 export { useLiveRefetch } from "./hooks/use-live-refetch.ts";
 export type { UseMutationResult } from "./hooks/use-mutation.ts";

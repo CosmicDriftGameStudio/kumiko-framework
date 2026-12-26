@@ -9,6 +9,7 @@ import {
   sendDefaultDeletionVerificationEmail,
 } from "../lib/default-mailers.ts";
 import { updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
+import { deletionGraceDays, resolveDeletionGracePeriod } from "./deletion-grace-period.ts";
 
 // Verification-link TTL: 60 minutes — long enough for an email round trip,
 // but short enough that an intercepted link does not remain valid indefinitely.
@@ -39,8 +40,9 @@ export type RequestDeletionByEmailOptions = {
 // logs, unlike `?token=`). Same convention as the export-download link
 // (feature.ts). Preserves any existing query params on `base`
 // (`?lang=de` stays a query param; only the token is a fragment).
-const APPEND_LIFECYCLE_EVENT_REASON =
-  "appends the user lifecycle event on the SYSTEM_TENANT_ID user stream";
+const UNSAFE_RAW_REASON =
+  "appends the user lifecycle event on the SYSTEM_TENANT_ID user stream and reads the account's " +
+  "memberships and compliance profiles to name its grace period in the mail to that account";
 
 export function buildDeletionVerifyUrl(base: string, token: string): string {
   const url = new URL(base);
@@ -73,7 +75,7 @@ export function createRequestDeletionByEmailHandler(opts: RequestDeletionByEmail
     tenantlessAnonymous: true,
     escapeHatch: {
       grants: ["unsafeRaw"],
-      reason: APPEND_LIFECYCLE_EVENT_REASON,
+      reason: UNSAFE_RAW_REASON,
     },
     handler: async (event, ctx) => {
       const success = { isSuccess: true as const, data: { kind: "requested" as const } };
@@ -82,12 +84,16 @@ export function createRequestDeletionByEmailHandler(opts: RequestDeletionByEmail
       // unchanged.
       if (!opts.deletionTokenSecret || !opts.deletionVerifyUrl) return success;
 
-      const userRow = await ctx.db
-        .global(userTable)
-        .fetchOne<{ id: string; status: string; email: string; locale: string | null }>({
-          email: event.payload.email,
-          isDeleted: false,
-        });
+      const userRow = await ctx.db.global(userTable).fetchOne<{
+        id: string;
+        status: string;
+        email: string;
+        locale: string | null;
+        timezone: string | null;
+      }>({
+        email: event.payload.email,
+        isDeleted: false,
+      });
       if (!userRow || userRow["status"] !== USER_STATUS.Active || !userRow["email"]) {
         return success;
       }
@@ -120,13 +126,20 @@ export function createRequestDeletionByEmailHandler(opts: RequestDeletionByEmail
         locale: resolveHandlerMailLocale(ctx, opts.mailDefaults.locale),
       };
       try {
+        const gracePeriod = await resolveDeletionGracePeriod(
+          userRow["id"],
+          event.user.tenantId,
+          ctx.db.unsafeRawAllTenants(),
+        );
         await sendDefaultDeletionVerificationEmail(ctx.notify, mailDefaults, {
           // Row value is ciphertext with an active KMS; the lookup above
           // only matches byte-exact, so the payload IS the stored plaintext.
           email: event.payload.email,
           userLocale: userRow["locale"] ?? null,
+          userTimeZone: userRow["timezone"] ?? ctx.tz.tenant,
           verifyUrl,
           expiresAt: expiresAt.toString(),
+          graceDays: deletionGraceDays(gracePeriod),
         });
       } catch (err) {
         log.warn(

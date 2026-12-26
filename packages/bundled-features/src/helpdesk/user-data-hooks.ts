@@ -178,11 +178,17 @@ export const helpdeskExportHook: UserDataExportHook = async (ctx) => {
       attachments: (await findAttachments(ctx, HELPDESK_REQUEST_ENTITY, request.id)).map(
         (file) => file.fileName,
       ),
-      replies: replies.map((reply) => ({
-        message: reply.message,
-        authorName: reply.authorName,
-        sentAt: String(reply.sentAt),
-      })),
+      replies: await Promise.all(
+        replies.map(async (reply) => ({
+          message: reply.message,
+          fromReporter: reply.fromReporter,
+          ...(reply.fromReporter && { authorName: request.name }),
+          sentAt: String(reply.sentAt),
+          attachments: (await findAttachments(ctx, HELPDESK_REPLY_ENTITY, reply.id)).map(
+            (file) => file.fileName,
+          ),
+        })),
+      ),
     });
   }
   return { entity: HELPDESK_REQUEST_ENTITY, rows };

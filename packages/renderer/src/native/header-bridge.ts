@@ -14,7 +14,6 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
-import { type MainActionLabelContext, mainActionLabelOf } from "./main-action-label.ts";
 import type { NativeTheme } from "./palette.ts";
 import { headingFontOf, type ScreenHeaderControl, withHeadingFont } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
@@ -173,7 +172,7 @@ export function headerOptionsOf(
   latest: {
     readonly pressLatest: (key: string) => void;
     readonly searchLatest: (text: string) => void;
-    /** Leaves the page like Back does; Android's cross calls it. */
+    /** Leaves the page like Back does; Android's arrow in a form's bar calls it. */
     readonly closeLatest?: () => void;
     /** Theme color (light/dark) of a destructive button's tint; without it the button keeps the default tint. */
     readonly destructiveColor?: string;
@@ -410,10 +409,7 @@ export function useHeaderBridge(
 const MAX_BAR_LABEL_LENGTH = 14;
 
 /** The sheet's store: the form's main action becomes the one prominent button on the right. */
-export function sheetStoreOf(
-  control: Pick<ScreenHeaderControl, "setSpec">,
-  labelContext: MainActionLabelContext,
-): SheetHeaderStore {
+export function sheetStoreOf(control: Pick<ScreenHeaderControl, "setSpec">): SheetHeaderStore {
   return {
     set: (action) =>
       control.setSpec({
@@ -423,10 +419,9 @@ export function sheetStoreOf(
             : [
                 {
                   key: "main",
-                  label: mainActionLabelOf(action, labelContext),
+                  label: action.label,
                   ...(!(
-                    action.ownLabel === true &&
-                    mainActionLabelOf(action, labelContext).length <= MAX_BAR_LABEL_LENGTH
+                    action.ownLabel === true && action.label.length <= MAX_BAR_LABEL_LENGTH
                   ) && { symbol: "checkmark" as const }),
                   emphasis: "prominent",
                   ...(action.destructive === true && { destructive: true }),

@@ -98,6 +98,17 @@ describe("mail transport settings for tenant admins", () => {
     expect(form.submitLabel).toBeUndefined();
   });
 
+  test("the form has a test-mail button below the provider", () => {
+    const form = screenOf(schema(), "mail-foundation-tenant", "configEdit");
+    expect(form.actions).toMatchObject([
+      {
+        id: "send-test",
+        handler: "mail-foundation:write:send-test",
+        afterField: "mail-foundation-provider",
+      },
+    ]);
+  });
+
   test("no platform screen for the provider or the SMTP keys", () => {
     const ids = schema().screens.map((s) => s.id);
     expect(ids).not.toContain("mail-foundation-system");
@@ -116,11 +127,11 @@ describe("mail transport settings for tenant admins", () => {
     const built = buildConfigFeatureSchema(createRegistry([germanOnly, ...features()]));
     const optionKey = "config:entity:__config-edit__:field:mail-foundation-provider:option:";
     expect(built.translations?.[`${optionKey}smtp`]).toEqual({
-      en: "Own SMTP server",
+      en: "Through your own mail server",
       de: "SMTP-Server",
     });
     expect(built.translations?.[optionKey]).toEqual({
-      en: "Platform sending (default)",
+      en: "Through this service (default)",
     });
   });
 

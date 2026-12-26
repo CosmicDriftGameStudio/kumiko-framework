@@ -163,7 +163,7 @@ function SignupScreenView({
               />
             </Field>
             {consentLabelKey !== undefined && (
-              <Field id="signup-marketing-consent" label={t(consentLabelKey)}>
+              <Field id="signup-marketing-consent" label={t(consentLabelKey)} layout="inline">
                 <Input
                   kind="boolean"
                   id="signup-marketing-consent"

@@ -27,7 +27,6 @@ import { webhookExampleProblems } from "./webhook-example-problems.ts";
 export const OPENAPI_FILE = "openapi.json";
 
 const OVERVIEW_ORDER = 1;
-const TOKENS_ORDER = 2;
 const REFERENCE_ORDER_START = 10;
 
 export type ApiDocsInput = {
@@ -114,13 +113,21 @@ export function generateApiDocs(input: ApiDocsInput): ApiDocsResult {
       locale,
       "overview",
       OVERVIEW_ORDER,
-      renderOverview({ handlers: model.handlers, texts, baseUrl: config.baseUrl }),
+      renderOverview({
+        model,
+        locale,
+        texts,
+        baseUrl: config.baseUrl,
+        planNote: config.planNote?.[locale],
+        entry: config.entry,
+      }),
     );
     addPage(
       `${locale}/tokens.md`,
       locale,
       "tokens",
-      TOKENS_ORDER,
+      // Last: the lookup page for rights, errors and lists follows the calls and events.
+      REFERENCE_ORDER_START + model.scopes.length + 1,
       renderTokens({
         model,
         locale,
@@ -130,16 +137,25 @@ export function generateApiDocs(input: ApiDocsInput): ApiDocsResult {
         planNote: config.planNote?.[locale],
       }),
     );
+    const entryQns = config.entry?.steps.map((step) => step.handler) ?? [];
+    // The calls of the entry page first, then what changes data, then reads.
+    const taskRank = (qn: string): number => {
+      const step = entryQns.indexOf(qn);
+      if (step >= 0) return step;
+      return entryQns.length + (handlersByQn.get(qn)?.kind === "write" ? 0 : 1);
+    };
     model.scopes.forEach((scope, index) => {
+      const ordered = [...scope.handlers].sort((a, b) => taskRank(a.qn) - taskRank(b.qn));
       addPage(
         `${locale}/reference/${slugify(scope.domain)}.md`,
         locale,
         "reference",
         REFERENCE_ORDER_START + index,
         renderReferencePage({
-          scope,
+          scope: { ...scope, handlers: ordered },
           handlers: handlersByQn,
-          anchors: anchorsForPage(scope.handlers.map((entry) => entry.qn)),
+          anchors: anchorsForPage(ordered.map((entry) => entry.qn)),
+          toggleable: model.toggleable,
           locale,
           texts,
           baseUrl: config.baseUrl,
@@ -174,6 +190,9 @@ export function generateApiDocs(input: ApiDocsInput): ApiDocsResult {
 
   const handlerQns = model.handlers.map((handler) => handler.qn);
   problems.push(
+    ...(config.entry?.steps ?? [])
+      .filter((step) => !handlersByQn.has(step.handler))
+      .map((step): ApiDocsProblem => ({ kind: "unknownEntryStep", handler: step.handler })),
     ...findApiDocHandlerGaps([...registry.features.values()], new Set(handlerQns)).map(
       (gap): ApiDocsProblem => ({ kind: "docGap", gap }),
     ),

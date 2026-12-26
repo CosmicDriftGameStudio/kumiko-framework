@@ -39,6 +39,7 @@ import {
   loginLinkRequestedSchema,
 } from "./login-link-requested-event.ts";
 import { SIGNUP_CONSENT_EVENT_SHORT, signupConsentEventSchema } from "./signup-consent.ts";
+import { AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES } from "./web/constants.ts";
 
 type AuthRegistrar = FeatureRegistrar<"auth-email-password">;
 
@@ -112,7 +113,12 @@ export function registerAccountUnlockHandlers(
   opts: AuthEmailPasswordOptions,
 ): void {
   if (!opts.accountUnlock) return;
-  r.writeHandler(createRequestAccountUnlockHandler(opts.accountUnlock));
+  r.writeHandler(
+    createRequestAccountUnlockHandler(
+      opts.accountUnlock,
+      opts.accountLockout?.lockoutDurationMinutes ?? AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES,
+    ),
+  );
   r.writeHandler(createConfirmAccountUnlockHandler(opts.accountUnlock));
 }
 

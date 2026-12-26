@@ -26,6 +26,12 @@ const statusFacet = {
 } as const;
 const onlyActive = [{ field: "status", op: "in", value: ["active"] }];
 
+// Short lists offer no filters, so the answer is longer than that.
+const longList = {
+  rows: Array.from({ length: 6 }, (_, i) => ({ id: `r${i}` })),
+  nextCursor: null,
+};
+
 describe("search and facets", () => {
   const searchBox = () => screen.queryByTestId("render-list-search");
 
@@ -78,7 +84,10 @@ describe("search and facets", () => {
   test("a boolean facet sends a real boolean", async () => {
     const paid = { field: "paid", type: "boolean", label: "Paid" } as const;
     const facets = [{ ...paid, trueLabel: "Yes", falseLabel: "No" }];
-    const { change, table, listCalls } = await showRelatedList({ facets });
+    const { change, table, listCalls } = await showRelatedList(
+      { facets },
+      { answer: () => longList },
+    );
     const options = table().filterFacets?.[0]?.options ?? [];
     expect(options.map((option) => option.label)).toEqual(["Yes", "No"]);
     await change((props) => props.onFilterChange?.("paid", [options[0]?.value ?? ""]));
@@ -103,7 +112,7 @@ describe("search and facets", () => {
         answer: ({ type }) =>
           type === "orders:query:tenant:list"
             ? { rows: [{ id: "t1", name: "Acme" }], nextCursor: null }
-            : undefined,
+            : longList,
       },
     );
     expect(table().filterFacets).toEqual([

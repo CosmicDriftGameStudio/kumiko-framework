@@ -13,13 +13,20 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
   type AdminResetCredentialCount,
   countAdminResetCredentials,
   removeAdminResetCredentials,
 } from "../../auth-foundation/index.ts";
-import { sendBestEffort, verifyPassword } from "../../shared/index.ts";
+import {
+  decryptStoredUserEmail,
+  formatMailWhen,
+  recipientTimeZone,
+  sendBestEffort,
+  verifyPassword,
+} from "../../shared/index.ts";
 import {
   findRoleAboveActor,
   revokeMemberAccessTokens,
@@ -59,7 +66,12 @@ export type AdminResetOptions = {
   readonly appName: string;
 };
 
-type TargetUserRow = { readonly roles: unknown; readonly locale: string | null };
+type TargetUserRow = {
+  readonly email: string | null;
+  readonly roles: unknown;
+  readonly locale: string | null;
+  readonly timezone: string | null;
+};
 type MembershipRow = { readonly roles: unknown };
 
 async function reauthFailure(
@@ -263,14 +275,23 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
         const adminName = (await resolveUserDisplayNames(ctx.db, [event.user.id])).get(
           event.user.id,
         );
+        const accountEmail = targetUser.email
+          ? await decryptStoredUserEmail(targetUser.email, "auth-mfa:admin-reset")
+          : null;
         await notify(AdminResetNotificationType, {
           to: targetUserId,
           locale,
           priority: "critical",
           data: {
+            ...(accountEmail && { accountEmail }),
             app: opts.appName,
             admin: adminName ?? mailT(locale, ADMIN_RESET_UNKNOWN_ADMIN_KEY),
             passkeys: adminResetPasskeysSentence(locale, passkeyOutcome),
+            when: formatMailWhen(
+              Temporal.Now.instant(),
+              locale,
+              recipientTimeZone(targetUser, ctx.tz.tenant),
+            ),
           },
         });
       });

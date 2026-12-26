@@ -23,7 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeButton } from "./button.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
@@ -73,7 +73,6 @@ const noExtraOptions = (): NativeStackNavigationOptions => ({});
 
 function SheetBody({
   navigation,
-  title,
   search,
   addAction,
   children,
@@ -82,7 +81,6 @@ function SheetBody({
   onDirtyChange,
 }: {
   readonly navigation: Parameters<typeof useHeaderBridge>[0];
-  readonly title: string;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly search: HeaderSearchSpec | undefined;
   readonly addAction: SheetProps["addAction"];
@@ -93,7 +91,6 @@ function SheetBody({
   const styles = useThemedStyles(systemSheetStyles);
   const [docked, setDocked] = useState<ReactNode>(null);
   const { setSpec } = useHeaderBridge(navigation, noExtraOptions);
-  const saveLabel = useTranslation()("kumiko.actions.save");
   const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const latestSearch = useRef(search);
   latestSearch.current = search;
@@ -114,18 +111,15 @@ function SheetBody({
   // A form in this sheet puts its main action into this sheet's bar, not into the bar of the sheet below.
   const ownHeader = useMemo(
     () => ({
-      ...sheetStoreOf(
-        {
-          setSpec: (spec) => {
-            mainButtons.current = spec.buttons ?? [];
-            showHeader();
-          },
+      ...sheetStoreOf({
+        setSpec: (spec) => {
+          mainButtons.current = spec.buttons ?? [];
+          showHeader();
         },
-        { title, saveLabel },
-      ),
+      }),
       setDirty: onDirtyChange,
     }),
-    [showHeader, onDirtyChange, title, saveLabel],
+    [showHeader, onDirtyChange],
   );
   // Runs every render: the bridge only touches the navigator when the look changes.
   useEffect(() => {
@@ -183,7 +177,7 @@ function AnchorScreen(): ReactNode {
 
 type SheetLook = Pick<SheetEntry, "title" | "dismiss" | "onClose" | "insideSheet" | "compact"> & {
   readonly dirty?: boolean;
-  /** Closes without asking; set while edits are open, so the cross itself offers it as a menu. */
+  /** Closes without asking; set while edits are open, so the arrow itself offers it as a menu. */
   readonly discard?: () => void;
 };
 
@@ -219,7 +213,7 @@ function SheetRoute({
   const compact = entry?.compact;
   const [dirty, setDirty] = useState(false);
   const askToDiscard = useDiscardQuestion();
-  // Close by the cross asks while edits are open; the swipe is switched off meanwhile.
+  // Leaving by the arrow asks while edits are open; the swipe is switched off meanwhile.
   const closeOrAsk = useMemo(
     () => (discard === undefined || !dirty ? onClose : () => askToDiscard(discard)),
     [onClose, discard, dirty, askToDiscard],
@@ -244,7 +238,6 @@ function SheetRoute({
   return (
     <SheetBody
       navigation={navigation}
-      title={entry.title}
       search={entry.search}
       addAction={entry.addAction}
       footer={entry.footer}
@@ -444,7 +437,7 @@ export function SystemHeaderSheet(props: SheetProps): ReactNode {
 export type NativeFormSheetProps = {
   readonly open: boolean;
   readonly title: string;
-  /** The cross on the left. With `dirty` the sheet asks before it runs. */
+  /** The arrow on the left. With `dirty` the sheet asks before it runs. */
   readonly onCancel: () => void;
   /** The check mark on the right. */
   readonly onDone: () => void;
@@ -481,7 +474,7 @@ function DoneAction({
   return null;
 }
 
-/** A sheet with a cross on the left and a check mark on the right: the system header on iPhone, a drawn header with a done button in the footer elsewhere. */
+/** A sheet with an arrow on the left and a check mark on the right: the system header on iPhone, a drawn header with a done button in the footer elsewhere. */
 export function NativeFormSheet({
   open,
   title,
@@ -500,7 +493,7 @@ export function NativeFormSheet({
   // The system sheet asks for itself while it knows the sheet is dirty.
   const onClose =
     !inSystemHeader && dirty
-      ? () => askToDiscard(onCancel, doneDisabled ? undefined : onDone)
+      ? () => askToDiscard(onCancel, doneDisabled ? undefined : { label, onPress: onDone })
       : onCancel;
   return (
     <ChromeSheet
@@ -509,7 +502,8 @@ export function NativeFormSheet({
       onClose={onClose}
       testID={testID}
       footer={
-        inSystemHeader ? undefined : (
+        // Android's drawn header already holds the done button.
+        inSystemHeader || Platform.OS === "android" ? undefined : (
           <NativeButton
             variant="primary"
             width="full"

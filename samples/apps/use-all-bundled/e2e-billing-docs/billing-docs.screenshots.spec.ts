@@ -36,15 +36,17 @@ async function postSubscriptionCreated(
 async function openPlans(page: Page): Promise<void> {
   await page.setViewportSize(DOCS_VIEWPORT);
   await page.goto(GALLERY_PLAN_PATH);
-  await expect(page.getByTestId("billing-plan-card-starter")).toBeVisible();
+  await expect(page.getByRole("article", { name: "Starter", exact: true })).toBeVisible();
 }
 
 test("plan cards show the price note under every price", async ({ page, seedTenant }) => {
   await seedTenant({ admin: { email: "price-note-{tenantId}@docs.example" } });
   await pinEnglishLocale(page);
   await openPlans(page);
-  await expect(page.getByTestId("billing-plan-card-starter")).toContainText("plus VAT");
-  await expect(page.getByTestId("billing-plan-card-pro")).toContainText("plus VAT");
+  await expect(page.getByRole("article", { name: "Starter", exact: true })).toContainText(
+    "plus VAT",
+  );
+  await expect(page.getByRole("article", { name: "Pro", exact: true })).toContainText("plus VAT");
   await captureScreenshot(page, "billing/plan-cards-price-note", { fit: "content" });
 });
 
@@ -58,7 +60,7 @@ test("plan switch dialog shows the gross recurring price and its tax", async ({
   await postSubscriptionCreated(request, tenant.id);
   await pinEnglishLocale(page);
   await openPlans(page);
-  await page.getByTestId("billing-plan-card-pro").getByRole("button").click();
+  await page.getByRole("article", { name: "Pro", exact: true }).getByRole("button").click();
   await expect(page.getByTestId("plan-switch-confirm-dialog")).toBeVisible();
   const summary = page.getByTestId("plan-switch-summary");
   await expect(summary).toContainText("23.68");

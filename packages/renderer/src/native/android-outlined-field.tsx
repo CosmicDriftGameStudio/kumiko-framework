@@ -32,7 +32,10 @@ const FIELD_HEIGHT = 56;
 const FIELD_RADIUS = 4;
 const SIDE_PADDING = 16;
 const LABEL_FLOATED_SIZE = 12;
-const LABEL_REST_TOP = 15;
+// Centres the resting label: an explicit line height, so the font's own metrics cannot move it.
+const LABEL_REST_LINE = 24;
+const LABEL_FLOATED_LINE = 16;
+const LABEL_REST_TOP = (FIELD_HEIGHT - LABEL_REST_LINE) / 2 - OUTLINE_WIDTH;
 /** How far a floated label stands above its field, so a scroll area must not start right at the field. */
 export const FLOATED_LABEL_OVERHANG = 10;
 const LABEL_FLOATED_TOP = -FLOATED_LABEL_OVERHANG;
@@ -43,7 +46,6 @@ const outlinedStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     box: { minHeight: FIELD_HEIGHT, borderRadius: FIELD_RADIUS, justifyContent: "center" },
-    dim: { opacity: 0.5 },
     content: {
       flexDirection: "row",
       alignItems: "center",
@@ -64,11 +66,18 @@ const outlinedStyles = createThemedStyles((colors) => {
 type OutlinedControl = {
   /** False while the label rests in the field: a placeholder would sit under it. */
   readonly floated: boolean;
+  /** An input with an example text moves the label up, so the example can be read. */
+  readonly onPlaceholder: (shown: boolean) => void;
   readonly onFocus: () => void;
   readonly onBlur: () => void;
 };
 
-const NO_OUTLINE: OutlinedControl = { floated: true, onFocus: () => {}, onBlur: () => {} };
+const NO_OUTLINE: OutlinedControl = {
+  floated: true,
+  onPlaceholder: () => {},
+  onFocus: () => {},
+  onBlur: () => {},
+};
 
 const OutlinedControlContext = createContext<OutlinedControl>(NO_OUTLINE);
 
@@ -77,7 +86,7 @@ export function useOutlinedControl(): OutlinedControl {
   return useContext(OutlinedControlContext);
 }
 
-/** A TextInput that tells the outlined field around it about focus and keeps its placeholder under a resting label. */
+/** A TextInput that tells the outlined field around it about focus and about its placeholder. */
 export function OutlineAwareTextInput({
   onFocus,
   onBlur,
@@ -85,6 +94,9 @@ export function OutlineAwareTextInput({
   ...rest
 }: TextInputProps & { readonly ref?: Ref<ComponentRef<typeof TextInput>> }): ReactNode {
   const control = useOutlinedControl();
+  const { onPlaceholder } = control;
+  const hasPlaceholder = placeholder !== undefined && placeholder !== "";
+  useEffect(() => onPlaceholder(hasPlaceholder), [onPlaceholder, hasPlaceholder]);
   return (
     <TextInput
       {...rest}
@@ -155,6 +167,10 @@ function OutlinedLabel({
         floated ? styles.labelFloated : undefined,
         {
           color,
+          lineHeight: progress.interpolate({
+            inputRange: [0, 1],
+            outputRange: [LABEL_REST_LINE, LABEL_FLOATED_LINE],
+          }),
           fontSize: progress.interpolate({
             inputRange: [0, 1],
             outputRange: [FIELD_FONT_SIZE, LABEL_FLOATED_SIZE],
@@ -189,19 +205,24 @@ export function AndroidOutlinedField({
   const styles = useThemedStyles(outlinedStyles);
   const colors = useNativeTheme();
   const [focused, setFocused] = useState(false);
-  const highlighted = focused || active === true;
-  const floated = filled || highlighted || floatsAlways === true;
+  const [hasPlaceholder, setHasPlaceholder] = useState(false);
+  const locked = disabled === true;
+  const highlighted = !locked && (focused || active === true);
+  const floated = locked || filled || highlighted || hasPlaceholder || floatsAlways === true;
   const progress = useLabelProgress(floated);
   const control = useMemo<OutlinedControl>(
     () => ({
       floated,
+      onPlaceholder: setHasPlaceholder,
       onFocus: () => setFocused(true),
       onBlur: () => setFocused(false),
     }),
     [floated],
   );
   const failed = chrome.hasError || hasError === true;
-  const width = highlighted ? OUTLINE_WIDTH_ACTIVE : OUTLINE_WIDTH;
+  // A value nobody can change is plain text: no frame, no required asterisk.
+  let width = highlighted ? OUTLINE_WIDTH_ACTIVE : OUTLINE_WIDTH;
+  if (locked) width = 0;
   let borderColor = colors.mutedForeground;
   if (failed) borderColor = colors.destructive;
   else if (highlighted) borderColor = colors.primary;
@@ -212,13 +233,12 @@ export function AndroidOutlinedField({
     styles.box,
     { borderWidth: width, borderColor, paddingHorizontal: SIDE_PADDING - width },
     multiline === true ? { justifyContent: "flex-start" as const } : undefined,
-    disabled === true ? styles.dim : undefined,
   ];
   const body = (
     <>
       <View style={styles.content}>{children}</View>
       <OutlinedLabel
-        chrome={chrome}
+        chrome={locked ? { ...chrome, required: false } : chrome}
         floated={floated}
         progress={progress}
         color={labelColor}

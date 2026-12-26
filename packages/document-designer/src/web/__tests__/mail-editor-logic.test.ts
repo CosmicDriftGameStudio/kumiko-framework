@@ -6,54 +6,11 @@ import {
   railValidationOf,
   resourcePreviewsOfMail,
   testMailPayload,
+  vocabularyOf,
+  withSampleValues,
 } from "../mail-editor-logic.ts";
-import type { MailDraft, MailValidation, TemplateRowView } from "../mail-types.ts";
-
-const t = (key: string, params?: Readonly<Record<string, unknown>>): string =>
-  `${key}|${JSON.stringify(params ?? {})}`;
-
-const validation: MailValidation = {
-  canSave: true,
-  canPublish: true,
-  issues: [],
-  publishIssues: [],
-  used: [],
-  unknown: [],
-  missingRequired: ["customer.name"],
-  warnings: [],
-  variables: {
-    customer: { type: "text" },
-    items: { type: "list", item: { sku: { type: "text" }, price: { type: "money" } } },
-  },
-  systemPlaceholders: ["brand.name", "customer"],
-};
-
-const draft: MailDraft = {
-  subject: "Hello",
-  previewText: "",
-  layoutSlug: "default",
-  category: "",
-  senderName: "",
-  replyTo: "",
-  headerChip: "",
-  tone: "",
-  footerNote: "",
-  body: "<p>Hi</p>",
-};
-
-const row = (status: string): TemplateRowView => ({
-  id: "r1",
-  version: 1,
-  slug: "s",
-  locale: "en",
-  scope: "tenant",
-  status,
-  content: "",
-  variableSchema: {},
-  linkedResources: {},
-  meta: {},
-  modifiedAt: null,
-});
+import type { MailValidation } from "../mail-types.ts";
+import { draft, row, t, validation } from "./_mail-logic-fixtures.ts";
 
 describe("placeholderNames", () => {
   test("is empty without a validation", () => {
@@ -192,5 +149,37 @@ describe("test mail and preview payloads", () => {
       kind: "mail",
       content: "<p>Hi</p>",
     });
+  });
+});
+
+describe("withSampleValues", () => {
+  test("chips show short example texts, links and amounts keep their name", () => {
+    const typed: MailValidation = {
+      ...validation,
+      variables: {
+        pageName: { type: "text", label: "Page name" },
+        confirmUrl: { type: "link", label: "Confirm link" },
+        total: { type: "money", label: "Total" },
+        note: { type: "text", label: "Note" },
+      },
+    };
+    const names = vocabularyOf(t, typed);
+    const { labels } = withSampleValues(
+      t,
+      names,
+      typed,
+      {
+        pageName: "Acme Cloud",
+        confirmUrl: "https://example.com/confirm",
+        total: 1200,
+        note: "x".repeat(61),
+      },
+      "en",
+    );
+
+    expect(labels["pageName"]).toBe("Acme Cloud");
+    for (const name of ["confirmUrl", "total", "note"]) {
+      expect(labels[name]).toBe(names.labels[name]);
+    }
   });
 });

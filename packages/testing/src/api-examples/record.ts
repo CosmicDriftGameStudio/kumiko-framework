@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import type { ApiExampleEndpoint, ApiExampleFile } from "@cosmicdrift/kumiko-types/api-example";
 import type { RequestHelper } from "../stack/request-helper.ts";
-import { normalizeApiExample } from "./normalize.ts";
+import { type NormalizeExampleOptions, normalizeApiExample } from "./normalize.ts";
 
 export const RECORD_API_EXAMPLES_ENV = "KUMIKO_RECORD_API_EXAMPLES";
 
-export type RecordApiExampleOptions = {
+export type RecordApiExampleOptions = NormalizeExampleOptions & {
   /** File name without extension. */
   readonly name: string;
   readonly dir: string;
@@ -27,10 +27,10 @@ export async function recordApiExample(
   const body: unknown = await response.json();
   const result = { status: response.status, body };
   if (process.env[RECORD_API_EXAMPLES_ENV] === "1") {
-    const file = normalizeApiExample({
-      request: { endpoint: options.endpoint, body: options.body },
-      response: result,
-    });
+    const file = normalizeApiExample(
+      { request: { endpoint: options.endpoint, body: options.body }, response: result },
+      options,
+    );
     await Bun.write(
       join(options.dir, `${options.name}.json`),
       `${JSON.stringify(file, null, 2)}\n`,

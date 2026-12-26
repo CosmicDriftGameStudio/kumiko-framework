@@ -139,6 +139,7 @@
     "./shared/acknowledged-system-db": "./src/shared/acknowledged-system-db.ts",
     "./shared/fresh-sign-in": "./src/shared/fresh-sign-in.ts",
     "./shared/refuse-token-session": "./src/shared/refuse-token-session.ts",
+    "./shared/tenant-created-seed-hook": "./src/shared/tenant-created-seed-hook.ts",
     "./delivery": "./src/delivery/index.ts",
     "./documents": "./src/documents/index.ts",
     "./delivery/web": "./src/delivery/web/index.ts",
@@ -167,6 +168,7 @@
     "./sessions/testing": "./src/sessions/testing.ts",
     "./mcp-server": "./src/mcp-server/index.ts",
     "./personal-access-tokens": "./src/personal-access-tokens/index.ts",
+    "./personal-access-tokens/web": "./src/personal-access-tokens/web/index.ts",
     "./feature-toggles": "./src/feature-toggles/index.ts",
     "./feature-toggles/web": "./src/feature-toggles/web/index.ts",
     "./template-resolver": "./src/template-resolver/index.ts",
@@ -718,6 +720,10 @@
         "types": "./dist/shared/refuse-token-session.d.ts",
         "default": "./dist/shared/refuse-token-session.js"
       },
+      "./shared/tenant-created-seed-hook": {
+        "types": "./dist/shared/tenant-created-seed-hook.d.ts",
+        "default": "./dist/shared/tenant-created-seed-hook.js"
+      },
       "./delivery": {
         "types": "./dist/delivery/index.d.ts",
         "default": "./dist/delivery/index.js"
@@ -833,6 +839,10 @@
       "./personal-access-tokens": {
         "types": "./dist/personal-access-tokens/index.d.ts",
         "default": "./dist/personal-access-tokens/index.js"
+      },
+      "./personal-access-tokens/web": {
+        "types": "./dist/personal-access-tokens/web/index.d.ts",
+        "default": "./dist/personal-access-tokens/web/index.js"
       },
       "./feature-toggles": {
         "types": "./dist/feature-toggles/index.d.ts",

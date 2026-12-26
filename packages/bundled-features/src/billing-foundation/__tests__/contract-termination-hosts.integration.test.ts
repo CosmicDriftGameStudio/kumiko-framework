@@ -6,7 +6,7 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { outcomeOf } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { SubscriptionFoundationHandlers } from "../web/constants.ts";
+import { contractTerminationReference, SubscriptionFoundationHandlers } from "../web/constants.ts";
 import {
   DECLARATION,
   hostAccess,
@@ -74,7 +74,8 @@ describe("a tenant's own host", () => {
     expect(html).toContain(RECEIVED);
     await tenantShop.stack.drainJobs();
 
-    const requestId = requestIdIn(html);
+    const requestId = String((await admin.declared())[0]?.payload["requestId"]);
+    expect(admin.mails()[0]?.html).toContain(contractTerminationReference(requestId));
     expect((await admin.declared()).map(({ payload }) => payload)).toEqual([
       {
         requestId,
@@ -115,11 +116,10 @@ describe("the platform's host", () => {
   ])("finds the tenant by the admin's address%s", async (_case, headers) => {
     const admin = await platformShop.subscriber();
     const caller = { headers: { ...APEX, ...headers } };
-    const html = await htmlOf(await confirm("/legal/cancel", admin.email, caller));
+    await htmlOf(await confirm("/legal/cancel", admin.email, caller));
     await stack.drainJobs();
 
     expect((await admin.requested())[0]?.payload).toMatchObject({
-      requestId: requestIdIn(html),
       channel: "public",
       providerCancel: "period-end",
     });
@@ -135,11 +135,7 @@ describe("the platform's host", () => {
     const ofTwo = await platformShop.subscriber({ tenants });
     const pageFor = async (email: string) => {
       const html = await htmlOf(await confirm("/legal/kuendigen", email, onApex));
-      const requestId = requestIdIn(html);
-      const page = html
-        .replaceAll(requestId, "<REQUEST_ID>")
-        .replace(/(Eingegangen am: <strong>)[^<]+/, "$1<AT>");
-      return { requestId, page };
+      return html.replace(/(Eingegangen am: <strong>)[^<]+/, "$1<AT>");
     };
 
     const matched = await pageFor(admin.email);
@@ -148,9 +144,10 @@ describe("the platform's host", () => {
       [unknownEmail, "none"],
       [ofTwo.email, "ambiguous"],
     ] as const) {
-      const { requestId, page } = await pageFor(email);
-      expect(page).toBe(matched.page);
+      expect(await pageFor(email)).toBe(matched);
       await stack.drainJobs();
+      // Only the operator notice still carries the full id.
+      const requestId = requestIdIn(operatorMails().at(-1)?.html ?? "");
       expect((await platformShop.unmatched(requestId))[0]?.payload).toMatchObject({ matchResult });
       expect(mailsTo(email)).toHaveLength(1);
     }

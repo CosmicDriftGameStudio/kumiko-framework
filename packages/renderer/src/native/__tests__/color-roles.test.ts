@@ -159,15 +159,24 @@ const SYSTEM_ACCENT = {
 describe("the native accent colour", () => {
   for (const platform of ["ios", "android"] as const) {
     for (const mode of ["light", "dark"] as const) {
-      test(`${platform} ${mode}: a neutral base colour gives way to the system colour`, () => {
-        const themed = nativeThemeFromAppTheme(NEUTRAL, mode, platform);
-        expect(themed.primary).toBe(SYSTEM_ACCENT[platform][mode]);
+      test(`${platform} ${mode}: without an app colour the system colour stands in`, () => {
         expect(nativeThemeFromAppTheme(undefined, mode, platform).primary).toBe(
           SYSTEM_ACCENT[platform][mode],
         );
       });
     }
   }
+
+  for (const mode of ["light", "dark"] as const) {
+    test(`ios ${mode}: a neutral base colour gives way to the system colour`, () => {
+      expect(nativeThemeFromAppTheme(NEUTRAL, mode, "ios").primary).toBe(SYSTEM_ACCENT.ios[mode]);
+    });
+  }
+
+  test("android keeps the app's neutral colour, so every main button has the same one", () => {
+    expect(nativeThemeFromAppTheme(NEUTRAL, "light", "android").primary).toBe("#1a1c1e");
+    expect(nativeThemeFromAppTheme(NEUTRAL, "dark", "android").primary).toBe("#ecebe7");
+  });
 
   for (const mode of ["light", "dark"] as const) {
     test(`android ${mode}: container roles stay readable on the system colour`, () => {

@@ -14,7 +14,7 @@ import {
   submitForm,
   toggleUrgent,
 } from "./_render-edit-stage.tsx";
-import { act, fireEvent, inputOf, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
+import { act, fireEvent, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
 
 const tab = (title: string, ...fields: EditFieldSpec[]) => ({
   id: title.toLowerCase(),
@@ -90,8 +90,7 @@ describe("RenderEdit tabs mode", () => {
     test("update keeps the tab with the excluded field read-only", () => {
       mount({ screen: excluded, initial, entityId: "42" });
       expect(tabOf("extra")).not.toBeNull();
-      const notes = inputOf("notes");
-      expect(notes.disabled || notes.readOnly).toBe(true);
+      expect(screen.getByTestId("field-value-notes").textContent).toBe("stored");
     });
   });
 

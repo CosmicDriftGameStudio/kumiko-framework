@@ -153,6 +153,11 @@ describe("user-profile accountDeletionRequest: false", () => {
     const screen = f.screens["profile"];
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect((screen.actions ?? []).map((a) => a.id)).toEqual(["cancel-deletion"]);
+    expect(screen.description).toBe("profile.screen.profile.subtitleWithoutDeletion");
+    expect(createUserProfileFeature().screens["profile"]).toHaveProperty(
+      "description",
+      "profile.screen.profile.subtitle",
+    );
 
     const dangerSection = screen.layout.sections.find(
       (s) => "title" in s && s.title === "profile.danger.title",

@@ -1,6 +1,5 @@
 // @runtime client
-// Pre-fills the "check in form" flow — only primitives round-trip cleanly
-// through form-field input values, so objects/arrays/null in the proposed
+// Only primitives read cleanly as text, so objects/arrays/null in the proposed
 // tool-call input are dropped rather than stringified into noise.
 export function inputValues(input: Readonly<Record<string, unknown>>): Record<string, string> {
   const values: Record<string, string> = {};
@@ -10,6 +9,14 @@ export function inputValues(input: Readonly<Record<string, unknown>>): Record<st
     }
   }
   return values;
+}
+
+/** What the form opens with: the primitives as text, lists as they are, so an embedded list keeps its rows. */
+export function formPrefillValues(
+  input: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const lists = Object.entries(input).filter(([, value]) => Array.isArray(value));
+  return { ...Object.fromEntries(lists), ...inputValues(input) };
 }
 
 const UPDATE_TARGET_KEYS = new Set(["id", "version"]);

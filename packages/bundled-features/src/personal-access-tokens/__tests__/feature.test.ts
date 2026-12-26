@@ -4,12 +4,16 @@ import { fieldOptionLabelKey } from "@cosmicdrift/kumiko-renderer/headless";
 import { EXT_CREDENTIAL_REVOKER, EXT_TOKEN_VERIFIER } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
-import { patScopeOptionTranslations } from "../i18n.ts";
 import { patScopesFromFeature } from "../index.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
-import { patGrantOptions } from "../screens.ts";
 import { PAT_MINT_SCREEN_ID, PAT_SCREEN_ID, PatHandlers, PatQueries } from "../web/constants.ts";
-import { expandScopes, type PatScopeConfig, parseGrant } from "../web/scopes.ts";
+import {
+  patScopeLabelKey,
+  patScopeOptionKey,
+  patScopeOptionTranslations,
+  patScopeSummaryKey,
+} from "../web/i18n.ts";
+import type { PatScopeConfig } from "../web/scopes.ts";
 
 describe("patScopesFromFeature", () => {
   test("returns the scope catalog the PAT feature was created with", () => {
@@ -72,11 +76,10 @@ describe("createPersonalAccessTokensFeature — tokenVerifier registration", () 
 });
 
 describe("createPersonalAccessTokensFeature — declarative screens", () => {
-  test('registers no screen of type "custom"', () => {
+  test("the create screen is the only custom screen", () => {
     const feature = createPersonalAccessTokensFeature({ scopes: {} });
-    const screens = Object.values(feature.screens);
-    expect(screens.length).toBeGreaterThan(0);
-    expect(screens.some((screen) => screen.type === "custom")).toBe(false);
+    const custom = Object.values(feature.screens).filter((screen) => screen.type === "custom");
+    expect(custom.map((screen) => screen.id)).toEqual([PAT_MINT_SCREEN_ID]);
   });
 
   test("list screen is a projectionList on PatQueries.mine with a revoke rowAction", () => {
@@ -87,19 +90,6 @@ describe("createPersonalAccessTokensFeature — declarative screens", () => {
     expect(list.query).toBe(PatQueries.mine);
     const revoke = list.rowActions?.find((action) => action.id === "revoke");
     expect(revoke).toMatchObject({ handler: PatHandlers.revoke, kind: "writeHandler" });
-  });
-
-  test("mint screen is a secretMint on PatHandlers.create that reveals the token, the MCP address and the end date, nothing else", () => {
-    const feature = createPersonalAccessTokensFeature({ scopes: {} });
-    const mint = feature.screens[PAT_MINT_SCREEN_ID];
-    expect(mint?.type).toBe("secretMint");
-    if (mint?.type !== "secretMint") throw new Error("expected a secretMint screen");
-    expect(mint.handler).toBe(PatHandlers.create);
-    expect(mint.reveal.fields.map((field) => field.field)).toEqual([
-      "token",
-      "mcpPath",
-      "expiresAt",
-    ]);
   });
 });
 
@@ -128,7 +118,7 @@ describe("createPersonalAccessTokensFeature — tier gate on the screens", () =>
 });
 
 describe("createPersonalAccessTokensFeature — agent exposure", () => {
-  test("neither the token list nor the mint screen is exposed to agents", () => {
+  test("neither the token list nor the create screen is exposed to agents", () => {
     const feature = createPersonalAccessTokensFeature({ scopes: {} });
     for (const id of [PAT_SCREEN_ID, PAT_MINT_SCREEN_ID]) {
       expect(feature.screens[id]?.agent).toEqual({ expose: false });
@@ -174,46 +164,14 @@ describe("createPersonalAccessTokensFeature — listScreen option", () => {
   });
 });
 
-describe("patGrantOptions", () => {
-  test("a read-only domain yields only <domain>:read", () => {
-    const scopes: PatScopeConfig = { billing: { label: "Billing", read: ["billing:query:*"] } };
-    expect(patGrantOptions(scopes)).toEqual(["billing:read"]);
-  });
-
-  test("a domain with a non-empty write set additionally yields <domain>:write", () => {
-    const scopes: PatScopeConfig = {
-      ledger: { label: "Ledger", read: ["ledger:query:*"], write: ["ledger:write:*"] },
-    };
-    expect(patGrantOptions(scopes)).toEqual(["ledger:read", "ledger:write"]);
-  });
-
-  test("every generated grant string round-trips through parseGrant/expandScopes", () => {
-    const scopes: PatScopeConfig = {
-      billing: { label: "Billing", read: ["billing:query:*"] },
-      ledger: { label: "Ledger", read: ["ledger:query:*"], write: ["ledger:write:*"] },
-    };
-    for (const grant of patGrantOptions(scopes)) {
-      const parsed = parseGrant(grant);
-      expect(parsed).not.toBeNull();
-      expect(scopes[parsed?.domain ?? ""]).toBeDefined();
-      expect(expandScopes(scopes, [grant]).length).toBeGreaterThan(0);
-    }
-    // A read-level grant must not leak the domain's write QNs.
-    expect(expandScopes(scopes, ["ledger:read"])).toEqual(["ledger:query:*"]);
-    expect(expandScopes(scopes, ["ledger:write"])).toEqual(
-      expect.arrayContaining(["ledger:query:*", "ledger:write:*"]),
-    );
-  });
-});
-
 describe("patScopeOptionTranslations", () => {
   test("option-label keys match the renderer's actual resolution convention (fieldOptionLabelKey)", () => {
     const scopes: PatScopeConfig = {
       billing: { label: "Billing", read: ["billing:query:*"], write: ["billing:write:*"] },
     };
     const translations = patScopeOptionTranslations(scopes);
-    // fieldOptionLabelKey is the exact function the mint form's multiSelect
-    // uses at render time (buildOptionLabels, headless/view-model/edit.ts) —
+    // fieldOptionLabelKey is the exact function the list column
+    // uses at render time —
     // building the same key here and looking it up in `translations` proves
     // the label actually reaches the renderer instead of silently falling
     // back to the raw grant string.
@@ -231,6 +189,27 @@ describe("patScopeOptionTranslations", () => {
     );
     expect(translations[readKey]?.en).toBe("Billing (read)");
     expect(translations[writeKey]?.en).toBe("Billing (read and change)");
+  });
+
+  test("a domain without write handlers is labelled with its name only", () => {
+    const translations = patScopeOptionTranslations({
+      billing: { label: "Billing", read: ["billing:query:*"] },
+    });
+    expect(translations[patScopeOptionKey("billing", "read")]?.en).toBe("Billing");
+  });
+
+  test("registers the bare domain name and the declared summary sentences", () => {
+    const translations = patScopeOptionTranslations({
+      billing: {
+        label: "Billing",
+        read: ["billing:query:*"],
+        write: ["billing:write:*"],
+        summary: { read: "View invoices" },
+      },
+    });
+    expect(translations[patScopeLabelKey("billing")]?.en).toBe("Billing");
+    expect(translations[patScopeSummaryKey("billing", "read")]?.en).toBe("View invoices");
+    expect(translations[patScopeSummaryKey("billing", "write")]).toBeUndefined();
   });
 });
 

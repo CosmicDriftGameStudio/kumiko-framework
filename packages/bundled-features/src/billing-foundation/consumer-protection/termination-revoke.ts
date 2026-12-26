@@ -4,9 +4,15 @@
 // handler checks the token and does the work.
 
 import { hashOpaqueTokenSync, opaqueTokenHashMatches } from "@cosmicdrift/kumiko-framework/crypto";
-import { access, createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  access,
+  createSystemUser,
+  defineWriteHandler,
+  type WriteResult,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { TenantQueries } from "../../tenant/index.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import {
   CONTRACT_TERMINATION_DECLARED_EVENT_QN,
@@ -17,8 +23,9 @@ import {
 } from "../events.ts";
 import { getSubscriptionForTenant } from "../get-subscription-for-tenant.ts";
 import type { ConsumerProtectionOptions, ResolvedBillingFoundationOptions } from "../types.ts";
-import { SubscriptionFoundationHandlers } from "../web/constants.ts";
+import { SubscriptionFoundationHandlers, SubscriptionFoundationQueries } from "../web/constants.ts";
 import type { ConsentLocale } from "./consent-text.ts";
+import { type ContractSummary, contractSummaryOf } from "./contract-summary.ts";
 import { notifyOperator } from "./termination-notify.ts";
 import { hasOtherOpenProviderCancel } from "./termination-open-cancels.ts";
 import {
@@ -36,6 +43,15 @@ export const REVOCATION_PATHS: Readonly<Record<ConsentLocale, string>> = {
 const TOKEN_BYTES = 32;
 
 export type RevocationOutcome = "revoked" | "already-revoked" | "too-late" | "invalid";
+
+type RevocableDeclaration = { readonly outcome: "valid"; readonly receivedAtIso: string };
+
+type RevocationAnswer =
+  { readonly outcome: RevocationOutcome } | (RevocableDeclaration & ContractSummary);
+
+type RecordedRevocation =
+  | { readonly outcome: RevocationOutcome }
+  | (RevocableDeclaration & { readonly locale: ConsentLocale });
 
 export function createRevocationToken(): { readonly token: string; readonly tokenHash: string } {
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES))).toString(
@@ -59,9 +75,13 @@ export function revocationUrl(args: {
   return url.toString();
 }
 
+const tierSchema = z.object({ tier: z.string().min(1).nullable() });
+
 const revocationFieldsSchema = {
   requestId: z.string().min(1).max(100),
   token: z.string().min(1).max(200),
+  // Checks the link and reports what it would revoke, without revoking.
+  preview: z.boolean().optional(),
 };
 
 export const revokeContractTerminationSchema = z
@@ -70,21 +90,24 @@ export const revokeContractTerminationSchema = z
 
 export const recordContractTerminationRevocationSchema = z.object(revocationFieldsSchema).strict();
 
-function parseOutcome(data: unknown): RevocationOutcome {
-  const parsed = z
-    .object({ outcome: z.enum(["revoked", "already-revoked", "too-late", "invalid"]) })
-    .safeParse(data);
-  return parsed.success ? parsed.data.outcome : "invalid";
-}
+const recordedRevocationSchema = z.union([
+  z.object({ outcome: z.enum(["revoked", "already-revoked", "too-late", "invalid"]) }),
+  z.object({
+    outcome: z.literal("valid"),
+    receivedAtIso: z.string(),
+    locale: z.enum(["de", "en"]),
+  }),
+]);
 
-export function createRevokeContractTerminationHandler() {
+export function createRevokeContractTerminationHandler(options: ResolvedBillingFoundationOptions) {
   return defineWriteHandler({
     name: "revoke-contract-termination",
     description:
       'Public "this was not me" link of the § 312k receipt mail: takes a public cancellation back until it takes effect; an unknown request and a wrong token answer the same.',
     schema: revokeContractTerminationSchema,
     access: { roles: ["anonymous"] },
-    rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
+    // Opening the link previews and confirming writes, so one revocation takes two calls.
+    rateLimit: { per: "ip+handler", limit: 10, windowSeconds: 600 },
     // The link only knows baseUrl, which may be a host that resolves no tenant; the token alone authorizes.
     tenantlessAnonymous: true,
     escapeHatch: {
@@ -92,16 +115,40 @@ export function createRevokeContractTerminationHandler() {
         "Anonymous revoker has no session — writes as the system user of the tenant named in the link; only a declared event in that tenant whose revocationTokenHash matches the link token lets the revocation through, every other case answers the same generic invalid.",
       grants: ["systemIdentity"],
     },
-    handler: async (event, ctx) => {
+    handler: async (event, ctx): Promise<WriteResult<RevocationAnswer>> => {
       const payload = event.payload;
       const result = await ctx.dispatch.writeAs(
         createSystemUser(payload.tenantId),
         SubscriptionFoundationHandlers.recordContractTerminationRevocation,
-        { requestId: payload.requestId, token: payload.token },
+        {
+          requestId: payload.requestId,
+          token: payload.token,
+          ...(payload.preview !== undefined && { preview: payload.preview }),
+        },
       );
+      const recorded = recordedRevocationSchema.safeParse(result.isSuccess ? result.data : null);
+      if (!recorded.success) {
+        return { isSuccess: true as const, data: { outcome: "invalid" as const } };
+      }
+      if (recorded.data.outcome !== "valid") {
+        return { isSuccess: true as const, data: { outcome: recorded.data.outcome } };
+      }
+      const { receivedAtIso, locale } = recorded.data;
+      const subscription = tierSchema.safeParse(
+        await ctx.dispatch.queryAs(
+          createSystemUser(payload.tenantId),
+          SubscriptionFoundationQueries.terminableSubscription,
+          {},
+        ),
+      );
+      const contract = await contractSummaryOf(ctx, options, {
+        tenant: ctx.dispatch.queryAs(createSystemUser(payload.tenantId), TenantQueries.me, {}),
+        tier: subscription.success ? subscription.data.tier : null,
+        locale,
+      });
       return {
         isSuccess: true as const,
-        data: { outcome: result.isSuccess ? parseOutcome(result.data) : "invalid" },
+        data: { outcome: "valid" as const, receivedAtIso, ...contract },
       };
     },
   });
@@ -116,7 +163,7 @@ export function createRecordContractTerminationRevocationHandler(
     agent: { expose: false },
     schema: recordContractTerminationRevocationSchema,
     access: { roles: access.system },
-    handler: async (event, ctx) => {
+    handler: async (event, ctx): Promise<WriteResult<RecordedRevocation>> => {
       const payload = event.payload;
       const tenantId = event.user.tenantId;
       // The provider cancel/resume and the stream append must not interleave across declarations of the same subscription.
@@ -154,6 +201,16 @@ export function createRecordContractTerminationRevocationHandler(
         Temporal.Instant.compare(now, Temporal.Instant.from(effectiveAtIso)) >= 0
       ) {
         return outcome("too-late");
+      }
+      if (payload.preview === true) {
+        return {
+          isSuccess: true as const,
+          data: {
+            outcome: "valid" as const,
+            receivedAtIso: declared.receivedAtIso,
+            locale: declared.locale,
+          },
+        };
       }
 
       const reasons: OperatorNoticeReason[] = ["revoked"];

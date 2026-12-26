@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { useState } from "react";
 import { cleanup, fireEvent, render } from "../../web/__tests__/test-utils.tsx";
 import { WebGroupedSelection } from "../../web/primitives/grouped-selection.tsx";
+import type { SelectOptionEntry } from "../availability-options-select.tsx";
 import { GroupedSelectionViewContext, MultiSelectGrouped } from "../multi-select-grouped.tsx";
 
 afterEach(cleanup);
@@ -12,7 +13,13 @@ const OPTIONS = [
   { value: "pear", label: "Pear", parent: "fruit" },
 ];
 
-function Harness({ onValue }: { readonly onValue: (value: readonly string[]) => void }) {
+function Harness({
+  onValue,
+  options = OPTIONS,
+}: {
+  readonly onValue: (value: readonly string[]) => void;
+  readonly options?: readonly SelectOptionEntry[];
+}) {
   const [value, setValue] = useState<readonly string[]>([]);
   return (
     <GroupedSelectionViewContext value={WebGroupedSelection}>
@@ -27,7 +34,7 @@ function Harness({ onValue }: { readonly onValue: (value: readonly string[]) => 
           required: false,
         }}
         id="items"
-        options={OPTIONS}
+        options={options}
         value={value}
         onChange={(next) => {
           setValue(next);
@@ -54,5 +61,16 @@ describe("grouped multi-select on the web", () => {
     expect(value).toEqual(["pear"]);
     expect(box("fruit").getAttribute("aria-checked")).toBe("mixed");
     expect(container.querySelector("#items-members-fruit")).not.toBeNull();
+  });
+
+  test("a heading stands once above its options and replaces their description", () => {
+    const options = [
+      { value: "apple", label: "Apple", description: "part of Fruit", group: "From Fruit" },
+      { value: "pear", label: "Pear", description: "part of Fruit", group: "From Fruit" },
+      { value: "bread", label: "Bread", group: "On their own" },
+    ];
+    const { container } = render(<Harness onValue={() => {}} options={options} />);
+    const lines = [...container.querySelectorAll("li")].map((line) => line.textContent);
+    expect(lines).toEqual(["From Fruit", "Apple", "Pear", "On their own", "Bread"]);
   });
 });

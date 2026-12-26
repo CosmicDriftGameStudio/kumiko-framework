@@ -12,6 +12,7 @@ import {
   createEventDedup,
   createIdempotencyGuard,
   dispatcherToWriteRef,
+  IDEMPOTENCY_TTL_SECONDS,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { ClosableCacheSyncBus } from "@cosmicdrift/kumiko-framework/redis";
 import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
@@ -176,7 +177,9 @@ function buildStackServerOptions(
   const { options, jwtSecret, enabledHooks, testDb, testRedis, cacheSync, services, jobRunner } =
     input;
   const { registry, sseBroker, appContext } = services;
-  const idempotency = createIdempotencyGuard(testRedis.redis, { ttlSeconds: 60 });
+  const idempotency = createIdempotencyGuard(testRedis.redis, {
+    ttlSeconds: IDEMPOTENCY_TTL_SECONDS,
+  });
   const eventDedup = createEventDedup(testRedis.redis, { ttlSeconds: 60 });
   const rateLimitFallback = resolveStackRateLimitFallback(options, appContext, testRedis);
   return {

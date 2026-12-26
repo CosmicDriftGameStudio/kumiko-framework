@@ -133,6 +133,7 @@ export function registerUserDataRightsJobs(
         handlerName: "user-data-rights:run-export-jobs",
       }),
       now: ctx.tz.now(),
+      ...(ctx.services.configResolver && { configResolver: ctx.services.configResolver }),
       // Both optional: without a callback or mail transport, clients poll export-status.query.
       ...(sendExportReadyEmail && { sendExportReadyEmail }),
       ...(sendExportFailedEmail && { sendExportFailedEmail }),

@@ -129,7 +129,7 @@ export function renderParagraphStyleSelect(c: TiptapContext): ReactNode {
   );
 }
 
-export function renderMarkButtons(c: TiptapContext): ReactNode {
+export function renderBoldItalicButtons(c: TiptapContext): ReactNode {
   const { t, editor, canvas, activeState } = c;
   return (
     <>
@@ -147,14 +147,18 @@ export function renderMarkButtons(c: TiptapContext): ReactNode {
         activeState?.italic ?? false,
         () => editor.chain().focus().toggleItalic().run(),
       )}
-      {iconButton(
-        c,
-        t("template-resolver.documentEditor.underline"),
-        markContent(canvas, "U", <UnderlineIcon size={16} />, "underline"),
-        activeState?.underline ?? false,
-        () => editor.chain().focus().toggleUnderline().run(),
-      )}
     </>
+  );
+}
+
+export function renderUnderlineButton(c: TiptapContext): ReactNode {
+  const { t, editor, canvas, activeState } = c;
+  return iconButton(
+    c,
+    t("template-resolver.documentEditor.underline"),
+    markContent(canvas, "U", <UnderlineIcon size={16} />, "underline"),
+    activeState?.underline ?? false,
+    () => editor.chain().focus().toggleUnderline().run(),
   );
 }
 
@@ -176,14 +180,17 @@ export function renderListButtons(c: TiptapContext): ReactNode {
         activeState?.orderedList ?? false,
         () => editor.chain().focus().toggleOrderedList().run(),
       )}
-      {iconButton(
-        c,
-        t("template-resolver.documentEditor.link"),
-        <LinkIcon size={16} />,
-        activeState?.link ?? false,
-        () => c.togglePanel("link"),
-      )}
     </>
+  );
+}
+
+export function renderLinkButton(c: TiptapContext): ReactNode {
+  return iconButton(
+    c,
+    c.t("template-resolver.documentEditor.link"),
+    <LinkIcon size={16} />,
+    c.activeState?.link ?? false,
+    () => c.togglePanel("link"),
   );
 }
 

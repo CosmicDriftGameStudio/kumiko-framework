@@ -36,7 +36,6 @@ export const fieldRowStyles = createThemedStyles((colors) => {
     labelBoxBesideSwitch: { flex: 1, maxWidth: "100%" },
     valueSwitch: { flex: 0 },
     labelError: { color: colors.destructive },
-    changed: { fontSize: 12, color: colors.statusActive, ...font },
     locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     lockedValue: {
       flex: 1,
@@ -68,7 +67,6 @@ export function FieldRowLabel({
   readonly onPress?: (() => void) | undefined;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
-  const t = useOptionalTranslation();
   return (
     <View style={[styles.labelBox, chrome.shape === "switch" && styles.labelBoxBesideSwitch]}>
       <Text
@@ -77,11 +75,6 @@ export function FieldRowLabel({
         style={[styles.label, chrome.hasError && styles.labelError]}
       >
         {chrome.label}
-        {chrome.changed !== undefined && (
-          <Text testID={chrome.changed.testId} style={styles.changed}>
-            {` ${t?.("kumiko.form.changed") ?? ""}`}
-          </Text>
-        )}
       </Text>
     </View>
   );

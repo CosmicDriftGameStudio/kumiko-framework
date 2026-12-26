@@ -101,9 +101,8 @@ describe("generateApiDocs problems", () => {
       "overview.intro",
       "overview.title",
     ]);
-    const overview = files.get("en/overview.md") ?? "";
-    expect(overview).toContain("Custom retry text.");
-    expect(overview).not.toContain("Custom intro");
+    expect(files.get("en/tokens.md")).toContain("Custom retry text.");
+    expect(files.get("en/overview.md")).not.toContain("Custom intro");
   });
 
   test("the plan note is added to the tokens page of its locale", () => {

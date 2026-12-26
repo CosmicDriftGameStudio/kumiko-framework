@@ -32,20 +32,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
   const accountDeletionRequest = options?.accountDeletionRequest ?? true;
   return defineFeature("user-profile", (r) => {
     r.describe(
-      "Self-service account page (fw#2312: declarative `projectionDetail` bound to " +
-        "the signed-in user's own `me` row) plus its `change-email` write handler " +
-        "(needs a recent sign-in and a free address, then mails a link to the new address; " +
-        "the old one stays until the signed-in owner opens that link, which takes the `emailChange` " +
-        "or `emailVerification` option of `auth-email-password`, without them the section is hidden; opt out with " +
-        "`allowEmailChange: false`, which drops handler and section). Change-password and " +
-        "change-email stay custom `EditExtensionSection` components (re-auth flows a " +
-        "declarative action can't express); account deletion (user-data-rights " +
-        "request/cancel with grace period) is declarative fields + actions. Apps " +
-        'place the screen (id "profile") in their logged-in area via r.nav — no ' +
-        '`type: "custom"` / `__component` registration needed on the app side ' +
-        "anymore. Requires `user`, `auth-email-password`, `user-data-rights`, and " +
-        "`user-data-rights-defaults` (so the GDPR boot-validator finds export/delete " +
-        "hooks for `user`'s PII fields once user-data-rights is mounted).",
+      'Self-service account page (fw#2312: declarative `projectionDetail` bound to the signed-in user\'s own `me` row) plus its `change-email` write handler (needs a recent sign-in and a free address, then mails a link to the new address; the old one stays until the signed-in owner opens that link, which takes the `emailChange` or `emailVerification` option of `auth-email-password`, without them the section is hidden; opt out with `allowEmailChange: false`, which drops handler and section). Change-password and change-email stay custom `EditExtensionSection` components (re-auth flows a declarative action can\'t express); account deletion (user-data-rights request/cancel with grace period) is declarative fields + actions. Apps place the screen (id "profile") in their logged-in area via r.nav — no `type: "custom"` / `__component` registration needed on the app side anymore. Requires `user`, `auth-email-password`, `user-data-rights`, and `user-data-rights-defaults` (so the GDPR boot-validator finds export/delete hooks for `user`\'s PII fields once user-data-rights is mounted).',
     );
     r.uiHints({
       displayLabel: "User Profile · Self-Service",
@@ -72,6 +59,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
         "profile.screen.profile.subtitle": {
           en: "Change your password or email, or request account deletion.",
         },
+        "profile.screen.profile.subtitleWithoutDeletion": { en: "Change your password or email." },
         "profile.email.title": { en: "Email address" },
         "profile.email.nativeHint": { en: "You change your email address on the web." },
         "profile.password.title": { en: "Password" },
@@ -117,7 +105,9 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
       // Self-service settings-area screen, placed by the consuming app's own
       // r.nav() (see samples/apps/use-all-bundled's screens-feature.ts).
       dormant: true,
-      description: "profile.screen.profile.subtitle",
+      description: accountDeletionRequest
+        ? "profile.screen.profile.subtitle"
+        : "profile.screen.profile.subtitleWithoutDeletion",
       fieldLabels: {
         gracePeriodEnd: i18nKey("profile.danger.gracePeriodEnd"),
       },
@@ -141,7 +131,8 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
             title: i18nKey("profile.password.title"),
             component: {
               react: { __component: CHANGE_PASSWORD_SECTION_EXTENSION_NAME },
-              native: { hint: "profile.password.nativeHint", masked: true },
+              // The native account page has its own password row; installed apps without this flag keep the box.
+              native: { hint: "profile.password.nativeHint", masked: true, hideInNativeApp: true },
             },
             entityName: "user",
           },

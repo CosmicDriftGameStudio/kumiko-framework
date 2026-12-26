@@ -413,7 +413,10 @@ export function makeOverviewQuery(policy: TemplateEditPolicy) {
         : rowsWithUsage;
       // A seeded title can be an i18n key; search and sort must see what the admin sees.
       const i18n = createI18n(ctx.registry, { defaultLocale: "en" });
-      const shownTitle: ShownTitle = (row) => i18n.t(row.title, ctx.locale);
+      const shownTitle: ShownTitle = (row) => {
+        const named = i18n.t(row.titleKey, ctx.locale);
+        return named === row.titleKey ? i18n.t(row.title, ctx.locale) : named;
+      };
       const filtered = filterRows(overviewRows, query.payload, shownTitle);
       const ordered = variantsUnderTheirBase(sortRows(filtered, query.payload, shownTitle));
       const offset = query.payload.offset ?? 0;

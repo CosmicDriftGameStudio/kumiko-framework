@@ -7,7 +7,7 @@
     "packages/ai-foundation:legit-bridge": 1,
     "packages/ai-pipeline:legit-boundary": 1,
     "packages/ai-pipeline:legit-bridge": 1,
-    "packages/bundled-features:legit-boundary": 136,
+    "packages/bundled-features:legit-boundary": 135,
     "packages/bundled-features:legit-bridge": 3,
     "packages/dev-server:legit-bridge": 2,
     "packages/feature-ast:legit-boundary": 35,

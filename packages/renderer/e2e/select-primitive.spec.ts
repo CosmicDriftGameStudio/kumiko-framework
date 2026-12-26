@@ -70,15 +70,17 @@ test("select-primitive: a label wider than the column is cut off inside its segm
     return {
       groupRight: group.getBoundingClientRect().right,
       firstRight: first.getBoundingClientRect().right,
-      firstBottom: first.getBoundingClientRect().bottom,
-      secondTop: second.getBoundingClientRect().top,
+      secondLeft: second.getBoundingClientRect().left,
+      secondRight: second.getBoundingClientRect().right,
       labelIsCut: firstLabel.scrollWidth > firstLabel.clientWidth,
     };
   });
 
   expect(layout.firstRight).toBeLessThanOrEqual(layout.groupRight);
   expect(layout.labelIsCut).toBe(true);
-  expect(layout.secondTop).toBeGreaterThanOrEqual(layout.firstBottom - 1);
+  // Beside the first segment, neither covered by it nor pushed out of the group.
+  expect(layout.secondLeft).toBeGreaterThanOrEqual(layout.firstRight - 1);
+  expect(layout.secondRight).toBeLessThanOrEqual(layout.groupRight);
 });
 
 test("select-primitive: a segmented control with a single option shows its whole label", async ({

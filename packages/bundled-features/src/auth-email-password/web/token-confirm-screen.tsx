@@ -3,14 +3,13 @@
 // Tokens can be single-use server-side (verify-email), so the once-guard keeps Strict Mode's
 // double effect from showing an invalid-token error after a successful first call.
 
-import { usePrimitives } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { AuthCard, textWithAddress, useUrlToken } from "./auth-form-primitives.tsx";
 import { buildLoginRedirectUrl } from "./auth-redirect.ts";
+import { LinkUnusable } from "./link-unusable.tsx";
 
 export type TokenConfirmLabels = {
-  readonly errorTitle: string;
-  readonly missingToken: string;
   readonly goToLogin: string;
   readonly verifying: string;
   readonly successTitle: string;
@@ -30,6 +29,8 @@ export type TokenConfirmScreenProps = {
     readonly ok: boolean;
     readonly signInRequired?: boolean;
     readonly retryable?: boolean;
+    /** Replaces the address placeholder of `successBody`. */
+    readonly address?: string;
   }>;
   readonly labels: TokenConfirmLabels;
 };
@@ -56,9 +57,11 @@ export function TokenConfirmScreen({
   confirm,
   labels,
 }: TokenConfirmScreenProps): ReactNode {
+  const t = useTranslation();
   const { Link, Button } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [status, setStatus] = useState<Status>(token === "" ? "missing-token" : "verifying");
+  const [address, setAddress] = useState("");
   const startedRef = useRef(false);
 
   // biome-ignore lint/plugin: not yet converted to the framework hook set
@@ -68,18 +71,19 @@ export function TokenConfirmScreen({
     startedRef.current = true;
     void (async () => {
       const res = await confirm(token);
+      setAddress(res.address ?? "");
       setStatus(statusOf(res));
     })();
   }, [status, token, confirm]);
 
   if (status === "missing-token") {
     return (
-      <AuthCard title={title ?? labels.errorTitle}>
-        <p className="text-sm text-muted-foreground">{labels.missingToken}</p>
-        <Link href={loginHref} variant="muted">
-          {labels.goToLogin}
-        </Link>
-      </AuthCard>
+      <LinkUnusable
+        title={title ?? t("auth.linkUnusable.incompleteTitle")}
+        reason={t("auth.linkUnusable.incomplete")}
+        actionLabel={labels.goToLogin}
+        actionHref={loginHref}
+      />
     );
   }
 
@@ -98,7 +102,9 @@ export function TokenConfirmScreen({
   if (status === "success") {
     return (
       <AuthCard title={title ?? labels.successTitle}>
-        <p className="text-sm text-muted-foreground">{labels.successBody}</p>
+        <p className="text-sm text-muted-foreground">
+          {textWithAddress(labels.successBody, address)}
+        </p>
         <Link href={loginHref} variant="button">
           {labels.goToLogin}
         </Link>
@@ -135,11 +141,11 @@ export function TokenConfirmScreen({
 
   // status === "error"
   return (
-    <AuthCard title={title ?? labels.errorTitle}>
-      <p className="text-sm text-muted-foreground">{labels.errorBody}</p>
-      <Link href={loginHref} variant="muted">
-        {labels.goToLogin}
-      </Link>
-    </AuthCard>
+    <LinkUnusable
+      title={title}
+      reason={labels.errorBody}
+      actionLabel={labels.goToLogin}
+      actionHref={loginHref}
+    />
   );
 }

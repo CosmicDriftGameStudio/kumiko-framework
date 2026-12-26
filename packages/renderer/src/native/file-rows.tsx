@@ -301,7 +301,7 @@ export function FileRow({
             onPress={onRemove}
             style={styles.remove}
           >
-            <ControlSymbol name="x-circle-fill" size={SYMBOL_SIZE} color={colors.borderStrong} />
+            <ControlSymbol name="x-circle-fill" size={SYMBOL_SIZE} color={colors.mutedForeground} />
           </Pressable>
         )}
       </View>

@@ -4,9 +4,8 @@
 //   - Logged in with a matching email: one-click accept (Branch 1, via the
 //     invite-accept dispatcher). For an email mismatch, show an error and a
 //     "Sign in with a different account" link.
-//   - Anonymous: email and password form. The "Already have an account?" toggle
-//     selects Branch 2 (existing user, login + accept) or Branch 3 (new user,
-//     signup + accept).
+//   - Anonymous: the invite lookup preselects Branch 2 (login + accept) or Branch 3
+//     (signup + accept), and the person can switch. Without that answer they choose first.
 //
 // Anti-enumeration: invalidInviteToken collapses token, user, and password
 // failures into one code, using the same trade-off as reset.
@@ -23,14 +22,21 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useContext, useState } from "react";
+import {
+  inviteIntroPart,
+  inviteRoleNameKey,
+  isExplainedInviteRole,
+} from "../../shared/web/index.ts";
 import { csrfHeader, requestLoginCode } from "./auth-client.ts";
-import { LOGIN_CODE_LENGTH, resolvePostAuthHref } from "./auth-form-logic.ts";
+import { LOGIN_CODE_LENGTH, PASSWORD_MIN_LENGTH, resolvePostAuthHref } from "./auth-form-logic.ts";
 import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { AuthErrors, AuthQueries } from "./constants.ts";
+import { LinkUnusable } from "./link-unusable.tsx";
 import { failureFromErrorField, isRecord, type LoginFailure } from "./login-failure.ts";
 import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
 import { reasonToKey } from "./login-screen.tsx";
 import { SessionContext, UNAUTHENTICATED } from "./session.tsx";
+import type { InviteInfo } from "./static-account.ts";
 
 export type InviteAcceptScreenProps = {
   readonly title?: string;
@@ -76,9 +82,8 @@ function isMfaPending(data: InviteAcceptResponse): data is InviteAcceptMfaPendin
   return data.tenantId === undefined;
 }
 
-type InviteInfo = { readonly email: string; readonly hasAccount: boolean };
-
 type InviteInfoState =
+  | { readonly kind: "loading" }
   | { readonly kind: "unavailable" }
   | { readonly kind: "invalid" }
   | { readonly kind: "ready"; readonly info: InviteInfo };
@@ -97,7 +102,7 @@ function grantedRoles(data: InviteAcceptSucceeded): readonly string[] {
 // Without a mounted dispatcher (standalone mounts, tests) the lookup is skipped and the
 // form behaves as before; so does any lookup failure except an invalid token.
 function InviteAcceptWithLookup(props: InviteAcceptBodyProps): ReactNode {
-  const { data, error } = useQuery<InviteInfo>(
+  const { data, error, loading } = useQuery<InviteInfo>(
     AuthQueries.inviteInfo,
     { token: props.token },
     { enabled: props.token !== "" },
@@ -107,7 +112,9 @@ function InviteAcceptWithLookup(props: InviteAcceptBodyProps): ReactNode {
       ? { kind: "ready", info: data }
       : error?.details?.["reason"] === AuthErrors.invalidInviteToken
         ? { kind: "invalid" }
-        : { kind: "unavailable" };
+        : loading
+          ? { kind: "loading" }
+          : { kind: "unavailable" };
   return <InviteAcceptBody {...props} inviteInfo={inviteInfo} />;
 }
 
@@ -151,7 +158,7 @@ function InviteAcceptBody({
   inviteInfo,
 }: InviteAcceptBodyProps & { readonly inviteInfo: InviteInfoState }): ReactNode {
   const t = useTranslation();
-  const { Link } = usePrimitives();
+  const { Button } = usePrimitives();
   // NOT useSession(): InviteAcceptScreen is a public route (anon invite-links
   // are the documented use case) — useSession() throws without a
   // <SessionProvider> ancestor. Read the context directly and fall back to
@@ -165,13 +172,10 @@ function InviteAcceptBody({
   const { submitting, error, setError, submit } = useSubmit(t("auth.errors.unknownError"));
   const invitedEmail = inviteInfo.kind === "ready" ? inviteInfo.info.email : null;
   const email = invitedEmail ?? typedEmail;
-  const defaultMode: Mode =
-    session.status === "authenticated"
-      ? "loggedin"
-      : inviteInfo.kind === "ready" && !inviteInfo.info.hasAccount
-        ? "anon-new"
-        : "anon-existing";
-  const mode = chosenMode ?? defaultMode;
+  const hasAccount = inviteInfo.kind === "ready" ? inviteInfo.info.hasAccount : undefined;
+  const lookedUpMode: Mode | null =
+    hasAccount === undefined ? null : hasAccount ? "anon-existing" : "anon-new";
+  const mode = chosenMode ?? (session.status === "authenticated" ? "loggedin" : lookedUpMode);
 
   const effectiveTitle = title ?? t("auth.inviteAccept.title");
 
@@ -207,6 +211,15 @@ function InviteAcceptBody({
         return null;
       }
       const failure = await failureFromResponse(res);
+      // The link was fine when the page opened, so where the visitor typed something the server's
+      // collapsed code means the credentials. A signed-in accept has no input that could be wrong.
+      if (
+        inviteInfo.kind === "ready" &&
+        mode !== "loggedin" &&
+        failure.reason === AuthErrors.invalidInviteToken
+      ) {
+        return t("auth.inviteAccept.failed");
+      }
       const { key, params } =
         failure.reason === "validation_error"
           ? {
@@ -250,8 +263,14 @@ function InviteAcceptBody({
         });
   };
 
-  const acceptAnonNew = (): Promise<void> =>
-    postInviteAccept(SIGNUP_COMPLETE_PATH, passwordless ? { token } : { token, password });
+  const acceptAnonNew = (): Promise<void> => {
+    if (passwordless) return postInviteAccept(SIGNUP_COMPLETE_PATH, { token });
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      setError(t("auth.resetPassword.tooShort"));
+      return Promise.resolve();
+    }
+    return postInviteAccept(SIGNUP_COMPLETE_PATH, { token, password });
+  };
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
@@ -266,41 +285,44 @@ function InviteAcceptBody({
     void acceptAnonNew();
   };
 
-  if (token === "") {
+  if (token === "" || inviteInfo.kind === "invalid") {
     return (
-      <AuthCard title={effectiveTitle}>
-        <p className="text-sm text-muted-foreground">{t("auth.inviteAccept.missingToken")}</p>
-        <Link href={loginHref} variant="muted">
-          {t("auth.inviteAccept.goToLogin")}
-        </Link>
-      </AuthCard>
+      <LinkUnusable
+        title={token === "" ? t("auth.linkUnusable.incompleteTitle") : undefined}
+        reason={t(token === "" ? "auth.inviteAccept.incomplete" : "auth.errors.invalidInviteToken")}
+        // Whoever was invited usually has no account yet, so signing in is not the way on.
+        actionLabel={t("auth.inviteAccept.toggleExisting")}
+        actionHref={loginHref}
+        actionVariant="default"
+      />
     );
   }
 
-  if (inviteInfo.kind === "invalid") {
-    return (
-      <AuthCard title={effectiveTitle}>
-        <AuthNotice tone="error">{t("auth.errors.invalidInviteToken")}</AuthNotice>
-        <Link href={loginHref} variant="muted">
-          {t("auth.inviteAccept.goToLogin")}
-        </Link>
-      </AuthCard>
-    );
-  }
+  const chooseMode = (next: Mode): void => {
+    setMode(next);
+    setPassword("");
+    setCodeRequestId(null);
+    setError(null);
+  };
 
   return (
     <AuthCard title={effectiveTitle}>
-      <p className="text-sm text-muted-foreground">{t("auth.inviteAccept.intro")}</p>
+      <InviteSummary info={inviteInfo.kind === "ready" ? inviteInfo.info : null} />
 
-      {mode === "loggedin" ? (
+      {mode === null && inviteInfo.kind === "loading" ? null : mode === null ? (
+        <>
+          <Button onClick={() => chooseMode("anon-new")}>{t("auth.inviteAccept.toggleNew")}</Button>
+          <Button variant="secondary" onClick={() => chooseMode("anon-existing")}>
+            {t("auth.inviteAccept.toggleExisting")}
+          </Button>
+        </>
+      ) : mode === "loggedin" ? (
         <LoggedInAcceptForm
           email={session.user?.email ?? ""}
           error={error}
           submitting={submitting}
           onSubmit={onSubmit}
-          onUseOtherAccount={() => {
-            setMode("anon-existing");
-          }}
+          onUseOtherAccount={() => chooseMode("anon-existing")}
         />
       ) : (
         <CredentialsAcceptForm
@@ -317,14 +339,36 @@ function InviteAcceptBody({
           error={error}
           submitting={submitting}
           onSubmit={onSubmit}
-          onToggleMode={() => {
-            setMode(mode === "anon-existing" ? "anon-new" : "anon-existing");
-            setCodeRequestId(null);
-            setError(null);
-          }}
+          onToggleMode={() => chooseMode(mode === "anon-existing" ? "anon-new" : "anon-existing")}
         />
       )}
     </AuthCard>
+  );
+}
+
+// Who invites into what, in the words of the mail.
+function InviteSummary({ info }: { readonly info: InviteInfo | null }): ReactNode {
+  const t = useTranslation();
+  if (info === null) {
+    return <p className="text-sm text-muted-foreground">{t("auth.inviteAccept.intro")}</p>;
+  }
+  const { role } = info;
+  const roleKey = role === undefined ? "" : inviteRoleNameKey(role);
+  const roleName = role === undefined ? "" : t(roleKey);
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        {t(`auth.inviteAccept.${inviteIntroPart(info)}`, {
+          inviter: info.inviterName ?? "",
+          company: info.companyName ?? "",
+        })}
+        {/* A role without a translated name is left out rather than shown as its code name. */}
+        {roleName !== roleKey && ` ${t("auth.inviteAccept.roleName", { role: roleName })}`}
+      </p>
+      {role !== undefined && isExplainedInviteRole(role) && (
+        <p className="text-sm text-muted-foreground">{t(`auth.inviteAccept.role.${role}`)}</p>
+      )}
+    </>
   );
 }
 
@@ -401,7 +445,13 @@ function InvitePasswordField({
   const t = useTranslation();
   const { Field, Input } = usePrimitives();
   return (
-    <Field id="invite-password" label={t("auth.inviteAccept.password")} required>
+    <Field
+      id="invite-password"
+      label={t(
+        mode === "anon-existing" ? "auth.inviteAccept.password" : "auth.inviteAccept.newPassword",
+      )}
+      required
+    >
       <Input
         kind="password"
         id="invite-password"
@@ -451,10 +501,32 @@ function InviteCodeField({
 // guard:dup-ok two-flag i18n key picker; the keys belong to the invite-accept form and share no logic with another repo's banner keys
 function credentialsSubmitKey(
   submitting: boolean,
+  existingAccount: boolean,
   waitingForCodeRequest: boolean,
-): "auth.inviteAccept.submitting" | "auth.login.codeSend" | "auth.inviteAccept.submit" {
+):
+  | "auth.inviteAccept.submitting"
+  | "auth.login.codeSend"
+  | "auth.inviteAccept.submit"
+  | "auth.inviteAccept.submitNew" {
   if (submitting) return "auth.inviteAccept.submitting";
-  return waitingForCodeRequest ? "auth.login.codeSend" : "auth.inviteAccept.submit";
+  if (waitingForCodeRequest) return "auth.login.codeSend";
+  return existingAccount ? "auth.inviteAccept.submit" : "auth.inviteAccept.submitNew";
+}
+
+function credentialsHintKey(
+  existingAccount: boolean,
+  passwordless: boolean,
+):
+  | "auth.inviteAccept.existingHint"
+  | "auth.inviteAccept.existingHintPasswordless"
+  | "auth.inviteAccept.newHint"
+  | "auth.inviteAccept.newHintPasswordless" {
+  if (existingAccount) {
+    return passwordless
+      ? "auth.inviteAccept.existingHintPasswordless"
+      : "auth.inviteAccept.existingHint";
+  }
+  return passwordless ? "auth.inviteAccept.newHintPasswordless" : "auth.inviteAccept.newHint";
 }
 
 function CredentialsAcceptForm({
@@ -490,8 +562,13 @@ function CredentialsAcceptForm({
   const existingAccount = mode === "anon-existing";
   return (
     <Form onSubmit={onSubmit}>
-      {(existingAccount || emailLocked) && (
-        <InviteEmailField email={email} onEmail={onEmail} disabled={submitting || emailLocked} />
+      <p className="text-sm">{t(credentialsHintKey(existingAccount, passwordless))}</p>
+      {emailLocked ? (
+        <p className="text-sm">{t("auth.signupComplete.forAddress", { email })}</p>
+      ) : (
+        existingAccount && (
+          <InviteEmailField email={email} onEmail={onEmail} disabled={submitting} />
+        )
       )}
       {!passwordless && (
         <InvitePasswordField
@@ -506,7 +583,13 @@ function CredentialsAcceptForm({
       )}
       {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" loading={submitting} disabled={submitting}>
-        {t(credentialsSubmitKey(submitting, passwordless && existingAccount && !codeSent))}
+        {t(
+          credentialsSubmitKey(
+            submitting,
+            existingAccount,
+            passwordless && existingAccount && !codeSent,
+          ),
+        )}
       </Button>
       <Button type="button" variant="secondary" onClick={onToggleMode}>
         {existingAccount ? t("auth.inviteAccept.toggleNew") : t("auth.inviteAccept.toggleExisting")}

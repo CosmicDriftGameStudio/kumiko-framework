@@ -18,6 +18,7 @@ import {
 import { helpdeskConfirmationVariables, resolveHelpdeskMailLocale } from "../mail.ts";
 import { type HelpdeskOptions, type HelpdeskSettings, REPORT_RATE_LIMIT } from "../options.ts";
 import { HelpdeskReportSchema } from "../payloads.ts";
+import { deriveSubjectFromMessage } from "../subject.ts";
 import { summarizeUserAgent } from "../user-agent.ts";
 import {
   HELPDESK_NOTIFICATION_TYPES,
@@ -84,6 +85,7 @@ export function createReportHandler(opts: HelpdeskOptions, settings: HelpdeskSet
       const tenantPlan = await loadTenantPlan(ctx, event.user.tenantId);
 
       const requestId = generateId();
+      const subject = payload.subject || deriveSubjectFromMessage(payload.message);
       const uploaded = await takeOverUploads(ctx, {
         user: event.user,
         screen: HelpdeskScreens.report,
@@ -99,7 +101,7 @@ export function createReportHandler(opts: HelpdeskOptions, settings: HelpdeskSet
           kind: payload.kind,
           status: HELPDESK_STATUS.Open,
           source: HELPDESK_SOURCE.Admin,
-          subject: payload.subject,
+          subject,
           message: payload.message,
           name: reporter.name,
           email,
@@ -132,6 +134,8 @@ export function createReportHandler(opts: HelpdeskOptions, settings: HelpdeskSet
           data: helpdeskConfirmationVariables({
             appName: opts.appName,
             message: payload.message,
+            requestSubject: subject,
+            link: opts.reporterLink?.(requestId),
             locale: ctx.locale,
           }),
           idempotencyKey: helpdeskIdempotencyKeys.confirmation(requestId),

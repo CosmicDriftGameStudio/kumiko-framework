@@ -10,7 +10,8 @@ export type CapUnit = "count" | "mb" | "tokens" | "cents";
 // Closed vocabulary for the dashboard cards' icon chip — cap-cards-panel.tsx
 // holds the matching lucide-react lookup. Small on purpose (YAGNI): extend
 // both together when a cap needs a shape not covered here.
-export type CapIconKey = "file" | "hash" | "database" | "users" | "mail" | "gauge";
+export type CapIconKey =
+  "file" | "hash" | "database" | "users" | "mail" | "gauge" | "layers" | "chart";
 
 // What a limit sees besides the tier: the target tenant, the same db `usage` gets (app-owned rows
 // such as booked add-ons are read from it, filtered by tenantId), and the target tenant's config.
@@ -64,10 +65,6 @@ export type CapSpec = {
   /** Icon chip on the dashboard cards. Optional — omitted renders the card
    *  without an icon, same as before this field existed. */
   readonly icon?: CapIconKey;
-  /** Icon-chip accent — same raw-CSS-value contract as DashboardStatPanel's
-   *  `accentColor` (packages/types/src/screen.ts): a theme token
-   *  (`var(--color-status-ok)`), not a literal palette hex. Optional. */
-  readonly accentColor?: string;
   /** Line under the card value, e.g. "Plan {tier}": an i18n key (a missing key shows as written) the client translates with `{ tier }`. */
   readonly subLabel?: string;
   /** Display names per tier code, e.g. `{ pro: "Professional" }`. caps:usage passes the entry as `{tierLabel}` next to `{tier}` in `subLabelParams`; a tier without an entry falls back to its code. Literal text: the server does not translate it. */
@@ -92,7 +89,6 @@ export type CapUsageWithMeta = CapUsage & {
   readonly tone: CapUsageTone;
   readonly percent: number | null;
   readonly icon?: CapIconKey;
-  readonly accentColor?: string;
   readonly subLabel?: string;
   /** Values for the placeholders of `subLabel`. */
   readonly subLabelParams?: Readonly<Record<string, string>>;

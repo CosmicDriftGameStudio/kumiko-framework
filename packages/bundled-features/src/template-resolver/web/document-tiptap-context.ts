@@ -31,6 +31,7 @@ export type TiptapContext = {
   readonly canvas: boolean;
   readonly compact: boolean;
   readonly hosted: boolean;
+  readonly blockToolsHost: HTMLElement | null | undefined;
   readonly print: DocumentPrintMode;
   readonly printDefaults: PrintDefaultLabels;
   readonly labels: DocumentEditorLabels;
@@ -67,6 +68,7 @@ export type TiptapContextInput = Pick<
   | "canvas"
   | "compact"
   | "hosted"
+  | "blockToolsHost"
   | "print"
   | "printDefaults"
   | "labels"

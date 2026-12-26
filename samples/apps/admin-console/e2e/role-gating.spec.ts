@@ -29,19 +29,15 @@ test.describe("TenantAdmin workspace gating", () => {
     await expect(page.getByTestId("render-list-table")).toBeVisible();
     await page.getByTestId("render-list-toolbar-action-invite").click();
     // fw#2414: DEFAULT_INVITE_ROLE_OPTIONS excludes TenantAdmin (Admin must not see it).
-    // 3 options ⇒ SegmentedSelect (role="radiogroup"/role="radio"), no popover to open.
+    // Every role has a sentence, so the picker is a radio list whose labels carry it.
     // This only covers the INVITE drawer — the separate roles-EDIT screen uses
     // OWNER_INVITE_ROLE_OPTIONS and does show TenantAdmin (fw#2452), so this
     // toHaveCount(0) is not evidence TenantAdmin is unrepresentable everywhere.
-    const roleGroup = page.getByTestId("segmented-kumiko-edit-role");
-    await expect(roleGroup).toBeVisible();
-    await expect(roleGroup.getByRole("radio", { name: "User", exact: true })).toBeVisible();
-    await expect(roleGroup.getByRole("radio", { name: "Editor", exact: true })).toBeVisible();
-    await expect(roleGroup.getByRole("radio", { name: "Admin", exact: true })).toBeVisible();
-    await expect(roleGroup.getByRole("radio", { name: "Tenant Admin", exact: true })).toHaveCount(
-      0,
-    );
-    await expect(roleGroup.getByRole("radio", { name: "SystemAdmin", exact: true })).toHaveCount(0);
+    const roleOption = (role: string) => page.getByTestId(`radio-list-kumiko-edit-role-${role}`);
+    for (const role of ["User", "Editor", "Admin"]) await expect(roleOption(role)).toBeVisible();
+    for (const role of ["TenantAdmin", "SystemAdmin"]) {
+      await expect(roleOption(role)).toHaveCount(0);
+    }
   });
 
   test("API rejects platform tenant:list for TenantAdmin (403)", async ({ page }) => {

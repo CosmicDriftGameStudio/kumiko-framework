@@ -21,6 +21,11 @@ export type CreateAction = {
   readonly disabled: boolean;
   /** Why the action is disabled; spoken after the label. */
   readonly disabledReason?: string;
+  /** False for a main action that does not create: a plus would say the wrong thing. */
+  readonly plus?: false;
+  readonly iconKey?: string;
+  /** What else the list creates; the floating button then opens a choice. */
+  readonly more?: readonly CreateAction[];
 };
 
 /** The label a screen reader gets: the action's own, plus why it is disabled. */
@@ -33,9 +38,14 @@ export function createLabelOf(create: CreateAction): string {
 type ToolbarActionProps = ComponentProps<typeof ToolbarActionView>;
 
 // A confirm dialog, its busy state and its error banner live in ToolbarActionView, so such an action stays in the list.
-function isLiftableCreate({ action }: ToolbarActionProps): boolean {
+function isCreate({ action }: ToolbarActionProps): boolean {
+  return resolveActionIntent(action) === "create" || action.icon === "plus";
+}
+
+function isLiftable(props: ToolbarActionProps): boolean {
+  const { action } = props;
   return (
-    (resolveActionIntent(action) === "create" || action.icon === "plus") &&
+    (isCreate(props) || action.style === "primary") &&
     !needsActionConfirm(action) &&
     action.typeToConfirm === undefined
   );
@@ -43,9 +53,15 @@ function isLiftableCreate({ action }: ToolbarActionProps): boolean {
 
 function createActionOf(node: ReactNode): CreateAction | undefined {
   if (isValidElement<ToolbarActionProps>(node) && node.type === ToolbarActionView) {
-    if (!isLiftableCreate(node.props)) return undefined;
+    if (!isLiftable(node.props)) return undefined;
     const { action } = node.props;
-    return { label: action.label, run: action.onTrigger, disabled: action.disabled === true };
+    return {
+      label: action.label,
+      run: action.onTrigger,
+      disabled: action.disabled === true,
+      ...(!isCreate(node.props) && { plus: false as const }),
+      ...(action.icon !== undefined && { iconKey: action.icon }),
+    };
   }
   if (isValidElement<ButtonProps>(node) && node.props.testId === LIST_CREATE_TEST_ID) {
     const { ariaLabel, children, onClick, disabled, loading, disabledReason } = node.props;
@@ -61,19 +77,31 @@ function createActionOf(node: ReactNode): CreateAction | undefined {
   return undefined;
 }
 
-/** Takes the create action out of the toolbar's end slot; what is left stays in the list. */
+/** Takes the list's main action (create, else the primary one) out of the toolbar's end slot; what is left stays in the list. */
 export function splitCreateAction(toolbarEnd: ReactNode): {
   readonly create: CreateAction | undefined;
   readonly rest: readonly ReactNode[];
 } {
-  let create: CreateAction | undefined;
-  const rest: ReactNode[] = [];
-  for (const node of flattenChildren(toolbarEnd)) {
-    const lifted = create === undefined ? createActionOf(node) : undefined;
-    if (lifted === undefined) rest.push(node);
-    else create = lifted;
+  const nodes = flattenChildren(toolbarEnd);
+  const lifted = nodes.map(createActionOf);
+  const creating = lifted.findIndex((action) => action !== undefined && action.plus !== false);
+  const main = creating >= 0 ? creating : lifted.findIndex((action) => action !== undefined);
+  return { create: lifted[main], rest: nodes.filter((_, index) => index !== main) };
+}
+
+/** Like `splitCreateAction`, with every further create action behind the first one. */
+export function splitCreateActions(toolbarEnd: ReactNode): ReturnType<typeof splitCreateAction> {
+  const { create, rest } = splitCreateAction(toolbarEnd);
+  if (create === undefined || create.plus === false) return { create, rest };
+  const more: CreateAction[] = [];
+  let left = rest;
+  for (;;) {
+    const next = splitCreateAction(left);
+    if (next.create === undefined || next.create.plus === false) break;
+    more.push(next.create);
+    left = next.rest;
   }
-  return { create, rest };
+  return { create: more.length === 0 ? create : { ...create, more }, rest: left };
 }
 
 /** Takes the toolbar's other actions out for the "more" menu. */
@@ -144,7 +172,7 @@ export function createButtonSpec(
   return {
     key: CREATE_BUTTON_KEY,
     label: createLabelOf(create),
-    ...(!named && { symbol: "plus" as const, iconKey: "plus" }),
+    ...(!named && create.plus !== false && { symbol: "plus" as const, iconKey: "plus" }),
     disabled: create.disabled,
     onPress: () => runCreateAction(create, reportFailure),
   };

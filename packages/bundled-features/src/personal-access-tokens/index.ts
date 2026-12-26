@@ -2,11 +2,11 @@ import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { PAT_DEFAULT_RATE_LIMIT, type PatRateLimit } from "./web/constants.ts";
 import type { PatScopeConfig, PatScopeDef } from "./web/scopes.ts";
 
-export type { PersonalAccessTokensOptions } from "./feature.ts";
+export { PAT_REMINDER_DAYS_BEFORE } from "./expiry-reminder.job.ts";
 export { createPersonalAccessTokensFeature } from "./feature.ts";
 export type { CreatePatOptions } from "./handlers/create.write.ts";
 export { hashPatToken, mintPatToken } from "./hash.ts";
-export { patScopeDescriptionKey, patScopeOptionKey } from "./i18n.ts";
+export type { PatCreateScreenOptions, PersonalAccessTokensOptions } from "./options.ts";
 export {
   PAT_REVOKED_AGGREGATE_TYPE,
   PAT_REVOKED_EVENT_QN,
@@ -56,6 +56,12 @@ export {
   PatSystemHandlers,
   PatSystemQueries,
 } from "./web/constants.ts";
+export {
+  patScopeDescriptionKey,
+  patScopeLabelKey,
+  patScopeOptionKey,
+  patScopeSummaryKey,
+} from "./web/i18n.ts";
 export type { PatScopeConfig, PatScopeDef } from "./web/scopes.ts";
 export { expandScopeEvents, expandScopes } from "./web/scopes.ts";
 

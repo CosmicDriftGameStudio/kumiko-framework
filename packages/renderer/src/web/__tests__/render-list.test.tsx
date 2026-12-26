@@ -11,6 +11,17 @@ import { fireEvent, renderWithSidebar, screen } from "./test-utils.tsx";
 const rows = [{ id: "r1", title: "Foo", status: "open" }];
 
 describe("columns and rows", () => {
+  test("a column marked onlyWhenDiffering goes away when every row says the same", () => {
+    const columns = ["title", { field: "status", onlyWhenDiffering: true as const }];
+    const { update } = mountList({
+      columns,
+      rows: [...rows, { id: "r2", title: "Bar", status: "open" }],
+    });
+    expect(screen.queryByTestId("column-status")).toBeNull();
+    update({ rows: [...rows, { id: "r2", title: "Bar", status: "done" }] });
+    expect(screen.queryByTestId("column-status")).not.toBeNull();
+  });
+
   test("a header cell per column, labelled via translate, only sortable ones marked", () => {
     mountList({ rows, translate: (key) => `T(${key})` });
     const title = screen.getByTestId("column-title");
@@ -190,6 +201,11 @@ describe("empty list", () => {
     screen.getByTestId("render-list-create");
     screen.getByText("No entries yet.");
     expect(screen.queryByTestId("render-list-empty-create")).toBeNull();
+  });
+
+  test("records nested under the rows count towards offering the search field", () => {
+    const { container } = mountList({ searchable: true, rows, totalWithNested: 14 });
+    expect(container.querySelector("#render-list-search")).not.toBeNull();
   });
 
   test("the description has its own row below the toolbar", () => {

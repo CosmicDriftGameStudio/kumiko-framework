@@ -107,6 +107,8 @@ export const SubscriptionFoundationQueries = {
    *  current tier and per-plan action. Only registered when a `catalog` is
    *  configured. */
   billingPlans: "billing-foundation:query:billing-plans",
+  /** Current plan name, plan prices and whether the caller may buy; for locked-feature notices. */
+  planOffer: "billing-foundation:query:plan-offer",
   /** What switching to a tier would cost right now, for providers that switch
    *  plans in-app (preview + apply). Only registered when a `catalog` is
    *  configured. */
@@ -172,6 +174,8 @@ export function parseProviderConsentId(raw: unknown): string | undefined {
 // mount their own catalog-derived nav entry onto.
 export const BILLING_PLANS_SCREEN_ID = "billing-plans" as const;
 export const BILLING_PLANS_PANEL_COMPONENT = "BillingPlansPanel" as const;
+export const BILLING_SUBSCRIPTION_PANEL_COMPONENT = "BillingSubscriptionPanel" as const;
+export const BILLING_PLAN_OFFER_PANEL_COMPONENT = "BillingPlanOfferPanel" as const;
 
 // Per-plan action a tenant-admin can take on the billing-plans query result.
 export const BillingPlanActions = {
@@ -255,3 +259,9 @@ export function isTerminationScope(value: unknown): value is TerminationScope {
 
 /** Advisory-lock namespace serialising appends onto one tenant's subscription stream. */
 export const BILLING_SUBSCRIPTION_LOCK_NAMESPACE = 0x62_69_6c_6c; // 'bill'
+
+/** The short reference number a subscriber reads in the mail and on screen. The tail of the
+ *  request id: its head is a timestamp and repeats across requests. */
+export function contractTerminationReference(requestId: string): string {
+  return requestId.replaceAll("-", "").slice(-8).toUpperCase();
+}

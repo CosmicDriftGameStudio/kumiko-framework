@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -54,24 +54,15 @@ describe("NativeField as a grouped row", () => {
     expect(box === null ? "" : getComputedStyle(box).paddingLeft).toBe("16px");
   });
 
-  test("a changed line stays a row and carries the changed marker beside its name", () => {
+  test("a changed line stays a row under its plain name", () => {
     render(
       <NativeField id="title" label="Titel" testId="f-title" changed>
         <NativeInput kind="text" id="title" name="title" value="x" onChange={noop} />
       </NativeField>,
     );
     screen.getByRole("textbox", { name: "Titel" });
-    expect(screen.getByTestId("f-title-changed").textContent).toContain("changed");
+    expect(screen.queryByTestId("f-title-changed")).toBeNull();
     expect(screen.getAllByText("Titel")).toHaveLength(1);
-  });
-
-  test("a changed multi-line input still shows the changed marker", () => {
-    render(
-      <NativeField id="body" label="Beschreibung" testId="f-body" changed>
-        <NativeInput kind="textarea" id="body" name="body" value="x" onChange={noop} />
-      </NativeField>,
-    );
-    expect(screen.getAllByTestId("f-body-changed")).toHaveLength(1);
   });
 
   test("a tap on the name puts the cursor into the line", async () => {
@@ -303,6 +294,7 @@ describe("a multi-select shown as checkboxes", () => {
               }}
               id="events"
               options={[
+                ...["c", "d", "e", "f", "g"].map((value) => ({ value, label: value })),
                 { value: "a", label: "Eröffnet" },
                 { value: "b", label: "Geschlossen" },
               ]}
@@ -393,5 +385,40 @@ describe("NativeField label tap", () => {
     );
     await userEvent.click(screen.getByText("Beschreibung"));
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Beschreibung" }));
+  });
+});
+
+function ReferenceText(_: { readonly field: { readonly readOnly: boolean } }): ReactNode {
+  return <NativeText>Backup</NativeText>;
+}
+
+describe("NativeField required mark", () => {
+  const field = (disabled: boolean) => (
+    <NativeField id="title" label="Titel" required labelAppendix={<NativeText>i</NativeText>}>
+      <NativeInput
+        kind="text"
+        id="title"
+        name="title"
+        value="x"
+        onChange={noop}
+        disabled={disabled}
+      />
+    </NativeField>
+  );
+
+  test("marks a value to be entered, not one nobody can change", () => {
+    const view = render(field(false));
+    screen.getByText("*");
+    view.rerender(field(true));
+    expect(screen.queryByText("*")).toBeNull();
+  });
+
+  test("a read-only reference shown as text carries no mark", () => {
+    render(
+      <NativeField id="monitor" label="Monitor" required>
+        <ReferenceText field={{ readOnly: true }} />
+      </NativeField>,
+    );
+    expect(screen.queryByText("*")).toBeNull();
   });
 });

@@ -65,7 +65,7 @@ describe("the operator", () => {
   test("invites in the language of the entry, not in that of the own request", async () => {
     await invited("locale-de@example.com", { locale: "de" });
     const mail = mailsTo(sentMails, "locale-de@example.com").at(-1);
-    expect(mail?.subject).toContain("Einladung zum Workspace");
+    expect(mail?.subject).toContain("Einladung zum Arbeitsbereich");
   });
 
   test("cannot invite a rejected entry; submitting that address again is a new entry", async () => {

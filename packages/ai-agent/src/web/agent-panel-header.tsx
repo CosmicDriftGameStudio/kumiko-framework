@@ -19,9 +19,11 @@ export function DockedContextChip() {
   const { contextEnabled, setContextEnabled } = useAgentState();
   return (
     <div className="flex min-w-0 items-center gap-2.5 max-sm:gap-1.5">
-      <span className="shrink-0 text-[13px] text-muted-foreground max-sm:text-xs">
-        {t("ai-agent:ui.contextSeesLabel")}
-      </span>
+      {contextEnabled ? (
+        <span className="shrink-0 text-[13px] text-muted-foreground max-sm:text-xs">
+          {t("ai-agent:ui.contextSeesLabel")}
+        </span>
+      ) : null}
       <Button
         type="button"
         variant="ghost"
@@ -126,7 +128,13 @@ type IconActionSpec = ActionMenuItemSpec & {
   readonly icon: NonNullable<ActionMenuItemSpec["icon"]>;
 };
 
-function IconAction({ action }: { readonly action: IconActionSpec }) {
+function IconAction({
+  action,
+  bordered = false,
+}: {
+  readonly action: IconActionSpec;
+  readonly bordered?: boolean;
+}) {
   const { Button } = usePrimitives();
   return (
     <Button
@@ -137,6 +145,7 @@ function IconAction({ action }: { readonly action: IconActionSpec }) {
       ariaLabel={action.label}
       title={action.label}
       onClick={action.onSelect}
+      {...(bordered && { className: BOARD_ICON_BUTTON_CLASS })}
       {...(action.testId && { testId: action.testId })}
     />
   );
@@ -294,7 +303,7 @@ function QuietMoreMenu({
   AgentPanelActionsProps,
   "onNewConversation" | "onToggleConversations" | "onToggleSettings" | "onPopOut"
 > & {
-  /** The desktop header already shows new conversation and settings as buttons. */
+  /** The desktop header already shows new conversation as a button. */
   readonly omitHeaderActions?: boolean;
 }) {
   const t = useTranslation();
@@ -341,9 +350,7 @@ function QuietMoreMenu({
         ]
       : []),
   ];
-  const shown = omitHeaderActions
-    ? items.filter((item) => item.id !== "new-conversation" && item.id !== "settings")
-    : items;
+  const shown = omitHeaderActions ? items.filter((item) => item.id !== "new-conversation") : items;
   return (
     <ActionOverflowMenu
       items={shown}
@@ -353,35 +360,17 @@ function QuietMoreMenu({
   );
 }
 
-/** Header of the docked panel: title, then new, settings, minimize, more and close as bordered icon buttons. */
+/** Header of the docked panel: title, a labelled button for a new conversation, the labelled menu and close. */
 export function DockedAgentHeader({
   onNewConversation,
   onToggleConversations,
   onToggleSettings,
-  onMinimize,
   onClose,
   onPopOut,
+  rareActions = "menu",
 }: AgentPanelActionsProps) {
   const t = useTranslation();
   const { Button } = usePrimitives();
-  const iconButton = (
-    id: string,
-    icon: NonNullable<ActionMenuItemSpec["icon"]>,
-    label: string,
-    onClick: () => void,
-  ) => (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      icon={icon}
-      ariaLabel={label}
-      title={label}
-      onClick={onClick}
-      className={BOARD_ICON_BUTTON_CLASS}
-      testId={id}
-    />
-  );
   return (
     <div
       className="flex items-center gap-1.5 border-b px-[18px] py-3"
@@ -390,29 +379,60 @@ export function DockedAgentHeader({
       <span data-testid="ai-agent-panel-title" className="mr-auto text-base font-semibold">
         {t("ai-agent:ui.assistantLabel")}
       </span>
-      {iconButton(
-        "ai-agent-new-conversation",
-        "plus",
-        t("ai-agent:ui.conversationNew"),
-        onNewConversation,
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        icon="plus"
+        onClick={onNewConversation}
+        testId="ai-agent-new-conversation"
+      >
+        {t("ai-agent:ui.conversationNew")}
+      </Button>
+      {rareActions === "menu" ? (
+        <div className={BOARD_MENU_TRIGGER_CLASS}>
+          <QuietMoreMenu
+            omitHeaderActions
+            onNewConversation={onNewConversation}
+            onToggleConversations={onToggleConversations}
+            onToggleSettings={onToggleSettings}
+            {...(onPopOut && { onPopOut })}
+          />
+        </div>
+      ) : (
+        <>
+          <IconAction
+            bordered
+            action={{
+              id: "conversations",
+              testId: "ai-agent-conversations-toggle",
+              label: t("ai-agent:ui.conversationsToggle"),
+              icon: "list",
+              onSelect: onToggleConversations,
+            }}
+          />
+          <IconAction
+            bordered
+            action={{
+              id: "settings",
+              testId: "ai-agent-settings-toggle",
+              label: t("ai-agent:ui.settingsToggle"),
+              icon: "settings",
+              onSelect: onToggleSettings,
+            }}
+          />
+        </>
       )}
-      {iconButton(
-        "ai-agent-settings-toggle",
-        "settings",
-        t("ai-agent:ui.settingsToggle"),
-        onToggleSettings,
-      )}
-      {iconButton("ai-agent-minimize", "chevron-down", t("ai-agent:ui.minimize"), onMinimize)}
-      <div className={BOARD_MENU_TRIGGER_CLASS}>
-        <QuietMoreMenu
-          omitHeaderActions
-          onNewConversation={onNewConversation}
-          onToggleConversations={onToggleConversations}
-          onToggleSettings={onToggleSettings}
-          {...(onPopOut && { onPopOut })}
-        />
-      </div>
-      {iconButton("ai-agent-close", "x", t("ai-agent:ui.closeAriaLabel"), onClose)}
+      <IconAction
+        bordered
+        action={{
+          id: "close",
+          testId: "ai-agent-close",
+          label: t("ai-agent:ui.closeAriaLabel"),
+          icon: "x",
+          onSelect: onClose,
+        }}
+      />
     </div>
   );
 }

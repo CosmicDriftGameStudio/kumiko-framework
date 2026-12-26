@@ -233,8 +233,12 @@ export const helpdeskForwardingFlow = () => async (page: Page) => {
 export const helpdeskReportFlow = () => async (page: Page) => {
   await loginAsAdmin(page);
   await page.goto("/tenant-admin/report");
-  await expect(page.getByText("Goes straight to the publicstatus team")).toBeVisible();
-  await page.getByText("Bug", { exact: true }).click();
+  await expect(
+    page.getByText(
+      "Account, app version and browser are sent along. The answer comes by email and appears under “Your reports”.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Bug" })).toBeChecked();
   await page.getByLabel("Phone").fill("+49 40 66969 412");
   await page.getByLabel("Subject").fill("Subscriber emails link to the old status page domain");
   await page

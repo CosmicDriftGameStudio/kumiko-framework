@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-25T02:19:07.472Z",
+  "generatedAt": "2026-12-26T08:42:30.508Z",
   "tables": [
     {
       "tableName": "ai_agent_attachments",
@@ -3707,6 +3707,12 @@
           "name": "message",
           "pgType": "text",
           "notNull": true
+        },
+        {
+          "name": "from_reporter",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
         },
         {
           "name": "author_user_id",
@@ -7795,6 +7801,11 @@
         },
         {
           "name": "last_used_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "expiry_reminder_sent_at",
           "pgType": "timestamptz",
           "notNull": false
         }

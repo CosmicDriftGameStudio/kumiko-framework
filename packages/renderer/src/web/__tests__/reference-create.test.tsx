@@ -139,11 +139,15 @@ describe("create-in-place from a reference field", () => {
   test.each<[string, Setup]>([
     ["the target screen has allowCreate: false", { target: { allowCreate: false } }],
     ["the user lacks the target screen's role", { target: { access: { roles: ["Admin"] } } }],
-    ["the reference field is readOnly", { assignee: { field: "assignee", readOnly: true } }],
   ])("no create footer when %s", async (_name, setup) => {
     await showTaskForm(setup);
     await click(picker("assignee"));
     expect(createFooter("assignee")).toBeNull();
+  });
+
+  test("a readOnly reference field is text, without a picker to create from", async () => {
+    await showTaskForm({ assignee: { field: "assignee", readOnly: true } });
+    expect(screen.getByTestId("field-assignee").querySelector("button, input")).toBeNull();
   });
 });
 

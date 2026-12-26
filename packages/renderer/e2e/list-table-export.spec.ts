@@ -12,6 +12,14 @@ const SEED = {
   task: [
     { id: "task-1", title: "Write report", owner: "Anna", priority: "high", estimate: 5 },
     { id: "task-2", title: "File taxes", owner: "Ben", priority: "low", estimate: 3 },
+    // A list of at most five rows shows neither filters nor the view menu.
+    ...["Order chairs", "Renew the lease", "Book the venue", "Clean up"].map((title, index) => ({
+      id: `task-${index + 3}`,
+      title,
+      owner: "Dora",
+      priority: "medium",
+      estimate: 1,
+    })),
   ],
 };
 

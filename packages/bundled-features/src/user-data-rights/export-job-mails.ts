@@ -1,6 +1,7 @@
-import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { decryptStoredUserEmail } from "../shared/index.ts";
+import { zoneOfTenant } from "../delivery/index.ts";
+import { decryptStoredUserEmail, recipientTimeZone } from "../shared/index.ts";
 import { userTable } from "../user/index.ts";
 import type { DoneExport, ExportPass, JobRow } from "./run-export-jobs.ts";
 
@@ -14,11 +15,11 @@ export async function notifyExportReady(
   job: JobRow,
   done: DoneExport,
 ): Promise<void> {
-  const { db, sendExportReadyEmail: send, appExportDownloadUrl } = pass;
+  const { sendExportReadyEmail: send, appExportDownloadUrl } = pass;
   // skip: notification is optional
   if (!send) return;
   await notifyBestEffort("sendExportReadyEmail", job, async () => {
-    const recipient = await loadRecipient(db, job, "sendExportReadyEmail");
+    const recipient = await loadRecipient(pass, job, "sendExportReadyEmail");
     // skip: no user email, loadRecipient already warned
     if (!recipient) return;
     if (!appExportDownloadUrl) {
@@ -38,11 +39,11 @@ export async function notifyExportFailed(
   job: JobRow,
   errorMessage: string,
 ): Promise<void> {
-  const { db, sendExportFailedEmail: send } = pass;
+  const { sendExportFailedEmail: send } = pass;
   // skip: notification is optional
   if (!send) return;
   await notifyBestEffort("sendExportFailedEmail", job, async () => {
-    const recipient = await loadRecipient(db, job, "sendExportFailedEmail");
+    const recipient = await loadRecipient(pass, job, "sendExportFailedEmail");
     // skip: no user email, loadRecipient already warned
     if (!recipient) return;
     await send({ ...recipient, errorMessage });
@@ -69,8 +70,13 @@ async function notifyBestEffort(
 // Reads directly from the database because the worker's AppContext has no
 // queryAs. userTable.id is globally unique and a user has one row under its home
 // tenant, so no tenantId filter is needed.
-async function loadRecipient(db: DbConnection, job: JobRow, callbackName: ExportMailCallback) {
-  const row = await fetchOne<{ email: string | null; locale: string | null }>(db, userTable, {
+async function loadRecipient(pass: ExportPass, job: JobRow, callbackName: ExportMailCallback) {
+  const { db, registry, configResolver } = pass;
+  const row = await fetchOne<{
+    email: string | null;
+    locale: string | null;
+    timezone: string | null;
+  }>(db, userTable, {
     id: job.userId,
   });
   const email = row?.email
@@ -89,6 +95,11 @@ async function loadRecipient(db: DbConnection, job: JobRow, callbackName: Export
     userId: job.userId,
     userEmail: email,
     userLocale: row?.locale ?? null,
+    userTimeZone: recipientTimeZone(
+      row ?? {},
+      await zoneOfTenant(db, registry, configResolver, job.requestedFromTenantId, job.userId),
+    ),
+    requestedAt: job.requestedAt.toString(),
     tenantId: job.requestedFromTenantId,
     jobId: job.id,
   };

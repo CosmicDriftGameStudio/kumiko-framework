@@ -3,7 +3,7 @@ import { useTranslation } from "./i18n.tsx";
 import { setLeaveConfirmer } from "./leave-guard.ts";
 import { usePrimitives } from "./primitives.tsx";
 
-type PendingLeave = { readonly proceed: () => void; readonly cancel: () => void };
+type PendingLeave = Parameters<Parameters<typeof setLeaveConfirmer>[0]>[0];
 
 export function LeaveGuardDialog(): ReactNode {
   const { Dialog } = usePrimitives();
@@ -29,16 +29,17 @@ export function LeaveGuardDialog(): ReactNode {
     if (request !== null) decide(request);
   }, []);
 
+  const question = pending?.question;
   return (
     <Dialog
       open={pending !== null}
       onOpenChange={(open) => {
         if (!open) settle((request) => request.cancel());
       }}
-      title={t("kumiko.drawer.discard.title")}
-      description={t("kumiko.drawer.discard.body")}
-      confirmLabel={t("kumiko.drawer.discard.confirm")}
-      cancelLabel={t("kumiko.drawer.discard.cancel")}
+      title={question?.title ?? t("kumiko.drawer.discard.title")}
+      description={question?.body ?? t("kumiko.drawer.discard.body")}
+      confirmLabel={question?.confirm ?? t("kumiko.drawer.discard.confirm")}
+      cancelLabel={question?.cancel ?? t("kumiko.drawer.discard.cancel")}
       variant="danger"
       initialFocus="cancel"
       onConfirm={() => settle((request) => request.proceed())}

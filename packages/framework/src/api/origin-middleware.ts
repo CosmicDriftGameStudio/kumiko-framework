@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { STATE_CHANGING_METHODS } from "./api-constants.ts";
+import { Routes, STATE_CHANGING_METHODS } from "./api-constants.ts";
 import { getAuthTransport } from "./auth-middleware.ts";
 
 // Canonical comparable form for an Origin / allowlist entry: lowercased, no
@@ -33,6 +33,18 @@ export function isForeignCookieOrigin(c: Context, allowlist: ReadonlySet<string>
   // cross-site marker counts as foreign here (it's a relation, not an origin,
   // so it can't be matched against the allowlist).
   return c.req.header("sec-fetch-site") === "cross-site";
+}
+
+// The event stream is a GET that answers with the cookie holder's data. An EventSource on its own
+// address sends no Origin, so the request's host decides then.
+export function isForeignEventStream(c: Context, allowlist: ReadonlySet<string>): boolean {
+  if (c.req.method !== "GET" || c.req.path !== `/api${Routes.sse}`) return false;
+
+  const origin = c.req.header("origin");
+  if (origin !== undefined) return !isOriginAllowed(origin, allowlist);
+
+  const host = c.req.header("host")?.toLowerCase();
+  return ![...allowlist].some((entry) => URL.canParse(entry) && new URL(entry).host === host);
 }
 
 export function rejectOrigin(c: Context): Response {

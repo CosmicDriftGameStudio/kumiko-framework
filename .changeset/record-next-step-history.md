@@ -1,4 +1,5 @@
 ---
+"@cosmicdrift/kumiko-document-designer": patch
 "@cosmicdrift/kumiko-framework": patch
 "@cosmicdrift/kumiko-types": patch
 "@cosmicdrift/kumiko-renderer": patch
@@ -9,6 +10,8 @@
 ---
 
 Record pages can show a "next step" box, a history feed and a closed "all details" section; lists are calmer.
+
+Multiline table columns get the free width, the "used by" list in the document designer shows short names in full, and the sections of a single page without a record use normal headings.
 
 <!-- kumiko-changes
 feature: framework

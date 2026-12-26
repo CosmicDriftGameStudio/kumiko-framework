@@ -110,11 +110,7 @@ export function buildMailModel(input: MailModelInput) {
   const footer =
     locked || validation === null
       ? null
-      : footerMessage(
-          t,
-          validation,
-          ui.mode === "preview" && services.testMail.availability.canSend,
-        );
+      : footerMessage(t, validation, !input.dirty && !ui.creating && row?.status === "active");
 
   return {
     ui,

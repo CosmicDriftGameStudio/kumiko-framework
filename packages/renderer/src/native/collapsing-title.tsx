@@ -15,7 +15,7 @@ export const CollapsingTitleContext = createContext<CollapsingControl | undefine
 const titleStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     large: {
-      height: LARGE_TITLE_HEIGHT,
+      minHeight: LARGE_TITLE_HEIGHT,
       paddingHorizontal: 16,
       paddingBottom: 12,
       textAlignVertical: "bottom",
@@ -29,7 +29,7 @@ const titleStyles = createThemedStyles((colors) =>
 function LargeTitle({ title }: { readonly title: string }): ReactNode {
   const styles = useThemedStyles(titleStyles);
   return (
-    <Text role="heading" testID="large-title" style={styles.large}>
+    <Text role="heading" testID="large-title" numberOfLines={2} style={styles.large}>
       {title}
     </Text>
   );

@@ -343,6 +343,7 @@ describe("the search in the header during a selection", () => {
     const specs: HeaderSpec[] = [];
     renderScreenList(
       tableWith(() => {}, {
+        hasMore: true,
         toolbarStart: (
           <StandInSearch kind="text" value="" onChange={() => {}} placeholder="Suchen…" />
         ),

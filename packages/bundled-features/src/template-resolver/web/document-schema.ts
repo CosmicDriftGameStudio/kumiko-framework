@@ -156,6 +156,22 @@ export const DocumentButton = Node.create({
   },
   parseHTML() {
     return [
+      // The paragraph around a button carries its data-if and alignment.
+      {
+        tag: "p",
+        priority: 1000,
+        contentElement: "a[data-button]",
+        getAttrs: (paragraph) => {
+          const link = paragraph.firstElementChild;
+          const href = link?.getAttribute("href");
+          return paragraph.childElementCount === 1 &&
+            link?.matches("a[data-button]") &&
+            paragraph.textContent?.trim() === link.textContent?.trim() &&
+            isDocumentPlaceholderHref(href ?? "")
+            ? { href }
+            : false;
+        },
+      },
       attributeParseRule({
         tag: "a[data-button]",
         attribute: "href",
@@ -166,8 +182,9 @@ export const DocumentButton = Node.create({
       }),
     ];
   },
-  renderHTML({ node }) {
-    return ["a", { "data-button": "", href: node.attrs["href"] }, 0];
+  renderHTML({ node, HTMLAttributes }) {
+    const { href: _href, ...paragraphAttributes } = HTMLAttributes;
+    return ["p", paragraphAttributes, ["a", { "data-button": "", href: node.attrs["href"] }, 0]];
   },
 });
 
@@ -304,7 +321,7 @@ export const DocumentTextAlign = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ["paragraph", "heading"],
+        types: ["paragraph", "heading", "button"],
         attributes: {
           textAlign: {
             default: null,
@@ -341,6 +358,27 @@ export const DocumentTextSize = Extension.create({
   },
 });
 
+// Only "danger" exists: the value in a mail that names what went wrong.
+export const DocumentTextTone = Extension.create({
+  name: "documentTextTone",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph"],
+        attributes: {
+          textTone: {
+            default: null,
+            parseHTML: (element) =>
+              element.getAttribute("data-tone") === "danger" ? "danger" : null,
+            renderHTML: (attributes) =>
+              attributes["textTone"] === "danger" ? { "data-tone": "danger" } : {},
+          },
+        },
+      },
+    ];
+  },
+});
+
 // A block shown only when the named variable has a value (data-if, the
 // conditional counterpart of data-each). Table rows qualify so an invoice can
 // drop a discount line; tiptap merges the attribute into paragraph, heading
@@ -352,7 +390,7 @@ export const DocumentCondition = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ["paragraph", "heading", "tableRow"],
+        types: ["paragraph", "heading", "tableRow", "button"],
         attributes: {
           showIf: {
             default: null,
@@ -409,6 +447,7 @@ export const documentExtensions: Extensions = [
   DocumentImages,
   DocumentTextAlign,
   DocumentTextSize,
+  DocumentTextTone,
   DocumentCondition,
   DocumentTextStyleMark,
   DocumentBlockStyleAttributes,

@@ -106,7 +106,15 @@ const controls = { DragHandle: FakeDragHandle };
 function renderBoxes(api: ArrangeApi | undefined, open?: readonly string[]) {
   const header = recordedHeader();
   const view = renderNative(<Boxes api={api} open={open} />, { controls, header });
+  const button = (key: string) => header.specs.at(-1)?.buttons?.find((b) => b.key === key);
   return {
+    button,
+    /** Handles and hint only show once "Sort" is picked from the bar's menu. */
+    sort: () => {
+      const entry = button("more")?.menu?.find((item) => item.key === "action:sort-rows");
+      if (entry === undefined) throw new Error("the bar has no Sort entry");
+      act(() => entry.onPress());
+    },
     spec: () => header.specs.at(-1),
     bar: () => header.specs.at(-1)?.leading,
     arrange: (next: ArrangeApi) => view.update(<Boxes api={next} open={open} />),
@@ -162,14 +170,22 @@ function MountProbe({ onMount }: { readonly onMount: () => void }): ReactNode {
 }
 
 describe("a list whose rows can be arranged", () => {
-  test("only then a row has a handle, and the hint stands above the list", () => {
-    const { bar, arrange } = renderBoxes(undefined);
+  test("a list nobody can arrange has no handle and nothing in the bar", () => {
+    const { bar } = renderBoxes(undefined);
     expect(shows("arrange-handle-a", "row-a-toggle")).toEqual([false, false]);
     expect(bar()).toBeUndefined();
+  });
 
+  test("only while sorting a row has a handle and the hint stands above the list", () => {
+    const { button, sort, arrange } = renderBoxes(undefined);
     arrange(arrangeApi().api);
+    expect(shows("arrange-handle-a", "arrange-hint")).toEqual([false, false]);
+    sort();
     expect(screen.getByTestId("arrange-handle-a").getAttribute("aria-label")).toContain("Alpha");
     expect(screen.getByTestId("arrange-hint").textContent).toBe("Hold the handle to sort");
+
+    act(() => button("done")?.onPress());
+    expect(shows("arrange-handle-a", "arrange-hint")).toEqual([false, false]);
   });
 
   test("starting to arrange keeps the list mounted", () => {
@@ -194,8 +210,25 @@ describe("a list whose rows can be arranged", () => {
     expect(shows("row-a-toggle", "row-c-toggle")).toEqual([true, false]);
   });
 
+  test("a row without sub-rows keeps its button, the others offer it once opened", () => {
+    renderNative(
+      <ArrangeProvider api={arrangeApi().api}>
+        <NativeDataTable
+          columns={columns}
+          rows={boxes}
+          phoneRow={{ countField: "partCount" }}
+          rowActions={[{ id: "report", label: "Report", display: "button", onTrigger: () => {} }]}
+          onToggleRowExpanded={() => {}}
+          renderExpandedRow={() => null}
+        />
+      </ArrangeProvider>,
+      { controls },
+    );
+    expect(shows("row-a-button-report", "row-c-button-report")).toEqual([false, true]);
+  });
+
   test("the round button opens the sub-rows with their own handles and closes them again", () => {
-    renderBoxes(arrangeApi().api);
+    renderBoxes(arrangeApi().api).sort();
     fireEvent.click(screen.getByTestId("row-a-toggle"));
     const opened = within(screen.getByTestId("row-a-expansion"));
     opened.getByTestId("arrange-handle-a1");
@@ -307,7 +340,7 @@ describe("dragging at the handle", () => {
 
   test("shows the floating row and the gap, and stores the place it was dropped at", async () => {
     const { api, moves } = arrangeApi();
-    renderBoxes(api);
+    renderBoxes(api).sort();
     await pickUp("a");
     within(screen.getByTestId("arrange-float")).getByText("Alpha");
     expect(shows("arrange-gap")).toEqual([true]);
@@ -322,7 +355,7 @@ describe("dragging at the handle", () => {
   test("a sub-row over another row marks it and says where it goes", async () => {
     setWindowSize(TABLET_WIDTH);
     const { api, moves } = arrangeApi();
-    renderBoxes(api, ["a", "b"]);
+    renderBoxes(api, ["a", "b"]).sort();
     await pickUp("a1");
     expect(shows("arrange-destination")).toEqual([false]);
 
@@ -339,7 +372,7 @@ describe("dragging at the handle", () => {
     setWindowSize(PHONE_WIDTH, 300);
     const scrolled = spyOn(HTMLElement.prototype, "scroll").mockImplementation(() => {});
     try {
-      renderBoxes(arrangeApi().api);
+      renderBoxes(arrangeApi().api).sort();
       await pickUp("b");
       dragBy("b", -0.2);
       for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
@@ -358,7 +391,7 @@ describe("dragging at the handle", () => {
     ["when nothing was stored the row stands where it was", false, 1],
   ])("%s", async (_name, cancelled, stored) => {
     const move = mock(async (_move: ArrangeMove) => false);
-    renderBoxes({ hint: undefined, move });
+    renderBoxes({ hint: undefined, move }).sort();
     await pickUp("a");
     dragBy("a", 3);
     await drop("a", cancelled);
@@ -369,24 +402,31 @@ describe("dragging at the handle", () => {
   });
 });
 
-test("the page of a row has the handles on its sub-rows and the hint below them", () => {
+function renderRowPage(subRows: readonly ListRowViewModel[]): void {
   const { api } = arrangeApi();
   const content = () => (
     <ArrangeProvider api={api} parentId="a">
-      <NativeDataTable columns={columns} rows={parts["a"] ?? []} />
+      <NativeDataTable columns={columns} rows={subRows} />
     </ArrangeProvider>
   );
   const related = { title: "Parts", content, add: undefined, arrange: api };
   const detail = { title: "Alpha", row: rowOf("a", "Alpha", 2), entries: [], actions: [] };
+  const header = recordedHeader();
   renderNative(
     <RowDetailView
       onActionDone={() => {}}
       detail={{ ...detail, related: { ...related, openDetail: () => {} } }}
     />,
-    { controls },
+    { controls, header },
   );
-  const card = screen.getByTestId("row-detail-related");
-  within(card).getByTestId("arrange-handle-a1");
-  const hint = screen.getByTestId("arrange-hint");
-  expect(card.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const more = header.specs.at(-1)?.buttons?.find((button) => button.key === "more");
+  const entry = more?.menu?.find((item) => item.key === "action:sort-rows");
+  if (entry !== undefined) act(() => entry.onPress());
+}
+
+// The arrange hint describes the whole list, so the page of one row shows none.
+test("the page of a row being sorted has handles on its sub-rows and no hint", () => {
+  renderRowPage(parts["a"] ?? []);
+  expect(shows("row-detail-related", "arrange-hint")).toEqual([true, false]);
+  within(screen.getByTestId("row-detail-related")).getByTestId("arrange-handle-a1");
 });

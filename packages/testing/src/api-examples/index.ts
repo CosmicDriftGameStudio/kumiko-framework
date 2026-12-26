@@ -1,4 +1,8 @@
-export { normalizeApiExample, normalizeWebhookExample } from "./normalize.ts";
+export {
+  type NormalizeExampleOptions,
+  normalizeApiExample,
+  normalizeWebhookExample,
+} from "./normalize.ts";
 export {
   RECORD_API_EXAMPLES_ENV,
   type RecordApiExampleOptions,

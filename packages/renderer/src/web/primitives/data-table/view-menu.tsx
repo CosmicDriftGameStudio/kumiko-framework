@@ -22,7 +22,7 @@ function densityOf(value: string): DataTableDensity {
 
 /** The menu also opens for pinning or resizing alone: pins get a section, widths only the reset. */
 export function viewHasMenu(view: DataTableViewOptions | undefined): view is DataTableViewOptions {
-  if (view === undefined) return false;
+  if (view === undefined || view.menuHidden === true) return false;
   return (
     (view.columns !== undefined && view.onColumnsChange !== undefined) ||
     view.onDensityChange !== undefined ||

@@ -25,6 +25,9 @@ export type SecretRevealProps = {
   readonly copyLabel: string;
   readonly copiedLabel: string;
   readonly testId?: string;
+  /** Fires with the text that reached the clipboard: by a value's copy control, or (web) selected and
+   *  copied by hand. */
+  readonly onCopied?: (value: string) => void;
 };
 
 /** Thumb-reach action row for custom screens: pinned to the bottom edge on
@@ -48,6 +51,8 @@ export type CopyButtonProps = {
   /** Layout extras, merged via cn(). */
   readonly className?: string;
   readonly testId?: string;
+  /** Fires once the clipboard holds `text`, never after a refused write. */
+  readonly onCopied?: () => void;
 };
 
 /** Hands `text` to another app. "whatsapp" opens a WhatsApp chat prefilled

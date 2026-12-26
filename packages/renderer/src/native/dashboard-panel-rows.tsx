@@ -61,7 +61,7 @@ const rowStyles = createThemedStyles((colors) => {
       ...font,
     },
     headingAndroid: androidSectionHeading(colors),
-    headingBrand: brandSectionHeading(colors, { paddingHorizontal: 20, paddingBottom: 10 }),
+    headingBrand: brandSectionHeading(colors, { paddingHorizontal: 16, paddingBottom: 10 }),
     headingRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     headingTextInRow: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
     group: {

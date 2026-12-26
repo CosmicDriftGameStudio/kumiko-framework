@@ -87,6 +87,7 @@ export function createPatSystemIssueHandler(opts: {
           expiresAt,
           revokedAt: null,
           lastUsedAt: null,
+          expiryReminderSentAt: now,
         },
         "pat:system-issue",
       );

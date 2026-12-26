@@ -3,7 +3,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUTH_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/email-templates";
+import {
+  AUTH_MAIL_EN,
+  SECURITY_MAIL_EN,
+} from "@cosmicdrift/kumiko-bundled-features/auth-email-password/email-templates";
 import { MFA_EMAIL_CODE_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { ADMIN_RESET_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/admin-reset-mail-en";
 import { PASSKEY_ADDED_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
@@ -116,6 +119,7 @@ export async function harvestEnglish(): Promise<EnHarvest> {
     entries: Object.entries(kumikoDefaultTranslations["en"] ?? {}),
   });
   sources.push({ origin: "mail:auth", entries: Object.entries(AUTH_MAIL_EN) });
+  sources.push({ origin: "mail:security", entries: Object.entries(SECURITY_MAIL_EN) });
   sources.push({ origin: "mail:auth-mfa", entries: Object.entries(MFA_EMAIL_CODE_MAIL_EN) });
   sources.push({ origin: "mail:auth-passkey", entries: Object.entries(PASSKEY_ADDED_MAIL_EN) });
   sources.push({ origin: "mail:auth-mfa", entries: Object.entries(ADMIN_RESET_MAIL_EN) });

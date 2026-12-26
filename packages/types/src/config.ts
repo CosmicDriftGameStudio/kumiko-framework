@@ -9,7 +9,7 @@ import type { PostDeleteHookFn, PostSaveHookFn, PreDeleteHookFn, PreSaveHookFn }
 import type { TenantId } from "./identifiers.ts";
 import type { NavIconKey } from "./nav-icon.ts";
 import type { DashboardCustomPanel, DashboardScreenPanel } from "./screen.ts";
-import type { ConfigEditPreview } from "./screen-custom-config.ts";
+import type { ConfigEditAction, ConfigEditPreview } from "./screen-custom-config.ts";
 import type { TenantDb } from "./tenant-db-types.ts";
 
 // --- Config ---
@@ -203,6 +203,8 @@ export type ConfigMask = {
   readonly multiline?: true;
   /** A live preview card beside the generated settings screen; one key per screen is enough. Lines name the screen's field ids (the short key names). */
   readonly preview?: ConfigEditPreview;
+  /** Buttons on the generated settings screen (see `configEdit` `actions`). `afterField` names a key of this screen by its short key name. */
+  readonly actions?: readonly ConfigEditAction[];
 };
 
 export type ConfigDefinition = {
@@ -666,9 +668,11 @@ export type NotificationCatalogEntry = {
   // Also goes to the substitute of a person who is absent.
   readonly substitute?: true;
   /**
-   * Whose look the mail wears. Default "tenant": the recipient's administration (name, logo, color,
-   * footer, layout). "platform": the operator of the app, for a message the operator writes to many
-   * administrations. Only the look changes; delivery, proof, log, unsubscribe link and recipient stay
+   * Whose look the mail wears. "tenant": the recipient's administration (name, logo, color,
+   * footer, layout). "platform": the operator of the app, for a message about the account or one the
+   * operator writes to many administrations. Default: "platform" for kind "security" unless audience
+   * is "address", and for the mails lifecycle-mails sends, both only in apps with a platform brand;
+   * otherwise "tenant". Only the look changes; delivery, proof, log, unsubscribe link and recipient stay
    * with the recipient's tenant.
    */
   readonly sender?: NotificationSender;

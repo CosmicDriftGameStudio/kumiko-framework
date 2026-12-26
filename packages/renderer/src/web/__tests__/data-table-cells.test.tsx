@@ -132,9 +132,10 @@ describe("DataTable column options", () => {
     expect(classesOf("cell-r1-todo")).toContain("font-semibold");
     expect(classesOf("cell-r1-todo")).toContain("text-foreground");
     expect(byId("cell-r1-name").className).not.toContain("font-medium");
+    expect(classesOf("cell-r1-name")).toContain("truncate");
   });
 
-  test("multiline keeps line breaks and wraps long text, a plain cell truncates", () => {
+  test("multiline keeps line breaks and wraps long text, its neighbour wraps instead of holding the width", () => {
     mountTable({
       columns: [col("name"), col("text", { multiline: true })],
       rows: rowsOf({ name: "Alpha", text: "one\ntwo" }),
@@ -143,7 +144,8 @@ describe("DataTable column options", () => {
     expect(classesOf("cell-r1-text")).toContain("whitespace-pre-line");
     expect(classesOf("cell-r1-text")).toContain("break-words");
     expect(classesOf("cell-r1-text")).not.toContain("truncate");
-    expect(classesOf("cell-r1-name")).toContain("truncate");
+    expect(classesOf("cell-r1-name")).not.toContain("truncate");
+    expect(classesOf("cell-r1-name")).toContain("break-words");
   });
 
   test("dateOnlyAfterDays drops the time of an old timestamp and keeps a recent one", () => {

@@ -1,68 +1,42 @@
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
-import { EditorHeader, EditorModeSwitch, originOf } from "./editor-header.tsx";
+import { EditorHeader } from "./editor-header.tsx";
 import { EditorFooter, EditorFrame } from "./editor-shell.tsx";
 import { MailConfirmDialogs } from "./mail-dialogs.tsx";
 import type { MailEditorBodyProps } from "./mail-editor-logic.ts";
 import {
+  MailEditColumns,
   renderMailBanners,
-  renderMailControls,
-  renderMailEditBody,
   renderMailModals,
+  renderMailOrigin,
 } from "./mail-editor-render.tsx";
-import { MailOriginBar } from "./mail-origin-bar.tsx";
-import { renderMailPreview } from "./mail-preview-render.tsx";
 import { useMailEditorState } from "./use-mail-editor-state.ts";
 
 export type { MailEditorBodyProps } from "./mail-editor-logic.ts";
 export { placeholderNames } from "./mail-editor-logic.ts";
 
 export function MailEditorBody(props: MailEditorBodyProps): ReactNode {
-  const { locale, title, isSystemAdmin, row, onReload } = props;
+  const { title, occasion, row } = props;
   const t = useTranslation();
-  const { Banner } = usePrimitives();
+  const { Banner, Text } = usePrimitives();
   const m = useMailEditorState(props, t);
-  const { mode, setMode, setDialog, setResetError } = m.ui;
+  const { setDialog } = m.ui;
   const saveDraft = (): void => void m.saveAndReload(false);
   const publish = (): void => void m.saveAndReload(true);
-  const controls = renderMailControls(props, m);
-  const origin =
-    row === null ? null : originOf(row.scope !== "tenant", props.systemVersion !== null);
 
   return (
     <EditorFrame testId="document-designer-mail-editor">
-      <EditorHeader
-        title={title}
-        stored={row === null ? null : { status: row.status, version: row.version }}
-        actions={{
-          busy: m.busy,
-          canSave: m.canSave,
-          canPublish: m.canPublish,
-          onSave: saveDraft,
-          onPublish: publish,
-        }}
-      >
-        <EditorModeSwitch testIdPrefix="mail" mode={mode} onMode={setMode} />
-      </EditorHeader>
-      {mode === "edit" && (
-        <MailOriginBar
-          row={row}
-          systemVersion={props.systemVersion}
-          locale={locale}
-          isSystemAdmin={isSystemAdmin}
-          creating={m.ui.creating}
-          controls={controls}
-          onReload={() => {
-            setResetError(null);
-            void onReload();
-          }}
-          onResetError={setResetError}
-        />
+      <EditorHeader title={title} stored={null} />
+      {occasion !== null && (
+        <div className="border-b bg-background px-4 py-1">
+          <Text variant="muted" testId="mail-occasion">
+            {occasion}
+          </Text>
+        </div>
       )}
+      {row === null && renderMailOrigin(props, m)}
       {renderMailBanners(Banner, t, m)}
-      {mode === "edit"
-        ? renderMailEditBody(props, m)
-        : renderMailPreview(props, m, controls, origin)}
+      <MailEditColumns props={props} m={m} />
       {!m.locked && (
         <EditorFooter
           testIdPrefix="mail-editor"
@@ -75,6 +49,7 @@ export function MailEditorBody(props: MailEditorBodyProps): ReactNode {
           canPublish={m.canPublish}
           onDiscard={() => setDialog({ kind: "discard" })}
           onSave={saveDraft}
+          saveLabel={t("documentDesigner.mail.leave.save")}
           onPublish={publish}
         />
       )}

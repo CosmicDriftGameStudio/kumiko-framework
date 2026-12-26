@@ -96,6 +96,8 @@ export type KumikoNativeRootProps = {
   readonly visibleScreens?: readonly string[];
   /** The start page's plus entries (iOS header, Android button), by short screen id, also of `appScreens`; set, they replace the ones derived from the lists. Empty: no plus; one entry: a tap opens it directly. An entry whose screen does not exist or the user may not open is left out; `hiddenScreens`/`visibleScreens` do not apply, the app names these on purpose. */
   readonly homeCreateEntries?: readonly HomeCreateEntry[];
+  /** A fixed bottom bar on Android phones, by short screen id: the start page, these screens in this order, and "More" for the rest of the menu and the account page. Unset: no bar. An id the user's menu does not hold is left out. */
+  readonly bottomBarScreens?: readonly string[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
   /** A logo or wordmark above the sign-in. When set, the sign-in, sign-up, password link and second factor show the brand card look. */

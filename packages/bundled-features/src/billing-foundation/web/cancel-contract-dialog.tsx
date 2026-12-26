@@ -5,10 +5,13 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { toInstant } from "@cosmicdrift/kumiko-renderer/headless";
-import { ModeSwitch } from "@cosmicdrift/kumiko-renderer/web";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { ContractTerminationDeclarationType, ContractTerminationKind } from "../events.ts";
-import { SubscriptionFoundationHandlers } from "./constants.ts";
+import type { BillingEndedEffects } from "../types.ts";
+import { BillingSheet } from "./billing-sheet.tsx";
+import { contractTerminationReference, SubscriptionFoundationHandlers } from "./constants.ts";
+import { EndedEffectsList } from "./ended-effects-list.tsx";
 
 type TerminateContractReceipt = {
   readonly requestId: string;
@@ -16,51 +19,74 @@ type TerminateContractReceipt = {
   readonly effectiveAtIso: string | null;
 };
 
-type Step = "form" | "confirm" | "receipt";
+type Mode = "ordinary" | "extraordinary" | "withdrawal";
+
+const DECLARATIONS: Readonly<
+  Record<
+    Mode,
+    {
+      readonly declarationType: ContractTerminationDeclarationType;
+      readonly terminationKind: ContractTerminationKind;
+    }
+  >
+> = {
+  ordinary: { declarationType: "termination", terminationKind: "ordinary" },
+  extraordinary: { declarationType: "termination", terminationKind: "extraordinary" },
+  withdrawal: { declarationType: "withdrawal", terminationKind: "ordinary" },
+};
 
 export type CancelContractDialogProps = {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onTerminated: () => void;
+  readonly planName: string;
+  readonly periodEndIso: string;
+  /** What applies once the subscription ended (`catalog.endedNoteKey`). */
+  readonly endedNoteKey?: string;
+  /** The same as a list (`catalog.endedEffects`); shown instead of the note. */
+  readonly endedEffects?: BillingEndedEffects;
+  /** An open payment keeps the "nothing more is charged" sentence out. */
+  readonly pastDue: boolean;
 };
 
-const DECLARATION_TYPES: readonly ContractTerminationDeclarationType[] = [
-  "termination",
-  "withdrawal",
-];
-const TERMINATION_KINDS: readonly ContractTerminationKind[] = ["ordinary", "extraordinary"];
-
-// biome-ignore lint/plugin: Uses usePrimitives().Modal internally, name is a billing domain action, not a primitive reimplementation
+// biome-ignore lint/plugin: Uses usePrimitives().Drawer internally, name is a billing domain action, not a primitive reimplementation
 export function CancelContractDialog({
   open,
   onOpenChange,
   onTerminated,
+  planName,
+  periodEndIso,
+  endedNoteKey,
+  endedEffects,
+  pastDue,
 }: CancelContractDialogProps): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Modal, Text, Field, Input, Button, Banner } = usePrimitives();
+  const { Heading, Text, Field, Input, Button, Banner } = usePrimitives();
   const terminate = useMutation<TerminateContractReceipt>(
     SubscriptionFoundationHandlers.terminateContract,
   );
-  const [step, setStep] = useState<Step>("form");
-  const [declarationType, setDeclarationType] =
-    useState<ContractTerminationDeclarationType>("termination");
-  const [terminationKind, setTerminationKind] = useState<ContractTerminationKind>("ordinary");
+  const [mode, setMode] = useState<Mode>("ordinary");
   const [reason, setReason] = useState("");
   const [receipt, setReceipt] = useState<TerminateContractReceipt | null>(null);
 
-  const reasonMissing = terminationKind === "extraordinary" && reason.trim().length === 0;
+  const reasonMissing = mode === "extraordinary" && reason.trim().length === 0;
+
+  // A started reason survives closing; the ordinary cancellation is preselected again.
+  function changeOpen(next: boolean): void {
+    if (!next) setMode("ordinary");
+    onOpenChange(next);
+  }
 
   async function submit(): Promise<void> {
-    const trimmedReason = reason.trim();
+    const trimmedReason = mode === "extraordinary" ? reason.trim() : "";
     const result = await terminate.mutate({
-      declarationType,
-      terminationKind,
+      ...DECLARATIONS[mode],
       ...(trimmedReason.length > 0 && { reason: trimmedReason }),
     });
     if (!result.isSuccess) return;
     setReceipt(result.data);
-    setStep("receipt");
+    setReason("");
     onTerminated();
   }
 
@@ -68,42 +94,128 @@ export function CancelContractDialog({
     return toInstant(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
   }
 
+  function otherOption(other: Exclude<Mode, "ordinary">, label: string, hint: string): ReactNode {
+    return (
+      // The button's own overlay makes the whole row clickable.
+      <div className="relative flex items-center justify-between gap-3 p-4 [&_button]:static [&_button]:whitespace-normal [&_button]:text-left [&_button]:after:absolute [&_button]:after:inset-0">
+        <div className="flex flex-col items-start gap-1">
+          <Button variant="link" onClick={() => setMode(other)} testId={`cancel-other-${other}`}>
+            {label}
+          </Button>
+          <Text variant="muted">{hint}</Text>
+        </div>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </div>
+    );
+  }
+
+  const footer =
+    receipt !== null ? (
+      <Button onClick={() => changeOpen(false)} testId="cancel-contract-done">
+        {t("billing-foundation.cancel.close")}
+      </Button>
+    ) : (
+      <>
+        <div className="w-full pb-1">
+          <Text variant="muted">
+            {reasonMissing
+              ? t("billing-foundation.cancel.reasonMissing")
+              : t("billing-foundation.cancel.onlyThisClick")}
+          </Text>
+        </div>
+        <Button
+          variant="secondary"
+          disabled={terminate.pending}
+          onClick={() => (mode === "ordinary" ? changeOpen(false) : setMode("ordinary"))}
+          testId="cancel-contract-back"
+        >
+          {t("billing-foundation.cancel.back")}
+        </Button>
+        <Button
+          variant="danger"
+          disabled={reasonMissing || terminate.pending}
+          loading={terminate.pending}
+          onClick={submit}
+          testId="cancel-contract-submit"
+        >
+          {t("billing-foundation.cancel.submit")}
+        </Button>
+      </>
+    );
+
+  if (!open) return null;
+
   return (
-    <Modal
-      open={open}
-      onOpenChange={onOpenChange}
+    <BillingSheet
+      onOpenChange={changeOpen}
       title={t("billing-foundation.cancel.title")}
       testId="cancel-contract-dialog"
+      footer={footer}
     >
-      <div className="flex flex-col gap-4">
-        {step === "form" && (
-          <>
-            <Text variant="muted">{t("billing-foundation.cancel.declaration")}</Text>
-            <ModeSwitch
-              value={declarationType}
-              options={DECLARATION_TYPES.map((value) => ({
-                value,
-                label: t(`billing-foundation.cancel.declaration.${value}`),
-              }))}
-              onChange={setDeclarationType}
-              ariaLabel={t("billing-foundation.cancel.declaration")}
-              testId="cancel-declaration-type"
-            />
-            {declarationType === "withdrawal" && (
-              <Text variant="muted">{t("billing-foundation.cancel.withdrawalHint")}</Text>
-            )}
-            <Text variant="muted">{t("billing-foundation.cancel.kind")}</Text>
-            <ModeSwitch
-              value={terminationKind}
-              options={TERMINATION_KINDS.map((value) => ({
-                value,
-                label: t(`billing-foundation.cancel.kind.${value}`),
-              }))}
-              onChange={setTerminationKind}
-              ariaLabel={t("billing-foundation.cancel.kind")}
-              testId="cancel-termination-kind"
-            />
-            {terminationKind === "extraordinary" && (
+      {receipt !== null ? (
+        <div className="flex flex-col gap-1" data-testid="cancel-contract-receipt">
+          <Text>
+            {t("billing-foundation.cancel.receivedAt", {
+              date: formatInstant(receipt.receivedAtIso),
+            })}
+          </Text>
+          <Text>
+            {receipt.effectiveAtIso !== null
+              ? t("billing-foundation.cancel.effectiveAt", {
+                  date: formatInstant(receipt.effectiveAtIso),
+                })
+              : t("billing-foundation.cancel.effectiveUnknown")}
+          </Text>
+          <Text>
+            {t("billing-foundation.cancel.reference", {
+              reference: contractTerminationReference(receipt.requestId),
+            })}
+          </Text>
+          <Text variant="muted">{t("billing-foundation.cancel.emailConfirmation")}</Text>
+        </div>
+      ) : (
+        <>
+          {mode === "ordinary" && (
+            <>
+              <div className="flex flex-col gap-1">
+                <Heading variant="group" testId="cancel-contract-summary">
+                  {t("billing-foundation.cancel.endsOn", {
+                    plan: planName,
+                    date: toInstant(periodEndIso).toLocaleString(locale, { dateStyle: "long" }),
+                  })}
+                </Heading>
+                {!pastDue && <Text>{t("billing-foundation.subscription.unchangedUntilEnd")}</Text>}
+                {endedEffects === undefined && endedNoteKey !== undefined && (
+                  <Text>{t(endedNoteKey)}</Text>
+                )}
+              </div>
+              {endedEffects !== undefined && (
+                <div className="flex flex-col gap-2">
+                  <Heading variant="group">{t(endedEffects.titleKey)}</Heading>
+                  <EndedEffectsList items={endedEffects.items} />
+                </div>
+              )}
+              <div className="flex flex-col gap-2">
+                <Heading variant="group">{t("billing-foundation.cancel.otherOptions")}</Heading>
+                <div className="flex flex-col divide-y rounded-lg border">
+                  {otherOption(
+                    "extraordinary",
+                    t("billing-foundation.cancel.kind.extraordinary"),
+                    t("billing-foundation.cancel.extraordinaryHint"),
+                  )}
+                  {otherOption(
+                    "withdrawal",
+                    t("billing-foundation.cancel.declaration.withdrawal"),
+                    t("billing-foundation.cancel.withdrawalHint"),
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+          {mode === "extraordinary" && (
+            <>
+              <Heading variant="group">{t("billing-foundation.cancel.kind.extraordinary")}</Heading>
+              <Text>{t("billing-foundation.cancel.extraordinaryHint")}</Text>
               <Field id="cancel-reason" label={t("billing-foundation.cancel.reason")} required>
                 <Input
                   kind="textarea"
@@ -115,84 +227,23 @@ export function CancelContractDialog({
                   rows={3}
                 />
               </Field>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => onOpenChange(false)}
-                testId="cancel-contract-close"
-              >
-                {t("billing-foundation.cancel.close")}
-              </Button>
-              <Button
-                disabled={reasonMissing}
-                onClick={() => setStep("confirm")}
-                testId="cancel-contract-continue"
-              >
-                {t("billing-foundation.cancel.continue")}
-              </Button>
-            </div>
-          </>
-        )}
-        {step === "confirm" && (
-          <>
-            <Text>
-              {t("billing-foundation.cancel.confirmQuestion", {
-                declaration: t(`billing-foundation.cancel.declaration.${declarationType}`),
-                kind: t(`billing-foundation.cancel.kind.${terminationKind}`),
-              })}
-            </Text>
-            {terminate.error !== null && (
-              <Banner variant="error" testId="cancel-contract-error">
-                {t(terminate.error.i18nKey, terminate.error.i18nParams)}
-              </Banner>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                disabled={terminate.pending}
-                onClick={() => setStep("form")}
-                testId="cancel-contract-back"
-              >
-                {t("billing-foundation.cancel.back")}
-              </Button>
-              <Button
-                variant="danger"
-                disabled={terminate.pending}
-                loading={terminate.pending}
-                onClick={submit}
-                testId="cancel-contract-submit"
-              >
-                {t("billing-foundation.cancel.submit")}
-              </Button>
-            </div>
-          </>
-        )}
-        {step === "receipt" && receipt !== null && (
-          <>
-            <div className="flex flex-col gap-1" data-testid="cancel-contract-receipt">
-              <Text>
-                {t("billing-foundation.cancel.receivedAt", {
-                  date: formatInstant(receipt.receivedAtIso),
-                })}
-              </Text>
-              <Text>
-                {receipt.effectiveAtIso !== null
-                  ? t("billing-foundation.cancel.effectiveAt", {
-                      date: formatInstant(receipt.effectiveAtIso),
-                    })
-                  : t("billing-foundation.cancel.effectiveUnknown")}
-              </Text>
-              <Text variant="muted">{t("billing-foundation.cancel.emailConfirmation")}</Text>
-            </div>
-            <div className="flex justify-end">
-              <Button onClick={() => onOpenChange(false)} testId="cancel-contract-done">
-                {t("billing-foundation.cancel.close")}
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </Modal>
+            </>
+          )}
+          {mode === "withdrawal" && (
+            <>
+              <Heading variant="group">
+                {t("billing-foundation.cancel.declaration.withdrawal")}
+              </Heading>
+              <Text>{t("billing-foundation.cancel.withdrawalHint")}</Text>
+            </>
+          )}
+          {terminate.error !== null && (
+            <Banner variant="error" testId="cancel-contract-error">
+              {t(terminate.error.i18nKey, terminate.error.i18nParams)}
+            </Banner>
+          )}
+        </>
+      )}
+    </BillingSheet>
   );
 }

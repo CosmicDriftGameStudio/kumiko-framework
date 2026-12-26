@@ -255,7 +255,7 @@ function screenFormLayout(
             >
               {headerRegion !== undefined && (
                 // Own flex container: the header parts carry `order` classes that must not reach the sections.
-                <div className="flex flex-col gap-9">
+                <div className="flex flex-col gap-9 empty:hidden">
                   <InsideScreenFormColumnContext.Provider value={true}>
                     {headerRegion}
                   </InsideScreenFormColumnContext.Provider>

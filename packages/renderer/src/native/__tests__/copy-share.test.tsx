@@ -41,13 +41,15 @@ describe("CopyButton native", () => {
   test("copies the text, flips to the copied label with a success haptic, and flips back", async () => {
     const copyText = mock(async (_text: string) => {});
     const haptic = mock((_kind: string) => {});
+    const onCopied = mock(() => {});
     render(
       withControls(
         { copyText, haptic },
-        <NativeCopyButton text="hello" label="Copy" copiedLabel="Copied" />,
+        <NativeCopyButton text="hello" label="Copy" copiedLabel="Copied" onCopied={onCopied} />,
       ),
     );
     await press("Copy");
+    expect(onCopied).toHaveBeenCalledTimes(1);
     expect(copyText).toHaveBeenCalledWith("hello");
     expect(haptic).toHaveBeenCalledWith("success");
     screen.getByRole("button", { name: "Copied" });
@@ -59,10 +61,15 @@ describe("CopyButton native", () => {
     const copyText = mock(async (_text: string) => {
       throw new Error("denied");
     });
+    const onCopied = mock(() => {});
     render(
-      withControls({ copyText }, <NativeCopyButton text="x" label="Copy" copiedLabel="Copied" />),
+      withControls(
+        { copyText },
+        <NativeCopyButton text="x" label="Copy" copiedLabel="Copied" onCopied={onCopied} />,
+      ),
     );
     await press("Copy");
+    expect(onCopied).not.toHaveBeenCalled();
     screen.getByRole("button", { name: "Copy" });
     expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
   });
@@ -114,10 +121,12 @@ describe("ShareButton native", () => {
 describe("copy controls inside the display primitives", () => {
   test("a copyable secret copies its own value", async () => {
     const copyText = mock(async (_text: string) => {});
+    const onCopied = mock((_value: string) => {});
     render(
       withControls(
         { copyText },
         <NativeSecretReveal
+          onCopied={onCopied}
           values={[
             { label: "Token", value: "hunter2", copyable: true, multiline: false },
             { label: "Codes", value: "aaa", copyable: false, multiline: false },
@@ -130,6 +139,7 @@ describe("copy controls inside the display primitives", () => {
     expect(screen.getAllByRole("button", { name: /^Copy/ })).toHaveLength(1);
     await press("Copy: Token");
     expect(copyText).toHaveBeenCalledWith("hunter2");
+    expect(onCopied.mock.calls).toEqual([["hunter2"]]);
     screen.getByRole("button", { name: "Copied: Token" });
     await advance(2000);
     screen.getByRole("button", { name: "Copy: Token" });

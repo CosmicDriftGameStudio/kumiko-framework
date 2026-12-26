@@ -21,8 +21,11 @@ export type MultiSelectCheckboxesProps = {
   readonly onChange: (value: readonly string[]) => void;
 };
 
+// A handful of boxes is ticked one by one; the toggle only pays off on a long list.
+const SHORTEST_LIST_WITH_TOGGLE = 7;
+
 // Renders MultiSelectFieldDef's `display: "checkboxes"` mode — every option
-// as a visible checkbox plus a select-all toggle, built purely from the
+// as a visible checkbox, long lists with a select-all toggle, built purely from the
 // platform-neutral Primitives contract (Grid/GridCell/Field/Input kind
 // "boolean", the same primitive `case "boolean"` uses in render-field.tsx).
 // No renderer/web import here — this file must stay usable from Expo too.
@@ -38,7 +41,7 @@ export function MultiSelectCheckboxes({
   const t = useTranslation();
   const disabled = field.readOnly;
   const selected = new Set(value);
-  const offersToggle = options.length > 1;
+  const offersToggle = options.length >= SHORTEST_LIST_WITH_TOGGLE;
   const allSelected = options.length > 0 && options.every((opt) => selected.has(opt.value));
 
   // Always emits in `field.options` order (MultiSelectFieldDef's documented

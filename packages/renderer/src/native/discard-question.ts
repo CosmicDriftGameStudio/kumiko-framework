@@ -7,22 +7,24 @@ import { ActionSheetPresenterContext } from "./row-action-sheet.ts";
 const DISCARD_INDEX = 0;
 const KEEP_EDITING_INDEX = 1;
 
+export type LeaveSubmit = { readonly label: string; readonly onPress: () => void };
+
 /**
  * Asks whether unsaved edits may go: the system action sheet on iOS, a dialog titled by the unsaved state with
- * Cancel, Discard and Save on Android (a tap outside keeps the form), an alert elsewhere.
+ * Cancel, Discard and the form's own action on Android (a tap outside keeps the form), an alert elsewhere.
  */
-export function useDiscardQuestion(): (onDiscard: () => void, onSave?: () => void) => void {
+export function useDiscardQuestion(): (onDiscard: () => void, submit?: LeaveSubmit) => void {
   const t = useTranslation();
   const presentSheet = useContext(ActionSheetPresenterContext);
-  return (onDiscard, onSave) => {
-    if (Platform.OS === "android" && onSave !== undefined) {
+  return (onDiscard, submit) => {
+    if (Platform.OS === "android" && submit !== undefined) {
       showAndroidDialog({
         title: t("kumiko.form.discard.unsaved"),
         message: t("kumiko.form.discard.unsavedBody"),
         buttons: [
           { text: t("kumiko.actions.cancel"), style: "cancel" },
           { text: t("kumiko.form.discard"), style: "destructive", onPress: onDiscard },
-          { text: t("kumiko.actions.save"), onPress: onSave },
+          { text: submit.label, onPress: submit.onPress },
         ],
       });
       return;

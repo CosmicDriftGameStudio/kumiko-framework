@@ -184,7 +184,7 @@ export type ProposedToolCall = {
   readonly label: string;
   /** Current values of the fields this update changes, taken from a row the run already read — lets the approve card show old → new. Absent for creates and when the row was not read. */
   readonly current?: Readonly<Record<string, string | number | boolean>>;
-  /** Display name and resolved id per top-level input field that references a record, read as the caller; display only, never sent to the model. */
+  /** Display name and resolved id per input field that references a record (`rows.customerId` inside a list of objects), read as the caller; display only, never sent to the model. */
   readonly references?: ProposedReferences;
   /** App-declared consequence, see `resolveToolCallNotes`; such a call is the only call of its proposal. */
   readonly consequence?: AgentConsequence;

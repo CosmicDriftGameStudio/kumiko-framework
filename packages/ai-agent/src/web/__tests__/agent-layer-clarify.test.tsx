@@ -84,7 +84,7 @@ describe("AgentLayer — clarify", () => {
       expect(preview.textContent).toContain("Nein");
       expect(
         within(layer).getByTestId(`ai-agent-clarify-write-own-${PREVIEW_TURN.id}`).textContent,
-      ).toBe("Write it myself");
+      ).toBe("Another answer");
       expect(within(layer).queryByRole("textbox", { name: /Custom answer/ })).toBeNull();
       expect(within(layer).queryByTestId(`ai-agent-clarify-submit-${PREVIEW_TURN.id}`)).toBeNull();
 
@@ -250,15 +250,14 @@ describe("AgentLayer — clarify", () => {
     release();
   });
 
-  test("the trigger keeps its label and shortcut hint in the DOM, only hidden visually under md", async () => {
+  test("the trigger keeps its label and shortcut hint", async () => {
     const { dispatcher } = makeDispatcher({});
     renderAgentTree(dispatcher);
 
     const trigger = await screen.findByTestId("ai-agent-trigger");
 
-    expect(trigger.textContent).toContain("AI");
+    expect(trigger.textContent).toContain("Assistant");
     expect(trigger.textContent).toContain("⌘K");
-    expect(trigger.querySelector(".max-md\\:sr-only")).not.toBeNull();
   });
 
   test("a question carrying a bidi override and a fake newline+checkmark is sanitized in both render spots", async () => {

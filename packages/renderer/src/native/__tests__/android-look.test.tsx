@@ -103,6 +103,43 @@ describe("a form on a pushed page on Android", () => {
   });
 });
 
+describe("the rows at the end of a form on Android", () => {
+  useAndroid();
+
+  test("deleting stands last, after the other actions", () => {
+    render(
+      <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
+        <NativeForm
+          onSubmit={() => {}}
+          // Side actions become rows only when the main action moved into the bar.
+          actions={
+            <NativeButton type="submit" testId="save">
+              Speichern
+            </NativeButton>
+          }
+          secondaryActions={
+            <>
+              <NativeButton variant="danger-ghost" testId="delete" onClick={() => {}}>
+                Löschen
+              </NativeButton>
+              <NativeButton type="button" testId="move" onClick={() => {}}>
+                Verschieben
+              </NativeButton>
+            </>
+          }
+        >
+          <span>Inhalt</span>
+        </NativeForm>
+      </ScreenHeaderContext>,
+    );
+    const move = screen.getByTestId("move");
+    expect(screen.getByTestId("form-action-rows").contains(move)).toBe(true);
+    expect(move.compareDocumentPosition(screen.getByTestId("delete"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+});
+
 function Show({ node }: { readonly node: ReactNode }): ReactNode {
   return node;
 }
@@ -114,18 +151,21 @@ describe("the Android bar", () => {
   const latest = { pressLatest: press, searchLatest: () => {}, closeLatest: close };
   const barProps = { canGoBack: true, tintColor: undefined };
 
-  test("a form's main action is a filled text button, with a cross at the left that closes the page", async () => {
-    const options = headerOptionsOf(
-      { buttons: [{ key: "main", label: "Speichern", onPress: () => {} }] },
-      latest,
-    );
+  const mainActionBar = () =>
+    headerOptionsOf({ buttons: [{ key: "main", label: "Speichern", onPress: () => {} }] }, latest);
+
+  test("a form's main action is a filled text button", async () => {
+    const options = mainActionBar();
     render(<Show node={options.headerRight?.(barProps)} />);
     expect(screen.getByRole("button", { name: "Speichern" }).textContent).toBe("Speichern");
     await userEvent.setup().click(screen.getByRole("button", { name: "Speichern" }));
     expect(press).toHaveBeenCalledWith("main");
-    cleanup();
+  });
+
+  test("a cross at the left of the main action closes the page", async () => {
+    const options = mainActionBar();
     render(<Show node={options.headerLeft?.(barProps)} />);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
     expect(close).toHaveBeenCalledTimes(1);
   });
 
@@ -164,9 +204,20 @@ describe("the Android bar", () => {
     expect(press).toHaveBeenCalledWith("create");
   });
 
+  test("Done stands on the right and leaves the back arrow alone", async () => {
+    const options = headerOptionsOf(
+      { buttons: [{ key: "done", label: "Fertig", onPress: () => {} }] },
+      latest,
+    );
+    expect(options.headerLeft).toBeUndefined();
+    render(<Show node={options.headerRight?.(barProps)} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Fertig" }));
+    expect(press).toHaveBeenCalledWith("done");
+  });
+
   test("other buttons draw nothing of their own", () => {
     const options = headerOptionsOf(
-      { buttons: [{ key: "done", label: "Fertig", symbol: "checkmark", onPress: () => {} }] },
+      { buttons: [{ key: "share", label: "Teilen", symbol: "checkmark", onPress: () => {} }] },
       latest,
     );
     expect(options.headerRight).toBeUndefined();
@@ -242,13 +293,13 @@ describe("leaving an Android form with changes", () => {
     await userEvent.setup().click(screen.getByRole("button", { name }));
   };
 
-  test("the Material dialog is titled by the unsaved state, has no message, offers Cancel, Discard and Save", () => {
+  test("the Material dialog is titled by the unsaved state, has no message, offers Cancel, Discard and the form's own word", () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
     expect(screen.getByRole("heading", { name: "Changes not saved" }).textContent).toBe(
       "Changes not saved",
     );
-    for (const name of ["Cancel", "Discard", "Save"]) {
+    for (const name of ["Cancel", "Discard", "Speichern"]) {
       expect(screen.getByRole("button", { name }).textContent).toBe(name);
     }
     const surface = getComputedStyle(screen.getByTestId("android-dialog"));
@@ -264,10 +315,10 @@ describe("leaving an Android form with changes", () => {
     expect(screen.queryByText("Inhalt")).toBeNull();
   });
 
-  test("Save submits the form and keeps the page until the save itself leaves", async () => {
+  test("the form's own button submits it and keeps the page until the save itself leaves", async () => {
     render(<FormInStack unsavedCount={2} />);
     act(() => goBack());
-    await tap("Save");
+    await tap("Speichern");
     expect(onSubmit).toHaveBeenCalledTimes(1);
     screen.getByText("Inhalt");
   });

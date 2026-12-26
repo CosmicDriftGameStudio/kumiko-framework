@@ -20,11 +20,16 @@ type Binding = {
   readonly Field: ComponentType<FieldProps>;
   readonly Button: typeof defaultPrimitives.Button;
   readonly Text: ComponentType<TextProps>;
+  /** The phone shows no "changed" next to a label; the web does. */
+  readonly marksChanged: boolean;
 };
 
 const NAME_ISSUE = { path: "name", code: "required", i18nKey: "test.name.required" } as const;
 
-function describeFormContract(name: string, { Form, Section, Field, Button, Text }: Binding): void {
+function describeFormContract(
+  name: string,
+  { Form, Section, Field, Button, Text, marksChanged }: Binding,
+): void {
   describe(`Form contract: ${name}`, () => {
     test("title, subtitle, children and the testId are shown", () => {
       render(
@@ -208,7 +213,7 @@ function describeFormContract(name: string, { Form, Section, Field, Button, Text
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    test("label appendix, status and the changed marker are shown", () => {
+    test("label appendix and status are shown, the changed marker only on the web", () => {
       render(
         <Field
           id="name"
@@ -224,7 +229,7 @@ function describeFormContract(name: string, { Form, Section, Field, Button, Text
       screen.getByText("Appendix");
       screen.getByText("Saved");
       screen.getByTestId("name-status");
-      screen.getByTestId("name-field-changed");
+      expect(screen.queryByTestId("name-field-changed") !== null).toBe(marksChanged);
     });
 
     test("field appendix is shown in both placements", () => {
@@ -255,6 +260,7 @@ describeFormContract("web", {
   Field: defaultPrimitives.Field,
   Button: defaultPrimitives.Button,
   Text: defaultPrimitives.Text,
+  marksChanged: true,
 });
 describeFormContract("native", {
   Form: NativeForm,
@@ -262,6 +268,7 @@ describeFormContract("native", {
   Field: NativeField,
   Button: NativeButton,
   Text: NativeText,
+  marksChanged: false,
 });
 
 describe("Section native accessibility", () => {

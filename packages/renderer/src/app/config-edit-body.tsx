@@ -5,7 +5,7 @@ import type {
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ComponentProps, type ReactNode, useCallback, useMemo, useRef } from "react";
+import { type ComponentProps, type ReactNode, useMemo, useRef } from "react";
 import {
   QueryOptionLabel,
   resolveOptionsQueryPayload,
@@ -56,6 +56,7 @@ import { literalCurrencyOverrides } from "./money-currency.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { QueryErrorBanner, QueryLoadingBanner } from "./query-state-banners.tsx";
 import { ScreenStateFrame } from "./screen-state-frame.tsx";
+import { dispatcherErrorText } from "./write-failed-error.ts";
 
 // ---- config-edit ----
 //
@@ -242,62 +243,112 @@ export function ConfigEditBody({
     pendingResetsRef.current.set(fieldName, formValue);
   };
 
-  const customSubmit = useCallback(
-    async (snapshot: FormSnapshot<FormValues>): Promise<SubmitResult<unknown>> => {
-      const pendingResets = pendingResetsRef.current;
-      const commands: Command[] = [];
-      const fieldNames: string[] = [];
-      const hiddenFieldNames = hiddenLayoutFieldNames(synthScreen, snapshot.values);
-      for (const [shortName, value] of Object.entries(snapshot.changes)) {
-        if (hiddenFieldNames.has(shortName)) continue;
-        const qualified = screen.configKeys[shortName];
-        const stagedReset =
-          qualified !== undefined &&
-          pendingResets.has(shortName) &&
-          Object.is(pendingResets.get(shortName), value);
-        const command = stagedReset
-          ? configResetCommand(qualified, screen.scope)
-          : configChangeCommand({ shortName, value, screen, secretKey: secretKeys?.[shortName] });
-        if (command === undefined) continue;
-        fieldNames.push(shortName);
-        commands.push(command);
-      }
-      const saved = { validationBlocked: false, isSuccess: true, data: undefined } as const;
-      if (commands.length === 0) return saved;
-      const result = await dispatcher.batch(commands);
-      if (!result.isSuccess) {
-        const { error, failedIndex } = result;
-        return {
-          validationBlocked: false,
-          isSuccess: false,
-          error: mapFailedConfigCommandIssuesToField(error, failedIndex, fieldNames),
-        };
-      }
-      pendingResets.clear();
-      // Refresh the cascade disclosure + mask values after the write, otherwise
-      // the display stays stale until reload; same refetch calls as onReset.
-      // allSettled: the write is already committed, a failed refetch (stale
-      // display) must not turn the success result into an error.
-      await Promise.allSettled([
-        valuesQuery.refetch?.(),
-        cascadeQuery.refetch?.(),
-        ...(secretKeys !== undefined ? [secretsQuery.refetch?.()] : []),
-      ]);
-      notify?.({ tone: "success", text: effectiveTranslate("kumiko.form.saved") });
-      return saved;
+  // Switches alone have nothing to collect before saving: each flip is stored at once and the
+  // way back is Undo on its message.
+  const switchesOnly =
+    secretKeys === undefined &&
+    Object.values(screen.fields).every((field) => field.type === "boolean");
+  const savingRef = useRef(false);
+  const autosave = async (): Promise<void> => {
+    const controls = formControlsRef.current;
+    if (controls === null || savingRef.current) return;
+    savingRef.current = true;
+    try {
+      let sent: string;
+      do {
+        sent = JSON.stringify(controls.getValues());
+        await controls.submit();
+        // A switch flipped while the last save was running is still to be stored.
+      } while (JSON.stringify(controls.getValues()) !== sent);
+    } finally {
+      savingRef.current = false;
+    }
+  };
+  const refetchStored = async (): Promise<void> => {
+    await Promise.allSettled([valuesQuery.refetch?.(), cascadeQuery.refetch?.()]);
+  };
+  const undoSave = (commands: readonly Command[]) => ({
+    label: effectiveTranslate("kumiko.rowAction.undo"),
+    onPress: () => {
+      void dispatcher.batch(commands).then((undone) => {
+        if (undone.isSuccess) return refetchStored();
+        notify?.({ tone: "error", text: dispatcherErrorText(undone.error, effectiveTranslate) });
+      });
     },
-    [
-      notify,
-      effectiveTranslate,
-      dispatcher,
-      synthScreen,
-      secretKeys,
-      screen,
-      valuesQuery.refetch,
-      cascadeQuery.refetch,
-      secretsQuery.refetch,
-    ],
-  );
+  });
+  // Without an own value before, the way back is a reset, not a copy of the inherited one.
+  const commandRestoring = (shortName: string): Command | undefined => {
+    const qualified = screen.configKeys[shortName];
+    if (qualified === undefined) return undefined;
+    return valuesQuery.data?.[qualified]?.source === CONFIG_SCOPE_SOURCE[screen.scope]
+      ? configChangeCommand({
+          shortName,
+          value: initial?.[shortName],
+          screen,
+          secretKey: undefined,
+        })
+      : configResetCommand(qualified, screen.scope);
+  };
+
+  const customSubmit = async (
+    snapshot: FormSnapshot<FormValues>,
+  ): Promise<SubmitResult<unknown>> => {
+    const pendingResets = pendingResetsRef.current;
+    const commands: Command[] = [];
+    const fieldNames: string[] = [];
+    const restores: Command[] = [];
+    const hiddenFieldNames = hiddenLayoutFieldNames(synthScreen, snapshot.values);
+    for (const [shortName, value] of Object.entries(snapshot.changes)) {
+      if (hiddenFieldNames.has(shortName)) continue;
+      const qualified = screen.configKeys[shortName];
+      const stagedReset =
+        qualified !== undefined &&
+        pendingResets.has(shortName) &&
+        Object.is(pendingResets.get(shortName), value);
+      const command = stagedReset
+        ? configResetCommand(qualified, screen.scope)
+        : configChangeCommand({ shortName, value, screen, secretKey: secretKeys?.[shortName] });
+      if (command === undefined) continue;
+      fieldNames.push(shortName);
+      commands.push(command);
+      const restore = switchesOnly ? commandRestoring(shortName) : undefined;
+      if (restore !== undefined) restores.push(restore);
+    }
+    const saved = { validationBlocked: false, isSuccess: true, data: undefined } as const;
+    if (commands.length === 0) return saved;
+    const result = await dispatcher.batch(commands);
+    if (!result.isSuccess) {
+      const { error, failedIndex } = result;
+      if (switchesOnly) {
+        // There is no Save button to try again with, so the switches go back to what is stored.
+        notify?.({ tone: "error", text: dispatcherErrorText(error, effectiveTranslate) });
+        formControlsRef.current?.patch(
+          Object.fromEntries(fieldNames.map((name) => [name, initial?.[name]])),
+        );
+      }
+      return {
+        validationBlocked: false,
+        isSuccess: false,
+        error: mapFailedConfigCommandIssuesToField(error, failedIndex, fieldNames),
+      };
+    }
+    pendingResets.clear();
+    // Refresh the cascade disclosure + mask values after the write, otherwise
+    // the display stays stale until reload; same refetch calls as onReset.
+    // allSettled: the write is already committed, a failed refetch (stale
+    // display) must not turn the success result into an error.
+    await Promise.allSettled([
+      valuesQuery.refetch?.(),
+      cascadeQuery.refetch?.(),
+      ...(secretKeys !== undefined ? [secretsQuery.refetch?.()] : []),
+    ]);
+    notify?.({
+      tone: "success",
+      text: effectiveTranslate("kumiko.form.saved"),
+      ...(restores.length > 0 && { action: undoSave(restores) }),
+    });
+    return saved;
+  };
 
   if (
     (valuesQuery.loading && valuesQuery.data === null) ||
@@ -386,7 +437,13 @@ export function ConfigEditBody({
         // A discarded or typed-back form drops its reset marks, so a later Save cannot turn a
         // typed inherited value into a reset.
         if (!dirty) pendingResetsRef.current.clear();
+        else if (switchesOnly) void autosave();
       }}
+      {...(switchesOnly && {
+        hideActions: true,
+        adoptServerChanges: true,
+        summary: { title: effectiveTranslate("kumiko.config.savesImmediately") },
+      })}
       dirtyFooter
       validateOnChange
       disableSubmitOnFieldErrors
@@ -398,12 +455,7 @@ export function ConfigEditBody({
         recordSections: { labelTitles: true as const },
         fieldIcons: false as const,
       })}
-      {...(!compact && {
-        fieldAccent: (fieldName: string) =>
-          cascades[fieldName]?.levels.find((level) => level.isActive)?.source ===
-          CONFIG_SCOPE_SOURCE[screen.scope],
-        markChangedFields: true,
-      })}
+      {...(!compact && { markChangedFields: true })}
       {...actionRowsAfterField(screen.actions, effectiveTranslate)}
       {...(previewSpec !== undefined && {
         sidebarContent: (values: Readonly<Record<string, unknown>>) => (
@@ -426,6 +478,11 @@ export function ConfigEditBody({
       fieldAppendix={(fieldName: string) => {
         const cascade = cascades[fieldName];
         if (compact || cascade === undefined) return undefined;
+        // Emptying a text field already takes its only value back.
+        const filled = cascade.levels.filter((level) => level.hasValue && level.value !== "");
+        const isOwnOnlyValue =
+          filled.length === 1 && filled[0]?.source === CONFIG_SCOPE_SOURCE[screen.scope];
+        if (isOwnOnlyValue && screen.fields[fieldName]?.type === "text") return undefined;
         const renderValue = cascadeValueRenderer(fieldName);
         return (
           <ConfigCascadeView

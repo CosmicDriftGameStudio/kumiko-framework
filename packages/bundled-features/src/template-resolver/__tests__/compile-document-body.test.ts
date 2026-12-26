@@ -8,6 +8,7 @@ import {
   documentImageEntriesOf,
   toResourceDataUri,
 } from "../compile-document-body";
+import { sanitizeTemplateBody } from "../document-sanitizer";
 import { mailLayoutAppearance } from "../layout-appearance";
 
 const variables = {
@@ -68,6 +69,13 @@ describe("compileDocumentBodyToHandlebars", () => {
     ).toContain('style="max-width:180px;max-height:64px;width:auto;height:auto"');
   });
 
+  test("a danger paragraph turns red in a mail", () => {
+    const out = compileDocumentBodyToHandlebars('<p data-tone="danger">404</p>', variables, {
+      alignmentAsInlineStyle: true,
+    });
+    expect(out).toContain('<p style="color:#A1161B">404</p>');
+  });
+
   test("table cells get padding inline for mail only and keep their alignment", () => {
     const html =
       '<table><tr><th><p>Item</p></th><td data-align="right">Rent</td></tr></table><p data-size="small" data-align="right">x</p>';
@@ -88,6 +96,28 @@ describe("compileDocumentBodyToHandlebars", () => {
     expect(
       compileDocumentBodyToHandlebars(html, variables, { buttonAsInlineStyle: true }),
     ).toContain("background-color:");
+  });
+
+  test("a stored conditional button keeps paragraph and condition, and never links nowhere", () => {
+    const stored = sanitizeTemplateBody({
+      kind: "mail",
+      contentFormat: "html",
+      content: '<p data-if="name"><a data-button href="{{url}}">go</a></p><h2>next</h2>',
+    });
+    if (!stored.ok || stored.content === null) throw new Error("rejected");
+    expect(stored.content).toBe(
+      '<p data-if="name"><a data-button="" href="{{url}}">go</a></p><h2>next</h2>',
+    );
+    const hbs = Handlebars.create();
+    hbs.registerHelper("link", (value: unknown) => value);
+    const renderer = (body: string) =>
+      hbs.compile(compileDocumentBodyToHandlebars(body, variables, { buttonAsInlineStyle: true }));
+    const url = "https://example.com";
+    expect(renderer(stored.content)({ name: "", url })).toBe("<h2>next</h2>");
+    expect(renderer(stored.content)({ name: "a", url })).toMatch(/^<p><a [^>]*>go<\/a><\/p><h2>/);
+    const bare = renderer('<a data-button href="{{url}}">go</a>');
+    expect(bare({ url })).toMatch(/^<p><a [^>]*>go<\/a><\/p>$/);
+    expect(bare({ url: "" })).toBe("<p></p>");
   });
 
   test("the layout button style replaces the default button look", () => {

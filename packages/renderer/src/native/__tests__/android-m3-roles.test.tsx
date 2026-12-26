@@ -36,10 +36,10 @@ function backgroundOf(testId: string): string {
 describe("the floating action button", () => {
   const targets = [{ key: "create", label: "Neu", onPress: () => {} }];
 
-  test("on Android it is the primary container", () => {
+  test("on Android it has the same fill as every main button", () => {
     setPlatform("android");
     render(<NativeFab label="Neu" targets={targets} />);
-    expect(backgroundOf("fab")).toBe(rgb(COLORS.primaryContainer));
+    expect(backgroundOf("fab")).toBe(rgb(COLORS.primary));
   });
 
   test("on iOS it keeps the primary colour", () => {

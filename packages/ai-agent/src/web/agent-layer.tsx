@@ -12,7 +12,11 @@ import {
   AgentPanelTitle,
   DockedAgentHeader,
 } from "./agent-panel-header.tsx";
-import { type AgentPresentation, AgentPresentationProvider } from "./agent-presentation.tsx";
+import {
+  type AgentPresentation,
+  AgentPresentationProvider,
+  useIsDockedPresentation,
+} from "./agent-presentation.tsx";
 import { useAgentState } from "./agent-provider.tsx";
 import { useAgentRequests, withPrefill } from "./agent-request-channel.ts";
 import { CompactWindow } from "./compact-window.tsx";
@@ -359,17 +363,23 @@ function PoppedOutAgent({
   readonly children: ReactNode;
 }) {
   const { onPopOut: _alreadyPopped, ...pipActions } = actions;
+  const docked = useIsDockedPresentation();
   return (
     <>
       <PoppedOutBubble onRestore={onRestore} />
       {createPortal(
-        <div className="flex h-screen flex-col gap-3 p-3">
-          <AgentPanelHeader
-            {...pipActions}
-            onMinimize={onRestore}
-            rareActions="inline"
-            compact={compact}
-          />
+        <div className={docked ? "flex h-screen flex-col" : "flex h-screen flex-col gap-3 p-3"}>
+          {/* Menus open in the main document, unreachable from this window. */}
+          {docked ? (
+            <DockedAgentHeader {...pipActions} rareActions="inline" />
+          ) : (
+            <AgentPanelHeader
+              {...pipActions}
+              onMinimize={onRestore}
+              rareActions="inline"
+              compact={compact}
+            />
+          )}
           <div className="min-h-0 flex-1">{children}</div>
         </div>,
         pipWindow.document.body,

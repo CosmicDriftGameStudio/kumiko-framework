@@ -184,7 +184,7 @@ async function dispatchAnonymousWrite(
   c: Context,
   { app, clientIp }: RouteDeps,
   type: string,
-  payload: Record<string, string>,
+  payload: Record<string, string | boolean>,
 ): Promise<{
   readonly rateLimited: boolean;
   readonly ok: boolean;
@@ -218,7 +218,7 @@ async function submitDeclaration(
   values: FormValues,
   locale: ConsentLocale,
 ): Promise<
-  | { readonly kind: "received"; readonly requestId: string; readonly receivedAtIso: string }
+  | { readonly kind: "received"; readonly receivedAtIso: string }
   | { readonly kind: "rate-limited" }
   | { readonly kind: "failed" }
 > {
@@ -229,10 +229,9 @@ async function submitDeclaration(
     payloadOf(values, locale),
   );
   if (response.rateLimited) return { kind: "rate-limited" };
-  const requestId = response.data?.requestId;
   const receivedAtIso = response.data?.receivedAtIso;
-  if (response.ok && typeof requestId === "string" && typeof receivedAtIso === "string") {
-    return { kind: "received", requestId, receivedAtIso };
+  if (response.ok && typeof receivedAtIso === "string") {
+    return { kind: "received", receivedAtIso };
   }
   return { kind: "failed" };
 }
@@ -255,6 +254,13 @@ function revocationValuesOf(source: Record<string, unknown>): RevocationLinkValu
   return parsed.success ? parsed.data : null;
 }
 
+const revocationPreviewSchema = z.object({
+  outcome: z.literal("valid"),
+  receivedAtIso: z.string(),
+  accountName: z.string().optional(),
+  planName: z.string().optional(),
+});
+
 async function submitRevocation(
   c: Context,
   deps: RouteDeps,
@@ -264,15 +270,15 @@ async function submitRevocation(
     c,
     deps,
     SubscriptionFoundationHandlers.revokeContractTermination,
-    values,
+    { requestId: values.requestId, token: values.token, tenantId: values.tenantId },
   );
   if (response.rateLimited) return "rate-limited";
   const outcome = revocationOutcomeSchema.safeParse(response.data);
   return response.ok && outcome.success ? outcome.data.outcome : "invalid";
 }
 
-// GET only renders the confirmation form: mail scanners prefetch links, so the
-// state change waits for the POST.
+// GET only previews the link and renders the confirmation form: mail scanners prefetch links,
+// so the state change waits for the POST.
 function revokeRoutesFor(ctx: PageContext): AnonymousExtraRoute[] {
   const revokePath = REVOCATION_PATHS[ctx.locale];
   return [
@@ -280,11 +286,25 @@ function revokeRoutesFor(ctx: PageContext): AnonymousExtraRoute[] {
       method: "GET",
       path: revokePath,
       entry: "anonymous",
-      handler: (c) => {
+      handler: async (c, deps) => {
         const values = revocationValuesOf(c.req.query());
-        return values === null
-          ? revokeResultPage(ctx, "invalid")
-          : revokeConfirmPage(ctx, revokePath, values);
+        if (values === null) return revokeResultPage(ctx, "invalid");
+        const response = await dispatchAnonymousWrite(
+          c,
+          deps,
+          SubscriptionFoundationHandlers.revokeContractTermination,
+          { ...values, preview: true },
+        );
+        if (response.rateLimited) return revokeResultPage(ctx, "rate-limited");
+        const preview = revocationPreviewSchema.safeParse(response.data);
+        if (response.ok && preview.success) {
+          return revokeConfirmPage(ctx, revokePath, values, preview.data);
+        }
+        const outcome = revocationOutcomeSchema.safeParse(response.data);
+        return revokeResultPage(
+          ctx,
+          response.ok && outcome.success ? outcome.data.outcome : "invalid",
+        );
       },
     },
     {
@@ -337,7 +357,7 @@ function routesFor(ctx: PageContext): AnonymousExtraRoute[] {
 
         const outcome = await submitDeclaration(c, deps, values, locale);
         if (outcome.kind === "received") {
-          return resultPage(ctx, outcome.receivedAtIso, outcome.requestId);
+          return resultPage(ctx, outcome.receivedAtIso);
         }
         if (outcome.kind === "rate-limited") return rateLimitedPage(ctx);
         const { page } = terminationTexts(locale, addressForm);

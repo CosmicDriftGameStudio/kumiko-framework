@@ -3,13 +3,14 @@
 // createKumikoApp({ clientFeatures: [emailPasswordClient(), authMfaClient()] }).
 // No gates: MfaVerifyScreen isn't a route gate, it's a state swap wired
 // via EmailPasswordClientOptions.mfaVerifyScreen. This factory merges the
-// default de/en translations for the Verify/Disable/Regenerate components —
-// the enroll screen is a declarative secretMint (feature.ts's r.screen),
-// no client component of its own.
+// default de/en translations. The enroll screen is declarative (secretMint); MfaEnableScreen draws
+// it only for an app that turns the screen into a custom one through `adaptSchema`.
 
 import type { TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 import type { ComponentType, ReactNode } from "react";
+import { MFA_ENABLE_SCREEN_ID } from "./constants.ts";
 import { defaultTranslations, mergeTranslations } from "./i18n.ts";
+import { MfaEnableScreen } from "./mfa-enable-screen.tsx";
 
 export type AuthMfaClientOptions = {
   /** Key overrides per locale, merged with the default bundles (de/en). */
@@ -30,6 +31,6 @@ export function authMfaClient(options: AuthMfaClientOptions = {}): AuthMfaClient
     providers: [],
     gates: [],
     translations: mergeTranslations(defaultTranslations, options.translations ?? {}),
-    components: {},
+    components: { [MFA_ENABLE_SCREEN_ID]: MfaEnableScreen },
   };
 }

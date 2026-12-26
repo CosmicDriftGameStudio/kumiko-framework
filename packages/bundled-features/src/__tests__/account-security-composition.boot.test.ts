@@ -7,6 +7,7 @@ import {
   ACCOUNT_SECURITY_SCREEN_QN,
   createAccountSecurityFeature,
 } from "../account-security/index.ts";
+import { createAuthEmailPasswordFeature } from "../auth-email-password/index.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
 import {
   AuthMfaHandlers,
@@ -41,6 +42,13 @@ describe("account-security composed from bundled screens", () => {
 
   test("boot-validates as a dashboard of screen panels", () => {
     expect(() => validateBoot([...bootFeatures(), createAccountSecurityFeature()])).not.toThrow();
+  });
+
+  test("passwordChange adds a password row whose screen auth-email-password ships", () => {
+    const security = createAccountSecurityFeature({ passwordChange: true });
+    expect(() =>
+      validateBoot([...bootFeatures(), createAuthEmailPasswordFeature(), security]),
+    ).not.toThrow();
   });
 
   test("defaults to a dormant screen open to every signed-in user, without nav", () => {

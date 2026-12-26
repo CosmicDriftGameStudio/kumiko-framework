@@ -1,8 +1,17 @@
 import type { HandlerAnchor } from "./anchors.ts";
-import { curlExample, endpointOf } from "./curl.ts";
-import { listParameterText, takesEntityListInput } from "./list-parameters.ts";
-import { codeSpan, fenced, pageBuilder, type RenderedPage, table } from "./markdown.ts";
+import { endpointOf } from "./curl.ts";
+import { errorMeaningTable } from "./error-table.ts";
+import { takesEntityListInput } from "./list-parameters.ts";
+import { codeSpan, pageBuilder, type RenderedPage, table } from "./markdown.ts";
 import type { ApiDocsHandler, ApiDocsScope } from "./model.ts";
+import {
+  addressNote,
+  errorsOfCall,
+  errorsOfEveryCall,
+  exampleBlocks,
+  failureExample,
+  rightLabel,
+} from "./render-call.ts";
 import { fieldRows } from "./schema-fields.ts";
 import { type ApiDocsTexts, formatApiDocsText } from "./texts/index.ts";
 
@@ -14,12 +23,18 @@ export type ReferenceInput = {
   readonly locale: string;
   readonly texts: ApiDocsTexts;
   readonly baseUrl: string;
+  readonly toggleable: boolean;
 };
 
 function fieldTable(handler: ApiDocsHandler, locale: string, texts: ApiDocsTexts): string {
+  // The shared list fields are explained once on the tokens page, not on every list call.
+  if (takesEntityListInput(handler)) {
+    return formatApiDocsText(texts.text["reference.listCall"], {
+      tokensTitle: texts.text["tokens.title"],
+    });
+  }
   const rows = fieldRows(handler.inputSchema);
   if (rows.length === 0) return texts.text["reference.noFields"];
-  const listInput = takesEntityListInput(handler);
   const [name, type, required, description] = texts.text["reference.fields.columns"].split(" | ");
   return table(
     [name ?? "", type ?? "", required ?? "", description ?? ""],
@@ -27,10 +42,7 @@ function fieldTable(handler: ApiDocsHandler, locale: string, texts: ApiDocsTexts
       codeSpan(row.name),
       row.type,
       row.required ? texts.text["reference.yes"] : texts.text["reference.no"],
-      handler.fieldLabels[row.name]?.[locale] ??
-        row.schemaDescription ??
-        (listInput ? listParameterText(texts, row.name) : undefined) ??
-        "",
+      handler.fieldLabels[row.name]?.[locale] ?? row.schemaDescription ?? "",
     ]),
   );
 }
@@ -38,42 +50,61 @@ function fieldTable(handler: ApiDocsHandler, locale: string, texts: ApiDocsTexts
 export function renderReferencePage(input: ReferenceInput): RenderedPage {
   const { scope, texts, locale } = input;
   const text = texts.text;
+  const scopeLabel = scope.label[locale] ?? scope.domain;
   const page = pageBuilder(
-    scope.label,
-    formatApiDocsText(text["reference.description"], { scopeLabel: scope.label }),
+    scopeLabel,
+    formatApiDocsText(text["reference.description"], { scopeLabel }),
   );
-  scope.handlers.forEach((entry, index) => {
+  const calls = scope.handlers.flatMap((entry, index) => {
     const handler = input.handlers.get(entry.qn);
     const anchor = input.anchors[index];
     // skip: scope entries without a collected handler or anchor have nothing to render
-    if (handler === undefined || anchor === undefined) return;
+    if (handler === undefined || anchor === undefined) return [];
+    return [{ entry, handler, anchor, title: handler.title[locale] ?? handler.qn }];
+  });
+  const [task, typeName] = text["reference.tasks.columns"].split(" | ");
+  page.add(
+    addressNote(texts, input.baseUrl),
+    table(
+      [task ?? "", typeName ?? ""],
+      calls.map((call) => [`[${call.title}](#${call.anchor.anchor})`, codeSpan(call.handler.qn)]),
+    ),
+  );
+  for (const { entry, handler, anchor, title } of calls) {
     page.section(anchor.anchor, anchor.heading, 3, handler.qn);
-    page.add(`**${handler.title[locale] ?? handler.qn}**`);
+    page.add(`**${title}**`);
     const description = handler.description[locale];
     if (description !== undefined) page.add(description);
     page.add(
-      `- ${text["reference.requiredScope"]}: ${codeSpan(`${scope.domain}:${entry.grant}`)}\n- ${text["reference.endpoint"]}: ${codeSpan(`POST ${endpointOf(handler)}`)}`,
+      [
+        `- ${text["reference.right"]}: ${rightLabel(scope, entry.grant, locale, texts)}`,
+        `- ${text["reference.endpoint"]}: ${codeSpan(`POST ${endpointOf(handler)}`)}`,
+        `- ${codeSpan("type")}: ${codeSpan(handler.qn)}`,
+      ].join("\n"),
       fieldTable(handler, locale, texts),
+      ...exampleBlocks(handler, texts, input.baseUrl),
+      `**${text["reference.errors"]}**`,
+      errorMeaningTable(texts, text["overview.errors.columns"], errorsOfCall(handler)),
+      `[${text["reference.moreErrors"]}](#errors-every-call)`,
+      `[${text["reference.answers.heading"]}](#answer-fields)`,
     );
-    if (handler.excludedFields.length > 0) {
-      page.add(
-        formatApiDocsText(text["reference.excluded"], {
-          fields: handler.excludedFields.map(codeSpan).join(", "),
-        }),
-      );
-    }
-    page.add(
-      `**${text["reference.exampleRequest"]}**`,
-      fenced("bash", curlExample(handler, input.baseUrl)),
-    );
-    const response = handler.example?.response;
-    if (response !== undefined) {
-      page.add(
-        `**${text["reference.exampleResponse"]}**`,
-        formatApiDocsText(text["reference.status"], { status: response.status }),
-        fenced("json", JSON.stringify(response.body, null, 2)),
-      );
-    }
-  });
+  }
+  page.section("answer-fields", text["reference.answers.heading"]);
+  page.add(text["reference.answers.body"]);
+  page.section("errors-every-call", text["reference.everyCall.heading"]);
+  page.add(
+    text["overview.failures.body"],
+    `**${text["reference.exampleResponse"]}**`,
+    failureExample(
+      {
+        code: "validation_error",
+        httpStatus: 400,
+        message: "...",
+        details: { fields: [{ path: "title", code: "invalid_type" }] },
+      },
+      calls.map((call) => call.handler),
+    ),
+    errorMeaningTable(texts, text["overview.errors.columns"], errorsOfEveryCall(input.toggleable)),
+  );
   return page.finish();
 }

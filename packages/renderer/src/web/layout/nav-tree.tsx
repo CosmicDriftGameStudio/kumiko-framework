@@ -24,7 +24,7 @@ import {
 } from "react";
 import { buildNavRegistrySliceForApp } from "../../app/nav-registry-slice.ts";
 import { qualifyNavId } from "../../app/qualify-nav-id.ts";
-import { resolveParentScreenId } from "../../app/shell-breadcrumb.ts";
+import { resolveAncestorScreenIds } from "../../app/shell-breadcrumb.ts";
 import { parseTargetFromSearchParams } from "../../app/target-url.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
@@ -94,7 +94,7 @@ const NavFilterContext = createContext<NavFilter>({ q: "", matches: () => true }
 // Which nav node should highlight for the current route. `exact` means the
 // active screen has its own node in {tree} (aria-current="page" belongs
 // here); otherwise {screenId} is the resolved parent from
-// resolveParentScreenId — a screen reachable only through a list stays
+// resolveAncestorScreenIds — a screen reachable only through a list stays
 // orientable, but a Screen-Reader shouldn't be told it IS that list.
 type ActiveScreenMarker = { readonly screenId: string; readonly exact: boolean } | undefined;
 const ActiveScreenMarkerContext = createContext<ActiveScreenMarker>(undefined);
@@ -143,11 +143,16 @@ function collapseDefaultsFor(
 const SEARCHLESS_NAV_LIMIT = 8;
 
 // Provider nodes load their children later and can grow without bound, so they always get the search.
+// Entries folded away by default are not read, so they do not count.
 function needsNavSearch(tree: readonly NavNode[]): boolean {
-  const flatten = (nodes: readonly NavNode[]): readonly NavNode[] =>
-    nodes.flatMap((node) => [node, ...flatten(node.children)]);
-  const all = flatten(tree);
-  return all.length > SEARCHLESS_NAV_LIMIT || all.some((node) => node.provider === true);
+  const listed = (nodes: readonly NavNode[]): readonly NavNode[] =>
+    nodes.flatMap((node) =>
+      node.collapsedByDefault === true ? [node] : [node, ...listed(node.children)],
+    );
+  return (
+    listed(tree).length > SEARCHLESS_NAV_LIMIT ||
+    tree.some((node) => subtreeMatches(node, (entry) => entry.provider === true))
+  );
 }
 
 // A node survives filtering when it or a descendant matches.
@@ -173,7 +178,9 @@ export function useActiveScreenMarker(
   return useMemo((): ActiveScreenMarker => {
     if (activeScreenId === undefined) return undefined;
     const allScreens = app.features.flatMap((f) => f.screens);
-    const parentScreenId = resolveParentScreenId(allScreens, activeScreenId);
+    const ancestors = resolveAncestorScreenIds(allScreens, activeScreenId);
+    const parentScreenId =
+      ancestors.find((screenId) => treeContainsScreen(tree, screenId)) ?? ancestors[0];
     // A nav entry on an edit screen means "create"; an existing record (entityId
     // in the route) belongs to its list, same rule as the breadcrumb.
     const isRecordOfListedParent =
@@ -557,10 +564,10 @@ function EntryLabel({
   className,
 }: {
   readonly label: string;
-  readonly className?: string;
+  readonly className: string;
 }): ReactNode {
   return (
-    <span className={cn(className, "truncate group-data-[collapsible=icon]:hidden")} title={label}>
+    <span className={cn(className, "group-data-[collapsible=icon]:hidden")} title={label}>
       {label}
     </span>
   );
@@ -589,7 +596,10 @@ function EntryContent({
         nested={nested}
         label={s.displayLabel}
       />
-      <EntryLabel label={s.displayLabel} {...(!container && { className: "min-w-0" })} />
+      <EntryLabel
+        label={s.displayLabel}
+        className={cn(!container && "min-w-0", nested ? "line-clamp-2 break-words" : "truncate")}
+      />
       <NavBadge node={node} />
     </>
   );
@@ -738,7 +748,11 @@ function NavSubNode({ node, collapsed, onToggle }: NavSubProps): ReactNode {
 
   return (
     <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild isActive={isLeafTarget && s.active} className={itemClass}>
+      <SidebarMenuSubButton
+        asChild
+        isActive={isLeafTarget && s.active}
+        className={cn(itemClass, s.expandable && "pr-7")}
+      >
         {subEntryRow({ node, state: s, onToggle }, dispatch)}
       </SidebarMenuSubButton>
       <NodeActions node={node} expandable={s.expandable} workspaceId={s.workspaceId} />

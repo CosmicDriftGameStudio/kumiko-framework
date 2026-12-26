@@ -214,17 +214,20 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
   "documentDesigner.mail.language.de": { en: "German" },
   "documentDesigner.mail.language.en": { en: "English" },
   "documentDesigner.mail.language.es": { en: "Spanish" },
-  "documentDesigner.mail.origin.overrides": { en: "Overrides the system template v{version}." },
-  "documentDesigner.mail.origin.tenantOnly": { en: "This template exists only for your tenant." },
+  "documentDesigner.mail.language.fr": { en: "French" },
+  "documentDesigner.mail.language.it": { en: "Italian" },
+  "documentDesigner.mail.language.label": { en: "Language" },
+  "documentDesigner.mail.origin.overrides": { en: "You are using your own version." },
+  "documentDesigner.mail.origin.tenantOnly": { en: "This version exists only for you." },
   "documentDesigner.mail.origin.activeSince": { en: "Active since {when}." },
   "documentDesigner.mail.origin.notPublished": { en: "Not published yet." },
   "documentDesigner.mail.origin.archived": { en: "Archived." },
-  "documentDesigner.mail.origin.reset": { en: "Reset" },
+  "documentDesigner.mail.origin.reset": { en: "Restore standard version" },
   "documentDesigner.mail.origin.system": {
-    en: "You are viewing the system template v{version}. Saving creates a customisation for your tenant.",
+    en: "You are seeing the standard version. If you change it, your own version applies.",
   },
   "documentDesigner.mail.origin.platform": {
-    en: "System template v{version}. Saving changes it for every tenant without a customisation.",
+    en: "Standard version. Saving changes it for everyone without their own version.",
   },
   "documentDesigner.mail.origin.missing": { en: "There is no version for {language} yet." },
   "documentDesigner.mail.missing.text": {
@@ -235,6 +238,8 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
   "documentDesigner.mail.languageAdjective.de": { en: "German" },
   "documentDesigner.mail.languageAdjective.en": { en: "English" },
   "documentDesigner.mail.languageAdjective.es": { en: "Spanish" },
+  "documentDesigner.mail.languageAdjective.fr": { en: "French" },
+  "documentDesigner.mail.languageAdjective.it": { en: "Italian" },
   "documentDesigner.mail.origin.copyNote": {
     en: "Copying a system version does not bring images or attachments along; upload them again afterwards.",
   },
@@ -294,6 +299,7 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
   },
   "documentDesigner.mail.remove.confirm": { en: "Remove" },
   "documentDesigner.mail.meta.subject": { en: "Subject" },
+  "documentDesigner.mail.meta.body": { en: "Text" },
   "documentDesigner.mail.meta.previewText": { en: "Preview text" },
   "documentDesigner.mail.meta.previewTextPlaceholder": {
     en: "Short line shown next to the subject in the inbox",
@@ -365,13 +371,20 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
     en: "Every save creates a new version. The active one is what recipients get.",
   },
   "documentDesigner.mail.footer.missing": {
-    en: 'Required placeholder "{names}" is missing in subject, preview text and content. Publishing is blocked.',
+    en: '"{names}" is missing, so recipients would not get it. Add it back with the "Placeholder" button above, until then you cannot publish.',
   },
-  "documentDesigner.mail.footer.missingPreview": {
-    en: 'Required placeholder "{names}" is missing. Publishing is blocked, a test mail is possible.',
+  "documentDesigner.mail.footer.notLive": {
+    en: 'Not live yet. After "Publish", every mail sent from then on uses this text.',
   },
-  "documentDesigner.mail.footer.ok": { en: "Ready to publish." },
+  "documentDesigner.mail.footer.live": {
+    en: "This text is live. Every mail sent from now on uses it.",
+  },
   "documentDesigner.mail.footer.savedAt": { en: "Last saved {when}" },
+  "documentDesigner.mail.more.preview": { en: "More about the preview" },
+  "documentDesigner.mail.more.title": { en: "More settings" },
+  "documentDesigner.mail.language.scope": {
+    en: "You are only changing the {language} mail. Other languages keep their own text.",
+  },
   "documentDesigner.mail.discard.title": { en: "Discard changes?" },
   "documentDesigner.mail.discard.description": { en: "Your unsaved changes are lost." },
   "documentDesigner.mail.discard.confirm": { en: "Discard" },
@@ -399,6 +412,7 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
   "documentDesigner.mail.preview.attachments": { en: "Attachment" },
   "documentDesigner.mail.preview.generatedOnSend": { en: "generated when sent" },
   "documentDesigner.mail.preview.frameTitle": { en: "Mail preview" },
+  "documentDesigner.mail.preview.title": { en: "How the mail arrives" },
   "documentDesigner.mail.preview.from": { en: "From" },
   "documentDesigner.mail.preview.to": { en: "To" },
   "documentDesigner.mail.preview.samples": { en: "Sample values" },
@@ -419,7 +433,7 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
   "documentDesigner.mail.testMail.prefixSubject": { en: "Prefix the subject with [TEST]" },
   "documentDesigner.mail.testMail.attachments": { en: "Send attachments along" },
   "documentDesigner.mail.testMail.noAttachments": { en: "This template has no attachments" },
-  "documentDesigner.mail.testMail.send": { en: "Send test mail" },
+  "documentDesigner.mail.testMail.send": { en: "Send me a test mail" },
   "documentDesigner.mail.testMail.hint": {
     en: "Sent through the tenant's normal delivery path to your own address.",
   },

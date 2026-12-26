@@ -1,6 +1,6 @@
 import { NavigationContext } from "@react-navigation/native";
-import { type ReactNode, useContext, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { type ComponentProps, type ReactNode, useContext, useRef, useState } from "react";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import type { DispatcherError } from "../headless/index.ts";
 import { useTranslation } from "../index.ts";
@@ -9,6 +9,7 @@ import { shellStyles } from "./shell-styles.ts";
 import {
   BrandedCard,
   BrandedLookScope,
+  FrameMessages,
   LinkButton,
   SignInFields,
   SignInTextField,
@@ -27,7 +28,30 @@ export const MIN_PASSWORD_LENGTH = 8;
 
 const styles = StyleSheet.create({
   content: { padding: 20, gap: 12 },
+  fields: { gap: 16 },
+  notice: { fontSize: 14 },
 });
+
+/** The branded card of the sign-in; on Android the plain fields and button of every other page. */
+function PasswordForm({ children, ...messages }: ComponentProps<typeof BrandedCard>): ReactNode {
+  if (Platform.OS === "android") {
+    return (
+      <View style={styles.fields}>
+        <FrameMessages
+          notice={messages.notice}
+          error={messages.error}
+          noticeStyle={styles.notice}
+        />
+        {children}
+      </View>
+    );
+  }
+  return (
+    <BrandedLookScope>
+      <BrandedCard {...messages}>{children}</BrandedCard>
+    </BrandedLookScope>
+  );
+}
 
 /** The translation key of what went wrong, so the user learns what to change. */
 export function changePasswordErrorKey(error: DispatcherError): string {
@@ -49,6 +73,13 @@ export function changePasswordErrorKey(error: DispatcherError): string {
   }
   return "kumiko.native.emailRequest.unexpected";
 }
+
+const FIELD_OF_ERROR: Readonly<Record<string, "current" | "new" | "repeat">> = {
+  "kumiko.native.changePassword.wrongCurrent": "current",
+  "kumiko.native.changePassword.tooShort": "new",
+  "kumiko.native.changePassword.tooCommon": "new",
+  "kumiko.native.changePassword.mismatch": "repeat",
+};
 
 /** Changes the password of the signed-in account in place: the current one proves it is the owner. */
 export function ChangePasswordPage({
@@ -73,7 +104,8 @@ export function ChangePasswordPage({
   const [newPassword, setNewPassword] = useState("");
   const [repeatedPassword, setRepeatedPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [errorKey, setErrorKey] = useState<string | undefined>(undefined);
+  const invalidField = errorKey === undefined ? undefined : FIELD_OF_ERROR[errorKey];
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
   const submitting = useRef(false);
   const incomplete = currentPassword === "" || newPassword === "" || repeatedPassword === "";
@@ -81,16 +113,16 @@ export function ChangePasswordPage({
   const submit = async (): Promise<void> => {
     if (submitting.current || incomplete) return;
     if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      setError(t("kumiko.native.changePassword.tooShort", { count: MIN_PASSWORD_LENGTH }));
+      setErrorKey("kumiko.native.changePassword.tooShort");
       return;
     }
     if (newPassword !== repeatedPassword) {
-      setError(t("kumiko.native.changePassword.mismatch"));
+      setErrorKey("kumiko.native.changePassword.mismatch");
       return;
     }
     submitting.current = true;
     setBusy(true);
-    setError(undefined);
+    setErrorKey(undefined);
     try {
       const result = await dispatcher.write(CHANGE_PASSWORD_WRITE, {
         oldPassword: currentPassword,
@@ -103,96 +135,97 @@ export function ChangePasswordPage({
         onDone();
         return;
       }
-      setError(t(changePasswordErrorKey(result.error)));
+      setErrorKey(changePasswordErrorKey(result.error));
     } catch {
-      setError(t("kumiko.native.emailRequest.unexpected"));
+      setErrorKey("kumiko.native.emailRequest.unexpected");
     }
     submitting.current = false;
     setBusy(false);
   };
 
   return (
-    <BrandedLookScope>
-      <ScrollView
-        testID="change-password-page"
-        style={shell.fill}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        contentInsetAdjustmentBehavior="automatic"
+    <ScrollView
+      testID="change-password-page"
+      style={shell.fill}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      contentInsetAdjustmentBehavior="automatic"
+    >
+      <PasswordForm
+        title={t("kumiko.native.account.changePassword")}
+        notice={{
+          testId: "change-password-intro",
+          text: t("kumiko.native.changePassword.intro"),
+        }}
+        error={errorKey === undefined ? undefined : t(errorKey, { count: MIN_PASSWORD_LENGTH })}
       >
-        <BrandedCard
-          title={t("kumiko.native.account.changePassword")}
-          notice={{
-            testId: "change-password-intro",
-            text: t("kumiko.native.changePassword.intro"),
-          }}
-          error={error}
-        >
-          <SignInFields>
-            <SignInTextField
-              testID="change-password-current"
-              label={t("kumiko.native.changePassword.current")}
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
-              secureTextEntry
-              textContentType="password"
-              autoComplete="current-password"
-              autoCapitalize="none"
-              autoCorrect={false}
-              labelAction={
-                onForgotPassword === undefined
-                  ? undefined
-                  : {
-                      testId: "change-password-forgot",
-                      label: t("kumiko.native.signIn.forgotPassword"),
-                      onPress: onForgotPassword,
-                    }
-              }
-            />
-            <SignInTextField
-              testID="change-password-new"
-              label={t("kumiko.native.changePassword.new")}
-              hint={t("kumiko.native.changePassword.hint", { count: MIN_PASSWORD_LENGTH })}
-              value={newPassword}
-              onChangeText={setNewPassword}
-              secureTextEntry
-              textContentType="newPassword"
-              autoComplete="new-password"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <SignInTextField
-              testID="change-password-repeat"
-              label={t("kumiko.native.changePassword.repeat")}
-              value={repeatedPassword}
-              onChangeText={setRepeatedPassword}
-              secureTextEntry
-              textContentType="newPassword"
-              autoComplete="new-password"
-              autoCapitalize="none"
-              autoCorrect={false}
-              onSubmitEditing={() => void submit()}
-            />
-          </SignInFields>
-          <SubmitButton
-            testId="change-password-submit"
-            label={t("kumiko.native.account.changePassword")}
-            disabled={incomplete}
-            busy={busy}
-            onPress={() => void submit()}
+        <SignInFields>
+          <SignInTextField
+            testID="change-password-current"
+            invalid={invalidField === "current"}
+            label={t("kumiko.native.changePassword.current")}
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+            secureTextEntry
+            textContentType="password"
+            autoComplete="current-password"
+            autoCapitalize="none"
+            autoCorrect={false}
+            labelAction={
+              onForgotPassword === undefined
+                ? undefined
+                : {
+                    testId: "change-password-forgot",
+                    label: t("kumiko.native.signIn.forgotPassword"),
+                    onPress: onForgotPassword,
+                  }
+            }
           />
-        </BrandedCard>
-        {hasHeaderBack ? null : (
-          <View>
-            <LinkButton
-              testId="change-password-back"
-              label={t("kumiko.native.emailRequest.backToAccount")}
-              onPress={onBack}
-            />
-          </View>
-        )}
-      </ScrollView>
-    </BrandedLookScope>
+          <SignInTextField
+            testID="change-password-new"
+            invalid={invalidField === "new"}
+            label={t("kumiko.native.changePassword.new")}
+            hint={t("kumiko.native.changePassword.hint", { count: MIN_PASSWORD_LENGTH })}
+            value={newPassword}
+            onChangeText={setNewPassword}
+            secureTextEntry
+            textContentType="newPassword"
+            autoComplete="new-password"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <SignInTextField
+            testID="change-password-repeat"
+            invalid={invalidField === "repeat"}
+            label={t("kumiko.native.changePassword.repeat")}
+            value={repeatedPassword}
+            onChangeText={setRepeatedPassword}
+            secureTextEntry
+            textContentType="newPassword"
+            autoComplete="new-password"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onSubmitEditing={() => void submit()}
+          />
+        </SignInFields>
+        <SubmitButton
+          testId="change-password-submit"
+          label={t("kumiko.native.account.changePassword")}
+          disabled={incomplete}
+          busy={busy}
+          onPress={() => void submit()}
+        />
+      </PasswordForm>
+      {hasHeaderBack ? null : (
+        <View>
+          <LinkButton
+            testId="change-password-back"
+            label={t("kumiko.native.emailRequest.backToAccount")}
+            onPress={onBack}
+          />
+        </View>
+      )}
+    </ScrollView>
   );
 }

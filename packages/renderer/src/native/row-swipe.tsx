@@ -8,6 +8,7 @@ import { useInsetList } from "./detail-section-context.ts";
 import { RelatedCardContext } from "./embedded-rows-context.ts";
 import type { NativeTheme } from "./palette.ts";
 import {
+  confirmsInOwnForm,
   hasAuthorConfirm,
   isDeleteAction,
   runRowAction,
@@ -70,7 +71,8 @@ type RowSwipeProps = {
 
 /**
  * Android swipes only to delete, without a question. The row leaves at once; the delete runs when the
- * snackbar ends without "undo", so a handler without a restore still has an undo.
+ * snackbar ends without "undo", so a handler without a restore still has an undo. A delete with its own
+ * form only opens that form.
  */
 function AndroidRowSwipe({
   row,
@@ -117,6 +119,9 @@ function AndroidRowSwipe({
         ),
     });
   };
+  const runDelete = confirmsInOwnForm(deleteAction)
+    ? () => runRowAction(deleteAction, row, reportFailure, undefined)
+    : deleteWithUndo;
   const look = swipeLookOf(deleteAction, false, theme);
   return (
     <SwipeRow
@@ -129,7 +134,7 @@ function AndroidRowSwipe({
           ...(SymbolControl !== undefined && {
             icon: <SymbolControl name="trash" size={SWIPE_SYMBOL_SIZE} color={look.text} />,
           }),
-          run: suspended === true ? noop : deleteWithUndo,
+          run: suspended === true ? noop : runDelete,
         },
       ]}
     >

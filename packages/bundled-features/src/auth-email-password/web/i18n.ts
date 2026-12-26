@@ -7,6 +7,7 @@
 // `auth.errors.*` for login-handler reason codes (mirrors AuthErrors).
 
 import type { TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
+import { INVITE_ROLE_EXPLANATIONS_EN } from "../../shared/web/index.ts";
 
 export const defaultTranslations: TranslationsByLocale = {
   en: {
@@ -48,7 +49,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.submitting": "…",
     "auth.login.forgotPassword": "Forgot password?",
     "auth.login.firstTime": "First time here? Set your password",
-    "auth.login.unlockAccount": "Unlock account?",
+    "auth.login.unlockAccount": "Account locked?",
     "auth.login.codeStart": "Email me a sign-in code",
     "auth.login.codeStartHint": "No password needed, by code to your email",
     "auth.login.or": "or",
@@ -67,15 +68,15 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.confirm.title": "Confirm it is you",
     "auth.confirm.subtitle":
-      "Your last sign-in was a while ago. Signed in as {email}, saving continues by itself afterwards.",
+      "Your last sign-in was a while ago. We ask so that nobody at your unattended computer can act in your name. You are signed in as {email}.",
     "auth.confirm.passkeyHint": "Your device asks for your fingerprint, face or PIN.",
-    "auth.confirm.submit": "Confirm",
+    "auth.confirm.submit": "Confirm and continue",
     "auth.confirm.passkey": "Confirm with passkey",
+    "auth.confirm.passkeyInstead": "Use fingerprint, face or PIN instead",
     "auth.confirm.otherWay": "Sign in another way",
     "auth.confirm.failed": "That did not work. Please try again.",
     "auth.login.codeUsePassword": "Sign in with password instead",
-    "auth.login.passkeyHint":
-      "Fingerprint, face or device PIN. No passkey yet? Sign in another way first, then create one in your account under Security.",
+    "auth.login.passkeyHint": "Sign in with your fingerprint, face or device PIN.",
     "auth.login.codeIncomplete": "Please enter all 6 digits.",
     "auth.login.passkeySignIn": "Sign in with a passkey",
     "auth.login.passkeyFailed": "Passkey sign-in failed.",
@@ -89,7 +90,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.resendError": "Could not send. Please try again.",
     "auth.errors.invalidCredentials": "Invalid email or password.",
     "auth.errors.invalidInviteToken":
-      "This invitation link is invalid, expired or already used. Please ask for a new invitation.",
+      "This invitation has expired, was withdrawn or was already used. Ask the person who invited you for a new invitation.",
     "auth.errors.inviteEmailMismatch": "This invitation was sent to a different email address.",
     "auth.errors.inviteAlreadyAccepted": "This invitation has already been accepted.",
     "auth.errors.passwordRejected":
@@ -111,14 +112,14 @@ export const defaultTranslations: TranslationsByLocale = {
       "This app doesn't support two-step verification. Please contact support.",
     "auth.errors.mfaSetupRequired":
       "Two-step verification required. Please contact your administrator.",
-    "auth.errors.invalidResetToken": "Link is invalid or expired. Please request a new one.",
+    "auth.errors.invalidResetToken":
+      "The link to set your password has expired or was already used.",
     "auth.errors.invalidLoginCode":
       "The code is wrong or has expired. Check the digits or request a new code.",
     "auth.errors.invalidVerificationToken": "Verification link is invalid or expired.",
     "auth.errors.invalidUnlockToken":
       "Unlock link is invalid or expired. Please request a new one.",
-    "auth.errors.invalidSignupToken":
-      "Activation link is invalid or expired. Please request a new one.",
+    "auth.errors.invalidSignupToken": "This activation link has expired or was already used.",
     "auth.errors.signupEmailAlreadyRegistered":
       "An account already exists for this email. Please sign in or reset your password.",
     "auth.errors.unknownError": "Something went wrong. Please try again.",
@@ -146,19 +147,15 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.resetPassword.title": "Set new password",
     "auth.resetPassword.intro": "Choose a new password (at least 8 characters).",
     "auth.resetPassword.newPassword": "New password",
-    "auth.resetPassword.confirmPassword": "Confirm password",
-    "auth.resetPassword.mismatch": "Passwords do not match.",
     "auth.resetPassword.tooShort": "Password must be at least 8 characters.",
     "auth.resetPassword.submit": "Save password",
     "auth.resetPassword.submitting": "…",
     "auth.resetPassword.successTitle": "Password set",
     "auth.resetPassword.successBody": "You can now sign in with your new password.",
     "auth.resetPassword.goToLogin": "Go to sign in",
-    "auth.resetPassword.missingToken": "Reset link is missing a token. Please request a new one.",
     "auth.confirmEmailChange.continue": "Continue",
     "auth.confirmEmailChange.errorBody":
-      "The link was already used, has expired or belongs to another account. Enter the new address in your profile again to get a new link.",
-    "auth.confirmEmailChange.errorTitle": "Email address not changed",
+      "This link has expired or was already used. Your old address stays valid. Request the change again in your account.",
     "auth.confirmEmailChange.retry": "Try again",
     "auth.confirmEmailChange.retryBody":
       "The connection dropped or the server did not answer. The link may still be valid, so you can try again.",
@@ -167,19 +164,24 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.confirmEmailChange.signInBody":
       "Sign in to the account whose email address you want to change, still with the old address. After that the new one applies.",
     "auth.confirmEmailChange.signInTitle": "One more step: sign in",
-    "auth.confirmEmailChange.successBody": "From now on you sign in with it.",
+    "auth.confirmEmailChange.successBody":
+      "You are signed in. From now on you sign in with {email}.",
     "auth.confirmEmailChange.successTitle": "Your new email address applies",
     "auth.verifyEmail.verifying": "Verifying email …",
     "auth.verifyEmail.successTitle": "Email verified",
-    "auth.verifyEmail.successBody": "Thanks! You can sign in now.",
-    "auth.verifyEmail.errorTitle": "Verification failed",
+    "auth.verifyEmail.successBody": "Your email address is confirmed. You are not signed in yet.",
     "auth.verifyEmail.errorBody":
-      "Link is invalid or expired. Please request a new verification email.",
+      "This link has expired or was already used. Sign in, and we will offer you a new one.",
     "auth.verifyEmail.goToLogin": "Go to sign in",
-    "auth.verifyEmail.missingToken": "Verification link is missing a token.",
+    "auth.verifyEmail.incompleteTitle": "This link is incomplete",
+    "auth.verifyEmail.incompleteIntro":
+      "Open it again from the email. Or enter your address and we will send you a new one.",
+    "auth.verifyEmail.sendNewLink": "Send a new link",
+    "auth.verifyEmail.newLinkSent":
+      "If the address is not confirmed yet, a new link will arrive in your inbox shortly.",
     "auth.requestUnlock.title": "Unlock account",
     "auth.requestUnlock.intro":
-      "Enter your email address. If your account is locked, we'll send you an unlock link.",
+      "Enter your email address. If your account is locked, we'll send you an unlock link. The lock also ends on its own. You can set a new password with “Forgot password?” on the sign-in page.",
     "auth.requestUnlock.email": "Email",
     "auth.requestUnlock.submit": "Request link",
     "auth.requestUnlock.submitting": "…",
@@ -191,10 +193,9 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.unlockAccount.verifying": "Unlocking account …",
     "auth.unlockAccount.successTitle": "Account unlocked",
     "auth.unlockAccount.successBody": "Your account is unlocked again. You can sign in now.",
-    "auth.unlockAccount.errorTitle": "Unlock failed",
-    "auth.unlockAccount.errorBody": "Link is invalid or expired. Please request a new unlock link.",
+    "auth.unlockAccount.errorBody":
+      "This link has expired or was already used. On the sign-in page you can request a new one.",
     "auth.unlockAccount.goToLogin": "Go to sign in",
-    "auth.unlockAccount.missingToken": "Unlock link is missing a token.",
     "auth.signup.title": "Create account",
     "auth.signup.intro":
       "Enter your email. We'll send you an activation link to set your password.",
@@ -218,31 +219,53 @@ export const defaultTranslations: TranslationsByLocale = {
       "We've sent a link to {email}. Click it to confirm your account and sign in.",
     "auth.signupComplete.intro": "Choose a password (at least 8 characters) for your new account.",
     "auth.signupComplete.password": "Password",
-    "auth.signupComplete.confirmPassword": "Confirm password",
     "auth.signupComplete.tooShort": "Password must be at least 8 characters.",
-    "auth.signupComplete.mismatch": "Passwords do not match.",
     "auth.signupComplete.submit": "Activate account",
     "auth.signupComplete.submitting": "…",
-    "auth.signupComplete.missingToken":
-      "Activation link is missing a token. Please request a new one.",
     "auth.signupComplete.activatedMfaPending":
       "Your account is active. Sign in to set up two-step verification.",
     "auth.signupComplete.activatedTitle": "Account activated",
     "auth.signupComplete.activated": "Your account is active and you're signed in.",
     "auth.signupComplete.continue": "Continue",
+    "auth.password.rule": "At least 8 characters.",
+    "auth.linkUnusable.title": "This link no longer works",
+    "auth.linkUnusable.incompleteTitle": "This link is incomplete",
+    "auth.linkUnusable.incomplete":
+      "A piece of it is missing. Click the button in the email instead of copying the link.",
+    "auth.linkUnusable.newLink": "Request a new link",
+    "auth.signupComplete.forAddress": "Your account: {email}",
+    "auth.inviteAccept.incomplete":
+      "A piece of it is missing. Click the button in the email instead of copying the link. If that does not work, ask the person who invited you for a new invitation.",
+    "auth.inviteAccept.introInviter": "{inviter} has invited you to a workspace.",
+    "auth.inviteAccept.introCompany": "You have been invited to {company}.",
+    "auth.inviteAccept.introBoth": "{inviter} has invited you to {company}.",
+    "auth.inviteAccept.roleName": "Your role: {role}.",
+    "auth.inviteAccept.role.Admin": INVITE_ROLE_EXPLANATIONS_EN.Admin,
+    "auth.inviteAccept.role.TenantAdmin": INVITE_ROLE_EXPLANATIONS_EN.TenantAdmin,
+    "auth.inviteAccept.role.Editor": INVITE_ROLE_EXPLANATIONS_EN.Editor,
+    "auth.inviteAccept.role.User": INVITE_ROLE_EXPLANATIONS_EN.User,
+    "auth.inviteAccept.role.Member": INVITE_ROLE_EXPLANATIONS_EN.Member,
+    "auth.inviteAccept.newHint":
+      "We create an account for you. You only choose a password with at least 8 characters.",
+    "auth.inviteAccept.newHintPasswordless":
+      "Click 'Accept invitation' to create your account. You do not need a password.",
+    "auth.inviteAccept.existingHint": "Enter the password you already sign in with.",
+    "auth.inviteAccept.existingHintPasswordless": "We email you a code to sign in with.",
+    "auth.inviteAccept.newPassword": "New password",
+    "auth.inviteAccept.submitNew": "Accept invitation",
+    "auth.inviteAccept.failed":
+      "That did not work. Check your entries, or choose the other option below.",
     "auth.inviteAccept.title": "Accept invitation",
-    "auth.inviteAccept.intro": "You've been invited to a workspace. Click 'Accept' to join.",
+    "auth.inviteAccept.intro": "You have been invited to a workspace.",
     "auth.inviteAccept.loggedInAs": "Signed in as {email}",
     "auth.inviteAccept.email": "Email",
     "auth.inviteAccept.password": "Password",
     "auth.inviteAccept.acceptButton": "Accept",
-    "auth.inviteAccept.submit": "Accept + sign in",
+    "auth.inviteAccept.submit": "Sign in and accept",
     "auth.inviteAccept.submitting": "…",
     "auth.inviteAccept.useOtherAccount": "Sign in with a different account",
     "auth.inviteAccept.toggleNew": "I don't have an account yet",
     "auth.inviteAccept.toggleExisting": "I already have an account",
-    "auth.inviteAccept.missingToken": "The invitation link is missing or invalid.",
-    "auth.inviteAccept.goToLogin": "Go to sign in",
     "auth.sessionBootstrap.errorTitle": "Couldn't load your session",
     "auth.sessionBootstrap.errorBody":
       "The server could not be reached or returned an error. Please try again.",

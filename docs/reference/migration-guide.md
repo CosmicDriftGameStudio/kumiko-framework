@@ -2,7 +2,7 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-24
+verified: 2026-12-26
 ---
 
 # Migration Guide

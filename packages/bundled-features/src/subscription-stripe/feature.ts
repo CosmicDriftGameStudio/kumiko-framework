@@ -60,6 +60,7 @@ import {
   createStripePortalSession,
   createStripePriceCache,
   createStripeResumeSubscription,
+  createStripeRetrieveBillingSummary,
   createStripeRetrievePrices,
   createStripeRetrieveSubscription,
   createStripeSetQuantities,
@@ -206,7 +207,7 @@ export function createSubscriptionStripeFeature(
     r.translations({
       keys: {
         "subscription-stripe.api-key": { en: "Stripe API key" },
-        "subscription-stripe.webhook-secret": { en: "Stripe webhook secret" },
+        "subscription-stripe.webhook-secret": { en: "Stripe webhook signing key" },
         "subscription-stripe.billing-live": { en: "Live billing" },
         "subscription-stripe.settings": { en: "Stripe" },
         "screen:subscription-stripe-system.title": { en: "Stripe" },
@@ -250,6 +251,7 @@ export function createSubscriptionStripeFeature(
       oneOffPriceIds: options.oneOffPriceIds ?? [],
       isBillingEnabled: runtimes.ctx.isBillingEnabled,
       retrievePrices: createStripeRetrievePrices(runtimes.ctx, priceCache),
+      retrieveBillingSummary: createStripeRetrieveBillingSummary(runtimes.ctx),
       retrieveSubscription: createStripeRetrieveSubscription(runtimes.ctx, {
         priceToTier: options.priceToTier ?? {},
       }),

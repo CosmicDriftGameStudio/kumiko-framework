@@ -26,7 +26,7 @@ export function createChannelTelegramFeature(
       name: "botToken",
       label: { en: "Telegram bot token" },
       hint: {
-        en: 'Token from @BotFather. Used for every Telegram chat the tenant addresses via route: { telegram: "<chat id>" }.',
+        en: "You get the token from @BotFather in Telegram. It is used for all Telegram chats.",
       },
       redact: () => "••••••••",
       scope: "tenant",

@@ -152,7 +152,8 @@ export function createSubmitHandler(opts: HelpdeskOptions, settings: HelpdeskSet
           source: HELPDESK_SOURCE.Website,
           subject: deriveSubjectFromMessage(payload.message),
           message: payload.message,
-          name: payload.name,
+          // Lists and reply titles always show a sender; without a name that is the address.
+          name: payload.name || email,
           email,
           locale: payload.locale,
           ...presentOptionalFields(payload),

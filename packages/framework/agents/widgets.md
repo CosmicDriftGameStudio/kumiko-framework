@@ -86,6 +86,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `NumberField` | Number field = Field + Input(kind:"number"); avoids repeating the id/name/value/onChange wiring at each screen. |
 | `NumericLineChart` | Lines over a numeric x axis (e.g. years) with y ticks, reference lines and a hover tooltip. |
 | `PageSection` |  |
+| `PaperSheet` | A document as a centred sheet of paper; prints without frame, shadow or padding. |
 | `PdfPreview` | PDF pages rendered with pdf.js; pages render lazily as they scroll into view. |
 | `PercentField` |  |
 | `PhotoSlots` | Guided photo capture: one tile per requested shot in a two-column grid, each its own camera/gallery picker, filled tiles show the thumbnail. |
@@ -101,6 +102,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `ProgressList` | Label/value header with its progress bar right below, per entry (for example, loan repayment progress). |
 | `PublicShell` | One header and footer for anonymous pages; `focus` narrows to a task column, `card` centers a single card (sign-in). |
 | `QueryTable` |  |
+| `RadioStrip` | A few exclusive choices as equal-width joined segments, each a native radio. |
 | `RailField` |  |
 | `RailHint` |  |
 | `RailRow` |  |

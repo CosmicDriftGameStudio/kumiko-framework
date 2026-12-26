@@ -6,7 +6,7 @@ const { stackEntryOptions } = await import("../sheet-header.tsx");
 const base = { title: "T", cancelLabel: "Abbrechen", onCancel: () => {} };
 
 describe("stackEntryOptions", () => {
-  test("a sheet gets a cross on its left that is named by the cancel text and cancels", () => {
+  test("a sheet gets an arrow on its left that is named by the cancel text and cancels", () => {
     const onCancel = mock(() => {});
     const sheet = stackEntryOptions({ ...base, onCancel, asSheet: true });
     expect(sheet.presentation).toBe("modal");
@@ -16,7 +16,7 @@ describe("stackEntryOptions", () => {
     expect(cancel).toMatchObject({
       type: "button",
       accessibilityLabel: "Abbrechen",
-      icon: { type: "sfSymbol", name: "xmark" },
+      icon: { type: "sfSymbol", name: "chevron.left" },
     });
     if (cancel?.type !== "button") throw new Error("no cancel button");
     cancel.onPress();
@@ -29,7 +29,7 @@ describe("stackEntryOptions", () => {
 });
 
 describe("sheetLeftItemOptions with open edits", () => {
-  test("the cross becomes a menu with one destructive discard entry that closes", async () => {
+  test("the arrow becomes a menu with one destructive discard entry that closes", async () => {
     const { sheetLeftItemOptions } = await import("../sheet-header.tsx");
     const run = mock(() => {});
     const [item] =
@@ -41,7 +41,7 @@ describe("sheetLeftItemOptions with open edits", () => {
         discard: { label: "Verwerfen", run },
       }).unstable_headerLeftItems?.({ tintColor: undefined, canGoBack: false }) ?? [];
     if (item?.type !== "menu") throw new Error("no menu item");
-    expect(item.icon).toEqual({ type: "sfSymbol", name: "xmark" });
+    expect(item.icon).toEqual({ type: "sfSymbol", name: "chevron.left" });
     const [entry] = item.menu.items;
     expect(entry).toMatchObject({ type: "action", label: "Verwerfen", destructive: true });
     if (entry?.type !== "action") throw new Error("no action");

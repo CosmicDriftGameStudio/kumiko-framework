@@ -18,6 +18,19 @@ function widthsFrom(headerRow: Element, start: number): readonly number[] {
     );
 }
 
+/** Widths whose sum is smaller by `shortage`, taken from the end: every column still starts where it did. */
+export function narrowedFromEnd(widths: readonly number[], shortage: number): readonly number[] {
+  let rest = shortage;
+  return widths
+    .toReversed()
+    .map((width) => {
+      const taken = Math.min(width, rest);
+      rest -= taken;
+      return width - taken;
+    })
+    .toReversed();
+}
+
 /** Puts the columns of a table without a header under the columns of the table it is nested in. */
 export function SubListColumnWidths({
   columns,
@@ -28,6 +41,7 @@ export function SubListColumnWidths({
 }): ReactNode {
   const ref = useRef<HTMLTableColElement>(null);
   const [widths, setWidths] = useState<readonly number[]>([]);
+  const [shortage, setShortage] = useState(0);
   useLayoutEffect(() => {
     const table = ref.current?.closest("table");
     const headerRow = table?.parentElement
@@ -46,11 +60,22 @@ export function SubListColumnWidths({
     for (const cell of headerRow.children) observer.observe(cell);
     return () => observer.disconnect();
   }, [leadWidth]);
+  // Row actions wider than the outer ones push every column to the left, the last columns make room for them.
+  useLayoutEffect(() => {
+    const table = ref.current?.closest("table");
+    const leadCells = leadWidth > 0 ? 1 : 0;
+    const actionsCell = table?.tBodies[0]?.rows[0]?.cells[leadCells + columns.length];
+    if (table === null || table === undefined || actionsCell === undefined) return;
+    const actionsStart = widths.reduce((sum, width) => sum + width, leftOf(table) + leadWidth);
+    const missing = Math.max(0, Math.ceil(actionsStart - leftOf(actionsCell)));
+    setShortage((known) => Math.max(known, missing));
+  }, [widths, leadWidth, columns.length]);
+  const fittedWidths = narrowedFromEnd(widths, shortage);
   return (
     <colgroup ref={ref}>
       {leadWidth > 0 && <col style={{ width: leadWidth }} />}
       {columns.map((column, index) => (
-        <col key={column.field} style={{ width: widths[index] }} />
+        <col key={column.field} style={{ width: fittedWidths[index] }} />
       ))}
     </colgroup>
   );

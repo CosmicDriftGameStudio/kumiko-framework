@@ -2,7 +2,7 @@ import type {
   DashboardPanelDefinition,
   DashboardStatPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactElement, type ReactNode, useContext } from "react";
+import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import {
   type RefreshControlProps,
   ScrollView,
@@ -17,6 +17,7 @@ import { dashboardDescription } from "../app/dashboard-description.ts";
 import { panelsInNarrowOrder } from "../app/dashboard-narrow-order.ts";
 import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
 import { resolveRefreshIntervalMs } from "../app/dashboard-refresh.ts";
+import { DashboardRowsProvider, useRowLeadIds } from "../app/dashboard-row-disclosure.tsx";
 import { useMountableSlot } from "../app/extension-sections.tsx";
 import type { Translate } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
@@ -29,11 +30,12 @@ import {
   useNativeScreenParams,
   VisibleWhenGate,
 } from "./dashboard-queries.tsx";
-import { ScreenPanelRow } from "./dashboard-screen-panel.tsx";
+import { foldWaysIntoRows, ScreenPanelRow } from "./dashboard-screen-panel.tsx";
 import { StatBoardProvider } from "./dashboard-stat-board.tsx";
 import { StatTileGrid } from "./dashboard-stat-tiles.tsx";
 import { HomeStatusCard, HomeStatusContext } from "./dashboard-status-card.tsx";
 import { TextPanel } from "./dashboard-text-panel.tsx";
+import { Group } from "./home-parts.tsx";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
@@ -62,8 +64,34 @@ const bodyStyles = createThemedStyles((colors) =>
     },
     hintMargin: { paddingHorizontal: 32, paddingVertical: 8 },
     bottom: { height: 32 },
+    // Pulls the first row's separator out of the card, so hidden rows need no bookkeeping.
+    screenRows: { marginTop: -StyleSheet.hairlineWidth },
   }),
 );
+
+type ScreenWays = ReturnType<typeof foldWaysIntoRows>["ways"];
+
+function isScreenBlock(block: DashboardBlock | undefined): boolean {
+  return block?.kind === "panel" && block.panel.kind === "screen";
+}
+
+function isFoldingScreenBlock(block: DashboardBlock | undefined): boolean {
+  return (
+    block?.kind === "panel" && block.panel.kind === "screen" && block.panel.collapsed !== undefined
+  );
+}
+
+// Neighbouring folding rows are one list and share a card.
+function cardsOf(blocks: readonly DashboardBlock[]): readonly (readonly DashboardBlock[])[] {
+  const cards: DashboardBlock[][] = [];
+  for (const block of blocks) {
+    const card = cards.at(-1);
+    if (card !== undefined && isFoldingScreenBlock(card[0]) && isFoldingScreenBlock(block))
+      card.push(block);
+    else cards.push([block]);
+  }
+  return cards;
+}
 
 // Panels without a native drawing say so in the dev footer instead of vanishing.
 const UNDRAWN_PANEL_GAP: Readonly<Partial<Record<DashboardPanelDefinition["kind"], string>>> = {
@@ -100,7 +128,9 @@ function PanelView({
   screenParams,
   translate,
   narrow,
+  ways,
 }: {
+  readonly ways: ScreenWays;
   readonly panel: DashboardPanelDefinition;
   readonly screenId: string;
   readonly screenParams: ScreenParams;
@@ -128,12 +158,29 @@ function PanelView({
     case "custom":
       return <CustomPanelView panel={panel} screenId={screenId} />;
     case "screen":
-      return <ScreenPanelRow panel={panel} translate={translate} />;
+      return <ScreenPanelRow panel={panel} translate={translate} ways={ways.get(panel.id)} ruled />;
     case "chart":
       return <ChartPanel panel={panel} screenParams={screenParams} translate={translate} />;
     case "progress-list":
       return <ReportGap name={UNDRAWN_PANEL_GAP[panel.kind] ?? panel.kind} />;
   }
+}
+
+// Whether a row shows is decided inside it (visibility query, access), so the card measures.
+function ScreenRowsCard({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(bodyStyles);
+  const [filled, setFilled] = useState(true);
+  return (
+    <Group title={undefined} empty={!filled}>
+      <View
+        testID="dashboard-screen-rows"
+        style={styles.screenRows}
+        onLayout={(event) => setFilled(event.nativeEvent.layout.height > 0)}
+      >
+        {children}
+      </View>
+    </Group>
+  );
 }
 
 function BlockView({
@@ -144,7 +191,9 @@ function BlockView({
   screenParams,
   translate,
   narrow,
+  ways,
 }: {
+  readonly ways: ScreenWays;
   readonly block: DashboardBlock;
   readonly screenId: string;
   readonly withStatus: boolean;
@@ -156,17 +205,36 @@ function BlockView({
   const statusLeads = useContext(HomeStatusContext) !== undefined;
   const systemLook = isSystemLook(useNativeTheme());
   const wide = useIsWideLayout();
+  const rowLeads = useRowLeadIds();
   // The iPhone system look draws the heading as the group's own title.
   const groupInRows = systemLook && !wide;
   if (block.kind === "panel") {
+    const { panel } = block;
     return (
-      <VisibleWhenGate panel={block.panel} screenParams={screenParams}>
+      <VisibleWhenGate
+        panel={panel}
+        screenParams={screenParams}
+        placeholder={
+          panel.kind === "screen" && rowLeads?.has(panel.id) === true
+            ? (verdict, retry) => (
+                <ScreenPanelRow
+                  panel={panel}
+                  translate={translate}
+                  gate={{ verdict, retry }}
+                  ways={ways.get(panel.id)}
+                  ruled
+                />
+              )
+            : undefined
+        }
+      >
         <PanelView
           panel={block.panel}
           screenId={screenId}
           screenParams={screenParams}
           translate={translate}
           narrow={narrow}
+          ways={ways}
         />
       </VisibleWhenGate>
     );
@@ -253,7 +321,8 @@ export function NativeDashboardBody({
       panel.hideInNativeApp !== true &&
       (wide || (panel.hideOnNarrow !== true && panel.hideOnNarrow !== "native")),
   );
-  const blocks = dashboardBlocksOf(panels);
+  const folded = foldWaysIntoRows(panels);
+  const blocks = dashboardBlocksOf(folded.panels);
   const statusBlocks = blocks.filter((block) => block.kind === "stats");
   const firstStatsBlock = statusBlocks[0];
   // Only the leading group speaks for the app's state; later groups (e.g. operations figures)
@@ -282,20 +351,31 @@ export function NativeDashboardBody({
               {gaps.map((name) => (
                 <ReportGap key={name} name={name} />
               ))}
-              {recordMissing
-                ? null
-                : blocks.map((block) => (
-                    <BlockView
-                      key={block.kind === "stats" ? block.id : block.panel.id}
-                      block={block}
-                      screenId={screen.id}
-                      withStatus={isHome && block === firstStatsBlock}
-                      statusStats={statusStats}
-                      screenParams={screenParams}
-                      translate={tr}
-                      narrow={!wide}
-                    />
-                  ))}
+              <DashboardRowsProvider panels={screen.panels}>
+                {recordMissing
+                  ? null
+                  : cardsOf(blocks).map((card) => {
+                      const views = card.map((block) => (
+                        <BlockView
+                          key={block.kind === "stats" ? block.id : block.panel.id}
+                          block={block}
+                          screenId={screen.id}
+                          withStatus={isHome && block === firstStatsBlock}
+                          statusStats={statusStats}
+                          screenParams={screenParams}
+                          translate={tr}
+                          narrow={!wide}
+                          ways={folded.ways}
+                        />
+                      ));
+                      const first = card[0];
+                      return first?.kind === "panel" && isScreenBlock(first) ? (
+                        <ScreenRowsCard key={first.panel.id}>{views}</ScreenRowsCard>
+                      ) : (
+                        views
+                      );
+                    })}
+              </DashboardRowsProvider>
               <View style={styles.bottom} />
             </OfflineNoticeProvider>
           </Scroller>

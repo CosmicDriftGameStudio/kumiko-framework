@@ -2,13 +2,14 @@ import { access, createFilesField, createTextField } from "@cosmicdrift/kumiko-f
 import type {
   ActionFormScreenDefinition,
   ConfigEditScreenDefinition,
+  DashboardScreenDefinition,
   EntityListScreenDefinition,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { DELIVERY_LOG_SCREEN_ID } from "../delivery/index.ts";
-import { MY_REQUESTS_ACCESS, REPORT_ACCESS } from "./handlers/access.ts";
+import { MY_REQUESTS_ACCESS, REPORT_ACCESS, WRITE_BACK_ACCESS } from "./handlers/access.ts";
 import type { HelpdeskOptions, HelpdeskSettings } from "./options.ts";
 import {
   HELPDESK_ADMIN_KINDS,
@@ -23,6 +24,7 @@ import {
   HelpdeskConfigKeys,
   HelpdeskHandlers,
   HelpdeskQueries,
+  HelpdeskScreens,
 } from "./web/constants.ts";
 
 const MAX_FILE_SIZE = "10MB";
@@ -45,27 +47,25 @@ function attachmentsField() {
 
 // The files the form uploads stay pending under this screen's QN until the handler takes them
 // over (copyPendingFileRefsToTenant).
-function createReportScreen(
-  opts: HelpdeskOptions,
-  settings: HelpdeskSettings,
-): ActionFormScreenDefinition {
+function createReportScreen(settings: HelpdeskSettings): ActionFormScreenDefinition {
   const withPhone = settings.phone !== "off";
   return {
     id: "report",
     type: "actionForm",
     dormant: true,
     handler: HelpdeskHandlers.report,
-    summary: {
-      title: `${HELPDESK_FEATURE}:report.hint`,
-      subtitle: `${HELPDESK_FEATURE}:report.summary`,
-      params: { appName: opts.appName },
-    },
     fields: {
-      kind: { type: "select", options: HELPDESK_ADMIN_KINDS, required: true, display: "radio" },
+      kind: {
+        type: "select",
+        options: HELPDESK_ADMIN_KINDS,
+        required: true,
+        display: "radio",
+        default: HELPDESK_KIND.Bug,
+      },
       ...(withPhone && {
         phone: { type: "text", format: "phone", required: settings.phone === "required" },
       }),
-      subject: { type: "text", required: true },
+      subject: { type: "text" },
       message: { type: "longText", required: true },
       page: { type: "text" },
       [HELPDESK_UPLOAD_FIELD]: attachmentsField(),
@@ -74,13 +74,11 @@ function createReportScreen(
     layout: {
       sections: [
         {
-          title: `${HELPDESK_FEATURE}:report.section`,
-          description: `${HELPDESK_FEATURE}:report.section.description`,
           fields: [
             "kind",
             ...(withPhone ? ["phone"] : []),
-            { field: "subject", span: 2 },
             "message",
+            { field: "subject", span: 2 },
             {
               field: "page",
               span: 2,
@@ -94,6 +92,7 @@ function createReportScreen(
     },
     fieldDescriptions: {
       message: `${REPORT_FIELD_LABEL}.message.description`,
+      [HELPDESK_UPLOAD_FIELD]: `${REPORT_FIELD_LABEL}.files.description`,
     },
     fieldLabels: {
       kind: `${REPORT_FIELD_LABEL}.kind`,
@@ -111,7 +110,7 @@ function createReportScreen(
       [HELPDESK_UPLOAD_FIELD]: `${REPORT_FIELD_LABEL}.files`,
     },
     submitLabel: `${HELPDESK_FEATURE}:report.submit`,
-    ...(opts.reportCancelTarget !== undefined && { cancelTarget: opts.reportCancelTarget }),
+    redirect: { screen: "my-request", idFrom: "id" },
     successMessage: `${HELPDESK_FEATURE}:report.success`,
     access: REPORT_ACCESS,
   };
@@ -162,10 +161,38 @@ function createReplyScreen(id: string, summarySubtitle: string): ActionFormScree
   };
 }
 
+// Uploads stay pending under this screen's QN until write-back takes them over.
+const writeBackScreen: ActionFormScreenDefinition = {
+  id: "write-back",
+  type: "actionForm",
+  dormant: true,
+  handler: HelpdeskHandlers.writeBack,
+  fields: {
+    requestId: { type: "text", required: true },
+    message: { type: "longText", required: true },
+    [HELPDESK_UPLOAD_FIELD]: attachmentsField(),
+  },
+  linkPrefillFields: ["requestId"],
+  layout: {
+    sections: [
+      {
+        fields: [{ field: "requestId", visible: false }, "message", HELPDESK_UPLOAD_FIELD],
+      },
+    ],
+  },
+  fieldLabels: {
+    message: `${HELPDESK_FEATURE}:write-back.field.message`,
+    [HELPDESK_UPLOAD_FIELD]: `${REPORT_FIELD_LABEL}.files`,
+  },
+  submitLabel: `${HELPDESK_FEATURE}:write-back.submit`,
+  successMessage: `${HELPDESK_FEATURE}:write-back.success`,
+  access: WRITE_BACK_ACCESS,
+};
+
 const requestStatusTones = {
   [HELPDESK_STATUS.Open]: "warn",
-  [HELPDESK_STATUS.Answered]: "accent",
-  [HELPDESK_STATUS.Done]: "ok",
+  [HELPDESK_STATUS.Answered]: "ok",
+  [HELPDESK_STATUS.Done]: "neutral",
 } as const;
 
 const MY_REQUESTS_PAGE_SIZE = 25;
@@ -178,16 +205,9 @@ const myRequestsScreen: ProjectionListScreenDefinition = {
   pagination: "infinite",
   pageSize: MY_REQUESTS_PAGE_SIZE,
   defaultSort: { field: "createdAt", dir: "desc" },
-  description: `${HELPDESK_FEATURE}:my-requests.description`,
   emptyState: { title: `${HELPDESK_FEATURE}:my-requests.empty` },
   columns: [
     { field: "subject", label: `${REQUEST_FIELD}:subject` },
-    {
-      field: "kind",
-      label: `${REQUEST_FIELD}:kind`,
-      narrowInline: true,
-      renderer: { format: "enumOption", keyPrefix: `${REQUEST_FIELD}:kind:option:` },
-    },
     {
       field: "createdAt",
       label: `${HELPDESK_FEATURE}:my-requests.col.reported`,
@@ -203,22 +223,97 @@ const myRequestsScreen: ProjectionListScreenDefinition = {
         tones: requestStatusTones,
       },
     },
+  ],
+  rowActions: [
     {
-      field: "replyMessage",
-      label: `${HELPDESK_FEATURE}:my-requests.col.answer`,
-      emptyPlaceholder: "—",
-      multiline: true,
-    },
-    {
-      field: "answeredAt",
-      label: `${REQUEST_FIELD}:answeredAt`,
-      emptyPlaceholder: "—",
-      renderer: { format: "timestamp", dateStyle: "medium", timeStyle: "short" },
-      hideOnNarrow: true,
+      kind: "navigate",
+      id: "open",
+      label: `${HELPDESK_FEATURE}:action.open`,
+      screen: "my-request",
+      entityId: "id",
+      rowClick: true,
     },
   ],
   access: MY_REQUESTS_ACCESS,
 };
+
+// The reporter's side of one request: the conversation, with the field to write back under it.
+const myRequestScreen: ProjectionDetailScreenDefinition = {
+  id: "my-request",
+  type: "projectionDetail",
+  dormant: true,
+  query: HelpdeskQueries.myRequest,
+  listScreenId: "report-page",
+  header: {
+    title: "subject",
+    subtitle: [
+      {
+        field: "kind",
+        format: { format: "enumOption", keyPrefix: `${REQUEST_FIELD}:kind:option:` },
+      },
+      {
+        field: "createdAt",
+        format: { format: "timestamp", dateStyle: "medium", timeStyle: "short" },
+      },
+    ],
+    status: "status",
+    statusFormat: { format: "enumOption", keyPrefix: `${REQUEST_FIELD}:status:option:` },
+    statusTones: requestStatusTones,
+  },
+  fieldLabels: {},
+  layout: {
+    sections: [
+      {
+        kind: "relatedList",
+        readOnly: true,
+        title: `${HELPDESK_FEATURE}:my-request.thread`,
+        query: HelpdeskQueries.myThread,
+        display: "history",
+        titleField: "author",
+        metaField: "sentAt",
+        valueField: "message",
+        columns: ["author", "sentAt", "message"],
+      },
+      {
+        kind: "writeForm",
+        description: `${HELPDESK_FEATURE}:write-back.description`,
+        handler: HelpdeskHandlers.writeBack,
+        uploadScreen: HelpdeskScreens.writeBack,
+        fieldDefs: {
+          requestId: { type: "text", required: true },
+          message: { type: "longText", required: true },
+          [HELPDESK_UPLOAD_FIELD]: attachmentsField(),
+        },
+        fields: [{ field: "requestId", visible: false }, "message", HELPDESK_UPLOAD_FIELD],
+        submitLabel: `${HELPDESK_FEATURE}:write-back.submit`,
+      },
+    ],
+  },
+  access: MY_REQUESTS_ACCESS,
+};
+
+function createReportPage(): DashboardScreenDefinition {
+  return {
+    id: "report-page",
+    type: "dashboard",
+    dormant: true,
+    layout: "main-side",
+    showTitle: true,
+    showUpdatedAt: false,
+    panels: [
+      { kind: "screen", id: "report", screen: "report", chromeless: true },
+      {
+        kind: "screen",
+        id: "mine",
+        screen: "my-requests",
+        label: `screen:my-requests.title`,
+        column: "side",
+        chromeless: true,
+      },
+    ],
+    access: REPORT_ACCESS,
+  };
+}
 
 const requestListScreen: EntityListScreenDefinition = {
   id: "request-list",
@@ -406,6 +501,11 @@ function createRequestDetailScreen(
               label: `${HELPDESK_FEATURE}:entity:helpdesk-reply:field:message`,
               multiline: true,
             },
+            {
+              field: "fileIds",
+              label: `${HELPDESK_FEATURE}:detail.attachments`,
+              renderer: { format: "file" },
+            },
           ],
         },
         {
@@ -582,8 +682,11 @@ export function createHelpdeskScreens(
   settings: HelpdeskSettings,
 ): readonly ScreenDefinition[] {
   return [
-    createReportScreen(opts, settings),
+    createReportScreen(settings),
+    createReportPage(),
     myRequestsScreen,
+    myRequestScreen,
+    writeBackScreen,
     requestListScreen,
     createRequestDetailScreen(opts, settings),
     createReplyScreen("reply", `${HELPDESK_FEATURE}:reply.summary.in-app`),

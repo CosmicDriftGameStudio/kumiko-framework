@@ -57,7 +57,7 @@ describe("makePublicDeletionGate", () => {
         <div data-testid="app">APP</div>
       </Gate>,
     );
-    ui.getByText(/Request account deletion/);
+    ui.getByText(/Delete your account/);
     expect(ui.queryByTestId("app")).toBeNull();
   });
 
@@ -69,7 +69,7 @@ describe("makePublicDeletionGate", () => {
         <div data-testid="app">APP</div>
       </Gate>,
     );
-    ui.getByText(/Confirm account deletion/);
+    ui.getByText(/Really delete your account/);
     expect(ui.queryByTestId("app")).toBeNull();
   });
 
@@ -105,7 +105,7 @@ describe("makePublicDeletionGate", () => {
       </Gate>,
     );
     ui.getByTestId("app");
-    expect(ui.queryByText(/Request account deletion/)).toBeNull();
+    expect(ui.queryByText(/Delete your account/)).toBeNull();
   });
 
   test("custom shell wraps the matched screen", () => {
@@ -120,6 +120,6 @@ describe("makePublicDeletionGate", () => {
       </Gate>,
     );
     const shell = ui.getByTestId("shell");
-    within(shell).getByText(/Request account deletion/);
+    within(shell).getByText(/Delete your account/);
   });
 });

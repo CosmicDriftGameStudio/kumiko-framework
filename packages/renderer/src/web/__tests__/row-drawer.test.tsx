@@ -109,7 +109,8 @@ describe("rowActions kind:'drawer'", () => {
       rowActions: [addNote],
     });
     const groups = [{ key: "open", count: 1, measures: [] }];
-    const page = { rows: [{ ...alpha, status: "open" }], nextCursor: null, total: 1 };
+    // More rows than one page holds: a short list offers no filters.
+    const page = { rows: [{ ...alpha, status: "open" }], nextCursor: "next", total: 60 };
     await openTasks(list, {
       entity,
       screens: [noteForm],

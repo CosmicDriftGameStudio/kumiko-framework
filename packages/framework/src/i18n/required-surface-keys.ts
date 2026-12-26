@@ -278,6 +278,11 @@ function pushDashboardPanelKeys(out: Set<string>, panel: DashboardPanelDefinitio
   // skip: custom panels translate themselves, so no key is collected here
   if (panel.kind === "custom") return;
   pushKey(out, panel.label);
+  if (panel.kind === "screen") {
+    pushKey(out, panel.collapsed?.actionLabel);
+    pushKey(out, panel.collapsed?.hint);
+    pushKey(out, panel.collapsed?.wayLabel);
+  }
   if (panel.kind === "chart" || panel.kind === "stat-group" || panel.kind === "list") {
     pushKey(out, panel.subtitle);
   }

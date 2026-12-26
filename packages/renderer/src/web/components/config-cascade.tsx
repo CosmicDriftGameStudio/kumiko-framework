@@ -15,7 +15,6 @@ import {
 import { usePrimitives, useTranslation } from "../../index.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip.tsx";
 
 const ORIGIN_CLASS_NAME: Readonly<Record<OriginTone, string>> = {
   own: "text-status-active",
@@ -91,46 +90,30 @@ export function ConfigCascadeView({
       </ul>
     ) : null;
 
+  // Settings forms speak up only when there is something to know: a value that differs from the
+  // default (with the way back), or a required one that is missing.
   if (compact) {
+    const differsFromDefault =
+      hasOverride &&
+      !reading.isClearedOverride &&
+      reading.fallbackLevel?.value !== reading.active?.level.value;
+    if (!differsFromDefault && !(reading.isUnset && required)) return null;
     return (
-      <div className="flex flex-col gap-1 text-xs" data-testid="config-cascade">
-        <div className="flex items-center gap-1">
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  data-testid="config-cascade-origin"
-                  onClick={showsLevels ? () => setExpanded((v) => !v) : undefined}
-                  {...(showsLevels && {
-                    "aria-expanded": expanded,
-                    ...(expanded && { "aria-controls": panelId }),
-                  })}
-                  className={cn(
-                    "inline-flex size-5 items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    showsLevels ? "cursor-pointer" : "cursor-help",
-                    originClassName,
-                  )}
-                >
-                  <Icon name="info" className="size-3.5" />
-                  {showsLevels && (
-                    <span className="sr-only">
-                      {t(
-                        expanded
-                          ? "kumiko.config.cascade.hideLevels"
-                          : "kumiko.config.cascade.showLevels",
-                      )}
-                    </span>
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{origin.text}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <span className="sr-only">{origin.text}</span>
-          {resetButton}
-        </div>
-        {levelsPanel}
+      <div
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+        data-testid="config-cascade"
+      >
+        <span className={originClassName}>{origin.text}</span>
+        {differsFromDefault && onReset !== undefined && qualifiedKey !== undefined && (
+          <Button
+            variant="link"
+            onClick={() => onReset(qualifiedKey, screenScope)}
+            testId="config-cascade-reset"
+            className="text-xs"
+          >
+            {resetLabel}
+          </Button>
+        )}
       </div>
     );
   }

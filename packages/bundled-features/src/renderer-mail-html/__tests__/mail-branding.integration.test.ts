@@ -163,9 +163,14 @@ describe("a mail with the tenant's config", () => {
 
 // Mails the platform sends itself run under the system tenant.
 describe("the platform brand", () => {
-  const platform = { title: "Plattform Status", accentColor: "#7a3cff" };
+  const platform = {
+    title: "Plattform Status",
+    accentColor: "#7a3cff",
+    logoUrl: "https://plattform.example/logo.png",
+  };
+  const defaultAccentColor = "#a3195b";
   const { as, inSystemTenant, stack, plugin, contextFor, configure, renderDraft } = mailSuite({
-    branded: { platformBrand: platform },
+    branded: { platformBrand: platform, defaultAccentColor },
   });
   const systemTenantId = inSystemTenant.user.tenantId;
   const systemAdmin = as({ ...inSystemTenant.user, roles: ["TenantAdmin"] }).user;
@@ -179,17 +184,17 @@ describe("the platform brand", () => {
     return { html, chrome };
   }
 
-  test("gives title and accent to the system tenant's tile, button and pages", async () => {
+  test("gives title, logo and accent to the system tenant's brand row, button and pages", async () => {
     const { html, chrome } = await lookOf(systemTenantId);
     expect(html).toContain(`>${platform.title}</span>`);
-    expect(html).toContain(`background:${platform.accentColor};color:#ffffff`);
-    expect(html).toContain(">P</span>");
+    expect(html).toContain(`<img src="${platform.logoUrl}"`);
     expect(html).toMatch(
       new RegExp(`background-color:${platform.accentColor};color:#ffffff[^>]*>Los`),
     );
     expect(chrome).toMatchObject({
       tenantName: platform.title,
       accentColor: platform.accentColor,
+      logoUrl: platform.logoUrl,
     });
   });
 
@@ -198,8 +203,9 @@ describe("the platform brand", () => {
     expect(html).toContain(">Los</a>");
     expect(html).not.toContain(platform.title);
     expect(html).not.toContain(platform.accentColor);
+    expect(html).not.toContain(platform.logoUrl);
     expect(chrome?.tenantName).toBe("");
-    expect(chrome?.accentColor).toBeUndefined();
+    expect(chrome?.accentColor).toBe(defaultAccentColor);
   });
 
   test.each([
@@ -229,7 +235,9 @@ describe("the platform brand", () => {
     test("gives way to it", async () => {
       const { html, chrome } = await lookOf(systemTenantId);
       expect(html).toContain(`>${stored.title}</span>`);
-      expect(html).toContain(`background:${stored.accentColor};color:#ffffff`);
+      expect(html).toMatch(
+        new RegExp(`background-color:${stored.accentColor};color:#ffffff[^>]*>Los`),
+      );
       expect(html).not.toContain(platform.title);
       expect(html).not.toContain(platform.accentColor);
       expect(chrome).toMatchObject({ tenantName: stored.title, accentColor: stored.accentColor });

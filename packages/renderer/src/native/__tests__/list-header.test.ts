@@ -29,9 +29,18 @@ describe("splitCreateAction", () => {
     expect(byIcon.create?.label).toBe("enroll");
   });
 
-  test("a primary action that creates nothing stays in the toolbar", () => {
+  test("a primary action that creates nothing is lifted too, without a plus", () => {
     const { create, rest } = splitCreateAction(
       toolbarActionNode({ id: "export", style: "primary" }),
+    );
+    expect(create?.label).toBe("export");
+    expect(create?.plus).toBe(false);
+    expect(rest).toStrictEqual([]);
+  });
+
+  test("an action that asks for confirmation stays in the toolbar", () => {
+    const { create, rest } = splitCreateAction(
+      toolbarActionNode({ id: "purge", style: "primary", confirm: "Sure?" }),
     );
     expect(create).toBeUndefined();
     expect(rest).toHaveLength(1);
@@ -90,6 +99,27 @@ describe("listHeaderButtonsOf", () => {
     const button = filterButton({});
     expect(button?.menu).toHaveLength(1);
     expect(button?.opensPopover).toBeUndefined();
+  });
+
+  test("a list too short to filter has no filter button", () => {
+    expect(
+      listHeaderButtonsOf({
+        foldsFilter: false,
+        withoutFilter: true,
+        props: {
+          columns: [],
+          rows: [],
+          filterFacets: [typeFacet],
+          onFilterChange: () => {},
+        },
+        menuActions: [],
+        t: (key) => key,
+        reportFailure: () => {},
+        sfSymbolFor: undefined,
+        startSelect: undefined,
+        openFilterSheet: () => {},
+      }),
+    ).toEqual([]);
   });
 
   test("a folded filter sits in the more menu until it is in use", () => {

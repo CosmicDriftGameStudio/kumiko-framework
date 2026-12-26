@@ -41,12 +41,14 @@ export interface ReadinessNavOptions {
 export interface ReadinessFeatureOptions {
   // Without a nav entry the system-check screen stays dormant; apps link it themselves.
   readonly nav?: ReadinessNavOptions;
+  // Qualified probe names (e.g. of infrastructure a customer cannot act on) left out of tenant runs.
+  readonly hiddenProbes?: readonly string[];
 }
 
 const DEFAULT_NAV_ORDER = 90;
 
 export function createReadinessFeature(options: ReadinessFeatureOptions = {}) {
-  const { nav } = options;
+  const { nav, hiddenProbes = [] } = options;
   return defineFeature(
     "readiness",
     (r) => {
@@ -75,7 +77,7 @@ export function createReadinessFeature(options: ReadinessFeatureOptions = {}) {
           grants: ["systemIdentity"],
         },
         // Inline so the feature-AST reader can parse the job; the logic lives in run-probes-job.ts.
-        handler: (payload, ctx) => runProbesJob(payload, ctx),
+        handler: (payload, ctx) => runProbesJob(payload, ctx, hiddenProbes),
       });
       registerBuiltInProbes(r);
       r.bootCheck(({ features }) => validateProbeTranslations(features));
@@ -122,6 +124,7 @@ export function createReadinessFeature(options: ReadinessFeatureOptions = {}) {
         navParent: nav?.parent ?? "",
         navWorkspaces: nav?.workspaces?.join(",") ?? "",
         navAdminArea: nav?.adminArea ?? "",
+        hiddenProbes: hiddenProbes.join(","),
       },
     },
   );

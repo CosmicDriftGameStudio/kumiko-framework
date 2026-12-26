@@ -61,13 +61,15 @@ export function computeWriteFormSectionViewModel<TValues extends Readonly<Record
   const innerFields = innerSection?.kind === "fields" ? innerSection.fields : [];
   // A handler saving the file through the host entity's executor only binds uploads stored as that
   // entity's field, so the hints name it instead of the pseudo-entity.
-  const { uploadEntity } = sectionSpec;
-  const fields =
-    uploadEntity === undefined
-      ? innerFields
-      : innerFields.map((field) =>
-          field.entityType === undefined ? field : { ...field, entityType: uploadEntity },
-        );
+  const { uploadEntity, uploadScreen } = sectionSpec;
+  const fields = innerFields.map((field) => {
+    if (field.entityType === undefined) return field;
+    if (uploadScreen !== undefined) {
+      const { entityType: _type, entityId: _id, ...unbound } = field;
+      return { ...unbound, uploadActionForm: uploadScreen };
+    }
+    return uploadEntity === undefined ? field : { ...field, entityType: uploadEntity };
+  });
   return {
     kind: "writeForm" as const,
     ...translatedProps(sectionSpec, ["title", "description", "descriptionNarrow"], translate),

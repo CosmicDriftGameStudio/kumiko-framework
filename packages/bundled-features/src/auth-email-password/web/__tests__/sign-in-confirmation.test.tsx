@@ -91,7 +91,7 @@ async function openConfirmation(gateOptions: SessionAuthGateOptions = {}): Promi
 
 function confirmWithPassword(): void {
   fillIn(/^Password/, "pw-1234567");
-  clickButton("Confirm");
+  clickButton("Confirm and continue");
 }
 
 const closeWindow = () => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
@@ -104,7 +104,7 @@ describe("the window asks for the way the person signed in with", () => {
     await openConfirmation();
 
     expect(screen.getAllByText("Confirm it is you").length).toBeGreaterThan(0);
-    screen.getByText(/Signed in as u@example\.com/);
+    screen.getByText(/signed in as u@example\.com/);
     expect(screen.queryByLabelText(/^Email/)).toBeNull();
     expect(screen.queryByText(/sign up|forgot/i)).toBeNull();
     expect(fieldValue("draft")).toBe("half typed");
@@ -163,16 +163,28 @@ describe("the window asks for the way the person signed in with", () => {
     expect(screen.queryByRole("button", { name: "Use a different address" })).toBeNull();
   });
 
-  test("unknown: the password, and another way is one quiet link away", async () => {
+  test("unknown: the password, and the only other way is named right away", async () => {
     lastSignInMethod = undefined;
     await openConfirmation({ loginScreenProps: { loginMethods: ["password", "code"] } });
 
     screen.getByLabelText(/^Password/);
-    clickButton("Sign in another way");
+    expect(screen.queryByRole("button", { name: "Sign in another way" })).toBeNull();
     clickButton("Email me a sign-in code");
 
     await screen.findByLabelText(/^Code/);
     expect(screen.queryByLabelText(/^Password/)).toBeNull();
+  });
+
+  test("two other ways stay behind one link", async () => {
+    await openConfirmation({
+      loginScreenProps: { passkey: true, loginMethods: ["password", "code"] },
+    });
+
+    expect(screen.queryByRole("button", { name: "Email me a sign-in code" })).toBeNull();
+    clickButton("Sign in another way");
+
+    screen.getByRole("button", { name: "Confirm with passkey" });
+    screen.getByRole("button", { name: "Email me a sign-in code" });
   });
 
   test("an external loginUrl neither replaces the window nor redirects", async () => {

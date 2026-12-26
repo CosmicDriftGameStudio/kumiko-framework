@@ -43,6 +43,7 @@ function logScreen(roles: readonly string[]): ProjectionListScreenDefinition {
     defaultSort: { field: "createdAt", dir: "desc" },
     searchable: true,
     searchPlaceholder: i18nKey("delivery.log.search"),
+    notice: { text: i18nKey("delivery.log.notice"), tone: "info" },
     table: { columnPicker: true },
     facets: [
       {

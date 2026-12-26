@@ -6,7 +6,7 @@ import { ColumnRenderersProvider } from "../../app/column-renderers.tsx";
 import { type EditFieldViewModel, EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { PrimitivesProvider } from "../../primitives.tsx";
-import { createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
 import { FieldRendererOutput, readOnlyDisplayText } from "../render-field-read-only.tsx";
 import {
   type FieldOverrides,
@@ -50,6 +50,25 @@ describe("read-only contact formats", () => {
   });
 });
 
+test("a select fed by a query shows the label of its value, not the stored id", async () => {
+  const dispatcher = createMockDispatcher({
+    query: async () => ({
+      isSuccess: true,
+      data: { rows: [{ value: "id-1", label: "Deploy bot" }] },
+    }),
+  });
+  showReadOnly(
+    {
+      type: "select",
+      value: "id-1",
+      selectOptionsQuery: { query: "shop:query:bots", payload: {} },
+    },
+    { valueDisplay: "text", dispatcher },
+  );
+  await screen.findByText("Deploy bot");
+  expect(screen.queryByText("id-1")).toBeNull();
+});
+
 describe("read-only text per field type", () => {
   const day = { type: "date", value: "2024-03-05" };
   const noon = { type: "timestamp", value: "2024-03-05T12:00:00Z" };
@@ -80,6 +99,17 @@ describe("read-only text per field type", () => {
   test.each([day, noon])("dateLocale wins over the app locale: %o", (field) => {
     const german = textOf({ ...field, dateLocale: "de-DE" });
     expect(german).not.toBe(textOf(field));
+  });
+
+  test("prefix and suffix stay beside the value, an empty value shows neither", () => {
+    const address = { prefix: "https://", suffix: { field: "domain" } } as const;
+    const shown = (field: FieldOverrides) =>
+      showReadOnly(field, { valueDisplay: "text", row: { domain: ".example.org" } }).texts.find(
+        (text) => text.testId === "field-value-title",
+      )?.children;
+    expect(shown({ ...address, value: "acme" })).toBe("https://acme.example.org");
+    expect(shown({ ...address, value: "" })).toBe(EMPTY_VALUE_PLACEHOLDER);
+    expect(shown({ type: "number", suffix: "days", value: 3 })).toBe("3 days");
   });
 
   test("a German date is written with a leading zero", () => {

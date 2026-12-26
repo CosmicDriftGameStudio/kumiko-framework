@@ -36,11 +36,13 @@ const BASE_COLUMNS: readonly ListColumnSpec[] = [
   },
   {
     field: "kindGroup",
+    onlyWhenDiffering: true,
     label: i18nKey("documentDesigner.col.kind"),
     renderer: cell(DocumentDesignerCells.kind, optionTextOf("documentDesigner.kind.")),
   },
   {
     field: "origin",
+    onlyWhenDiffering: true,
     label: i18nKey("documentDesigner.col.origin"),
     renderer: cell(DocumentDesignerCells.origin, optionTextOf("documentDesigner.source.")),
   },
@@ -55,19 +57,22 @@ const BASE_COLUMNS: readonly ListColumnSpec[] = [
     label: i18nKey("documentDesigner.col.status"),
     renderer: cell(DocumentDesignerCells.status, optionTextOf("documentDesigner.status.")),
   },
-  {
-    field: "usedBy",
-    label: i18nKey("documentDesigner.col.usedBy"),
-    hideOnNarrow: true,
-    renderer: cell(DocumentDesignerCells.usedBy),
-  },
-  {
-    field: "modifiedAt",
-    label: i18nKey("documentDesigner.col.modifiedAt"),
-    hideOnNarrow: true,
-    renderer: cell(DocumentDesignerCells.modifiedAt),
-  },
 ];
+
+const USED_BY_COLUMN: ListColumnSpec = {
+  field: "usedBy",
+  onlyWhenDiffering: true,
+  label: i18nKey("documentDesigner.col.usedBy"),
+  hideOnNarrow: true,
+  renderer: cell(DocumentDesignerCells.usedBy),
+};
+
+const MODIFIED_AT_COLUMN: ListColumnSpec = {
+  field: "modifiedAt",
+  label: i18nKey("documentDesigner.col.modifiedAt"),
+  hideOnNarrow: true,
+  renderer: cell(DocumentDesignerCells.modifiedAt),
+};
 
 const OVERRIDDEN_BY_COLUMN: ListColumnSpec = {
   field: "overriddenBy",
@@ -78,7 +83,10 @@ const OVERRIDDEN_BY_COLUMN: ListColumnSpec = {
 };
 
 export function templateColumns(options: { readonly platform: boolean }): ListColumnSpec[] {
-  return options.platform ? [...BASE_COLUMNS, OVERRIDDEN_BY_COLUMN] : [...BASE_COLUMNS];
+  // Next to the customisations the uses would squeeze the titles; the customisations drawer lists them.
+  const uses = options.platform ? [] : [USED_BY_COLUMN];
+  const customisations = options.platform ? [OVERRIDDEN_BY_COLUMN] : [];
+  return [...BASE_COLUMNS, ...uses, MODIFIED_AT_COLUMN, ...customisations];
 }
 
 export const TEMPLATE_FACETS: readonly ListFacetSpec[] = [

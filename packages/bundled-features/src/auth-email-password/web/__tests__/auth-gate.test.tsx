@@ -268,7 +268,7 @@ describe("auth gate with loginUrl", () => {
       "https://example.com/login?next=%2Fa%2Fsettings%3Ftab%3D2",
     );
     expect(screen.queryByTestId("protected")).toBeNull();
-    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    expect(screen.queryByLabelText(/password/i, { selector: "input" })).toBeNull();
   });
 
   test("a function loginUrl gets the active locale and the current path", async () => {
@@ -295,14 +295,14 @@ describe("auth gate with loginUrl", () => {
 
       await settle();
       expect(pageLoads.replace).not.toHaveBeenCalled();
-      screen.getByLabelText(/password/i);
+      screen.getByLabelText(/password/i, { selector: "input" });
     },
   );
 
   test("without loginUrl the built-in login screen renders and nothing navigates", async () => {
     visitSignedOut("/");
 
-    await screen.findByLabelText(/password/i);
+    await screen.findByLabelText(/password/i, { selector: "input" });
     expect(pageLoads.replace).not.toHaveBeenCalled();
   });
 
@@ -326,7 +326,7 @@ describe("auth gate with loginUrl", () => {
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
     visitSignedOut("/a/settings", { loginUrl: () => "javascript:alert(1)" });
 
-    await screen.findByLabelText(/password/i);
+    await screen.findByLabelText(/password/i, { selector: "input" });
     expect(pageLoads.replace).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
@@ -475,7 +475,7 @@ describe("the server ended the session", () => {
   test("a visitor who was never signed in sees no hint", async () => {
     backend.signedIn = false;
     const endSession = renderWithSignal(protectedChild);
-    await screen.findByLabelText(/password/i);
+    await screen.findByLabelText(/password/i, { selector: "input" });
 
     endSession();
 

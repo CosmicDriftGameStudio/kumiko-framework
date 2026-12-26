@@ -1,3 +1,4 @@
+import { handlerHeading, slugify } from "./anchors.ts";
 import type { ApiDocsHandler } from "./model.ts";
 import { examplePayload } from "./schema-fields.ts";
 
@@ -18,9 +19,20 @@ function shellSingleQuoted(text: string): string {
 }
 
 export function curlExample(handler: ApiDocsHandler, baseUrl: string): string {
-  const body = JSON.stringify({ type: handler.qn, payload: requestPayload(handler) }, null, 2);
+  const requestId =
+    handler.example?.request.body.requestId ?? `${slugify(handlerHeading(handler.qn))}-1`;
+  const body = JSON.stringify(
+    {
+      type: handler.qn,
+      ...(handler.kind === "write" && { requestId }),
+      payload: requestPayload(handler),
+    },
+    null,
+    2,
+  );
   return [
-    `curl -X POST ${baseUrl}${endpointOf(handler)} \\`,
+    "curl -X POST \\",
+    `  ${baseUrl}${endpointOf(handler)} \\`,
     `  -H "Authorization: Bearer $API_TOKEN" \\`,
     `  -H "Content-Type: application/json" \\`,
     `  -d ${shellSingleQuoted(body)}`,

@@ -29,6 +29,7 @@ function bodyFor(locale: string): string {
     intro: text("intro"),
     expiry: text("expiry"),
     ignore: text("ignore"),
+    account: mailT(locale, "mail.account", { email: "{accountEmail}" }),
     link: {
       text: text("linkText"),
       label: text("linkLabel"),
@@ -93,6 +94,7 @@ export async function dispatchLoginCodeMail(
       code: params.code,
       codeGrouped: groupMailCode(params.code),
       validFor,
+      accountEmail: params.email,
       ...(pageUrl !== undefined && { actionUrl: loginCodeLink(pageUrl, params) }),
     },
     locale,

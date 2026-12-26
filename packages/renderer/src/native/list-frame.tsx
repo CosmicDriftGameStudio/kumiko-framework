@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTranslation } from "../i18n.tsx";
 import { aboveFabBottom, NativeFab } from "./fab.tsx";
 import { type CreateAction, createLabelOf, runCreateAction } from "./list-header.tsx";
 import { useReportRowFailure } from "./row-actions.ts";
@@ -59,6 +60,7 @@ export function ListFrame({
   inListBar,
   selecting,
   create,
+  scrolled,
   toolbar,
   notice,
   children,
@@ -67,6 +69,8 @@ export function ListFrame({
   readonly inListBar: SelectionBarModel | undefined;
   readonly selecting: boolean;
   readonly create: CreateAction | undefined;
+  /** The floating button shrinks to its symbol, so it covers less of the rows. */
+  readonly scrolled?: boolean;
   /** iOS select mode: the bar whose actions the toolbar at the foot shows. */
   readonly toolbar?: SelectionBarModel | undefined;
   /** Hidden in select mode, whose bar takes the foot of the list. */
@@ -74,6 +78,7 @@ export function ListFrame({
   readonly children: ReactNode;
 }): ReactNode {
   const reportFailure = useReportRowFailure();
+  const t = useTranslation();
   // iOS lists put create in the navigation bar (useScreenListHeader); a floating button would repeat it under the search.
   const showFab = Platform.OS === "android" && create !== undefined && !selecting;
   const floatingNotice =
@@ -98,15 +103,20 @@ export function ListFrame({
         {floatingNotice}
         {showFab ? (
           <NativeFab
-            label={createLabelOf(create)}
-            targets={[
-              {
-                key: "create",
-                label: create.label,
-                disabled: create.disabled,
-                onPress: () => runCreateAction(create, reportFailure),
-              },
-            ]}
+            label={
+              create.more === undefined ? createLabelOf(create) : t("kumiko.native.home.create")
+            }
+            compact={scrolled}
+            targets={[create, ...(create.more ?? [])].map((action, index) => ({
+              key: index === 0 ? "create" : `create-${index}`,
+              label: action.label,
+              // A single button already speaks its reason with the label.
+              subtitle: create.more === undefined ? undefined : action.disabledReason,
+              disabled: action.disabled,
+              iconKey: action.iconKey,
+              plus: action.plus,
+              onPress: () => runCreateAction(action, reportFailure),
+            }))}
           />
         ) : null}
       </View>

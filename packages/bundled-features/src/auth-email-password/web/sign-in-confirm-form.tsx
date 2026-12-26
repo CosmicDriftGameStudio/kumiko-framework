@@ -137,7 +137,19 @@ function OtherWays({
   const t = useTranslation();
   const { Button } = usePrimitives();
   const [open, setOpen] = useState(false);
-  if (ways.length === 0) return null;
+  const [firstWay] = ways;
+  if (firstWay === undefined) return null;
+  // A single alternative is named right away, a menu with one entry would only add a click.
+  if (ways.length === 1) {
+    const insteadLabels: Readonly<Record<SignInMethod, string>> = {
+      passkey: t("auth.confirm.passkeyInstead"),
+      password: t("auth.login.codeUsePassword"),
+      code: t("auth.login.codeStart"),
+    };
+    return (
+      <AuthTextAction onClick={() => onChoose(firstWay)}>{insteadLabels[firstWay]}</AuthTextAction>
+    );
+  }
   if (!open) {
     return (
       <AuthTextAction onClick={() => setOpen(true)}>{t("auth.confirm.otherWay")}</AuthTextAction>

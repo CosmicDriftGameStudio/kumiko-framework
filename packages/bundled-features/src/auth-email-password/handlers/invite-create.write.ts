@@ -24,6 +24,7 @@ import {
   assignableAppRolesOf,
   defineWriteHandler,
   type HandlerContext,
+  type Registry,
   type SessionUser,
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -36,14 +37,19 @@ import {
 import { isValidLocaleTag } from "@cosmicdrift/kumiko-framework/i18n";
 import type { PayloadRateLimitOption, RateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
-import { resolveHandlerMailLocale } from "../../shared/index.ts";
-// kumiko-lint-ignore cross-feature-import invite flow lives in auth-email-password (Magic-Link-Pattern); DB-row owner is the tenant feature
+import {
+  type InviteSender,
+  inviteRoleNameKey,
+  resolveHandlerMailLocale,
+} from "../../shared/index.ts";
 import {
   INVITATION_STATUS,
+  TenantQueries,
   tenantInvitationEntity,
   tenantInvitationsTable,
-} from "../../tenant/invitation-table.ts";
+} from "../../tenant/index.ts";
 // kumiko-lint-ignore cross-feature-import membership version read is owned by the tenant feature
 import { membershipVersionOf } from "../../tenant/invited-membership.ts";
 // kumiko-lint-ignore cross-feature-import membership-role validation owned by tenant-feature
@@ -56,7 +62,7 @@ import {
 // kumiko-lint-ignore cross-feature-import invitee lookup by email reads the user row
 import { userTable } from "../../user/schema/user.ts";
 // kumiko-lint-ignore cross-feature-import global-role options are owned by the user feature
-import { GLOBAL_ROLE_OPTIONS, type GlobalRole } from "../../user/web/constants.ts";
+import { GLOBAL_ROLE_OPTIONS, type GlobalRole, UserQueries } from "../../user/web/constants.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
 import { inviteAlreadyAccepted } from "../errors.ts";
 import { invalidateExistingInviteToken, storeInviteToken } from "../invite-token-store.ts";
@@ -199,6 +205,41 @@ async function currentMembershipVersion(
   return membershipVersionOf(ctx.db, tenantId, user.id);
 }
 
+// The mail goes to an address the inviter picked and carries the operator's brand: a name like
+// "Locked, see evil.example" must not become a link there. Mail programs link bare domains.
+export function nameWithoutAutolinks(name: string): string {
+  return name.replace(/([.:@/])(?=\S)/g, "$1\u200b");
+}
+
+// Read as the inviter: both queries only ever answer about the caller. A provisioning (system)
+// caller has no user record, so its mail names the company alone.
+async function readInviteSender(ctx: HandlerContext): Promise<InviteSender> {
+  const [me, tenant] = await Promise.all([
+    ctx.dispatch.query(UserQueries.me, {}),
+    ctx.dispatch.query(TenantQueries.me, {}),
+  ]);
+  const inviterName = isPlainObject(me) ? me["displayName"] : undefined;
+  const companyName = isPlainObject(tenant) ? tenant["name"] : undefined;
+  return {
+    ...(typeof inviterName === "string" &&
+      inviterName !== "" && { inviterName: nameWithoutAutolinks(inviterName) }),
+    ...(typeof companyName === "string" &&
+      companyName !== "" && { companyName: nameWithoutAutolinks(companyName) }),
+  };
+}
+
+// Same lookup the client does for the member list: the raw keys of every mounted feature,
+// so app roles and locale packs count.
+function translatedRoleName(registry: Registry, role: string, locale: string): string | undefined {
+  const key = inviteRoleNameKey(role);
+  const language = locale.split("-")[0] ?? locale;
+  for (const feature of [...registry.features.values()].reverse()) {
+    const text = feature.translations?.[key]?.[language];
+    if (typeof text === "string") return text;
+  }
+  return undefined;
+}
+
 async function issueInvitation(
   opts: InviteCreateOptions,
   ttlSeconds: number,
@@ -279,6 +320,7 @@ async function issueInvitation(
   await storeInviteToken(ctx.services.redis, { invitationId, token, ttlSeconds });
 
   const locale = request.locale ?? resolveHandlerMailLocale(ctx, opts.locale);
+  const sender = await readInviteSender(ctx);
 
   await dispatchMagicLinkMail(
     ctx.notify,
@@ -295,6 +337,8 @@ async function issueInvitation(
       issuedAt: issuedAt.toString(),
       timeZone: ctx.tz.user,
       role: request.role,
+      roleName: (mailLocale) => translatedRoleName(ctx.registry, request.role, mailLocale),
+      ...sender,
       ...(opts.appName !== undefined && { appName: opts.appName }),
       locale,
     },

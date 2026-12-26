@@ -11,7 +11,7 @@ const { androidBarOptionsOf } = await import("../android-header.tsx");
 const { CollapsingTitleContext } = await import("../collapsing-title.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { useHeaderBridge } = await import("../header-bridge.ts");
-const { LARGE_TITLE_HEIGHT } = await import("../header-spec.ts");
+const { doneButtonSpec, LARGE_TITLE_HEIGHT } = await import("../header-spec.ts");
 const { COLORS } = await import("../palette.ts");
 const { largeTitleOptions, ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
@@ -134,10 +134,11 @@ describe("the collapsing title in the bar", () => {
     expect(options.headerStyle).toEqual({ backgroundColor: "#abcdef" });
   });
 
-  test("a bar without a large title keeps the system title and the page's fill", () => {
+  test("a bar without a large title keeps the page's fill and names the page on up to two lines", () => {
     const options = androidBarOptionsOf({}, latest);
-    expect(options.headerTitle).toBeUndefined();
     expect(options.headerStyle).toBeUndefined();
+    render(<BarTitle options={options} />);
+    expect(screen.getByTestId("bar-title").textContent).toBe("Titel");
   });
 });
 
@@ -227,6 +228,19 @@ describe("a list's filter and more menus in the app bar", () => {
     fireEvent.click(screen.getByTestId("bar-more"));
     fireEvent.click(screen.getByText("A-Z"));
     expect(picked).toEqual(["sort:a"]);
+  });
+
+  test("the button that ends a mode is drawn with its word and keeps the back arrow", () => {
+    const pressed: string[] = [];
+    const { headerLeft, headerRight } = androidBarOptionsOf(
+      { buttons: [doneButtonSpec("Done", () => {})] },
+      { pressLatest: (key) => pressed.push(key), closeLatest: () => {} },
+    );
+    if (typeof headerRight !== "function") throw new Error("no bar actions");
+    render(<View>{headerRight({ canGoBack: true })}</View>);
+    fireEvent.click(screen.getByText("Done"));
+    expect(pressed).toEqual(["done"]);
+    expect(headerLeft).toBeUndefined();
   });
 
   test.each([

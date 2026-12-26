@@ -58,6 +58,9 @@ export type DocumentEditorProps = ContentEditorProps & {
   /** Canvas only: renders the toolbar (and its insert panel) into this element instead of above the editor;
    *  null renders none. Lets several region editors share one toolbar that follows the focused one. */
   readonly toolbarHost?: HTMLElement | null;
+  /** Canvas only: keeps bold, italic, link and placeholder above the editor and renders every other
+   *  tool into this element; null renders those others nowhere yet. For short texts such as mails. */
+  readonly blockToolsHost?: HTMLElement | null;
   /** Called with the handle once the editor exists and with null when it is destroyed (unmount or rebuild), so a held handle never outlives its editor. */
   readonly onEditorReady?: (handle: DocumentEditorHandle | null) => void;
   /** PDF body on a canvas paper only: reports the frame the selection is in or on (null otherwise), with controls for a side panel. */

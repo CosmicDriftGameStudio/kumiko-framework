@@ -34,6 +34,16 @@ async function expectTitleFits(page: Page): Promise<void> {
   expect(fits).toBe(true);
 }
 
+// Placeholders, files and settings sit folded away under the text.
+async function openMore(page: Page): Promise<void> {
+  const more = page.getByTestId("mail-more");
+  if ((await more.getAttribute("open")) === null) await more.locator("> summary").click();
+}
+
+async function openPreviewDetails(page: Page): Promise<void> {
+  await page.getByTestId("mail-more-preview").locator("> summary").click();
+}
+
 async function openEditor(page: Page): Promise<void> {
   await loginAs(page, TENANT_ADMIN_EMAIL, TENANT_ADMIN_PASSWORD);
   await page.goto(EDITOR_URL);
@@ -45,13 +55,11 @@ async function openEditor(page: Page): Promise<void> {
 
 test("mail-editor-edit", async ({ page }) => {
   await openEditor(page);
+  await openMore(page);
   // The seeded draft carries the invoice PDF as resource.
   await expect(page.getByTestId("mail-resource-row")).toHaveCount(1);
   await expectTitleFits(page);
-  // The upload scrolled the left rail down; the shot shows it from its top, with one block selected.
-  await page.evaluate(() => {
-    for (const rail of document.querySelectorAll("aside")) rail.scrollTo(0, 0);
-  });
+  // The shot shows the text with one block selected.
   await page.locator("a[data-button]").first().click();
   await expect(page.getByTestId("document-block-options")).toBeVisible();
   await shot(page, "mail-editor-edit");
@@ -59,7 +67,7 @@ test("mail-editor-edit", async ({ page }) => {
 
 test("mail-editor-preview", async ({ page }) => {
   await openEditor(page);
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
+  await openPreviewDetails(page);
   await expect(page.getByTestId("mail-preview-iframe")).toBeVisible();
   await expect(page.getByTestId("mail-preview-checks")).toBeVisible();
   await shot(page, "mail-editor-preview");
@@ -67,7 +75,7 @@ test("mail-editor-preview", async ({ page }) => {
 
 test("mail-editor-preview-mobile", async ({ page }) => {
   await openEditor(page);
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
+  await openPreviewDetails(page);
   await page.getByTestId("mail-preview-width").locator("button").nth(1).click();
   await expect(page.getByTestId("mail-preview-iframe")).toHaveClass(/w-\[375px\]/);
   await shot(page, "mail-editor-preview-mobile");
@@ -75,7 +83,7 @@ test("mail-editor-preview-mobile", async ({ page }) => {
 
 test("mail-editor-preview-text", async ({ page }) => {
   await openEditor(page);
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
+  await openPreviewDetails(page);
   await page.getByTestId("mail-preview-format").locator("button").nth(1).click();
   await expect(page.getByTestId("mail-preview-text")).toBeVisible();
   await shot(page, "mail-editor-preview-text");
@@ -84,6 +92,7 @@ test("mail-editor-preview-text", async ({ page }) => {
 // Nothing is saved: the preview renders the unsaved draft, so the seeded template stays as it is.
 test("mail-editor-chrome-rail", async ({ page }) => {
   await openEditor(page);
+  await openMore(page);
   const chrome = page.getByTestId("mail-editor-chrome");
   await chrome.scrollIntoViewIfNeeded();
   // The seeded draft takes header label and tone from placeholders; the rail names them by label only.
@@ -95,14 +104,14 @@ test("mail-editor-chrome-rail", async ({ page }) => {
   await note.click();
   await page.keyboard.type("Sie erhalten diese Mail, weil Sie Kunde bei uns sind. ");
   await page.getByTestId("mail-placeholder-noticeLabel-insert").click();
-  await expect(page.getByTestId("mail-footer-note")).toContainText("Kennzeichen der Rechnung");
+  // In the text a placeholder reads as its example.
+  await expect(page.getByTestId("mail-footer-note")).toContainText("Neue Rechnung");
   await expect(chrome).not.toContainText("noticeLabel");
   await expect(chrome).not.toContainText("noticeTone");
   await expect(chrome).not.toContainText("{{");
   await chrome.scrollIntoViewIfNeeded();
   await shot(page, "mail-editor-chrome-rail");
 
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
   const preview = page.frameLocator('[data-testid="mail-preview-iframe"]');
   // The example of noticeLabel is an i18n key: the German template previews its German text.
   await expect(preview.getByText("Neue Rechnung").first()).toBeVisible();
@@ -113,6 +122,7 @@ test("mail-editor-chrome-rail", async ({ page }) => {
 
 test("mail-editor-right-rail-fits", async ({ page }) => {
   await openEditor(page);
+  await openMore(page);
   const footerHint = page.locator("#mail-footer-note .is-editor-empty");
   await footerHint.scrollIntoViewIfNeeded();
   // The empty-field hint is a ::before box: it must end inside the field, cut with an ellipsis.
@@ -144,6 +154,7 @@ test("mail-editor-right-rail-fits", async ({ page }) => {
 
 test("mail-editor-resource-row-wraps", async ({ page }) => {
   await openEditor(page);
+  await openMore(page);
   const resourceRow = page.getByTestId("mail-resource-row");
   await resourceRow.scrollIntoViewIfNeeded();
   // The seeded file name has no spaces; it has to wrap inside its row, not run under "Entfernen".
@@ -170,12 +181,12 @@ test("mail-editor-without-mail", async ({ page }) => {
     return route.fulfill({ json: { data: { canSend: false, reason: "no_channel" } } });
   });
   await openEditor(page);
-  await page.getByTestId("mail-mode-switch").getByText("Vorschau", { exact: true }).click();
+  await openPreviewDetails(page);
   const noChannelHint = page.getByText("Test-Mails brauchen den E-Mail-Kanal");
   await expect(noChannelHint).toBeVisible();
   await expect(page.getByTestId("mail-test-send")).toBeDisabled();
   const footerMessage = page.getByTestId("mail-editor-footer-message");
-  await expect(footerMessage).toContainText("Veröffentlichen ist gesperrt");
+  await expect(footerMessage).toContainText("geht „Veröffentlichen“ nicht");
   await expect(footerMessage).not.toContainText("Test-Mail");
   await expect(page.getByTestId("mail-preview-checks")).toBeVisible();
   await noChannelHint.scrollIntoViewIfNeeded();
@@ -184,7 +195,8 @@ test("mail-editor-without-mail", async ({ page }) => {
 
 test("mail-editor-edit-en-missing", async ({ page }) => {
   await openEditor(page);
-  await page.getByTestId("mail-locale-switch").getByText("en", { exact: true }).click();
+  await page.getByTestId("combobox-mail-locale").click();
+  await page.getByTestId("combobox-mail-locale-option-en").click();
   await expect(page.getByTestId("mail-origin-bar")).toHaveAttribute("data-variant", "warn");
   await expectTitleFits(page);
   await shot(page, "mail-editor-edit-en-missing");
@@ -197,7 +209,9 @@ test("mail-editor-draft-beside-active", async ({ page }) => {
   const row = page.getByRole("row").filter({ hasText: "Zahlungserinnerung" });
   await expect(row).toHaveCount(1);
   await row.getByRole("button", { name: "Bearbeiten" }).click();
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("Aktiv");
+  await expect(page.getByTestId("mail-editor-footer-message")).toContainText(
+    "Dieser Text ist live.",
+  );
 
   const subject = page.locator("#mail-subject[contenteditable='true']");
   await expect(subject).toBeVisible();
@@ -205,8 +219,8 @@ test("mail-editor-draft-beside-active", async ({ page }) => {
   await page.keyboard.press("End");
   await page.keyboard.type(" (freundlicher)");
   await page.getByTestId("document-designer-save").click();
-  await expect(page.getByTestId("document-designer-editor-status")).toContainText("Entwurf");
-  await expect(page.getByTestId("document-designer-editor-active-status")).toHaveCount(0);
+  await expect(page.getByTestId("mail-editor-footer-message")).toContainText("Noch nicht live.");
+  await openMore(page);
   await expect(page.getByTestId("mail-origin-bar")).toContainText(
     "Verschickt wird Version 1, dein Entwurf (Version 2) ist noch nicht veröffentlicht.",
   );

@@ -60,15 +60,7 @@ describe("an Android outlined text field", () => {
 function DiscardTrigger(): ReactNode {
   const ask = useDiscardQuestion();
   return (
-    <button
-      type="button"
-      onClick={() =>
-        ask(
-          () => {},
-          () => {},
-        )
-      }
-    >
+    <button type="button" onClick={() => ask(() => {}, { label: "Senden", onPress: () => {} })}>
       ask
     </button>
   );
@@ -86,7 +78,7 @@ describe("the Android discard dialog", () => {
     const surface = screen.getByTestId("android-dialog");
     const lines = Array.from(surface.children).map((child) => child.textContent);
     expect(lines.slice(0, 2)).toEqual(["Changes not saved", "Your changes will be lost."]);
-    for (const name of ["Cancel", "Discard", "Save"]) {
+    for (const name of ["Cancel", "Discard", "Senden"]) {
       expect(screen.getByRole("button", { name }).textContent).toBe(name);
     }
   });

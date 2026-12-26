@@ -120,11 +120,13 @@ export {
 } from "./login-link-store.ts";
 export { createMailLocaleTemplates } from "./mail-locale-templates.ts";
 export {
+  mailButton,
   mailHeading,
   mailParagraph,
   mailParagraphWithLink,
   mailRepeatedRows,
 } from "./mail-template-body.ts";
+export { formatMailWhen, recipientTimeZone } from "./mail-when.ts";
 export { type AuthSessionInput, mintAuthSession } from "./mint-auth-session.ts";
 export { normalizeEmail } from "./normalize-email.ts";
 export {
@@ -212,6 +214,12 @@ export {
 } from "./row-bound-grant.ts";
 export { runInSubTransaction } from "./run-in-sub-transaction.ts";
 export { runInTransactionIfPool } from "./run-in-transaction-if-pool.ts";
+export {
+  mailAccountLine,
+  mailAccountSecurityButton,
+  SECURITY_MAIL_EN,
+  SECURITY_MAIL_VARIABLES,
+} from "./security-mail.ts";
 export { runBestEffort, sendBestEffort } from "./send-best-effort.ts";
 export { registrationLocaleFromRequest, sessionLocaleField } from "./session-locale-field.ts";
 export { sessionTimezoneField } from "./session-timezone-field.ts";
@@ -247,6 +255,7 @@ export {
   stepFailures,
 } from "./stream-tenant-derived-state.ts";
 export type { SystemQueryFn } from "./system-query.ts";
+export { isTenantBoundBlockedHandler } from "./tenant-bound-blocked-handler.ts";
 export {
   registerTenantCreatedSeedHook,
   type TenantCreatedSeedArgs,
@@ -265,4 +274,11 @@ export {
 export { tenantScopedDelete } from "./tenant-scoped-user-data-delete.ts";
 export { type BurnResult, burnToken, unburnToken } from "./token-burn-store.ts";
 export { unprocessable } from "./unprocessable.ts";
+export {
+  INVITE_ROLE_EXPLANATIONS_EN,
+  type InviteSender,
+  inviteIntroPart,
+  inviteRoleNameKey,
+  isExplainedInviteRole,
+} from "./web/invite-roles.ts";
 export { webHost } from "./web-host.ts";

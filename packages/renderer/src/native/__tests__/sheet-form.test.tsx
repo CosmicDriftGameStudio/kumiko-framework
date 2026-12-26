@@ -111,7 +111,7 @@ describe("a form in Android's drawn sheet", () => {
     Platform.OS = originalOs;
   });
 
-  test("has its main action in the sheet's bar, beside a cross that closes", async () => {
+  test("has its main action in the sheet's bar, beside an arrow that leaves", async () => {
     const onSubmit = mock(() => {});
     const onClose = mock(() => {});
     render(
@@ -124,11 +124,11 @@ describe("a form in Android's drawn sheet", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Öffnen" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps the grab bar where there is no cross to close it", () => {
+  test("keeps the grab bar where there is no arrow to leave by", () => {
     render(
       <NativeSheet visible title="Hinweis" onClose={() => {}}>
         {null}

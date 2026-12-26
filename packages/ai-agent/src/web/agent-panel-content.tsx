@@ -26,12 +26,12 @@ function SettingsView({
   readonly model: AgentPanelModel;
   readonly onBackToChat: () => void;
 }) {
-  const { Button, Text } = usePrimitives();
+  const { Button } = usePrimitives();
   const { t, dictation } = model;
   return (
     <div className="flex flex-col gap-3 py-3" data-testid="ai-agent-settings-view">
       <div className="flex items-center justify-between">
-        <Text>{t("ai-agent:ui.settingsSection")}</Text>
+        <span className="font-semibold">{t("ai-agent:ui.settingsSection")}</span>
         <Button type="button" variant="link" onClick={onBackToChat} testId="ai-agent-settings-back">
           {t("ai-agent:ui.settingsBack")}
         </Button>
@@ -121,7 +121,7 @@ function TranscriptBody({ model }: { readonly model: AgentPanelModel }) {
           group={group}
           t={t}
           speech={handsFreeMode.speech}
-          showSentContext={!compact}
+          showSentContext={!compact && !docked}
           compact={compact}
         />
       ))}

@@ -80,21 +80,27 @@ export function useNativeScreenParams(screen: DashboardScreenDefinition): Native
   };
 }
 
+type GatePlaceholder = (verdict: "loading" | "error", retry: () => void) => ReactNode;
+
 function GateQuery({
   visibleWhen,
   gate,
   onVerdict,
+  placeholder,
   children,
 }: {
   readonly visibleWhen: DashboardPanelVisibility;
   readonly gate: VisibilityGate;
   readonly onVerdict: ((verdict: VisibleWhenVerdict) => void) | undefined;
+  readonly placeholder: GatePlaceholder | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const result = useDashboardQuery<Readonly<Record<string, unknown>>>(gate.query, gate.payload);
   const verdict = evalVisibleWhen(visibleWhen, result);
   useEffect(() => onVerdict?.(verdict), [verdict, onVerdict]);
-  return verdict === "visible" ? children : null;
+  if (verdict === "visible") return children;
+  if (verdict === "hidden" || placeholder === undefined) return null;
+  return placeholder(verdict, () => void result.refetch());
 }
 
 /** Hidden while the gate loads, fails or does not match, like the web grid. */
@@ -102,18 +108,26 @@ export function VisibleWhenGate({
   panel,
   screenParams,
   onVerdict,
+  placeholder,
   children,
 }: {
   readonly panel: DashboardPanelDefinition;
   readonly screenParams: ScreenParams;
   /** Lets a caller see the gate's answer while the gated children are not mounted. */
   readonly onVerdict?: ((verdict: VisibleWhenVerdict) => void) | undefined;
+  /** Stands in while the gate loads or after it failed; without it the panel is just absent. */
+  readonly placeholder?: GatePlaceholder | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const gate = panelVisibilityGate(panel, screenParams);
   if (panel.visibleWhen === undefined || gate === undefined) return children;
   return (
-    <GateQuery visibleWhen={panel.visibleWhen} gate={gate} onVerdict={onVerdict}>
+    <GateQuery
+      visibleWhen={panel.visibleWhen}
+      gate={gate}
+      onVerdict={onVerdict}
+      placeholder={placeholder}
+    >
       {children}
     </GateQuery>
   );

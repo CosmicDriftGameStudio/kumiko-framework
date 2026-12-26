@@ -5,6 +5,8 @@ import { DELIVERY_FEATURE, DeliveryJobNames } from "./web/public-names.ts";
 // Extension-point name for delivery-channel plugins (channel-email,
 // channel-in-app, channel-slack, ...).
 export const DELIVERY_CHANNEL_EXTENSION = "deliveryChannel" as const;
+// entity = a notification type the operator sends itself, so it wears the operator's look without a catalog entry.
+export const DELIVERY_PLATFORM_MAIL_EXTENSION = "deliveryPlatformMail" as const;
 
 // ctx.services.extensions key under which the boot hands the emergency-stop resolver to the send job,
 // so a message that waited before the stop is still stopped.

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SEARCHLESS_ROW_LIMIT } from "../../components/use-search-needed.ts";
 import { withEmptyOption } from "../../headless/with-empty-option.ts";
 import { useTranslation } from "../../index.ts";
 import { Checkbox } from "../ui/checkbox.tsx";
@@ -87,8 +88,7 @@ function normalizeSelectOptions(options: PropsOfKind<"select">["options"]) {
 // Select for `kind:"select"` and cmdk for `kind:"combobox"`. Three
 // visually different variants (single select, combobox single, combobox
 // multi) became unmanageable. With the merge the combobox is the only
-// implementation: the search input is present even for 4-item status
-// selects, a deliberately accepted UX consequence for style consistency.
+// implementation. A short fixed list carries no search field.
 // The clearing row is offered on a dropdown only: a radio group cannot show "nothing chosen" as a segment.
 export const renderSelectKind: KindRenderer<"select"> = (props) => {
   const comboOptions = normalizeSelectOptions(props.options);
@@ -139,7 +139,7 @@ export const renderSelectKind: KindRenderer<"select"> = (props) => {
         withInlineDisabledHint(option),
       )}
       {...(props.emptyLabel !== undefined && { placeholder: props.emptyLabel })}
-      {...(props.searchable !== undefined && { searchable: props.searchable })}
+      searchable={props.searchable ?? comboOptions.length > SEARCHLESS_ROW_LIMIT}
       {...stateProps(props)}
     />
   );

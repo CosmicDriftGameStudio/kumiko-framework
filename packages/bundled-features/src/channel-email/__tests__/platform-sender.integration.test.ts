@@ -41,6 +41,13 @@ const senderDemo = defineFeature("sender-demo", (r) => {
   } as const;
   r.notification({ ...news, name: "operator-news", catalog: { ...catalog, sender: "platform" } });
   r.notification({ ...news, name: "own-news", catalog });
+  const security = { ...catalog, kind: "security", category: "operator-account" } as const;
+  r.notification({ ...news, name: "account-news", catalog: security });
+  r.notification({
+    ...news,
+    name: "address-news",
+    catalog: { ...security, audience: "address" },
+  });
 });
 
 const admin = userOfNewTenant();
@@ -107,6 +114,20 @@ test.each([
     fromPlatform: false,
     shown: [OWN.title, OWN.accentColor],
     absent: [PLATFORM.title, PLATFORM.accentColor],
+  },
+  {
+    title: "a security mail to an account wears the platform look without saying so",
+    slug: "sender-demo:notify:account-news",
+    fromPlatform: true,
+    shown: [PLATFORM.title, PLATFORM.accentColor],
+    absent: [OWN.title, OWN_LOGO],
+  },
+  {
+    title: "a security mail to an address without account keeps the administration's look",
+    slug: "sender-demo:notify:address-news",
+    fromPlatform: false,
+    shown: [OWN.title, OWN.accentColor],
+    absent: [PLATFORM.title],
   },
 ])("$title", async ({ slug, fromPlatform, shown, absent }) => {
   expect(isPlatformNotification(stack.registry, slug)).toBe(fromPlatform);

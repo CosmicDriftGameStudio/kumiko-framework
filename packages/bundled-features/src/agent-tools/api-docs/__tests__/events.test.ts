@@ -17,7 +17,11 @@ describe("events page", () => {
       webhookExamples: [
         {
           fileName: "ticket-created.json",
-          file: { event: "ticket:created", version: 2, payload: { id: "id-1", subject: "Hi" } },
+          file: {
+            event: "ticket:created",
+            version: 2,
+            payload: { customerId: "c-1", ticketId: "id-1", subject: "Hi" },
+          },
         },
       ],
     }),
@@ -41,6 +45,14 @@ describe("events page", () => {
     expect(file("de/events.md")).toContain("Ein Kunde hat ein Ticket eröffnet.");
     expect(file("de/events.md")).toContain("An invoice was paid.");
     expect(file("en/events.md")).toContain('"subject": "Hi"');
+  });
+
+  test("the overview names the event's own id, not another record listed before it", () => {
+    const row = file("en/events.md")
+      .split("\n")
+      .find((line) => line.startsWith("| [ticket.opened]"));
+    expect(row).toContain("`ticketId`");
+    expect(row).not.toContain("customerId");
   });
 
   test("declared field text comes from the translation key per locale, else from .describe()", () => {

@@ -85,7 +85,17 @@ export function createFormSubmitter<TValues extends FormValues, TCtx>(
     }
   }
 
-  return { submit, pending: () => inFlight };
+  async function trackWrite<TResult>(write: () => Promise<TResult>): Promise<TResult> {
+    const writing = write();
+    inFlight = writing;
+    try {
+      return await writing;
+    } finally {
+      inFlight = null;
+    }
+  }
+
+  return { submit, trackWrite, pending: () => inFlight };
 }
 
 // The server caches every answer (errors too) under the requestId, so the key may

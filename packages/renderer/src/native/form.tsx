@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { FormDockContext } from "../app/action-form-preview.tsx";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
@@ -9,7 +9,7 @@ import type { FormProps, SectionProps } from "../primitives.tsx";
 import { FLOATED_LABEL_OVERHANG } from "./android-outlined-field.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
 import { fieldCardShape } from "./field-box-styles.ts";
-import { ErrorFieldRegistryContext } from "./field-context.ts";
+import { ErrorFieldRegistryContext, FieldPresenceContext } from "./field-context.ts";
 import { FormActionRows } from "./form-action-rows.tsx";
 import { useFormBarPlacement } from "./form-bar-placement.ts";
 import { DockArea, DockSlotContext, HandedUpDock, SheetDockContext } from "./form-dock.tsx";
@@ -21,6 +21,7 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { useRememberedScroll } from "./remembered-scroll.ts";
+import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
 import {
@@ -35,6 +36,10 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 const SCREEN_PADDING = 16;
 const GROUP_TEXT_INSET = 16;
 
+const CONTENT_GAP = 8;
+// On Android the floated label of an outlined field reaches up into this gap.
+const FIELD_GAP = Platform.OS === "android" ? 14 : 6;
+
 const formStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
@@ -43,7 +48,7 @@ const formStyles = createThemedStyles((colors) => {
     scroll: { flex: 1 },
     pinnedError: { flexGrow: 0, maxHeight: "40%" },
     pinnedErrorContent: { gap: 8 },
-    content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: 8 },
+    content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: CONTENT_GAP },
     contentInSheet: {
       padding: 0,
       paddingTop: Platform.OS === "android" ? FLOATED_LABEL_OVERHANG : 0,
@@ -72,6 +77,7 @@ const formStyles = createThemedStyles((colors) => {
       paddingHorizontal: GROUP_TEXT_INSET,
       paddingVertical: 10,
       gap: 2,
+      marginBottom: Math.max(0, FIELD_GAP - CONTENT_GAP),
     },
     summaryTitle: { fontSize: 16, color: colors.foreground, ...font },
     summarySubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
@@ -116,16 +122,19 @@ function FormFooter({
   secondaryActions,
   unsavedCount,
   pinned,
+  savesItself,
 }: Pick<FormProps, "actions" | "secondaryActions" | "unsavedCount"> & {
   readonly pinned: boolean;
+  /** The form has no action of its own: there is nothing that could stay unsaved. */
+  readonly savesItself: boolean;
 }): ReactNode {
   const styles = useThemedStyles(formStyles);
-  const hasContent =
-    isRenderedNode(actions) || isRenderedNode(secondaryActions) || unsavedCount !== undefined;
+  const showsStatus = unsavedCount !== undefined && (unsavedCount > 0 || !savesItself);
+  const hasContent = isRenderedNode(actions) || isRenderedNode(secondaryActions) || showsStatus;
   if (!hasContent) return null;
   return (
     <View testID="form-footer" style={pinned ? styles.footerPinned : styles.footer}>
-      {unsavedCount !== undefined && <UnsavedStatus count={unsavedCount} />}
+      {showsStatus && <UnsavedStatus count={unsavedCount} />}
       <View style={styles.footerRow}>
         <View style={styles.secondaryRow}>
           {isRenderedNode(secondaryActions) ? secondaryActions : null}
@@ -187,6 +196,26 @@ function FormGaps({ sideRail }: Pick<FormProps, "sideRail">): ReactNode {
   return isRenderedNode(sideRail) ? <ReportGap name="Form sideRail" /> : null;
 }
 
+// A page with its own large heading needs no second name in the bar.
+function useHeadingAsScreenName(
+  ownsPage: boolean,
+  title: FormProps["title"],
+  screenName: string | undefined,
+): void {
+  const replaces =
+    ownsPage &&
+    typeof title === "string" &&
+    screenName !== undefined &&
+    screenName !== "" &&
+    !isSameName(title, screenName);
+  const setBarTitle = useContext(ScreenHeaderContext)?.setTitle;
+  useEffect(() => {
+    if (!replaces || screenName === undefined) return;
+    setBarTitle?.("");
+    return () => setBarTitle?.(screenName);
+  }, [replaces, screenName, setBarTitle]);
+}
+
 export function NativeForm({
   onSubmit,
   children,
@@ -216,6 +245,13 @@ export function NativeForm({
   const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
   const [docked, setDocked] = useState<ReactNode>(null);
+  // A form without a field shows its docked hint at the top; at the foot it would hang under an empty page.
+  const [fieldCount, setFieldCount] = useState(0);
+  const reportField = useCallback(() => {
+    setFieldCount((count) => count + 1);
+    return () => setFieldCount((count) => count - 1);
+  }, []);
+  const hasFields = fieldCount > 0;
   // A sheet scrolls the form and brings its own margins, so the dock stands below that sheet's content.
   const setSheetDocked = useContext(SheetDockContext);
   const placement = useFormBarPlacement({
@@ -227,6 +263,7 @@ export function NativeForm({
   });
   const { mainAction, sideActionRows } = placement;
   const screenName = useContext(ScreenTitleContext);
+  useHeadingAsScreenName(placement.onPage && mainAction !== undefined, title, screenName);
   const mainLabel = mainAction?.label;
   const shownNames = useMemo(
     () => [screenName, mainLabel].filter((name): name is string => name !== undefined),
@@ -238,6 +275,7 @@ export function NativeForm({
       secondaryActions={placement.footerSecondaryActions}
       unsavedCount={placement.footerUnsavedCount}
       pinned={pinned}
+      savesItself={!isRenderedNode(actions) && !isRenderedNode(secondaryActions)}
     />
   );
   const pinnedError = pinned && hasErrorBanner && (
@@ -255,7 +293,7 @@ export function NativeForm({
         <ShownNamesContext value={shownNames}>
           <View testID={testId} style={styles.root}>
             {placement.guardsLeave && (
-              <FormLeaveGuard dirty={placement.dirty} onSave={mainAction?.onPress} />
+              <FormLeaveGuard dirty={placement.dirty} submit={mainAction} />
             )}
             <FormGaps sideRail={sideRail} />
             {Platform.OS !== "android" && pinnedError}
@@ -272,13 +310,18 @@ export function NativeForm({
                 {headerRegion}
                 <FormHeader title={title} titleAction={titleAction} />
                 <FormSummary summary={summary} />
-                <DockSlotContext value={setSheetDocked ?? setDocked}>
-                  <FormDockContext value={HandedUpDock}>
-                    <GroupedSelectionViewContext value={NativeGroupedSelection}>
-                      <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
-                    </GroupedSelectionViewContext>
-                  </FormDockContext>
-                </DockSlotContext>
+                {hasFields ? null : docked}
+                <FieldPresenceContext value={reportField}>
+                  <DockSlotContext value={hasFields ? (setSheetDocked ?? setDocked) : setDocked}>
+                    <FormDockContext value={HandedUpDock}>
+                      <GroupedSelectionViewContext value={NativeGroupedSelection}>
+                        <AllRequiredHintHiddenContext value>
+                          {children}
+                        </AllRequiredHintHiddenContext>
+                      </GroupedSelectionViewContext>
+                    </FormDockContext>
+                  </DockSlotContext>
+                </FieldPresenceContext>
                 {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
                 <FormFootnote subtitle={subtitle} />
                 {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
@@ -286,7 +329,7 @@ export function NativeForm({
                 {!pinned && footer}
               </EmbeddedRowsContext>
             </ScrollView>
-            <DockArea>{docked}</DockArea>
+            <DockArea>{hasFields ? docked : null}</DockArea>
             {pinned && Platform.OS === "android" && liveNotice}
             {Platform.OS === "android" && pinnedError}
             {pinned && footer}
@@ -303,7 +346,7 @@ const sectionStyles = createThemedStyles((colors) => {
   const radii = radiusScale(colors.radius);
   return StyleSheet.create({
     // On Android the label of an outlined field sits on its frame and reaches up towards the heading.
-    section: { marginTop: 16, gap: Platform.OS === "android" ? 14 : 6 },
+    section: { marginTop: 16, gap: FIELD_GAP },
     sectionUntitled: { marginTop: 0 },
     titleRow: {
       flexDirection: "row",
@@ -318,7 +361,9 @@ const sectionStyles = createThemedStyles((colors) => {
       ...iosSectionHeading(colors),
       ...headingFont,
     },
-    titleLabelAndroid: androidSectionHeading(colors),
+    // On Android a section heads its fields: larger than a field's own heading and on the same edge.
+    titleLabelAndroid: { ...androidSectionHeading(colors), fontSize: 20, fontWeight: "700" },
+    flushAndroid: { paddingHorizontal: 0 },
     subtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
     fields: { gap: Platform.OS === "android" ? 16 : 12 },
     fieldsDestructive: {
@@ -342,7 +387,7 @@ function SectionHint({
   if (hint === undefined) return null;
   const hintText = wide ? hint.text : (hint.textNarrow ?? hint.text);
   return (
-    <Text testID={hint.testId} style={styles.hint}>
+    <Text testID={hint.testId} style={sectionHeadingStyle(styles.hint, styles.flushAndroid)}>
       {hintText}
     </Text>
   );
@@ -362,7 +407,7 @@ function SectionTitleRow({
   const system = isSystemLook(useNativeTheme());
   const showIcon = icon !== undefined && !system;
   return (
-    <View style={styles.titleRow}>
+    <View style={sectionHeadingStyle(styles.titleRow, styles.flushAndroid)}>
       <View style={styles.titles}>
         {showTitle && (
           <View role="heading" style={styles.heading}>

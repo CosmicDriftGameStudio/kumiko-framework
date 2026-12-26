@@ -38,10 +38,10 @@ export function createRequestDeletionForUserHandler(
     schema: z.object({ userId: z.string().uuid() }),
     access: { roles: access.admin },
     escapeHatch: {
-      grants: ["systemIdentity", "crossTenantReads", "unsafeRaw"],
+      grants: ["crossTenantReads", "unsafeRaw"],
       reason:
-        "resolveDeletionGracePeriod reads the tenant compliance profiles via ctx.dispatch.queryAs(SYSTEM, " +
-        "...) and startDeletionGracePeriod appends the user lifecycle event on the SYSTEM_TENANT_ID user " +
+        "resolveDeletionGracePeriod reads the compliance profiles of every tenant of the target and " +
+        "startDeletionGracePeriod appends the user lifecycle event on the SYSTEM_TENANT_ID user " +
         "stream; the target's memberships and roles are read across tenants via crossTenantReads to check " +
         "them against the admin's reach.",
     },

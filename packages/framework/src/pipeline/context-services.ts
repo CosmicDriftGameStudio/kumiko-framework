@@ -41,6 +41,7 @@ export const APP_CONTEXT_KEY_ROLES = {
   clock: "wiring",
   _tenantId: "wiring",
   defaultLocale: "wiring",
+  accountSecurityUrl: "wiring",
   configAccessorFactory: "wiring",
   _rateLimitPayloadDigest: "wiring",
   _visitorKeyDigest: "wiring",

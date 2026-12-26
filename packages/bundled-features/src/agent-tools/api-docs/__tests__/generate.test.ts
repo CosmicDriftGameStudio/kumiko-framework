@@ -9,6 +9,10 @@ function stripCode(markdown: string): string {
   return withoutFences.replace(/`[^`\n]*`/g, "");
 }
 
+function docsTranslated(translations: NonNullable<typeof fixtureConfig.translations>) {
+  return generateApiDocs(fixtureInput({ config: { ...fixtureConfig, translations } }));
+}
+
 describe("generateApiDocs", () => {
   const { files, problems } = generateApiDocs(fixtureInput());
   const file = (path: string): string => files.get(path) ?? "";
@@ -26,16 +30,16 @@ describe("generateApiDocs", () => {
     ]);
   });
 
-  test("tokens page carries the menu path per locale, the scope rows and the real rate limit", () => {
+  test("tokens page carries the menu path per locale, the rights rows and the real rate limit", () => {
     expect(file("en/tokens.md")).toContain("Open Settings › API tokens.");
     expect(file("en/tokens.md")).toContain("Choose **Create a new token**.");
     expect(file("de/tokens.md")).toContain("Öffne Einstellungen › API-Tokens.");
-    expect(file("en/tokens.md")).toContain("| `tickets` (Tickets) | `tickets:read` |");
-    expect(file("en/tokens.md")).toContain(
-      "| `tickets` (Tickets) | `tickets:write` | `ticketing:write:ticket:close`",
+    expect(file("en/tokens.md")).toContain("| Tickets | Read `tickets:read` |");
+    expect(file("en/tokens.md")).toMatch(
+      /\| Tickets \| Read and change `tickets:write` \|[^\n]*Close ticket/,
     );
-    expect(file("en/tokens.md")).toContain("Each token may send 30 requests per 10 seconds.");
-    expect(file("en/tokens.md")).not.toContain("feature_disabled");
+    expect(file("en/tokens.md")).toContain("Each token may send 30 calls per 10 seconds.");
+    expect(file("en/overview.md")).not.toContain("feature_disabled");
   });
 
   test("a locale package translates a bundle key for the de token page", () => {
@@ -52,9 +56,12 @@ describe("generateApiDocs", () => {
   test("reference uses short anchors, curl with the base URL and no response block without a recording", () => {
     const page = file("en/reference/tickets.md");
     expect(page).toContain("### ticket: close");
-    expect(page).toContain("curl -X POST https://api.example.test/api/write \\");
+    expect(page).toContain("curl -X POST \\\n  https://api.example.test/api/write \\");
     expect(page).toContain(`"reason": "solved"`);
-    expect(page).not.toContain("Example response");
+    expect(page.slice(0, page.indexOf("## Errors of every call"))).not.toContain(
+      "Example response",
+    );
+    expect(page).toContain("[Plus the errors of every call](#errors-every-call)");
     expect(file("de/reference/tickets.md")).toContain("**Ticket schließen**");
     expect(file("de/reference/tickets.md")).toContain(
       '| `reason` | "solved" \\| "duplicate" | ja | Grund |',
@@ -86,26 +93,19 @@ describe("generateApiDocs", () => {
     expect(page).toContain('"isSuccess": true');
   });
 
-  test("a system-only handler the scope pattern matches is not documented and not reported as a UI write", () => {
+  test.each([
+    ["a system-only handler the scope pattern matches", ["ticket:sync"]],
+    [
+      "handlers a token can never reach (grants, system scope), even when a scope matches them,",
+      ["ticket:raw-export", "ticket:all-tenants", "platform-usage"],
+    ],
+    ["handlers outside the scopes", ["internal:purge", "ticket:escalate"]],
+  ])("%s: in neither markdown nor openapi", (_case, absent) => {
     for (const [path, content] of files) {
-      expect(content, path).not.toContain("ticket:sync");
+      for (const text of absent) expect(content, path).not.toContain(text);
     }
-    const { problems } = generateApiDocs(fixtureInput());
-    expect(JSON.stringify(problems)).not.toContain("ticket:sync");
-  });
-
-  test("handlers a token can never reach (grants, system scope) are not documented even when a scope matches them", () => {
-    for (const [path, content] of files) {
-      expect(content, path).not.toContain("ticket:raw-export");
-      expect(content, path).not.toContain("ticket:all-tenants");
-      expect(content, path).not.toContain("platform-usage");
-    }
-  });
-
-  test("handlers outside the scopes appear neither in markdown nor in openapi", () => {
-    for (const [path, content] of files) {
-      expect(content, path).not.toContain("internal:purge");
-      expect(content, path).not.toContain("ticket:escalate");
+    if (absent.includes("ticket:sync")) {
+      expect(JSON.stringify(problems)).not.toContain("ticket:sync");
     }
   });
 
@@ -129,8 +129,8 @@ describe("generateApiDocs", () => {
     }
   });
 
-  test("the error table of the overview lists every documented code", () => {
-    const overview = file("en/overview.md");
+  test("the error table of the tokens page lists every documented code", () => {
+    const tokens = file("en/tokens.md");
     for (const code of [
       "validation_error",
       "version_conflict",
@@ -140,7 +140,7 @@ describe("generateApiDocs", () => {
       "ambiguous_auth",
       "pat_rate_limited",
     ]) {
-      expect(overview).toContain(`\`${code}\``);
+      expect(tokens).toContain(`\`${code}\``);
     }
   });
 
@@ -175,9 +175,17 @@ describe("generateApiDocs", () => {
       "use-token",
       "scopes",
       "rate-limit",
-      "errors",
       "revoke-token",
       "security",
+      "endpoints",
+      "authentication",
+      "request-body",
+      "responses",
+      "error-codes",
+      "versions",
+      "lists",
+      "batches",
+      "retries",
     ]);
   });
 
@@ -211,16 +219,9 @@ describe("generateApiDocs", () => {
   });
 
   test("apiDocs.translations fill a locale the registry lacks", () => {
-    const filled = generateApiDocs(
-      fixtureInput({
-        config: {
-          ...fixtureConfig,
-          translations: {
-            "ticketing:write:ticket:create:description": { de: "Legt ein Ticket an." },
-          },
-        },
-      }),
-    );
+    const filled = docsTranslated({
+      "ticketing:write:ticket:create:description": { de: "Legt ein Ticket an." },
+    });
     expect(
       filled.problems.some(
         (p) =>
@@ -237,16 +238,9 @@ describe("generateApiDocs", () => {
   });
 
   test("the registry wins over apiDocs.translations for a locale it defines", () => {
-    const overridden = generateApiDocs(
-      fixtureInput({
-        config: {
-          ...fixtureConfig,
-          translations: {
-            "ticketing:write:ticket:close:title": { de: "Anderer Titel", es: "Cerrar ticket" },
-          },
-        },
-      }),
-    );
+    const overridden = docsTranslated({
+      "ticketing:write:ticket:close:title": { de: "Anderer Titel", es: "Cerrar ticket" },
+    });
     const page = overridden.files.get("de/reference/tickets.md") ?? "";
     expect(page).toContain("**Ticket schließen**");
     expect(page).not.toContain("Anderer Titel");

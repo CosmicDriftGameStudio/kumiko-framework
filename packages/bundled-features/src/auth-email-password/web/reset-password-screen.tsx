@@ -1,5 +1,5 @@
-// ResetPasswordScreen reads `?token=...` from the URL and shows fields for
-// a new and confirmed password. Submission calls /api/auth/reset-password
+// ResetPasswordScreen reads `?token=...` from the URL and shows a field for
+// the new password. Submission calls /api/auth/reset-password
 // with the token. The server collapses all token-verification failures into
 // one code (anti-enumeration), so the UI shows the unified "link invalid or
 // expired" message.
@@ -11,9 +11,11 @@
 import { usePrimitives, useSubmit, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { resetPassword } from "./auth-client.ts";
-import { passwordPairIssue } from "./auth-form-logic.ts";
+import { PASSWORD_MIN_LENGTH } from "./auth-form-logic.ts";
 import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
+import { DEFAULT_FORGOT_PASSWORD_PATH } from "./auth-paths.ts";
 import { buildLoginRedirectUrl, readReturnToFromWindow } from "./auth-redirect.ts";
+import { LinkUnusable } from "./link-unusable.tsx";
 
 export type ResetPasswordScreenProps = {
   readonly title?: string;
@@ -23,37 +25,38 @@ export type ResetPasswordScreenProps = {
   readonly token?: string;
   /** href for the "Zum Login" link after success. Default "/login". */
   readonly loginHref?: string;
+  /** Page that mails a new link. Default "/forgot-password". */
+  readonly forgotPasswordHref?: string;
 };
 
 export function ResetPasswordScreen({
   title,
   token: tokenProp,
   loginHref = "/login",
+  forgotPasswordHref = DEFAULT_FORGOT_PASSWORD_PATH,
 }: ResetPasswordScreenProps): ReactNode {
   const t = useTranslation();
   const { Form, Field, Input, Button, Link } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [linkDead, setLinkDead] = useState(false);
   const [done, setDone] = useState(false);
   const { submitting, error, setError, submit } = useSubmit(t("auth.errors.unknownError"));
   const [afterResetHref, setAfterResetHref] = useState(loginHref);
 
   const doSubmit = async (): Promise<void> => {
     setError(null);
-    const issue = passwordPairIssue(newPassword, confirmPassword);
-    if (issue === "too_short") {
+    if (newPassword.length < PASSWORD_MIN_LENGTH) {
       setError(t("auth.resetPassword.tooShort"));
-      return;
-    }
-    if (issue === "mismatch") {
-      setError(t("auth.resetPassword.mismatch"));
       return;
     }
     await submit(async () => {
       const res = await resetPassword(token, newPassword);
       if (!res.ok) {
-        if (res.error.reason === "invalid_reset_token") return t("auth.errors.invalidResetToken");
+        if (res.error.reason === "invalid_reset_token") {
+          setLinkDead(true);
+          return null;
+        }
         if (res.error.reason === "rate_limited") return t("auth.errors.rateLimited");
         return t("auth.errors.unknownError");
       }
@@ -73,18 +76,15 @@ export function ResetPasswordScreen({
 
   const effectiveTitle = title ?? t("auth.resetPassword.title");
 
-  // No token in the URL: the user should click the link from their email again
-  // or request a new reset. Submitting without a token would only show the
-  // invalidResetToken error, which is confusing, so show a clear message
-  // immediately instead.
-  if (token === "") {
+  // Without a token the form could only fail, so the dead link is said straight away.
+  if (token === "" || linkDead) {
     return (
-      <AuthCard title={effectiveTitle}>
-        <p className="text-sm text-muted-foreground">{t("auth.resetPassword.missingToken")}</p>
-        <Link href={loginHref} variant="muted">
-          {t("auth.resetPassword.goToLogin")}
-        </Link>
-      </AuthCard>
+      <LinkUnusable
+        title={linkDead ? undefined : t("auth.linkUnusable.incompleteTitle")}
+        reason={t(linkDead ? "auth.errors.invalidResetToken" : "auth.linkUnusable.incomplete")}
+        actionLabel={t("auth.linkUnusable.newLink")}
+        actionHref={forgotPasswordHref}
+      />
     );
   }
 
@@ -104,29 +104,18 @@ export function ResetPasswordScreen({
         <>
           <p className="text-sm text-muted-foreground">{t("auth.resetPassword.intro")}</p>
           <Form onSubmit={onSubmit}>
-            <Field id="reset-new-password" label={t("auth.resetPassword.newPassword")} required>
+            <Field
+              id="reset-new-password"
+              label={t("auth.resetPassword.newPassword")}
+              required
+              description={t("auth.password.rule")}
+            >
               <Input
                 kind="password"
                 id="reset-new-password"
                 name="reset-new-password"
                 value={newPassword}
                 onChange={setNewPassword}
-                disabled={submitting}
-                required
-                autoComplete="new-password"
-              />
-            </Field>
-            <Field
-              id="reset-confirm-password"
-              label={t("auth.resetPassword.confirmPassword")}
-              required
-            >
-              <Input
-                kind="password"
-                id="reset-confirm-password"
-                name="reset-confirm-password"
-                value={confirmPassword}
-                onChange={setConfirmPassword}
                 disabled={submitting}
                 required
                 autoComplete="new-password"

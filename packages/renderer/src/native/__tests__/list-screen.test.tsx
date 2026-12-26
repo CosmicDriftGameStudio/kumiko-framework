@@ -7,11 +7,17 @@ import type {
   RowAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { ScreenStateFrameContext } from "../../app/screen-state-frame.tsx";
 import { EmbeddedScreenProvider } from "../../context/embedded-screen-context.tsx";
 import type { DispatcherError, QueryResult } from "../../headless/index.ts";
-import { DispatcherProvider, ExtensionSectionsProvider, RenderList } from "../../index.ts";
+import {
+  DispatcherProvider,
+  ExtensionSectionsProvider,
+  NavProvider,
+  RenderList,
+} from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockNativeStack } from "../test-setup/native-stack-fake.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -66,10 +72,22 @@ describe("a list that is the screen", () => {
     expect(onTrigger).toHaveBeenCalledTimes(1);
   });
 
-  test("a primary action without a create intent goes to the more menu", () => {
-    const { bar, menu } = renderAsScreen({ toolbarEnd: toolbarAction(primary("invite")) });
-    expect(bar().buttons?.map((button) => button.symbol)).not.toContain("plus");
-    expect(menu("more").map((entry) => entry.label)).toContain("New lease");
+  test("a primary action without a create intent stands in the bar by its name, without a plus", () => {
+    const { bar, button } = renderAsScreen({ toolbarEnd: toolbarAction(primary("invite")) });
+    expect(button("create").label).toBe("New lease");
+    expect(bar().buttons?.map((entry) => entry.symbol)).not.toContain("plus");
+  });
+
+  test("a list short enough to scan has neither search nor filter in the bar", () => {
+    const { bar } = renderAsScreen({
+      hasMore: false,
+      toolbarStart: searchInput("", "Search"),
+      filterFacets: [{ field: "s", label: "Status", options: [{ value: "a", label: "A" }] }],
+      onFilterChange: () => {},
+    });
+    expect(bar().search).toBeUndefined();
+    expect(bar().buttons?.map((button) => button.key) ?? []).not.toContain("filter");
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   test.each(["Search", "Search…"])("the search leaves the list with its hint: %s", (hint) => {
@@ -198,6 +216,7 @@ function renderEntry(
   list: ListScreen,
   query: () => Promise<QueryResult<unknown>>,
   frame = (page: ReactElement) => page,
+  onQuery: (payload: unknown) => void = () => {},
 ) {
   const navigations: unknown[] = [];
   const drawnPages: string[] = [];
@@ -216,7 +235,12 @@ function renderEntry(
       { id: "task-form", type: "entityEdit", entity: "task", layout: { sections: [] } },
     ],
   } as const;
-  const dispatcher = createMockDispatcher({ query });
+  const dispatcher = createMockDispatcher({
+    query: (_type: string, payload: unknown) => {
+      onQuery(payload);
+      return query();
+    },
+  });
   const page = (shown: boolean) =>
     frame(
       <DispatcherProvider dispatcher={dispatcher} retainedAnswers={5}>
@@ -334,5 +358,58 @@ describe("a tap on a row of a declared list", () => {
     await userEvent.click(await screen.findByText("Pay rent"));
     expect(navigations).toStrictEqual([]);
     expect(drawnPages).toEqual(["Pay rent"]);
+  });
+});
+
+function WithNavState({ children }: { readonly children: ReactNode }): ReactNode {
+  const [searchParams, setParams] = useState<Record<string, string>>({});
+  const nav = createStubNav({
+    searchParams,
+    setSearchParams: (next) =>
+      setParams((current) => {
+        const merged = { ...current };
+        for (const [name, value] of Object.entries(next)) {
+          if (value === null) delete merged[name];
+          else merged[name] = value;
+        }
+        return merged;
+      }),
+  });
+  return <NavProvider value={nav}>{children}</NavProvider>;
+}
+
+describe("named filters on a short list", () => {
+  test("stand above the rows, and picking one changes the query", async () => {
+    const payloads: unknown[] = [];
+    renderEntry(
+      {
+        ...projectionList,
+        namedFilters: [
+          { id: "open", label: "Open" },
+          { id: "resolved", label: "Resolved" },
+        ],
+        defaultNamedFilter: "open",
+      },
+      async () => answered(),
+      (page) => (
+        <ScreenTitleContext value="tasks:screen:task-list">
+          <ScreenHeaderContext
+            value={{ setSpec: () => {}, enableLargeTitle: () => {}, setTitle: () => {} }}
+          >
+            <WithNavState>{page}</WithNavState>
+          </ScreenHeaderContext>
+        </ScreenTitleContext>
+      ),
+      (payload) => payloads.push(payload),
+    );
+    const chip = (id: string) => screen.getByTestId(`list-filter-chip-__namedFilter-${id}`);
+    await waitFor(() => screen.getByText("Pay rent"));
+    expect(payloads.at(-1)).toMatchObject({ namedFilter: "open" });
+    expect(chip("open").getAttribute("aria-selected")).toBe("true");
+
+    await userEvent.setup().click(chip("resolved"));
+
+    await waitFor(() => expect(payloads.at(-1)).toMatchObject({ namedFilter: "resolved" }));
+    expect(chip("resolved").getAttribute("aria-selected")).toBe("true");
   });
 });

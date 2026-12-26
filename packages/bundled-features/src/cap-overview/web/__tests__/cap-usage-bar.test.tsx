@@ -18,10 +18,10 @@ function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
-function renderBar(usage: CapUsage, showLabel = true) {
+function renderBar(usage: CapUsage) {
   return render(
     <Wrapper>
-      <CapUsageBar usage={usage} showLabel={showLabel} />
+      <CapUsageBar usage={usage} />
     </Wrapper>,
   );
 }
@@ -32,7 +32,7 @@ function fillClass(): string | undefined {
 
 describe("CapUsageBar", () => {
   test("renders the not-measured text instead of a bar when used is null", () => {
-    renderBar({ used: null, limit: 100, fraction: 0 }, false);
+    renderBar({ used: null, limit: 100, fraction: 0 });
 
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(screen.getByTestId("cap-usage-not-measured").textContent).toBe(
@@ -66,7 +66,7 @@ describe("CapUsageBar", () => {
       ["bg-primary", "bg-status-critical"],
     ],
   ])("usage %s picks the fill class", (_zone, usage, wanted, forbidden) => {
-    renderBar(usage, false);
+    renderBar(usage);
 
     expect(fillClass()).toContain(wanted);
     for (const other of forbidden) expect(fillClass()).not.toContain(other);
@@ -77,13 +77,6 @@ describe("CapUsageBar", () => {
 
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(screen.getByTestId("cap-usage-unlimited").textContent).toBe("cap-overview.unlimited");
-  });
-
-  test("renders nothing for an unlimited cap when showLabel is false", () => {
-    renderBar({ used: 165, limit: null, fraction: 0 }, false);
-
-    expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
-    expect(screen.queryByTestId("cap-usage-unlimited")).toBeNull();
   });
 
   test("not-measured wins over unlimited when both used and limit are null", () => {

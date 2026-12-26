@@ -52,7 +52,7 @@ export const PAT_MAX_EXPIRES_IN_DAYS = 3650;
 // row action. The app places it via r.nav.
 export const PAT_SCREEN_ID = "api-tokens";
 
-// Declarative secretMint screen id — mints a new token, reveals it once.
+// Custom screen id — creates a new token and shows it once.
 export const PAT_MINT_SCREEN_ID = "api-token-create";
 
 // Tenant admin: every token of the tenant, revoke all.

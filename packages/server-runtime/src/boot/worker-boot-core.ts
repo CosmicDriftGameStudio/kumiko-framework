@@ -34,7 +34,11 @@ import {
   assertNoOpenPendingRebuilds,
   SchemaDriftError,
 } from "@cosmicdrift/kumiko-framework/migrations";
-import { createEventDedup, createIdempotencyGuard } from "@cosmicdrift/kumiko-framework/pipeline";
+import {
+  createEventDedup,
+  createIdempotencyGuard,
+  IDEMPOTENCY_TTL_SECONDS,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 import {
   createRedisCacheSyncBus,
   redisClientOptionsFromEnv,
@@ -274,7 +278,7 @@ async function bootWorkerConnections(
 
   await assertRowLevelSecurityBootState(db, rowLevelSecurity, knownTablesOf(features));
 
-  const idempotency = createIdempotencyGuard(redis, { ttlSeconds: 60 });
+  const idempotency = createIdempotencyGuard(redis, { ttlSeconds: IDEMPOTENCY_TTL_SECONDS });
   const eventDedup = createEventDedup(redis, { ttlSeconds: 60 });
 
   // Same crypto wiring as the API, otherwise this process writes

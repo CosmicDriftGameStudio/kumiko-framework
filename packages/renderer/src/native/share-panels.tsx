@@ -59,11 +59,13 @@ function SecretValueRow({
   ruled,
   copyLabel,
   copiedLabel,
+  onCopied,
 }: {
   readonly entry: SecretRevealValue;
   readonly ruled: boolean;
   readonly copyLabel: string;
   readonly copiedLabel: string;
+  readonly onCopied: SecretRevealProps["onCopied"];
 }): ReactNode {
   const styles = useThemedStyles(sharePanelStyles);
   const t = useTranslation();
@@ -99,6 +101,7 @@ function SecretValueRow({
             text={value}
             label={`${copyLabel}: ${entry.label}`}
             copiedLabel={`${copiedLabel}: ${entry.label}`}
+            onCopied={() => onCopied?.(value)}
           />
         ) : null}
       </View>
@@ -114,6 +117,7 @@ export function NativeSecretReveal({
   copyLabel,
   copiedLabel,
   testId,
+  onCopied,
 }: SecretRevealProps): ReactNode {
   const styles = useThemedStyles(sharePanelStyles);
   return (
@@ -125,6 +129,7 @@ export function NativeSecretReveal({
           ruled={index > 0}
           copyLabel={copyLabel}
           copiedLabel={copiedLabel}
+          onCopied={onCopied}
         />
       ))}
     </View>

@@ -341,6 +341,12 @@ type DashboardPanelQueryOptions = {
   ignoreScreenFilter?: boolean; // The screen `filter` value is NOT merged into this panel's query (a tenant picker must not hit sources without a tenant column).
   resultField?: string; // Reads `answer[resultField]` instead of the whole answer.
 };
+type DashboardPanelRow = { // Folds panels of one dashboard into a single line: a head panel (the one with `actionLabel`) shows name, `statusBadge` and that button, and its content opens below on demand.
+  row: string;
+  actionLabel?: string;
+  hint?: string; // i18n key of one sentence the native row shows under its title and state.
+  wayLabel?: string; // i18n key naming this way when the native row offers several; else the screen's title.
+};
 type DashboardPanelSpan = "half" | "full" | "third" | "two-thirds";
 type DashboardPanelVisibility = {
   query: string;
@@ -374,6 +380,7 @@ type DashboardScopeDefinition = {
 };
 type DashboardScreenDefinition = ScreenFrame & {
   type: "dashboard";
+  listScreenId?: string; // Parent screen of a dashboard that has no menu entry of its own, e.g. a settings page.
   headerSubtitle?: DashboardHeaderSubtitle; // Subtitle under the title from a query, e.g. "Accepted quotes from Lantek · November 2026".
   panels: DashboardPanelDefinition[];
   layout?: DashboardLayout; // Panel arrangement, see DashboardLayout.
@@ -402,6 +409,7 @@ type DashboardScreenPanel = DashboardPanelNarrow & {
   }; // Status pill beside the heading of a `chromeless` panel; `label` is an i18n key.
   visibleWhen?: DashboardPanelVisibility;
   fallback?: string; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` embedded in this panel's place when `visibleWhen` is unmet or its query fails (nothing while it loads).
+  collapsed?: DashboardPanelRow; // Draws the panel as a folded row that unfolds into the embedded screen.
   chromeless?: boolean; // Render the embedded form without its own card frame and padding, aligned to the dashboard's page grid like a standalone settings screen.
 };
 type DashboardStatGroupLayout = "cards" | "strip";
@@ -754,8 +762,9 @@ type ListTableSummaryRow = { // The query receives the list's current search, fi
 type ListToolbarActionsPlacement = (typeof LIST_TOOLBAR_ACTIONS_PLACEMENTS)[number];
 type NativeHintComponent = { // The declarative `native` branch of an extension section that only shows a note on the phone.
   hint: string;
-  valueField?: string; // iPhone system look: the section is a value row (title left, this record field right) with the hint as its footnote.
+  valueField?: string; // Record field the native app shows with the hint: a value row (title left) on an iPhone without brand look, else a line above the note.
   masked?: boolean; // Same, for a secret that is never shown: the value is a row of dots.
+  hideInNativeApp?: true; // Detail page: the native app leaves the section out, because it offers the same thing elsewhere.
 };
 type NavBadgeDefinition = {
   query: string; // Qualified name of a query handler.

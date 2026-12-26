@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { UnregisteredSlotGap, useMountableSlot } from "../app/extension-sections.tsx";
 import type { FormValues } from "../headless/index.ts";
 import { RecordHostContext } from "./removed-files.tsx";
+import { asksInDialog, RenderEditConfirmDialog } from "./render-edit-confirm-dialog.tsx";
 import { renderEditLayout } from "./render-edit-layout.tsx";
 import { deriveFooterFlags, deriveLayoutFlags } from "./render-edit-layout-flags.ts";
 import { registerRenderEdit } from "./render-edit-nested.ts";
@@ -102,7 +103,7 @@ export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
           reload: props.onReload,
         }}
       >
-        {renderEditLayout(model)}
+        {asksInDialog(model) ? <RenderEditConfirmDialog model={model} /> : renderEditLayout(model)}
       </RecordHostContext.Provider>
       <UnregisteredSlotGap slot={props.screen.slots?.footer} entityName={props.screen.entity} />
     </FieldIdScopeProvider>

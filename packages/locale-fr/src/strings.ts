@@ -113,14 +113,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.errors.invalidBody": "Saisie invalide.",
   "auth.errors.invalidCredentials": "E-mail ou mot de passe incorrect.",
   "auth.errors.invalidInviteToken":
-    "Ce lien d'invitation n'est pas valide, a expiré ou a déjà été utilisé. Demandez une nouvelle invitation.",
+    "Cette invitation a expiré, a été retirée ou a déjà été utilisée. Demandez-en une nouvelle à la personne qui vous a invité.",
   "auth.errors.inviteEmailMismatch": "Cette invitation a été envoyée à une autre adresse e-mail.",
   "auth.errors.inviteAlreadyAccepted": "Cette invitation a déjà été acceptée.",
   "auth.errors.passwordRejected":
     "Ce mot de passe a été refusé. Utilisez au moins 8 caractères et évitez les mots de passe courants.",
-  "auth.errors.invalidResetToken": "Le lien n'est pas valide ou a expiré. Demandez-en un nouveau.",
-  "auth.errors.invalidSignupToken":
-    "Le lien d'activation n'est pas valide ou a expiré. Demandez-en un nouveau.",
+  "auth.errors.invalidResetToken":
+    "Le lien pour définir votre mot de passe a expiré ou a déjà été utilisé.",
+  "auth.errors.invalidSignupToken": "Ce lien d'activation a expiré ou a déjà été utilisé.",
   "auth.errors.invalidLoginCode":
     "Le code est incorrect ou a expiré. Vérifiez les chiffres ou demandez un nouveau code.",
   "auth.errors.invalidUnlockToken":
@@ -159,13 +159,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.forgotPassword.firstTitle": "Définir le mot de passe",
   "auth.inviteAccept.acceptButton": "Accepter",
   "auth.inviteAccept.email": "E-mail",
-  "auth.inviteAccept.goToLogin": "Aller à la connexion",
-  "auth.inviteAccept.intro":
-    "Vous avez été invité à un espace de travail. Cliquez sur « Accepter » pour le rejoindre.",
+  "auth.inviteAccept.intro": "Vous avez été invité dans un espace de travail.",
   "auth.inviteAccept.loggedInAs": "Connecté en tant que {email}",
-  "auth.inviteAccept.missingToken": "Le lien d'invitation est manquant ou invalide.",
   "auth.inviteAccept.password": "Mot de passe",
-  "auth.inviteAccept.submit": "Accepter et se connecter",
+  "auth.inviteAccept.submit": "Se connecter et accepter",
   "auth.inviteAccept.submitting": "…",
   "auth.inviteAccept.title": "Accepter l'invitation",
   "auth.inviteAccept.toggleExisting": "J'ai déjà un compte",
@@ -173,11 +170,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.useOtherAccount": "Se connecter avec un autre compte",
   "auth.confirm.title": "Confirmez que c’est bien vous",
   "auth.confirm.subtitle":
-    "Votre dernière connexion remonte à un moment. Connecté en tant que {email}, l’enregistrement se poursuit ensuite automatiquement.",
+    "Votre dernière connexion remonte à un moment. Nous vérifions pour que personne n'agisse en votre nom depuis votre ordinateur resté ouvert. Vous êtes connecté en tant que {email}.",
   "auth.confirm.passkeyHint":
     "Votre appareil demande votre empreinte, votre visage ou votre code PIN.",
-  "auth.confirm.submit": "Confirmer",
+  "auth.confirm.submit": "Confirmer et continuer",
   "auth.confirm.passkey": "Confirmer avec une clé d’accès",
+  "auth.confirm.passkeyInstead": "Utiliser plutôt l'empreinte, le visage ou le code PIN",
   "auth.confirm.otherWay": "Se connecter autrement",
   "auth.confirm.failed": "Cela n’a pas fonctionné. Veuillez réessayer.",
   "auth.login.email": "E-mail",
@@ -207,7 +205,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.login.codeOtherEmail": "Utiliser une autre adresse",
   "auth.login.codeUsePassword": "Se connecter avec un mot de passe",
   "auth.login.passkeyHint":
-    "Empreinte, visage ou code PIN de l'appareil. Pas encore de clé d'accès ? Connectez-vous d'abord autrement, puis créez-en une dans votre compte, sous Sécurité.",
+    "Connectez-vous avec votre empreinte, votre visage ou le code PIN de l'appareil.",
   "auth.login.codeIncomplete": "Saisissez les 6 chiffres.",
   "auth.login.passkeySignIn": "Se connecter avec une clé d'accès",
   "auth.login.passkeyFailed": "La connexion avec la clé d'accès a échoué.",
@@ -224,7 +222,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.invite.label": "Invitation",
   "auth-email-password:notify.login-code.label": "Code de connexion",
   "auth-email-password:notify.login-link.label": "Lien de connexion",
-  "auth.login.unlockAccount": "Déverrouiller le compte ?",
+  "auth.login.unlockAccount": "Compte bloqué ?",
   "auth.mail.activation.button": "Activer le compte",
   "auth.mail.activation.consentNote":
     "Vous avez accepté de recevoir des conseils et des offres par e-mail. Vous pouvez vous désabonner dans chacun de ces e-mails.",
@@ -233,7 +231,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.activation.ignore":
     "Si vous ne vous êtes pas inscrit, vous pouvez ignorer cet e-mail — aucun compte n'est créé tant que vous n'ouvrez pas le lien.",
   "auth.mail.activation.intro":
-    "cliquez sur le lien ci-dessous pour activer votre compte. L'étape suivante consiste à choisir votre mot de passe :",
+    "cliquez sur le bouton pour activer votre compte. L'étape suivante consiste à choisir votre mot de passe.",
   "auth.mail.activation.subject": "Activez votre compte",
   "auth.mail.initialPassword.button": "Définir le mot de passe",
   "auth.mail.initialPassword.expiry":
@@ -241,8 +239,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.greeting": "Bonjour,",
   "auth.mail.initialPassword.ignore":
     "Si vous n'attendiez pas ce compte, vous pouvez ignorer cet e-mail.",
-  "auth.mail.initialPassword.intro":
-    "Cliquez sur le lien ci-dessous pour définir votre mot de passe :",
+  "auth.mail.initialPassword.intro": "Cliquez sur le bouton pour définir votre mot de passe.",
   "auth.mail.initialPassword.subject": "Votre accès : définissez votre mot de passe",
   "auth.mail.initialPassword.appLine": "Un compte a été créé pour vous sur {app}.",
   "auth.mail.initialPassword.subjectApp": "Votre accès à {app} : définissez votre mot de passe",
@@ -251,17 +248,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.greeting": "Bonjour,",
   "auth.mail.invite.ignore":
     "Si vous n'attendiez pas cette invitation, vous pouvez ignorer cet e-mail.",
-  "auth.mail.invite.intro":
-    "vous avez été invité à un espace de travail en tant que {role}. Cliquez sur le lien ci-dessous pour accepter :",
+  "auth.mail.invite.intro": "Vous avez été invité dans un espace de travail.",
   "auth.mail.invite.subject": "Invitation à l'espace de travail",
   "auth.mail.emailChanged.footer":
     "Vous recevez cet e-mail parce que cette adresse appartenait jusqu'ici à un compte.",
   "auth.mail.emailChanged.greeting": "Bonjour,",
   "auth.mail.emailChanged.ignore":
-    "Si vous n'êtes pas à l'origine de cette modification, contactez immédiatement l'exploitant de l'application.",
+    "Si ce n'était pas vous, quelqu'un d'autre a accès à votre compte. Contactez immédiatement l'exploitant de l'application.",
   "auth.mail.emailChanged.intro":
     "votre compte utilise désormais une autre adresse e-mail. Vous ne pouvez plus vous connecter avec celle-ci.",
   "auth.mail.emailChanged.subject": "Votre adresse e-mail a été modifiée",
+  "auth.mail.emailChanged.account": "Ancienne adresse : {email}",
+  "auth.mail.emailChanged.when": "Modifié le {changedAt}.",
   "auth.mail.emailChange.button": "Utiliser cette adresse",
   "auth.mail.emailChange.expiry":
     "Le lien est valable {duration} (jusqu'au {when}). Tant que vous ne l'ouvrez pas, l'ancienne adresse reste utilisée.",
@@ -271,16 +269,15 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.ignore":
     "Si vous n'avez pas demandé cette modification, n'ouvrez pas le lien. Rien ne changera.",
   "auth.mail.emailChange.intro":
-    "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le lien pour l'utiliser dès maintenant :",
+    "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le bouton pour l'utiliser dès maintenant.",
   "auth.mail.emailChange.subject": "Confirmez votre nouvelle adresse e-mail",
   "auth.mail.reset.button": "Définir le mot de passe",
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
   "auth.mail.reset.ignore":
-    "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail — votre mot de passe ne changera pas.",
-  "auth.mail.reset.intro": "Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :",
+    "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail. Votre mot de passe ne change pas.",
+  "auth.mail.reset.intro": "Cliquez sur le bouton pour définir un nouveau mot de passe.",
   "auth.mail.reset.subject": "Définissez votre mot de passe",
-  "auth.mail.reset.appLine": "Il s'agit de votre accès à {app}.",
   "auth.mail.reset.subjectApp": "Définissez votre mot de passe pour {app}",
   "auth.mail.loginCode.subject": "{code} est votre code de connexion",
   "auth.mail.loginCode.title": "Votre code de connexion",
@@ -288,16 +285,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.loginCode.expiry":
     "Le code est valable {validFor} et ne peut être utilisé qu'une seule fois.",
   "auth.mail.loginCode.ignore":
-    "Si vous n'avez pas essayé de vous connecter, vous pouvez ignorer cet e-mail.",
+    "Si vous n'avez pas essayé de vous connecter, vous pouvez ignorer cet e-mail. Ne communiquez le code à personne.",
   "auth.mail.loginCode.linkText": "Ou connectez-vous directement :",
   "auth.mail.loginCode.linkLabel": "Se connecter avec ce code",
   "auth.mail.unlock.button": "Déverrouiller le compte",
   "auth.mail.unlock.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.unlock.greeting": "Bonjour,",
   "auth.mail.unlock.ignore":
-    "Si vous n'êtes pas à l'origine de ce verrouillage, vous pouvez ignorer cet e-mail — le verrouillage expire de lui-même.",
+    "Ce n'était pas vous ? Alors quelqu'un a saisi de mauvais mots de passe pour votre compte. Par sécurité, définissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion.",
   "auth.mail.unlock.intro":
-    "votre compte a été temporairement verrouillé après plusieurs tentatives de connexion échouées. Cliquez sur le lien ci-dessous pour le déverrouiller immédiatement :",
+    "votre compte a été temporairement verrouillé après plusieurs tentatives de connexion échouées. Cliquez sur le bouton pour le déverrouiller immédiatement.",
   "auth.mail.unlock.subject": "Déverrouillez votre compte",
   "auth.mail.verify.button": "Confirmer l'e-mail",
   "auth.mail.verify.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
@@ -313,14 +310,27 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.title": "Désactiver la vérification en deux étapes",
   "auth.mfa.disable.trigger": "Désactiver la vérification en deux étapes",
   "auth.mfa.enable.acknowledge": "J'ai enregistré mes codes de récupération.",
+  "auth.mfa.enable.appHint":
+    "Installez une application d'authentification sur votre téléphone, par exemple Google Authenticator ou 1Password. Elle affiche un nouveau code à six chiffres toutes les 30 secondes.",
+  "auth.mfa.enable.appTitle": "D'où vient le code ?",
   "auth.mfa.enable.code": "Code de votre application d'authentification",
+  "auth.mfa.enable.connectHint":
+    "Scannez cette image avec l'application, puis saisissez le code qu'elle affiche.",
+  "auth.mfa.enable.connectTitle": "Connecter votre téléphone",
   "auth.mfa.enable.copyKey": "Copier la clé",
   "auth.mfa.enable.copyRecoveryCodes": "Copier les codes de récupération",
+  "auth.mfa.enable.done":
+    "La vérification en deux étapes est activée. Vous avez désormais aussi besoin du code de votre application pour vous connecter.",
+  "auth.mfa.enable.intro": "Ensuite, votre mot de passe seul ne suffira plus.",
   "auth.mfa.enable.manualEntry": "Ou saisissez-le manuellement :",
+  "auth.mfa.enable.noScan": "Le scan ne marche pas ? Saisissez cette clé dans l'application :",
   "auth.mfa.enable.recoveryHint":
     "Conservez ces codes en lieu sûr. Ils ne sont affichés qu'une seule fois et vous permettent de vous reconnecter si vous perdez votre appareil.",
   "auth.mfa.enable.recoveryTitle": "Codes de récupération",
+  "auth.mfa.enable.saveTitle": "Enregistrer les codes de récupération et activer",
   "auth.mfa.enable.scanTitle": "Scannez le code QR",
+  "auth.mfa.enable.start": "Continuer",
+  "auth.mfa.enable.submit": "Activer",
   "auth.mfa.errors.challengeExpired": "Votre connexion a expiré. Veuillez vous reconnecter.",
   "auth.mfa.errors.invalidChallengeToken": "Votre connexion a expiré. Veuillez vous reconnecter.",
   "auth.mfa.errors.invalidCode": "Code invalide. Veuillez réessayer.",
@@ -362,14 +372,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.verify.submit": "Vérifier",
   "auth.mfa.verify.submitting": "…",
   "auth.mfa.verify.subtitle":
-    "Saisissez le code à 6 chiffres de votre application d'authentification.",
+    "Ouvrez l'application d'authentification sur votre téléphone et saisissez le code à 6 chiffres. Pas de téléphone sous la main ? Utilisez un code de récupération.",
   "auth.mfa.verify.title": "Vérification en deux étapes",
   "auth.mfa.verify.useAuthenticatorCode": "Utiliser le code de l'application",
   "auth.mfa.verify.useRecoveryCode": "Utiliser un code de récupération",
   "auth.requestUnlock.backToLogin": "Retour à la connexion",
   "auth.requestUnlock.email": "E-mail",
   "auth.requestUnlock.intro":
-    "Saisissez votre adresse e-mail. Si votre compte est verrouillé, nous vous enverrons un lien de déverrouillage.",
+    "Saisissez votre adresse e-mail. Si votre compte est verrouillé, nous vous enverrons un lien de déverrouillage. Le verrouillage prend aussi fin tout seul. Vous pouvez définir un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion.",
   "auth.requestUnlock.rateLimited": "Trop de demandes. Réessayez dans {minutes} minutes.",
   "auth.requestUnlock.submit": "Demander le lien",
   "auth.requestUnlock.submitting": "…",
@@ -377,12 +387,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Si cette adresse e-mail existe dans notre système et que le compte est verrouillé, un message contenant un lien de déverrouillage vient de vous être envoyé. Vérifiez votre boîte de réception.",
   "auth.requestUnlock.successTitle": "E-mail envoyé",
   "auth.requestUnlock.title": "Déverrouiller le compte",
-  "auth.resetPassword.confirmPassword": "Confirmer le mot de passe",
   "auth.resetPassword.goToLogin": "Aller à la connexion",
   "auth.resetPassword.intro": "Choisissez un nouveau mot de passe (au moins 8 caractères).",
-  "auth.resetPassword.mismatch": "Les mots de passe ne correspondent pas.",
-  "auth.resetPassword.missingToken":
-    "Le lien de réinitialisation ne contient pas de jeton. Demandez-en un nouveau.",
   "auth.resetPassword.newPassword": "Nouveau mot de passe",
   "auth.resetPassword.submit": "Enregistrer le mot de passe",
   "auth.resetPassword.submitting": "…",
@@ -427,13 +433,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.signupComplete.activatedMfaPending":
     "Votre compte est actif. Connectez-vous pour configurer la vérification en deux étapes.",
   "auth.signupComplete.activatedTitle": "Compte activé",
-  "auth.signupComplete.confirmPassword": "Confirmer le mot de passe",
   "auth.signupComplete.continue": "Continuer",
   "auth.signupComplete.intro":
     "Choisissez un mot de passe (au moins 8 caractères) pour votre nouveau compte.",
-  "auth.signupComplete.mismatch": "Les mots de passe ne correspondent pas.",
-  "auth.signupComplete.missingToken":
-    "Le lien d'activation ne contient pas de jeton. Demandez-en un nouveau.",
   "auth.signupComplete.password": "Mot de passe",
   "auth.signupComplete.submit": "Activer le compte",
   "auth.signupComplete.submitting": "…",
@@ -442,10 +444,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.tenant.switcher.label": "Organisation",
   "auth.tenant.switcher.none": "Aucune organisation",
   "auth.unlockAccount.errorBody":
-    "Le lien n'est pas valide ou a expiré. Demandez un nouveau lien de déverrouillage.",
-  "auth.unlockAccount.errorTitle": "Échec du déverrouillage",
+    "Ce lien a expiré ou a déjà été utilisé. Vous pouvez en demander un nouveau sur la page de connexion.",
   "auth.unlockAccount.goToLogin": "Aller à la connexion",
-  "auth.unlockAccount.missingToken": "Le lien de déverrouillage ne contient pas de jeton.",
   "auth.unlockAccount.successBody":
     "Votre compte est de nouveau déverrouillé. Vous pouvez maintenant vous connecter.",
   "auth.unlockAccount.successTitle": "Compte déverrouillé",
@@ -454,8 +454,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.user.menu.logout": "Se déconnecter",
   "auth.confirmEmailChange.continue": "Continuer",
   "auth.confirmEmailChange.errorBody":
-    "Le lien a déjà été utilisé, a expiré ou appartient à un autre compte. Saisissez à nouveau la nouvelle adresse dans votre profil pour recevoir un nouveau lien.",
-  "auth.confirmEmailChange.errorTitle": "Adresse e-mail non modifiée",
+    "Ce lien a expiré ou a déjà été utilisé. Votre ancienne adresse reste valable. Redemandez le changement dans votre compte.",
   "auth.confirmEmailChange.retry": "Réessayer",
   "auth.confirmEmailChange.retryBody":
     "La connexion a été interrompue ou le serveur n’a pas répondu. Le lien peut encore être valable, vous pouvez donc réessayer.",
@@ -464,39 +463,85 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.signInBody":
     "Connectez-vous au compte dont vous voulez modifier l'adresse e-mail, encore avec l'ancienne adresse. La nouvelle s'appliquera ensuite.",
   "auth.confirmEmailChange.signInTitle": "Encore une étape : connectez-vous",
-  "auth.confirmEmailChange.successBody": "Vous vous connectez désormais avec elle.",
+  "auth.confirmEmailChange.successBody":
+    "Vous êtes connecté. Désormais, vous vous connectez avec {email}.",
   "auth.confirmEmailChange.successTitle": "Votre nouvelle adresse e-mail est active",
   "auth.verifyEmail.errorBody":
-    "Le lien n'est pas valide ou a expiré. Demandez un nouvel e-mail de confirmation.",
-  "auth.verifyEmail.errorTitle": "Échec de la vérification",
+    "Ce lien a expiré ou a déjà été utilisé. Connectez-vous et nous vous en proposerons un nouveau.",
   "auth.verifyEmail.goToLogin": "Aller à la connexion",
-  "auth.verifyEmail.missingToken": "Le lien de confirmation ne contient pas de jeton.",
-  "auth.verifyEmail.successBody": "Merci ! Vous pouvez maintenant vous connecter.",
+  "auth.verifyEmail.successBody":
+    "Votre adresse e-mail est confirmée. Vous n'êtes pas encore connecté.",
   "auth.verifyEmail.successTitle": "E-mail confirmé",
   "auth.verifyEmail.verifying": "Vérification de l'e-mail …",
   "billing-foundation.cancel.back": "Retour",
+  "billing-foundation.consent.checkBoxesFirst": "Cochez d'abord les deux cases.",
+  "billing-foundation.consent.nextStepsHeading": "Ce qui se passe après le clic",
+  "billing-foundation.consent.step.paymentDetails":
+    "Vous saisissez votre moyen de paiement chez le prestataire de paiement.",
+  "billing-foundation.consent.step.chargeNow":
+    "Le premier paiement est prélevé tout de suite, puis au début de chaque nouvelle période.",
+  "billing-foundation.consent.step.chargeLater":
+    "Rien n'est prélevé aujourd'hui. Le premier paiement aura lieu à partir du {date}.",
+  "billing-foundation.consent.step.planApplies":
+    "L'offre {plan} s'applique dès que la commande est confirmée. Vos factures se trouvent dans la facturation.",
+  "billing-foundation.cancel.endsOn": "Votre offre {plan} prend alors fin le {date}.",
+  "billing-foundation.cancel.otherOptions": "Vous voulez autre chose ?",
+  "billing-foundation.cancel.extraordinaryHint":
+    "Vous indiquez le motif. Nous vous confirmons par e-mail la date d'effet.",
+  "billing-foundation.cancel.reasonMissing": "Indiquez d'abord le motif.",
+  "billing-foundation.cancel.onlyThisClick":
+    "Rien n'est envoyé avant ce clic. Vous recevrez une confirmation par e-mail.",
   "billing-foundation.cancel.close": "Fermer",
-  "billing-foundation.cancel.confirmQuestion":
-    "Voulez-vous envoyer cette déclaration maintenant ? Déclaration : {declaration}, type : {kind}.",
-  "billing-foundation.cancel.continue": "Continuer",
-  "billing-foundation.cancel.declaration": "Déclaration",
   "billing-foundation.cancel.declaration.termination": "Résiliation",
   "billing-foundation.cancel.declaration.withdrawal": "Rétractation",
   "billing-foundation.cancel.effectiveAt": "Elle prend effet le {date}.",
   "billing-foundation.cancel.effectiveUnknown":
     "Nous vous confirmerons la date d'effet par e-mail.",
   "billing-foundation.cancel.emailConfirmation": "Vous recevrez une confirmation par e-mail.",
-  "billing-foundation.cancel.kind": "Type de résiliation",
   "billing-foundation.cancel.kind.extraordinary": "Extraordinaire (pour motif grave)",
   "billing-foundation.cancel.kind.ordinary": "Ordinaire",
   "billing-foundation.cancel.open": "Résilier le contrat ici",
   "billing-foundation.cancel.reason": "Motif",
   "billing-foundation.cancel.receivedAt": "Nous avons reçu votre déclaration le {date}.",
+  "billing-foundation.cancel.reference": "Numéro de référence : {reference}",
   "billing-foundation.cancel.submit": "Résilier maintenant",
   "billing-foundation.cancel.title": "Résilier le contrat",
   "billing-foundation.cancel.withdrawalHint":
     "Une rétractation n'est possible que pendant le délai légal de rétractation.",
   "billing-foundation.consent.back": "Retour",
+  "billing-foundation.plans.heading": "Offres",
+  "billing-foundation.subscription.freeNote":
+    "Elle est gratuite et sans date de fin. Il n'y a pas d'abonnement et rien n'est débité.",
+  "billing-foundation.subscription.changePlan": "Changer d'offre",
+  "billing-foundation.subscription.current": "Vous avez l'offre {plan}.",
+  "billing-foundation.subscription.nextCharge":
+    "Le prochain prélèvement est de {amount} le {date}.",
+  "billing-foundation.subscription.paymentMethod": "Moyen de paiement",
+  "billing-foundation.subscription.paymentMethodCard": "{brand}, se termine par {last4}",
+  "billing-foundation.subscription.change": "Modifier",
+  "billing-foundation.subscription.changePaymentMethod": "Modifier le moyen de paiement",
+  "billing-foundation.subscription.invoices": "Factures",
+  "billing-foundation.subscription.lastInvoice": "La dernière le {date}",
+  "billing-foundation.subscription.openInvoice": "Du {date}, pas encore payée",
+  "billing-foundation.subscription.view": "Voir",
+  "billing-foundation.subscription.cancel": "Résilier",
+  "billing-foundation.subscription.cancelAt": "Au {date}",
+  "billing-foundation.subscription.cancelAtThenFree":
+    "Au {date}. Ensuite, c'est l'offre gratuite {plan} qui s'applique.",
+  "billing-foundation.subscription.keepsRunning": "Votre offre {plan} continue.",
+  "billing-foundation.subscription.cancellationReceived":
+    "Nous avons reçu votre résiliation le {date}.",
+  "billing-foundation.subscription.unchangedUntilEnd":
+    "D'ici là rien ne change, et plus rien n'est prélevé.",
+  "billing-foundation.subscription.switchAfterWithdraw":
+    "Vous pourrez changer d'offre après avoir annulé la résiliation.",
+  "billing-foundation.subscription.endedOn": "Votre abonnement a pris fin le {date}.",
+  "billing-foundation.subscription.nowPlan":
+    "L'offre {plan} s'applique désormais, plus rien n'est prélevé.",
+  "billing-foundation.subscription.bookAgain": "Reprendre {plan}",
+  "billing-foundation.subscription.paymentOpen": "{amount} du {date} restent à payer.",
+  "billing-foundation.subscription.paymentFix":
+    "Modifiez le moyen de paiement pour que votre offre {plan} continue.",
   "billing-foundation.plans.planSwitchRequested":
     "Changement d'offre demandé. Il sera actif une fois le paiement confirmé.",
   "billing-foundation.planSwitch.title": "Confirmer le changement d'offre",
@@ -539,11 +584,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation.errors.cancellationScheduled":
     "Cet abonnement est programmé pour se terminer. Réactivez-le avant de changer d'offre.",
   "billing-foundation.errors.planDoesNotFit":
-    "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
+    "Vous utilisez {used} {label}, cette offre en autorise {limit}.",
   "billing-foundation.plans.blockedByStockCap":
-    "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
+    "Vous utilisez {used} {label}, cette offre en autorise {limit}.",
   "billing-foundation.plans.overLimit":
-    "Votre utilisation dépasse les limites de votre forfait actuel. Les ajouts sont bloqués jusqu'à ce que vous la réduisiez ou passiez à un forfait supérieur.",
+    "Votre utilisation dépasse les limites de votre offre actuelle. Les ajouts sont bloqués jusqu'à ce que vous la réduisiez ou passiez à une offre supérieure.",
   "billing-foundation.errors.consentRequired":
     "Cochez les deux cases de consentement avant de continuer.",
   "billing-foundation.errors.consentTextOutdated":
@@ -576,19 +621,23 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Les conditions sont temporairement indisponibles. Veuillez réessayer plus tard.",
   "billing-foundation.errors.unknownPrice": "Ce prix n'est pas reconnu.",
   "billing-foundation.plans.billingDisabled":
-    "La facturation n'est pas encore active. Votre offre actuelle reste en place.",
-  "billing-foundation.plans.cancelScheduled":
-    "Votre abonnement est programmé pour se terminer le {date}.",
+    "Souscrire ou changer d'offre n'est pas possible pour le moment.",
+  "billing-foundation.plans.billingDisabledReason":
+    "Cela vient de nous : nous avons suspendu le paiement. Les autres offres réapparaîtront ici dès que la souscription fonctionnera.",
+  "billing-foundation.plans.cancelScheduled": "Votre offre {plan} prend fin le {date}.",
   "billing-foundation.plans.choose": "Choisir {plan}",
+  "billing-foundation.gate.current": "Votre offre",
+  "billing-foundation.gate.required": "Nécessaire",
+  "billing-foundation.gate.requiredWithPrice": "{plan}, {price}",
+  "billing-foundation.gate.view": "Voir l'offre {plan}",
+  "billing-foundation.gate.askAdmin": "Un administrateur peut changer d'offre.",
   "billing-foundation.plans.nativeHint": "Vous gérez votre offre et la facturation sur le web.",
   "billing-foundation.plans.currentPlan": "Offre actuelle",
   "billing-foundation.plans.everyInterval.day": "tous les {count} jours",
   "billing-foundation.plans.everyInterval.month": "tous les {count} mois",
   "billing-foundation.plans.everyInterval.week": "toutes les {count} semaines",
   "billing-foundation.plans.everyInterval.year": "tous les {count} ans",
-  "billing-foundation.plans.manage": "Gérer l'abonnement",
-  "billing-foundation.plans.pastDue":
-    "Votre dernier paiement a échoué. Mettez à jour votre moyen de paiement pour éviter toute interruption.",
+  "billing-foundation.plans.pastDue": "Votre dernier paiement a échoué.",
   "billing-foundation.plans.paymentPending": "Le paiement est en cours de finalisation.",
   "billing-foundation.plans.perInterval.day": "/ jour",
   "billing-foundation.plans.perInterval.month": "/ mois",
@@ -597,17 +646,17 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation.plans.priceUnavailable": "Prix non disponible",
   "billing-foundation.plans.purchaseNotAllowed":
     "Seuls les administrateurs peuvent changer d'offre.",
-  "billing-foundation.plans.reactivate": "Réactiver l'abonnement",
+  "billing-foundation.plans.reactivate": "Annuler la résiliation",
   "billing-foundation.plans.subscriptionPending":
     "Votre changement d'offre est en cours de traitement.",
   "billing-foundation.plans.switch": "Passer à {plan}",
-  "billing-foundation.plans.switchRequiresReactivation":
-    "Réactivez votre abonnement avant de changer d'offre.",
+  "cap-overview.cards.title": "Utilisation",
+  "cap-overview.cards.usedOfLimit": "{used} sur {limit}",
+  "cap-overview.cards.unlimited": "{used} · illimité",
   "cap-overview.cards.nativeHint": "Vous consultez votre aperçu d'utilisation sur le web.",
   "cap-overview.cards.empty": "Aucune limite configurée pour cette organisation.",
   "cap-overview.cards.loading": "Chargement de l'utilisation…",
   "cap-overview.cards.noneLeft": "Plus rien de disponible",
-  "cap-overview.cards.remaining": "{amount} restant(s)",
   "cap-overview.cards.viewAll": "Voir toute l'utilisation",
   "cap-overview.errors.filterFieldUnsupported":
     "Le filtrage par ce champ n'est pas pris en charge, ou tier a été filtré plusieurs fois.",
@@ -645,20 +694,20 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config.errors.unknownExtensionPlugin": "Ce fournisseur n'est pas disponible.",
   "config.errors.unknownKey": "Clé de configuration inconnue.",
   "config.secret.channel-telegram.bot-token.hint":
-    'Jeton de @BotFather. Utilisé pour chaque chat Telegram que l\'organisation adresse via route: { telegram: "<chat id>" }.',
+    "Le jeton s'obtient auprès de @BotFather dans Telegram. Il sert pour tous les chats Telegram.",
   "config.secret.channel-telegram.bot-token.label": "Jeton du bot Telegram",
   "config.secret.channel-whatsapp.access-token.hint":
     "Jeton d'accès de l'utilisateur système de l'app Meta. Sert à envoyer des messages et à télécharger des médias.",
   "config.secret.channel-whatsapp.access-token.label": "Jeton d'accès WhatsApp",
   "config.secret.channel-whatsapp.app-secret.hint":
-    "Secret de l'app Meta. Vérifie la signature de chaque webhook entrant.",
-  "config.secret.channel-whatsapp.app-secret.label": "Secret d'app WhatsApp",
+    "Clé de l'app Meta, appelée « App Secret » chez Meta. Vérifie la signature de chaque webhook entrant.",
+  "config.secret.channel-whatsapp.app-secret.label": "Clé de l'app WhatsApp",
   "config.secret.channel-whatsapp.verify-token.hint":
     "Chaîne libre que vous saisissez aussi dans les réglages webhook de Meta ; répond au handshake d'abonnement de Meta.",
   "config.secret.channel-whatsapp.verify-token.label": "Jeton de vérification WhatsApp",
   "config.secret.file-provider-s3.s3-secret-access-key.hint":
     "Moitié privée de la paire de clés S3. Hetzner l'appelle « Secret Key », AWS « Secret Access Key ».",
-  "config.secret.file-provider-s3.s3-secret-access-key.label": "Clé d'accès secrète S3",
+  "config.secret.file-provider-s3.s3-secret-access-key.label": "Clé d'accès privée S3",
   "config.secret.mail-transport-smtp.smtp-password.hint":
     "Mot de passe de connexion au serveur SMTP. Brevo/Postmark/SES l'appellent « clé API » ou « identifiants SMTP ».",
   "config.secret.mail-transport-smtp.smtp-password.label": "Mot de passe SMTP",
@@ -666,15 +715,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config.secrets.description":
     "Stocké de manière chiffrée. Les valeurs enregistrées ne sont plus jamais affichées.",
   "config.secrets.deleteConfirm":
-    "Supprimer ce secret ? Tout ce qui l'utilise cessera de fonctionner, et il ne pourra pas être restauré.",
+    "Supprimer ces identifiants ? Tout ce qui les utilise cessera de fonctionner, et ils ne pourront pas être restaurés.",
   "config.secrets.notSet": "Non défini",
   "config.secrets.placeholder": "Saisissez une valeur",
   "config.secrets.replacePlaceholder": "Saisissez une nouvelle valeur pour le remplacer",
-  "config.secrets.saved": "Enregistré",
-  "config.secrets.section": "Secrets",
+  "config.secrets.section": "Identifiants",
   "config.secrets.set": "Définir",
   "config.secrets.stored": "Enregistré : {preview}",
-  "config.secrets.title": "Secrets",
+  "config.secrets.title": "Identifiants",
   "config.settings.audience.system":
     "S'applique à toutes les organisations, sauf si une organisation définit sa propre valeur.",
   "config.settings.audience.tenant":
@@ -703,6 +751,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.log.col.error": "Motif",
   "delivery.status.queued": "En attente",
   "delivery.status.sent": "Envoyé",
+  "delivery.log.notice":
+    "« Envoyé » signifie que le message est parti. Cela ne veut pas encore dire qu'il est arrivé.",
   "delivery.status.failed": "Échec",
   "delivery.status.skipped": "Non envoyé",
   "delivery.error.timeout": "Délai dépassé",
@@ -887,30 +937,38 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.appNameDefault": "Compte",
   "gdpr.mail.deletionExecuted.intro":
     "votre compte {app} et les données personnelles associées ont été supprimés le {when}. Cette action est définitive.",
-  "gdpr.mail.deletionExecuted.subject": "{app} — Votre compte a été supprimé",
+  "gdpr.mail.deletionExecuted.notYou":
+    "Ce n'était pas vous ? Contactez immédiatement l'exploitant de {app}.",
+  "gdpr.mail.deletionExecuted.subject": "{app}: Votre compte a été supprimé",
+  "gdpr.mail.account": "Compte : {email}",
+  "gdpr.mail.requestedAt": "Demandé le {requestedAt}.",
+  "gdpr.mail.notYou":
+    "Ce n'était pas vous ? Alors quelqu'un d'autre a accédé à votre compte. Connectez-vous et vérifiez vos identifiants et vos appareils sous Compte et sécurité.",
   "gdpr.mail.deletionRequested.cancel":
-    "Si vous n'êtes pas à l'origine de cette demande, annulez la suppression avec le bouton ci-dessous avant l'échéance.",
+    "Si vous n'êtes pas à l'origine de cette demande, annulez la suppression avec le bouton ci-dessous avant l'échéance. Vérifiez ensuite vos identifiants et vos appareils sous Compte et sécurité.",
   "gdpr.mail.deletionRequested.cancelButton": "Annuler la suppression",
   "gdpr.mail.deletionRequested.cancelSignIn":
-    "Si vous n'êtes pas à l'origine de cette demande, connectez-vous et annulez la suppression dans les paramètres de votre compte avant l'échéance.",
+    "Si vous n'êtes pas à l'origine de cette demande, connectez-vous et annulez la suppression dans les paramètres de votre compte avant l'échéance. Vérifiez ensuite vos identifiants et vos appareils sous Compte et sécurité.",
   "gdpr.mail.deletionRequested.intro":
     "nous avons reçu votre demande de suppression de votre compte {app}. Votre compte et les données associées seront définitivement supprimés le {when}.",
-  "gdpr.mail.deletionRequested.subject": "{app} — Suppression du compte demandée",
+  "gdpr.mail.deletionRequested.subject": "{app}: Suppression du compte demandée",
   "gdpr.mail.deletionVerification.button": "Confirmer la suppression",
   "gdpr.mail.deletionVerification.expiry": "Le lien expire le {when}.",
   "gdpr.mail.deletionVerification.ignore":
     "Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail. Votre compte reste inchangé.",
   "gdpr.mail.deletionVerification.intro":
     "nous avons reçu une demande de suppression de votre compte {app}. Si elle vient de vous, confirmez-la avec le bouton ci-dessous.",
-  "gdpr.mail.deletionVerification.subject": "{app} — Confirmez la suppression de votre compte",
+  "gdpr.mail.deletionVerification.subject": "{app}: Confirmez la suppression de votre compte",
+  "gdpr.mail.deletionVerification.consequences":
+    "Après votre confirmation, vous avez au moins {days} jours pour annuler. Ensuite, votre compte et ses données sont définitivement supprimés.",
   "gdpr.mail.exportFailed.intro":
     "l'export de données que vous avez demandé pour {app} n'a pas pu être créé. Veuillez demander l'export à nouveau.",
-  "gdpr.mail.exportFailed.subject": "{app} — Échec de votre export de données",
+  "gdpr.mail.exportFailed.subject": "{app}: Échec de votre export de données",
   "gdpr.mail.exportReady.button": "Télécharger l'export de données",
   "gdpr.mail.exportReady.expiry": "Le lien de téléchargement expire le {when}.",
   "gdpr.mail.exportReady.intro":
-    "l'export de données que vous avez demandé pour {app} est prêt. Téléchargez-le avec le lien ci-dessous :",
-  "gdpr.mail.exportReady.subject": "{app} — Votre export de données est prêt",
+    "l'export de données {app} que vous avez demandé est prêt. Cliquez sur le bouton pour le télécharger.",
+  "gdpr.mail.exportReady.subject": "{app}: Votre export de données est prêt",
   "gdpr.mail.greeting": "Bonjour,",
   "inactivity.mail.warning.after":
     "Même après la demande de suppression, vous pouvez l'annuler dans les paramètres du compte jusqu'à la fin du délai d'attente.",
@@ -1449,6 +1507,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.screenCrashed": "L'écran a planté : {message}",
   "kumiko.native.retry": "Réessayer",
   "kumiko.native.reload": "Recharger",
+  "kumiko.native.embedded-list.add": "Ajouter : {column}",
+  "kumiko.native.embedded-list.remove": "Supprimer",
   "kumiko.native.loading": "Chargement de l'application …",
   "kumiko.native.unauthorized": "Ce compte ne peut pas ouvrir l'application.",
   "kumiko.native.loadFailed":
@@ -1489,8 +1549,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.mfa.title": "Code de vérification",
   "kumiko.native.mfa.hint":
     "Saisis le code de ton application d'authentification ou de l'e-mail que nous t'avons envoyé.",
+  "kumiko.native.mfa.emailHint": "Nous avons envoyé le code à {email}.",
+  "kumiko.native.mfa.totpHint": "Ouvre ton application d'authentification et saisis le code.",
   "kumiko.native.mfa.code": "Code",
   "kumiko.native.mfa.submit": "Valider",
+  "kumiko.native.mfa.resend": "Renvoyer",
+  "kumiko.native.mfa.resent": "Un nouveau code est en route.",
+  "kumiko.native.mfa.resendTooSoon": "Attends un instant avant de demander un nouveau code.",
   "kumiko.native.mfa.useRecovery": "Utiliser un code de récupération",
   "kumiko.native.mfa.recoveryTitle": "Code de récupération",
   "kumiko.native.mfa.recoveryHint":
@@ -1519,6 +1584,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.home.statusAsOf": "À jour à {time}",
   "kumiko.native.stale.offlineAsOf": "Pas de connexion, à jour à {time}",
   "kumiko.native.stale.offlineAsOfDay": "Pas de connexion, à jour au {day} à {time}",
+  "kumiko.native.more": "Plus",
   "kumiko.native.home.create": "Créer",
   "kumiko.native.home.searchEmpty": "Aucun résultat",
   "kumiko.native.home.showAll": "Tout afficher",
@@ -1536,21 +1602,24 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.session-expired": "Ta session a expiré. Reconnecte-toi.",
   "kumiko.native.signIn.email": "E-mail",
   "kumiko.native.signIn.password": "Mot de passe",
+  "kumiko.native.signIn.showPassword": "Afficher le mot de passe",
+  "kumiko.native.signIn.hidePassword": "Masquer le mot de passe",
   "kumiko.native.signIn.submit": "Se connecter",
   "kumiko.native.signIn.wrongCredentials": "L'e-mail ou le mot de passe est incorrect.",
   "kumiko.native.signIn.noMembership": "Ce compte n'a pas accès à cette application.",
   "kumiko.native.signIn.accountLocked": "Le compte est verrouillé. Réessayez plus tard.",
+  "kumiko.native.signIn.accountLockedRetry": "Le compte est bloqué. Réessaie dans {minutes} min.",
   "kumiko.native.signIn.rateLimited": "Trop de tentatives. Patientez un instant et réessayez.",
   "kumiko.native.signIn.mfaRequired":
     "Ce compte exige une vérification en deux étapes. La coque ne peut pas encore demander le code.",
   "kumiko.native.signIn.unexpected":
-    "La connexion a échoué. Vérifiez que le serveur est en marche.",
+    "La connexion n'a pas fonctionné. Vérifie ta connexion internet et réessaie.",
   "kumiko.native.signIn.forgotPassword": "Mot de passe oublié ?",
   "kumiko.native.signIn.signUp": "S'inscrire gratuitement",
   "kumiko.native.signIn.unlockAccount": "Déverrouiller le compte",
   "kumiko.native.emailRequest.signUp.title": "Créer un compte",
   "kumiko.native.emailRequest.signUp.intro":
-    "Nous envoyons un lien d'activation à cette adresse. Le mot de passe s'y définit ensuite.",
+    "Nous t'envoyons un lien pour définir ton mot de passe.",
   "kumiko.native.emailRequest.resetPassword.title": "Réinitialiser le mot de passe",
   "kumiko.native.emailRequest.resetPassword.intro":
     "Nous envoyons un lien de réinitialisation si un compte existe pour cette adresse.",
@@ -1574,7 +1643,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.done": "Aller à la connexion",
   "kumiko.native.emailRequest.haveAccount": "Déjà un compte ?",
   "kumiko.native.changePassword.intro":
-    "Ensuite, reconnectez-vous sur tous vos appareils avec le nouveau mot de passe.",
+    "Ensuite tu te reconnectes partout, aussi sur ce téléphone. D'ici là, aucune notification n'arrive ici.",
   "kumiko.native.changePassword.current": "Mot de passe actuel",
   "kumiko.native.changePassword.new": "Nouveau mot de passe",
   "kumiko.native.changePassword.repeat": "Répétez le nouveau mot de passe",
@@ -1640,7 +1709,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.secretMint.hide": "Masquer",
   "kumiko.secretMint.copy": "Copier",
   "kumiko.secretMint.done": "Terminé.",
-  "kumiko.secretMint.title": "Votre nouveau secret",
+  "kumiko.secretMint.title": "Vos nouveaux identifiants",
   "kumiko.secretMint.warning":
     "Copiez-le maintenant — il n'est affiché qu'une seule fois et ne pourra pas être récupéré plus tard.",
   "kumiko.toast.learn-more": "En savoir plus",
@@ -1808,27 +1877,80 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
   "pat.create.description.mcp":
-    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. Avec lui, l'outil ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
+    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. L'outil se connecte avec lui sans connaître votre mot de passe et agit en votre nom. Vous pouvez le révoquer à tout moment.",
   "pat.create.description.api":
-    "Un jeton est une clé secrète pour vos propres programmes et scripts. Il peut faire ce que vous cochez ci-dessous, en votre nom. Vous pouvez le révoquer à tout moment.",
+    "Un jeton est une clé secrète pour un programme ou un script. Il se connecte avec lui sans connaître votre mot de passe et agit en votre nom. Vous pouvez le révoquer à tout moment.",
   "pat.create.description.both":
-    "Un jeton est une clé secrète pour un outil d'IA ou pour vos propres programmes. Il ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
-  "pat.create.help.name": "Pour le reconnaître plus tard, par ex. « Rapport hebdo n8n ».",
+    "Un jeton est une clé secrète pour un outil d'IA, un programme ou un script. Celui-ci se connecte avec lui sans connaître votre mot de passe et agit en votre nom. Vous pouvez le révoquer à tout moment.",
+  "pat.create.help.name":
+    "Il vous permettra de le reconnaître plus tard dans la liste, par exemple le nom du programme.",
   "pat.create.help.kind":
     "Les outils d'IA reçoivent uniquement des données autorisées, sans données personnelles.",
   "pat.create.help.expiresInDays":
-    "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
+    "{defaultDays} jours sont recommandés. Plus il reste valable longtemps, plus une personne qui s'en empare peut en abuser longtemps.",
+  "pat.create.error.chooseAccess": "Choisissez au moins un accès ci-dessus.",
   "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint": "Copiez le jeton maintenant, vous ne pourrez plus le voir ensuite.",
   "pat.created.help.token":
-    "Traitez-le comme un mot de passe : transmettez-le en personne ou via un gestionnaire de mots de passe, pas par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
+    "Traitez-le comme un mot de passe : conservez-le dans un gestionnaire de mots de passe et ne le partagez que par ce biais, jamais par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "pat.created.help.address":
     "Saisissez cette adresse et le jeton dans votre outil d'IA. S'il demande le type d'authentification, choisissez « Bearer ».",
   "pat.created.validUntil": "Valable jusqu'au",
   "pat.created.address": "Adresse pour l'outil d'IA",
   "pat.created.title": "Jeton créé",
-  "pat.created.token": "Votre nouveau jeton",
+  "pat.created.token": "Nouveau jeton",
+  "pat.list.lastUsed.never": "Jamais",
+  "pat.create.allRequired": "Tous les champs sont obligatoires.",
+  "pat.create.expiresInDays.until": "jours, soit jusqu'au {date}",
+  "pat.create.help.expiresInDays.year": "Pour un an, saisissez 365.",
+  "pat.create.help.scopes": "N'autorisez que ce dont le programme a vraiment besoin.",
+  "pat.create.level.none": "Aucun accès",
+  "pat.create.level.read": "Lire",
+  "pat.create.level.write": "Lire et modifier",
+  "pat.create.noScopes":
+    "Votre rôle n'a aucun accès qu'un jeton pourrait utiliser, vous ne pouvez donc pas en créer. Adressez-vous à la personne qui administre votre équipe.",
+  "pat.create.reauthNote":
+    "Après « Créer le jeton », vous voyez le jeton une seule fois, pour le copier. Si votre connexion date de plus de 5 minutes, vous confirmez d'abord brièvement que c'est bien vous.",
+  "pat.create.summary.title": "Ce que ce jeton a le droit de faire",
+  "pat.create.summary.live": "change selon votre sélection",
+  "pat.create.summary.validUntil": "valable jusqu'au {date}",
+  "pat.create.summary.noAccess.rest": "Aucun accès à tout le reste",
+  "pat.create.summary.noAccess.restExamples": "Aucun accès à tout le reste, par exemple {examples}",
+  "pat.create.summary.noAccess.areas": "Aucun accès à {areas} ni à tout le reste",
+  "pat.create.summary.noAccess.areasExamples":
+    "Aucun accès à {areas} ni à tout le reste, par exemple {examples}",
+  "pat.create.summary.ownRights":
+    "Il ne peut jamais faire plus que vous. Si vous perdez un droit, il le perd aussi.",
+  "pat.create.ends.title": "Quand il cesse de fonctionner",
+  "pat.create.ends.intro":
+    "Il est lié à votre compte. Dans ces cas, le programme n'a plus accès tant qu'un nouveau jeton n'y est pas saisi :",
+  "pat.create.ends.expiry": "à partir du {date}.",
+  "pat.create.ends.reminder": "Nous vous le rappelons par e-mail {days} jours avant.",
+  "pat.create.ends.password":
+    "quand vous modifiez votre mot de passe ou votre vérification en deux étapes",
+  "pat.create.ends.leave":
+    "quand vous quittez l'équipe. Une autre personne de l'équipe crée alors un nouveau jeton.",
+  "pat.create.ends.revoke": "immédiatement quand vous le révoquez dans « Mes jetons »",
+  "pat.created.apiAddress": "Adresse de l'API",
+  "pat.created.next.title": "Ce que vous faites maintenant",
+  "pat.created.next.enterToken":
+    "Saisissez le jeton dans votre programme, là où il demande « Token » ou « API key ». Vous ne savez pas où c'est ? Demandez à la personne qui vous a fourni le programme.",
+  "pat.created.next.enterAddress": "S'il demande aussi une adresse, utilisez celle-ci :",
+  "pat.created.example.command": "Commande (curl)",
+  "pat.created.example.title": "Exemple pour les développeurs",
+  "pat.created.example.hint":
+    "Il ne fait que lire des données et ne modifie rien. Enregistrez le jeton dans la variable secrète API_TOKEN, jamais dans le code.",
+  "pat.created.example.guide": "Guide",
+  "pat.created.leave.title": "Avez-vous enregistré le jeton ?",
+  "pat.created.leave.body":
+    "Vous ne l'avez pas encore copié. Si vous fermez maintenant, vous ne le reverrez plus.",
+  "pat.created.leave.confirm": "Oui, fermer",
+  "pat.created.leave.back": "Retour au jeton",
+  "pat.mail.expiry.subject": "Votre jeton « {name} » expire le {date}",
+  "pat.mail.expiry.body":
+    "Ensuite, le programme ne pourra plus l'utiliser. Créez auparavant un nouveau jeton et saisissez-le dans le programme. Si vous n'en avez plus besoin, vous n'avez rien à faire.",
+  "pat.mail.expiry.path": "Pour en créer un nouveau, ouvrez « Mes jetons » dans l'application.",
   "pat.list.col.created": "Créé",
   "pat.list.col.expires": "Expire",
   "pat.list.col.name": "Nom",
@@ -1839,7 +1961,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.list.revoke.confirm": "Révoquer ce jeton ? Tout ce qui l'utilise cessera de fonctionner.",
   "personal-access-tokens:write:revoke:field:id": "Jeton",
   "personal-access-tokens:write:revoke:title": "Révoquer un jeton",
-  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Valable pendant (jours)",
+  "personal-access-tokens:entity:__action-form__:field:expiresInDays":
+    "Combien de temps est-il valable ?",
   "personal-access-tokens:entity:__action-form__:field:name": "Nom",
   "personal-access-tokens:entity:__action-form__:field:scopes": "À quoi peut-il accéder ?",
   "profile.danger.cancelDeletion": "Annuler la suppression",
@@ -1861,8 +1984,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "profile.errors.emailChangeUnavailable": "L'adresse e-mail ne peut pas être modifiée ici.",
   "profile.errors.emailUnchanged": "Il s'agit déjà de votre adresse e-mail.",
   "profile.errors.generic": "Une erreur s'est produite.",
-  "profile.password.confirm": "Confirmer le nouveau mot de passe",
-  "profile.password.mismatch": "Les mots de passe ne correspondent pas.",
   "profile.password.new": "Nouveau mot de passe",
   "profile.password.old": "Mot de passe actuel",
   "profile.password.submit": "Modifier le mot de passe",
@@ -1874,9 +1995,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "rateLimiting.errors.resolverUnavailable":
     "La limitation de débit n'est pas disponible sur ce serveur.",
   "screen:waitlist-list.title": "Liste d'attente",
-  "secrets.errors.unknownKey": "Clé secrète inconnue.",
-  "secrets.errors.writeDenied": "Vous n'êtes pas autorisé à modifier ce secret.",
-  "secrets.errors.invalidValue": "Cette valeur n'est pas valide pour ce secret.",
+  "secrets.errors.unknownKey": "Identifiants inconnus.",
+  "secrets.errors.writeDenied": "Vous n'êtes pas autorisé à modifier ces identifiants.",
+  "secrets.errors.invalidValue": "Cette valeur n'est pas valide pour ces identifiants.",
   "screen:api-token-create.title": "Créer un nouveau jeton",
   "screen:api-tokens.title": "Mes jetons",
   "screen:audit-log-all-tenants-detail.title": "Événement",
@@ -1922,7 +2043,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "user-data-rights:notify.deletion-executed.label": "Suppression effectuée",
   "screen:profile-picker.title": "Profil de conformité",
   "screen:profile.title": "Profil",
-  "screen:secrets.title": "Secrets",
+  "screen:secrets.title": "Identifiants",
   "screen:session-detail.title": "Session",
   "screen:session-list.title": "Sessions",
   "screen:subscription-paddle-system.title": "Paddle",
@@ -1944,7 +2065,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "sessions.detail.field.id": "ID",
   "sessions.detail.field.ip": "Adresse IP",
   "sessions.detail.field.revokedAt": "Révoquée",
-  "sessions.detail.field.userAgent": "User agent",
+  "sessions.detail.field.userAgent": "Navigateur et appareil",
   "sessions.detail.field.userId": "ID utilisateur",
   "sessions.list.action.open": "Détails",
   "sessions.list.col.createdAt": "Créé",
@@ -1956,7 +2077,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "sessions.mine.col.ip": "Adresse IP",
   "sessions.mine.col.userAgent": "Appareil",
   "sessions.mine.revoke": "Se déconnecter",
-  "sessions.mine.revoke.confirm": "Déconnecter cet appareil ?",
+  "sessions.mine.revoke.confirm":
+    "Déconnecter cet appareil ? Toutes les connexions de cette ligne prennent fin.",
   "sessions.mine.revokeAllOthers": "Déconnecter tous les autres appareils",
   "sessions.mine.revokeAllOthers.confirm": "Déconnecter tous les appareils sauf celui-ci ?",
   "sessions:nav.sessionList": "Sessions",
@@ -1965,11 +2087,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "subscription-paddle.client-token": "Jeton client Paddle",
   "subscription-paddle.environment": "Environnement Paddle",
   "subscription-paddle.settings": "Paddle",
-  "subscription-paddle.webhook-secret": "Secret de webhook Paddle",
+  "subscription-paddle.webhook-secret": "Clé du webhook Paddle",
   "subscription-stripe.api-key": "Clé API Stripe",
   "subscription-stripe.billing-live": "Facturation en production",
   "subscription-stripe.settings": "Stripe",
-  "subscription-stripe.webhook-secret": "Secret de webhook Stripe",
+  "subscription-stripe.webhook-secret": "Clé du webhook Stripe",
   "tags.filter.clear": "Effacer",
   "tags.filter.label": "Filtrer par tag",
   "tags.manage.cancel": "Annuler",
@@ -2015,6 +2137,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "template-resolver:write:resource-remove:title": "Retirer l'image ou la pièce jointe",
   "template-resolver:write:resource-link-pdf:title": "Joindre un modèle PDF",
   "template-resolver:write:send-test:title": "Envoyer un e-mail de test",
+  "mail-foundation:write:send-test:title": "Envoyer un e-mail de test",
   "template-resolver:write:patch-draft:title": "Modifier le brouillon du modèle",
   "template-resolver.documentEditor.button": "Bouton",
   "template-resolver.documentEditor.buttonDefaultText": "Confirmer",
@@ -2129,21 +2252,21 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footer.unsubscribe": "Se désabonner de ces e-mails",
   "mail.footer.imprint": "Mentions légales",
   "mail.footer.privacy": "Politique de confidentialité",
-  "mail.footerNote.reasonImmediate":
-    "Vous recevez cet e-mail parce que vous avez réglé « {topic} » sur « immédiat ».",
   "mail.footerNote.reasonWhenUnread":
-    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Il relève de « {topic} ».",
+    "Vous recevez cet e-mail parce que vous n'avez pas ouvert le message dans l'app pendant {minutes} minutes.",
   "mail.footerNote.reasonDefault":
-    "Vous recevez cet e-mail parce que « {topic} » arrive par e-mail.",
+    "Vous recevez cet e-mail parce qu'il est activé dans vos notifications.",
+  "mail.footerNote.reasonMandatory":
+    "Cet e-mail concerne votre compte, il est donc toujours envoyé.",
   "mail.footerNote.reasonLocked":
-    "Vous recevez cet e-mail parce que votre administration a défini que « {topic} » arrive par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
+    "Vous recevez cet e-mail parce que votre espace de travail l'a activé. Si vous n'en voulez pas, adressez-vous à une personne ayant les droits d'administration.",
   "mail.footerNote.reasonLockedWhenUnread":
-    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
+    "Vous recevez cet e-mail parce que vous n'avez pas ouvert le message dans l'app pendant {minutes} minutes et que votre espace de travail a activé ces e-mails. Si vous n'en voulez pas, adressez-vous à une personne ayant les droits d'administration.",
   "mail.footerNote.settingsLink": "Régler les notifications",
   "mail.footerNote.openInApp": "Ouvrir dans l'app",
   "mail.footerNote.workspace": "Cet e-mail vient de {workspace}.",
   "mail.footerNote.reasonUrgentDespiteCollected":
-    "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",
+    "Vous recevez cet e-mail tout de suite parce qu'il est urgent.",
   "mail.footerNote.reasonCollected":
     "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes. Dans l'application, chaque notification reste affichée tout de suite.",
   "mail.footerNote.reasonSubstitute": "Vous recevez cet e-mail parce que vous remplacez {name}.",
@@ -2160,13 +2283,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.collected.moreOne": "1 autre notification vous attend dans l’application.",
   "mail.collected.moreMany": "{count} autres notifications vous attendent dans l’application.",
   "mail.footerNote.settingsLinkLocked": "Voir les notifications",
-  "mail.footerNote.topicLink": "Ne plus recevoir {topic} par e-mail",
+  "mail.footerNote.topicLink": "Ne plus recevoir ces e-mails",
   "mail.unsubscribe.confirmTitle": "Se désabonner",
   "mail.unsubscribe.confirmQuestion": "Se désabonner de ces e-mails ?",
   "mail.unsubscribe.confirmButton": "Se désabonner",
   "mail.unsubscribe.doneTitle": "Désabonné",
   "mail.unsubscribe.doneMessage": "Vous avez été désabonné.",
   "mail.unsubscribe.undoButton": "Annuler",
+  "mail.unsubscribe.resubscribeLink": "Se réabonner",
   "mail.unsubscribe.undoHint": "Désabonné par erreur ? Vous pouvez annuler dans l'heure qui suit.",
   "mail.unsubscribe.topicTitle": "Ne plus recevoir {topic} par e-mail ?",
   "mail.unsubscribe.topicButton": "Ne plus recevoir par e-mail",
@@ -2208,6 +2332,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Rien n'a été modifié. Ces e-mails ne peuvent pas être désactivés ici.",
   "mail.unsubscribe.alwaysOnMessage":
     "Rien n'a été modifié. Ces e-mails protègent votre compte et ne peuvent donc pas être désactivés.",
+  "mail.unsubscribe.forAddress": "Vous êtes encore inscrit avec {address}.",
+  "mail.unsubscribe.confirmWhy":
+    "Les filtres de messagerie ouvrent les liens tout seuls. Le dernier clic se fait donc ici.",
   "mail.unsubscribe.invalidTitle": "Lien n'est plus valide",
   "mail.unsubscribe.invalidMessage":
     "Ce lien est invalide ou a expiré. Utilisez le lien de désabonnement d'un e-mail plus récent.",
@@ -2392,6 +2519,23 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant.members.cancel.confirm":
     "Annuler cette invitation ? Le lien d'invitation cessera de fonctionner.",
   "tenant.members.col.created": "Créé",
+  "tenant.members.col.name": "Nom",
+  "tenant.members.actions.remove": "Retirer de l'équipe",
+  "tenant.members.actions.remove.confirm":
+    "Retirer {name} de l'équipe ? La personne est déconnectée et perd l'accès immédiatement.",
+  "tenant.members.invite.next":
+    "La personne reçoit un e-mail avec un lien. Elle a accès dès qu'elle accepte l'invitation.",
+  "tenant.members.roles.edit.title": "{name}",
+  "tenant.members.roleHint.User": "Peut participer, mais pas gérer les accès.",
+  "tenant.members.roleHint.Member": "Peut participer, mais pas gérer les accès.",
+  "tenant.members.roleHint.Editor": "Peut créer et modifier du contenu, mais pas gérer les accès.",
+  "tenant.members.roleHint.Admin": "Peut tout modifier, y compris qui a accès.",
+  "tenant.members.roleHint.TenantAdmin":
+    "Peut tout modifier, y compris qui a accès, et nommer d'autres propriétaires.",
+  "tenant.errors.cannotRemoveLastTenantAdmin":
+    "C'est le dernier propriétaire de l'équipe, impossible de le retirer. Nommez d'abord un autre propriétaire.",
+  "tenant.errors.cannotDemoteLastTenantAdmin":
+    "C'est le dernier propriétaire de l'équipe. Nommez d'abord un autre propriétaire.",
   "tenant.members.col.email": "E-mail",
   "tenant.members.col.lastActivity": "Dernière activité",
   "tenant.members.col.roles": "Rôles",
@@ -2413,13 +2557,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant:entity:__action-form__:field:role:option:Admin": "Admin",
   "tenant:entity:__action-form__:field:role:option:Editor": "Éditeur",
   "tenant:entity:__action-form__:field:role:option:Member": "Membre",
-  "tenant:entity:__action-form__:field:role:option:TenantAdmin": "Admin de l'organisation",
+  "tenant:entity:__action-form__:field:role:option:TenantAdmin": "Propriétaire",
   "tenant:entity:__action-form__:field:role:option:User": "Utilisateur",
   "tenant:entity:__action-form__:field:roles": "Rôles",
   "tenant:entity:__action-form__:field:roles:option:Admin": "Admin",
   "tenant:entity:__action-form__:field:roles:option:Editor": "Éditeur",
   "tenant:entity:__action-form__:field:roles:option:Member": "Membre",
-  "tenant:entity:__action-form__:field:roles:option:TenantAdmin": "Admin de l'organisation",
+  "tenant:entity:__action-form__:field:roles:option:TenantAdmin": "Propriétaire",
   "tenant:entity:__action-form__:field:roles:option:DataProtectionOfficer":
     "Délégué à la protection des données",
   "tenant:entity:__action-form__:field:roles:option:SystemAdmin": "Administration",
@@ -2498,28 +2642,50 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "userDataRights.deletion.cancel.successTitle": "Suppression annulée",
   "userDataRights.deletion.cancel.title": "Annuler la suppression du compte",
   "userDataRights.deletion.confirm.error": "Une erreur s'est produite. Veuillez réessayer.",
-  "userDataRights.deletion.confirm.intro":
-    "La confirmation démarre le délai de grâce avant suppression. Jusqu'à son terme, vous pouvez annuler la suppression via le lien de l'e-mail de confirmation.",
+  "userDataRights.deletion.confirm.intro": "Avant de confirmer, lisez ce qui va se passer.",
   "userDataRights.deletion.confirm.invalidToken":
     "Le lien est invalide ou a expiré. Demandez-en un nouveau.",
   "userDataRights.deletion.confirm.missingToken":
     "Aucun jeton trouvé dans le lien. Veuillez rouvrir le lien depuis l'e-mail.",
-  "userDataRights.deletion.confirm.submit": "Confirmer la suppression",
+  "userDataRights.deletion.confirm.submit": "Supprimer le compte",
   "userDataRights.deletion.confirm.submitting": "…",
   "userDataRights.deletion.confirm.successBody":
-    "Votre compte sera supprimé après le délai de grâce. Jusque-là, vous pouvez annuler la suppression via le lien de l'e-mail de confirmation.",
+    "Votre compte sera supprimé à la fin du délai. D'ici là, vous pouvez annuler : l'e-mail que vous venez de recevoir explique comment.",
   "userDataRights.deletion.confirm.successTitle": "Suppression programmée",
-  "userDataRights.deletion.confirm.title": "Confirmer la suppression du compte",
+  "userDataRights.deletion.consequences.dateIfToday":
+    "Si vous confirmez aujourd'hui, votre compte sera supprimé le {date}. D'ici là, vous pouvez annuler.",
+  "userDataRights.deletion.consequences.afterGrace":
+    "Votre compte est supprimé après un délai. D'ici là, vous pouvez annuler.",
+  "userDataRights.deletion.consequences.whenTitle": "Quand",
+  "userDataRights.deletion.consequences.removedTitle": "Sera supprimé",
+  "userDataRights.deletion.consequences.removedAccount":
+    "Votre nom, votre adresse e-mail et votre mot de passe",
+  "userDataRights.deletion.consequences.removedSignIn": "Votre connexion sur tous vos appareils",
+  "userDataRights.deletion.consequences.removedContent":
+    "Les contenus qui n'ont toujours été qu'à vous",
+  "userDataRights.deletion.consequences.keptTitle": "Sera conservé",
+  "userDataRights.deletion.consequences.keptShared":
+    "Ce que vous partagez avec d'autres, comme une équipe et ses contenus",
+  "userDataRights.deletion.consequences.keptSubscription":
+    "Un abonnement payant n'est pas résilié pour autant. Résiliez-le d'abord.",
+  "userDataRights.deletion.consequences.secondMail":
+    "Après la confirmation, un second e-mail explique comment annuler.",
+  "userDataRights.deletion.consequences.export":
+    "Vous voulez garder quelque chose ? Avant de confirmer, connectez-vous et demandez une copie de vos données.",
+  "userDataRights.deletion.consequences.keep": "Garder le compte",
+  "userDataRights.deletion.consequences.kept": "Rien n'a été supprimé. Votre compte est conservé.",
+  "userDataRights.deletion.confirm.deletionDate": "Date de suppression : {date}",
+  "userDataRights.deletion.confirm.title": "Vraiment supprimer le compte ?",
   "userDataRights.deletion.request.email": "E-mail",
   "userDataRights.deletion.request.error": "Une erreur s'est produite. Veuillez réessayer.",
   "userDataRights.deletion.request.intro":
-    "Saisissez l'adresse e-mail de votre compte. Si un compte existe, nous vous enverrons un lien de confirmation pour le supprimer.",
-  "userDataRights.deletion.request.submit": "Demander le lien de confirmation",
+    "Vous recevez un lien par e-mail. Vous y voyez ce qui va se passer et vous confirmez. Rien ne se passe avant.",
+  "userDataRights.deletion.request.submit": "Envoyer le lien par e-mail",
   "userDataRights.deletion.request.submitting": "…",
   "userDataRights.deletion.request.successBody":
     "Si cette adresse e-mail existe dans notre système, un message contenant un lien de confirmation vient de vous être envoyé. Vérifiez votre boîte de réception.",
   "userDataRights.deletion.request.successTitle": "E-mail envoyé",
-  "userDataRights.deletion.request.title": "Demander la suppression du compte",
+  "userDataRights.deletion.request.title": "Supprimer votre compte",
   "userDataRights.errors.download.expired":
     "Votre téléchargement a expiré. Veuillez demander un nouvel export.",
   "userDataRights.errors.download.notFound":
@@ -2552,18 +2718,20 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "userDataRights.privacyCenter.deletion.cancel": "Annuler la suppression",
   "userDataRights.privacyCenter.deletion.delete": "Supprimer le compte",
   "userDataRights.privacyCenter.deletion.dialogDescription":
-    "La confirmation démarre le délai de grâce avant suppression. Vous pouvez annuler la suppression jusqu'à son terme.",
+    "Votre compte est supprimé après un délai ; d'ici là, vous pouvez annuler. Sont supprimés : nom, adresse e-mail, mot de passe et les contenus qui n'ont toujours été qu'à vous. Ce que vous partagez avec d'autres est conservé. Un abonnement payant n'est pas résilié pour autant. Nous vous envoyons un e-mail qui explique comment annuler.",
   "userDataRights.privacyCenter.deletion.dialogTitle": "Supprimer votre compte ?",
   "userDataRights.privacyCenter.deletion.explainer":
-    "Demandez la suppression de votre compte. Jusqu'à la fin du délai de grâce, vous pouvez annuler la suppression.",
-  "userDataRights.privacyCenter.deletion.title": "Supprimer le compte (art. 17)",
+    "Votre compte est supprimé après un délai ; d'ici là, vous pouvez annuler. Sont supprimés : nom, adresse e-mail, mot de passe et les contenus qui n'ont toujours été qu'à vous. Ce que vous partagez avec d'autres est conservé. Un abonnement payant n'est pas résilié pour autant.",
+  "userDataRights.privacyCenter.deletion.short":
+    "Votre compte est supprimé après un délai ; vous pouvez annuler jusque-là. Vous voyez d'abord toutes les conséquences.",
+  "userDataRights.privacyCenter.deletion.title": "Supprimer le compte",
   "userDataRights.privacyCenter.errors.generic": "Une erreur s'est produite. Veuillez réessayer.",
   "userDataRights.privacyCenter.export.availableUntil": "Disponible jusqu'au {date}",
   "userDataRights.privacyCenter.export.download": "Télécharger l'export",
   "userDataRights.privacyCenter.export.failed":
     "La création du dernier export a échoué. Vous pouvez réessayer.",
   "userDataRights.privacyCenter.export.intro":
-    "Demandez une copie de vos données. Elle est préparée en arrière-plan ; une fois prête, vous pouvez la télécharger ici.",
+    "Une copie de vos données dans un fichier ZIP. Nous la préparons en arrière-plan ; vous pourrez ensuite la télécharger ici.",
   "userDataRights.privacyCenter.export.pending":
     "Votre export est en cours de préparation. Revenez plus tard.",
   "userDataRights.privacyCenter.export.ready": "Votre export est prêt.",
@@ -2572,24 +2740,24 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "userDataRights.privacyCenter.export.requesting": "Demande en cours …",
   "userDataRights.privacyCenter.export.nativeHint":
     "Vous demandez et téléchargez votre export de données sur le web.",
-  "userDataRights.privacyCenter.export.title": "Exporter vos données (art. 20)",
+  "userDataRights.privacyCenter.export.title": "Récupérer vos données",
   "userDataRights.privacyCenter.field.gracePeriodEnd": "Date de suppression prévue",
   "userDataRights.privacyCenter.field.status": "Statut du compte",
   "userDataRights.privacyCenter.field.status.option.active": "Actif",
   "userDataRights.privacyCenter.field.status.option.deleted": "Supprimé",
   "userDataRights.privacyCenter.field.status.option.deletionRequested": "Suppression demandée",
-  "userDataRights.privacyCenter.field.status.option.restricted": "Restreint",
+  "userDataRights.privacyCenter.field.status.option.restricted": "Gelé",
   "userDataRights.privacyCenter.restriction.dialogDescription":
-    "Vous serez déconnecté immédiatement et ne pourrez plus vous reconnecter tant que le support n'a pas levé la restriction.",
-  "userDataRights.privacyCenter.restriction.dialogTitle": "Restreindre votre compte ?",
+    "Rien n'est supprimé. Vous êtes déconnecté immédiatement et ne pourrez revenir que lorsque le support aura rouvert votre compte. Ce que vous partagez avec d'autres continue de fonctionner.",
+  "userDataRights.privacyCenter.restriction.dialogTitle": "Geler votre compte ?",
   "userDataRights.privacyCenter.restriction.explainer":
-    "Gelez votre compte : le traitement de vos données est suspendu et vous êtes déconnecté. La levée de la restriction n'est ensuite possible que via le support.",
-  "userDataRights.privacyCenter.restriction.restrict": "Restreindre le compte",
-  "userDataRights.privacyCenter.restriction.title": "Restreindre le traitement (art. 18)",
+    "Pour une pause, sans rien supprimer : vous êtes déconnecté et ne pourrez revenir que lorsque le support aura rouvert votre compte. Ce que vous partagez avec d'autres continue de fonctionner.",
+  "userDataRights.privacyCenter.restriction.restrict": "Geler le compte",
+  "userDataRights.privacyCenter.restriction.title": "Geler le compte",
   "userDataRights.privacyCenter.subtitle":
-    "Téléchargez une copie de vos données (art. 20), restreignez le traitement de votre compte (art. 18) ou supprimez-le (art. 17).",
+    "Récupérez une copie de vos données, gelez votre compte ou supprimez-le.",
   "userDataRights.privacyCenter.subtitleWithoutDeletion":
-    "Téléchargez une copie de vos données (art. 20) ou restreignez le traitement de votre compte (art. 18).",
+    "Récupérez une copie de vos données ou gelez votre compte.",
   "admin-shell.screen.platform-overview.subtitle":
     "État des organisations, des utilisateurs, des tâches et des envois sur l'ensemble de l'installation.",
   "admin-shell.screen.tenant-overview.subtitle":
@@ -2611,6 +2779,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.list.status.revoked": "Révoqué",
   "profile.screen.profile.subtitle":
     "Modifiez votre mot de passe ou votre e-mail, ou demandez la suppression du compte.",
+  "profile.screen.profile.subtitleWithoutDeletion": "Modifiez votre mot de passe ou votre e-mail.",
   "tier-admin.screen.subtitle":
     "Attribuez un tier à une organisation sous forme d'attribution manuelle, sans achat.",
   "waitlist.action.invite": "Inviter",
@@ -2818,16 +2987,19 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.language.de": "Allemand",
   "documentDesigner.mail.language.en": "Anglais",
   "documentDesigner.mail.language.es": "Espagnol",
-  "documentDesigner.mail.origin.overrides": "Remplace le modèle système v{version}.",
-  "documentDesigner.mail.origin.tenantOnly": "Ce modèle n'existe que pour votre organisation.",
+  "documentDesigner.mail.language.fr": "Français",
+  "documentDesigner.mail.language.it": "Italien",
+  "documentDesigner.mail.language.label": "Langue",
+  "documentDesigner.mail.origin.overrides": "Vous utilisez votre propre version.",
+  "documentDesigner.mail.origin.tenantOnly": "Cette version n'existe que chez vous.",
   "documentDesigner.mail.origin.activeSince": "Actif depuis le {when}.",
   "documentDesigner.mail.origin.notPublished": "Pas encore publié.",
   "documentDesigner.mail.origin.archived": "Archivé.",
-  "documentDesigner.mail.origin.reset": "Réinitialiser",
+  "documentDesigner.mail.origin.reset": "Rétablir la version standard",
   "documentDesigner.mail.origin.system":
-    "Vous consultez le modèle système v{version}. L'enregistrer crée une personnalisation pour votre organisation.",
+    "Vous voyez la version standard. Si vous la modifiez, votre propre version s'applique.",
   "documentDesigner.mail.origin.platform":
-    "Modèle système v{version}. L'enregistrer le modifie pour toutes les organisations sans personnalisation.",
+    "Version standard. L'enregistrer la modifie pour tous ceux qui n'ont pas la leur.",
   "documentDesigner.mail.origin.missing": "Il n'existe pas encore de version pour {language}.",
   "documentDesigner.mail.missing.text":
     "Il n'existe pas encore de version pour {language}. Les destinataires dont la langue est {locale} reçoivent la version {fallbackAdjective}.",
@@ -2837,6 +3009,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.languageAdjective.de": "allemande",
   "documentDesigner.mail.languageAdjective.en": "anglaise",
   "documentDesigner.mail.languageAdjective.es": "espagnole",
+  "documentDesigner.mail.languageAdjective.fr": "française",
+  "documentDesigner.mail.languageAdjective.it": "italienne",
   "documentDesigner.mail.origin.copyNote":
     "Copier une version système n'emporte ni les images ni les pièces jointes ; téléversez-les de nouveau ensuite.",
   "documentDesigner.mail.origin.createBlank": "Commencer à vide",
@@ -2884,6 +3058,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "L'image ou la pièce jointe est supprimée de ce modèle.",
   "documentDesigner.mail.remove.confirm": "Supprimer",
   "documentDesigner.mail.meta.subject": "Objet",
+  "documentDesigner.mail.meta.body": "Texte",
   "documentDesigner.mail.meta.previewText": "Texte d'aperçu",
   "documentDesigner.mail.props.layoutBuiltIn": "Mise en page standard (intégrée)",
   "documentDesigner.mail.meta.previewTextPlaceholder":
@@ -2946,11 +3121,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.versions.hint":
     "Chaque enregistrement crée une nouvelle version. La version active est celle que reçoivent les destinataires.",
   "documentDesigner.mail.footer.missing":
-    "L'espace réservé obligatoire « {names} » est absent de l'objet, du texte d'aperçu et du contenu. La publication est bloquée.",
-  "documentDesigner.mail.footer.missingPreview":
-    "L'espace réservé obligatoire « {names} » est absent. La publication est bloquée, un e-mail de test est possible.",
-  "documentDesigner.mail.footer.ok": "Prêt à être publié.",
+    "« {names} » manque, les destinataires ne le recevraient pas. Réinsérez-le avec le bouton « Espace réservé » en haut, sinon vous ne pouvez pas publier.",
+  "documentDesigner.mail.footer.notLive":
+    "Pas encore en ligne. Après « Publier », chaque e-mail envoyé ensuite utilise ce texte.",
+  "documentDesigner.mail.footer.live":
+    "Ce texte est en ligne. Chaque e-mail envoyé à partir de maintenant l'utilise.",
   "documentDesigner.mail.footer.savedAt": "Dernier enregistrement {when}",
+  "documentDesigner.mail.more.preview": "Plus sur l'aperçu",
+  "documentDesigner.mail.more.title": "Plus de réglages",
+  "documentDesigner.mail.language.scope":
+    "Vous modifiez uniquement l'e-mail en {language}. Les autres langues gardent leur propre texte.",
   "documentDesigner.mail.discard.title": "Abandonner les modifications ?",
   "documentDesigner.mail.discard.description": "Vos modifications non enregistrées seront perdues.",
   "documentDesigner.mail.discard.confirm": "Abandonner",
@@ -2972,6 +3152,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.preview.attachments": "Pièce jointe",
   "documentDesigner.mail.preview.generatedOnSend": "générée à l'envoi",
   "documentDesigner.mail.preview.frameTitle": "Aperçu de l'e-mail",
+  "documentDesigner.mail.preview.title": "Voici l'e-mail tel qu'il arrive",
   "documentDesigner.mail.preview.from": "De",
   "documentDesigner.mail.preview.to": "À",
   "documentDesigner.mail.preview.samples": "Valeurs d'exemple",
@@ -2990,7 +3171,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.testMail.prefixSubject": "Faire précéder l'objet de [TEST]",
   "documentDesigner.mail.testMail.attachments": "Envoyer aussi les pièces jointes",
   "documentDesigner.mail.testMail.noAttachments": "Ce modèle n'a pas de pièces jointes",
-  "documentDesigner.mail.testMail.send": "Envoyer l'e-mail de test",
+  "documentDesigner.mail.testMail.send": "M'envoyer un e-mail de test",
   "documentDesigner.mail.testMail.hint":
     "Envoyé à votre propre adresse par le circuit d'envoi habituel de l'organisation.",
   "documentDesigner.mail.testMail.sent": "E-mail de test envoyé à votre adresse : {subject}",
@@ -3000,8 +3181,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail-foundation.settings": "Envoi d'e-mails",
   "mail-foundation.provider": "Envoyer via",
   "mail-foundation.provider.description":
-    "Choisissez qui envoie vos e-mails. L'envoi par la plateforme ne demande aucun réglage propre.",
-  "mail-foundation.provider.platformDefault": "Envoi par la plateforme (par défaut)",
+    "Qui envoie vos e-mails. Sans serveur de messagerie à vous, ils partent de l'adresse de ce service. Pour le vôtre, il faut l'adresse, le port, l'identifiant, le mot de passe et une adresse d'expéditeur.",
+  "mail-foundation.provider.platformDefault": "Via ce service (par défaut)",
   "letter-foundation:write:approve:title": "Approuver la lettre",
   "letter-foundation:write:approve:field:letterId": "Lettre",
   "letter-foundation:write:approve-many:title": "Approuver plusieurs lettres",
@@ -3070,10 +3251,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "letter-foundation.preview.monthlyLimitExceeded":
     "La limite mensuelle de coûts des lettres ne couvre pas cette lettre.",
   "mail-transport-inmemory.settings": "Boîte de test (en mémoire)",
-  "mail-transport-smtp.settings": "Serveur SMTP propre",
+  "mail-transport-smtp.settings": "Via votre propre serveur de messagerie",
   "config:entity:__config-edit__:field:mail-foundation-provider:option:":
-    "Envoi par la plateforme (par défaut)",
-  "config:entity:__config-edit__:field:mail-foundation-provider:option:smtp": "Serveur SMTP propre",
+    "Via ce service (par défaut)",
+  "config:entity:__config-edit__:field:mail-foundation-provider:option:smtp":
+    "Via votre propre serveur de messagerie",
   "mail-transport-smtp.settings.secrets": "Connexion SMTP",
   "mail-transport-smtp.settings.description":
     "Les informations de connexion proviennent de votre fournisseur de messagerie, par exemple Brevo, Postmark, Amazon SES ou votre propre serveur.",
@@ -3091,7 +3273,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Identifiant de connexion au serveur SMTP, souvent une adresse e-mail.",
   "mail-transport-smtp.from": "Adresse de l'expéditeur",
   "mail-transport-smtp.from.description":
-    "L'adresse depuis laquelle les e-mails sont envoyés, par exemple status@example.com. Votre fournisseur doit l'autoriser.",
+    "Les destinataires voient ceci comme expéditeur, par exemple status@example.com. Avec un nom : Équipe Exemple <status@example.com>. Votre fournisseur doit autoriser l'adresse.",
   "screen:mail-accounts.title": "Boîtes mail",
   "screen:my-mail-accounts.title": "Vos boîtes mail",
   "screen:mail-account-edit.title": "Modifier la boîte mail",
@@ -3219,8 +3401,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "inboundMail.send.errors.attachmentsTooLarge":
     "Le message n'a pas été envoyé : les pièces jointes dépassent ensemble 18 Mo.",
   "inboundMail.errors.invalidCursor": "Le curseur de pagination n'est pas valide.",
-  "sessions.mine.current.yes": "Cette session",
-  "sessions.mine.current.no": "—",
   "sessions.mine.col.os": "Système",
   "sessions.mine.col.lastSeenAt": "Dernière activité",
   "sessions.mine.current.thisDevice": "Cet appareil",
@@ -3278,7 +3458,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-set": "Valeur de champ personnalisé définie",
   "audit.log.event.custom-field-cleared": "Valeur de champ personnalisé effacée",
   "audit.log.event.field-definition-deleted": "Champ personnalisé supprimé",
-  "audit.log.event.secret-read": "Secret lu",
+  "audit.log.event.secret-read": "Identifiants lus",
   "audit.log.event.mail-address-looked-up": "E-mails d’une adresse consultés",
   "audit.log.event.session-revoked": "Session terminée",
   "audit.log.event.member-signed-out": "Sessions terminées",
@@ -3364,7 +3544,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "readiness.screen.column.area": "Domaine",
   "readiness.screen.column.check": "Vérification",
   "readiness.screen.column.status": "Statut",
-  "readiness.screen.column.duration": "Durée (ms)",
   "readiness.screen.column.result": "Résultat",
   "readiness.screen.column.started": "Lancée",
   "readiness.screen.column.started-by": "Par",
@@ -3381,19 +3560,20 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail-foundation.probe.send-test-mail.accepted": "Accepté par le serveur de messagerie",
   "mail-foundation.probe.send-test-mail.platform-accepted":
     "Envoyé via l'expéditeur de la plateforme, accepté par son serveur de messagerie",
-  "mail-foundation.probe.not-configured": "Aucun envoi d'e-mails configuré",
+  "mail-foundation.probe.not-configured":
+    "Aucun envoi d'e-mails n'est configuré. Choisissez qui envoie vos e-mails et enregistrez.",
   "mail-foundation.probe.no-recipient":
     "Aucune adresse e-mail connue pour la personne qui a lancé la vérification",
   "mail-foundation.probe.host-not-found":
-    "Serveur de messagerie introuvable, vérifiez l'adresse du serveur",
+    "Serveur de messagerie introuvable. Vérifiez l'adresse du serveur et réessayez.",
   "mail-foundation.probe.setup-incomplete":
-    "Les réglages d'envoi d'e-mails sont incomplets ou le serveur n'est pas autorisé",
+    "Des informations manquent ou ce serveur n'est pas autorisé. Vérifiez l'adresse du serveur et celle de l'expéditeur, puis enregistrez.",
   "mail-foundation.probe.setup-failed":
-    "L'envoi d'e-mails n'a pas pu être configuré avec ces réglages",
+    "L'envoi n'a pas pu être configuré. Vérifiez vos saisies et enregistrez à nouveau.",
   "mail-foundation.probe.send-rejected":
-    "Le serveur de messagerie n'a pas accepté l'e-mail de test, vérifiez l'adresse, le port et l'identifiant",
+    "Le serveur de messagerie a refusé l'e-mail de test. Vérifiez l'identifiant, le mot de passe, le port et l'expéditeur.",
   "mail-foundation.probe.platform-send-rejected":
-    "Le serveur de messagerie de la plateforme n'a pas accepté l'e-mail de test",
+    "L'e-mail de test n'a pas pu être envoyé. Réessayez plus tard.",
   "inbound-mail-foundation.probe.area": "E-mails entrants",
   "inbound-mail-foundation.probe.mailboxes.label": "Boîtes aux lettres connectées",
   "inbound-mail-foundation.probe.mailbox": "Boîte aux lettres {name}",
@@ -3461,25 +3641,35 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:answeredAt": "Répondue",
   "helpdesk:entity:helpdesk-request:field:closedAt": "Clôturée",
   "helpdesk:entity:helpdesk-request:field:replyCount": "Réponses",
-  "helpdesk:report.submit": "Envoyer le signalement",
+  "helpdesk:report.submit": "Envoyer au support",
   "helpdesk:reply.submit": "Envoyer la réponse",
-  "screen:report.title": "Contacter le support",
-  "screen:my-requests.title": "Mes signalements",
+  "screen:report.title": "Signaler un problème",
+  "screen:my-requests.title": "Vos signalements",
+  "helpdesk:entity:__write-form-section__:field:requestId": "Signalement",
+  "helpdesk:entity:__write-form-section__:field:message": "Répondre",
+  "helpdesk:entity:__write-form-section__:field:fileIds": "Fichiers",
+  "screen:write-back.title": "Répondre",
+  "helpdesk:write-back.field.message": "Répondre",
+  "helpdesk:write-back.submit": "Envoyer au support",
+  "helpdesk:write-back.success":
+    "Envoyé. Le signalement est de nouveau ouvert, la réponse arrive par e-mail.",
+  "helpdesk:entity:helpdesk-reply:field:fromReporter": "De l'auteur",
   "screen:request-list.title": "Demandes",
   "screen:request-detail.title": "Demande",
   "screen:reply.title": "Répondre",
   "screen:reply-mail.title": "Répondre",
   "screen:forwarding.title": "Transfert des demandes",
-  "helpdesk:report.summary":
-    "La réponse arrive par e-mail à l'adresse de votre compte et figure sous « Mes signalements », en général le même jour ouvré.",
-  "helpdesk:report.section": "Votre signalement",
-  "helpdesk:report.section.description":
-    "Nous joignons automatiquement le compte, l'organisation, la version de l'app et l'appareil.",
-  "helpdesk:report.success":
-    "Merci, votre signalement est bien arrivé. La réponse arrive par e-mail.",
+  "helpdesk:report.success": "Votre signalement est arrivé.",
   "helpdesk:report.field.kind": "Type",
+  "screen:report-page.title": "Signaler un problème",
+  "screen:my-request.title": "Signaler un problème",
+  "helpdesk:my-request.thread": "Échanges",
+  "helpdesk:write-back.description":
+    "Le signalement est ensuite de nouveau ouvert. La réponse arrive par e-mail et apparaît ensuite ici.",
+  "helpdesk:report.field.files.description":
+    "Nous joignons le compte, la version de l'application et le navigateur. La réponse arrive par e-mail et apparaît sous « Vos signalements ».",
   "helpdesk:report.field.phone": "Téléphone",
-  "helpdesk:report.field.subject": "Objet",
+  "helpdesk:report.field.subject": "Objet (facultatif)",
   "helpdesk:report.field.message": "Que s'est-il passé ?",
   "helpdesk:report.field.message.question": "Que souhaitez-vous savoir ?",
   "helpdesk:report.field.message.wish": "Que souhaitez-vous ?",
@@ -3565,7 +3755,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-delivery:field:status:option:failed": "Échoué",
   "helpdesk:entity:helpdesk-delivery:field:status:option:skipped": "Ignoré",
   "helpdesk:entity:helpdesk-delivery:field:status:option:read": "Lu",
-  "helpdesk:report.hint": "Arrive directement à l'équipe {appName}",
   "screen:guides.title": "Guides",
   "handbook-knowledge:guides.search.label": "Rechercher des guides",
   "handbook-knowledge:guides.search.placeholder":
@@ -3614,12 +3803,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "handbook-knowledge:help.allGuides": "Tous les guides",
   "handbook-knowledge:help.reportProblem": "Signaler un problème sur cette page",
   "helpdesk:report.field.message.description":
-    "Vous n'avez pas besoin de noms ni d'autres données personnelles, la page est transmise.",
-  "helpdesk:report.field.page": "Transmis automatiquement : page",
+    "La première phrase devient le titre. Inutile d'indiquer des noms ou d'autres données personnelles.",
+  "helpdesk:report.field.page": "Nous joignons l'adresse de la page d'où vous venez",
+  "helpdesk:my-requests.all": "Voir tous les signalements",
   "helpdesk:my-requests.empty": "Aucun signalement pour l'instant.",
+  "helpdesk:my-requests.answer": "Réponse",
   "helpdesk:my-requests.col.reported": "Signalé le",
-  "helpdesk:my-requests.col.answer": "Réponse",
-  "helpdesk:my-requests.description": "La réponse arrive par e-mail et apparaît ensuite ici.",
   "helpdesk:config.send-test.description": "Envoie maintenant un message de test dans le chat.",
   "signature:feature.label": "Signatures",
   "screen:signature-list.title": "Signatures",
@@ -4126,6 +4315,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Type de résiliation",
   "billing-foundation:write:request-contract-termination:title":
     "Déclarer la résiliation du contrat",
+  "billing-foundation:write:revoke-contract-termination:field:preview": "Aperçu seulement",
   "billing-foundation:write:revoke-contract-termination:field:requestId": "Demande",
   "billing-foundation:write:revoke-contract-termination:field:tenantId": "Compte",
   "billing-foundation:write:revoke-contract-termination:field:token": "Jeton",
@@ -4152,6 +4342,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config:write:set:field:scope": "Portée",
   "sessions:write:user-session:revoke:title": "Déconnecter la session",
   "sessions:write:user-session:revoke:field:id": "Session",
+  "sessions:write:user-session:revoke:field:onlyThisSession": "Uniquement cette connexion",
   "sessions:write:user-session:revoke-all-for-user:title": "Déconnecter l'utilisateur partout",
   "sessions:write:user-session:revoke-all-for-user:field:userId": "Utilisateur",
   "sessions:write:user-session:revoke-all-for-user:field:tenantId": "Organisation",
@@ -4418,13 +4609,15 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.mail.code.expiry":
     "Le code est valable {validFor} et ne peut être utilisé qu'une seule fois.",
   "auth.mfa.mail.code.ignore":
-    "Ce n'était pas vous ? Connectez-vous et vérifiez vos appareils et vos passkeys sous Compte et sécurité.",
+    "Ce n'était pas vous ? Ne communiquez le code à personne. Vérifiez vos identifiants et vos appareils sous Compte et sécurité.",
   "auth-mfa:notify.mfa-email-code.label": "Code de vérification",
   "screen:my-passkeys.title": "Passkeys",
   "screen:passkey-rename.title": "Renommer la passkey",
   "auth.passkey.list.description":
     "Connectez-vous sans mot de passe avec votre empreinte, votre visage ou le code PIN de l'appareil. Avec une passkey, vous n'avez besoin d'aucun code supplémentaire à la connexion.",
-  "auth.passkey.list.empty": "Aucune passkey pour l'instant. Créez votre première ci-dessous.",
+  "auth.passkey.list.empty": "Aucune passkey pour l'instant.",
+  "auth.passkey.list.emptyHint":
+    "Avec une passkey, vous vous connectez par empreinte, visage ou code PIN, sans mot de passe. Elle se crée dans le navigateur.",
   "auth.passkey.list.col.name": "Nom",
   "auth.passkey.list.col.createdAt": "Ajoutée",
   "auth.passkey.list.col.lastUsedAt": "Dernière utilisation",
@@ -4507,8 +4700,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.passkey.add.emailCode": "Code reçu par e-mail",
   "auth.passkey.add.codeSent": "Nous avons envoyé un code à 6 chiffres à votre adresse e-mail.",
   "auth.passkey.errors.codeInvalid": "Le code est incorrect ou a expiré.",
-  "auth.mail.activation.introPasswordless":
-    "cliquez sur le lien ci-dessous pour confirmer votre compte :",
+  "auth.mail.activation.introPasswordless": "cliquez sur le bouton pour confirmer votre compte.",
   "auth.passkey.mail.code.subject": "{code} est votre code pour la passkey",
   "auth.passkey.mail.code.title": "Confirmer l'ajout d'une passkey",
   "auth.passkey.mail.code.intro": "Utilisez ce code pour ajouter une passkey à votre compte :",
@@ -4521,17 +4713,27 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.signup.haveAccountPrompt": "Vous avez déjà un compte ?",
   "auth.signup.haveAccountLink": "Connectez-vous",
   "auth.signupComplete.welcome": "Bienvenue ! Votre compte est actif.",
-  "account-security:panel.passkeyAdd.nativeHint": "Vous configurez les passkeys sur le web.",
-  "account-security:panel.mfa.title": "Vérification en deux étapes",
-  "account-security:panel.mfa.statusEmail": "Actif · code par e-mail",
-  "account-security:panel.mfa.statusApp": "Actif · application d'authentification",
+  "account-security:panel.passkeyAdd.nativeHint":
+    "Pour ajouter une passkey, ouvrez cette page dans votre navigateur.",
+  "account-security:panel.mfa.title": "Deuxième étape",
+  "account-security:panel.mfa.wayApp": "Code d’une application",
+  "account-security:panel.mfa.wayEmail": "Code par e-mail",
+  "account-security:panel.recovery.hint": "Au cas où vous ne pouvez pas obtenir de code.",
+  "account-security:panel.passkeys.hint":
+    "Connexion par empreinte, visage ou code PIN, sans mot de passe.",
+  "account-security:panel.mfa.hintOn":
+    "À la connexion, un code est demandé en plus du mot de passe.",
+  "account-security:panel.mfa.hintOff":
+    "Pour l’instant votre mot de passe suffit. Avec la deuxième étape, un code est aussi demandé.",
+  "account-security:panel.password.hint": "Vous vous connectez avec lui.",
+  "account-security:panel.mfa.statusEmail": "Activé · code par e-mail",
+  "account-security:panel.mfa.statusApp": "Activé · code de l’application",
   "auth.mail.linkFallback":
     "Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :",
   "auth.mail.loginCode.footer":
     "Vous recevez cet e-mail parce qu'un code de connexion a été demandé pour cette adresse.",
   "auth.mail.activation.footer":
     "Vous recevez cet e-mail parce que quelqu'un s'est inscrit avec cette adresse.",
-  "auth.mail.activation.title": "Bienvenue !",
   "auth.mfa.mail.code.footer":
     "Vous recevez cet e-mail parce qu'un code de vérification en deux étapes a été demandé pour cette adresse.",
   "auth.mfa.mail.setupCode.subject":
@@ -4600,7 +4802,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.intro":
     "{admin} a réinitialisé la vérification en deux étapes de votre compte {app}.",
   "auth-mfa.mail.adminReset.next":
-    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau la vérification en deux étapes dans les paramètres de votre compte. {passkeys}",
+    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous et configurez à nouveau la vérification en deux étapes dans les paramètres de votre compte. {passkeys}",
+  "auth-mfa.mail.adminReset.when": "Réinitialisé le {when}.",
   "auth-mfa.mail.adminReset.passkeysRemoved":
     "Vos clés d'accès ont été supprimées et vous avez été déconnecté de toutes vos organisations. Configurez-les de nouveau dans les paramètres de votre compte.",
   "auth-mfa.mail.adminReset.passkeysKept":
@@ -4720,4 +4923,125 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Ce lien ne fonctionne plus. Par sécurité, il ne vaut qu'une fois et pour une durée limitée.",
   "auth.loginLink.sendNew": "M'envoyer un nouveau lien",
   "auth.loginLink.sentTo": "Nous l'avons envoyé à {email} ; regardez aussi dans vos spams.",
+  "auth.password.rule": "Au moins 8 caractères.",
+  "profile.email.rule":
+    "Nous envoyons un lien à la nouvelle adresse. Elle s’applique dès que vous l’ouvrez.",
+  "profile.password.rule": "Au moins 8 caractères.",
+  "auth.linkUnusable.title": "Ce lien ne fonctionne plus",
+  "auth.linkUnusable.incompleteTitle": "Ce lien est incomplet",
+  "auth.linkUnusable.incomplete":
+    "Il manque une partie du lien. Cliquez sur le bouton dans l'e-mail au lieu de copier le lien.",
+  "auth.inviteAccept.incomplete":
+    "Il manque une partie du lien. Cliquez sur le bouton dans l'e-mail au lieu de copier le lien. Si cela ne marche pas, demandez une nouvelle invitation à la personne qui vous a invité.",
+  "auth.linkUnusable.newLink": "Demander un nouveau lien",
+  "auth.verifyEmail.incompleteTitle": "Ce lien est incomplet",
+  "auth.verifyEmail.incompleteIntro":
+    "Ouvrez-le à nouveau depuis l'e-mail. Ou saisissez votre adresse et nous vous en envoyons un nouveau.",
+  "auth.verifyEmail.sendNewLink": "Envoyer un nouveau lien",
+  "auth.verifyEmail.newLinkSent":
+    "Si l'adresse n'est pas encore confirmée, vous recevrez bientôt un nouveau lien.",
+  "auth.signupComplete.forAddress": "Votre compte : {email}",
+  "auth.inviteAccept.introInviter": "{inviter} vous a invité dans un espace de travail.",
+  "auth.inviteAccept.introCompany": "Vous avez été invité à rejoindre {company}.",
+  "auth.inviteAccept.introBoth": "{inviter} vous a invité à rejoindre {company}.",
+  "auth.inviteAccept.roleName": "Votre rôle : {role}.",
+  "auth.inviteAccept.role.Admin": "Avec ce rôle, vous pouvez tout modifier, y compris qui a accès.",
+  "auth.inviteAccept.role.TenantAdmin":
+    "Avec ce rôle, vous pouvez tout modifier, y compris qui a accès.",
+  "auth.inviteAccept.role.Editor":
+    "Avec ce rôle, vous pouvez créer et modifier du contenu, mais pas gérer les accès.",
+  "auth.inviteAccept.role.User": "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
+  "auth.inviteAccept.role.Member":
+    "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
+  "auth.mail.invite.introInviter": "{inviter} vous a invité dans un espace de travail.",
+  "auth.mail.invite.introCompany": "Vous avez été invité à rejoindre {company}.",
+  "auth.mail.invite.introBoth": "{inviter} vous a invité à rejoindre {company}.",
+  "auth.mail.invite.roleName": "Votre rôle : {role}.",
+  "auth.mail.invite.role.Admin": "Avec ce rôle, vous pouvez tout modifier, y compris qui a accès.",
+  "auth.mail.invite.role.TenantAdmin":
+    "Avec ce rôle, vous pouvez tout modifier, y compris qui a accès.",
+  "auth.mail.invite.role.Editor":
+    "Avec ce rôle, vous pouvez créer et modifier du contenu, mais pas gérer les accès.",
+  "auth.mail.invite.role.User": "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
+  "auth.mail.invite.role.Member": "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
+  "auth.inviteAccept.newHint":
+    "Nous créons un compte pour vous. Il vous suffit de choisir un mot de passe d'au moins 8 caractères.",
+  "auth.inviteAccept.newHintPasswordless":
+    "Cliquez sur « Accepter l'invitation » pour créer votre compte. Aucun mot de passe n'est nécessaire.",
+  "auth.inviteAccept.existingHint":
+    "Saisissez le mot de passe avec lequel vous vous connectez déjà.",
+  "auth.inviteAccept.existingHintPasswordless":
+    "Nous vous envoyons par e-mail un code pour vous connecter.",
+  "auth.inviteAccept.newPassword": "Nouveau mot de passe",
+  "auth.inviteAccept.submitNew": "Accepter l'invitation",
+  "auth.inviteAccept.failed":
+    "Cela n'a pas fonctionné. Vérifiez vos saisies ou choisissez l'autre option ci-dessous.",
+  "kumiko.field.password.show": "Afficher les caractères",
+  "kumiko.field.password.hide": "Masquer les caractères",
+  "kumiko.list.arrange.start": "Trier",
+  "kumiko.config.savesImmediately": "Les modifications sont enregistrées immédiatement.",
+  "kumiko.native.notifications.state.ready": "Ce téléphone est prêt",
+  "kumiko.native.notifications.state.readyLead":
+    "Les alarmes arrivent ici. Essayez ci-dessous avec l'alarme de test.",
+  "kumiko.native.notifications.state.silent": "Ce téléphone reste muet",
+  "kumiko.native.notifications.state.off":
+    "Les notifications de {app} sont désactivées sur ce téléphone.",
+  "kumiko.native.notifications.state.notSignedUp": "Il n'est pas inscrit aux alarmes.",
+  "kumiko.native.notifications.state.signUp": "Inscrire ce téléphone",
+  "kumiko.native.notifications.state.signUpFailed":
+    "Cela n'a pas fonctionné. Vérifiez votre connexion et réessayez.",
+  "kumiko.native.notifications.state.switchedOff": "Vous avez désactivé les alarmes.",
+  "kumiko.native.notifications.state.switchOn": "Activer les alarmes",
+  "kumiko.native.notifications.state.from":
+    "Les alarmes arrivent sur ce téléphone à partir du {date}.",
+  "kumiko.native.notifications.state.mailTo": "Elles partent aussitôt à {email}.",
+  "kumiko.native.notifications.state.signedUp": "Ce téléphone est déjà inscrit.",
+  "delivery.alarmState.arrives": "Arrive",
+  "delivery.settings.groupMine": "Ce que vous recevez",
+  "delivery.settings.groupMineHint": "Ne vaut que pour vous.",
+  "delivery.settings.groupMarketing": "Publicité par e-mail",
+  "delivery.settings.audienceTitle": "Qui d'autre est alerté",
+  "delivery.alarmState.emailTitle": "Les alarmes vous parviennent par e-mail",
+  "delivery.alarmState.noneTitle": "Aucune alarme ne vous parvient",
+  "delivery.alarmState.phoneTitle": "Les alarmes arrivent sur votre téléphone",
+  "delivery.alarmState.pushFrom": "Sur le téléphone, elles arrivent à partir du {date}.",
+  "delivery.alarmState.pushOff": "Vous avez désactivé les alarmes sur le téléphone.",
+  "delivery.alarmState.noPhone":
+    "Aucun de vos téléphones n'est prêt. Connectez-vous à l'application et autorisez les notifications.",
+  "delivery.alarmState.ready": "Prêt : {devices}",
+  "delivery.alarmState.test": "Envoyer une alarme de test",
+  "delivery.alarmState.testSent": "Alarme de test envoyée. Elle arrive dans quelques secondes.",
+  "mail-foundation.test.label": "E-mail de test",
+  "mail-foundation.test.description":
+    "Envoie un court e-mail à votre propre adresse avec les réglages enregistrés.",
+  "mail-foundation.test.button": "Envoyer un e-mail de test",
+  "mail-foundation.test.sent":
+    "E-mail de test envoyé à {value}. Consultez votre boîte de réception.",
+  "mail-foundation.test.subject": "E-mail de test : votre envoi fonctionne",
+  "mail-foundation.test.text":
+    "Ceci est un e-mail de test. Si vous pouvez le lire, votre envoi fonctionne. Vous n'avez rien à faire.",
+  "mail-foundation.test.no-recipient":
+    "Votre compte n'a pas d'adresse e-mail. Ajoutez-en une puis réessayez.",
+  "mail.account": "Compte : {email}",
+  "mail.openAccountSecurity": "Ouvrir Compte et sécurité",
+  "auth.mail.unlock.lockEnds": "Le blocage prend fin automatiquement au bout de {lockDuration}.",
+  "sessions.mine.signIns": "{count} connexions",
+  "account-security:panel.mfa.statusOff": "Désactivé",
+  "account-security:panel.password.title": "Mot de passe",
+  "account-security:panel.recovery.title": "Codes de récupération",
+  "account-security:panel.passkeys.title": "Passkeys",
+  "account-security:panel.passkeys.statusNone": "Aucune",
+  "account-security:panel.passkeys.statusOn": "Activé",
+  "account-security:action.change": "Modifier",
+  "account-security:action.enable": "Activer",
+  "account-security:action.disable": "Désactiver",
+  "account-security:action.newCodes": "Générer de nouveaux codes",
+  "account-security:action.add": "Ajouter",
+  "account-security:action.manage": "Gérer",
+  "screen:change-password.title": "Modifier le mot de passe",
+  "auth.password.change.description": "Au moins 8 caractères.",
+  "auth.password.change.submit": "Modifier le mot de passe",
+  "auth.password.change.done": "Mot de passe modifié.",
+  "auth-email-password:entity:__action-form__:field:oldPassword": "Mot de passe actuel",
+  "auth-email-password:entity:__action-form__:field:newPassword": "Nouveau mot de passe",
 };

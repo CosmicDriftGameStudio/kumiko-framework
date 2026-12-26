@@ -42,6 +42,7 @@ describe("requesting the deletion", () => {
         userId: alice.id,
         userEmail: alice.email,
         userLocale: "de",
+        userTimeZone: "Europe/Berlin",
         tenantId: alice.tenantId,
         gracePeriodEnd: answer.gracePeriodEnd,
       },

@@ -297,3 +297,33 @@ describe("a catalog without its provider", () => {
     expect(refusal.i18nKey).toBe("errors.unconfigured");
   });
 });
+
+describe("plan-offer", () => {
+  const benefit = (name: string) => ({ labelKey: `plan.benefit.${name}` });
+  const { stack, as } = billingSuite({
+    billing: {
+      catalog: planCatalog({
+        benefits: (tier) => [
+          benefit("core"),
+          ...(tier === "free" ? [] : [benefit("domain")]),
+          ...(tier === "pro" ? [benefit("tokens")] : []),
+        ],
+      }),
+    },
+  });
+
+  test("says per feature from which plan it exists, without subscription data", async () => {
+    const member = as(userOfNewTenant(["Member"]));
+    const offer = await stack.http.queryOk("billing-foundation:query:plan-offer", {}, member.user);
+    expect(offer).toMatchObject({
+      currentTierLabelKey: "plan.free.label",
+      canPurchase: false,
+      features: [
+        { labelKey: "plan.benefit.core", requiredTier: "starter", inPlan: true },
+        { labelKey: "plan.benefit.domain", requiredTier: "starter", inPlan: false },
+        { labelKey: "plan.benefit.tokens", requiredTier: "pro", inPlan: false },
+      ],
+    });
+    expect(offer).not.toHaveProperty("subscription");
+  });
+});

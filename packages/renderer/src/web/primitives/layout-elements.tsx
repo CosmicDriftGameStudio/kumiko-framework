@@ -235,7 +235,7 @@ const FIELD_CELL_WIDTH_CLASS: Readonly<Record<FieldCellWidth, string>> = {
   money: "w-40 shrink-0 [&_label]:whitespace-nowrap",
   date: "w-full sm:w-[200px]",
   timestamp: "w-full sm:w-[328px]",
-  select: "w-full sm:w-60 sm:has-[[data-radio-list]]:w-full",
+  select: "w-full sm:w-60 sm:has-[[data-radio-list]]:w-full sm:has-[[data-segmented]]:w-full",
   full: "w-full",
   // self-start: the label shares the top line with neighbouring labels. The
   // switch (1.15rem) gets (h-9 input − switch) / 2 margin to sit on the input line.

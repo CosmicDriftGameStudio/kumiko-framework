@@ -165,7 +165,7 @@ export type ActionFormScreenDefinition = ScreenFrame &
     readonly preview?: ActionFormPreview;
     /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`. */
     readonly typeToConfirm?: string | { readonly field: string };
-    /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "form". */
+    /** "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill). Default "text". */
     readonly valueDisplay?: "form" | "text";
     /** Reset the form to its initial values after a successful submit (prefill
      *  kept, typed values cleared). Only applies while the screen stays put,

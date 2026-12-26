@@ -31,13 +31,16 @@ import {
   VERSION_CONFLICT_CODE,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { Redis } from "ioredis";
 import {
   burnToken,
   decryptStoredUserEmail,
+  formatMailWhen,
   normalizeEmail,
   type PendingEmailChange,
   recipientDigestOf,
+  recipientTimeZone,
   resolveHandlerMailLocale,
   unburnToken,
 } from "../../shared/index.ts";
@@ -142,7 +145,7 @@ export async function applyConfirmedEmailChange(
   change: PendingEmailChange,
   mail: { readonly appName?: string; readonly locale?: string },
   onLinkSpent: () => void,
-): Promise<WriteResult<{ readonly kind: "email-changed" }>> {
+): Promise<WriteResult<{ readonly kind: "email-changed"; readonly newEmail: string }>> {
   declareEscapeHatch({
     reason:
       "reads and updates the row of the account behind a redeemed address-change link as SYSTEM; the calling handler declares its own escapeHatch",
@@ -194,13 +197,21 @@ export async function applyConfirmedEmailChange(
   }
   await ctx.notify(AuthMailNotificationTypes.emailChanged, {
     route: { email: currentEmail },
-    data: { ...(mail.appName !== undefined && { appName: mail.appName }) },
+    data: {
+      ...(mail.appName !== undefined && { appName: mail.appName }),
+      accountEmail: currentEmail,
+      changedAt: formatMailWhen(
+        Temporal.Now.instant(),
+        locale,
+        recipientTimeZone(owner, ctx.tz.tenant),
+      ),
+    },
     locale,
     priority: "critical",
   });
   // Last, so a failing notify gives the link back; if the update stays, the address digest no longer matches.
   onLinkSpent();
-  return { isSuccess: true, data: { kind: "email-changed" } };
+  return { isSuccess: true, data: { kind: "email-changed", newEmail: change.newEmail } };
 }
 
 // Fetches the user row via the privileged findForAuth query and validates

@@ -3,10 +3,15 @@
 
 export const deliveryProofDe: Readonly<Record<string, string>> = {
   "screen:delivery-proof-detail.title": "Nachweis zur Mail",
+  "delivery.proof.back": "Zurück zur Liste",
+  "delivery.proof.result.bounced": "Die Mail kam zurück",
+  "delivery.proof.result.notSent": "Die Mail wurde nicht verschickt",
+  "delivery.proof.result.sent": "Die Mail wurde verschickt und kam bisher nicht zurück",
+  "delivery.proof.result.waiting": "Die Mail wartet noch auf den Versand",
   "delivery.proof.subline": "E-Mail an {name}, {when}",
   "delivery.proof.section.send": "Versandnachweis",
   "delivery.proof.section.known": "Was wir wissen",
-  "delivery.proof.field.tenant": "Verwaltung",
+  "delivery.proof.field.tenant": "Firma",
   "delivery.proof.field.kind": "Art der Mitteilung",
   "delivery.proof.field.address": "Adresse",
   "delivery.proof.field.when": "Datum und Uhrzeit",
@@ -64,5 +69,7 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.log.facet.notArrived": "Nicht angekommen",
   "delivery.log.facet.when": "Zeit",
   "delivery.log.search": "Person oder Art",
+  "delivery.log.notice":
+    "„Gesendet“ heißt: abgeschickt. Dass die Nachricht angekommen ist, heißt das noch nicht.",
   "delivery.log.openProof": "Details öffnen",
 };

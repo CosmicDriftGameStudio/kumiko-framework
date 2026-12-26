@@ -7,7 +7,8 @@ import {
 import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import type { FileAttachmentRef } from "../../delivery/index.ts";
-import { decryptStoredPii } from "../../shared/index.ts";
+import { decryptStoredPii, recipientTimeZone } from "../../shared/index.ts";
+import { userTable } from "../../user/index.ts";
 import {
   helpdeskDb,
   internalAccess,
@@ -90,6 +91,9 @@ export function createSendReplyMailHandler(opts: HelpdeskOptions) {
       const author = await loadUserLabel(db, reply.authorUserId);
       const reporterUserId = request.reporterUserId ?? undefined;
       const reporter = reporterUserId ? await loadUserLabel(db, reporterUserId) : null;
+      const reporterProfile = reporterUserId
+        ? await fetchOne<{ timezone: string | null }>(db, userTable, { id: reporterUserId })
+        : undefined;
       const recipientEmail = reporter?.email ?? request.email;
       const replyTo = await resolveReplyTo(ctx, author?.email ?? undefined);
       const attachments = await resolveAttachments(ctx, reply.fileIds ?? []);
@@ -103,7 +107,9 @@ export function createSendReplyMailHandler(opts: HelpdeskOptions) {
             ...helpdeskReplyVariables({
               requestSubject: request.subject,
               requestMessage: request.message,
-              requestSubmittedAt: Number(request.submittedAt.epochMilliseconds),
+              requestSubmittedAt: request.submittedAt,
+              timeZone: recipientTimeZone(reporterProfile ?? {}, ctx.tz.tenant),
+              link: reporterUserId ? opts.reporterLink?.(request.id) : undefined,
               replyMessage: reply.message,
               authorName: reply.authorName,
               appName: opts.appName,

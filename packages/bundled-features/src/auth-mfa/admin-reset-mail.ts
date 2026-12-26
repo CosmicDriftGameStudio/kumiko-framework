@@ -8,6 +8,7 @@ import {
 import { hasMailTranslations, mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import {
   createMailLocaleTemplates,
+  mailAccountLine,
   mailParagraph,
   notificationCategoryTextsEn,
 } from "../shared/index.ts";
@@ -27,7 +28,7 @@ export const AdminResetNotificationType = qn(
 const SUBJECT_KEY = "auth-mfa.mail.adminReset.subject";
 export const ADMIN_RESET_UNKNOWN_ADMIN_KEY = "auth-mfa.mail.adminReset.unknownAdmin";
 
-const SLOTS = { app: "{app}", admin: "{admin}", passkeys: "{passkeys}" } as const;
+const SLOTS = { app: "{app}", admin: "{admin}", passkeys: "{passkeys}", when: "{when}" } as const;
 const SUBJECT_SLOTS = { app: "{{app}}", admin: "{{admin}}" } as const;
 
 const ADMIN_RESET_VARIABLES: TemplateVariables = {
@@ -35,6 +36,8 @@ const ADMIN_RESET_VARIABLES: TemplateVariables = {
   admin: templateVariable.text({ required: true }),
   // Sentence about the passkeys; empty when the person has none.
   passkeys: templateVariable.text({ required: false }),
+  when: templateVariable.text(),
+  accountEmail: templateVariable.text(),
 };
 
 export type PasskeysOutcome = "none" | "removed" | "kept";
@@ -50,9 +53,16 @@ export function adminResetPasskeysSentence(locale: string, outcome: PasskeysOutc
 }
 
 function body(locale: string): string {
-  return ["intro", "next", "notYou"]
-    .map((part) => mailParagraph(mailT(locale, `auth-mfa.mail.adminReset.${part}`, SLOTS)))
-    .join("");
+  const sentence = (part: string) =>
+    mailParagraph(
+      mailT(locale, `auth-mfa.mail.adminReset.${part}`, SLOTS),
+      part === "when" ? { showIf: "when" } : undefined,
+    );
+  return [
+    sentence("intro"),
+    mailAccountLine(locale),
+    ...["when", "next", "notYou"].map(sentence),
+  ].join("");
 }
 
 const mailLocaleTemplates = createMailLocaleTemplates({

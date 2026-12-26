@@ -9,6 +9,8 @@ export type PatScopeDef = {
   readonly label: string;
   // Plain-language line shown under the scope in the create form; read-only scopes get a default.
   readonly description?: string;
+  // One sentence per level for the summary of the create screen; without it the level label stands there.
+  readonly summary?: { readonly read: string; readonly write?: string };
   readonly read: readonly string[];
   // Omit for a read-only domain — the UI then offers only "no access" / "read".
   readonly write?: readonly string[];

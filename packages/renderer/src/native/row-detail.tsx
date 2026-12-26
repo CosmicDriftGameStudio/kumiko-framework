@@ -1,21 +1,22 @@
-import { type ComponentProps, type ReactNode, useContext, useEffect } from "react";
+import { type ComponentProps, type ReactNode, useContext, useEffect, useState } from "react";
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { ArrangeProvider } from "../app/arrange-context.tsx";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { ArrangeBoard, useArrangeScroll } from "./arrange-board.tsx";
-import { ArrangeFloat, ArrangeHint } from "./arrange-rows.tsx";
+import { ArrangeFloat, ArrangeModeContext } from "./arrange-rows.tsx";
 import { openContactLink } from "./contact-link.ts";
 import { EmbeddedRowsContext, RelatedCardContext } from "./embedded-rows-context.ts";
 import { FileRow } from "./file-rows.tsx";
+import { doneButtonSpec, type HeaderButtonSpec } from "./header-spec.ts";
 import { HairlineRule, RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -88,6 +89,7 @@ export const detailStyles = createThemedStyles((colors) => {
     },
     actionRow: { justifyContent: "flex-start", gap: 12 },
     action: { fontSize: 17, color: colors.primary, ...font },
+    actionAndroid: { color: colors.foreground },
     actionDanger: { color: colors.destructive },
     dim: { opacity: 0.4 },
     heading: {
@@ -304,9 +306,6 @@ function RelatedCard({
   return (
     <ArrangeBoard scroll={scroll} float={<ArrangeFloat />}>
       {card}
-      <ArrangeProvider api={related.arrange}>
-        <ArrangeHint />
-      </ArrangeProvider>
     </ArrangeBoard>
   );
 }
@@ -329,12 +328,17 @@ export function ActionGroup({
   const { Symbol: SymbolControl } = useSystemControls();
   const reportFailure = useReportRowFailure();
   if (actions.length === 0) return null;
+  // Material: rows in the text colour, what destroys something last and in red. Same as the form's rows.
+  const android = Platform.OS === "android";
+  const isDanger = (action: DataTableRowAction): number => Number(action.style === "danger");
+  const ordered = android ? [...actions].sort((a, b) => isDanger(a) - isDanger(b)) : actions;
+  const neutralColor = android ? theme.foreground : theme.primary;
   return (
     <View style={styles.group}>
       <RuledRows>
-        {actions.map((action) => {
+        {ordered.map((action) => {
           const disabled = action.isDisabled?.(detail.row) === true;
-          const textColor = action.style === "danger" ? theme.destructive : theme.primary;
+          const textColor = action.style === "danger" ? theme.destructive : neutralColor;
           return (
             <Pressable
               key={action.id}
@@ -359,7 +363,13 @@ export function ActionGroup({
               {SymbolControl === undefined || action.icon === undefined ? null : (
                 <SymbolControl name={action.icon} size={20} color={textColor} />
               )}
-              <Text style={[styles.action, action.style === "danger" && styles.actionDanger]}>
+              <Text
+                style={[
+                  styles.action,
+                  android && styles.actionAndroid,
+                  action.style === "danger" && styles.actionDanger,
+                ]}
+              >
                 {action.label}
               </Text>
             </Pressable>
@@ -388,6 +398,7 @@ export function RowDetailView({
   );
   const toastClearance = useToastClearance() ?? 0;
   const arranged = detail.related?.arrange !== undefined;
+  const [sorting, setSorting] = useState(false);
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
   const header = useContext(ScreenHeaderContext);
@@ -399,19 +410,40 @@ export function RowDetailView({
   const editLabel = t("kumiko.actions.edit");
   // Runs every render like the list's header buttons: the bridge only touches the navigator when the look changes.
   useEffect(() => {
-    header?.setSpec({
-      buttons:
-        editAction === undefined
-          ? []
-          : [
+    const editButtons: HeaderButtonSpec[] =
+      editAction === undefined
+        ? []
+        : [
+            {
+              key: "edit",
+              label: editLabel,
+              disabled: editDisabled,
+              onPress: () =>
+                triggerWithConfirm(editAction, detail.row, t, reportFailure, onActionDone),
+            },
+          ];
+    const sortButtons: HeaderButtonSpec[] = arranged
+      ? [
+          {
+            key: "more",
+            label: t("kumiko.list.row-actions.more"),
+            symbol: "ellipsis.circle",
+            iconKey: "more-vertical",
+            menu: [
               {
-                key: "edit",
-                label: editLabel,
-                disabled: editDisabled,
-                onPress: () =>
-                  triggerWithConfirm(editAction, detail.row, t, reportFailure, onActionDone),
+                key: "action:sort-rows",
+                label: t("kumiko.list.arrange.start"),
+                onPress: () => setSorting(true),
               },
             ],
+            onPress: () => {},
+          },
+        ]
+      : [];
+    header?.setSpec({
+      buttons: sorting
+        ? [doneButtonSpec(t("kumiko.actions.done"), () => setSorting(false))]
+        : [...editButtons, ...sortButtons],
     });
   });
   useEffect(() => {
@@ -439,7 +471,9 @@ export function RowDetailView({
       {detail.status === undefined ? null : <StatusLine status={detail.status} />}
       {detail.link === undefined ? null : <LinkCard link={detail.link} />}
       {detail.related === undefined ? null : (
-        <RelatedCard related={detail.related} detail={detail} scroll={arrangeScroll} />
+        <ArrangeModeContext value={sorting}>
+          <RelatedCard related={detail.related} detail={detail} scroll={arrangeScroll} />
+        </ArrangeModeContext>
       )}
       {detail.entries.length === 0 ? null : (
         <View style={styles.group}>

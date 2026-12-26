@@ -179,6 +179,15 @@ describe("signing out all other devices", () => {
     expect(await liveSidsOf(anna)).toEqual([phone.sid, samePhone.sid].sort());
   });
 
+  test("ends several sign-ins of one browser in the same administration", async () => {
+    const anna = await newPerson();
+    const current = await signIn(anna);
+    await signIn(anna);
+    await signIn(anna);
+    expect((await signOutOthers(current)).signedOut).toBe(2);
+    expect(await liveSidsOf(anna)).toEqual([current.sid]);
+  });
+
   test("a colleague's sessions stay signed in", async () => {
     const { anna, computer } = await withPhoneInBoth();
     const bert = await newPerson([anna.tenantId, anna.elsewhere]);

@@ -134,11 +134,11 @@ async function postSubscriptionCancelScheduled(
 
 async function openPlans(page: Page): Promise<void> {
   await page.goto(GALLERY_PLAN_PATH);
-  await expect(page.getByTestId("billing-plan-card-starter")).toBeVisible();
+  await expect(page.getByRole("article", { name: "Starter", exact: true })).toBeVisible();
 }
 
 async function startCheckout(page: Page): Promise<void> {
-  await page.getByTestId("billing-plan-card-starter").getByRole("button").click();
+  await page.getByRole("article", { name: "Starter", exact: true }).getByRole("button").click();
   await expect(page.getByTestId("checkout-consent-dialog")).toBeVisible();
 }
 
@@ -162,7 +162,7 @@ test.describe.configure({ mode: "serial" });
 
 test("contact card de/en", async ({ page, seedTenant }) => {
   await seedTenant({ admin: { email: "contact-{tenantId}@gallery.example" } });
-  const contactCard = page.getByTestId("billing-plan-card-contact");
+  const contactCard = page.getByRole("article", { name: "Enterprise", exact: true });
 
   await openPlans(page);
   await expect(contactCard).toContainText("Kontakt aufnehmen");
@@ -343,7 +343,7 @@ test("flow 6: provider choice in the checkout dialog", async ({ page, request, s
   const choice = page.getByTestId("checkout-provider-choice");
 
   await openPlans(page);
-  await expect(page.getByTestId("billing-plan-card-starter")).toContainText("9,00");
+  await expect(page.getByRole("article", { name: "Starter", exact: true })).toContainText("9,00");
   await shot(page, "06-01-plans-two-providers");
 
   await startCheckout(page);
@@ -376,7 +376,7 @@ test("flow 7: in-app plan switch with consent", async ({ page, request, seedTena
 
   await openPlans(page);
   await shot(page, "07-01-plans-before-switch");
-  await page.getByTestId("billing-plan-card-pro").getByRole("button").click();
+  await page.getByRole("article", { name: "Pro", exact: true }).getByRole("button").click();
   const dialog = page.getByTestId("plan-switch-confirm-dialog");
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId("plan-switch-summary")).toContainText("19,90");

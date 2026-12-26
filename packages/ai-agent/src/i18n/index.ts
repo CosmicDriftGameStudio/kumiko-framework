@@ -31,7 +31,11 @@ const modeOptionLabels = Object.fromEntries(
 // clarify/error turn's `payload.reason` directly against this table without
 // a second translation layer.
 export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
-  "ai-agent.mode": { de: "Agenten-Modus", en: "Agent mode", es: "Modo del agente" },
+  "ai-agent.mode": {
+    de: "Modus des KI-Assistenten",
+    en: "AI assistant mode",
+    es: "Modo del asistente de IA",
+  },
   "ai-agent.tokenLimit": {
     de: "Monatliches Token-Limit",
     en: "Monthly token limit",
@@ -205,7 +209,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Solo los administradores de la organización pueden establecer reglas para toda la organización.",
   },
   "agent.transcribe_unavailable": {
-    de: "Für diesen Mandanten ist kein Transkriptions-Anbieter eingerichtet.",
+    de: "Für diese Firma ist kein Transkriptions-Anbieter eingerichtet.",
     en: "No transcription provider is configured for this tenant.",
     es: "No hay ningún proveedor de transcripción configurado para esta organización.",
   },
@@ -220,7 +224,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "El modelo de transcripción configurado no admite este formato de audio.",
   },
   "agent.live_transcribe_unavailable": {
-    de: "Live-Diktat ist für diesen Mandanten nicht verfügbar.",
+    de: "Live-Diktat ist für diese Firma nicht verfügbar.",
     en: "Live dictation is not available for this tenant.",
     es: "El dictado en directo no está disponible para esta organización.",
   },
@@ -230,7 +234,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Se agotó la cuota de transcripción de este mes.",
   },
   "agent.speak_unavailable": {
-    de: "Für diesen Mandanten ist kein Vorlese-Anbieter eingerichtet.",
+    de: "Für diese Firma ist kein Vorlese-Anbieter eingerichtet.",
     en: "No read-aloud provider is configured for this tenant.",
     es: "No hay ningún proveedor de lectura en voz alta configurado para esta organización.",
   },
@@ -438,19 +442,19 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
   },
 
   "ai-agent.settings": {
-    de: "Agent-Einstellungen",
-    en: "Agent settings",
-    es: "Ajustes del agente",
+    de: "KI-Assistent",
+    en: "AI assistant",
+    es: "Asistente de IA",
   },
   "screen:ai-agent-system.title": {
-    de: "Agent-Einstellungen",
-    en: "Agent settings",
-    es: "Ajustes del agente",
+    de: "KI-Assistent",
+    en: "AI assistant",
+    es: "Asistente de IA",
   },
   "screen:ai-agent-tenant.title": {
-    de: "Agent-Einstellungen",
-    en: "Agent settings",
-    es: "Ajustes del agente",
+    de: "KI-Assistent",
+    en: "AI assistant",
+    es: "Asistente de IA",
   },
   "screen:my-permissions.title": {
     de: "Meine Berechtigungen",
@@ -458,9 +462,9 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Mis permisos",
   },
   "screen:permissions.title": {
-    de: "Agenten-Berechtigungen",
-    en: "Agent permissions",
-    es: "Permisos del agente",
+    de: "Rechte des KI-Assistenten",
+    en: "AI assistant permissions",
+    es: "Permisos del asistente de IA",
   },
   "screen:set-my-permission.title": {
     de: "Regel festlegen",
@@ -492,12 +496,12 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Mis permisos",
   },
   "ai-agent:nav.permissions": {
-    de: "Agenten-Berechtigungen",
-    en: "Agent permissions",
-    es: "Permisos del agente",
+    de: "Rechte des KI-Assistenten",
+    en: "AI assistant permissions",
+    es: "Permisos del asistente de IA",
   },
 
-  "ai-agent:ui.triggerLabel": { de: "KI", en: "AI", es: "IA" },
+  "ai-agent:ui.triggerLabel": { de: "Assistent", en: "Assistant", es: "Asistente" },
   "ai-agent:ui.triggerAriaLabel": {
     de: "KI-Assistent öffnen (⌘K)",
     en: "Open AI assistant (⌘K)",
@@ -530,11 +534,15 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Desactivar solo lectura",
   },
   "ai-agent:ui.inputPlaceholderDocked": {
-    de: "Nachricht an den Agenten …",
-    en: "Message to the agent …",
-    es: "Mensaje al agente …",
+    de: "Nachricht an den KI-Assistenten …",
+    en: "Message to the AI assistant …",
+    es: "Mensaje al asistente de IA …",
   },
-  "ai-agent:ui.contextSeesLabel": { de: "Sieht gerade", en: "Looking at", es: "Viendo" },
+  "ai-agent:ui.contextSeesLabel": {
+    de: "Der Assistent sieht",
+    en: "The assistant sees",
+    es: "El asistente ve",
+  },
   "ai-agent:ui.planNo": { de: "Nein", en: "No", es: "No" },
   "ai-agent:ui.contextOff": { de: "Kontext aus", en: "Context off", es: "Contexto desactivado" },
   "ai-agent:ui.modeDock": { de: "Andocken", en: "Dock", es: "Acoplar" },
@@ -647,8 +655,8 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Modo manos libres",
   },
   "ai-agent:ui.handsFreeSetting": {
-    de: "Freihand-Modus anbieten (zuhören, senden, Antwort vorlesen)",
-    en: "Offer hands-free mode (listen, send, read the answer aloud)",
+    de: "Freihändig sprechen: Er hört zu, sendet und liest die Antwort vor",
+    en: "Talk hands-free: it listens, sends and reads the answer aloud",
     es: "Ofrecer el modo manos libres (escuchar, enviar y leer la respuesta en voz alta)",
   },
   "ai-agent:ui.handsFree.listening": { de: "Hört zu …", en: "Listening …", es: "Escuchando …" },
@@ -726,9 +734,9 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Si {label}, escribiré",
   },
   "ai-agent:ui.clarifyWriteOwn": {
-    de: "Selbst schreiben",
-    en: "Write it myself",
-    es: "Escribirlo yo",
+    de: "Andere Antwort",
+    en: "Another answer",
+    es: "Otra respuesta",
   },
   "ai-agent:ui.clarifyAnswered": { de: "Beantwortet", en: "Answered", es: "Respondida" },
   "ai-agent:ui.clarifySubmit": { de: "Antworten", en: "Answer", es: "Responder" },
@@ -826,6 +834,11 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Mostrar texto completo",
   },
   "ai-agent:ui.previewShowLess": { de: "Weniger anzeigen", en: "Show less", es: "Mostrar menos" },
+  "ai-agent:ui.continuedInForm": {
+    de: "Der Vorschlag steht jetzt im Formular. Ändere dort, was du willst. Erst der Knopf im Formular führt ihn aus.",
+    en: "The suggestion is now in the form. Change what you like there. Nothing happens until you use the button in the form.",
+    es: "La propuesta está ahora en el formulario. Cambia allí lo que quieras. No pasa nada hasta que uses el botón del formulario.",
+  },
   "ai-agent:ui.consequencePostponed": {
     de: "Verschoben. Es wurde nichts ausgeführt.",
     en: "Postponed. Nothing was done.",
@@ -872,21 +885,25 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "+{count} more",
     es: "+{count} más",
   },
-  "ai-agent:ui.settingsSection": { de: "Einstellungen", en: "Settings", es: "Ajustes" },
+  "ai-agent:ui.settingsSection": {
+    de: "Einstellungen des Assistenten",
+    en: "Assistant settings",
+    es: "Ajustes del asistente",
+  },
   "ai-agent:ui.moreActions": { de: "Weitere Aktionen", en: "More actions", es: "Más acciones" },
   "ai-agent:ui.settingsToggle": { de: "Einstellungen", en: "Settings", es: "Ajustes" },
   "ai-agent:ui.conversationsToggle": {
-    de: "Konversationen",
-    en: "Conversations",
-    es: "Conversaciones",
+    de: "Frühere Gespräche",
+    en: "Earlier conversations",
+    es: "Conversaciones anteriores",
   },
   "ai-agent:ui.conversationsSection": {
-    de: "Konversationen",
-    en: "Conversations",
-    es: "Conversaciones",
+    de: "Frühere Gespräche",
+    en: "Earlier conversations",
+    es: "Conversaciones anteriores",
   },
   "ai-agent:ui.conversationNew": {
-    de: "Neue Konversation",
+    de: "Neues Gespräch",
     en: "New conversation",
     es: "Nueva conversación",
   },
@@ -902,7 +919,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "ai-agent:ui.switchDiscardCancel": { de: "Abbrechen", en: "Cancel", es: "Cancelar" },
   "ai-agent:ui.conversationsEmptyTitle": {
-    de: "Noch keine Konversationen",
+    de: "Noch keine Gespräche",
     en: "No conversations yet",
     es: "Aún no hay conversaciones",
   },
@@ -950,7 +967,7 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "Ningún proveedor instalado admite texto.",
   },
   "ai-agent:ui.setupReason.modelNotAllowed": {
-    de: "Das gewählte Modell ist für diesen Mandanten nicht freigegeben.",
+    de: "Das gewählte Modell ist für diese Firma nicht freigegeben.",
     en: "The selected model is not allowed for this tenant.",
     es: "El modelo elegido no está permitido para este inquilino.",
   },
@@ -1009,21 +1026,40 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Back to conversation",
     es: "Volver a la conversación",
   },
-  "ai-agent:ui.settingsRuleDelete": { de: "Löschen", en: "Delete", es: "Eliminar" },
+  "ai-agent:ui.settingsRulesHeading": {
+    de: "Das macht er ohne Rückfrage",
+    en: "It does this without asking",
+    es: "Lo hace sin preguntar",
+  },
+  "ai-agent:ui.settingsVoiceHeading": {
+    de: "Sprechen statt tippen",
+    en: "Talk instead of typing",
+    es: "Hablar en lugar de escribir",
+  },
+  "ai-agent:ui.settingsRulesHint": {
+    de: "Mehr kommt dazu, wenn du bei einem Vorschlag „Künftig ohne Rückfrage ausführen“ wählst. Alles andere legt er dir vorher vor.",
+    en: "More is added when you choose “Run without asking from now on” on a proposal. Everything else waits for your approval first.",
+    es: "Se añade más cuando eliges «Ejecutar sin preguntar a partir de ahora» en una propuesta. Todo lo demás espera antes tu aprobación.",
+  },
+  "ai-agent:ui.settingsRuleDelete": {
+    de: "Erlaubnis zurücknehmen",
+    en: "Withdraw permission",
+    es: "Retirar permiso",
+  },
   "ai-agent:ui.settingsResetFailed": {
     de: "Die Regeln konnten nicht zurückgesetzt werden.",
     en: "The rules could not be reset.",
     es: "No se pudieron restablecer las reglas.",
   },
   "ai-agent:ui.settingsRulesMore": {
-    de: "Es gibt weitere Regeln, die hier nicht gelistet sind. „Alle zurücksetzen“ setzt auch diese zurück.",
-    en: "More rules exist than are listed here. “Reset all” resets those too.",
-    es: "Existen más reglas de las que se muestran aquí. «Restablecer todo» también las restablece.",
+    de: "Es gibt noch mehr davon, als hier stehen. „Bei allem wieder fragen“ gilt auch für diese.",
+    en: "There are more than listed here. “Ask again for everything” covers those too.",
+    es: "Hay más de las que se muestran aquí. «Volver a preguntar por todo» también las incluye.",
   },
   "ai-agent:ui.settingsResetAll": {
-    de: "Alle zurücksetzen",
-    en: "Reset all",
-    es: "Restablecer todo",
+    de: "Bei allem wieder fragen",
+    en: "Ask again for everything",
+    es: "Volver a preguntar por todo",
   },
 
   "ai-agent:ui.attachToggle": { de: "Datei anhängen", en: "Attach file", es: "Adjuntar archivo" },

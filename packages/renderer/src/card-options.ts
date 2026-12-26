@@ -6,6 +6,8 @@ export type CardOptions = {
   readonly padded?: boolean;
   /** Eckenradius. Default "xl" (= Entity-Card). */
   readonly radius?: "lg" | "xl";
+  /** true drops the drop shadow, everything else stays. Default false. */
+  readonly flat?: boolean;
   /** Separates the footer with `border-t` and `bg-muted/30`. Defaults to true. */
   readonly footerBordered?: boolean;
   /** Footer horizontal padding. false = none, so footer content aligns with the card edge. Default true. */

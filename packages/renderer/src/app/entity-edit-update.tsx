@@ -476,7 +476,7 @@ function EntityEditUpdateForm({
         // kept) — without this gate the button dispatched against an
         // unregistered `<entity>:delete` handler.
         {...(screen.allowDelete !== false && !viewMode && { onDelete: handleDelete })}
-        onCancel={handleCancel}
+        {...(screen.singleton !== true && { onCancel: handleCancel })}
         onReload={onRefetch}
         {...(screenFillsHeight(screen) && { fillScreenHeight: true })}
         {...(screen.submitLabel !== undefined && { submitLabel: screen.submitLabel })}

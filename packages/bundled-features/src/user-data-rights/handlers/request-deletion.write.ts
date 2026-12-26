@@ -19,6 +19,7 @@ export type SendDeletionRequestedEmailFn = (args: {
   /** Stored user.locale (free-form) — lets the default mailer render in the
    *  recipient's language. */
   readonly userLocale: string | null;
+  readonly userTimeZone?: string | null;
   readonly tenantId: string;
   readonly gracePeriodEnd: string;
   /** Token link that cancels the deletion without signing in (a requested
@@ -45,12 +46,11 @@ export function createRequestDeletionHandler(opts: RequestDeletionOptions = {}) 
       },
     },
     escapeHatch: {
-      grants: ["systemIdentity", "unsafeRaw"],
+      grants: ["unsafeRaw"],
       reason:
-        "resolveDeletionGracePeriod reads the tenant compliance profiles via ctx.dispatch.queryAs(SYSTEM, " +
-        "...) to compute the grace period end — the calling user's own identity has no read " +
-        "access to that tenant-config projection. startDeletionGracePeriod also appends the " +
-        "user lifecycle event on the SYSTEM_TENANT_ID user stream.",
+        "resolveDeletionGracePeriod reads the memberships and compliance profiles of every tenant " +
+        "of the user; startDeletionGracePeriod appends the user lifecycle event on the " +
+        "SYSTEM_TENANT_ID user stream.",
     },
     description:
       "Starts the GDPR Art. 17 deletion of the calling user's own account by arming the grace period from the tenant compliance profile and mailing a confirmation, after which only cancel-deletion can stop the erasure.",

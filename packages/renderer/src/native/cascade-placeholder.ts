@@ -22,6 +22,8 @@ function inheritedValueNote(
   const level = reading.active?.level;
   if (props.screenScope === "system" || level === undefined || !level.hasValue) return undefined;
   if (level.value === undefined || level.value === "") return undefined;
+  // A switch that inherits already shows the default; naming it again says nothing.
+  if (typeof level.value === "boolean") return null;
   const shown = formatLevelValue(level.value, true, t, props.renderValue);
   if (typeof shown === "string") {
     return t("kumiko.config.cascade.origin.defaultValue", { value: shown });
@@ -35,7 +37,7 @@ function inheritedValueNote(
  * A setting that only inherits keeps its note under the field, and the note names the inherited value. The
  * field itself stays prefilled with that value, so a placeholder would never show. Undefined leaves the
  * cascade view as it is: an own override with its reset, a missing required value, or a default that cannot
- * be shown at all ("Uses the default").
+ * be shown at all ("Uses the default"). Null: no note at all.
  */
 export function useInheritedDefaultNote(appendix: ReactNode): ReactNode {
   const t = useTranslation();

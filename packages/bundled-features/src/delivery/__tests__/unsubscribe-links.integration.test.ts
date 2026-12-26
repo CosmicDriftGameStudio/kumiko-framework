@@ -57,6 +57,12 @@ const optOutsSeenByApp: { payload: unknown; tenantId: TenantId | undefined }[] =
 
 const { stack, send, transport } = deliverySuite({
   jobs: "worker",
+  delivery: {
+    unsubscribePage: {
+      invalidLinkPath: "/relink",
+      changeLink: { path: "/subscribe", labelKey: "app.changeLink" },
+    },
+  },
   service: () => ({
     log: recordingLog,
     unsubscribeLinks: {
@@ -219,6 +225,23 @@ describe("the pages behind the link", () => {
     const page = await expectGermanPage(done, 200, "Diese E-Mails kommen nicht mehr.");
     const undone = await postForm(DELIVERY_RESUBSCRIBE_PATH, { token: undoTokenIn(page) });
     await expectGermanPage(undone, 200, "Diese E-Mails kommen wieder.");
+  });
+
+  test("the confirmation masks the address, offers to keep it and names why to click", async () => {
+    const link = await mailNews(tenantWith(), "reader@external.test");
+    const html = await (await stack.app.request(link.pathname + link.search)).text();
+    expect(html).toContain("You are still subscribed with r***@external.test.");
+    expect(html).not.toContain("reader@external.test");
+    expect(html).toContain("&amp;keep=1");
+    expect(html).toContain("Mail scanners open links on their own.");
+    expect(html).toContain('<a href="/subscribe">app.changeLink</a>');
+  });
+
+  test("a damaged link is sent to the app's page for a new one", async () => {
+    const response = await stack.app.request(`${DELIVERY_UNSUBSCRIBE_PATH}?token=damaged`);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/relink");
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   test("a token signed without a locale opens the English page", async () => {

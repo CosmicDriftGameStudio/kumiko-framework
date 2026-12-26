@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { createInviteCreateHandler } from "../handlers/invite-create.write.ts";
+import {
+  createInviteCreateHandler,
+  nameWithoutAutolinks,
+} from "../handlers/invite-create.write.ts";
 
 const APP_URL = "https://app.example/accept-invite";
 
@@ -19,5 +22,19 @@ describe("invite-create additionalAssignableRoles", () => {
         additionalAssignableRoles: ["Billing", "Reviewer"],
       }),
     ).not.toThrow();
+  });
+});
+
+describe("names in the invitation mail", () => {
+  test("a domain, link or address inside a name is broken up for the mail program", () => {
+    for (const name of ["Locked, see evil.example", "https://evil.example/x", "me@evil.example"]) {
+      const shown = nameWithoutAutolinks(name);
+      expect(shown).not.toMatch(/evil\.example|:\/\/|@evil/);
+      expect(shown.replaceAll("\u200b", "")).toBe(name);
+    }
+  });
+
+  test("an ordinary name stays as it is", () => {
+    expect(nameWithoutAutolinks("Dr. Lea Hoffmann")).toBe("Dr. Lea Hoffmann");
   });
 });

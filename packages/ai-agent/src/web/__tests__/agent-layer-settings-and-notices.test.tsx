@@ -76,7 +76,7 @@ describe("AgentLayer — settings section", () => {
     expect(row?.textContent).toContain("New incident");
   });
 
-  test("reset-all and the my-permissions link sit in one aligned row", async () => {
+  test("a single rule needs neither reset-all nor the link to the full list", async () => {
     const { dispatcher } = makeDispatcher({
       permissionRows: [{ handlerQn: OPEN_INCIDENT_QN }],
     });
@@ -84,10 +84,12 @@ describe("AgentLayer — settings section", () => {
 
     fireEvent.click(screen.getByTestId("ai-agent-trigger"));
     clickSettingsToggle(screen.getByTestId("ai-agent-layer"));
-    const resetAll = await screen.findByTestId("ai-agent-settings-reset-all");
-    const link = screen.getByText(englishText("ai-agent:nav.myPermissions"));
+    await screen.findByTestId(`ai-agent-settings-rule-delete-${OPEN_INCIDENT_QN}`);
 
-    expect(resetAll.parentElement).toBe(link.parentElement);
+    screen.getByText(englishText("ai-agent:ui.settingsRulesHeading"));
+    expect(screen.queryByTestId("ai-agent-settings-reset-all")).toBeNull();
+    expect(screen.queryByText(englishText("ai-agent:nav.myPermissions"))).toBeNull();
+    expect(screen.queryByTestId("ai-agent-composer")).toBeNull();
   });
 });
 

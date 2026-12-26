@@ -136,6 +136,43 @@ export function Step({
   );
 }
 
+/** The app's one switch: the system one where the binding brings it. */
+export function SwitchControl({
+  label,
+  value,
+  disabled,
+  testID,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: boolean;
+  readonly disabled: boolean;
+  readonly testID: string;
+  readonly onChange: (next: boolean) => void;
+}): ReactNode {
+  const theme = useNativeTheme();
+  const { Switch: SystemSwitch } = useSystemControls();
+  return SystemSwitch !== undefined ? (
+    <SystemSwitch
+      id={testID}
+      accessibilityLabel={label}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+    />
+  ) : (
+    <Switch
+      testID={`${testID}-switch`}
+      accessibilityLabel={label}
+      value={value}
+      onValueChange={onChange}
+      disabled={disabled}
+      trackColor={{ false: theme.borderStrong, true: theme.primary }}
+      thumbColor={Platform.OS === "android" ? theme.primaryForeground : undefined}
+    />
+  );
+}
+
 /** A row with a switch at its end; the description sits under the label. */
 export function SwitchRow({
   label,
@@ -154,28 +191,6 @@ export function SwitchRow({
   readonly testID: string;
   readonly onChange: (next: boolean) => void;
 }): ReactNode {
-  const theme = useNativeTheme();
-  const { Switch: SystemSwitch } = useSystemControls();
-  const control =
-    SystemSwitch !== undefined ? (
-      <SystemSwitch
-        id={testID}
-        accessibilityLabel={label}
-        value={value}
-        onChange={onChange}
-        disabled={disabled}
-      />
-    ) : (
-      <Switch
-        testID={`${testID}-switch`}
-        accessibilityLabel={label}
-        value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        trackColor={{ false: theme.borderStrong, true: theme.primary }}
-        thumbColor={Platform.OS === "android" ? theme.primaryForeground : undefined}
-      />
-    );
   return (
     <Row
       testID={testID}
@@ -184,7 +199,15 @@ export function SwitchRow({
       ruled={ruled}
       chevron={false}
       holdsControl
-      trailing={control}
+      trailing={
+        <SwitchControl
+          label={label}
+          value={value}
+          disabled={disabled}
+          testID={testID}
+          onChange={onChange}
+        />
+      }
       onPress={() => {
         if (!disabled) onChange(!value);
       }}

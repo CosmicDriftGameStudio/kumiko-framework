@@ -80,7 +80,7 @@ function MailFrame({
   const attachments = preview.attachments.flatMap((a) => attachmentText(t, a) ?? []);
   return (
     <div
-      className="mx-auto flex min-h-0 w-full max-w-[680px] flex-1 flex-col border bg-card shadow-md"
+      className="mx-auto flex min-h-0 w-full max-w-[680px] flex-1 flex-col overflow-hidden rounded-xl border bg-card"
       data-testid="mail-preview-frame"
     >
       <div className="grid grid-cols-[80px_minmax(0,1fr)] gap-y-1 border-b px-5 py-3.5 text-sm">
@@ -119,7 +119,7 @@ function MailFrame({
           title={t("documentDesigner.mail.preview.frameTitle")}
           sandbox=""
           srcDoc={preview.displayHtml ?? preview.html}
-          className={`min-h-[420px] flex-1 border-0 bg-background ${width === "mobile" ? "w-[375px] self-center" : "w-full"}`}
+          className={`min-h-[640px] flex-1 border-0 bg-background ${width === "mobile" ? "w-[375px] self-center" : "w-full"}`}
           data-testid="mail-preview-iframe"
         />
       ) : (
@@ -164,7 +164,7 @@ export const MailPreviewRenderer: PreviewRenderer = ({
     onResult?.(preview);
   }, [preview, onResult]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-8 py-6">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 sm:p-6">
       {query.error !== null && (
         <Banner variant="error" testId="mail-preview-error">
           {dispatcherErrorText(query.error, t)}

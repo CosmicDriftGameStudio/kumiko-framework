@@ -4,11 +4,11 @@ import {
   type AgentManifest,
   buildAgentManifest,
   buildToolCatalog,
-  isTenantBoundBlockedHandler,
   restrictCatalog,
   type ToolCatalog,
   type ToolDispatchDescriptor,
 } from "../agent-tools/index.ts";
+import { isTenantBoundBlockedHandler } from "../shared/index.ts";
 import { isMcpExposable, qnsOfTool } from "./policy.ts";
 
 /** Every role named by a handler access rule: the union catalog the name contract is checked against. */

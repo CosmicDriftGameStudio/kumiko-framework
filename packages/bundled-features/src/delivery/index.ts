@@ -27,6 +27,7 @@ export {
   buildChannelContext,
   createEmailAttachmentReader,
   createTemplateMailRenderer,
+  isPlatformNotification,
   withSystemDbFor,
 } from "./channel-context.ts";
 export {
@@ -51,6 +52,7 @@ export {
   postChatWebhook,
   truncateChars,
 } from "./chat-webhook-sender.ts";
+export { zoneOfTenant } from "./collected-mail-schedule.ts";
 export type { DeliveryStatusValue } from "./constants.ts";
 export {
   DEFAULT_PROOF_KEEP_DAYS,
@@ -62,6 +64,7 @@ export {
   DELIVERY_FEATURE,
   DELIVERY_KILL_SWITCH_EXTENSION_KEY,
   DELIVERY_LOG_SCREEN_ID,
+  DELIVERY_PLATFORM_MAIL_EXTENSION,
   DELIVERY_UNSUBSCRIBE_PATH,
   DeliveryErrors,
   DeliveryHandlers,
@@ -89,11 +92,10 @@ export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch
 export { SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY } from "./mail-footer-note.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
 export type { NotificationLinkFor } from "./notification-link.ts";
-export { isPlatformNotification } from "./notification-sender.ts";
 export type { NotificationSubjectFor } from "./notification-subject.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
-export type { DeliveryFeatureOptions } from "./options.ts";
+export type { DeliveryFeatureOptions, UnsubscribePageOptions } from "./options.ts";
 export {
   DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
   notificationPolicyTenantDestroyHook,
@@ -128,6 +130,7 @@ export {
   notificationPreferencesTable,
 } from "./tables.ts";
 export { loadTenantNames } from "./tenant-names.ts";
+export { zoneOrUtc } from "./tenant-zone.ts";
 export { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "./testing.ts";
 export {
   type AttachmentOrigin,

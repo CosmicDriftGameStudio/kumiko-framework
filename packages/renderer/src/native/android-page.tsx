@@ -28,7 +28,7 @@ const pageStyles = createThemedStyles((colors) => {
       paddingHorizontal: 24,
       paddingTop: 16,
       paddingBottom: 16,
-      fontSize: 32,
+      fontSize: 28,
       color: colors.foreground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },

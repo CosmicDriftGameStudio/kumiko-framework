@@ -89,8 +89,10 @@ export function createChannelWhatsappFeature(
     });
     r.secret({
       name: "appSecret",
-      label: { en: "WhatsApp app secret" },
-      hint: { en: "App secret of the Meta app. Verifies the signature of every incoming webhook." },
+      label: { en: "WhatsApp app key" },
+      hint: {
+        en: 'Key of the Meta app, called "App secret" there. Verifies the signature of every incoming webhook.',
+      },
       redact: () => "••••••••",
       scope: "tenant",
       valueSchema: secretValueSchema,

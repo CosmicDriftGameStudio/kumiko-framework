@@ -12,6 +12,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "screen:profile.title": "Profile",
     "profile.screen.profile.subtitle":
       "Change your password or email, or request account deletion.",
+    "profile.screen.profile.subtitleWithoutDeletion": "Change your password or email.",
 
     "profile.email.title": "Email address",
     "profile.email.nativeHint": "You change your email address on the web.",
@@ -25,10 +26,10 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.password.nativeHint": "You change your password under Account or on the web.",
     "profile.password.old": "Current password",
     "profile.password.new": "New password",
-    "profile.password.confirm": "Confirm new password",
     "profile.password.submit": "Change password",
+    "profile.email.rule": "We send a link to the new address. It applies as soon as you open it.",
+    "profile.password.rule": "At least 8 characters.",
     "profile.password.success": "Password changed.",
-    "profile.password.mismatch": "Passwords do not match.",
 
     "profile.danger.title": "Delete account",
     "profile.danger.explainer":

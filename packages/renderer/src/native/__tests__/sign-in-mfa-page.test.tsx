@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+import { restoreServer, serverAnswering } from "./_scripted-server.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
@@ -17,36 +18,10 @@ const SERVER = "https://srv.test";
 const WEB = "https://web.test/app";
 const SIGNED_IN = { isSuccess: true, token: "t-1", user: { id: "u-1", roles: ["Admin"] } };
 
-let fetchSpy: { readonly mockRestore: () => void } | undefined;
 afterEach(() => {
   cleanup();
-  fetchSpy?.mockRestore();
-  fetchSpy = undefined;
+  restoreServer();
 });
-
-type Answer = { readonly status: number; readonly body: unknown; readonly headers?: HeadersInit };
-
-// One answer per call to the given path, the last one repeats.
-function serverAnswering(byPath: Record<string, readonly Answer[]>): { readonly bodies: string[] } {
-  const bodies: string[] = [];
-  const counts = new Map<string, number>();
-  const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const path = new URL(String(input)).pathname;
-    bodies.push(`${path} ${String(init?.body)}`);
-    const answers = byPath[path] ?? [];
-    const index = Math.min(counts.get(path) ?? 0, answers.length - 1);
-    counts.set(path, (counts.get(path) ?? 0) + 1);
-    const given = answers[index] ?? { status: 500, body: {} };
-    return new Response(JSON.stringify(given.body), {
-      status: given.status,
-      ...(given.headers !== undefined && { headers: given.headers }),
-    });
-  };
-  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(answer, { preconnect: fetch.preconnect }),
-  );
-  return { bodies };
-}
 
 function page(onSignedIn: (session: Session) => void): ReactElement {
   return (
@@ -128,6 +103,68 @@ describe("second factor", () => {
     expect(onSignedIn).not.toHaveBeenCalled();
   });
 
+  async function resendMailedCode() {
+    const onSignedIn = mock((_session: Session) => {});
+    const { bodies } = serverAnswering({
+      "/api/auth/login": [{ status: 200, body: MFA_REQUIRED }],
+      "/api/query": [{ status: 200, body: { data: { method: "email", maskedEmail: "a…@b.de" } } }],
+      "/api/write": [
+        {
+          status: 200,
+          body: {
+            isSuccess: true,
+            data: { challengeToken: "challenge-2", maskedEmail: "a…@b.de" },
+          },
+        },
+      ],
+      "/api/auth/mfa/verify": [{ status: 200, body: SIGNED_IN }],
+    });
+    render(page(onSignedIn));
+    const user = await passwordStep();
+    await user.click(await screen.findByTestId("mfa-resend"));
+    return { user, bodies, onSignedIn };
+  }
+
+  test("a mailed code names the address and says a new one is on its way", async () => {
+    await resendMailedCode();
+    await waitFor(() =>
+      expect(screen.getByTestId("mfa-hint").textContent).toBe(
+        "We sent the code to a…@b.de. A new code is on its way.",
+      ),
+    );
+    expect(screen.queryByTestId("mfa-toggle-recovery")).toBeNull();
+  });
+
+  test("a method that turns out to be e-mail takes back the switch to recovery codes", async () => {
+    let answer = (): void => {};
+    const after = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    serverAnswering({
+      "/api/auth/login": [{ status: 200, body: MFA_REQUIRED }],
+      "/api/query": [
+        { status: 200, body: { data: { method: "email", maskedEmail: "a…@b.de" } }, after },
+      ],
+    });
+    render(page(() => {}));
+    const user = await passwordStep();
+    await user.click(await screen.findByTestId("mfa-toggle-recovery"));
+    answer();
+    await waitFor(() =>
+      expect(screen.getByTestId("mfa-hint").textContent).toBe("We sent the code to a…@b.de."),
+    );
+    expect(screen.getByTestId("mfa-code").getAttribute("inputmode")).toBe("numeric");
+  });
+
+  test("after sending again the code verifies against the new challenge", async () => {
+    const { user, bodies, onSignedIn } = await resendMailedCode();
+    await waitFor(() => expect(screen.getByTestId("mfa-hint").textContent).toContain("new code"));
+    await user.type(screen.getByTestId("mfa-code"), "123456");
+    await user.click(screen.getByTestId("mfa-submit"));
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1));
+    expect(bodies.at(-1)).toContain("challenge-2");
+  });
+
   test("going back returns to the password step", async () => {
     serverAnswering({ "/api/auth/login": [{ status: 200, body: MFA_REQUIRED }] });
     render(page(() => {}));
@@ -165,4 +202,27 @@ describe("second factor", () => {
     await passwordStep();
     await waitFor(() => expect(screen.getByTestId("login-error").textContent).toContain("12"));
   });
+});
+
+test("leaving the password step and coming back clears the wrong-credentials marking", async () => {
+  serverAnswering({ "/api/auth/login": [{ status: 401, body: {} }] });
+  render(
+    <LocaleProvider
+      resolver={createStaticLocaleResolver()}
+      fallbackBundles={[kumikoDefaultTranslations]}
+    >
+      <SignInPage
+        serverUrl={SERVER}
+        accountActions={{ resetPassword: true }}
+        onSignedIn={() => {}}
+      />
+    </LocaleProvider>,
+  );
+  const user = await passwordStep();
+  await waitFor(() =>
+    expect(screen.getByTestId("login-email").getAttribute("aria-invalid")).toBe("true"),
+  );
+  await user.click(screen.getByTestId("login-forgot-password"));
+  await user.click(screen.getByTestId("email-request-back"));
+  expect(screen.getByTestId("login-email").getAttribute("aria-invalid")).toBeNull();
 });

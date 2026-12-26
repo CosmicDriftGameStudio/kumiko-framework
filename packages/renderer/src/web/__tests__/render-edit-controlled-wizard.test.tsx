@@ -284,7 +284,7 @@ describe("RenderEdit FieldConditions react to an extension's patch()", () => {
   const expectDecoded = () => {
     expect(inputOf("trim").value).toBe("Sport");
     expect(inputOf("trim").getAttribute("aria-required")).toBe("true");
-    expect(inputOf("vin").disabled).toBe(true);
+    screen.getByTestId("field-value-vin");
   };
   const decodeStatus = () => screen.getByTestId("decode-status").textContent;
 

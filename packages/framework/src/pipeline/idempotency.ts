@@ -30,6 +30,9 @@ export type IdempotencyGuard = {
 // overwriting whatever is currently there.
 const PENDING_PREFIX = "__pending__:";
 
+// How long a repeated requestId gets the first result back; the API docs state it.
+export const IDEMPOTENCY_TTL_SECONDS = 60;
+
 export function createIdempotencyGuard(
   redis: Redis,
   options: {

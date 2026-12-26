@@ -412,7 +412,7 @@ describe("RenderEdit draft picker", () => {
     await mountWithPicker(two, { disabled: true });
     await pick("draft-2");
     expect(picker()).not.toBeNull();
-    expect(inputOf("title").value).toBe("");
+    expect(screen.getByTestId("field-value-title").textContent).not.toContain("draft");
   });
 
   // A surviving picker could repoint draftKey at an unrelated draft mid-edit.

@@ -10,7 +10,7 @@ import { StatusBadge } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
 import { type OverviewRowView, parseOverviewRow } from "./overview-row.ts";
 import { statusLabel, statusTone } from "./status-label.ts";
-import { templateTitle, usedByLabel } from "./used-by-label.ts";
+import { sendOccasion, templateTitle, usedByLabel } from "./used-by-label.ts";
 
 function withRow(
   row: Readonly<Record<string, unknown>>,
@@ -18,6 +18,16 @@ function withRow(
 ) {
   const parsed = parseOverviewRow(row);
   return parsed === null ? EMPTY_VALUE_PLACEHOLDER : render(parsed);
+}
+
+function SendOccasion({ row }: { readonly row: OverviewRowView }): ReactNode {
+  const t = useTranslation();
+  const sentence = sendOccasion(t, row);
+  return sentence === null ? null : (
+    <span className="block max-w-xl whitespace-normal text-xs text-muted-foreground">
+      {sentence}
+    </span>
+  );
 }
 
 export function TitleCell({ row }: ColumnRendererProps): ReactNode {
@@ -32,16 +42,13 @@ export function TitleCell({ row }: ColumnRendererProps): ReactNode {
           {t("documentDesigner.variantOf", { base: r.variantOf })}
         </span>
       )}
-      {/* Titles wrap and slugs are capped, so long notification names keep status, usage and date in view. */}
-      <div className="max-w-48 whitespace-normal font-medium [overflow-wrap:anywhere]">
-        {templateTitle(t, r)}
-      </div>
-      <span
-        className="block max-w-16 truncate font-mono text-xs text-muted-foreground"
+      <div
+        className="max-w-80 whitespace-normal font-medium [overflow-wrap:anywhere]"
         title={r.slug}
       >
-        {r.slug}
-      </span>
+        {templateTitle(t, r)}
+      </div>
+      <SendOccasion row={r} />
     </div>
   ));
 }
@@ -128,11 +135,7 @@ export function UsedByCell({ row }: ColumnRendererProps): ReactNode {
   const t = useTranslation();
   return withRow(row, (r) => {
     const label = usedByLabel(t, r);
-    return (
-      <span className="block max-w-[4.5rem] truncate" title={label}>
-        {label}
-      </span>
-    );
+    return <span className="block max-w-[16rem] whitespace-normal">{label}</span>;
   });
 }
 

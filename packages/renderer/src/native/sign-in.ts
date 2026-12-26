@@ -10,7 +10,7 @@ export type SignInOutcome =
   | { readonly kind: "mfa-setup-required" }
   | { readonly kind: "wrong-credentials" }
   | { readonly kind: "no-membership" }
-  | { readonly kind: "account-locked" }
+  | { readonly kind: "account-locked"; readonly retryAfterSeconds?: number }
   | { readonly kind: "rate-limited"; readonly retryAfterSeconds?: number }
   | { readonly kind: "unexpected" };
 
@@ -19,13 +19,11 @@ export type SignInFailure = Exclude<
   { kind: "signed-in" | "mfa-required" | "mfa-setup-required" }
 >;
 
-type SignInFailureKind = "wrong-credentials" | "no-membership" | "account-locked" | "rate-limited";
+type SignInFailureKind = "wrong-credentials" | "no-membership";
 
 const FAILURE_BY_STATUS: Readonly<Record<number, SignInFailureKind>> = {
   401: "wrong-credentials",
   403: "no-membership",
-  423: "account-locked",
-  429: "rate-limited",
 };
 
 const MESSAGE_KEY_BY_FAILURE: Readonly<Record<SignInFailure["kind"], string>> = {
@@ -35,6 +33,21 @@ const MESSAGE_KEY_BY_FAILURE: Readonly<Record<SignInFailure["kind"], string>> = 
   "rate-limited": "kumiko.native.signIn.rateLimited",
   unexpected: "kumiko.native.signIn.unexpected",
 };
+
+const ACCOUNT_LOCKED_I18N_KEY = "auth.errors.accountLocked";
+
+// The lock answers 423 or, without a status map in the app, 422: the response key names it either way.
+function lockOf(status: number, body: unknown): SignInOutcome | undefined {
+  const error = isRecord(body) ? body["error"] : undefined;
+  const key = isRecord(error) ? error["i18nKey"] : undefined;
+  if (status !== 423 && key !== ACCOUNT_LOCKED_I18N_KEY) return undefined;
+  const details = isRecord(error) ? error["details"] : undefined;
+  const seconds = isRecord(details) ? details["retryAfterSeconds"] : undefined;
+  return {
+    kind: "account-locked",
+    ...(typeof seconds === "number" && seconds > 0 && { retryAfterSeconds: seconds }),
+  };
+}
 
 /** The session a successful login or verify answer (`{ isSuccess, token, user: { id, roles } }`) carries. */
 export function sessionOfReply(body: Readonly<Record<string, unknown>>): NativeSession | undefined {
@@ -60,6 +73,8 @@ export function interpretSignInReply(
   if (status === 429) {
     return { kind: "rate-limited", ...(retryAfterSeconds !== undefined && { retryAfterSeconds }) };
   }
+  const lock = lockOf(status, body);
+  if (lock !== undefined) return lock;
   const failure = FAILURE_BY_STATUS[status];
   if (failure !== undefined) return { kind: failure };
   if (status < 200 || status >= 300 || !isRecord(body) || body["isSuccess"] !== true) {
@@ -96,6 +111,10 @@ export function signInMessage(
   t: (key: string, params?: Readonly<Record<string, unknown>>) => string,
 ): string {
   if (failure.kind === "rate-limited") return rateLimitedText(failure.retryAfterSeconds, t);
+  if (failure.kind === "account-locked" && failure.retryAfterSeconds !== undefined) {
+    const minutes = Math.ceil(failure.retryAfterSeconds / 60);
+    return t("kumiko.native.signIn.accountLockedRetry", { minutes });
+  }
   return t(signInMessageKey(failure));
 }
 
@@ -112,6 +131,8 @@ export async function signIn(options: {
   readonly password: string;
   readonly locale?: string;
   readonly send?: FetchLike;
+  /** Extra request headers, e.g. the device name; this file stays free of React Native. */
+  readonly headers?: Readonly<Record<string, string>>;
 }): Promise<SignInOutcome> {
   try {
     const send = options.send ?? globalThis.fetch;
@@ -121,6 +142,7 @@ export async function signIn(options: {
       credentials: "omit",
       headers: {
         "content-type": "application/json",
+        ...options.headers,
         accept: "application/json",
         ...(options.locale !== undefined && { [LOCALE_HEADER_NAME]: options.locale }),
       },

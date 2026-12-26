@@ -14,7 +14,7 @@ import { MailEditorBody } from "./mail-editor-body.tsx";
 import type { TemplateRowSummary, TemplateRowView } from "./mail-types.ts";
 import type { OverviewRowView } from "./overview-row.ts";
 import { useOverviewRows } from "./use-overview-rows.ts";
-import { templateTitle } from "./used-by-label.ts";
+import { sendOccasion, templateTitle } from "./used-by-label.ts";
 
 function fallbackLocaleOf(locale: string, rowLocales: readonly string[]): string | null {
   const others = rowLocales.filter((candidate) => candidate !== locale);
@@ -41,6 +41,8 @@ function MailEditorData({
   isSystemAdmin,
   onLocaleChange,
   refreshOverview,
+  moreOpen,
+  onMoreOpenChange,
 }: {
   readonly slug: string;
   readonly locale: string;
@@ -49,6 +51,8 @@ function MailEditorData({
   readonly isSystemAdmin: boolean;
   readonly onLocaleChange: (locale: string) => void;
   readonly refreshOverview: () => Promise<void>;
+  readonly moreOpen: boolean;
+  readonly onMoreOpenChange: (open: boolean) => void;
 }): ReactNode {
   const t = useTranslation();
   const [generation, setGeneration] = useState(0);
@@ -80,6 +84,9 @@ function MailEditorData({
       locale={locale}
       locales={locales}
       title={overviewRow === null ? slug : templateTitle(t, overviewRow)}
+      occasion={overviewRow === null ? null : sendOccasion(t, overviewRow)}
+      moreOpen={moreOpen}
+      onMoreOpenChange={onMoreOpenChange}
       isSystemAdmin={isSystemAdmin}
       row={row}
       systemVersion={overviewRow?.systemVersion ?? null}
@@ -100,6 +107,8 @@ export function MailEditor({ appLocales }: { readonly appLocales: readonly strin
   const slug = nav.searchParams["slug"] ?? "";
   const overview = useOverviewRows("mail", slug);
   const [picked, setPicked] = useState<string | null>(nav.searchParams["locale"] ?? null);
+  // Saving remounts the editor below, so the open state of the section lives here.
+  const [moreOpen, setMoreOpen] = useState(false);
   if (!overview.loaded) return <LoadingState />;
   const overviewRow = overview.rows.find((candidate) => candidate.slug === slug) ?? null;
   const rowLocales = overviewRow?.locales ?? [];
@@ -115,6 +124,8 @@ export function MailEditor({ appLocales }: { readonly appLocales: readonly strin
       isSystemAdmin={roles?.includes("SystemAdmin") === true}
       onLocaleChange={setPicked}
       refreshOverview={overview.refetch}
+      moreOpen={moreOpen}
+      onMoreOpenChange={setMoreOpen}
     />
   );
 }

@@ -3,7 +3,7 @@ import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
 import { localeEsBundle } from "@cosmicdrift/kumiko-locale-es";
 import { localeFrBundle } from "@cosmicdrift/kumiko-locale-fr";
 import { localeItBundle } from "@cosmicdrift/kumiko-locale-it";
-import { PAT_FEATURE_I18N } from "../i18n.ts";
+import { PAT_FEATURE_I18N } from "../web/i18n.ts";
 
 const MENU_NAME_KEY = "screen:api-tokens.title";
 const TEXTS_NAMING_THE_MENU = ["pat.admin.revoke.confirm", "pat.created.help.token"] as const;

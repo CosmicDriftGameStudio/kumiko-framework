@@ -6,6 +6,7 @@ import {
 } from "@cosmicdrift/kumiko-renderer";
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
 import {
+  alarmsWithPush,
   DEFAULT_QUIET_HOURS,
   hasMessagesThatWait,
   type NotificationSettingsResult,
@@ -24,6 +25,9 @@ export function QuietHoursSection({
   readonly refetch: () => Promise<void>;
 }): ReactNode {
   if (data.quietHours === undefined || !hasMessagesThatWait(data)) return null;
+  // Where alarms ring at night on purpose, a night window is not offered. One saved earlier
+  // stays in force, so it stays visible and can be switched off.
+  if (data.quietHours === null && alarmsWithPush(data.categories).length > 0) return null;
   return (
     <QuietHoursControls
       quietHours={data.quietHours}

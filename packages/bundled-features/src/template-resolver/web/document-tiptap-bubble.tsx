@@ -34,20 +34,8 @@ function mountKeyOf(editor: Editor): number {
   return created;
 }
 
-// Board .hb: a small bar that straddles the block's top frame line on the right; above a table it sits fully
-// outside so the header row stays readable.
 const BUBBLE_BAR_CLASS =
   "flex w-max items-center gap-1 rounded border border-input bg-popover p-px text-xs [&_button]:h-5 [&_button]:px-1.5 [&_button]:text-[10px]";
-
-function bubbleOffset(editor: Editor): (args: { rects: { floating: { height: number } } }) => {
-  mainAxis: number;
-  crossAxis: number;
-} {
-  return ({ rects }) => ({
-    mainAxis: findRepeatTable(editor) !== null ? 2 : -rects.floating.height / 2,
-    crossAxis: -8,
-  });
-}
 
 const BUBBLE_MENU_PLUGIN_KEY = "documentBlockOptions";
 
@@ -58,20 +46,17 @@ function selectedBlockReference(editor: Editor): {
   contextElement: Element;
 } | null {
   const { selection } = editor.state;
-  // A selected leaf (divider) is its own reference; domAtPos would point at its parent.
+  // A selected leaf (divider, placeholder) sits in the frame of its block, if it has one: a placeholder inside
+  // a button must not anchor the bar on the button label. domAtPos would point at a leaf's parent.
   const selectedNode =
     selection instanceof NodeSelection ? editor.view.nodeDOM(selection.from) : null;
   const { node } = editor.view.domAtPos(selection.from);
-  const start =
-    selectedNode instanceof Element
-      ? selectedNode
-      : node instanceof Element
-        ? node
-        : node.parentElement;
   const block =
     selectedNode instanceof Element
-      ? selectedNode
-      : start?.closest(`[${DOCUMENT_BLOCK_ATTRIBUTE}], table`);
+      ? (selectedNode.closest(`[${DOCUMENT_BLOCK_ATTRIBUTE}]`) ?? selectedNode)
+      : (node instanceof Element ? node : node.parentElement)?.closest(
+          `[${DOCUMENT_BLOCK_ATTRIBUTE}], table`,
+        );
   if (block === null || block === undefined) return null;
   return {
     getBoundingClientRect: () => block.getBoundingClientRect(),
@@ -301,7 +286,8 @@ export function renderBubbleMenu(c: TiptapContext): ReactNode {
       options={{
         strategy: "fixed",
         placement: selectedBlock?.type === "resource" ? "top-start" : "top-end",
-        offset: bubbleOffset(editor),
+        // Outside the frame, clear of the block label that straddles it: the bar must never cover the block itself.
+        offset: { mainAxis: 8, crossAxis: -8 },
         scrollTarget: c.canvasScroller ?? window,
         onShow: () => requestAnimationFrame(() => repositionBubble(editor)),
       }}

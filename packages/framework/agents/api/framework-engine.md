@@ -107,6 +107,7 @@ function guardTransition<TStates extends string>(transitions: TransitionGraph<TS
 function handlerDescriptionKey(handlerQn: string): string;
 function handlerFieldLabelKey(handlerQn: string, fieldName: string): string;
 function handlerFieldReference(schema: z.ZodType, field: string): HandlerFieldReference | undefined;
+function handlerFieldReferences(schema: z.ZodType): { path: string; segments: HandlerFieldPathSegment[]; reference: HandlerFieldReference; }[];
 function handlerTitleKey(handlerQn: string): string;
 function handlerTranslationKeys(featureName: string, handlers: HandlerTranslations): TranslationKeys;
 function hasAccess(user: Pick<SessionUser, "roles">, access: AccessRule | undefined): boolean;
@@ -343,6 +344,7 @@ type AppContext = SharedContextFields & {
   clock?: Clock; // Overrides the system clock behind ctx.tz in handlers and jobs; tests inject a fixed time.
   _tenantId?: TenantId; // Tenant of the current pipeline call.
   defaultLocale?: string; // Boot-configured default locale (BCP-47).
+  accountSecurityUrl?: string;
 };
 type AssignableAppRoles = ReadonlyMap<string, AssignableFromRole>; // App role → lowest built-in role allowed to assign it.
 type AuthClaimsContext = {
@@ -417,6 +419,7 @@ type ConfigCascadeLevel = {
 };
 type ConfigEditScreenDefinition = ScreenFrame & {
   type: "configEdit";
+  listScreenId?: string; // Parent screen of a form that has no menu entry of its own, e.g. a settings page.
   fillHeight?: boolean; // Default true: the form fills the shell content height with a pinned footer.
   scope: "tenant" | "system" | "user"; // scope for config:write:set calls.
   configKeys: Readonly<Record<string, string>>; // Map: form field name (short, as referenced in the layout) → fully qualified config key (`<feature>:config:<short>`).
@@ -503,6 +506,7 @@ type ContentCollectionDefinition = {
 type DashboardCustomPanel = DashboardPanelNarrow & {
   kind: "custom";
   id: string;
+  collapsed?: Pick<DashboardPanelRow, "row">;
   component: PlatformComponent;
   span?: DashboardPanelSpan; // Grid width like the other panels; default is the full row.
   params?: Readonly<Record<string, unknown>>; // Static author values laid over the screen's filterParams, like `DashboardPanelQueryOptions.params`; the panel wins on a name clash.
@@ -700,6 +704,7 @@ type EntityEditScreenDefinition = ScreenFrame & ScreenFillHeight & {
 type EntityId = number | string;
 type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "entityList";
+  listScreenId?: string; // Parent screen of a list that has no menu entry of its own, e.g. a settings page.
   notice?: ListNotice; // Full-width note above the table.
   entity: string;
   createScreen?: string; // Short screen id (same feature) the create button opens instead of the entity's default edit screen.
@@ -972,6 +977,7 @@ type HandlerContext<TMap extends object = KumikoEventTypeMap> = {
   obs: HandlerObservability;
   tz: TzContext;
   locale: string;
+  accountSecurityUrl?: string;
   auth: HandlerAuth;
   config?: ConfigAccessor;
   notify?: NotifyFn;
@@ -1124,6 +1130,7 @@ type ListColumnSpec =
     valueType?: "number" | "decimal" | "bigInt" | "money"; // Value type of a projectionList or relatedList column, which has no `EntityDefinition` field to derive it from.
     emptyPlaceholder?: string | false; // An empty cell stays blank by default; a string (i18n key or literal) is shown muted in its place, e.g. "No vehicle".
     hideOnNarrow?: boolean; // Leaves the column out of the compact card layout used below the `md` breakpoint (phone viewport).
+    onlyWhenDiffering?: true; // Leaves the column out while every row is on screen and all show the same value.
     hideWhenDocked?: true; // Leaves the column out of a table whose container is narrower than `md` (docked assistant panel); the viewport is not looked at, so the phone card still shows it.
     showOnNarrowOnly?: true; // Counterpart of `hideOnNarrow`: the column shows only in the compact card layout and not in the table.
     narrowInline?: true; // In the compact card, consecutive `narrowInline` columns stand side by side on one line (12px gap, no separator) instead of one line each.
@@ -1546,6 +1553,7 @@ type ProjectionDetailScreenDefinition = ScreenFrame & ScreenFillHeight & {
 };
 type ProjectionListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "projectionList";
+  listScreenId?: string; // Parent screen of a list that has no menu entry of its own, e.g. a settings page.
   notice?: ListNotice; // Full-width note above the table.
   footnote?: string; // i18n key of a muted line drawn under the table; `{total}` is the hit count.
   query: string;

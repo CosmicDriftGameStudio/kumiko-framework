@@ -2,7 +2,7 @@ import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-frame
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import * as z from "zod";
 import type { AuthEmailPasswordOptions } from "./feature-options.ts";
-import { AUTH_EMAIL_PASSWORD_HANDLER_I18N } from "./i18n.ts";
+import { AUTH_EMAIL_PASSWORD_HANDLER_I18N, AUTH_EMAIL_PASSWORD_SCREEN_I18N } from "./i18n.ts";
 import { sendsMagicLinkMail } from "./mail-notifications.ts";
 import {
   registerAccountUnlockHandlers,
@@ -15,6 +15,7 @@ import {
   registerTokenFlows,
 } from "./register-flows.ts";
 import { registerAuthNotifications } from "./register-notifications.ts";
+import { changePasswordScreen } from "./screens.ts";
 import {
   assertCodeLoginHasNoEmailMfaFactor,
   assertLoginLinkHasMfaChecker,
@@ -134,6 +135,10 @@ export function createAuthEmailPasswordFeature(
 
     const flags = { passwordLogin, passwordless, codeLogin, strictVerification };
     const handlers = registerLoginHandlers(r, opts, flags);
+    if (passwordLogin) {
+      r.translations({ keys: AUTH_EMAIL_PASSWORD_SCREEN_I18N });
+      r.screen(changePasswordScreen);
+    }
     if (codeLogin) registerCodeLoginHandlers(r, opts);
     registerTokenFlows(r, opts);
     const queries = registerQueries(r, opts);

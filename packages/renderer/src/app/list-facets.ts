@@ -3,7 +3,11 @@
 
 import type { EntityListFacetConfig, ListFacetSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { parseRefTarget } from "@cosmicdrift/kumiko-framework/ui-types";
-import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
+import {
+  LIST_BADGE_TONES,
+  type ListBadgeTone,
+  type ScreenFilter,
+} from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf, ownPropertyOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Translate } from "../headless/index.ts";
 import type { DataTableFacet, DataTableFacetChip } from "../primitives.tsx";
@@ -310,6 +314,14 @@ function referenceFacetSpec(
       labelField: facet.labelField ?? "id",
     },
   };
+}
+
+/** A field the screen itself pins to one value leaves nothing to choose. */
+export function withoutPinnedFacet<T extends { readonly field: string }>(
+  facets: readonly T[],
+  filter: ScreenFilter | undefined,
+): readonly T[] {
+  return filter?.op === "eq" ? facets.filter((facet) => facet.field !== filter.field) : facets;
 }
 
 // projectionList/relatedList adapter — neither has an entity/i18n convention

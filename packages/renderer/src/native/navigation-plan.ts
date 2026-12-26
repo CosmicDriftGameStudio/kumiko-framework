@@ -19,12 +19,12 @@ function isSameRoute(a: RouteIdentity, b: RouteIdentity): boolean {
   return a.workspaceId === b.workspaceId && a.screenId === b.screenId && a.entityId === b.entityId;
 }
 
-/** A target already below the current entry is returned to, not stacked again; a sheet is replaced, not covered. */
+/** A target already below the current entry is returned to, not stacked again; a form is replaced, not covered. */
 export function planNavigation(
   routes: readonly PlanRoute[],
   currentKey: string,
   next: RouteIdentity,
-  currentIsSheet: boolean,
+  currentIsForm: boolean,
 ): NavigationPlan {
   const currentIndex = routes.findIndex((route) => route.key === currentKey);
   for (let index = currentIndex - 1; index >= 0; index--) {
@@ -33,7 +33,7 @@ export function planNavigation(
       return { kind: "pop", count: currentIndex - index, targetKey: candidate.key };
     }
   }
-  return currentIsSheet && currentIndex >= 0 ? { kind: "replace" } : { kind: "push" };
+  return currentIsForm && currentIndex >= 0 ? { kind: "replace" } : { kind: "push" };
 }
 
 /** Stack entries from the current one down to the target, counting those a plan does not see. */

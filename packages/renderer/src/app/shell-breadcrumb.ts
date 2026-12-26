@@ -49,6 +49,20 @@ export function resolveParentScreenId(
   return parent !== undefined ? lastSegment(parent.id) : undefined;
 }
 
+/** The parents of {screenId}, nearest first. A parent without a menu entry has its own parent. */
+export function resolveAncestorScreenIds(
+  screens: readonly ScreenDefinition[],
+  screenId: string,
+): readonly string[] {
+  const ancestors: string[] = [];
+  let parent = resolveParentScreenId(screens, screenId);
+  while (parent !== undefined && parent !== screenId && !ancestors.includes(parent)) {
+    ancestors.push(parent);
+    parent = resolveParentScreenId(screens, parent);
+  }
+  return ancestors;
+}
+
 export function resolveDetailBreadcrumb(
   screens: readonly ScreenDefinition[],
   detailScreenId: string,
@@ -59,14 +73,10 @@ export function resolveDetailBreadcrumb(
   const detail = screens.find((s) => lastSegment(s.id) === detailScreenId);
   if (detail === undefined) return undefined;
 
-  const list = resolveParentScreen(screens, detail);
-  if (list === undefined) {
-    return [{ label: detailTitle(detailScreenId, creating, t) }];
-  }
-
-  const listId = lastSegment(list.id);
   return [
-    { label: t(screenTitleKey(listId)), screenId: listId },
+    ...[...resolveAncestorScreenIds(screens, detailScreenId)]
+      .reverse()
+      .map((screenId) => ({ label: t(screenTitleKey(screenId)), screenId })),
     { label: detailTitle(detailScreenId, creating, t) },
   ];
 }

@@ -20,7 +20,12 @@ export type LoginRateLimiter = {
   refund?(key: string, window: string): Promise<void>;
 };
 
-export type RateLimitReservation = { readonly allowed: boolean; readonly window: string };
+export type RateLimitReservation = {
+  readonly allowed: boolean;
+  readonly window: string;
+  // Time left in the current window, for `Retry-After`.
+  readonly retryAfterSeconds?: number;
+};
 
 // Per-session metadata forwarded to the sessionCreator. Captured at login
 // time so the sessions feature can store IP/UA alongside each record for
@@ -398,7 +403,7 @@ export type InviteConfig = {
   readonly acceptWithLoginHandler: string;
   readonly signupCompleteHandler: string;
   // Optional: qualified query handler name for the anonymous invite-info
-  // lookup (email + hasAccount for a pending invite, token not consumed).
+  // lookup (email, hasAccount, role and names for a pending invite, token not consumed).
   // When unset, POST /auth/invite-info is not mounted.
   readonly infoHandler?: string;
 };

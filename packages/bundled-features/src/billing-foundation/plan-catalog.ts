@@ -5,7 +5,7 @@
 
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { isPluginBillingEnabled } from "./checkout-core.ts";
+import { catalogSubscriptionTerms, isPluginBillingEnabled } from "./checkout-core.ts";
 import { getSubscriptionForTenant } from "./get-subscription-for-tenant.ts";
 import { blockedReasonsByTier, currentTierShortfalls, overLimitReasonsOf } from "./plan-fit.ts";
 import {
@@ -152,7 +152,30 @@ export type BillingPlansBase = {
   readonly blockingSubscription: boolean;
   readonly canPurchase: boolean;
   readonly overLimitReasons: readonly string[];
+  readonly firstChargeAtIso?: string;
 };
+
+/** A checkout that never activated (stale `incomplete`) is no subscription at all. A canceled one
+ *  ended no later than the cancellation was recorded, even if the paid period runs further. */
+export function planSubscriptionOf(
+  view: Awaited<ReturnType<typeof getSubscriptionForTenant>>,
+  blocking: boolean,
+): BillingPlansResult["subscription"] {
+  if (view === null || (view.status === SubscriptionStatuses.incomplete && !blocking)) return null;
+  const scheduledEnd = view.cancelAt ?? view.currentPeriodEnd;
+  const cancelAt = blocking
+    ? view.cancelAt
+    : Temporal.Instant.compare(scheduledEnd, view.lastChangedAt) < 0
+      ? scheduledEnd
+      : view.lastChangedAt;
+  return {
+    status: view.status,
+    tier: view.tier,
+    terminal: !blocking,
+    currentPeriodEnd: view.currentPeriodEnd.toString(),
+    cancelAt: cancelAt?.toString() ?? null,
+  };
+}
 
 export async function loadBillingPlansBase(
   ctx: HandlerContext,
@@ -163,21 +186,17 @@ export async function loadBillingPlansBase(
   const subscriptionView = await getSubscriptionForTenant(ctx, ctx.user.tenantId);
   const blockingSubscription =
     subscriptionView !== null && isSubscriptionBlockingCheckout(subscriptionView, now());
-  const subscription = subscriptionView
-    ? {
-        status: subscriptionView.status,
-        tier: subscriptionView.tier,
-        terminal: !blockingSubscription,
-        currentPeriodEnd: subscriptionView.currentPeriodEnd.toString(),
-        cancelAt: subscriptionView.cancelAt?.toString() ?? null,
-      }
-    : null;
+  const subscription = planSubscriptionOf(subscriptionView, blockingSubscription);
   const canPurchase = purchaseRolesOf(catalog).some((role) => ctx.user.roles.includes(role));
   const overLimitReasons = overLimitReasonsOf(
     ctx,
     await currentTierShortfalls(ctx, catalog, currentTierValue),
   );
+  const { trialEndsAtEpochMs } = await catalogSubscriptionTerms(ctx, catalog, now());
   return {
+    ...(trialEndsAtEpochMs !== undefined && {
+      firstChargeAtIso: Temporal.Instant.fromEpochMilliseconds(trialEndsAtEpochMs).toString(),
+    }),
     currentTierValue,
     subscriptionView,
     subscription,
@@ -245,6 +264,7 @@ export function toBillingPlansResult(
 ): BillingPlansResult {
   const { currentTierValue, subscription, canPurchase, overLimitReasons } = base;
   return {
+    ...(base.firstChargeAtIso !== undefined && { firstChargeAtIso: base.firstChargeAtIso }),
     enabled: views.enabled,
     currentTier: {
       tier: currentTierValue,
@@ -258,5 +278,16 @@ export function toBillingPlansResult(
     ...(views.inAppSwitch && { inAppPlanSwitch: true as const }),
     ...(catalog.contact !== undefined && { contact: catalog.contact }),
     ...(catalog.priceNoteKey !== undefined && { priceNoteKey: catalog.priceNoteKey }),
+    ...(currentTierValue === catalog.freeTier && { onFreeTier: true as const }),
+    ...(catalog.endedNoteKey !== undefined && { endedNoteKey: catalog.endedNoteKey }),
+    ...(catalog.freeTier !== undefined && {
+      freeTierLabelKey: catalog.tierLabelKey(catalog.freeTier),
+    }),
+    ...(catalog.endedEffects !== undefined && {
+      endedEffects:
+        typeof catalog.endedEffects === "function"
+          ? catalog.endedEffects(subscription?.tier ?? currentTierValue)
+          : catalog.endedEffects,
+    }),
   };
 }

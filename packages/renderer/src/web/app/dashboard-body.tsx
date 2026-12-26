@@ -54,6 +54,7 @@
 // and all panels (each panel query registers its refetch in the registry).
 
 import type {
+  DashboardCustomPanel,
   DashboardPanelDefinition,
   DashboardPanelSpan,
   DashboardScreenDefinition,
@@ -62,6 +63,7 @@ import type {
 import type { ReactNode } from "react";
 import { dashboardDescription } from "../../app/dashboard-description.ts";
 import { panelsInNarrowOrder } from "../../app/dashboard-narrow-order.ts";
+import { DashboardRowsProvider, useDashboardRow } from "../../app/dashboard-row-disclosure.tsx";
 import { screenTitleKey } from "../../app/shell-breadcrumb.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
@@ -252,6 +254,16 @@ function isLonePrimaryNavigation(
   );
 }
 
+function OpenRowOnly({
+  panel,
+  children,
+}: {
+  readonly panel: DashboardCustomPanel;
+  readonly children: ReactNode;
+}): ReactNode {
+  return useDashboardRow(panel)?.isOpen === true ? children : null;
+}
+
 function renderDashboardPanel(
   panel: DashboardPanelDefinition,
   featureName: string,
@@ -284,7 +296,7 @@ function renderDashboardPanel(
             ? Object.fromEntries(Object.keys(panel.labelParams).map((param) => [param, ""]))
             : undefined,
         );
-  return (
+  const cell = (
     <HiddenOnNarrow
       key={panel.id}
       hide={panel.hideOnNarrow === true || panel.hideOnNarrow === "web"}
@@ -305,6 +317,13 @@ function renderDashboardPanel(
         />
       </GatedGridCell>
     </HiddenOnNarrow>
+  );
+  return panel.kind === "custom" && panel.collapsed !== undefined ? (
+    <OpenRowOnly key={panel.id} panel={panel}>
+      {cell}
+    </OpenRowOnly>
+  ) : (
+    cell
   );
 }
 
@@ -420,15 +439,17 @@ export function WebDashboardBody({
           onResult={visibility.gateResults.report}
           onForget={visibility.gateResults.forget}
         />
-        <DashboardPanelGrid
-          layout={screen.layout}
-          sideWidth={screen.sideWidth}
-          panels={panelsInNarrowOrder(screen.panels, belowSm)}
-          belowSm={belowSm}
-          renderPanel={(panel) =>
-            renderDashboardPanel(panel, featureName, screen.id, screenParams, effectiveTranslate)
-          }
-        />
+        <DashboardRowsProvider panels={screen.panels}>
+          <DashboardPanelGrid
+            layout={screen.layout}
+            sideWidth={screen.sideWidth}
+            panels={panelsInNarrowOrder(screen.panels, belowSm)}
+            belowSm={belowSm}
+            renderPanel={(panel) =>
+              renderDashboardPanel(panel, featureName, screen.id, screenParams, effectiveTranslate)
+            }
+          />
+        </DashboardRowsProvider>
       </VisibilityQueryContext.Provider>
     </>
   );

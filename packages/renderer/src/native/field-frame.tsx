@@ -52,6 +52,7 @@ function OutlinedFrame({
   chrome,
   hasError,
   disabled,
+  readOnly,
   multiline,
   filled,
   prefix,
@@ -66,7 +67,7 @@ function OutlinedFrame({
       chrome={chrome}
       filled={filled === true}
       hasError={hasError}
-      disabled={disabled}
+      disabled={disabled === true || readOnly === true}
       multiline={multiline}
       floatsAlways={prefix !== undefined}
       onPress={onLabelPress}

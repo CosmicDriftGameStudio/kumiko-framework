@@ -9,6 +9,7 @@ import {
   qn,
   type TenantDataDestroyHook,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { DELIVERY_PLATFORM_MAIL_EXTENSION } from "../delivery/index.ts";
 import { LIFECYCLE_MAILS_BOOT_RULES } from "./boot-rules.ts";
 import { LIFECYCLE_MAIL_STATE_ENTITY, LIFECYCLE_MAILS_FEATURE } from "./constants.ts";
 import type { LifecycleMailsOptions } from "./options.ts";
@@ -41,7 +42,7 @@ export function createLifecycleMailsFeature(options: LifecycleMailsOptions): Fea
   validateLifecycleAnnouncements(announcements);
   return defineFeature(LIFECYCLE_MAILS_FEATURE, (r) => {
     r.describe(
-      "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing active tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back.",
+      'Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing active tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back. With a `platformBrand` on the mail renderer, these mails wear the operator\'s look unless their catalog entry says `sender: "tenant"`.',
     );
     r.uiHints({
       displayLabel: "Lifecycle Mails",
@@ -83,6 +84,11 @@ export function createLifecycleMailsFeature(options: LifecycleMailsOptions): Fea
         }
       }
     });
+
+    // The series and notices are the operator writing to its customers.
+    for (const { notificationType } of [...options.steps, ...announcements]) {
+      r.applyExtension({ name: DELIVERY_PLATFORM_MAIL_EXTENSION, entity: notificationType });
+    }
 
     r.storeTable(deriveEntityTableMeta(lifecycleMailStepEntity, { source: "unmanaged" }), {
       reason: "read_side.lifecycle_mail_step_direct_write",

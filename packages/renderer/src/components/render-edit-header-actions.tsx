@@ -156,16 +156,20 @@ export function FooterStartGroup({
   );
 }
 
-function renderCustomActions<TValues extends FormValues, TCtx>({
-  engine: { props, state },
-  layout,
-}: RenderEditModel<TValues, TCtx>): ReactNode {
+function renderCustomActions<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+): ReactNode {
+  const {
+    engine: { props, state },
+    layout,
+  } = model;
   const { Button, Dialog, FillContainer, Text } = state.primitives;
   const button = (action: RenderEditAction, className?: string) => (
     <RenderEditActionButton
       key={action.id}
       action={action}
       iconOnly={layout.iconOnlyMidActions}
+      outlinedDanger
       {...(className !== undefined && { className })}
       {...(action.pinnedOnPhone === true && { hideIcon: true })}
       {...(action.pinnedOnPhone === true && { [FOOTER_ACTION_ROLE_PROP]: "inline" as const })}
@@ -174,8 +178,12 @@ function renderCustomActions<TValues extends FormValues, TCtx>({
       onError={state.setActionError}
     />
   );
-  const startActions = props.actions?.filter((action) => action.align === "start") ?? [];
-  const otherActions = props.actions?.filter((action) => action.align !== "start");
+  // Destructive actions stay apart from Save, at the other end of the bar.
+  const startsBar = (action: RenderEditAction): boolean =>
+    action.align === "start" || action.style === "danger";
+  const startActions = props.actions?.filter(startsBar) ?? [];
+  const otherActions = props.actions?.filter((action) => !startsBar(action));
+  const showsDelete = props.onDelete !== undefined && !layout.menuPageHeaderActions;
   return (
     <>
       {props.footerHint !== undefined && (
@@ -183,12 +191,13 @@ function renderCustomActions<TValues extends FormValues, TCtx>({
           <Text variant="muted">{props.footerHint}</Text>
         </FillContainer>
       )}
-      {startActions.length > 0 && (
+      {(showsDelete || startActions.length > 0) && (
         <FooterStartGroup
           {...(startActions.some((action) => action.pinnedOnPhone === true) && {
             [FOOTER_ACTION_ROLE_PROP]: "inline" as const,
           })}
         >
+          {renderDeleteButton(model)}
           {startActions.map((action) => button(action, "max-sm:flex-1"))}
         </FooterStartGroup>
       )}
@@ -243,7 +252,6 @@ function renderSecondaryFormActions<TValues extends FormValues, TCtx>(
 ): ReactNode {
   return (
     <>
-      {renderDeleteButton(model)}
       {renderCopyLinkButton(model)}
       {renderCustomActions(model)}
       {renderMenuActionButtons(model)}

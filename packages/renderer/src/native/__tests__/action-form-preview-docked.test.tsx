@@ -15,10 +15,17 @@ const { DockArea, SheetDockContext } = await import("../form-dock.tsx");
 
 afterEach(cleanup);
 
+const primitives = createNativePrimitives();
+
 function formWith(children: ReactNode) {
   return (
-    <PrimitivesProvider value={createNativePrimitives()}>
-      <NativeForm onSubmit={() => {}}>{children}</NativeForm>
+    <PrimitivesProvider value={primitives}>
+      <NativeForm onSubmit={() => {}}>
+        <primitives.Field id="name" label="Name">
+          <span />
+        </primitives.Field>
+        {children}
+      </NativeForm>
     </PrimitivesProvider>
   );
 }

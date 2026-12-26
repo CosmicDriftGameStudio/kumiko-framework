@@ -40,7 +40,6 @@ import {
   createDocumentHandlebars,
   LOGO_RESOURCE_KEY,
   mergeResourceFileRefs,
-  readBrandingLogoUrl,
   readDocumentFormat,
   resolveResourceFileRefs,
   withTextLineBreaks,
@@ -316,15 +315,17 @@ export async function mailHtmlRender(
 
   const tplApi = createTemplateResolverApi(ctx.db, ctx.registry);
   const { template, meta } = await resolveMailTemplate(tplApi, ctx, slug, locale, draft);
-  const [format, brand, footer, siteUrl, brandSuffix, brandingLogoUrl] = await Promise.all([
+  const [format, brand, footer, siteUrl, brandSuffix] = await Promise.all([
     readDocumentFormat(ctx, locale),
     readMailBrand(ctx, options),
     resolveMailFooter(options, ctx, locale),
     resolveMailSiteUrl(options, ctx, locale),
     resolveBrandSuffix(options, ctx, locale),
-    readBrandingLogoUrl(ctx),
   ]);
-  const { tenantName, brandColor } = brand;
+  const { brandColor, logoUrl: brandingLogoUrl } = brand;
+  // A system tenant without a brand has no name; the app name the sender passes stands in.
+  const appName = typeof variables["appName"] === "string" ? variables["appName"] : "";
+  const tenantName = brand.tenantName === "" ? appName : brand.tenantName;
   const layout = (await resolveMailLayout(tplApi, ctx, meta, locale)) ?? (await inCodeLayout(ctx));
   const hbs = createDocumentHandlebars(format);
   const systemPlaceholders = {

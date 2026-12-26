@@ -34,6 +34,9 @@ export const GroupToggleLookContext = createContext<
 /** Set around an action in the rows at the end of a form: a button there is a full-width text line. */
 export const ActionRowLookContext = createContext(false);
 
+/** A form counts the fields it draws; a field reports itself and returns its removal. */
+export const FieldPresenceContext = createContext<(() => () => void) | undefined>(undefined);
+
 /** Set on Android around an empty state: its buttons are Material 3 filled buttons with fully rounded ends. */
 export const PillButtonLookContext = createContext(false);
 
@@ -45,8 +48,6 @@ export type FieldChrome = {
   readonly hasError: boolean;
   /** Android: the control is a Material outlined text field instead of a grouped row. */
   readonly outlined?: boolean;
-  /** The row's name carries the "changed" marker, so a changed field keeps its row form. */
-  readonly changed?: { readonly testId: string | undefined };
 };
 
 /** Set by NativeField when the control draws its own row (name left, value right); absent means a stacked field. */

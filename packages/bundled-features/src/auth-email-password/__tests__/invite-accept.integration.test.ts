@@ -428,12 +428,13 @@ test("a disabled tenant can be joined in none of the ways until it is enabled ag
 describe("looking up an invitation without a session", () => {
   const lookUp = (token: string) => post("invite-info", { token });
 
-  test("tells that the address has an account and does not use up the link", async () => {
+  test("tells that the address has an account and the role, and does not use up the link", async () => {
     const { admin, invitee } = await adminAndInvitee();
     const token = await inviteToken(admin, invitee.email, "Editor");
     const response = await lookUp(token);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ email: invitee.email, hasAccount: true });
+    const info = await response.json();
+    expect(info).toMatchObject({ email: invitee.email, hasAccount: true, role: "Editor" });
 
     expect(await answerOf(await acceptWithLogin(invitee, token))).toBe("200");
     expect(await answerOf(await lookUp(token))).toBe(INVALID_TOKEN);

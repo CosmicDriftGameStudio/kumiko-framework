@@ -138,9 +138,11 @@ export async function runBestEffort(
 export async function forwardHelpdeskRequest(
   ctx: Pick<HandlerContext, "dispatch">,
   requestId: string,
+  replyId?: string,
 ): Promise<void> {
   const forwarded = await ctx.dispatch.writeAs(platformActor(), HelpdeskHandlers.forwardRequest, {
     requestId,
+    ...(replyId !== undefined && { replyId }),
   });
   if (!forwarded.isSuccess) throw new Error(forwarded.error.message);
 }

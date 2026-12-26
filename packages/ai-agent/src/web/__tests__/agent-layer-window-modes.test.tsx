@@ -400,6 +400,21 @@ describe("AgentLayer — pop-out (Document Picture-in-Picture)", () => {
     expect(within(pipDocument.body).queryByTestId("ai-agent-mode-dock")).toBeNull();
   });
 
+  test("from the docked panel the popped-out header keeps its rare actions as buttons", async () => {
+    installPip();
+    renderIdleLayer({ layerProps: { presentation: "docked" } });
+    fireEvent.click(screen.getByTestId("ai-agent-trigger"));
+    await clickMoreAction(await screen.findByTestId("ai-agent-layer"), "ai-agent-popout");
+    await waitFor(() => {
+      within(pipDocument.body).getByTestId("ai-agent-settings-toggle");
+    });
+    within(pipDocument.body).getByTestId("ai-agent-conversations-toggle");
+    expect(within(pipDocument.body).getByTestId("ai-agent-new-conversation").textContent).toContain(
+      englishText("ai-agent:ui.conversationNew"),
+    );
+    expect(within(pipDocument.body).queryByTestId("ai-agent-more")).toBeNull();
+  });
+
   test("picking a slash command with an argument focuses the field of the PiP window", async () => {
     installPip();
     // fireEvent and waitFor take their constructors from the window of the target element.

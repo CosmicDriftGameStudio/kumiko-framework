@@ -11,8 +11,12 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
     de: "Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an. Mit einem Passkey brauchst du bei der Anmeldung keinen zusätzlichen Code.",
   },
   "auth.passkey.list.empty": {
-    en: "No passkeys yet. Create your first one below.",
-    de: "Noch keine Passkeys. Lege unten deinen ersten an.",
+    en: "No passkeys yet.",
+    de: "Noch keine Passkeys.",
+  },
+  "auth.passkey.list.emptyHint": {
+    en: "With a passkey you sign in with fingerprint, face or PIN, without a password. You create it in the browser.",
+    de: "Mit einem Passkey meldest du dich mit Fingerabdruck, Gesicht oder PIN an, ohne Passwort. Angelegt wird er im Browser.",
   },
   "auth.passkey.list.col.name": { en: "Name", de: "Name" },
   "auth.passkey.list.col.createdAt": { en: "Added", de: "Angelegt" },

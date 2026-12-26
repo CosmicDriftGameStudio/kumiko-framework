@@ -65,6 +65,33 @@ describe("Android outlined fields", () => {
     expect(labelSize("filled")).toBe("12px");
   });
 
+  test("a value nobody can change is plain text without frame or asterisk", () => {
+    render(
+      <NativeField id="title" label="Titel" required>
+        <NativeInput kind="text" id="title" name="title" value="x" onChange={noop} readOnly />
+      </NativeField>,
+    );
+    expect(getComputedStyle(outlineOf("title")).borderTopWidth).toBe("0px");
+    expect(labelOf("title").textContent).toBe("Titel");
+  });
+
+  test("an example text moves the resting label up, so it can be read", async () => {
+    render(
+      <NativeField id="title" label="Titel">
+        <NativeInput
+          kind="text"
+          id="title"
+          name="title"
+          value=""
+          placeholder="Störung der API"
+          onChange={noop}
+        />
+      </NativeField>,
+    );
+    await waitFor(() => expect(labelSize("title")).toBe("12px"));
+    expect(textbox("Titel").getAttribute("placeholder")).toBe("Störung der API");
+  });
+
   test("the label moves up on focus", async () => {
     renderTextField("title", "Titel");
     expect(labelSize("title")).toBe("16px");

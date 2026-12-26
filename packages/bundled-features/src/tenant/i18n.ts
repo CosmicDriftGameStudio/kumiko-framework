@@ -16,6 +16,12 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.errors.cannotRemoveSelf": {
     en: "You cannot remove yourself from the team. Ask another admin.",
   },
+  "tenant.errors.cannotRemoveLastTenantAdmin": {
+    en: "This is the last owner of the team and cannot be removed. Make someone else an owner first.",
+  },
+  "tenant.errors.cannotDemoteLastTenantAdmin": {
+    en: "This is the last owner of the team. Make someone else an owner first.",
+  },
   "tenant.errors.sessionsNotMounted": {
     en: "Sessions cannot be ended because session management is not enabled in this installation.",
   },
@@ -50,7 +56,26 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant.members.actions.signOut.confirm": {
     en: "All sessions of {name} in this tenant will be ended. Personal API tokens stay valid. The person stays a member and can sign in again.",
   },
+  "tenant.members.col.name": { en: "Name" },
   "tenant.members.col.email": { en: "Email" },
+  "tenant.members.actions.remove": { en: "Remove from team" },
+  "tenant.members.actions.remove.confirm": {
+    en: "Remove {name} from the team? They are signed out and lose access at once.",
+  },
+  "tenant.members.invite.next": {
+    en: "They get an email with a link. They have access once they accept the invitation.",
+  },
+  "tenant.members.roles.edit.title": { en: "{name}" },
+  // Shown to the inviter, so they describe the other person, unlike the invitee's "you" texts.
+  "tenant.members.roleHint.User": { en: "Can take part, but not manage who has access." },
+  "tenant.members.roleHint.Member": { en: "Can take part, but not manage who has access." },
+  "tenant.members.roleHint.Editor": {
+    en: "Can create and change content, but not manage who has access.",
+  },
+  "tenant.members.roleHint.Admin": { en: "Can change everything, including who has access." },
+  "tenant.members.roleHint.TenantAdmin": {
+    en: "Can change everything, including who has access, and name further owners.",
+  },
   "tenant.members.col.roles": { en: "Roles" },
   "tenant.members.col.status": { en: "Status" },
   "tenant.members.col.created": { en: "Created" },
@@ -76,14 +101,14 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "tenant:entity:__action-form__:field:role:option:User": { en: "User" },
   "tenant:entity:__action-form__:field:role:option:Member": { en: "Member" },
   "tenant:entity:__action-form__:field:role:option:Admin": { en: "Admin" },
-  "tenant:entity:__action-form__:field:role:option:TenantAdmin": { en: "Tenant Admin" },
+  "tenant:entity:__action-form__:field:role:option:TenantAdmin": { en: "Owner" },
   "tenant:entity:__action-form__:field:role:option:Editor": { en: "Editor" },
   "tenant:entity:__action-form__:field:userId": { en: "User ID" },
   "tenant:entity:__action-form__:field:roles": { en: "Roles" },
   "tenant:entity:__action-form__:field:roles:option:User": { en: "User" },
   "tenant:entity:__action-form__:field:roles:option:Member": { en: "Member" },
   "tenant:entity:__action-form__:field:roles:option:Admin": { en: "Admin" },
-  "tenant:entity:__action-form__:field:roles:option:TenantAdmin": { en: "Tenant Admin" },
+  "tenant:entity:__action-form__:field:roles:option:TenantAdmin": { en: "Owner" },
   "tenant:entity:__action-form__:field:roles:option:DataProtectionOfficer": {
     en: "Data Protection Officer",
   },

@@ -211,11 +211,9 @@ describe("ChangePasswordSection", () => {
 
     const oldPw = view.container.querySelector<HTMLInputElement>("#profile-old-password");
     const newPw = view.container.querySelector<HTMLInputElement>("#profile-new-password");
-    const confirmPw = view.container.querySelector<HTMLInputElement>("#profile-confirm-password");
-    if (!oldPw || !newPw || !confirmPw) throw new Error("password form inputs not found");
+    if (!oldPw || !newPw) throw new Error("password form inputs not found");
     fireEvent.change(oldPw, { target: { value: "current-pw" } });
     fireEvent.change(newPw, { target: { value: "new-pw-1" } });
-    fireEvent.change(confirmPw, { target: { value: "new-pw-1" } });
     fireEvent.click(view.getByTestId("profile-password-submit"));
 
     await waitFor(() => {
@@ -227,38 +225,15 @@ describe("ChangePasswordSection", () => {
     });
   });
 
-  test("mismatched confirm password blocks the submit (no write dispatched)", async () => {
+  test("submitting dispatches change-password with old/new", async () => {
     const { view, writes } = renderChangePasswordSection();
     await waitForMount(view, "profile-password");
 
     const oldPw = view.container.querySelector<HTMLInputElement>("#profile-old-password");
     const newPw = view.container.querySelector<HTMLInputElement>("#profile-new-password");
-    const confirmPw = view.container.querySelector<HTMLInputElement>("#profile-confirm-password");
-    if (!oldPw || !newPw || !confirmPw) throw new Error("password form inputs not found");
+    if (!oldPw || !newPw) throw new Error("password form inputs not found");
     fireEvent.change(oldPw, { target: { value: "current-pw" } });
     fireEvent.change(newPw, { target: { value: "new-pw-1" } });
-    fireEvent.change(confirmPw, { target: { value: "new-pw-2" } });
-    fireEvent.click(view.getByTestId("profile-password-submit"));
-
-    await waitFor(() => {
-      if (!view.container.textContent?.includes("do not match")) {
-        throw new Error("mismatch error not shown yet");
-      }
-    });
-    expect(writes).toHaveLength(0);
-  });
-
-  test("matching passwords dispatch change-password with old/new", async () => {
-    const { view, writes } = renderChangePasswordSection();
-    await waitForMount(view, "profile-password");
-
-    const oldPw = view.container.querySelector<HTMLInputElement>("#profile-old-password");
-    const newPw = view.container.querySelector<HTMLInputElement>("#profile-new-password");
-    const confirmPw = view.container.querySelector<HTMLInputElement>("#profile-confirm-password");
-    if (!oldPw || !newPw || !confirmPw) throw new Error("password form inputs not found");
-    fireEvent.change(oldPw, { target: { value: "current-pw" } });
-    fireEvent.change(newPw, { target: { value: "new-pw-1" } });
-    fireEvent.change(confirmPw, { target: { value: "new-pw-1" } });
     fireEvent.click(view.getByTestId("profile-password-submit"));
 
     await waitFor(() => {

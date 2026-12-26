@@ -13,21 +13,26 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
+import { useDeletionDaySentence } from "./deletion-consequences.tsx";
 
 const REQUEST_BY_EMAIL = "user-data-rights:write:request-deletion-by-email";
 
 export type RequestAccountDeletionScreenProps = {
   readonly title?: string;
+  /** The app's deletion grace period; names the deletion day before the request. */
+  readonly gracePeriodDays?: number;
 };
 
 export function RequestAccountDeletionScreen({
   title,
+  gracePeriodDays,
 }: RequestAccountDeletionScreenProps): ReactNode {
   const t = useTranslation();
   const dispatcher = useDispatcher();
   const { Form, Field, Input, Button, Banner, Card } = usePrimitives();
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
+  const deletionDay = useDeletionDaySentence(gracePeriodDays);
   const failed = t("userDataRights.deletion.request.error");
   const { submitting, error, submit } = useSubmit(failed);
 
@@ -70,9 +75,10 @@ export function RequestAccountDeletionScreen({
         </div>
       ) : (
         <div className="p-6 pt-0 flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            {t("userDataRights.deletion.request.intro")}
-          </p>
+          <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+            <p>{t("userDataRights.deletion.request.intro")}</p>
+            <p>{deletionDay}</p>
+          </div>
           <Form chromeless onSubmit={onSubmit}>
             <div className="flex flex-col gap-4">
               <Field id="delete-email" label={t("userDataRights.deletion.request.email")} required>

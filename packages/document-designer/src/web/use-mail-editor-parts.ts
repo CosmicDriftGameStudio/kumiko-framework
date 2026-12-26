@@ -1,7 +1,6 @@
 import { TemplateResolverHandlers } from "@cosmicdrift/kumiko-bundled-features/template-resolver/web";
 import { useMutation } from "@cosmicdrift/kumiko-renderer";
 import { useState } from "react";
-import type { EditorMode } from "./editor-header.tsx";
 import type { ConfirmDialog } from "./mail-dialogs.tsx";
 import { loadedMailOf } from "./mail-draft.ts";
 import type { MailEditorBodyProps } from "./mail-editor-logic.ts";
@@ -17,7 +16,6 @@ export function useMailUiState(row: MailEditorBodyProps["row"]) {
   const [baseline] = useState(() => loadedMailOf(row));
   const [draft, setDraft] = useState(baseline);
   const [settled, settle] = useSettledValue(baseline);
-  const [mode, setMode] = useState<EditorMode>("edit");
   const [creating, setCreating] = useState(false);
   const [dialog, setDialog] = useState<ConfirmDialog>({ kind: "none" });
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -33,8 +31,6 @@ export function useMailUiState(row: MailEditorBodyProps["row"]) {
     setDraft,
     settled,
     settle,
-    mode,
-    setMode,
     creating,
     setCreating,
     dialog,

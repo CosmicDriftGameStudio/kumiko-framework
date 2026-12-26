@@ -3,6 +3,7 @@
 
 import {
   useDispatcher,
+  useLocale,
   usePrimitives,
   useQuery,
   useTranslation,
@@ -11,6 +12,7 @@ import {
   type Dispatcher,
   type DispatcherError,
   EMPTY_VALUE_PLACEHOLDER,
+  toInstant,
 } from "@cosmicdrift/kumiko-renderer/headless";
 import { type ReactNode, useEffect, useState } from "react";
 import { failureStatus, type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
@@ -35,13 +37,10 @@ type ExportJob = {
 type ExportStatusResult =
   { readonly hasJob: false } | { readonly hasJob: true; readonly job: ExportJob };
 
-// Only the date portion of the raw ISO instant is relevant; use a string slice
-// instead of the Date API (no-date-api-Guard) for universal support. Empty/null
-// values become "—".
-export function formatDate(iso: string | null | undefined): string {
+// The day in the reader's own time zone; the UTC date of the raw instant can be one day early.
+export function formatDate(iso: string | null | undefined, locale?: string): string {
   if (!iso) return EMPTY_VALUE_PLACEHOLDER;
-  const tIndex = iso.indexOf("T");
-  return tIndex > 0 ? iso.slice(0, tIndex) : iso;
+  return toInstant(iso).toLocaleString(locale, { dateStyle: "long" });
 }
 
 /** Opens the signed download. Resolves to the failure to show, or null once it was started. */
@@ -56,12 +55,22 @@ export type StartDownload = (
 // its own, ExtensionSectionProps (entityName/entityId/...) are unused since
 // export status/actions are scoped to the current user session, not to a
 // host entity row.
+export type ExportSectionParts = {
+  readonly intro: string;
+  readonly request: ReactNode;
+  readonly notices: ReactNode;
+};
+
 export function ExportSectionBody({
   startDownload,
+  arrange,
 }: {
   readonly startDownload: StartDownload;
+  /** Places the parts itself; default is one under the other. */
+  readonly arrange?: (parts: ExportSectionParts) => ReactNode;
 }): ReactNode {
   const t = useTranslation();
+  const locale = useLocale().locale();
   const { Button, Banner, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const statusQuery = useQuery<ExportStatusResult | null>(UserDataRightsQueries.exportStatus, {});
@@ -104,9 +113,24 @@ export function ExportSectionBody({
     return () => clearInterval(id);
   }, [inProgress, refetch]);
 
-  return (
+  const intro = t("userDataRights.privacyCenter.export.intro");
+  const requestButton = !inProgress && (
+    <Button
+      variant="secondary"
+      onClick={() => void request()}
+      disabled={submitting}
+      loading={submitting}
+      testId="privacy-export-request"
+    >
+      {done
+        ? t("userDataRights.privacyCenter.export.requestNew")
+        : submitting
+          ? t("userDataRights.privacyCenter.export.requesting")
+          : t("userDataRights.privacyCenter.export.request")}
+    </Button>
+  );
+  const notices = (
     <>
-      <Text variant="muted">{t("userDataRights.privacyCenter.export.intro")}</Text>
       {statusQuery.error && (
         <Banner variant="error">{t("userDataRights.privacyCenter.errors.generic")}</Banner>
       )}
@@ -126,7 +150,7 @@ export function ExportSectionBody({
           {job.expiresAt && (
             <Text variant="small">
               {t("userDataRights.privacyCenter.export.availableUntil", {
-                date: formatDate(job.expiresAt),
+                date: formatDate(job.expiresAt, locale),
               })}
             </Text>
           )}
@@ -139,21 +163,15 @@ export function ExportSectionBody({
           </Button>
         </Banner>
       )}
-      {!inProgress && (
-        <Button
-          onClick={() => void request()}
-          disabled={submitting}
-          loading={submitting}
-          testId="privacy-export-request"
-        >
-          {done
-            ? t("userDataRights.privacyCenter.export.requestNew")
-            : submitting
-              ? t("userDataRights.privacyCenter.export.requesting")
-              : t("userDataRights.privacyCenter.export.request")}
-        </Button>
-      )}
       <StatusBanner status={status} />
+    </>
+  );
+  if (arrange !== undefined) return arrange({ intro, request: requestButton, notices });
+  return (
+    <>
+      <Text variant="muted">{intro}</Text>
+      {notices}
+      {requestButton}
     </>
   );
 }

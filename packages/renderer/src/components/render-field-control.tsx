@@ -6,7 +6,11 @@ import { AvailabilityOptionsSelect } from "./availability-options-select.tsx";
 import { DocumentFieldEditor } from "./document-field-editor.tsx";
 import { documentHtmlToText } from "./document-text.ts";
 import { EmbeddedListField } from "./embedded-list-field.tsx";
-import { QueryOptionsSelect } from "./query-options-select.tsx";
+import {
+  QueryOptionLabel,
+  QueryOptionsSelect,
+  resolveOptionsQueryPayload,
+} from "./query-options-select.tsx";
 import { AiAssistControl } from "./render-field-ai-assist.tsx";
 import { DateQuickChoicesControl } from "./render-field-date-quick-choices.tsx";
 import { FillActionControl } from "./render-field-fill-action.tsx";
@@ -16,7 +20,7 @@ import { isComplexFieldType, isFileFieldType } from "./render-field-meta.ts";
 import { FieldRendererOutput, readOnlyDisplayText } from "./render-field-read-only.tsx";
 import { ReadOnlyReferenceValue, ReferenceInput } from "./render-field-reference.tsx";
 import { ValueChipsControl } from "./render-field-value-chips.tsx";
-import { stringValue } from "./render-field-values.ts";
+import { resolveAffix, stringArrayOf, stringValue } from "./render-field-values.ts";
 import { WriteOnlyTextInput } from "./render-field-write-only.tsx";
 
 export type ControlContext = RenderInputArgs & {
@@ -159,10 +163,29 @@ export function displayTextOf(
   return readOnlyDisplayText(plain, appLocale, t);
 }
 
-const readOnlyTextRule: ControlRule = ({ field, Text, Link, appLocale, t, readOnlyText }) => {
+function queriedValuesOf({ value }: EditFieldViewModel): readonly string[] {
+  if (Array.isArray(value)) return stringArrayOf(value);
+  return typeof value === "string" && value !== "" ? [value] : [];
+}
+
+/** The value with its unit or address part, which an input draws beside the box. */
+function displayTextWithAffixes(ctx: ControlContext): string {
+  const { field, appLocale, t } = ctx;
+  const text = displayTextOf(field, appLocale, t);
+  if (field.value === undefined || field.value === null || field.value === "") return text;
+  const prefix = resolveAffix(field.prefix, rowOf(ctx)) ?? "";
+  const suffix = resolveAffix(field.suffix, rowOf(ctx));
+  if (suffix === undefined) return prefix + text;
+  return `${prefix}${text}${field.type === "text" ? "" : " "}${suffix}`;
+}
+
+const readOnlyTextRule: ControlRule = (ctx) => {
+  const { field, Text, Link, appLocale, t, readOnlyText } = ctx;
   if (!readOnlyText || isComplexFieldType(field.type) || isFileFieldType(field.type)) {
     return undefined;
   }
+  // The count display is its own widget, not a list of the stored values.
+  if (field.type === "multiSelect" && field.display === "count") return undefined;
   const href = contactHref(field);
   if (href !== undefined) {
     return (
@@ -171,12 +194,23 @@ const readOnlyTextRule: ControlRule = ({ field, Text, Link, appLocale, t, readOn
       </Link>
     );
   }
+  const source =
+    field.type === "select" || field.type === "multiSelect" ? field.selectOptionsQuery : undefined;
+  const queried = queriedValuesOf(field);
   return (
     <Text
       testId={`field-value-${field.field}`}
       {...(field.concealed === true && { concealed: true })}
     >
-      {displayTextOf(field, appLocale, t)}
+      {source !== undefined && queried.length > 0 ? (
+        <QueryOptionLabel
+          query={source.query}
+          payload={resolveOptionsQueryPayload(source.payload, rowOf(ctx))}
+          value={queried}
+        />
+      ) : (
+        displayTextWithAffixes(ctx)
+      )}
     </Text>
   );
 };

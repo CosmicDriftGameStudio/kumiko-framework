@@ -1,5 +1,13 @@
 import { Fragment, type ReactNode, useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -20,6 +28,11 @@ const ITEM_HEIGHT = 56;
 const ITEM_HEIGHT_WITH_SUBTITLE = 72;
 const ITEM_ICON_SIZE = 24;
 
+/** Whether the page has moved far enough from its top for the button to shrink. */
+export function isScrolledAway(event: NativeSyntheticEvent<NativeScrollEvent>): boolean {
+  return event.nativeEvent.contentOffset.y > 8;
+}
+
 export type FabTarget = {
   readonly key: string;
   readonly label: string;
@@ -27,6 +40,8 @@ export type FabTarget = {
   readonly subtitle?: string | undefined;
   /** Neutral icon key of the target's screen; the plus stands in without one. */
   readonly iconKey?: string | undefined;
+  /** False for a target that does not create: no plus stands in for its missing icon. */
+  readonly plus?: false | undefined;
   /** Targets of one section stand together under this title. */
   readonly section?: string | undefined;
   /** Greyed out and not pressable. */
@@ -98,24 +113,37 @@ const fabStyles = createThemedStyles((colors) => {
   });
 });
 
+function symbolOf(target: FabTarget): string | undefined {
+  return target.iconKey ?? (target.plus === false ? undefined : "plus");
+}
+
+/** An item without a symbol keeps its room, so the labels stay aligned. */
+function TargetSymbol({ target, color }: { readonly target: FabTarget; readonly color: string }) {
+  const symbol = symbolOf(target);
+  if (symbol === undefined) return <View style={{ width: ITEM_ICON_SIZE }} />;
+  return <ControlSymbol name={symbol} size={ITEM_ICON_SIZE} color={color} />;
+}
+
 /** The Material floating action button at the bottom right: one target runs at once, several open a list of them. */
 export function NativeFab({
   label,
   targets,
+  compact = false,
 }: {
   readonly label: string;
   readonly targets: readonly FabTarget[];
+  /** The symbol alone, while the page under it is scrolled; the label stays for screen readers. */
+  readonly compact?: boolean | undefined;
 }): ReactNode {
   const styles = useThemedStyles(fabStyles);
   const theme = useNativeTheme();
   const [open, setOpen] = useState(false);
   const toastClearance = useToastClearance();
-  const android = Platform.OS === "android";
   const [only] = targets;
   if (only === undefined) return null;
   const blocked = targets.length === 1 && only.disabled === true;
-  const tonal = android && theme.brandLook !== true;
-  const contentColor = tonal ? theme.onPrimaryContainer : mainButtonColors(theme).label;
+  const contentColor = mainButtonColors(theme).label;
+  const symbol = targets.length === 1 ? symbolOf(only) : "plus";
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -135,14 +163,19 @@ export function NativeFab({
           styles.fab,
           blocked && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
-          { backgroundColor: tonal ? theme.primaryContainer : mainButtonColors(theme).fill },
+          { backgroundColor: mainButtonColors(theme).fill },
         ]}
       >
-        <ControlSymbol name="plus" size={24} color={contentColor} />
-        <Text numberOfLines={1} style={[styles.fabLabel, { color: contentColor }]}>
-          {/* `label` may carry the reason a single action is blocked, which is for screen readers. */}
-          {targets.length === 1 ? only.label : label}
-        </Text>
+        {symbol === undefined ? null : (
+          <ControlSymbol name={symbol} size={24} color={contentColor} />
+        )}
+        {/* Without a symbol the label is all the button shows, so it never shrinks. */}
+        {compact && symbol !== undefined ? null : (
+          <Text numberOfLines={1} style={[styles.fabLabel, { color: contentColor }]}>
+            {/* `label` may carry the reason a single action is blocked, which is for screen readers. */}
+            {targets.length === 1 ? only.label : label}
+          </Text>
+        )}
       </Pressable>
       <Modal transparent visible={open} animationType="none" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
@@ -178,11 +211,7 @@ export function NativeFab({
                     target.onPress();
                   }}
                 >
-                  <ControlSymbol
-                    name={target.iconKey ?? "plus"}
-                    size={ITEM_ICON_SIZE}
-                    color={theme.foreground}
-                  />
+                  <TargetSymbol target={target} color={theme.foreground} />
                   <View style={styles.itemText}>
                     <Text style={styles.itemLabel}>{target.label}</Text>
                     {target.subtitle === undefined ? null : (

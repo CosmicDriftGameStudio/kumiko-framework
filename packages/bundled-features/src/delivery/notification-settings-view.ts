@@ -1,5 +1,5 @@
 import type { NotificationCatalogEntry, Registry } from "@cosmicdrift/kumiko-framework/engine";
-import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { type DeliveryMode, strongerMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
@@ -122,17 +122,18 @@ export function hasOwnCategoryChoice(
   );
 }
 
-// The category's mode on one channel is the weakest of its notifications that may use the channel.
-export function effectiveCategoryMode(args: {
+type CategoryModeArgs = {
   readonly registry: Registry;
   readonly info: CatalogCategoryInfo;
   readonly rows: readonly NotificationPreferenceRow[];
   readonly policies: readonly NotificationPolicyRow[];
   readonly channel: string;
-}): DeliveryMode {
+};
+
+function notificationModes(args: CategoryModeArgs): readonly DeliveryMode[] {
   const { registry, info, rows, policies, channel } = args;
   const collectedHours = collectedMailHoursOf(registry);
-  const modes = info.notifications
+  return info.notifications
     .filter(({ entry }) => Object.hasOwn(entry.channels, channel))
     .map(({ name, entry }) =>
       catalogDeliveryMode({
@@ -145,7 +146,22 @@ export function effectiveCategoryMode(args: {
         hasInbox: appHasInbox(registry),
       }),
     );
+}
+
+// The category's mode on one channel is the weakest of its notifications that may use the channel.
+// Marketing is the exception: its switch must not read "off" while one of the mails still goes out,
+// otherwise the person cannot switch that one off.
+export function effectiveCategoryMode(args: CategoryModeArgs): DeliveryMode {
+  const modes = notificationModes(args);
+  if (args.info.kind === "marketing") return modes.reduce((a, b) => strongerMode(a, b), "never");
   return weakestMode(modes) ?? "never";
+}
+
+/** Marketing with some mails on and others off: taking a choice back must not switch those on. */
+export function isPartlyOn(args: CategoryModeArgs): boolean {
+  if (args.info.kind !== "marketing") return false;
+  const modes = notificationModes(args);
+  return modes.includes("never") && modes.some((mode) => mode !== "never");
 }
 
 export function categoryTeamDefault(

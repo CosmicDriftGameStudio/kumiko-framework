@@ -2,7 +2,7 @@ import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { userMfaTable } from "../schema/user-mfa.ts";
-import { userMfaEmailTable } from "../schema/user-mfa-email.ts";
+import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
 
 // "Is MFA enabled for me, and which factor" — the one thing a settings screen
 // needs before it can decide whether to show the enrollment flow or the
@@ -14,6 +14,9 @@ import { userMfaEmailTable } from "../schema/user-mfa-email.ts";
 export const mfaStatusQuery = defineQueryHandler({
   name: "user-mfa:status",
   schema: z.object({}),
+  // The type only names the authenticator entity; without this the screens stay
+  // stale after the e-mail factor is switched on or off.
+  liveEntities: [userMfaEmailEntity.name],
   outputSchema: z.object({
     enabled: z.boolean(),
     method: z.enum(["totp", "email"]).nullable(),

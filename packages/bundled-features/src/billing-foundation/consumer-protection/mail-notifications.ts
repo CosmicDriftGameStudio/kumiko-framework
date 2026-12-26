@@ -79,7 +79,6 @@ export function terminationReceiptTemplate(
         mailParagraphWithLink(texts.receiptNotMe, texts.receiptNotMeLink, "revokeUrl", {
           showIf: "revokeUrl",
         }),
-        mailParagraph(`${texts.contact} {operatorEmail}`),
       ].join(""),
     };
   });

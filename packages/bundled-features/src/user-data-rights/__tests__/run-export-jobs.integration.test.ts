@@ -15,6 +15,7 @@ import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { seedRow, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { Account } from "../../__tests__/account-stage.ts";
+import { createConfigResolver } from "../../config/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import {
   EXPORT_CLEANUP_BACKLOG_AGE_METRIC,
@@ -333,7 +334,11 @@ describe("the cleanup", () => {
 });
 
 describe("the mail to the person", () => {
-  type Mail = { readonly jobId: string; readonly downloadUrl?: string };
+  type Mail = {
+    readonly jobId: string;
+    readonly downloadUrl?: string;
+    readonly userTimeZone?: string | null;
+  };
   /** `failFor` is the job whose mail cannot be sent. */
   function mailbox(failFor?: string) {
     const mails: Mail[] = [];
@@ -354,6 +359,14 @@ describe("the mail to the person", () => {
     userId: user.id,
     userEmail: user.email,
     jobId,
+  });
+
+  test("gives the times in the tenant's zone to a person without a profile zone", async () => {
+    await pendingJob();
+    const { mails, callbacks } = mailbox();
+    const appOverrides = new Map([["tenant:config:timezone", "Europe/Berlin"]]);
+    await runExports({ ...callbacks, configResolver: createConfigResolver({ appOverrides }) });
+    expect(mails).toMatchObject([{ userTimeZone: "Europe/Berlin" }]);
   });
 
   test("has the download link with the token", async () => {

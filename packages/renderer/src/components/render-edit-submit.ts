@@ -64,15 +64,15 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
   // A typed secret was just written; keeping the plaintext in form state would
   // leave it readable in memory and re-sendable. Back to the write-only wire
   // shape "set" (true), so the field shows the masked row again.
-  function dropSavedSecrets(): void {
-    const values = controller.getSnapshot().values;
-    const saved: Record<string, true> = {};
+  function maskedSecrets(sent: TValues): Record<string, true> {
+    const masked: Record<string, true> = {};
     for (const [name, def] of Object.entries(props.entity.fields)) {
-      if ("writeOnly" in def && def.writeOnly === true && typeof values[name] === "string") {
-        if (values[name] !== "") saved[name] = true;
+      const value = sent[name];
+      if ("writeOnly" in def && def.writeOnly === true && typeof value === "string") {
+        if (value !== "") masked[name] = true;
       }
     }
-    if (Object.keys(saved).length > 0) controller.setValues({ ...values, ...saved });
+    return masked;
   }
 
   // Enter in the active step triggers the native form submit (Next is
@@ -103,12 +103,17 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     );
   }
 
+  // The baseline is what was sent, so input typed while the write ran is still to be saved.
   // The saved patch joins the form, or a later "values" Save would send the old value and undo
   // the footer action.
-  function adoptCustomSubmitted(payloadPatch: Partial<TValues> | undefined): void {
-    dropSavedSecrets();
-    if (payloadPatch !== undefined) controller.setValues(payloadPatch);
-    controller.rebase();
+  function adoptCustomSubmitted(sent: TValues, payloadPatch: Partial<TValues> | undefined): void {
+    const masked = maskedSecrets(sent);
+    const { values } = controller.getSnapshot();
+    const stillSent = Object.fromEntries(
+      Object.entries(masked).filter(([name]) => values[name] === sent[name]),
+    );
+    controller.setValues({ ...values, ...payloadPatch, ...stillSent });
+    controller.rebase({ ...sent, ...masked });
   }
 
   // A gated field's start value (a default, false, a prefill) would make the server refuse the
@@ -158,10 +163,13 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
       let result = customSubmit !== undefined ? blockedCustomSubmitResult() : undefined;
       if (result === undefined && customSubmit !== undefined) {
         const snapshot = controller.getSnapshot();
-        result = await customSubmit(
-          payloadPatch === undefined ? snapshot : snapshotWithPayloadPatch(snapshot, payloadPatch),
-        );
-        if (result.isSuccess) adoptCustomSubmitted(payloadPatch);
+        const sent =
+          payloadPatch === undefined ? snapshot : snapshotWithPayloadPatch(snapshot, payloadPatch);
+        result = await controller.trackWrite(async () => {
+          const written = await customSubmit(sent);
+          if (written.isSuccess) adoptCustomSubmitted(sent.values, payloadPatch);
+          return written;
+        });
       } else if (result === undefined) {
         result = await controller.submit({
           payloadPatch,

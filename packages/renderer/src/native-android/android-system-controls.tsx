@@ -1,13 +1,13 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useRef } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
-import { useAnimatedReaction } from "react-native-reanimated";
+import Animated, { useAnimatedReaction, useAnimatedStyle } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import { formatTypedDateTime } from "../native/date-time-value.ts";
@@ -146,6 +146,23 @@ function SwipeTriggerHaptic({
   return null;
 }
 
+/** Hidden at rest: its fill would shine through at the rounded corners of the row in front. */
+function SwipeBackdrop({
+  action,
+  translation,
+}: {
+  readonly action: SystemSwipeAction;
+  readonly translation: { readonly value: number };
+}): ReactNode {
+  const shown = useAnimatedStyle(() => ({ opacity: translation.value === 0 ? 0 : 1 }));
+  return (
+    <Animated.View style={[styles.swipeBackdrop, { backgroundColor: action.fill }, shown]}>
+      <SwipeTriggerHaptic translation={translation} />
+      {action.icon}
+    </Animated.View>
+  );
+}
+
 /** A swipe to the left past the threshold runs the one action; there is no revealed capsule to tap. */
 function AndroidSwipeRow({
   actions,
@@ -167,10 +184,7 @@ function AndroidSwipeRow({
       rightThreshold={SWIPE_TRIGGER_DISTANCE}
       childrenContainerStyle={{ backgroundColor: fill.rest }}
       renderRightActions={(_progress, translation) => (
-        <View style={[styles.swipeBackdrop, { backgroundColor: action.fill }]}>
-          <SwipeTriggerHaptic translation={translation} />
-          {action.icon}
-        </View>
+        <SwipeBackdrop action={action} translation={translation} />
       )}
       onSwipeableOpen={() => {
         swipeable.current?.close();

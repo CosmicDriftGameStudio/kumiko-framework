@@ -18,6 +18,7 @@ export function CopyButton({
   variant,
   className,
   testId,
+  onCopied,
 }: CopyButtonProps): ReactNode {
   const [copied, setCopied] = useState(false);
 
@@ -30,11 +31,13 @@ export function CopyButton({
   async function copyText(): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
     } catch {
       // Clipboard denied (insecure context, permission) — the label simply
       // doesn't flip, so the user sees the copy did not happen.
+      return;
     }
+    setCopied(true);
+    onCopied?.();
   }
 
   return (

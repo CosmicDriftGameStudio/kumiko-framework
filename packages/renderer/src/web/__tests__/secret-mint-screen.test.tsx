@@ -113,12 +113,12 @@ describe("secretMint submitPrefilled", () => {
   const hidden: FieldSpec = { field: "id", visible: false };
 
   test.each<[string, FieldSpec, number]>([
-    ["a hidden field shows no input", hidden, 0],
+    ["a hidden field shows nothing", hidden, 0],
     ["a readOnly field shows the record", { field: "id", readOnly: true }, 1],
-  ])("%s; it is submitted without edits", async (_name, id, shownInputs) => {
+  ])("%s; it is submitted without edits", async (_name, id, shown) => {
     const { dispatcher } = showRotate(id, { id: "abc" });
-    expect(screen.queryAllByDisplayValue("abc")).toHaveLength(shownInputs);
-    expect(screen.queryAllByTestId("field-id")).toHaveLength(shownInputs);
+    expect(screen.queryAllByText("abc")).toHaveLength(shown);
+    expect(screen.queryAllByTestId("field-id")).toHaveLength(shown);
     expect(submitButton().disabled).toBe(false);
     fireEvent.click(submitButton());
     await findReveal();

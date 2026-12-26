@@ -1,30 +1,23 @@
-import { fetchOne, updateMany, upsertByPk } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   defineFeature,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import type { NotificationPageNotes } from "@cosmicdrift/kumiko-types/notification-settings";
 import { registerAbsenceScreens } from "./absence-screens.ts";
 import { registerDeliveryAdminScreens } from "./admin-screens.ts";
 import { rememberConnectionNameChannel } from "./attempt-log.ts";
-import {
-  attemptRowWrite,
-  feedbackRowChange,
-  type StoredAttemptState,
-} from "./attempt-log-projection.ts";
+import { registerDeliveryLogProjection } from "./attempt-log-projection.ts";
 import { pruneDeliveryHistory, resolveAttemptLogRetentionDays } from "./attempt-log-retention.ts";
 import { registerCollectedMail, resolveCollectedMailHours } from "./collected-mail.ts";
 import {
-  DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
-  DELIVERY_ATTEMPT_EVENT,
-  DELIVERY_ATTEMPT_FEEDBACK_EVENT,
   DELIVERY_CHANNEL_EXTENSION,
+  DELIVERY_PLATFORM_MAIL_EXTENSION,
   DeliveryJobNames,
 } from "./constants.ts";
 import {
   addressLookedUpSchema,
   DELIVERY_ATTEMPT_COMPATIBLE_FINGERPRINTS,
-  type DeliveryAttemptPayload,
   deliveryAttemptAddressErasedSchema,
   deliveryAttemptFeedbackSchema,
   deliveryAttemptSchema,
@@ -61,6 +54,7 @@ import {
   unsubscribeAddressWrite,
 } from "./handlers/unsubscribe-address.write.ts";
 import { unsubscribePageChromeQuery } from "./handlers/unsubscribe-page-chrome.query.ts";
+import { createUnsubscribePageLinksQuery } from "./handlers/unsubscribe-page-links.query.ts";
 import { unsubscribePlanQuery } from "./handlers/unsubscribe-plan.query.ts";
 import { unsubscribeUserWrite } from "./handlers/unsubscribe-user.write.ts";
 import { withdrawWrite } from "./handlers/withdraw.write.ts";
@@ -72,7 +66,6 @@ import { registerSenderSettings } from "./sender-feature.ts";
 import {
   deliveryAbsenceEntity,
   deliveryAbsencesTable,
-  deliveryAttemptsTable,
   deliveryAttemptsTableMeta,
   deliveryHoldEntity,
   deliveryHoldsTable,
@@ -93,10 +86,24 @@ import {
 const ATTEMPT_LOG_RETENTION_ESCAPE_HATCH_REASON =
   "prunes delivery attempt events, log rows and proof texts of every tenant";
 
+function withPageNotes<TArgs extends readonly unknown[], TResult extends object, TDefinition>(
+  definition: TDefinition & { readonly handler: (...args: TArgs) => Promise<TResult> },
+  notes: NotificationPageNotes,
+) {
+  return {
+    ...definition,
+    handler: async (...args: TArgs) => ({ ...(await definition.handler(...args)), ...notes }),
+  };
+}
+
 export function createDeliveryFeature(options?: DeliveryFeatureOptions): FeatureDefinition {
   const resolvedAccess = options?.access ?? access.admin;
   const attemptLogRetentionDays = resolveAttemptLogRetentionDays(options?.attemptLogRetentionDays);
   const collectedMailHours = resolveCollectedMailHours(options?.collectedMailHours);
+  const pageNotes: NotificationPageNotes = {
+    ...(options?.pushStartsOn !== undefined && { pushStartsOn: options.pushStartsOn }),
+    ...(options?.audienceNoteKey !== undefined && { audienceNoteKey: options.audienceNoteKey }),
+  };
   return defineFeature("delivery", (r) => {
     r.describe(
       "The notification dispatch core: call `ctx.notify(notificationType, { to, route, data, priority, idempotencyKey })` from any handler to fan out a notification across all registered channels (email, in-app, Slack, Discord, Teams). Inside a write handler the delivery runs after the write has committed (the call returns `{ kind: \"deferred\" }`, a rolled-back write sends nothing); `immediate: true` delivers synchronously and returns `{ kind: \"dispatched\", deliveries }`. It stores per-user channel preferences in the `notification-preference` entity, opt-outs for no-account recipient addresses in `notification-address-opt-out` (keyed by a blind-index hash, never the plaintext address), logs every attempt to `store_delivery_attempts`, and enforces idempotency and rate-limiting \u2014 add `channel-email`, `channel-in-app` or a chat channel on top to actually send anything. Unsubscribe/resubscribe links are served by `createUnsubscribeRoutes({ secret })` mounted via the app's `extraRoutes` at `/api/delivery/unsubscribe` and `/api/delivery/resubscribe`: `GET /unsubscribe?token=` renders a confirmation page (no write), `POST /unsubscribe` performs the opt-out (RFC 8058 one-click, token from the form body or query), `POST /resubscribe` undoes it (JSON `{token}` or form body only, never the query — reachable by a mail-client link prefetcher) — sign links with `signUnsubscribeToken` / `signAddressUnsubscribeToken` using the same secret. `channel-email` sets `List-Unsubscribe` / `List-Unsubscribe-Post` automatically when a message's `data.unsubscribeUrl` points at the unsubscribe route. A notification declared with `unsubscribe: true` gets that link from delivery itself when the service has `unsubscribeLinks` (the `runProdApp` and `runDevApp` option `unsubscribe: { secret }` mounts the routes and wires it; base URL from `auth.publicOrigin`, `auth.mail.baseUrl` or `APP_BASE_URL`): user recipients get a user token, `route` recipients an address token (needs a blind-index key, otherwise no link); a `data.unsubscribeUrl` from the caller wins. `unsubscribe.tenantOrigin: (ctx) => origin | null` points the link at the tenant's own host (subdomain or custom domain, must serve this app's `/api`); null, a throw or a non-https value fall back to the app origin. The token carries the mail's locale, so the confirmation and result pages render in the mail's language. An app serving its own (e.g. legacy) unsubscribe links renders the same result page with `renderUnsubscribeResultPage({ kind, locale })`. To react to a no-account opt-out (e.g. remove the app's own subscriber row), declare `r.job({ name, trigger: { on: DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT }, handler })` on a lane the app consumes: it runs after each committed opt-out, also an idempotent repeat, with `unsubscribeAddressPayloadSchema` (`addressHash`, `notificationType`, `channel`) as payload and the tenant in `ctx.triggeredBy.tenantId`; match the subscriber via `hashUnsubscribeAddress(email)`. Declare `unsubscribeUrl` as an optional template variable if the mail body shows it. A job that sends an opt-in notification (e.g. a daily digest) reads its recipients from the job-only query `delivery:query:opted-in-user-ids` (`{ notificationType, channel }` answers `{ userIds }`): for a notification with a catalog entry every member whose effective setting is not `never`, otherwise only members who switched it on; `explicitOptInOnly: true` restricts a catalog notification to explicit opt-in too.",
@@ -162,52 +169,9 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       piiFields: "none",
     });
 
-    // Inline projection that materialises every delivery attempt into
-    // deliveryAttemptsTable. Runs in the SAME transaction as the low-level
-    // append(), so callers see their write immediately — no dispatcher
-    // drain needed in tests. Chosen over a MultiStreamProjection because
-    // delivery-log is a hot read-path for admin/audit UIs that expect
-    // read-your-own-write semantics.
-    const connectionNameChannels = new Set<string>();
-    r.projection({
-      name: "delivery-log",
-      source: "deliveryAttempt",
-      table: deliveryAttemptsTable,
-      apply: {
-        [DELIVERY_ATTEMPT_EVENT]: async (event, tx) => {
-          const payload = event.payload as DeliveryAttemptPayload; // @cast-boundary engine-payload
-          const stored = await fetchOne<StoredAttemptState>(tx, deliveryAttemptsTable, {
-            id: event.aggregateId,
-          });
-          const { insert, update } = attemptRowWrite(connectionNameChannels, payload, stored);
-          await upsertByPk(
-            tx,
-            deliveryAttemptsTable,
-            {
-              ...insert,
-              id: event.aggregateId,
-              tenantId: event.tenantId,
-              createdAt: event.createdAt,
-            },
-            update,
-          );
-        },
-        [DELIVERY_ATTEMPT_FEEDBACK_EVENT]: async (event, tx) => {
-          const { outcome } = deliveryAttemptFeedbackSchema.parse(event.payload);
-          await updateMany(tx, deliveryAttemptsTable, feedbackRowChange(outcome), {
-            id: event.aggregateId,
-          });
-        },
-        [DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT]: async (event, tx) => {
-          await updateMany(
-            tx,
-            deliveryAttemptsTable,
-            { recipientAddress: null },
-            { id: event.aggregateId },
-          );
-        },
-      },
-    });
+    const connectionNameChannels = registerDeliveryLogProjection(r);
+
+    r.extendsRegistrar(DELIVERY_PLATFORM_MAIL_EXTENSION, {});
 
     // Connection-name channels address a configured connection, not a person, so they stay unmasked.
     r.extendsRegistrar(DELIVERY_CHANNEL_EXTENSION, {
@@ -269,11 +233,16 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     const queries = {
       log: r.queryHandler(createLogQuery(resolvedAccess, options?.notificationSubjectFor)),
       preferences: r.queryHandler(preferencesQuery),
-      notificationSettings: r.queryHandler(notificationSettingsQuery),
-      teamNotificationSettings: r.queryHandler(teamNotificationSettingsQuery),
+      notificationSettings: r.queryHandler(withPageNotes(notificationSettingsQuery, pageNotes)),
+      teamNotificationSettings: r.queryHandler(
+        withPageNotes(teamNotificationSettingsQuery, pageNotes),
+      ),
       attemptsByKeys: r.queryHandler(attemptsByKeysQuery),
       optedInUserIds: r.queryHandler(optedInUserIdsQuery),
       unsubscribePageChrome: r.queryHandler(unsubscribePageChromeQuery),
+      unsubscribePageLinks: r.queryHandler(
+        createUnsubscribePageLinksQuery(options?.unsubscribePage),
+      ),
       unsubscribePlan: r.queryHandler(unsubscribePlanQuery),
       addressBlocks: r.queryHandler(createAddressBlocksQuery(resolvedAccess)),
       holds: r.queryHandler(holdsQuery),

@@ -9,6 +9,7 @@ import { formatAgentDocGap } from "../agent-doc-lint.ts";
 
 export type ApiDocsProblem =
   | { readonly kind: "patFeatureMissing" }
+  | { readonly kind: "unknownEntryStep"; readonly handler: string }
   | { readonly kind: "docGap"; readonly gap: AgentDocGap }
   | {
       readonly kind: "descriptionTranslationMissing";
@@ -59,6 +60,8 @@ export type ApiDocsProblem =
 
 export function formatApiDocsProblem(problem: ApiDocsProblem): string {
   switch (problem.kind) {
+    case "unknownEntryStep":
+      return `[unknownEntryStep] apiDocs.entry names "${problem.handler}", which no token scope reaches, so the step is not shown.`;
     case "patFeatureMissing":
       return "[patFeatureMissing] The app mounts no personal-access-tokens feature with scopes, so there is nothing to document.";
     case "docGap":

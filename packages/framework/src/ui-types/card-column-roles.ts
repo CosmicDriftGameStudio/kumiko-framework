@@ -65,18 +65,6 @@ export function referencedFileFieldOf(
   return fileFields.length === 1 && only?.[1].type === "file" ? only[0] : undefined;
 }
 
-function isTimeColumn(col: CardRoleColumn): boolean {
-  if (col.type === "timestamp" || col.type === "date" || col.type === "locatedTimestamp") {
-    return true;
-  }
-  return (
-    typeof col.renderer === "object" &&
-    col.renderer !== null &&
-    "format" in col.renderer &&
-    col.renderer.format === "relativeTime"
-  );
-}
-
 // One rule for the narrow-layout list card, shared by the renderer and the
 // boot validator so the validator counts exactly what the card would draw.
 // The first image column is the card's leading preview, neither title nor meta.
@@ -115,7 +103,8 @@ export function cardColumnRoles<C extends CardRoleColumn>(
   const meta = textColumns.filter(
     (col) => col !== title && col !== status && col !== lead && col.hideOnNarrow !== true,
   );
-  const time = meta.find((col) => col.cardTime === true) ?? meta.find((col) => isTimeColumn(col));
+  // Only a declared time stands alone at the edge: an unlabelled date there says nothing and costs the title room.
+  const time = meta.find((col) => col.cardTime === true);
   const avatar = columns.find((col) => col.cardAvatar === true);
   return {
     image,

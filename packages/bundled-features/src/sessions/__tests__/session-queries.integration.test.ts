@@ -144,7 +144,7 @@ describe("mine", () => {
 
   test("shows the own live sessions, newest first, and marks the current one", async () => {
     const first = await signUp();
-    const revoked = await signInAgain(first);
+    const revoked = await signInAgain(first, "Gone/1.0");
     const current = await signInAgain(first);
     await signUp();
     await app.writeData(first.token, SessionHandlers.revoke, { id: revoked.sid });
@@ -162,6 +162,16 @@ describe("mine", () => {
       },
       { id: first.sid, current: false, os: null, thisDevice: null },
     ]);
+  });
+
+  test("folds equal sign-ins into one row, the current one stays on its own", async () => {
+    const current = await signUp();
+    await signInAgain(current, "Laptop/1.0");
+    const latest = await signInAgain(current, "Laptop/1.0");
+
+    const { rows } = await mine(current);
+    expect(rows.map(({ id }) => id).sort()).toEqual([current.sid, latest.sid].sort());
+    expect(rows.find(({ id }) => id === latest.sid)).toMatchObject({ sessionCount: 2 });
   });
 
   test("hides an expired session that nobody revoked", async () => {
@@ -207,10 +217,14 @@ test("every query names a known device and leaves an unknown one without a label
   const known = await signInFrom(CHROME_ON_MAC);
   const unknown = await signInFrom("curl/8.7.1");
 
-  for (const type of [SessionQueries.list, SessionQueries.mine]) {
+  // "My devices" sends a translation key for the unknown one, so the phone never shows an empty row.
+  for (const [type, unnamed] of [
+    [SessionQueries.list, null],
+    [SessionQueries.mine, "sessions.device.unknown"],
+  ] as const) {
     const { rows } = await queryData<Page<ListedSession>>(admin.token, type);
     const labelOf = (sid: string) => rows.find((row) => row.id === sid)?.deviceLabel;
-    expect([labelOf(known), labelOf(unknown)]).toStrictEqual(["Chrome 141 · macOS", null]);
+    expect([labelOf(known), labelOf(unknown)]).toStrictEqual(["Chrome 141 · macOS", unnamed]);
   }
   const knownDetail = await detail(admin, known);
   expect(knownDetail?.["deviceLabel"]).toBe("Chrome 141 · macOS");

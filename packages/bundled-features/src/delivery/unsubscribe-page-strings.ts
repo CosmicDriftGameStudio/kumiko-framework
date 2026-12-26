@@ -4,10 +4,8 @@ import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 // the mail translations: English here, other languages in the locale packages.
 // The reason line and links in the mail footer share this registry: the harvest lists one source.
 export const UNSUBSCRIBE_PAGE_EN = {
-  "mail.footerNote.reasonImmediate":
-    'You get this email because you set "{topic}" to arrive right away.',
   "mail.footerNote.reasonUrgentDespiteCollected":
-    'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
+    "You get this email right away because it is urgent.",
   "mail.footerNote.reasonCollected":
     "You get this email because notifications for you arrive together at fixed times of the day. In the app, every notification still shows up right away.",
   "mail.footerNote.reasonSubstitute": "You get this email because you are covering for {name}.",
@@ -24,25 +22,30 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.collected.moreOne": "1 more notification is waiting in the app.",
   "mail.collected.moreMany": "{count} more notifications are waiting in the app.",
   "mail.footerNote.reasonWhenUnread":
-    'You get this email because you did not open the notice in the app for {minutes} minutes. It belongs to "{topic}".',
+    "You get this email because you did not open the notice in the app for {minutes} minutes.",
   "mail.footerNote.reasonDefault":
-    'You get this email because "{topic}" is set to arrive by email.',
+    "You get this email because it is switched on in your notification settings.",
+  "mail.footerNote.reasonMandatory": "This email is about your account, so it is always sent.",
   "mail.footerNote.reasonLocked":
-    'You get this email because your workspace set that "{topic}" arrives by email. Ask someone with admin rights if you do not want this.',
+    "You get this email because your workspace switched it on. Ask someone with admin rights if you do not want it.",
   "mail.footerNote.reasonLockedWhenUnread":
-    'You get this email because you did not open the notice in the app for {minutes} minutes. Your workspace set that "{topic}" then arrives by email. Ask someone with admin rights if you do not want this.',
+    "You get this email because you did not open the notice in the app for {minutes} minutes and your workspace switched these emails on. Ask someone with admin rights if you do not want this.",
   "mail.footerNote.settingsLink": "Change notification settings",
   "mail.footerNote.openInApp": "Open in the app",
   "mail.footerNote.workspace": "This email comes from {workspace}.",
   "mail.footerNote.settingsLinkLocked": "View notification settings",
-  "mail.footerNote.topicLink": "Stop {topic} by email",
+  "mail.footerNote.topicLink": "Stop these emails",
 
   "mail.unsubscribe.confirmTitle": "Unsubscribe",
   "mail.unsubscribe.confirmQuestion": "Unsubscribe from these emails?",
   "mail.unsubscribe.confirmButton": "Unsubscribe",
+  "mail.unsubscribe.forAddress": "You are still subscribed with {address}.",
+  "mail.unsubscribe.confirmWhy":
+    "Mail scanners open links on their own. That is why the last click happens here.",
   "mail.unsubscribe.doneTitle": "Unsubscribed",
   "mail.unsubscribe.doneMessage": "You have been unsubscribed.",
   "mail.unsubscribe.undoButton": "Undo",
+  "mail.unsubscribe.resubscribeLink": "Subscribe again",
   "mail.unsubscribe.undoHint": "Unsubscribed by mistake? You can undo it within the next hour.",
   "mail.unsubscribe.topicTitle": "Stop {topic} by email?",
   "mail.unsubscribe.topicButton": "Stop by email",

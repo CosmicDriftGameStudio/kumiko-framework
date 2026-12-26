@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { NAMED_FILTER_FACET_FIELD } from "../app/named-filter-facet.ts";
 import type { DataTableRangeFacet } from "../data-table-aggregate-types.ts";
 import type {
   DataTableDateRangeFacet,
@@ -86,7 +87,9 @@ export function chipLookOf(args: {
   if (android) return facet.display === "select" ? "menu" : "chips";
   // With no chip pressed the segments show none selected, like the web's unselected filter.
   const fitsSegments = visible.length >= 2 && visible.length <= MAX_SEGMENTS;
-  if (!fitsSegments || facet.display === "select") return "menu";
+  if (facet.display === "select") return "menu";
+  // A named filter stays in sight above the rows, however many entries it has.
+  if (!fitsSegments) return facet.field === NAMED_FILTER_FACET_FIELD ? "chips" : "menu";
   const room =
     Math.floor(SEGMENT_ROW_CHARS / visible.length) -
     (facet.showCounts === true ? SEGMENT_COUNT_CHARS : 0);
@@ -172,6 +175,10 @@ export function pageFacetsOf(props: DataTableProps): readonly ChipFacet[] {
   return (props.filterFacets ?? [])
     .filter(isChipFacet)
     .filter((facet) => standsAboveRows(facet, props.filterValues));
+}
+
+export function hasNamedFilterFacet(props: DataTableProps): boolean {
+  return (props.filterFacets ?? []).some((facet) => facet.field === NAMED_FILTER_FACET_FIELD);
 }
 
 export function hasParamFilters(props: DataTableProps): boolean {

@@ -98,8 +98,8 @@ for (const theme of THEMES) {
       const { verifyBodies } = await mockApi(page);
       await page.goto("/mfa-verify");
       await applyTheme(page, theme);
-      await page.getByRole("button", { name: "Recovery-Code verwenden" }).click();
-      const input = page.getByRole("textbox", { name: /^Recovery-Code/ });
+      await page.getByRole("button", { name: "Wiederherstellungscode verwenden" }).click();
+      const input = page.getByRole("textbox", { name: /^Wiederherstellungscode/ });
       await expect(input).toBeFocused();
       await page.keyboard.type("abcd-efgh");
       await expect(input).toHaveValue("abcd-efgh");

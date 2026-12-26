@@ -86,7 +86,11 @@ describe("applyConfirmedEmailChange keeps the link until the change is complete"
   ): HandlerContext {
     const queryAs = async (_user: unknown, _query: unknown, payload: { email?: string }) =>
       payload.email === undefined ? { id: change.userId, email: OLD_EMAIL, version: 3 } : null;
-    return { dispatch: { queryAs, writeAs: write }, notify } as unknown as HandlerContext;
+    return {
+      dispatch: { queryAs, writeAs: write },
+      notify,
+      tz: { tenant: "UTC" },
+    } as unknown as HandlerContext;
   }
 
   test("a version conflict returns the failure and does not spend the link", async () => {
@@ -136,7 +140,10 @@ describe("applyConfirmedEmailChange keeps the link until the change is complete"
         spent = true;
       },
     );
-    expect(result).toEqual({ isSuccess: true, data: { kind: "email-changed" } });
+    expect(result).toEqual({
+      isSuccess: true,
+      data: { kind: "email-changed", newEmail: expect.any(String) },
+    });
     expect(spent).toBe(true);
   });
 });

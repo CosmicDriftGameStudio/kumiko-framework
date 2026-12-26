@@ -29,6 +29,16 @@ const SEED = {
       notes: LONG_NOTES,
       location: LONG_LOCATION,
     },
+    // A list of at most five rows shows neither filters nor the view menu.
+    ...["Order chairs", "Renew the lease", "Book the venue"].map((title, index) => ({
+      id: `task-${index + 4}`,
+      title,
+      owner: "Dora",
+      priority: "medium",
+      estimate: 1,
+      notes: LONG_NOTES,
+      location: LONG_LOCATION,
+    })),
     {
       id: "task-3",
       title: "Plan the offsite",

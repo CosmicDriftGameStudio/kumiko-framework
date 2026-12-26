@@ -4,10 +4,11 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
+  formatMailWhen,
+  mailButton,
   mailHeading,
   mailParagraph,
   mailParagraphWithLink,
-  mailRepeatedRows,
 } from "../shared/index.ts";
 import { HELPDESK_KIND, type HelpdeskKind } from "./web/constants.ts";
 
@@ -53,19 +54,19 @@ export function helpdeskKindLabel(kind: string, locale: string | undefined): str
   return labels[kind] ?? kind;
 }
 
-export function formatHelpdeskDate(atEpochMs: number, locale: string | undefined): string {
-  return new Intl.DateTimeFormat(resolveHelpdeskMailLocale(locale), {
-    dateStyle: "long",
-    timeZone: "UTC",
-  }).format(atEpochMs);
-}
-
 function toParagraphRows(message: string): readonly { readonly text: string }[] {
   return message
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .map((text) => ({ text }));
+}
+
+// Line breaks of a text variable survive in the mail, so the message reads as text, not as a table.
+function toRunningText(message: string): string {
+  return toParagraphRows(message)
+    .map(({ text }) => text)
+    .join("\n\n");
 }
 
 // The notification names only the kind, the app and the inbox link: requests carry personal
@@ -75,6 +76,8 @@ type NewRequestStrings = {
   readonly linkIntro: string;
   readonly linkLabel: string;
   readonly title: Readonly<Record<HelpdeskKind, (appName: string) => string>>;
+  readonly followUpHeader: string;
+  readonly followUpTitle: (appName: string) => string;
 };
 
 const NEW_REQUEST_STRINGS: Readonly<Record<HelpdeskMailLocale, NewRequestStrings>> = {
@@ -88,6 +91,8 @@ const NEW_REQUEST_STRINGS: Readonly<Record<HelpdeskMailLocale, NewRequestStrings
       [HELPDESK_KIND.Bug]: (app) => `New problem report on ${app}`,
       [HELPDESK_KIND.Wish]: (app) => `New wish on ${app}`,
     },
+    followUpHeader: "New message",
+    followUpTitle: (app) => `New message on a request on ${app}`,
   },
   de: {
     header: "Neue Meldung",
@@ -99,11 +104,14 @@ const NEW_REQUEST_STRINGS: Readonly<Record<HelpdeskMailLocale, NewRequestStrings
       [HELPDESK_KIND.Bug]: (app) => `Neue Problemmeldung auf ${app}`,
       [HELPDESK_KIND.Wish]: (app) => `Neuer Wunsch auf ${app}`,
     },
+    followUpHeader: "Neue Nachricht",
+    followUpTitle: (app) => `Neue Nachricht zu einer Meldung auf ${app}`,
   },
 };
 
 export const HELPDESK_NEW_REQUEST_VARIABLES: TemplateVariables = {
   subject: templateVariable.text({ required: true }),
+  header: templateVariable.text({ required: true }),
   intro: templateVariable.text({ required: true }),
   requestUrl: templateVariable.link(),
 };
@@ -113,14 +121,19 @@ export type NewRequestMailArgs = {
   readonly appName: string;
   readonly link: string | undefined;
   readonly locale: string | undefined;
+  readonly followUp?: boolean;
 };
 
 export function helpdeskNewRequestVariables(args: NewRequestMailArgs) {
-  const titles: Readonly<Record<string, (appName: string) => string>> =
-    NEW_REQUEST_STRINGS[resolveHelpdeskMailLocale(args.locale)].title;
-  const title =
-    (titles[args.kind] ?? titles[HELPDESK_KIND.Question])?.(args.appName) ?? args.appName;
+  const strings = NEW_REQUEST_STRINGS[resolveHelpdeskMailLocale(args.locale)];
+  const titles: Readonly<Record<string, (appName: string) => string>> = strings.title;
+  const titleOf = args.followUp
+    ? strings.followUpTitle
+    : (titles[args.kind] ?? strings.title[HELPDESK_KIND.Question]);
+  const title = titleOf(args.appName);
   return {
+    appName: args.appName,
+    header: args.followUp ? strings.followUpHeader : strings.header,
     subject: title,
     intro: title,
     ...(args.link !== undefined && { requestUrl: args.link }),
@@ -137,7 +150,7 @@ export function helpdeskNewRequestTemplate(): NotificationLocalizedTemplate {
       locale,
       {
         body: [
-          mailHeading(t.header),
+          mailHeading("{header}"),
           mailParagraph("{intro}"),
           mailParagraphWithLink(t.linkIntro, t.linkLabel, "requestUrl", { showIf: "requestUrl" }),
         ].join(""),
@@ -152,22 +165,25 @@ type ConfirmationStrings = {
   readonly header: string;
   readonly intro: (appName: string) => string;
   readonly quoteIntro: string;
+  readonly button: string;
 };
 
 const CONFIRMATION_STRINGS: Readonly<Record<HelpdeskMailLocale, ConfirmationStrings>> = {
   en: {
-    subject: "Your message to {{appName}}",
-    header: "Thanks for your message",
+    subject: "We received your report: {{requestSubject}}",
+    header: "Thanks for your report",
     intro: (appName) =>
-      `We received your message to the ${appName} team and will get back to you personally. Here is a copy:`,
-    quoteIntro: "Your message:",
+      `Your report reached the team at ${appName}. We will get back to you personally by email.`,
+    quoteIntro: "This is what you wrote:",
+    button: "View report",
   },
   de: {
-    subject: "Deine Nachricht an {{appName}}",
-    header: "Danke für deine Nachricht",
+    subject: "Deine Meldung ist angekommen: {{requestSubject}}",
+    header: "Danke für deine Meldung",
     intro: (appName) =>
-      `Deine Nachricht ist beim ${appName}-Team angekommen, wir melden uns persönlich bei dir. Hier ist eine Kopie:`,
-    quoteIntro: "Deine Nachricht:",
+      `Deine Meldung ist beim Team von ${appName} angekommen. Wir antworten dir persönlich per E-Mail.`,
+    quoteIntro: "Das hast du geschrieben:",
+    button: "Meldung ansehen",
   },
 };
 
@@ -193,18 +209,21 @@ const ACKNOWLEDGEMENT_STRINGS: Readonly<Record<HelpdeskMailLocale, Acknowledgeme
 };
 
 export const HELPDESK_CONFIRMATION_VARIABLES: TemplateVariables = {
-  appName: templateVariable.text({ required: true }),
+  appName: templateVariable.text(),
+  requestSubject: templateVariable.text({ required: true }),
+  requestUrl: templateVariable.link(),
   intro: templateVariable.text({ required: true }),
   quoteIntro: templateVariable.text({ required: true }),
-  paragraphs: templateVariable.list(
-    { text: templateVariable.text({ required: true }) },
-    { required: true },
-  ),
+  // Mail texts an operator saved before `message` existed still use the list.
+  paragraphs: templateVariable.list({ text: templateVariable.text({ required: true }) }),
+  message: templateVariable.text(),
 };
 
 export function helpdeskConfirmationVariables(args: {
   readonly appName: string;
   readonly message: string;
+  readonly requestSubject: string;
+  readonly link: string | undefined;
   readonly locale: string | undefined;
 }) {
   const t = CONFIRMATION_STRINGS[resolveHelpdeskMailLocale(args.locale)];
@@ -213,6 +232,9 @@ export function helpdeskConfirmationVariables(args: {
     intro: t.intro(args.appName),
     quoteIntro: t.quoteIntro,
     paragraphs: toParagraphRows(args.message),
+    message: toRunningText(args.message),
+    requestSubject: args.requestSubject,
+    ...(args.link !== undefined && { requestUrl: args.link }),
   };
 }
 
@@ -252,7 +274,8 @@ export function helpdeskConfirmationTemplate(): NotificationLocalizedTemplate {
           mailHeading(t.header),
           mailParagraph("{intro}"),
           mailParagraph("{quoteIntro}"),
-          mailRepeatedRows("paragraphs", "text"),
+          mailParagraph(locale === "de" ? "„{message}“" : "“{message}”"),
+          mailButton(t.button, "requestUrl", { showIf: "requestUrl" }),
         ].join(""),
         meta: { subject: t.subject, category: "transactional" as const },
       },
@@ -260,35 +283,76 @@ export function helpdeskConfirmationTemplate(): NotificationLocalizedTemplate {
   );
 }
 
-type ReplyStrings = { readonly footer: string; readonly quoteIntro: (date: string) => string };
+type ReplyStrings = {
+  readonly header: string;
+  readonly footer: string;
+  readonly button: string;
+  readonly quoteIntro: (date: string) => string;
+};
 
 const REPLY_STRINGS: Readonly<Record<HelpdeskMailLocale, ReplyStrings>> = {
   en: {
-    footer: "You can reply directly to this email.",
-    quoteIntro: (date) => `Your request from ${date}:`,
+    header: "Answer to your report",
+    footer: "Do you have a question about this? Just reply to this email.",
+    button: "View report",
+    quoteIntro: (date) => `Your report from ${date}:`,
   },
   de: {
-    footer: "Du kannst direkt auf diese Mail antworten.",
+    header: "Antwort auf deine Meldung",
+    footer: "Du hast noch eine Frage dazu? Antworte einfach auf diese E-Mail.",
+    button: "Meldung ansehen",
     quoteIntro: (date) => `Deine Meldung vom ${date}:`,
   },
 };
 
 export const HELPDESK_REPLY_VARIABLES: TemplateVariables = {
   subject: templateVariable.text({ required: true }),
-  paragraphs: templateVariable.list(
-    { text: templateVariable.text({ required: true }) },
-    { required: true },
-  ),
+  requestSubject: templateVariable.text({ required: true }),
+  requestUrl: templateVariable.link(),
+  // Mail texts an operator saved before `message` existed still use the list.
+  paragraphs: templateVariable.list({ text: templateVariable.text({ required: true }) }),
+  message: templateVariable.text(),
   signedBy: templateVariable.text({ required: true }),
   quoteIntro: templateVariable.text({ required: true }),
   quote: templateVariable.text({ required: true }),
   footer: templateVariable.text({ required: true }),
 };
 
+const THREAD_STRINGS: Readonly<
+  Record<
+    HelpdeskMailLocale,
+    { self: string; team: (appName: string) => string; files: (count: number) => string }
+  >
+> = {
+  en: {
+    self: "You",
+    team: (appName) => `Team at ${appName}`,
+    files: (count) => (count === 1 ? "1 file attached" : `${count} files attached`),
+  },
+  de: {
+    self: "Du",
+    team: (appName) => `Team von ${appName}`,
+    files: (count) => (count === 1 ? "1 Datei angehängt" : `${count} Dateien angehängt`),
+  },
+};
+
+/** Who speaks in a thread as the reporter reads it; operators are never named. */
+export function helpdeskThreadAuthors(appName: string, locale: string | undefined) {
+  const strings = THREAD_STRINGS[resolveHelpdeskMailLocale(locale)];
+  return {
+    self: strings.self,
+    team: strings.team(appName),
+    withFiles: (message: string, count: number) =>
+      count === 0 ? message : `${message}\n\n${strings.files(count)}`,
+  };
+}
+
 export function helpdeskReplyVariables(args: {
   readonly requestSubject: string;
   readonly requestMessage: string;
-  readonly requestSubmittedAt: number;
+  readonly requestSubmittedAt: Temporal.Instant;
+  readonly timeZone: string;
+  readonly link: string | undefined;
   readonly replyMessage: string;
   readonly authorName: string;
   readonly appName: string;
@@ -296,10 +360,20 @@ export function helpdeskReplyVariables(args: {
 }) {
   const t = REPLY_STRINGS[resolveHelpdeskMailLocale(args.locale)];
   return {
+    appName: args.appName,
     subject: `Re: ${args.requestSubject}`,
+    requestSubject: args.requestSubject,
+    ...(args.link !== undefined && { requestUrl: args.link }),
     paragraphs: toParagraphRows(args.replyMessage),
-    signedBy: `${args.authorName}, ${args.appName}`,
-    quoteIntro: t.quoteIntro(formatHelpdeskDate(args.requestSubmittedAt, args.locale)),
+    message: toRunningText(args.replyMessage),
+    signedBy: helpdeskThreadAuthors(args.appName, args.locale).team,
+    quoteIntro: t.quoteIntro(
+      formatMailWhen(
+        args.requestSubmittedAt,
+        resolveHelpdeskMailLocale(args.locale),
+        args.timeZone,
+      ),
+    ),
     quote: truncateText(args.requestMessage.replace(/\s+/g, " "), QUOTE_MAX_CHARS),
     footer: t.footer,
   };
@@ -307,15 +381,18 @@ export function helpdeskReplyVariables(args: {
 
 export function helpdeskReplyTemplate(): NotificationLocalizedTemplate {
   return Object.fromEntries(
-    Object.keys(REPLY_STRINGS).map((locale) => [
+    Object.entries(REPLY_STRINGS).map(([locale, t]) => [
       locale,
       {
         body: [
-          mailRepeatedRows("paragraphs", "text"),
+          mailHeading(t.header),
+          mailHeading("{requestSubject}", 3),
+          mailParagraph("{message}"),
           mailParagraph("{signedBy}"),
-          mailParagraph("{quoteIntro}"),
-          mailParagraph("{quote}"),
           mailParagraph("{footer}"),
+          mailButton(t.button, "requestUrl", { showIf: "requestUrl" }),
+          mailParagraph("{quoteIntro}"),
+          mailParagraph(locale === "de" ? "„{quote}“" : "“{quote}”"),
         ].join(""),
         meta: { subject: "{{subject}}", category: "transactional" as const },
       },
@@ -366,24 +443,23 @@ export function helpdeskTestTemplate(): NotificationLocalizedTemplate {
   );
 }
 
-const REPLY_IN_APP_STRINGS: Readonly<
-  Record<HelpdeskMailLocale, (authorName: string) => { title: string; body: string }>
-> = {
-  en: (authorName) => ({
-    title: "Answer to your request",
-    body: `${authorName} replied. The answer is in your inbox.`,
-  }),
-  de: (authorName) => ({
-    title: "Antwort auf deine Meldung",
-    body: `${authorName} hat geantwortet. Die Antwort liegt in deinem Postfach.`,
-  }),
-};
+const REPLY_IN_APP_STRINGS: Readonly<Record<HelpdeskMailLocale, { title: string; body: string }>> =
+  {
+    en: {
+      title: "Answer to your request",
+      body: "Our team replied. The answer is in your inbox.",
+    },
+    de: {
+      title: "Antwort auf deine Meldung",
+      body: "Unser Team hat geantwortet. Die Antwort liegt in deinem Postfach.",
+    },
+  };
 
-export function helpdeskReplyInAppData(args: {
-  readonly authorName: string;
-  readonly locale: string | undefined;
-}): { readonly inAppTitle: string; readonly inAppBody: string } {
-  const copy = REPLY_IN_APP_STRINGS[resolveHelpdeskMailLocale(args.locale)](args.authorName);
+export function helpdeskReplyInAppData(locale: string | undefined): {
+  readonly inAppTitle: string;
+  readonly inAppBody: string;
+} {
+  const copy = REPLY_IN_APP_STRINGS[resolveHelpdeskMailLocale(locale)];
   return { inAppTitle: copy.title, inAppBody: copy.body };
 }
 

@@ -109,6 +109,11 @@ describe("sectionStyle cards", () => {
     expect(screen.getByTestId("write-form-Reply-title").className).toContain("uppercase");
   });
 
+  test("a singleton page shows no record, so its sections keep page headings", async () => {
+    await mountSections([facts], { singleton: true });
+    expect(screen.getByText("Facts").className).not.toContain("uppercase");
+  });
+
   test("two half sections share one two-column row, a following section stays full width", async () => {
     await mountCards([{ ...steps, width: "half" }, { ...payments, width: "half" }, facts]);
     const grid = screen.getByTestId("section-grid");

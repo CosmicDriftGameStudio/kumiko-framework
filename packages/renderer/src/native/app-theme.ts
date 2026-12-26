@@ -47,8 +47,7 @@ const DARK_INK = "#1a1c1e";
 
 type PlatformAccent = { readonly primary: string; readonly primaryForeground: string };
 
-// `accent` is the web's hover surface, and an app's neutral base colour makes a dull accent,
-// so native main actions take the platform's system colour unless the app names its own tint.
+// `accent` is the web's hover surface, so it never colours a native main action.
 const PLATFORM_ACCENTS: Readonly<
   Record<"ios" | "android", Readonly<Record<NativeColorScheme, PlatformAccent>>>
 > = {
@@ -168,7 +167,10 @@ function nativeColorOf(
   return color !== undefined && isNativeColor(color) ? color : undefined;
 }
 
-/** The main-action colours: the app's tint, else its own brand primary (kept as mapped), else the platform's system colour. */
+/**
+ * The main-action colours: the app's tint, else its own primary (kept as mapped), else the platform's system
+ * colour. iOS also gives a grey primary way to the system colour.
+ */
 function accentOverride(
   colors: AppTheme["colors"],
   scheme: NativeColorScheme,
@@ -181,10 +183,13 @@ function accentOverride(
       primaryForeground: nativeColorOf(colors?.["tint-foreground"], scheme) ?? readableInkOn(tint),
     };
   }
+  if (platform === "android") {
+    return nativeColorOf(colors?.primary, scheme) === undefined
+      ? PLATFORM_ACCENTS.android[scheme]
+      : undefined;
+  }
   if (appPrimaryIsBrand(colors?.primary)) return undefined;
-  return platform === "ios" || platform === "android"
-    ? PLATFORM_ACCENTS[platform][scheme]
-    : undefined;
+  return platform === "ios" ? PLATFORM_ACCENTS.ios[scheme] : undefined;
 }
 
 /** iOS "system" look: the system palette and font; the app contributes its tint (or brand primary) and radius. */

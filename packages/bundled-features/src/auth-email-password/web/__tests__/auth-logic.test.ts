@@ -9,7 +9,6 @@ import {
   formatWaitTime,
   hashWithoutLoginCode,
   isPlausibleEmail,
-  passwordPairIssue,
   readLoginCodeLink,
   resolveLoggedInHref,
   resolvePostAuthHref,
@@ -24,16 +23,6 @@ import { retryDelayMs } from "../session-bootstrap-error.tsx";
 type SignupArgs = { tenantKey: string; roles: readonly string[] };
 
 describe("form logic", () => {
-  test.each<[string, string, number | undefined, ReturnType<typeof passwordPairIssue>]>([
-    ["short", "short", undefined, "too_short"],
-    ["validpass1", "otherpass1", undefined, "mismatch"],
-    ["validpass1", "validpass1", undefined, null],
-    ["123456", "123456", 6, null],
-    ["12345", "12345", 6, "too_short"],
-  ])("passwordPairIssue(%j, %j, %p) → %j", (password, confirmation, minLength, issue) => {
-    expect(passwordPairIssue(password, confirmation, minLength)).toBe(issue);
-  });
-
   test.each<[number | undefined, number | undefined]>([
     [undefined, undefined],
     [1, 1],

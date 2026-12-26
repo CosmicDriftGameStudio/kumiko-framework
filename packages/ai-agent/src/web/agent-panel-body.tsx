@@ -72,7 +72,7 @@ function DockedContextBlock({ model }: { readonly model: AgentPanelModel }) {
   const { suggestions, sending } = model;
   return (
     <div className="flex flex-col px-[18px]" data-testid="ai-agent-context-line">
-      <div className="border-y py-2.5">
+      <div className="border-b py-2.5">
         <DockedContextChip />
       </div>
       <ul className="flex flex-wrap gap-1.5 pt-3" data-testid="ai-agent-suggestion-chips">
@@ -131,7 +131,7 @@ export function AgentPanelBody({
       <div className={`min-h-0 flex-1 overflow-y-auto ${docked ? "px-[18px]" : ""}`}>
         <AgentPanelContent view={view} onBackToChat={onBackToChat} model={model} />
       </div>
-      <AgentComposer model={model} />
+      {view === "settings" ? null : <AgentComposer model={model} />}
     </div>
   );
 }

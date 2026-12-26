@@ -53,6 +53,9 @@ export function createInMemoryLoginRateLimiter(
     }
   }
 
+  const secondsUntil = (resetAt: number, now: number): number =>
+    Math.max(1, Math.ceil((resetAt - now) / 1000));
+
   function reserve(key: string): RateLimitReservation {
     const now = Date.now();
     if (hits.size >= sweepThreshold) sweepExpired(now);
@@ -62,12 +65,17 @@ export function createInMemoryLoginRateLimiter(
       const resetAt = now + windowMs;
       hits.set(key, { count: 1, resetAt });
       enforceCap();
-      return { allowed: true, window: String(resetAt) };
+      return {
+        allowed: true,
+        window: String(resetAt),
+        retryAfterSeconds: secondsUntil(resetAt, now),
+      };
     }
     const window = String(entry.resetAt);
-    if (entry.count >= maxAttempts) return { allowed: false, window };
+    const retryAfterSeconds = secondsUntil(entry.resetAt, now);
+    if (entry.count >= maxAttempts) return { allowed: false, window, retryAfterSeconds };
     entry.count++;
-    return { allowed: true, window };
+    return { allowed: true, window, retryAfterSeconds };
   }
 
   return {
@@ -138,7 +146,7 @@ export function createRedisLoginRateLimiter(
       redis.call('SET', KEYS[2], ARGV[2], 'PX', math.max(1, redis.call('PTTL', KEYS[1])))
       w = ARGV[2]
     end
-    return {c, w}`;
+    return {c, w, redis.call('PTTL', KEYS[1])}`;
   // Guarded so DECR never creates a TTL-less negative counter on a missing key.
   const REFUND_SCRIPT = `if redis.call('GET', KEYS[2]) == ARGV[1] then
       local c = tonumber(redis.call('GET', KEYS[1]))
@@ -156,14 +164,19 @@ export function createRedisLoginRateLimiter(
       windowMs,
       randomUUID(),
     );
-    const [count, window] = Array.isArray(reply) ? reply : [];
+    const [count, window, ttlMs] = Array.isArray(reply) ? reply : [];
     const attempts = typeof count === "string" && /^\d+$/.test(count) ? Number(count) : count;
     if (typeof attempts !== "number" || !Number.isInteger(attempts) || typeof window !== "string") {
       throw new TypeError(
         `redis reserve script returned ${JSON.stringify(reply)}, expected [integer, window id]`,
       );
     }
-    return { allowed: attempts <= maxAttempts, window };
+    const remainingMs = Number(ttlMs);
+    return {
+      allowed: attempts <= maxAttempts,
+      window,
+      ...(remainingMs > 0 && { retryAfterSeconds: Math.ceil(remainingMs / 1000) }),
+    };
   }
 
   return {

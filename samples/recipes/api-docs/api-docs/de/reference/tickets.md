@@ -1,125 +1,17 @@
 ---
 title: "Tickets"
-description: "API-Referenz für Tickets: jeder Handler mit seinen Feldern und einem Beispiel."
+description: "Tickets: jeder Aufruf mit seinen Feldern, einem Beispiel und den möglichen Fehlern."
 ---
 
-### ticket: detail
+Ersetze in den Beispielen `https://ticketing.example.com` durch die Adresse deiner Installation und `$API_TOKEN` durch deinen Token.
 
-**Ticket anzeigen**
-
-Liefert ein Ticket.
-
-- Benötigter Scope: `tickets:read`
-- Endpunkt: `POST /api/query`
-
-| Feld | Typ | Pflicht | Beschreibung |
-| --- | --- | --- | --- |
-| `id` | string (uuid) | ja | Ticket-ID |
-
-**Beispielanfrage**
-
-```bash
-curl -X POST https://ticketing.example.com/api/query \
-  -H "Authorization: Bearer $API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-  "type": "ticketing:query:ticket:detail",
-  "payload": {
-    "id": "00000000-0000-4000-8000-000000000001"
-  }
-}'
-```
-
-**Beispielantwort**
-
-Status: 200
-
-```json
-{
-  "data": {
-    "id": "00000000-0000-4000-8000-000000000001",
-    "tenantId": "00000000-0000-4000-8000-000000000002",
-    "version": 1,
-    "insertedAt": "2026-01-15T09:30:00.000Z",
-    "modifiedAt": null,
-    "insertedById": "00000000-0000-4000-8000-000000000003",
-    "modifiedById": null,
-    "title": "Printer is on fire",
-    "status": "open",
-    "priority": "high"
-  }
-}
-```
-
-### ticket: list
-
-**Tickets auflisten**
-
-Listet Tickets, neueste zuerst.
-
-- Benötigter Scope: `tickets:read`
-- Endpunkt: `POST /api/query`
-
-| Feld | Typ | Pflicht | Beschreibung |
-| --- | --- | --- | --- |
-| `cursor` | string | nein | Position aus `nextCursor` der vorherigen Seite. |
-| `limit` | integer | nein | Zeilen pro Seite, standardmäßig 50, höchstens 200. |
-| `search` | string | nein | Volltextsuche über die durchsuchbaren Felder. |
-| `sort` | string | nein | Feld, nach dem sortiert wird. |
-| `sortDirection` | "asc" \| "desc" | nein | `asc` oder `desc`. |
-| `offset` | integer | nein | Anzahl der zu überspringenden Zeilen. Nutze besser `cursor` zum Blättern. |
-| `totalCount` | boolean | nein | Mit `true` bekommst du zusätzlich `total`, die Anzahl der passenden Zeilen. |
-| `fields` | array of string | nein | Nur diese gespeicherten Felder liefern. Die Zeilen enthalten dann `id`, `version` und die genannten Felder; abgeleitete Felder werden nicht berechnet. Ein unbekannter Name scheitert mit `unknown_field`. |
-| `includeDeleted` | boolean | nein | Mit `true` sind gelöschte Zeilen enthalten. Nur für Entitäten mit Soft Delete. |
-| `onlyDeleted` | boolean | nein | Mit `true` kommen nur gelöschte Zeilen zurück. Nur für Entitäten mit Soft Delete, nicht zusammen mit `includeDeleted`. |
-| `filter` | object | nein | Ein Feldfilter mit `field`, `op` und `value`. `op` ist einer von `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
-| `filter.field` | string | ja |  |
-| `filter.op` | "eq" \| "ne" \| "lt" \| "gt" \| "lte" \| "gte" \| "in" \| "containsIgnoreCase" | ja |  |
-| `filter.value` | any | ja |  |
-| `changedSince` | string (date-time) | nein | ISO timestamp with a UTC offset. Returns only rows created or changed at or after it, oldest change first; page with `cursor` until `nextCursor` is null. |
-| `filters` | array of object | nein | Mehrere Feldfilter, je mit `field`, `op` und `value`. `op` ist einer von `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
-| `namedFilter` | string | nein | Name eines vordefinierten Filters der Entität, zum Beispiel einer Arbeitsliste. |
-| `aggregate` | object | nein | Liefert aggregierte Werte statt Zeilen. |
-| `aggregate.groupBy` | string | nein |  |
-| `aggregate.measures` | array of object | nein |  |
-
-**Beispielanfrage**
-
-```bash
-curl -X POST https://ticketing.example.com/api/query \
-  -H "Authorization: Bearer $API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-  "type": "ticketing:query:ticket:list",
-  "payload": {}
-}'
-```
-
-**Beispielantwort**
-
-Status: 200
-
-```json
-{
-  "data": {
-    "rows": [
-      {
-        "id": "00000000-0000-4000-8000-000000000001",
-        "tenantId": "00000000-0000-4000-8000-000000000002",
-        "version": 1,
-        "insertedAt": "2026-01-15T09:30:00.000Z",
-        "modifiedAt": null,
-        "insertedById": "00000000-0000-4000-8000-000000000003",
-        "modifiedById": null,
-        "title": "Printer is on fire",
-        "status": "open",
-        "priority": "high"
-      }
-    ],
-    "nextCursor": null
-  }
-}
-```
+| Was du tun willst | Name in `type` |
+| --- | --- |
+| [Ticket schließen](#ticket-close) | `ticketing:write:ticket:close` |
+| [Ticket anlegen](#ticket-create) | `ticketing:write:ticket:create` |
+| [Ticket ändern](#ticket-update) | `ticketing:write:ticket:update` |
+| [Ticket anzeigen](#ticket-detail) | `ticketing:query:ticket:detail` |
+| [Tickets auflisten](#ticket-list) | `ticketing:query:ticket:list` |
 
 ### ticket: close
 
@@ -127,28 +19,33 @@ Status: 200
 
 Schließt ein Ticket und hält fest, wie es gelöst wurde.
 
-- Benötigter Scope: `tickets:write`
-- Endpunkt: `POST /api/write`
+- Recht: Tickets (Lesen und ändern)
+- Adresse: `POST /api/write`
+- `type`: `ticketing:write:ticket:close`
 
 | Feld | Typ | Pflicht | Beschreibung |
 | --- | --- | --- | --- |
 | `id` | string (uuid) | ja | Ticket |
 | `resolution` | string | ja | Lösung |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
   "type": "ticketing:write:ticket:close",
+  "requestId": "ticket-close-1",
   "payload": {
     "id": "00000000-0000-4000-8000-000000000001",
     "resolution": "Replaced the cartridge"
   }
 }'
 ```
+
+`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
 
 **Beispielantwort**
 
@@ -163,14 +60,27 @@ Status: 200
 }
 ```
 
+**Mögliche Fehler**
+
+| Code | HTTP-Status | Bedeutung |
+| --- | --- | --- |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
+| `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
+
 ### ticket: create
 
 **Ticket anlegen**
 
 Legt ein neues Ticket an.
 
-- Benötigter Scope: `tickets:write`
-- Endpunkt: `POST /api/write`
+- Recht: Tickets (Lesen und ändern)
+- Adresse: `POST /api/write`
+- `type`: `ticketing:write:ticket:create`
 
 | Feld | Typ | Pflicht | Beschreibung |
 | --- | --- | --- | --- |
@@ -178,20 +88,24 @@ Legt ein neues Ticket an.
 | `status` | "open" \| "closed" | nein | Status |
 | `priority` | "low" \| "normal" \| "high" | nein | Priorität |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
   "type": "ticketing:write:ticket:create",
+  "requestId": "ticket-create-1",
   "payload": {
     "title": "Printer is on fire",
     "priority": "high"
   }
 }'
 ```
+
+`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
 
 **Beispielantwort**
 
@@ -227,14 +141,25 @@ Status: 200
 }
 ```
 
+**Mögliche Fehler**
+
+| Code | HTTP-Status | Bedeutung |
+| --- | --- | --- |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
+
 ### ticket: update
 
 **Ticket ändern**
 
 Ändert Titel oder Priorität eines Tickets.
 
-- Benötigter Scope: `tickets:write`
-- Endpunkt: `POST /api/write`
+- Recht: Tickets (Lesen und ändern)
+- Adresse: `POST /api/write`
+- `type`: `ticketing:write:ticket:update`
 
 | Feld | Typ | Pflicht | Beschreibung |
 | --- | --- | --- | --- |
@@ -245,14 +170,16 @@ Status: 200
 | `changes.status` | "open" \| "closed" | nein | Status |
 | `changes.priority` | "low" \| "normal" \| "high" | nein | Priorität |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
   "type": "ticketing:write:ticket:update",
+  "requestId": "ticket-update-1",
   "payload": {
     "id": "00000000-0000-4000-8000-000000000001",
     "version": 1,
@@ -262,6 +189,8 @@ curl -X POST https://ticketing.example.com/api/write \
   }
 }'
 ```
+
+`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
 
 **Beispielantwort**
 
@@ -305,3 +234,180 @@ Status: 200
   }
 }
 ```
+
+**Mögliche Fehler**
+
+| Code | HTTP-Status | Bedeutung |
+| --- | --- | --- |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
+| `version_conflict` | 409 | Der Datensatz hat sich nach deinem Lesen geändert. Lies ihn neu und wiederhole mit der neuen `version`. |
+| `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
+
+### ticket: detail
+
+**Ticket anzeigen**
+
+Liefert ein Ticket.
+
+- Recht: Tickets (Lesen)
+- Adresse: `POST /api/query`
+- `type`: `ticketing:query:ticket:detail`
+
+| Feld | Typ | Pflicht | Beschreibung |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | ja | Ticket-ID |
+
+**Beispielaufruf**
+
+```bash
+curl -X POST \
+  https://ticketing.example.com/api/query \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "type": "ticketing:query:ticket:detail",
+  "payload": {
+    "id": "00000000-0000-4000-8000-000000000001"
+  }
+}'
+```
+
+**Beispielantwort**
+
+Status: 200
+
+```json
+{
+  "data": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "tenantId": "00000000-0000-4000-8000-000000000002",
+    "version": 1,
+    "insertedAt": "2026-01-15T09:30:00.000Z",
+    "modifiedAt": null,
+    "insertedById": "00000000-0000-4000-8000-000000000003",
+    "modifiedById": null,
+    "title": "Printer is on fire",
+    "status": "open",
+    "priority": "high"
+  }
+}
+```
+
+**Mögliche Fehler**
+
+| Code | HTTP-Status | Bedeutung |
+| --- | --- | --- |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
+
+### ticket: list
+
+**Tickets auflisten**
+
+Listet Tickets, neueste zuerst.
+
+- Recht: Tickets (Lesen)
+- Adresse: `POST /api/query`
+- `type`: `ticketing:query:ticket:list`
+
+Dieser Aufruf liefert eine Liste und nimmt die gemeinsamen Listen-Felder, siehe Token, Fehler und Listen.
+
+**Beispielaufruf**
+
+```bash
+curl -X POST \
+  https://ticketing.example.com/api/query \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "type": "ticketing:query:ticket:list",
+  "payload": {}
+}'
+```
+
+**Beispielantwort**
+
+Status: 200
+
+```json
+{
+  "data": {
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "tenantId": "00000000-0000-4000-8000-000000000002",
+        "version": 1,
+        "insertedAt": "2026-01-15T09:30:00.000Z",
+        "modifiedAt": null,
+        "insertedById": "00000000-0000-4000-8000-000000000003",
+        "modifiedById": null,
+        "title": "Printer is on fire",
+        "status": "open",
+        "priority": "high"
+      }
+    ],
+    "nextCursor": null
+  }
+}
+```
+
+**Mögliche Fehler**
+
+| Code | HTTP-Status | Bedeutung |
+| --- | --- | --- |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
+
+## Felder in Antworten
+
+Ein schreibender Aufruf antwortet mit `isSuccess: true`, ein lesender nicht: Prüfe dort den HTTP-Status. Diese Felder kommen in vielen Antworten vor:
+
+- `version`: zählt die Änderungen eines Eintrags. Du sendest sie bei Aufrufen mit, die danach fragen.
+- `insertedAt`, `modifiedAt`: wann der Eintrag angelegt und zuletzt geändert wurde.
+- `insertedById`, `modifiedById`: welcher Benutzer das war.
+- `changes`, `previous`: was dieser Aufruf geändert hat, und der Eintrag davor.
+- `data.kind` mit `save` oder `delete`, `isNew`, `entityName`, `claimedFileRefIds` in der Antwort eines schreibenden Aufrufs: intern, du kannst sie übergehen.
+
+## Fehler bei jedem Aufruf
+
+Ein gescheiterter Aufruf antwortet mit Status 4xx oder 5xx. Bei 5xx liegt der Fehler bei uns. `error.code` nennt den Grund, zum Beispiel:
+
+**Beispielantwort**
+
+```json
+{
+  "isSuccess": false,
+  "error": {
+    "code": "validation_error",
+    "httpStatus": 400,
+    "message": "...",
+    "details": {
+      "fields": [
+        {
+          "path": "title",
+          "code": "invalid_type"
+        }
+      ]
+    }
+  }
+}
+```
+
+| Code | HTTP-Status | Bedeutung |
+| --- | --- | --- |
+| `invalid_token` | 401 | Der Token ist unbekannt, widerrufen oder abgelaufen. |
+| `missing_token` | 401 | Der Header `Authorization` fehlt. |
+| `access_denied` | 403 | Dem Token fehlt das Recht für diesen Aufruf, oder es gibt den Aufruf nur in der App. Welches Recht nötig ist, steht bei jedem Aufruf in der Zeile „Recht“. |
+| `pat_rate_limited` | 429 | Zu viele Aufrufe mit diesem Token. Warte so viele Sekunden, wie der Header `Retry-After` angibt. |

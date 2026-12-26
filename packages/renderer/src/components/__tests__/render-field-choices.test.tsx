@@ -57,25 +57,27 @@ describe('multiSelect with display "checkboxes"', () => {
     expect(shown.changes).toEqual([expected]);
   });
 
+  const manyLanguages = ["en", "de", "es", "fr", "it", "nl", "pt"];
+
   test.each([
-    ["Select all", [], ["en", "de", "es"]],
-    ["Deselect all", ["en", "de", "es"], []],
+    ["Select all", [], manyLanguages],
+    ["Deselect all", manyLanguages, []],
   ])("the toggle reads %s", (label, value, expected) => {
-    const { buttons, changes } = showLanguages({ value });
+    const { buttons, changes } = showLanguages({ value, options: manyLanguages });
     expect(buttons.at(-1)?.children).toBe(label);
     buttons.at(-1)?.onClick?.();
     expect(changes).toEqual([expected]);
   });
 
-  test("a single option gets no toggle", () => {
-    const { inputs, buttons } = showLanguages({ options: ["en"] });
-    expect(inputs).toHaveLength(1);
+  test("a short list gets no toggle", () => {
+    const { inputs, buttons } = showLanguages({ options: manyLanguages.slice(0, 6) });
+    expect(inputs).toHaveLength(6);
     expect(buttons).toEqual([]);
   });
 
   test("readOnly disables every checkbox and the toggle", () => {
-    const { inputs, buttons } = showLanguages({ readOnly: true });
-    expect(inputs.map((input) => input.disabled)).toStrictEqual([true, true, true]);
+    const { inputs, buttons } = showLanguages({ readOnly: true, options: manyLanguages });
+    expect(inputs.map((input) => input.disabled)).toStrictEqual(manyLanguages.map(() => true));
     expect(buttons.at(-1)?.disabled).toBe(true);
   });
 

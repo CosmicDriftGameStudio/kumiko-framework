@@ -100,6 +100,8 @@ export type ConfigEditPreview = {
 
 export type ConfigEditScreenDefinition = ScreenFrame & {
   readonly type: "configEdit";
+  /** Parent screen of a form that has no menu entry of its own, e.g. a settings page. */
+  readonly listScreenId?: string;
   /** Default true: the form fills the shell content height with a pinned
    *  footer. `false` restores the card layout with the footer in the flow. */
   readonly fillHeight?: boolean;

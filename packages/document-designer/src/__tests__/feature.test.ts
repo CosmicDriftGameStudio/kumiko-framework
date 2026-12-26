@@ -101,12 +101,15 @@ describe("document-designer feature", () => {
     expect(documentDesignerClient().components).toHaveProperty(PLATFORM_LAYOUT_EDITOR_SCREEN_ID);
   });
 
-  test("the client plugin provides exactly the cell renderers the platform overview names", () => {
+  test("the client plugin provides exactly the cell renderers the two overviews name", () => {
     const registry = createRegistry(features);
-    const screen = registry.getScreen("document-designer:screen:platform-templates");
-    if (screen?.type !== "projectionList") throw new Error("not a projectionList");
+    const columns = ["templates", "platform-templates"].flatMap((id) => {
+      const screen = registry.getScreen(`document-designer:screen:${id}`);
+      if (screen?.type !== "projectionList") throw new Error("not a projectionList");
+      return screen.columns;
+    });
     const named = Object.values(DocumentDesignerCells).filter((name) =>
-      JSON.stringify(screen.columns).includes(name),
+      JSON.stringify(columns).includes(name),
     );
     const provided = Object.keys(documentDesignerClient().columnRenderers ?? {});
     expect(provided.sort()).toEqual(named.sort());

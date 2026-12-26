@@ -10,13 +10,16 @@ import {
   handlerTitleKey,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   expandScopes,
   PAT_FEATURE,
   type PatScopeConfig,
   patRateLimitFromFeature,
+  patScopeLabelKey,
   patScopesFromFeature,
 } from "../../personal-access-tokens/index.ts";
+import { isTenantBoundBlockedHandler } from "../../shared/index.ts";
 import { handlerInputJsonSchema } from "../handler-schema.ts";
 import { entityFieldLabels, localizedLabels, pickLabel } from "../labels.ts";
 import type { RegistryManifestView } from "../types.ts";
@@ -32,7 +35,7 @@ import type {
   LocalizedText,
 } from "./model.ts";
 import { fieldRows } from "./schema-fields.ts";
-import { isSystemOnlyHandler, isTenantBoundBlockedHandler } from "./system-only.ts";
+import { isSystemOnlyHandler } from "./system-only.ts";
 
 export function findPatFeature(registry: RegistryManifestView): FeatureDefinition | undefined {
   return [...registry.features.values()].find(
@@ -58,6 +61,32 @@ function perLocale(
   );
 }
 
+/** Locked entity fields stay in the schema as "never set" entries, at the top (create) or
+ *  under `changes` (update). The docs show them nowhere, so they are dropped at the source. */
+function withoutFields(
+  schema: Readonly<Record<string, unknown>> | undefined,
+  names: readonly string[],
+): Readonly<Record<string, unknown>> | undefined {
+  if (schema === undefined || names.length === 0) return schema;
+  const strip = (node: Readonly<Record<string, unknown>>): Record<string, unknown> => {
+    const properties = node["properties"];
+    if (!isPlainObject(properties)) return { ...node };
+    const kept = Object.entries(properties).filter(([name]) => !names.includes(name));
+    const { changes } = Object.fromEntries(kept);
+    return {
+      ...node,
+      properties: {
+        ...Object.fromEntries(kept),
+        ...(isPlainObject(changes) && { changes: strip(changes) }),
+      },
+      ...(Array.isArray(node["required"]) && {
+        required: node["required"].filter((name) => !names.includes(String(name))),
+      }),
+    };
+  };
+  return strip(schema);
+}
+
 function buildHandler(
   registry: RegistryManifestView,
   qn: string,
@@ -70,7 +99,8 @@ function buildHandler(
   const titleLabels = localizedLabels(translations, handlerTitleKey(qn));
   const descriptionLabels = localizedLabels(translations, handlerDescriptionKey(qn));
   const fallbackDescription = nonEmpty(def.description);
-  const inputSchema = handlerInputJsonSchema(def);
+  const excluded = "excludedFields" in def ? (def.excludedFields ?? []) : [];
+  const inputSchema = withoutFields(handlerInputJsonSchema(def), excluded);
   const entity = registry.getHandlerEntity(qn);
   const fieldLabels = Object.fromEntries(
     fieldRows(inputSchema).map(({ name: field }) => {
@@ -94,7 +124,6 @@ function buildHandler(
       (locale) => nonEmpty(descriptionLabels[locale]) ?? fallbackDescription,
     ),
     inputSchema,
-    excludedFields: "excludedFields" in def && def.excludedFields ? [...def.excludedFields] : [],
     fieldLabels,
     example: examples.get(qn),
   };
@@ -151,11 +180,15 @@ export function collectApiDocsModel(
   }
   const allQns = [...kinds.keys()].sort(compareByCodepoint);
 
+  const translations = registry.getAllTranslations();
   const scopes: ApiDocsScope[] = Object.keys(scopeConfig)
     .sort(compareByCodepoint)
     .map((domain) => ({
       domain,
-      label: scopeConfig[domain]?.label ?? domain,
+      label: perLocale(options.locales, (locale) => {
+        const labels = localizedLabels(translations, patScopeLabelKey(domain));
+        return pickLabel(labels, locale) ?? scopeConfig[domain]?.label ?? domain;
+      }),
       hasWriteLevel: (scopeConfig[domain]?.write?.length ?? 0) > 0,
       handlers: scopeHandlers(domain, scopeConfig, allQns),
     }));

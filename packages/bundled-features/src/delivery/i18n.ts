@@ -155,6 +155,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.log.col.channel": { en: "Channel" },
   "delivery.log.col.recipient": { en: "Recipient" },
   "delivery.log.col.status": { en: "Status" },
+  "delivery.log.notice": {
+    en: "“Sent” means the message is on its way. It does not yet mean that it arrived.",
+  },
   "delivery.log.col.error": { en: "Reason" },
   ...labelKeys("delivery.status", Object.values(DeliveryStatus), STATUS_LABELS),
   ...labelKeys(
@@ -167,6 +170,22 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   ...DELIVERY_ABSENCE_I18N,
   ...DELIVERY_PROOF_I18N,
   ...DELIVERY_SENDER_I18N,
+  "delivery.alarmState.arrives": { en: "Arrives" },
+  "delivery.settings.groupMine": { en: "What you get" },
+  "delivery.settings.groupMineHint": { en: "Applies only to you." },
+  "delivery.settings.groupMarketing": { en: "Advertising by email" },
+  "delivery.settings.audienceTitle": { en: "Who else is alerted" },
+  "delivery.alarmState.emailTitle": { en: "Alarms reach you by email" },
+  "delivery.alarmState.noneTitle": { en: "No alarm reaches you" },
+  "delivery.alarmState.phoneTitle": { en: "Alarms reach your phone" },
+  "delivery.alarmState.pushFrom": { en: "On your phone they arrive from {date}." },
+  "delivery.alarmState.pushOff": { en: "You switched alarms for your phone off." },
+  "delivery.alarmState.noPhone": {
+    en: "No phone of yours is ready. Sign in to the app on your phone and allow notifications.",
+  },
+  "delivery.alarmState.ready": { en: "Ready: {devices}" },
+  "delivery.alarmState.test": { en: "Send test alarm" },
+  "delivery.alarmState.testSent": { en: "Test alarm sent. It arrives in a few seconds." },
   "delivery.settings.introBefore": {
     en: "In the app you always see everything, at the top right at",
   },

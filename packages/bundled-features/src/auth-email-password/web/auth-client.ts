@@ -233,9 +233,14 @@ export async function confirmEmailChange(token: string): Promise<{
   readonly signInRequired: boolean;
   /** The link may still be valid: a dropped connection, a rate limit or a server error says nothing about it. */
   readonly retryable: boolean;
+  /** The address the account now signs in with. */
+  readonly address?: string;
 }> {
   const result = await dispatchWrite(AuthHandlers.confirmEmailChange, { token });
+  const data = result.kind === "success" ? result.data : undefined;
+  const address = isPlainObject(data) ? data["newEmail"] : undefined;
   return {
+    ...(typeof address === "string" && { address }),
     ok: result.kind === "success",
     signInRequired: isSignedOutFailure(result),
     retryable: result.kind === "failure" && RETRYABLE_REASONS.has(result.reason),

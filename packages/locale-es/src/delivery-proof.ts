@@ -3,6 +3,11 @@
 
 export const deliveryProofEs: Readonly<Record<string, string>> = {
   "screen:delivery-proof-detail.title": "Justificante del correo",
+  "delivery.proof.back": "Volver a la lista",
+  "delivery.proof.result.bounced": "El correo fue devuelto",
+  "delivery.proof.result.notSent": "El correo no se envió",
+  "delivery.proof.result.sent": "El correo se envió y hasta ahora no ha sido devuelto",
+  "delivery.proof.result.waiting": "El correo está pendiente de envío",
   "delivery.proof.subline": "Correo a {name}, {when}",
   "delivery.proof.section.send": "Comprobante de envío",
   "delivery.proof.section.known": "Lo que sabemos",

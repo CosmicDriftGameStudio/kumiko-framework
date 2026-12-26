@@ -169,8 +169,10 @@ export function createFieldCellRenderer<TValues extends FormValues, TCtx>(
   const { snapshot } = form;
   const { GridCell } = state.primitives;
   const { isSettingsList, isCreate } = model.footer;
-  const { disabled, fieldAccent } = props;
-  const showsChangedMarker = !isCreate || props.markChangedFields;
+  const { disabled } = props;
+  // Only a stored record can be "changed"; a new entry or an action is just filled in.
+  const showsChangedMarker =
+    props.markChangedFields || (!isCreate && props.actionFormScreenQn === undefined);
   const clearErrorsAndValidate = (fieldName: string): void => {
     form.clearErrorsOnInput(fieldName);
     if (props.validateOnChange === true && form.hasLeftField(fieldName)) {
@@ -190,7 +192,6 @@ export function createFieldCellRenderer<TValues extends FormValues, TCtx>(
         {...(!isSettingsList && flows && { flow: true })}
         {...(isSettingsList && {
           layout: "row" as const,
-          accent: fieldAccent?.(field.field) === true,
         })}
         issues={snapshot.errors[field.field]}
         {...(props.validateOnChange === true && {

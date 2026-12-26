@@ -46,7 +46,8 @@ export function useAccountSubpageTitle(page: PasswordPage): void {
 function PreventLeaveToSubpage({ onBack }: { readonly onBack: () => void }): ReactNode {
   const navigation = useNavigation();
   usePreventRemove(true, ({ data }) => {
-    if (isAppInitiatedLeave()) {
+    // The bottom bar switches areas with a reset; closing only the subpage would swallow that tap.
+    if (isAppInitiatedLeave() || data.action.type === "RESET") {
       navigation.dispatch(data.action);
       return;
     }

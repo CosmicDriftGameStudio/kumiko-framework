@@ -189,11 +189,13 @@ test("a save the server refuses shows the approval error once, at the field", as
   expect(screen.queryByTestId("render-edit-field-approval-submit")).toBeNull();
 });
 
+const lockedText = (field: string) => screen.queryByTestId(`field-value-${field}`)?.textContent;
+
 describe("a gated field in the form", () => {
   test("is read-only and stays out of the save", async () => {
     const { written } = await showContact({ gated: ["iban", "bic"] });
     expect(requestButton("iban")).not.toBeNull();
-    expect(input("iban").disabled).toBe(true);
+    expect(lockedText("iban")).toBe(OLD_IBAN);
     expect(input("name").disabled).toBe(false);
     type(input("name"), "Owner GmbH");
     await click(saveButton());
@@ -225,7 +227,7 @@ describe("a gated field in the form", () => {
   test("of a new record is read-only with a hint and without an action", async () => {
     const { pendingQueries } = await showContact({ gated: ["iban"], entityId: "" });
     expect(isInField("iban", AFTER_CREATE)).toBe(true);
-    expect(input("iban").disabled).toBe(true);
+    expect(lockedText("iban")).toBeDefined();
     expect(requestButton("iban")).toBeNull();
     expect(pendingQueries).toEqual([{ entityType: "contact", entityId: null }]);
   });
@@ -250,10 +252,10 @@ describe("a gated field in the form", () => {
     await showContact({ gated: ["iban", "bic"], pendingAnswered });
     type(input("iban"), NEW_IBAN);
     await settle(answer);
-    expect(input("bic").disabled).toBe(true);
+    expect(lockedText("bic")).toBe(OLD_BIC);
     expect(input("iban").disabled).toBe(false);
     type(input("iban"), OLD_IBAN);
-    expect(input("iban").disabled).toBe(true);
+    expect(lockedText("iban")).toBe(OLD_IBAN);
   });
 
   test("that the layout makes read-only offers no request", async () => {
@@ -335,7 +337,7 @@ describe("the request drawer", () => {
     expect(isInField("iban", REQUESTED_IBAN)).toBe(true);
     expect(notices).toEqual([]);
     expect(pendingQueries).toHaveLength(2);
-    expect(input("iban").value).toBe(OLD_IBAN);
+    expect(lockedText("iban")).toBe(OLD_IBAN);
   });
 
   test("stays open with the error at the field when the batch fails", async () => {

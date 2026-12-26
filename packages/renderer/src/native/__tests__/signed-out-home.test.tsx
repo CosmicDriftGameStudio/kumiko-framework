@@ -96,7 +96,7 @@ test("openSignUp leads straight to the sign-up page", () => {
   renderRoot(signUpApp);
   click("start-free");
   expect(screen.queryByTestId("login-email")).toBeNull();
-  expect(textOf("email-request-intro")).toContain("activation link");
+  expect(textOf("email-request-intro")).toContain("set your password");
 });
 
 test("from the directly opened sign-up the arrow leads back to the start page", () => {
@@ -247,7 +247,7 @@ test("with signInBrand the forgot-password link leads to the reset page, still w
 test("with signInBrand the sign-up page offers the way back to the sign-in", () => {
   renderRoot({ signInBrand: <Brand />, accountActions: { signUp: true } });
   click("login-sign-up");
-  expect(textOf("email-request-intro")).toContain("activation link");
+  expect(textOf("email-request-intro")).toContain("set your password");
   expect(textOf("email-request-have-account")).toBe("Sign in");
   click("email-request-have-account");
   screen.getByTestId("login-email");

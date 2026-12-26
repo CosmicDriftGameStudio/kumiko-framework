@@ -130,6 +130,8 @@ export type ListFacetSpec =
 export type ProjectionListScreenDefinition = ScreenFrame &
   ScreenFillHeight & {
     readonly type: "projectionList";
+    /** Parent screen of a list that has no menu entry of its own, e.g. a settings page. */
+    readonly listScreenId?: string;
     /** Full-width note above the table. */
     readonly notice?: ListNotice;
     /** i18n key of a muted line drawn under the table; `{total}` is the hit count. */

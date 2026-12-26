@@ -28,6 +28,7 @@ await import("../test-setup/react-native-web-alias.ts");
 const { Alert, Text } = await import("react-native");
 const { COLORS } = await import("../palette.ts");
 const { NativeProjectionDetail } = await import("../projection-detail.tsx");
+const { isInlineList } = await import("../detail-inline-list.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { OpenDetailSectionContext } = await import("../detail-section-context.ts");
 const { returnSubscriptionOf, ScreenReturnContext } = await import("../screen-return.ts");
@@ -257,6 +258,22 @@ const recordScreen = detailOf(
   },
 );
 
+const personScreen = {
+  ...detailOf("person-detail", "person", [{ fields: ["name"] }]),
+  detailFor: "person",
+} as const;
+
+const peopleOf = (id: string, entity: string) =>
+  detailOf(id, "contact", [
+    {
+      ...relatedList("People", "account"),
+      id: "people",
+      showHeader: false as const,
+      rowClick: { entity },
+      rowActions: [goTo("open-account", "Open account")],
+    },
+  ]);
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
@@ -270,6 +287,7 @@ const schema: FeatureSchema = {
     ownedScreen,
     translatedListScreen,
     restrictedScreen,
+    personScreen,
   ],
 };
 
@@ -415,6 +433,25 @@ const nextStepScreen = detailOf(
 const toAccount = [expect.objectContaining({ screenId: "account-detail", entityId: "c-1" })];
 
 const brand: NativeTheme = { ...COLORS, brandLook: true };
+
+describe("a row of a related list", () => {
+  test.each([
+    ["on the record", undefined],
+    ["on the list's own page", "people"],
+  ])("opens the detail screen of its record: %s", async (_place, sectionId) => {
+    const calls = show(peopleOf("team-detail", "person"), { sectionId, nativePrimitives: true });
+    fireEvent.click(await waitFor(() => screen.getByText("Harbour Lofts")));
+    expect(calls.navigations).toEqual([expect.objectContaining({ entity: "person", id: "acc-7" })]);
+    expect(calls.rowDetails).toEqual([]);
+  });
+
+  test("without such a screen it opens the page drawn from the row", async () => {
+    const calls = show(peopleOf("team-detail", "account"), { nativePrimitives: true });
+    fireEvent.click(await waitFor(() => screen.getByText("Harbour Lofts")));
+    expect(calls.navigations).toEqual([]);
+    expect(calls.rowDetails).toHaveLength(1);
+  });
+});
 
 describe("NativeProjectionDetail", () => {
   test("shows the next-step box with its number and folds a collapsed section", async () => {
@@ -676,6 +713,20 @@ describe("NativeProjectionDetail", () => {
     await waitFor(() => screen.getByText("Call back"));
     absent("projection-detail-section-tasks");
     expect(screen.getAllByText("Tasks").length).toBeGreaterThan(0);
+  });
+
+  test("a list without its own header stands on the page with row actions, unless it can add or is long", () => {
+    const list: Parameters<typeof isInlineList>[0] = {
+      ...relatedList("Tasks", "task"),
+      columns: [],
+      showHeader: false,
+      rowActions: [goTo("open-task", "Open")],
+    };
+    expect(isInlineList(list, 3)).toBe(true);
+    expect(isInlineList(list, 11)).toBe(false);
+    expect(isInlineList({ ...list, toolbarActions: [goTo("add", "Add")] }, 3)).toBe(false);
+    expect(isInlineList({ ...list, showHeader: undefined }, 3)).toBe(false);
+    expect(isInlineList({ ...list, showHeader: undefined, readOnly: true }, 3)).toBe(true);
   });
 
   test("a chart and a step list stand on the page with their heading, an empty step list is gone", async () => {

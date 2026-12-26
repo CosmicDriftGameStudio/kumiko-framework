@@ -22,7 +22,6 @@ const capsuleStyles = createThemedStyles((colors) => {
     },
     // iOS 26 already draws a glass capsule around each header item.
     label: { fontSize: 17, color: colors.foreground, ...font },
-    back: { fontSize: 30, lineHeight: 34, color: colors.foreground, ...font },
   });
 });
 
@@ -31,16 +30,9 @@ type CapsuleProps = {
   readonly onPress: () => void;
   readonly testID?: string;
   readonly accessibilityLabel?: string;
-  readonly glyph?: boolean;
 };
 
-function HeaderCapsule({
-  label,
-  onPress,
-  testID,
-  accessibilityLabel,
-  glyph,
-}: CapsuleProps): ReactNode {
+function HeaderCapsule({ label, onPress, testID, accessibilityLabel }: CapsuleProps): ReactNode {
   const styles = useThemedStyles(capsuleStyles);
   return (
     <Pressable
@@ -50,39 +42,26 @@ function HeaderCapsule({
       onPress={onPress}
       style={styles.capsule}
     >
-      <Text numberOfLines={1} style={glyph === true ? styles.back : styles.label}>
+      <Text numberOfLines={1} style={styles.label}>
         {label}
       </Text>
     </Pressable>
   );
 }
 
-/** The round arrow of a sheet that was opened from another one. */
+/** The arrow on the left of a drawn sheet; leaving goes through the owner's discard question. */
 export function SheetBackButton({ onPress }: { readonly onPress: () => void }): ReactNode {
-  const t = useTranslation();
-  return (
-    <HeaderCapsule
-      glyph
-      label="‹"
-      accessibilityLabel={t("kumiko.actions.back")}
-      onPress={onPress}
-    />
-  );
-}
-
-/** The cross on the left of a drawn sheet whose right side holds the form's main action. */
-export function SheetCrossButton({ onPress }: { readonly onPress: () => void }): ReactNode {
   const t = useTranslation();
   const theme = useNativeTheme();
   const styles = useThemedStyles(capsuleStyles);
   return (
     <Pressable
       role="button"
-      accessibilityLabel={t("kumiko.dialog.close")}
+      accessibilityLabel={t("kumiko.actions.back")}
       onPress={onPress}
       style={styles.capsule}
     >
-      <ControlSymbol name="x" size={24} color={theme.foreground} />
+      <ControlSymbol name="arrow-left" size={24} color={theme.foreground} />
     </Pressable>
   );
 }
@@ -98,12 +77,12 @@ export function SheetCloseButton({
   return <HeaderCapsule label={label} onPress={onPress} />;
 }
 
-function closeItemOf(cancelLabel: string, onPress: () => void): NativeStackHeaderItem {
+function leaveItemOf(label: string, onPress: () => void): NativeStackHeaderItem {
   return {
     type: "button",
-    label: cancelLabel,
-    accessibilityLabel: cancelLabel,
-    icon: { type: "sfSymbol", name: "xmark" },
+    label,
+    accessibilityLabel: label,
+    icon: { type: "sfSymbol", name: "chevron.left" },
     onPress,
   };
 }
@@ -128,20 +107,20 @@ export function stackEntryOptions(args: {
       presentation: risingSheetPresentation(),
       // ponytail: swipe-to-dismiss off until the form can ask about unsaved input
       gestureEnabled: false,
-      // A sheet has no back arrow and no swipe, so without its own cancel there is no way out.
-      unstable_headerLeftItems: () => [closeItemOf(args.cancelLabel, args.onCancel)],
+      // A sheet has no system arrow and no swipe, so without its own there is no way out.
+      unstable_headerLeftItems: () => [leaveItemOf(args.cancelLabel, args.onCancel)],
     }),
   };
 }
 
-/** The system's own left button: an arrow for a sheet opened from another one, a cross otherwise. */
+/** The system's own left button: always the arrow, spoken as "back" or "cancel" by where it leads. */
 export function sheetLeftItemOptions(args: {
   readonly dismiss: "close" | "back";
   readonly cancelLabel: string;
   readonly backLabel: string;
   readonly onClose: () => void;
   /**
-   * Edits are open: the cross opens a menu from the button itself, with one destructive entry, instead of a
+   * Edits are open: the arrow opens a menu from the button itself, with one destructive entry, instead of a
    * sheet at the screen's bottom. Dismissing the menu keeps editing.
    */
   readonly discard?: { readonly label: string; readonly run: () => void };
@@ -152,20 +131,12 @@ export function sheetLeftItemOptions(args: {
       type: "menu",
       label: args.cancelLabel,
       accessibilityLabel: args.cancelLabel,
-      icon: { type: "sfSymbol", name: "xmark" },
+      icon: { type: "sfSymbol", name: "chevron.left" },
       menu: { items: [{ type: "action", label, destructive: true, onPress: run }] },
     };
     return { unstable_headerLeftItems: () => [menuItem] };
   }
-  const item =
-    args.dismiss === "back"
-      ? {
-          type: "button" as const,
-          label: args.backLabel,
-          accessibilityLabel: args.backLabel,
-          icon: { type: "sfSymbol" as const, name: "chevron.left" as const },
-          onPress: args.onClose,
-        }
-      : closeItemOf(args.cancelLabel, args.onClose);
+  const label = args.dismiss === "back" ? args.backLabel : args.cancelLabel;
+  const item = leaveItemOf(label, args.onClose);
   return { unstable_headerLeftItems: () => [item] };
 }

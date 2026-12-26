@@ -38,6 +38,10 @@
       "types": "./src/compare-by-codepoint.ts",
       "default": "./src/compare-by-codepoint.ts"
     },
+    "./pick-label": {
+      "types": "./src/pick-label.ts",
+      "default": "./src/pick-label.ts"
+    },
     "./search-indexed-event-type": {
       "types": "./src/search-indexed-event-type.ts",
       "default": "./src/search-indexed-event-type.ts"
@@ -388,6 +392,10 @@
       "./compare-by-codepoint": {
         "types": "./dist/compare-by-codepoint.d.ts",
         "default": "./dist/compare-by-codepoint.js"
+      },
+      "./pick-label": {
+        "types": "./dist/pick-label.d.ts",
+        "default": "./dist/pick-label.js"
       },
       "./search-indexed-event-type": {
         "types": "./dist/search-indexed-event-type.d.ts",

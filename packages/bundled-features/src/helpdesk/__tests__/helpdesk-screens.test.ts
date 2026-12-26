@@ -87,17 +87,6 @@ describe("request-detail phone row", () => {
   });
 });
 
-describe("report form hint", () => {
-  test("names the app through the appName param", () => {
-    const full: HelpdeskOptions = { appName: "publicstatus" };
-    const report = createHelpdeskScreens(full, resolveHelpdeskSettings(full)).find(
-      (screen): screen is ActionFormScreenDefinition => screen.id === "report",
-    );
-    expect(report?.summary?.title).toBe("helpdesk:report.hint");
-    expect(report?.summary?.params).toEqual({ appName: "publicstatus" });
-  });
-});
-
 describe("report form message label", () => {
   test("a wish asks what the reporter would like, a question what they want to know, a bug what happened", () => {
     const full: HelpdeskOptions = { appName: "publicstatus" };
@@ -125,5 +114,16 @@ describe("report form message label", () => {
       de: "Was möchtest du wissen?",
     });
     expect(i18n["helpdesk:report.field.message"]?.en).toBe("What happened?");
+  });
+});
+
+describe("reporter's request detail", () => {
+  test("translates the status badge in the header", () => {
+    const full: HelpdeskOptions = { appName: "Acme" };
+    const screens = createHelpdeskScreens(full, resolveHelpdeskSettings(full));
+    const screen = screens.find((candidate) => candidate.id === "my-request");
+    expect(screen).toMatchObject({
+      header: { statusFormat: { format: "enumOption" } },
+    });
   });
 });

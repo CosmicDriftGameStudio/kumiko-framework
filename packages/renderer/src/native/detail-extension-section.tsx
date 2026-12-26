@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import {
   nativeHintValueOf,
   useExtensionSectionHint,
@@ -9,18 +9,38 @@ import {
 import { type EditSectionViewModel, EMPTY_VALUE_PLACEHOLDER } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { BareSection, CardContent, DetailSectionCard } from "./detail-section-card.tsx";
+import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import type { NativeDetailModel } from "./projection-detail-model.tsx";
 import { NativeGroup, NativeValueCell } from "./system-cells.tsx";
 import { isSystemLook } from "./system-look.ts";
-import { useNativeTheme } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const MASKED_VALUE = "••••••••";
 
 // display: none, not unmounting: only a mounted section can report that it has content again.
 const hiddenStyle = StyleSheet.create({ hidden: { display: "none" } }).hidden;
 
+const valueStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    value: {
+      fontSize: 16,
+      paddingBottom: 4,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+  }),
+);
+
 type ExtensionSection = Extract<EditSectionViewModel, { readonly kind: "extension" }>;
+
+function fieldValueOf(
+  shown: NonNullable<ReturnType<typeof nativeHintValueOf>>,
+  record: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const raw = shown.field === undefined ? undefined : record[shown.field];
+  return typeof raw === "string" && raw !== "" ? raw : undefined;
+}
 
 function HintValueRow({
   title,
@@ -34,13 +54,8 @@ function HintValueRow({
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const t = useTranslation();
-  const raw = shown.field === undefined ? undefined : record[shown.field];
   const value =
-    typeof raw === "string" && raw !== ""
-      ? raw
-      : shown.masked
-        ? MASKED_VALUE
-        : EMPTY_VALUE_PLACEHOLDER;
+    fieldValueOf(shown, record) ?? (shown.masked ? MASKED_VALUE : EMPTY_VALUE_PLACEHOLDER);
   return (
     <NativeGroup footer={t(hint)}>
       <NativeValueCell
@@ -88,6 +103,11 @@ function ExtensionSectionFrame({
   );
 }
 
+function isHiddenInNativeApp({ component }: ExtensionSection): boolean {
+  const { native } = component;
+  return typeof native === "object" && native !== null && "hideInNativeApp" in native;
+}
+
 // A section with actions or a description needs its card; only a bare titled one can be a plain row.
 function hintValueOf(
   section: ExtensionSection,
@@ -110,18 +130,21 @@ export function DetailExtensionSection({
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const [empty, setEmpty] = useState(false);
+  const styles = useThemedStyles(valueStyles);
   const system = isSystemLook(useNativeTheme());
   const name = useExtensionSectionName(section.component);
   const Component = useExtensionSectionOrFallback(name);
   const hint = useExtensionSectionHint(name, section.component);
   const recordId = record["id"];
   const { reload } = model;
+  if (isHiddenInNativeApp(section)) return null;
   if (Component === undefined) return <ReportGap name="ProjectionDetail extension" />;
   // A note for the web is a value row in Settings' style: the title left, the value right, the note as the group's footnote.
-  const shown = system ? hintValueOf(section, hint) : undefined;
-  if (hint !== undefined && shown !== undefined) {
+  const shown = hintValueOf(section, hint);
+  if (system && hint !== undefined && shown !== undefined) {
     return <HintValueRow title={section.title} hint={hint} shown={shown} record={record} />;
   }
+  const value = shown === undefined ? undefined : fieldValueOf(shown, record);
   const mounted = (
     <Component
       entityName={section.entityName ?? model.entityName}
@@ -136,6 +159,7 @@ export function DetailExtensionSection({
   );
   return (
     <ExtensionSectionFrame section={section} model={model} hiding={empty ? hiddenStyle : undefined}>
+      {value === undefined ? null : <Text style={styles.value}>{value}</Text>}
       {mounted}
     </ExtensionSectionFrame>
   );

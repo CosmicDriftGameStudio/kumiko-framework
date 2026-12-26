@@ -43,6 +43,10 @@ export function SegmentedControl({
   // An unknown/legacy value checks no segment; the first one must still be tabbable.
   const selectedIndex = options.findIndex((opt) => opt.value === value);
   const tabStopIndex = selectedIndex === -1 ? 0 : selectedIndex;
+  // Equal segments in one row from this width on; below it every segment takes its own row, so
+  // there is never a half-filled second one. Estimated from the longest label to need no measuring.
+  const longest = Math.max(0, ...options.map((opt) => opt.label.length));
+  const rowWidth = `${(options.length * (longest * 0.55 + 1.75)).toFixed(2)}rem`;
 
   const selectAt = (index: number): void => {
     const target = options[index];
@@ -77,15 +81,15 @@ export function SegmentedControl({
       aria-required={required}
       aria-invalid={hasError === true ? true : undefined}
       data-testid={`segmented-${id}`}
+      data-segmented=""
       className={cn(
-        // Labels stay whole (nowrap on the segment, whose min-content is then the full
-        // label); when the column is too narrow the segment moves to the next row
-        // instead of breaking a word or spilling into its neighbour.
-        "inline-flex w-fit max-w-full flex-wrap",
+        "inline-flex flex-wrap",
         size === "touch" ? "min-h-11" : "min-h-9",
         "overflow-hidden rounded-md border",
         hasError === true ? "border-destructive" : "border-input",
       )}
+      // The 1px border on each side must not eat into the row, else the basis below stacks the segments.
+      style={{ width: `min(100%, calc(${rowWidth} + 2px))` }}
     >
       <input type="hidden" name={name} value={value} />
       {options.map((opt, index) => {
@@ -110,6 +114,7 @@ export function SegmentedControl({
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, index)}
             title={opt.label}
+            style={{ flexBasis: `calc((${rowWidth} - 100%) * 999)` }}
             className={cn(
               // Per-segment top/left border instead of the container's
               // `divide-x`: divide-x only draws verticals between siblings
@@ -119,20 +124,7 @@ export function SegmentedControl({
               // collapses each segment's own border onto its neighbour's —
               // for row/column edges it overlaps the container's border
               // instead, clipped by the container's `overflow-hidden`.
-              //
-              // `grow` lets segments share leftover space on a wrapped row
-              // so every row spans the container's full (widest-row) width —
-              // without it, a shorter last row left its right edge borderless
-              // and the next row's top border cut a notch into the row above.
-              // Harmless on a single-row layout: there's no leftover space to
-              // grow into, so `w-fit` on the container still holds.
-              //
-              // The ellipsis sits on the inner span: overflow on the segment itself
-              // would drop its automatic min-width to 0 and segments would stop wrapping.
-              //
-              // The max width includes the pulled pixel: a lone segment sizes the
-              // container 1px below its own width, and `max-w-full` would cut its label.
-              "-ml-px -mt-px max-w-[calc(100%+1px)] grow basis-0 whitespace-nowrap border-l border-t px-3 py-1.5 text-center text-sm transition-colors",
+              "-ml-px -mt-px min-w-0 max-w-[calc(100%+1px)] grow whitespace-nowrap border-l border-t px-3 py-1.5 text-center text-sm transition-colors",
               "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               "disabled:pointer-events-none disabled:opacity-50",
               hasError === true ? "border-destructive/50" : "border-border",

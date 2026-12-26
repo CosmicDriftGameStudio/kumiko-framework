@@ -14,9 +14,6 @@ const NO_CONTROL_CHARS_EXCEPT_WHITESPACE = /^(?:[^\p{Cc}]|[\n\r\t])*$/u;
 const noControlChars = (value: string) => NO_CONTROL_CHARS.test(value);
 const CONTROL_CHARS_MESSAGE = "control characters not allowed";
 
-const singleLine = (max: number) =>
-  z.string().trim().min(1).max(max).refine(noControlChars, CONTROL_CHARS_MESSAGE);
-
 const multiLine = (max: number) =>
   z
     .string()
@@ -25,13 +22,28 @@ const multiLine = (max: number) =>
     .max(max)
     .refine((value) => NO_CONTROL_CHARS_EXCEPT_WHITESPACE.test(value), CONTROL_CHARS_MESSAGE);
 
-// An empty phone field of a form counts as absent.
-const phone = z
-  .string()
-  .trim()
-  .max(HELPDESK_FIELD_LIMITS.phone)
-  .refine(noControlChars, CONTROL_CHARS_MESSAGE)
-  .optional();
+// An empty field of a form counts as absent.
+const optionalSingleLine = (max: number) =>
+  z.string().trim().max(max).refine(noControlChars, CONTROL_CHARS_MESSAGE).optional();
+
+const phone = optionalSingleLine(HELPDESK_FIELD_LIMITS.phone);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Sign-in, reset and invite links carry their key as a path segment: a JWT, a long hex string or
+// a long mix of upper case, lower case and digits. Record ids (UUIDs) and slugs stay.
+function isLinkKey(segment: string): boolean {
+  if (segment.length < 20 || UUID.test(segment)) return false;
+  if (/^[\w-]+\.[\w-]+\.[\w-]+$/.test(segment) && segment.startsWith("ey")) return true;
+  if (/^[0-9a-f]{32,}$/i.test(segment)) return true;
+  return /\d/.test(segment) && /[a-z]/.test(segment) && /[A-Z]/.test(segment);
+}
+
+const withoutLinkKeys = (path: string): string =>
+  path
+    .split("/")
+    .map((segment) => (isLinkKey(segment) ? "…" : segment))
+    .join("/");
 
 const pagePath = z
   .string()
@@ -40,7 +52,7 @@ const pagePath = z
   .refine(noControlChars, CONTROL_CHARS_MESSAGE)
   // Query strings and fragments carry tokens and ids (reset links, session hints) that must not
   // end up in an inbox that is kept for a year.
-  .transform((value) => value.split(/[?#]/, 1)[0] ?? "")
+  .transform((value) => withoutLinkKeys(value.split(/[?#]/, 1)[0] ?? ""))
   .optional();
 
 const locale = z
@@ -52,7 +64,7 @@ const locale = z
 export const HelpdeskSubmitSchema = z
   .object({
     kind: z.enum(HELPDESK_WEBSITE_KINDS),
-    name: singleLine(HELPDESK_FIELD_LIMITS.name),
+    name: optionalSingleLine(HELPDESK_FIELD_LIMITS.name),
     email: z.email().max(HELPDESK_FIELD_LIMITS.email),
     phone,
     message: multiLine(HELPDESK_FIELD_LIMITS.message),
@@ -69,7 +81,7 @@ export type HelpdeskSubmitInput = z.infer<typeof HelpdeskSubmitSchema>;
 export const HelpdeskReportSchema = z
   .object({
     kind: z.enum(HELPDESK_ADMIN_KINDS),
-    subject: singleLine(HELPDESK_FIELD_LIMITS.subject),
+    subject: optionalSingleLine(HELPDESK_FIELD_LIMITS.subject),
     message: multiLine(HELPDESK_FIELD_LIMITS.message),
     phone,
     page: pagePath,
@@ -89,9 +101,19 @@ export const HelpdeskReplySchema = z
   })
   .strict();
 
+export const HelpdeskWriteBackSchema = z
+  .object({
+    requestId: z.uuid(),
+    message: multiLine(HELPDESK_FIELD_LIMITS.message),
+    fileIds: z.array(z.uuid()).max(HELPDESK_MAX_FILES).optional(),
+  })
+  .strict();
+
 export const HelpdeskMarkDoneSchema = HelpdeskIdSchema;
 
-export const HelpdeskForwardRequestSchema = z.object({ requestId: z.uuid() }).strict();
+export const HelpdeskForwardRequestSchema = z
+  .object({ requestId: z.uuid(), replyId: z.uuid().optional() })
+  .strict();
 
 export const HelpdeskSendReplyMailSchema = z.object({ replyId: z.uuid() }).strict();
 
@@ -100,7 +122,6 @@ export const HelpdeskNotifyReporterInAppSchema = z
     replyId: z.uuid(),
     requestId: z.uuid(),
     userId: z.uuid(),
-    authorName: z.string().max(HELPDESK_FIELD_LIMITS.name),
     locale: z.string().max(HELPDESK_FIELD_LIMITS.locale).optional(),
   })
   .strict();

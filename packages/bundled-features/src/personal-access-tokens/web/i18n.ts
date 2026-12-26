@@ -1,7 +1,7 @@
 import { ACTION_FORM_ENTITY } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fieldLabelKey, fieldOptionLabelKey } from "@cosmicdrift/kumiko-renderer/headless";
-import { PAT_FEATURE, PatHandlers } from "./web/constants.ts";
-import type { PatScopeConfig } from "./web/scopes.ts";
+import { PAT_FEATURE, PatHandlers } from "./constants.ts";
+import type { PatScopeConfig } from "./scopes.ts";
 
 const mintFieldKey = (field: string): string =>
   fieldLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, field);
@@ -16,6 +16,12 @@ export const patScopeOptionKey = (domain: string, level: "read" | "write"): stri
 export const patScopeDescriptionKey = (domain: string): string =>
   `${scopeOptionKey(domain)}:description`;
 export const PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY = "pat.create.scope.readOnly";
+
+export const patScopeLabelKey = (domain: string): string => `${scopeOptionKey(domain)}:label`;
+
+// Only registered when the app declares `summary`.
+export const patScopeSummaryKey = (domain: string, level: "read" | "write"): string =>
+  `${patScopeOptionKey(domain, level)}:summary`;
 
 // The revoke handler has no entity and no action form, so its title and field label only exist here.
 const patRevokeKey = (suffix: string): string => `${PatHandlers.revoke}:${suffix}`;
@@ -32,6 +38,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.list.col.status": { en: "Status" },
   "pat.list.col.created": { en: "Created" },
   "pat.list.col.expires": { en: "Expires" },
+  "pat.list.lastUsed.never": { en: "Never" },
   "pat.list.status.active": { en: "Active" },
   "pat.list.status.revoked": { en: "Revoked" },
   "pat.list.status.expired": { en: "Expired" },
@@ -85,40 +92,107 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.create.title": { en: "Create a new token" },
   "pat.create.submit": { en: "Create token" },
   "pat.create.description.mcp": {
-    en: "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can only do what you tick below. You can revoke it at any time.",
+    en: "A token is a secret key for an AI tool such as Claude or n8n. The tool signs in with it without knowing your password and acts in your name. You can revoke it at any time.",
   },
   "pat.create.description.api": {
-    en: "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
+    en: "A token is a secret key for a program or script. It signs in with it without knowing your password and acts in your name. You can revoke it at any time.",
   },
   "pat.create.description.both": {
-    en: "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
+    en: "A token is a secret key for an AI tool, a program or a script. It signs in with it without knowing your password and acts in your name. You can revoke it at any time.",
   },
-  "pat.create.help.name": { en: "So you recognise it later, e.g. \u201Cn8n weekly report\u201D." },
+  "pat.create.allRequired": { en: "All fields are required." },
+  "pat.create.help.name": {
+    en: "This is how you recognise it in the list later, for example the name of the program.",
+  },
   "pat.create.help.kind": {
     en: "AI tools only get approved data, without personal data.",
   },
+  "pat.create.expiresInDays.until": { en: "days, so until {date}" },
   "pat.create.help.expiresInDays": {
-    en: "After that the token stops working and you create a new one.",
+    en: "{defaultDays} days are recommended. The longer it is valid, the longer someone who gets hold of it can misuse it.",
   },
+  "pat.create.help.expiresInDays.year": { en: "For one year, enter 365." },
+  "pat.create.help.scopes": { en: "Only allow what the program really needs." },
+  "pat.create.level.none": { en: "No access" },
+  "pat.create.level.read": { en: "Read" },
+  "pat.create.level.write": { en: "Read and change" },
   "pat.create.scope.readOnly": { en: "Read only, nothing can be changed." },
+  "pat.create.noScopes": {
+    en: "Your role has no access that a token could use, so you cannot create one. Ask an administrator of your team.",
+  },
+  "pat.create.error.chooseAccess": { en: "Choose at least one access above." },
+  "pat.create.reauthNote": {
+    en: "After “Create token” you see the token only once, to copy it. If you signed in more than 5 minutes ago, you first briefly confirm that it is you.",
+  },
+
+  "pat.create.summary.title": { en: "What this token may do" },
+  "pat.create.summary.live": { en: "changes with your selection" },
+  "pat.create.summary.validUntil": { en: "valid until {date}" },
+  "pat.create.summary.noAccess.rest": { en: "No access to anything else" },
+  "pat.create.summary.noAccess.restExamples": {
+    en: "No access to anything else, for example {examples}",
+  },
+  "pat.create.summary.noAccess.areas": { en: "No access to {areas} and everything else" },
+  "pat.create.summary.noAccess.areasExamples": {
+    en: "No access to {areas} and everything else, for example {examples}",
+  },
+  "pat.create.summary.ownRights": {
+    en: "It can never do more than you. If you lose a permission, it loses it too.",
+  },
+  "pat.create.ends.title": { en: "When it stops working" },
+  "pat.create.ends.intro": {
+    en: "It is tied to your account. In these cases the program can no longer get in until a new token is entered there:",
+  },
+  "pat.create.ends.expiry": { en: "after {date}." },
+  "pat.create.ends.reminder": { en: "We remind you by e-mail {days} days before." },
+  "pat.create.ends.password": {
+    en: "when you change your password or your two-step verification",
+  },
+  "pat.create.ends.leave": {
+    en: "when you leave the team. Then someone else on the team creates a new token.",
+  },
+  "pat.create.ends.revoke": { en: "immediately when you revoke it under “My tokens”" },
 
   "pat.created.title": { en: "Token created" },
-  "pat.created.token": { en: "Your new token" },
+  "pat.created.token": { en: "New token" },
   "pat.created.hint": { en: "Copy the token now, you cannot see it again later." },
   "pat.created.help.token": {
-    en: "Treat it like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
+    en: "Treat it like a password: keep it in a password manager and share it only that way, never by e-mail or chat. You can revoke it at any time under “My tokens”.",
   },
   "pat.created.help.address": {
     en: "Enter this address and the token in your AI tool. If it asks how to sign in, choose “Bearer”.",
   },
   "pat.created.address": { en: "Address for the AI tool" },
+  "pat.created.apiAddress": { en: "API address" },
   "pat.created.validUntil": { en: "Valid until" },
+  "pat.created.next.title": { en: "What you do now" },
+  "pat.created.next.enterToken": {
+    en: "Enter the token in your program where it asks for “Token” or “API key”. You don't know where that is? Ask the person you got the program from.",
+  },
+  "pat.created.next.enterAddress": { en: "If it also asks for an address, use this one:" },
+  "pat.created.example.title": { en: "Example for developers" },
+  "pat.created.example.hint": {
+    en: "It only reads data and changes nothing. Store the token as the secret variable API_TOKEN, never in your code.",
+  },
+  "pat.created.example.command": { en: "Command (curl)" },
+  "pat.created.example.guide": { en: "Guide" },
   "pat.created.dismiss": { en: "Done" },
+  "pat.created.leave.title": { en: "Have you saved the token?" },
+  "pat.created.leave.body": {
+    en: "You have not copied it yet. If you close now, you will not see it again.",
+  },
+  "pat.created.leave.confirm": { en: "Yes, close" },
+  "pat.created.leave.back": { en: "Back to the token" },
 
-  // Field labels for the secretMint's synthesized pseudo-entity
-  // (`__action-form__`, see action-form-shim.ts) — required by the i18n
-  // boot-validator (requiredKeysFromScreen); the declarative renderer
-  // resolves these through the schema payload, not a client component's t().
+  // The mail has no button, so its text describes the way.
+  "pat.mail.expiry.subject": { en: "Your token “{name}” expires on {date}" },
+  "pat.mail.expiry.body": {
+    en: "After that the program can no longer use it. Create a new token beforehand and enter it there. If you no longer need it, you don't have to do anything.",
+  },
+  "pat.mail.expiry.path": {
+    en: "To create a new one, open “My tokens” in the app.",
+  },
+
   [mintFieldKey("name")]: { en: "Name" },
   [mintFieldKey("kind")]: { en: "What is it for?" },
   [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "api")]: {
@@ -128,21 +202,26 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "AI tools such as Claude or n8n (MCP)",
   },
   [mintFieldKey("scopes")]: { en: "What may it access?" },
-  [mintFieldKey("expiresInDays")]: { en: "Valid for (days)" },
+  [mintFieldKey("expiresInDays")]: { en: "How long is it valid?" },
 };
 
-// Per-grant-option labels for the mint form's `scopes` multiSelect. Without a write set the
-// label stands alone, otherwise it says what each level allows. `def.label` and `def.description`
-// are app-authored raw display strings (not i18n keys themselves).
+// `def.label`, `def.description` and `def.summary` are app-authored raw strings, not i18n keys.
 export function patScopeOptionTranslations(
   scopes: PatScopeConfig,
 ): Readonly<Record<string, LocalizedString>> {
   const out: Record<string, LocalizedString> = {};
   for (const [domain, def] of Object.entries(scopes)) {
     const hasWrite = def.write !== undefined && def.write.length > 0;
+    out[patScopeLabelKey(domain)] = { en: def.label };
     out[scopeOptionKey(`${domain}:read`)] = { en: hasWrite ? `${def.label} (read)` : def.label };
     if (hasWrite) {
       out[scopeOptionKey(`${domain}:write`)] = { en: `${def.label} (read and change)` };
+    }
+    if (def.summary !== undefined) {
+      out[patScopeSummaryKey(domain, "read")] = { en: def.summary.read };
+      if (hasWrite && def.summary.write !== undefined) {
+        out[patScopeSummaryKey(domain, "write")] = { en: def.summary.write };
+      }
     }
     if (def.description !== undefined) {
       out[patScopeDescriptionKey(domain)] = { en: def.description };

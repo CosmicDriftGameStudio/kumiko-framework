@@ -72,6 +72,7 @@ export const HelpdeskHandlers = {
   submit: "helpdesk:write:submit",
   report: "helpdesk:write:report",
   reply: "helpdesk:write:reply",
+  writeBack: "helpdesk:write:write-back",
   markDone: "helpdesk:write:mark-done",
   sendTest: "helpdesk:write:send-test",
   forwardRequest: "helpdesk:write:forward-request",
@@ -86,6 +87,8 @@ export const HelpdeskQueries = {
   replies: "helpdesk:query:replies",
   requestDelivery: "helpdesk:query:request-delivery",
   myRequests: "helpdesk:query:my-requests",
+  myRequest: "helpdesk:query:my-request",
+  myThread: "helpdesk:query:my-thread",
   // Entity-convention list QN: entityList screens resolve their query by this shape.
   requestList: "helpdesk:query:helpdesk-request:list",
 } as const;
@@ -94,11 +97,17 @@ export const HelpdeskScreens = {
   requestList: "helpdesk:screen:request-list",
   requestDetail: "helpdesk:screen:request-detail",
   report: "helpdesk:screen:report",
+  reportPage: "helpdesk:screen:report-page",
+  myRequest: "helpdesk:screen:my-request",
   myRequests: "helpdesk:screen:my-requests",
+  writeBack: "helpdesk:screen:write-back",
   reply: "helpdesk:screen:reply",
   replyMail: "helpdesk:screen:reply-mail",
   forwarding: "helpdesk:screen:forwarding",
 } as const;
+
+// Unqualified: the client registers its web version of the screen under this name.
+export const REPORT_PAGE_SCREEN_ID = "report-page" as const;
 
 // Files field of both upload forms (report, reply); the uploads are pending under the screen QN.
 export const HELPDESK_UPLOAD_FIELD = "fileIds" as const;
@@ -159,4 +168,6 @@ export const helpdeskIdempotencyKeys = {
   confirmation: (requestId: string) => `helpdesk:request:${requestId}:confirmation`,
   reply: (replyId: string) => `helpdesk:reply:${replyId}`,
   replyInApp: (replyId: string) => `helpdesk:reply:${replyId}:in-app`,
+  followUpAdmins: (replyId: string) => `helpdesk:reply:${replyId}:admins`,
+  followUpTelegram: (replyId: string) => `helpdesk:reply:${replyId}:telegram`,
 } as const;

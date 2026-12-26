@@ -10,8 +10,8 @@ import {
   createSystemConfig,
   defineFeature,
   type FeatureDefinition,
-  type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { registerTokenExpiryReminder } from "./expiry-reminder.job.ts";
 import { adminListPatQuery } from "./handlers/admin-list.query.ts";
 import { adminRevokePatWrite } from "./handlers/admin-revoke.write.ts";
 import { adminRevokeAllPatWrite } from "./handlers/admin-revoke-all.write.ts";
@@ -29,8 +29,8 @@ import { createPatSystemIssueHandler } from "./handlers/system-issue.write.ts";
 import { systemRekeyPatWrite } from "./handlers/system-rekey.write.ts";
 import { systemRevokePatWrite } from "./handlers/system-revoke.write.ts";
 import { systemUnrevokedIdsPatQuery } from "./handlers/system-unrevoked-ids.query.ts";
-import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "./i18n.ts";
 import { validateMcpKindMatchesServer } from "./kinds-check.ts";
+import type { PatFeatureExports, PersonalAccessTokensOptions } from "./options.ts";
 import { PAT_REVOKED_EVENT_SHORT, patRevokedSchema } from "./pat-revoked-event.ts";
 import {
   PAT_ISSUED_EVENT_SHORT,
@@ -42,7 +42,7 @@ import { createPatResolver } from "./resolver.ts";
 import { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
 import { apiTokenEntity } from "./schema/api-token.ts";
 import { validateScopeEventContracts } from "./scope-events-check.ts";
-import { createPatMintScreen, patAdminListScreen, patListScreen } from "./screens.ts";
+import { createPatCreateScreen, patAdminListScreen, patListScreen } from "./screens.ts";
 import {
   DEFAULT_MCP_TOKEN_MAX_DAYS,
   DEFAULT_MCP_TOKENS_PER_USER,
@@ -52,42 +52,8 @@ import {
   PAT_DEFAULT_KINDS,
   PAT_DEFAULT_RATE_LIMIT,
   PAT_FEATURE,
-  type PatKind,
-  type PatRateLimit,
 } from "./web/constants.ts";
-import type { PatScopeConfig } from "./web/scopes.ts";
-
-export type PersonalAccessTokensOptions = {
-  // The scopes this deployment offers. Each is a named bundle of QN globs a PAT
-  // may be granted (a scope can span features). Closed over by available-scopes
-  // (UI list) and exported so run-prod-app can build the resolver from the same
-  // single source.
-  readonly scopes: PatScopeConfig;
-  // Per-token request rate limit for PAT-authenticated calls. Defaults to
-  // PAT_DEFAULT_RATE_LIMIT (120/60s). run-prod-app builds the limiter from this.
-  readonly rateLimit?: PatRateLimit;
-  /** Make the whole feature tier-gatable via the tier-engine. Use
-   *  { default: false } for fail-closed gating (feature off until a tier grants
-   *  it). Omit to keep PAT always-on (default). */
-  readonly toggleable?: { readonly default: boolean };
-  /** Screen (same-feature id or `<feature>:screen:<id>`, must not be gated itself)
-   *  shown in place of the token screens when the tenant's tier excludes the
-   *  feature, e.g. an upgrade notice. Default: the standard "unavailable" notice. */
-  readonly lockedFallbackScreen?: string;
-  /** Description (i18n key) and slots rendered on the token list screen, e.g. an
-   *  explanatory text or a header component above the list. Default: neither. */
-  readonly listScreen?: Pick<ProjectionListScreenDefinition, "description" | "slots">;
-  /** Token kinds this app offers, default `["api"]`. Boot requires `"mcp"` here exactly when
-   *  `mcp-server` is mounted. The first is preselected in the form; a single kind hides the choice. Create refuses other kinds and the resolver rejects stored
-   *  tokens of other kinds. An `api` token reads over `/api/query` past the MCP protections
-   *  (risk filter, PII stripping, token access log, row budget, 90-day limit). */
-  readonly kinds?: readonly PatKind[];
-};
-
-export type PatFeatureExports = {
-  readonly rateLimit: PatRateLimit;
-  readonly scopes: PatScopeConfig;
-};
+import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "./web/i18n.ts";
 
 // Personal Access Tokens — long-lived, revocable bearer credentials for the
 // HTTP API. Like `sessions`, the hot-path resolver is NOT a handler: it runs on
@@ -194,7 +160,9 @@ export function createPersonalAccessTokensFeature(
     r.bootCheck(({ features }) => validateMcpKindMatchesServer(kinds, features));
 
     const handlers = {
-      create: r.writeHandler(createPatCreateHandler({ kinds })),
+      create: r.writeHandler(
+        createPatCreateHandler({ kinds, apiOrigin: options.createScreen?.apiOrigin }),
+      ),
       revoke: r.writeHandler(revokePatWrite),
       revokeForUser: r.writeHandler(revokePatForUserWrite),
       adminRevokeAll: r.writeHandler(adminRevokeAllPatWrite),
@@ -206,7 +174,9 @@ export function createPersonalAccessTokensFeature(
     };
     const queries = {
       mine: r.queryHandler(listPatQuery),
-      createForm: r.queryHandler(createPatCreateFormQuery(kinds)),
+      createForm: r.queryHandler(
+        createPatCreateFormQuery({ kinds, scopes, createScreen: options.createScreen }),
+      ),
       adminList: r.queryHandler(adminListPatQuery),
       availability: r.queryHandler(availabilityQuery),
       availableScopes: r.queryHandler(buildAvailableScopesQuery(scopes)),
@@ -215,7 +185,7 @@ export function createPersonalAccessTokensFeature(
       systemFindByRawToken: r.queryHandler(systemFindByRawTokenPatQuery),
     };
 
-    // Declarative screens — list-with-revoke + mint-with-reveal. The app
+    // Declarative screens — list-with-revoke + create. The app
     // places `patListScreen` via r.nav in its logged-in settings area.
     const lockedFallback =
       options.lockedFallbackScreen === undefined ? {} : { fallback: options.lockedFallbackScreen };
@@ -228,7 +198,7 @@ export function createPersonalAccessTokensFeature(
       ...(slots === undefined ? {} : { slots }),
       ...lockedFallback,
     });
-    r.screen({ ...createPatMintScreen(scopes, kinds), ...lockedFallback });
+    r.screen({ ...createPatCreateScreen(kinds), ...lockedFallback });
     r.screen({
       ...patAdminListScreen,
       ...lockedFallback,
@@ -241,6 +211,7 @@ export function createPersonalAccessTokensFeature(
       order: 40,
       adminArea: "tenant",
     });
+    registerTokenExpiryReminder(r, kinds);
     r.translations({ keys: { ...PAT_FEATURE_I18N, ...patScopeOptionTranslations(scopes) } });
 
     // rateLimit flows into feature.exports so run-prod-app builds the

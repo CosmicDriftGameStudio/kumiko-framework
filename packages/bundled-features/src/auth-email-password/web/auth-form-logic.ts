@@ -1,18 +1,8 @@
 // Pure form helpers shared by auth screens. Extracted so unit tests can
 // pin password / rate-limit / redirect rules without mounting React.
 
-export type PasswordPairIssue = "too_short" | "mismatch";
-
-/** Client-side password + confirm check before calling signup/reset APIs. */
-export function passwordPairIssue(
-  password: string,
-  confirmPassword: string,
-  minLength = 8,
-): PasswordPairIssue | null {
-  if (password.length < minLength) return "too_short";
-  if (password !== confirmPassword) return "mismatch";
-  return null;
-}
+/** Mirrors the minimum of the server's passwordSchema. */
+export const PASSWORD_MIN_LENGTH = 8;
 
 /** Maps server `retryAfterSeconds` to whole minutes for i18n interpolation. */
 export function retryAfterMinutes(retryAfterSeconds?: number): number | undefined {

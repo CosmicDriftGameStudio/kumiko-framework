@@ -84,24 +84,6 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
   return buildFacetCluster({ ...props, resetAll: m.resetAll });
 }
 
-// Only the outer table: its sub-tables have nothing to unfold.
-function expandAllOf(m: DataTableModel): ReactNode {
-  const { arrange, onExpandedRowsChange, expandedRowIds, expansion, rows } = m;
-  if (arrange?.parentId !== null || expansion === undefined) return null;
-  if (onExpandedRowsChange === undefined || rows.length === 0) return null;
-  const allExpanded = rows.every((row) => expandedRowIds?.has(row.id) === true);
-  const key = allExpanded ? "kumiko.list.row.collapse-all" : "kumiko.list.row.expand-all";
-  return (
-    <UiButton
-      type="button"
-      variant="outline"
-      onClick={() => onExpandedRowsChange(new Set(allExpanded ? [] : rows.map((row) => row.id)))}
-    >
-      {m.tableTranslate?.(key) ?? (allExpanded ? "Collapse all" : "Expand all")}
-    </UiButton>
-  );
-}
-
 export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): boolean {
   return (
     m.toolbarStart !== undefined ||
@@ -109,7 +91,6 @@ export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): b
     hasBehindFilterFacets(m) ||
     buildNarrowParamChips(m) !== undefined ||
     hasVisibleSortOptions(m) ||
-    expandAllOf(m) !== null ||
     toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m), m.toolbarNotice)
   );
 }
@@ -137,11 +118,7 @@ function renderToolbarStart(m: DataTableModel, toolbarStart: ReactNode): ReactNo
     <div
       className={cn(
         m.fillsHeight
-          ? cn(
-              "relative w-full md:w-[300px] [&_input]:border-border-strong [&_input]:pl-8 [&_input]:max-md:h-11",
-              // Next to the expand button the search would have no room for its own placeholder.
-              expandAllOf(m) === null && "max-md:flex-1",
-            )
+          ? "relative w-full max-md:flex-1 md:w-[300px] [&_input]:border-border-strong [&_input]:pl-8 [&_input]:max-md:h-11"
           : cn("flex-1 min-w-48 max-w-sm", hasBehindFilterFacets(m) && "max-sm:max-w-none"),
       )}
     >
@@ -187,7 +164,6 @@ export function toolbarMergesDescription(m: DataTableModel, facetCluster: ReactN
     m.toolbarDescription !== undefined &&
     m.toolbarStart === undefined &&
     facetCluster === undefined &&
-    expandAllOf(m) === null &&
     toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m), m.toolbarNotice)
   );
 }
@@ -274,7 +250,6 @@ export function renderToolbar(m: DataTableModel, facetCluster: ReactNode): React
     >
       {mergesDescription && renderToolbarDescription(m, true, true)}
       {toolbarStart !== undefined && renderToolbarStart(m, toolbarStart)}
-      {expandAllOf(m)}
       {renderFacetArea(m, facetCluster)}
       {renderSortOptions(m)}
       <ToolbarEndCluster

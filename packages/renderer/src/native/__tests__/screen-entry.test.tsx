@@ -33,6 +33,23 @@ const schema: FeatureSchema = {
       access: { roles: ["admin"] },
       layout: { sections: [{ title: "Contact", fields: ["email"] }] },
     },
+    { id: "report", type: "custom", renderer: { react: { __component: "Report" } } },
+    {
+      id: "reports",
+      type: "projectionList",
+      query: "tasks:query:report:list",
+      columns: ["title"],
+      rowActions: [
+        {
+          id: "open",
+          label: "Open",
+          kind: "navigate",
+          screen: "tasks:screen:report",
+          rowClick: true,
+        },
+        { id: "archive", label: "Archive", kind: "writeHandler", handler: "tasks:write:archive" },
+      ],
+    },
   ],
 };
 
@@ -82,6 +99,16 @@ describe("rowLink of a projection list: a tap anywhere on the row", () => {
     const navigations = openEntry({ screenId: "deadlines" }, { rows, nextCursor: null });
     await userEvent.click(await screen.findByText(title));
     expect(navigations).toEqual(opened);
+  });
+});
+
+describe("rowClick to a hand-built page", () => {
+  test("a tap opens that page at once, not a page drawn from the row", async () => {
+    const rows = [{ id: "r1", title: "Weekly report" }];
+    const navigations = openEntry({ screenId: "reports" }, { rows, nextCursor: null });
+    await userEvent.click(await screen.findByText("Weekly report"));
+    // Row actions hand over the declared name; the stack shortens it (navigation.tsx).
+    expect(navigations).toMatchObject([{ screenId: "tasks:screen:report" }]);
   });
 });
 

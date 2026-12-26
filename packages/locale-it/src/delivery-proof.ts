@@ -3,6 +3,11 @@
 
 export const deliveryProofIt: Readonly<Record<string, string>> = {
   "screen:delivery-proof-detail.title": "Prova del messaggio",
+  "delivery.proof.back": "Torna all'elenco",
+  "delivery.proof.result.bounced": "L'e-mail è tornata indietro",
+  "delivery.proof.result.notSent": "L'e-mail non è stata inviata",
+  "delivery.proof.result.sent": "L'e-mail è stata inviata e finora non è tornata indietro",
+  "delivery.proof.result.waiting": "L'e-mail è in attesa di invio",
   "delivery.proof.subline": "E-mail a {name}, {when}",
   "delivery.proof.section.send": "Prova di invio",
   "delivery.proof.section.known": "Cosa sappiamo",

@@ -191,7 +191,9 @@ function walkNested(
       current = zodDef(current)?.element;
       continue;
     }
-    current = zodDef(current)?.innerType;
+    const def = zodDef(current);
+    // `z.preprocess` keeps the readable side in `out`, a trailing `.transform()` in `in`.
+    current = def?.innerType ?? (def?.out instanceof z.ZodTransform ? def.in : def?.out);
   }
 }
 

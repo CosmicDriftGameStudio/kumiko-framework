@@ -47,7 +47,46 @@ function tableWith(called: string[], withActions = true): DataTableProps {
   return { columns: LEASE_COLUMNS, rows: ROWS, rowActions: withActions ? actions : [] };
 }
 
+describe("Android row with a labelled button", () => {
+  test("the button takes its own line under the text instead of squeezing it", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={ROWS.slice(0, 1)}
+        rowActions={[{ id: "check-in", label: "Check in", display: "button", onTrigger: () => {} }]}
+      />,
+    );
+    const button = screen.getByTestId("row-l1-button-check-in");
+    const line = button.closest('[data-testid="row-l1"]') as HTMLElement;
+    expect(getComputedStyle(line).flexWrap).toBe("wrap");
+    const ownLine = Array.from(line.children).find((child) => child.contains(button));
+    expect(getComputedStyle(ownLine as HTMLElement).width).toBe("100%");
+    // Without a minimum the opener starts at width zero, shares the line with the button and hides the text.
+    expect(getComputedStyle(line.children[0] as HTMLElement).minWidth).toBe("60%");
+  });
+});
+
 describe("Android row menu behind the vertical dots", () => {
+  test("a row whose only action is its button shows no dots", () => {
+    const checkIn = { id: "check-in", label: "Check in", display: "button" as const };
+    const table = { columns: LEASE_COLUMNS, rows: ROWS.slice(0, 1) };
+    const { unmount } = render(
+      <NativeDataTable {...table} rowActions={[{ ...checkIn, onTrigger: () => {} }]} />,
+    );
+    expect(screen.queryByTestId("row-l1-menu")).toBeNull();
+    unmount();
+    render(
+      <NativeDataTable
+        {...table}
+        rowActions={[
+          { ...checkIn, onTrigger: () => {} },
+          { id: "edit", label: "Edit", onTrigger: () => {} },
+        ]}
+      />,
+    );
+    screen.getByTestId("row-l1-menu");
+  });
+
   test("a row with a detail page shows the dots; a tap opens the three actions, an entry runs its action", () => {
     const called: string[] = [];
     const opened: string[] = [];
@@ -73,7 +112,10 @@ describe("Android row menu behind the vertical dots", () => {
         <NativeDataTable
           columns={LEASE_COLUMNS}
           rows={ROWS.slice(0, 1)}
-          rowActions={[{ id: "check-in", label: "Check in", display: "button", onTrigger }]}
+          rowActions={[
+            { id: "check-in", label: "Check in", display: "button", onTrigger },
+            { id: "edit", label: "Edit", onTrigger: () => {} },
+          ]}
         />
       </RowDetailContext>,
     );

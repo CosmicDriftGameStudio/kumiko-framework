@@ -20,7 +20,8 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { formatMoney } from "@cosmicdrift/kumiko-renderer/headless";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { pickLabel } from "@cosmicdrift/kumiko-types/pick-label";
+import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useRef, useState } from "react";
 import { CustomFieldsHandlers, CustomFieldsQueries } from "./constants.ts";
 
@@ -199,14 +200,14 @@ export function CustomFieldsFormSection({
     });
 
   return (
-    <FillContainer testId="custom-fields-form-section">
+    <FillContainer testId="custom-fields-form-section" className="flex flex-col gap-4">
       {matchingFields.map((field) => {
         const staleMoney = staleMoneyOf(field, initialValues?.[field.fieldKey]);
         return (
           <Field
             key={field.id}
             id={`custom-field-${field.fieldKey}`}
-            label={field.fieldKey}
+            label={labelOf(field, appLocale)}
             required={field.required}
             {...(staleMoney !== null && {
               description: t("custom-fields.form.moneyStoredInOtherCurrency", {
@@ -328,6 +329,23 @@ function declaredCurrencyOf(serializedField: string | undefined): string | undef
   } catch {
     // skip: an unparseable definition falls back like one without a currency
     return undefined;
+  }
+}
+
+function labelOf(field: FieldDefinitionRow, locale: string): string {
+  if (field.serializedField === undefined) return field.fieldKey;
+  try {
+    const labels = propertyOf(JSON.parse(field.serializedField), "label");
+    if (!isPlainObject(labels)) return field.fieldKey;
+    const texts = Object.fromEntries(
+      Object.entries(labels).flatMap(([key, text]) =>
+        typeof text === "string" ? [[key, text]] : [],
+      ),
+    );
+    return pickLabel(texts, locale) ?? field.fieldKey;
+  } catch {
+    // skip: an unparseable definition falls back to the key
+    return field.fieldKey;
   }
 }
 

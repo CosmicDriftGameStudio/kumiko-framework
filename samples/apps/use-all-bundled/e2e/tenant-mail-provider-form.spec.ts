@@ -23,12 +23,12 @@ test("TenantAdmin stores provider, SMTP settings and password with one save", as
   const providerChoice = page.getByRole("radiogroup", { name: "Send via" });
   await expect(providerChoice.getByRole("radio")).toHaveCount(2);
   await expect(
-    providerChoice.getByRole("radio", { name: "Platform sending (default)" }),
+    providerChoice.getByRole("radio", { name: "Through this service (default)" }),
   ).toBeChecked();
   await expect(page.getByText("Test inbox (in memory)")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Server address", exact: true })).toHaveCount(0);
 
-  await providerChoice.getByRole("radio", { name: "Own SMTP server" }).click();
+  await providerChoice.getByRole("radio", { name: "Through your own mail server" }).click();
   await page
     .getByRole("textbox", { name: "Server address", exact: true })
     .fill("smtp.postmarkapp.com");
@@ -58,7 +58,9 @@ test("TenantAdmin stores provider, SMTP settings and password with one save", as
   await expect(passwordField).toHaveValue("");
   await expect(passwordField).toHaveAttribute("placeholder", "Set — leave empty to keep it");
 
-  await expect(providerChoice.getByRole("radio", { name: "Own SMTP server" })).toBeChecked();
+  await expect(
+    providerChoice.getByRole("radio", { name: "Through your own mail server" }),
+  ).toBeChecked();
 
   await captureScreenshot(page, "e2e-tenant-mail-provider-form/saved");
 });
@@ -74,12 +76,12 @@ test("TenantAdmin can go back to the platform default, which hides the SMTP fiel
 
   const providerChoice = page.getByRole("radiogroup", { name: "Send via" });
   const serverAddress = page.getByRole("textbox", { name: "Server address", exact: true });
-  await providerChoice.getByRole("radio", { name: "Own SMTP server" }).click();
+  await providerChoice.getByRole("radio", { name: "Through your own mail server" }).click();
   await serverAddress.fill("smtp.postmarkapp.com");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
 
-  await providerChoice.getByRole("radio", { name: "Platform sending (default)" }).click();
+  await providerChoice.getByRole("radio", { name: "Through this service (default)" }).click();
   await expect(serverAddress).toHaveCount(0);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("No unsaved changes")).toBeVisible();
@@ -88,7 +90,7 @@ test("TenantAdmin can go back to the platform default, which hides the SMTP fiel
   await expect(
     page
       .getByRole("radiogroup", { name: "Send via" })
-      .getByRole("radio", { name: "Platform sending (default)" }),
+      .getByRole("radio", { name: "Through this service (default)" }),
   ).toBeChecked();
   await expect(serverAddress).toHaveCount(0);
 });
@@ -104,11 +106,11 @@ test("German tenant mail screen renders as a standard settings form", async ({
   await page.goto(MAIL_SETTINGS_PATH);
   const providerChoice = page.getByRole("radiogroup", { name: "Versand über" });
   await expect(
-    providerChoice.getByRole("radio", { name: "Plattform-Versand (Standard)" }),
+    providerChoice.getByRole("radio", { name: "Über diesen Dienst (Standard)" }),
   ).toBeVisible();
   await captureScreenshot(page, "e2e-tenant-mail-provider-form/de-desktop");
 
-  await providerChoice.getByRole("radio", { name: "Eigener SMTP-Server" }).click();
+  await providerChoice.getByRole("radio", { name: "Über deinen eigenen Mailserver" }).click();
   await expect(page.getByRole("textbox", { name: "Serveradresse", exact: true })).toBeVisible();
   await captureScreenshot(page, "e2e-tenant-mail-provider-form/de-desktop-smtp");
 });

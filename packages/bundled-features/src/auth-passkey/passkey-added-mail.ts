@@ -10,16 +10,19 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { mailT, registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
-import { isValidIanaTimeZone } from "@cosmicdrift/kumiko-framework/time";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   buildLoginCodeMailBody,
   createMailLocaleTemplates,
   formatLoginCodeValidFor,
+  formatMailWhen,
   groupMailCode,
+  mailAccountLine,
+  mailAccountSecurityButton,
   mailHeading,
   mailParagraph,
   resolveHandlerMailLocale,
+  SECURITY_MAIL_VARIABLES,
 } from "../shared/index.ts";
 import { AUTH_PASSKEY_FEATURE } from "./web/constants.ts";
 
@@ -42,6 +45,7 @@ export const PASSKEY_ADDED_MAIL_VARIABLES: TemplateVariables = {
   addedAt: templateVariable.text({ required: true }),
   hasPassword: templateVariable.text(),
   noPassword: templateVariable.text(),
+  ...SECURITY_MAIL_VARIABLES,
 };
 
 const ADDED_SUBJECT_KEY = "auth.passkey.mail.added.subject";
@@ -87,11 +91,13 @@ const templates = createMailLocaleTemplates({
           mailParagraph(
             mailT(locale, "auth.passkey.mail.added.intro", { passkeyName: "{passkeyName}" }),
           ),
+          mailAccountLine(locale),
           mailParagraph(mailT(locale, "auth.passkey.mail.added.when", { addedAt: "{addedAt}" })),
           mailParagraph(mailT(locale, "auth.passkey.mail.added.ignore"), { showIf: "hasPassword" }),
           mailParagraph(mailT(locale, "auth.passkey.mail.added.ignoreNoPassword"), {
             showIf: "noPassword",
           }),
+          mailAccountSecurityButton(locale),
         ].join("")
       : buildLoginCodeMailBody({
           title: mailT(locale, CODE_TITLE_KEY),
@@ -99,36 +105,15 @@ const templates = createMailLocaleTemplates({
           intro: mailT(locale, "auth.passkey.mail.code.intro"),
           expiry: mailT(locale, "auth.passkey.mail.code.expiry", { validFor: "{validFor}" }),
           ignore: mailT(locale, "auth.passkey.mail.code.ignore"),
+          account: mailT(locale, "mail.account", { email: "{accountEmail}" }),
         }),
 });
 
 export const passkeyAddedLocalizedTemplate = templates.localizedTemplate("added");
 export const passkeyCodeLocalizedTemplate = templates.localizedTemplate("code");
 
-// The account's own time zone when it stored one, else UTC; the zone name is always shown.
-function formatAddedAt(locale: string, timeZone: string | null | undefined): string {
-  const options: Intl.DateTimeFormatOptions = {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone:
-      timeZone !== null && timeZone !== undefined && isValidIanaTimeZone(timeZone)
-        ? timeZone
-        : "UTC",
-    timeZoneName: "short",
-  };
-  const now = Temporal.Now.instant().epochMilliseconds;
-  try {
-    return new Intl.DateTimeFormat(locale, options).format(now);
-  } catch {
-    return new Intl.DateTimeFormat("en", options).format(now);
-  }
-}
-
 export async function sendPasskeyAddedMail(
-  ctx: Pick<HandlerContext, "notify" | "locale">,
+  ctx: Pick<HandlerContext, "notify" | "locale" | "accountSecurityUrl">,
   params: {
     readonly email: string;
     readonly passkeyName: string;
@@ -146,7 +131,9 @@ export async function sendPasskeyAddedMail(
     route: { email: params.email },
     data: {
       passkeyName: params.passkeyName,
-      addedAt: formatAddedAt(locale, params.timeZone),
+      addedAt: formatMailWhen(Temporal.Now.instant(), locale, params.timeZone ?? "UTC"),
+      accountEmail: params.email,
+      ...(ctx.accountSecurityUrl && { accountSecurityUrl: ctx.accountSecurityUrl }),
       ...(params.hasPassword ? { hasPassword: "yes" } : { noPassword: "yes" }),
     },
     locale,
@@ -166,6 +153,7 @@ export async function sendPasskeyConfirmCode(
     route: { email: params.email },
     data: {
       code: params.code,
+      accountEmail: params.email,
       codeGrouped: groupMailCode(params.code),
       validFor: formatLoginCodeValidFor(locale),
     },

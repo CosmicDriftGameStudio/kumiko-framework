@@ -29,6 +29,7 @@ import {
   FieldChromeContext,
   FieldFocusRefContext,
   FieldLabelContext,
+  FieldPresenceContext,
   type FieldShape,
   GroupToggleLookContext,
 } from "./field-context.ts";
@@ -71,7 +72,6 @@ const fieldStyles = createThemedStyles((colors) => {
     label: { fontSize: STACKED_LABEL_SIZE, color: colors.foreground, ...font },
     labelError: { color: colors.destructive },
     required: { fontSize: STACKED_LABEL_SIZE, color: colors.destructive, ...font },
-    changed: { fontSize: 12, color: colors.statusActive, ...font },
     areaLabel: { paddingHorizontal: 16, paddingTop: 10 },
     labelSecondary: { color: colors.mutedForeground },
     // The same look as the title of a section, so a checkbox group reads as one.
@@ -102,9 +102,6 @@ const fieldStyles = createThemedStyles((colors) => {
     // M3 supporting text: bodySmall, 4dp under the outline.
     defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
     fieldOutlined: { gap: 4 },
-    supportingRow: { flexDirection: "row", alignItems: "flex-start" },
-    supportingText: { flex: 1 },
-    changedOutlined: { paddingHorizontal: 16 },
     groupHeader: { paddingHorizontal: 16 },
     statusPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: "auto" },
     statusText: { fontSize: 12, fontWeight: "500", ...font },
@@ -138,7 +135,9 @@ type ShapeInputs = Pick<
 type ControlProps = {
   readonly kind?: unknown;
   readonly display?: unknown;
-  readonly field?: { readonly display?: unknown };
+  readonly field?: { readonly display?: unknown; readonly readOnly?: boolean };
+  readonly disabled?: boolean;
+  readonly readOnly?: boolean;
 };
 
 // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -175,7 +174,6 @@ function hasNoteBelow(field: Pick<FieldProps, "fieldAppendix" | "appendixPlaceme
 }
 
 // Only a bare Input without label extras draws its own row; everything else stays stacked.
-// The "changed" marker is no extra: the row shows it beside the name, so editing a line never changes its form.
 function shapeOf(field: ShapeInputs): FieldShape | undefined {
   const hasExtras =
     isRenderedNode(field.labelAppendix) ||
@@ -197,6 +195,16 @@ function shapeOf(field: ShapeInputs): FieldShape | undefined {
   }
   if (kind === "select" && display === "radio") return "cards";
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
+}
+
+// A required mark on a value nobody can change only asks for something that cannot be done.
+function asksForInput(field: Pick<FieldProps, "required" | "children">): boolean {
+  if (field.required !== true) return false;
+  // A read-only reference shows its record's name through a component that is no control.
+  const control = findControl(field.children) ?? flattenChildren(field.children)[0];
+  if (!isValidElement<ControlProps>(control)) return true;
+  const { disabled, readOnly, field: queried } = control.props;
+  return disabled !== true && readOnly !== true && queried?.readOnly !== true;
 }
 
 /** Under a group of rows: every row's errors first, then every row's hint, each as its own paragraph. */
@@ -251,26 +259,6 @@ function partTestId(field: Pick<FieldProps, "testId">, part: string): string | u
   return field.testId === undefined ? undefined : `${field.testId}-${part}`;
 }
 
-function ChangedMarker({
-  field,
-  outlined = false,
-}: {
-  readonly field: FieldProps;
-  readonly outlined?: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(fieldStyles);
-  const t = useTranslation();
-  if (field.changed !== true) return null;
-  return (
-    <Text
-      testID={partTestId(field, "changed")}
-      style={[styles.changed, outlined && styles.changedOutlined]}
-    >
-      {t("kumiko.form.changed")}
-    </Text>
-  );
-}
-
 function FieldLabelRow({
   field,
   shape,
@@ -304,8 +292,7 @@ function FieldLabelRow({
         {field.label}
       </Text>
       {/* A multi-line input says "Required" itself, as its placeholder. */}
-      {field.required === true && shape !== "area" && <Text style={styles.required}>*</Text>}
-      <ChangedMarker field={field} />
+      {asksForInput(field) && shape !== "area" && <Text style={styles.required}>*</Text>}
       {field.labelAppendix}
       {status !== undefined && (
         <View
@@ -329,10 +316,9 @@ function chromeOf(
     shape,
     label: field.label,
     labelId: `${field.id}-label`,
-    required: field.required === true,
+    required: asksForInput(field),
     hasError: state.hasError,
     ...(state.outlined && { outlined: true }),
-    ...(field.changed === true && { changed: { testId: partTestId(field, "changed") } }),
   };
 }
 
@@ -415,7 +401,7 @@ function FieldBody({
   const styles = useThemedStyles(fieldStyles);
   const t = useTranslation();
   if (shape !== undefined) {
-    // A multi-line input has no name row: its small name sits above the text, with the changed marker.
+    // A multi-line input has no name row: its small name sits above the text.
     return (
       <>
         {shape === "area" && !outlined && labelElement !== null && (
@@ -496,20 +482,13 @@ function NotesBelow({
       </>
     );
   }
-  // M3 supporting text: an error replaces description and default hint, the changed marker stays on the right.
+  // M3 supporting text: an error replaces description and default hint.
   // Any other appendix (an own config override with its reset) must survive the error.
-  const supporting = (
+  return (
     <>
       {hasError ? errors : description}
       {hasError && appendixIsDefaultNote ? null : note}
     </>
-  );
-  if (field.changed !== true) return supporting;
-  return (
-    <View style={styles.supportingRow}>
-      <View style={styles.supportingText}>{supporting}</View>
-      <ChangedMarker field={field} outlined />
-    </View>
   );
 }
 
@@ -554,24 +533,28 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
   const props: FieldProps =
     defaultNote === undefined
       ? fieldProps
-      : {
-          ...fieldProps,
-          fieldAppendix: (
-            <Text
-              testID="config-cascade-default"
-              style={
-                isOutlinedOnAndroid(shapeOf(fieldProps), fieldProps.children)
-                  ? styles.defaultNoteOutlined
-                  : styles.defaultNote
-              }
-            >
-              {defaultNote}
-            </Text>
-          ),
-        };
+      : defaultNote === null
+        ? { ...fieldProps, fieldAppendix: undefined }
+        : {
+            ...fieldProps,
+            fieldAppendix: (
+              <Text
+                testID="config-cascade-default"
+                style={
+                  isOutlinedOnAndroid(shapeOf(fieldProps), fieldProps.children)
+                    ? styles.defaultNoteOutlined
+                    : styles.defaultNote
+                }
+              >
+                {defaultNote}
+              </Text>
+            ),
+          };
   const { id, label, issues, testId } = props;
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
+  const reportField = useContext(FieldPresenceContext);
+  useLayoutEffect(() => reportField?.(), [reportField]);
   const outlined = isOutlinedOnAndroid(shape, props.children);
   const groupRef = useErrorRegistration(id, hasError);
   const controlFocus = useRef<(() => void) | null>(null);

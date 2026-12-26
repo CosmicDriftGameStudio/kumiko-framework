@@ -24,6 +24,25 @@ describe("typeLabel", () => {
   });
 });
 
+test("a list of objects is followed by the fields of one entry", () => {
+  const schema = z.object({
+    states: z.array(z.object({ id: z.uuid(), state: z.enum(["up", "down"]).optional() })),
+    tags: z.array(z.string()),
+  });
+  expect(
+    fieldRows(z.toJSONSchema(schema, { io: "input" })).map(({ name, type, required }) => [
+      name,
+      type,
+      required,
+    ]),
+  ).toEqual([
+    ["states", "array of object", true],
+    ["states[].id", "string (uuid)", true],
+    ["states[].state", '"up" | "down"', false],
+    ["tags", "array of string", true],
+  ]);
+});
+
 describe("fields a handler excludes", () => {
   const schema = z.object({
     id: z.string(),

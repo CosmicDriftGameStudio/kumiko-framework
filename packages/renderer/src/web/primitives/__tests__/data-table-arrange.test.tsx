@@ -71,7 +71,7 @@ describe("DataTable arranging rows", () => {
     dragTo(grip, 60, 5);
     expect(screen.getByTestId("row-r1").getAttribute("data-arrange-line")).toBe("top");
     expect(screen.getByTestId("row-r2").getAttribute("data-arrange-dragged")).toBe("true");
-    expect(screen.getByRole("status").parentElement?.style.top).toBe("17px");
+    expect(screen.getByRole("status").parentElement?.style.top).toBe("5px");
     expect(move).not.toHaveBeenCalled();
 
     fireEvent.pointerUp(grip, { pointerId: 1, clientY: 5 });
@@ -204,16 +204,14 @@ describe("DataTable arranging rows", () => {
     },
   );
 
-  test("the toolbar unfolds every row at once", () => {
-    const onExpandedRowsChange = mock();
+  test("rows unfold one by one, the toolbar has no button for all of them", () => {
     renderArranged({
       expandedRowIds: new Set<string>(),
       onToggleRowExpanded: () => {},
-      onExpandedRowsChange,
+      onExpandedRowsChange: () => {},
       renderExpandedRow: () => null,
     });
-    fireEvent.click(screen.getByRole("button", { name: /expand.all/i }));
-    expect(onExpandedRowsChange).toHaveBeenCalledWith(new Set(["r1", "r2"]));
+    expect(screen.queryByRole("button", { name: /expand.all/i })).toBeNull();
   });
 
   test("phone cards carry the grip too", () => {

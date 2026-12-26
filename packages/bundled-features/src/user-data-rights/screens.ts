@@ -95,25 +95,25 @@ export const downloadAttemptListScreen: EntityListScreenDefinition = {
 export const PRIVACY_CENTER_TRANSLATIONS = {
   "userDataRights.privacyCenter.field.status": { en: "Account status" },
   "userDataRights.privacyCenter.field.gracePeriodEnd": { en: "Scheduled deletion date" },
-  "userDataRights.privacyCenter.export.title": { en: "Export your data (Art. 20)" },
-  "userDataRights.privacyCenter.restriction.title": { en: "Restrict processing (Art. 18)" },
+  "userDataRights.privacyCenter.export.title": { en: "Take your data" },
+  "userDataRights.privacyCenter.restriction.title": { en: "Freeze your account" },
   "userDataRights.privacyCenter.restriction.explainer": {
-    en: "Freeze your account: processing of your data is paused and you are signed out. Lifting the restriction afterwards is only possible via support.",
+    en: "For a break, without deleting anything: you are signed out and cannot sign in again until support unlocks your account. What you share with others keeps running.",
   },
-  "userDataRights.privacyCenter.restriction.restrict": { en: "Restrict account" },
-  "userDataRights.privacyCenter.restriction.dialogTitle": { en: "Restrict your account?" },
+  "userDataRights.privacyCenter.restriction.restrict": { en: "Freeze account" },
+  "userDataRights.privacyCenter.restriction.dialogTitle": { en: "Freeze your account?" },
   "userDataRights.privacyCenter.restriction.dialogDescription": {
-    en: "You will be signed out immediately and cannot sign in again until support lifts the restriction.",
+    en: "Nothing is deleted. You are signed out immediately and cannot sign in again until support unlocks your account. What you share with others keeps running.",
   },
-  "userDataRights.privacyCenter.deletion.title": { en: "Delete account (Art. 17)" },
+  "userDataRights.privacyCenter.deletion.title": { en: "Delete account" },
   "userDataRights.privacyCenter.deletion.explainer": {
-    en: "Request deletion of your account. Until the grace period ends you can cancel the deletion.",
+    en: "Your account is deleted after a grace period; until then you can cancel. Deleted: your name, email address, password and content that only ever belonged to you. Kept: what you share with others. A paid subscription is not cancelled by this.",
   },
   "userDataRights.privacyCenter.deletion.delete": { en: "Delete account" },
   "userDataRights.privacyCenter.deletion.cancel": { en: "Cancel deletion" },
   "userDataRights.privacyCenter.deletion.dialogTitle": { en: "Delete your account?" },
   "userDataRights.privacyCenter.deletion.dialogDescription": {
-    en: "Confirming starts the deletion grace period. You can cancel the deletion until it ends.",
+    en: "Your account is deleted after a grace period; until then you can cancel. Deleted: your name, email address, password and content that only ever belonged to you. Kept: what you share with others. A paid subscription is not cancelled by this. We send you an email that tells you how to cancel.",
   },
 };
 
@@ -163,6 +163,8 @@ export function privacyCenterScreen(showDeletion: boolean): ProjectionDetailScre
             {
               field: "status",
               renderer: { format: "enumOption", keyPrefix: STATUS_OPTION_KEY_PREFIX },
+              // "Active" is the normal case and says nothing.
+              visible: { field: "status", ne: "active" },
             },
           ],
           actions: [
@@ -173,7 +175,6 @@ export function privacyCenterScreen(showDeletion: boolean): ProjectionDetailScre
               handler: UserDataRightsHandlers.restrictAccount,
               confirm: i18nKey("userDataRights.privacyCenter.restriction.dialogDescription"),
               visible: { field: "status", ne: "restricted" },
-              style: "secondary",
             },
           ],
         },

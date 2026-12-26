@@ -323,12 +323,16 @@ function resolveDeliveryConfigResolver(
   return undefined;
 }
 
+const ACCOUNT_SECURITY_SCREEN = "account-security:screen:account-security";
+
 type BootExtraContextOptions = {
   readonly db: DbConnection;
   readonly features: readonly FeatureDefinition[];
   readonly envSource: Record<string, string | undefined>;
   readonly registry: Registry;
   readonly hasAuth: boolean;
+  // auth.mail.baseUrl — the public address of the web app, if the app declared one.
+  readonly webBaseUrl?: string;
   // Resolved once per boot via resolveBootCrypto — shared by secrets,
   // config-resolver, config-set-handler and boot-seeds. Absent (tests
   // that don't care about encryption) ⇒ resolved from envSource here.
@@ -400,7 +404,12 @@ export function buildBootExtraContext(opts: BootExtraContextOptions): Record<str
   const secrets = resolveBootSecrets(opts.db, opts.features, crypto, opts.registry);
   const bootConfigResolver = resolveDeliveryConfigResolver(opts, hasDeliveryFeature, crypto);
   const configResolver = opts.hasAuth ? bootConfigResolver : undefined;
+  const accountSecurityUrl =
+    opts.webBaseUrl && opts.registry.getScreen(ACCOUNT_SECURITY_SCREEN)
+      ? joinAppUrl(opts.webBaseUrl, "/account-security")
+      : undefined;
   return {
+    ...(accountSecurityUrl && { accountSecurityUrl }),
     templateResolver: createTemplateResolverApi(opts.db, opts.registry),
     ...(opts.kms && { kms: opts.kms }),
     ...(escapeHatchAuditSink && { _escapeHatchAuditSink: escapeHatchAuditSink }),
@@ -435,13 +444,17 @@ type AuthMailNormalizable = {
   readonly accountUnlock?: AccountUnlockSetup;
 };
 
+function joinAppUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}${path}`;
+}
+
 function buildAuthPathAppUrl(
   baseUrl: string,
   path: AuthPath,
 ): string | ((locale: string) => string) {
   return typeof path === "function"
-    ? (locale: string) => `${baseUrl}${path(locale)}`
-    : `${baseUrl}${path}`;
+    ? (locale: string) => joinAppUrl(baseUrl, path(locale))
+    : joinAppUrl(baseUrl, path);
 }
 
 function backfillTokenSecrets<T extends AuthMailNormalizable>(auth: T, tokenSecret: string) {

@@ -44,6 +44,7 @@ import {
   type Registry,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { SEND_TEST_ACTION, sendTestMailWrite } from "./handlers/send-test.write.ts";
 import { MAIL_FOUNDATION_I18N } from "./i18n.ts";
 import { registerMailProbe } from "./probe.ts";
 
@@ -129,7 +130,7 @@ export function createMailFoundationFeature() {
     FEATURE_NAME,
     (r) => {
       r.describe(
-        "Defines the `mailTransport` extension point and a per-tenant `provider` config key that selects which registered transport plugin to use at runtime. Call `createTransportForTenant(ctx, tenantId)` to get an `EmailTransport` ready for sending \u2014 use this feature together with at least one `mail-transport-*` feature; use `delivery` + `channel-email` instead when you need the full notification pipeline with delivery attempts and user preferences. Pass `tenantMailTransport` as `tenantTransport` to `createChannelEmailFeature`: notifications declared with `tenantTransport: true` then go through the tenant's own transport when it has a provider and through the app transport otherwise. Tenant admins pick the provider and fill in its settings on the generated Email sending settings screen; an empty provider is a valid choice and means the platform sends.",
+        "Defines the `mailTransport` extension point and a per-tenant `provider` config key that selects which registered transport plugin to use at runtime. Call `createTransportForTenant(ctx, tenantId)` to get an `EmailTransport` ready for sending \u2014 use this feature together with at least one `mail-transport-*` feature; use `delivery` + `channel-email` instead when you need the full notification pipeline with delivery attempts and user preferences. Pass `tenantMailTransport` as `tenantTransport` to `createChannelEmailFeature`: notifications declared with `tenantTransport: true` then go through the tenant's own transport when it has a provider and through the app transport otherwise. Tenant admins pick the provider and fill in its settings on the generated Email sending settings screen; an empty provider is a valid choice and means the platform sends. `mail-foundation:write:send-test` mails the calling admin's own address through the stored settings (needs the `user` feature).",
       );
       r.uiHints({
         displayLabel: "Mail Transport Foundation",
@@ -162,6 +163,7 @@ export function createMailFoundationFeature() {
               description: "mail-foundation.provider.description",
               icon: "mail",
               order: 1,
+              actions: [SEND_TEST_ACTION],
             },
           }),
         },
@@ -172,6 +174,7 @@ export function createMailFoundationFeature() {
 
       r.translations({ keys: MAIL_FOUNDATION_I18N });
       registerMailProbe(r);
+      r.writeHandler(sendTestMailWrite);
 
       return {
         /** Config-key-handle for the provider-selector. */

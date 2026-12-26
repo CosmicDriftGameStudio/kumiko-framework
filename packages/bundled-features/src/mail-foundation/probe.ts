@@ -11,12 +11,13 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnconfiguredError } from "@cosmicdrift/kumiko-framework/errors";
 import { HostResolutionError } from "@cosmicdrift/kumiko-framework/http";
+import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
 import { createConfigAccessor } from "../config/index.ts";
+import { TENANT_SETTINGS_FEATURE_NAME, TenantSettingsConfig } from "../tenant-settings/index.ts";
 import { tenantMailTransport } from "./feature.ts";
 import { MAIL_PROBE_KEYS } from "./i18n.ts";
 
-const PROBE_SUBJECT = "Kumiko system check";
-const PROBE_TEXT = "This message was sent by the system check. No action is needed.";
 const MAIL_SETTINGS_SCREEN_QN = `${SETTINGS_HUB_FEATURE}:screen:mail-foundation-tenant`;
 
 // The raw error stays in the server log: it can name hosts, users or the recipient.
@@ -27,7 +28,7 @@ function probeFailure(ctx: ProbeContext, error: unknown, key: string): ProbeFail
   return new ProbeFailure({ key });
 }
 
-function transportFailureKey(error: unknown): string {
+export function transportFailureKey(error: unknown): string {
   if (error instanceof HostResolutionError) return MAIL_PROBE_KEYS.hostNotFound;
   return error instanceof UnconfiguredError
     ? MAIL_PROBE_KEYS.setupIncomplete
@@ -64,6 +65,37 @@ async function probeTransport(
   return platform === null ? null : { transport: platform, viaPlatform: true };
 }
 
+export function sendTestMail(
+  transport: EmailTransport,
+  to: string,
+  registry: ProbeContext["registry"],
+  locale: string,
+): Promise<void> {
+  const i18n = createDeclaredI18n(registry);
+  const text = i18n.t(MAIL_PROBE_KEYS.testText, locale);
+  return transport.send({
+    to,
+    subject: i18n.t(MAIL_PROBE_KEYS.testSubject, locale),
+    text,
+    html: `<p>${escapeHtml(text)}</p>`,
+  });
+}
+
+// The system check has no request language, so it writes in the tenant's one.
+async function tenantLocale(ctx: ProbeContext): Promise<string> {
+  const { configResolver } = ctx.services;
+  if (!configResolver || !ctx.registry.features.has(TENANT_SETTINGS_FEATURE_NAME)) return "en";
+  const config = createConfigAccessor(
+    ctx.registry,
+    configResolver,
+    ctx.tenantId,
+    createSystemUser(ctx.tenantId).id,
+    ctx.db,
+  );
+  const locale = await config(TenantSettingsConfig.locale);
+  return typeof locale === "string" && locale !== "" ? locale : "en";
+}
+
 // The mail goes to whoever started the check; the address never appears in the stored result.
 export function registerMailProbe(r: FeatureRegistrar<"mail-foundation">): void {
   r.probe({
@@ -82,19 +114,15 @@ export function registerMailProbe(r: FeatureRegistrar<"mail-foundation">): void 
         return { status: "skipped", message: { key: MAIL_PROBE_KEYS.noRecipient } };
       }
       const { transport, viaPlatform } = resolved;
-      await transport
-        .send({
-          to: ctx.triggeredByEmail,
-          subject: PROBE_SUBJECT,
-          text: PROBE_TEXT,
-          html: `<p>${PROBE_TEXT}</p>`,
-        })
-        .catch((error: unknown) => {
+      const locale = await tenantLocale(ctx);
+      await sendTestMail(transport, ctx.triggeredByEmail, ctx.registry, locale).catch(
+        (error: unknown) => {
           const key = viaPlatform
             ? MAIL_PROBE_KEYS.platformSendRejected
             : MAIL_PROBE_KEYS.sendRejected;
           throw probeFailure(ctx, error, key);
-        });
+        },
+      );
       const accepted = viaPlatform ? MAIL_PROBE_KEYS.platformAccepted : MAIL_PROBE_KEYS.accepted;
       return { status: "ok", message: { key: accepted } };
     },

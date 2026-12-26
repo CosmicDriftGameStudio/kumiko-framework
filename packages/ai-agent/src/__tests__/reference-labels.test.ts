@@ -106,6 +106,10 @@ describe("resolveReferenceLabels for by and multiple references", () => {
     contractNumber: z.string().meta({ references: { entity: "contract", by: "number" } }),
     contractIds: z.array(z.string().meta({ references: "contract" })),
     contractNumbers: z.array(z.string().meta({ references: { entity: "contract", by: "number" } })),
+    lines: z.preprocess(
+      (value) => value,
+      z.array(z.object({ contractId: z.string().meta({ references: "contract" }) })).optional(),
+    ),
   });
   const contracts = [
     { id: "id-1", number: "C-1", name: "Alpha" },
@@ -163,6 +167,16 @@ describe("resolveReferenceLabels for by and multiple references", () => {
         payload: { filters: [{ field: "number", op: "eq", value: "C-2" }], limit: 2 },
       },
     ]);
+  });
+
+  test("references inside a list of objects are named under the list and field name", async () => {
+    const lines = [{ contractId: "id-1" }, { contractId: "id-3" }, { contractId: "id-1" }];
+    expect(await resolve(dispatcherWith(honestList), { lines })).toEqual({
+      "lines.contractId": [
+        { id: "id-1", label: "Alpha" },
+        { id: "id-3", label: "Gamma" },
+      ],
+    });
   });
 
   test("a by value shared by two records gets no label", async () => {

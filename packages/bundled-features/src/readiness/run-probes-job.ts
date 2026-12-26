@@ -28,7 +28,11 @@ function countStatus(rows: readonly ProbeResultRow[], status: ProbeResultRow["st
 }
 
 // Runs the pending run of the job's tenant; the write handler guarantees at most one active run per tenant.
-export async function runProbesJob(_payload: Record<string, unknown>, ctx: JobContext) {
+export async function runProbesJob(
+  _payload: Record<string, unknown>,
+  ctx: JobContext,
+  hiddenProbes: readonly string[],
+) {
   const tenantId = ctx.db.tenantId;
   const run = await ctx.db.fetchOne<PendingRunRow>(probeRunsTable, {
     status: PROBE_RUN_STATUS.Pending,
@@ -55,6 +59,7 @@ export async function runProbesJob(_payload: Record<string, unknown>, ctx: JobCo
     const probes = collectProbes(ctx.registry, {
       includeSystemProbes: run.includeSystemProbes,
       enabledFeatures: ctx.services.effectiveFeatures?.(tenantId),
+      hiddenProbes,
     });
     const probeContext = await buildProbeContext(ctx, run, tenantId);
     rows = await executeProbes(probeContext, probes, run.includePaid);

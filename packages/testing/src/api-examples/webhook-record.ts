@@ -4,12 +4,12 @@ import {
   parseWebhookPayload,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { WebhookEventContract } from "@cosmicdrift/kumiko-types/feature";
-import { normalizeWebhookExample } from "./normalize.ts";
+import { type NormalizeExampleOptions, normalizeWebhookExample } from "./normalize.ts";
 import { RECORD_API_EXAMPLES_ENV } from "./record.ts";
 
 export const WEBHOOK_EXAMPLES_SUBDIR = "webhooks";
 
-export type RecordWebhookExampleOptions = {
+export type RecordWebhookExampleOptions = NormalizeExampleOptions & {
   /** File name without extension. */
   readonly name: string;
   /** The examples directory; the file lands in its `webhooks/` subdirectory. */
@@ -31,11 +31,14 @@ export async function recordWebhookExample(
     );
   }
   if (process.env[RECORD_API_EXAMPLES_ENV] === "1") {
-    const file = normalizeWebhookExample({
-      event: options.contract.qn,
-      version: options.contract.version,
-      payload: parsed.payload,
-    });
+    const file = normalizeWebhookExample(
+      {
+        event: options.contract.qn,
+        version: options.contract.version,
+        payload: parsed.payload,
+      },
+      options,
+    );
     await Bun.write(
       join(options.dir, WEBHOOK_EXAMPLES_SUBDIR, `${options.name}.json`),
       `${JSON.stringify(file, null, 2)}\n`,

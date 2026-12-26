@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FetchLike } from "../../live/index.ts";
-import { interpretSignInReply, signIn, signInMessageKey } from "../sign-in.ts";
+import { interpretSignInReply, signIn, signInMessage, signInMessageKey } from "../sign-in.ts";
 
 type Call = { readonly url: string; readonly init: RequestInit | undefined };
 
@@ -146,5 +146,29 @@ describe("signIn", () => {
     expect(await signIn({ serverUrl: "http://srv", email: "a", password: "b", send })).toEqual({
       kind: "unexpected",
     });
+  });
+});
+
+describe("a locked account", () => {
+  const locked = (details: unknown) => ({
+    isSuccess: false,
+    error: { i18nKey: "auth.errors.accountLocked", details },
+  });
+
+  test("is recognised by the response key, with the wait when the server names it", () => {
+    expect(interpretSignInReply(422, locked({ retryAfterSeconds: 90 }))).toEqual({
+      kind: "account-locked",
+      retryAfterSeconds: 90,
+    });
+    expect(interpretSignInReply(422, locked(undefined))).toEqual({ kind: "account-locked" });
+  });
+
+  test("the message rounds the wait up to whole minutes", () => {
+    const seen: unknown[] = [];
+    signInMessage({ kind: "account-locked", retryAfterSeconds: 90 }, (key, params) => {
+      seen.push(key, params);
+      return key;
+    });
+    expect(seen).toEqual(["kumiko.native.signIn.accountLockedRetry", { minutes: 2 }]);
   });
 });

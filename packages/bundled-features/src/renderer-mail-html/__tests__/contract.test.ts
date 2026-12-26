@@ -43,9 +43,28 @@ describe("renderer-mail-html :: RendererPlugin-Contract", () => {
     },
   );
 
+  test.each(["http://a.example/l.png", "data:image/png;base64,AAAA", "/logo.png"])(
+    "a platform brand logo %p that is no https address is rejected when the feature is created",
+    (logoUrl) => {
+      expect(() =>
+        createRendererMailHtmlFeature({ platformBrand: { title: "Status", logoUrl } }),
+      ).toThrow(/platformBrand\.logoUrl must be an https address/);
+    },
+  );
+
+  test("a default accent color that is no hex color is rejected", () => {
+    expect(() => createRendererMailHtmlFeature({ defaultAccentColor: "red" })).toThrow(
+      /defaultAccentColor must be a hex color/,
+    );
+  });
+
   test("a valid platform brand is accepted", () => {
     const feature = createRendererMailHtmlFeature({
-      platformBrand: { title: "Status", accentColor: "#1f5468" },
+      platformBrand: {
+        title: "Status",
+        accentColor: "#1f5468",
+        logoUrl: "https://status.example/logo.png",
+      },
     });
     expect(feature.name).toBe("renderer-mail-html");
   });

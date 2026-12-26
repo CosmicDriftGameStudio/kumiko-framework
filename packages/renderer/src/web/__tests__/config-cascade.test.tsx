@@ -79,8 +79,7 @@ describe("ConfigCascadeView — i18n (Bug 7)", () => {
 });
 
 describe("ConfigCascadeView — compact", () => {
-  test("shows the origin as an icon with sr-only text and toggles levels via the icon", async () => {
-    const user = userEvent.setup();
+  test("names the origin in words only for a value that differs, without levels", () => {
     const view = render(
       <ConfigCascadeView
         cascade={tenantCascade({ tenantValue: "acme" })}
@@ -88,15 +87,29 @@ describe("ConfigCascadeView — compact", () => {
         compact
       />,
     );
-    const srOnlyTexts = Array.from(view.container.querySelectorAll(".sr-only")).map(
-      (node) => node.textContent,
+    expect(screen.getByTestId("config-cascade").textContent).toContain("Set for this tenant");
+    expect(view.container.querySelector("button")).toBeNull();
+    expect(view.container.querySelector("ul")).toBeNull();
+  });
+
+  test("an own value of a key without a default names its origin and offers the reset", () => {
+    render(
+      <ConfigCascadeView
+        cascade={{
+          value: "acme",
+          source: "tenant-row",
+          levels: [
+            level({ source: "tenant-row", value: "acme", hasValue: true, isActive: true }),
+            level({ source: "default" }),
+          ],
+        }}
+        screenScope="tenant"
+        qualifiedKey="ops:config:host"
+        onReset={() => {}}
+        compact
+      />,
     );
-    expect(srOnlyTexts.some((text) => text?.startsWith("Set for this tenant"))).toBe(true);
-    const icon = screen.getByTestId("config-cascade-origin");
-    expect(icon.getAttribute("aria-expanded")).toBe("false");
-    await user.click(icon);
-    expect(icon.getAttribute("aria-expanded")).toBe("true");
-    expect(view.container.querySelector("ul")).not.toBeNull();
+    screen.getByTestId("config-cascade-reset");
   });
 });
 

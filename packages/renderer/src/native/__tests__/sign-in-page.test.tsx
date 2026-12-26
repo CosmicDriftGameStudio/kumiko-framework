@@ -31,6 +31,13 @@ describe("SignInPage fields", () => {
   });
 });
 
+describe("SignInPage submit button", () => {
+  test("is named by its label, so Android drops the busy wording after a failed attempt", () => {
+    renderSignIn(undefined);
+    expect(screen.getByTestId("login-submit").getAttribute("aria-label")).toBe("Sign in");
+  });
+});
+
 describe("SignInPage without a brand", () => {
   test("the form sits in a scroll view, so submit stays reachable when the keyboard shrinks the page", () => {
     renderSignIn(undefined);

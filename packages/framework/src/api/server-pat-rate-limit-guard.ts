@@ -15,8 +15,15 @@ export function buildPatRateLimitGuard(
   return async (c, next) => {
     const user = getUser(c);
     const pat = user?.pat;
-    if (user && pat && !(await patRateLimiter.check(pat.tokenId))) {
+    if (!user || !pat) return next();
+    // Only `reserve` knows the window; a limiter without it answers without `Retry-After`.
+    const reservation = await patRateLimiter.reserve?.(pat.tokenId);
+    const allowed = reservation?.allowed ?? (await patRateLimiter.check(pat.tokenId));
+    if (!allowed) {
       await notifyPatRejected(onPatRejected, user, "rate_limit");
+      if (reservation?.retryAfterSeconds !== undefined) {
+        c.header("Retry-After", String(reservation.retryAfterSeconds));
+      }
       return c.json(
         {
           error: {

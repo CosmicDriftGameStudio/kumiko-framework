@@ -69,7 +69,8 @@ function sectionTitleProps(args: {
       activeSections[0]?.showTitleInTab !== true &&
       screen.layout.narrowTabs !== false && { hideSectionTitles: true as const }),
     recordSections: {
-      labelTitles: true,
+      // A singleton page shows no record, so its sections keep page headings.
+      ...(screen.singleton !== true && { labelTitles: true as const }),
       ...(hasTabs &&
         activeSections.length > 1 &&
         activeSections[0]?.tabLabel === undefined && { omitFirstTitle: true as const }),

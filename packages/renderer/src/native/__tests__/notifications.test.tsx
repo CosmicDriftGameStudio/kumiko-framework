@@ -11,6 +11,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { renderNative } = await import("./native-test-utils.tsx");
+const { AccountContext } = await import("../account-context.ts");
 const { NativeToastHost } = await import("../toast.tsx");
 const { createNotificationScreens, NotificationHomeNotice, useNotificationsHint } = await import(
   "../notifications/index.tsx"
@@ -45,6 +46,7 @@ const featureTexts = {
   "delivery.settings.when.tomorrow": "tomorrow, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "channel-push.devices.signOut": "Sign out",
+  "delivery.alarmState.emailTitle": "Alarms reach you by email",
 };
 
 type Row = Parameters<typeof phonesWithoutAlarms>[0][number];
@@ -82,6 +84,8 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
     quietHours: undefined as { from: string; to: string } | null | undefined,
     quietHoursTimeZone: undefined as string | undefined,
     currentTenantId: "t-1",
+    pushStartsOn: undefined as string | undefined,
+    audienceNoteKey: undefined as string | undefined,
     tenants,
     categories: [
       {
@@ -947,5 +951,80 @@ describe("one word per app", () => {
     await screen.findByText("Open settings");
     screen.getByText(home);
     cleanup();
+  });
+});
+
+describe("phone state at the top of the settings", () => {
+  const before = new Date("2027-01-19T12:00:00Z");
+  const after = new Date("2027-01-20T12:00:00Z");
+  const announced = (): Settings => ({ ...settings(), pushStartsOn: "2027-01-20" });
+
+  test("before the start date it names the date and shows no phone switch or test", async () => {
+    setSystemTime(before);
+    mount(<SettingsScreen />, { settings: announced(), devices: [device({})] });
+    await screen.findByText("Alarms reach you by email");
+    screen.getByText(/from January 20\. This phone is already signed up\./);
+    gone("notification-outage-push-switch");
+    gone("notification-test-row");
+  });
+
+  test("someone who gets the alarms reads the address they go to, not who else gets them", async () => {
+    setSystemTime(before);
+    const account = {
+      user: { id: "u-1", roles: [], email: "alex@company.example" },
+      workspaceChoice: undefined,
+      entries: [],
+      onSignOut: () => {},
+    };
+    mount(
+      <AccountContext value={account}>
+        <SettingsScreen />
+      </AccountContext>,
+      { settings: { ...announced(), audienceNoteKey: "app.audience" }, devices: [device({})] },
+    );
+    await screen.findByText(/They go to alex@\u200b?company\.example at once\./);
+    gone("notification-audience-note");
+  });
+
+  test("from the start date on the hint is gone and the signed-in phone is ready", async () => {
+    setSystemTime(after);
+    mount(<SettingsScreen />, { settings: announced(), devices: [device({})] });
+    await screen.findByText("This phone is ready");
+    expect(screen.queryByText(/January 20/)).toBeNull();
+    byId("notification-outage-push-switch");
+    byId("notification-test-row");
+  });
+
+  test("a phone that is not signed up offers to sign it up and registers it", async () => {
+    const writes: Calls = [];
+    const push = pushStub(true, {
+      getDeviceToken: async () => ({ platform: "ios", token: "token-1" }),
+    });
+    mount(<SettingsScreen />, { writes, devices: [], push });
+    await screen.findByText("This phone stays silent");
+    fireEvent.click(screen.getByText("Sign up this phone"));
+    await written(writes);
+    expect(writes[0]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", token: "token-1", permission: "granted" },
+    });
+  });
+
+  test("notifications switched off on the phone lead to the system settings", async () => {
+    mount(<SettingsScreen />, { devices: [device({ notifications: "off_on_device" })] });
+    await screen.findByText("Notifications from Pulse are off on this phone.");
+    screen.getByText("Open settings");
+  });
+
+  test("switched-off alarms are named and can be switched on with one button", async () => {
+    const writes: Calls = [];
+    mount(<SettingsScreen />, {
+      writes,
+      settings: settings([mine], "never"),
+      devices: [device({})],
+    });
+    await screen.findByText("You switched the alarms off.");
+    fireEvent.click(screen.getByText("Switch alarms on"));
+    await written(writes);
   });
 });

@@ -59,7 +59,7 @@ const recipientRowSchema = z.object({
 });
 
 // createI18n returns the key itself for an unknown key.
-function translatedOrUndefined(translation: string, key: string): string | undefined {
+export function translatedOrUndefined(translation: string, key: string): string | undefined {
   return translation === key ? undefined : translation;
 }
 

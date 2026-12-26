@@ -235,6 +235,43 @@ describe("entityList expandableRow", () => {
     expect(screen.getByTestId("toggle-rent-1").getAttribute("aria-expanded")).toBe("true");
   });
 
+  test("a disturbed row with sub-rows starts open and stays closed once closed", async () => {
+    showScreen(
+      listScreen({
+        columns: [{ field: "name", badgeToneField: "tone" }],
+        phoneRow: { countField: "posts" },
+        expandableRow: {
+          kind: "relatedList",
+          title: "Posts",
+          query: POSTS,
+          parentFilter: { field: "rent" },
+          columns: [{ field: "date", label: "Date" }],
+          rowActions: [writeAction("mark-posted")],
+        },
+      }),
+      {
+        answers: {
+          [RENTS]: [
+            { id: "down", tone: "bad", posts: 2 },
+            { id: "fine", tone: "ok", posts: 2 },
+            { id: "alone", tone: "bad", posts: 0 },
+          ],
+          [POSTS]: [{ id: "post-1", date: "2026-10-01" }],
+        },
+      },
+    );
+    await screen.findByTestId("expansion-down");
+    const open = () =>
+      ["down", "fine", "alone"].filter((id) => screen.queryByTestId(`expansion-${id}`) !== null);
+    expect(open()).toEqual(["down"]);
+    await press("toggle-down");
+    // The write reloads the outer list, whose row is still disturbed.
+    await press("toggle-fine");
+    await press("action-post-1-mark-posted");
+    await settle();
+    expect(open()).toEqual(["fine"]);
+  });
+
   test("several rows stay open and closing one leaves the other", async () => {
     await open();
     const isOpen = (id: string) => screen.queryByTestId(`expansion-${id}`) !== null;

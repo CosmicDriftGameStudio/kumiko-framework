@@ -55,17 +55,17 @@ export function ConsentLinks({ legalLinks }: { readonly legalLinks: LegalLinkSet
   const { Link } = usePrimitives();
   return (
     <div className="flex flex-wrap gap-4">
-      <Link href={legalLinks.terms} target="_blank">
+      <Link className="underline" href={legalLinks.terms} target="_blank">
         {t("billing-foundation.consent.link.terms")}
       </Link>
-      <Link href={legalLinks.withdrawal} target="_blank">
+      <Link className="underline" href={legalLinks.withdrawal} target="_blank">
         {t("billing-foundation.consent.link.withdrawal")}
       </Link>
-      <Link href={legalLinks.privacy} target="_blank">
+      <Link className="underline" href={legalLinks.privacy} target="_blank">
         {t("billing-foundation.consent.link.privacy")}
       </Link>
       {legalLinks.refund !== undefined && (
-        <Link href={legalLinks.refund} target="_blank">
+        <Link className="underline" href={legalLinks.refund} target="_blank">
           {t("billing-foundation.consent.link.refund")}
         </Link>
       )}
