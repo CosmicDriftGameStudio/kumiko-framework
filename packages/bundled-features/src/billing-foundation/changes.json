@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Billing in three boxes, with an optional list of what changes after a cancellation"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Order and cancellation open as side panels that say what it costs, when it starts or ends and what happens next"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "PlanGate and the plan-offer query show which plan a locked feature needs and what it costs"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Cancellation receipt names the contract"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "Catalog subscription terms apply only to catalog plans of catalog providers"

@@ -1,0 +1,12 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "\"Run without asking from now on\" appears only where it works"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "The assistant leads to AI providers while no provider is connected"
+  }
+]

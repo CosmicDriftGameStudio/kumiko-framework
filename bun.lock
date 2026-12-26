@@ -41,7 +41,7 @@
     },
     "packages/ai-agent": {
       "name": "@cosmicdrift/kumiko-ai-agent",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
@@ -68,7 +68,7 @@
     },
     "packages/ai-foundation": {
       "name": "@cosmicdrift/kumiko-ai-foundation",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
@@ -81,7 +81,7 @@
     },
     "packages/ai-pipeline": {
       "name": "@cosmicdrift/kumiko-ai-pipeline",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
@@ -102,7 +102,7 @@
     },
     "packages/ai-provider-anthropic": {
       "name": "@cosmicdrift/kumiko-ai-provider-anthropic",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@anthropic-ai/sdk": "^0.137.0",
         "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
@@ -115,7 +115,7 @@
     },
     "packages/ai-provider-openai-compat": {
       "name": "@cosmicdrift/kumiko-ai-provider-openai-compat",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
@@ -125,7 +125,7 @@
     },
     "packages/ai-tasks": {
       "name": "@cosmicdrift/kumiko-ai-tasks",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
@@ -136,7 +136,7 @@
     },
     "packages/bundled-features": {
       "name": "@cosmicdrift/kumiko-bundled-features",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
         "@cosmicdrift/kumiko-renderer": "workspace:*",
@@ -207,7 +207,7 @@
     },
     "packages/cli": {
       "name": "@cosmicdrift/kumiko-cli",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "bin": {
         "kumiko": "./bin/cli.ts",
         "kumiko-upgrade": "./bin/kumiko-upgrade.ts",
@@ -237,7 +237,7 @@
     },
     "packages/create-kumiko-app": {
       "name": "create-kumiko-app",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "bin": {
         "create-kumiko-app": "./bin/cli.ts",
       },
@@ -257,7 +257,7 @@
     },
     "packages/dev-server": {
       "name": "@cosmicdrift/kumiko-dev-server",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "bin": {
         "kumiko-build": "./bin/kumiko-build.ts",
         "kumiko-dev": "./bin/kumiko-dev.ts",
@@ -286,7 +286,7 @@
     },
     "packages/document-designer": {
       "name": "@cosmicdrift/kumiko-document-designer",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
@@ -301,7 +301,7 @@
     },
     "packages/feature-ast": {
       "name": "@cosmicdrift/kumiko-feature-ast",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
         "@cosmicdrift/kumiko-types": "workspace:*",
@@ -311,7 +311,7 @@
     },
     "packages/framework": {
       "name": "@cosmicdrift/kumiko-framework",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-types": "workspace:*",
         "bullmq": "^5.81.6",
@@ -341,7 +341,7 @@
     },
     "packages/guards": {
       "name": "@cosmicdrift/kumiko-guards",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "bin": {
         "kumiko-guards": "./src/cli.ts",
         "kumiko-pre-push": "./src/pre-push.sh",
@@ -363,35 +363,35 @@
     },
     "packages/locale-de": {
       "name": "@cosmicdrift/kumiko-locale-de",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
     },
     "packages/locale-es": {
       "name": "@cosmicdrift/kumiko-locale-es",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
     },
     "packages/locale-fr": {
       "name": "@cosmicdrift/kumiko-locale-fr",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
     },
     "packages/locale-it": {
       "name": "@cosmicdrift/kumiko-locale-it",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
     },
     "packages/oauth-server": {
       "name": "@cosmicdrift/kumiko-oauth-server",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
@@ -410,7 +410,7 @@
     },
     "packages/prompt-store": {
       "name": "@cosmicdrift/kumiko-prompt-store",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
@@ -430,7 +430,7 @@
     },
     "packages/renderer": {
       "name": "@cosmicdrift/kumiko-renderer",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
         "@cosmicdrift/kumiko-types": "workspace:*",
@@ -510,11 +510,11 @@
     },
     "packages/samples": {
       "name": "@cosmicdrift/kumiko-samples",
-      "version": "0.430.0",
+      "version": "0.431.0",
     },
     "packages/server-runtime": {
       "name": "@cosmicdrift/kumiko-server-runtime",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
@@ -534,7 +534,7 @@
     },
     "packages/testing": {
       "name": "@cosmicdrift/kumiko-testing",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "bin": {
         "kumiko-testing": "./bin/kumiko-testing.ts",
       },
@@ -568,7 +568,7 @@
     },
     "packages/types": {
       "name": "@cosmicdrift/kumiko-types",
-      "version": "0.430.0",
+      "version": "0.431.0",
       "devDependencies": {
         "bun-types": "^1.4.5",
         "hono": "^4.13.27",

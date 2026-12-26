@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Reporters can write back on their request",
+    "migration": "Generate a migration, read_helpdesk_replies gets the column fromReporter. Set reporterLink on createHelpdeskFeature to get the button in mails. Apps that override the confirmation or reply mail template can use requestSubject and requestUrl."
+  },
+  {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "Report a problem is one page with a conversation per report",
+    "detail": "helpdesk:screen:report-page shows the report form beside the caller's reports. helpdesk:screen:my-request shows one report as a conversation with the field to write back under it; sending a report opens it. The subject is optional, \"Bug\" is preselected and keys inside the page path are not stored. Replies are signed by the app's team, not by a person. The helpdesk option reportCancelTarget is gone. A projectionDetail writeForm can upload through an actionForm screen (uploadScreen), and a dashboard may embed a form that redirects to the record it created (redirect.idFrom).",
+    "migration": "Point your menu entry at helpdesk:screen:report-page. Remove reportCancelTarget from createHelpdeskFeature. Set reporterLink to the address of helpdesk:screen:my-request.",
+    "affects": ["createHelpdeskFeature", "HelpdeskOptions"]
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "A forget that fails halfway no longer destroys keys of helpdesk requests that are kept",

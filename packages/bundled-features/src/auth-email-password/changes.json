@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Sign-in, activation and invitation pages in plain words"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "issue-login-link can sign in on opening, without a click"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Invitation page names the inviter"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Native sign-in names the lock wait, the second factor and the next step"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Signup links name their masked address"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "Email-change link is given back after a failed confirmation"

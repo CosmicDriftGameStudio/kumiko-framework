@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Hide probes from tenant runs"
+  },
+  {
     "version": "0.425.0",
     "type": "fix",
     "title": "Readiness status reads conditions in one batch, probe targets run four at a time"

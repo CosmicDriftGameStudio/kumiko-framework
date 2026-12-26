@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-prompt-store",
-  "version": "0.430.0",
+  "version": "0.431.0",
   "description": "Prompt-Store — event-sourced, versioned prompt templates with rollback + an active-version resolver.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

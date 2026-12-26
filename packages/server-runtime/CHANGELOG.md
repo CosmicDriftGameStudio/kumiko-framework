@@ -1,5 +1,90 @@
 # @cosmicdrift/kumiko-server-runtime
 
+## 0.431.0
+
+### Patch Changes
+
+- d9b3cca: Account & Security shows one line per protection with its state and one button; the form opens below on demand. Dashboard panels take an optional `collapsed` for this. `createAccountSecurityFeature` takes an optional `passwordChange` that adds a password row. Links to account security in mails no longer double a slash.
+  
+  Existing options: `chromeless` and `fallback` only decide how an embedded screen is framed or replaced, none folds it away; `collapsible-section` is a web widget inside a screen that a declared dashboard cannot reach. `authMfa` and `authPasskey` pass a feature instance, but apps composing with `composeAuthStack` have no auth-email-password instance to pass, so the password row is a flag.
+  
+  <!-- kumiko-changes
+  feature: account-security
+  type: improvement
+  title: One line per protection with state and one button, password change included on request
+  detail: Pass accountSecurity passwordChange true where auth-email-password offers password login.
+  -->
+- 598175c: `seeds.releaseProbeFromEnv` seeds the account a post-deploy check signs in with.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Seed an account for post-deploy checks
+  detail: runProdApp takes seeds.releaseProbeFromEnv with a tenant (with id) and roles. With KUMIKO_RELEASE_PROBE_EMAIL and KUMIKO_RELEASE_PROBE_PASSWORD (at least 32 characters) set, the boot creates that verified account without global roles; a changed password replaces the stored one and ends the old sessions. Nothing happens while both are unset, and a seed that fails is logged without stopping the app.
+  -->
+- 98b8aa7: A signup link can be described before it is confirmed: POST /api/auth/signup-link-info returns the masked address.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Signup links name their masked address
+  detail: POST /api/auth/signup-link-info with the token answers with maskedEmail for a live link and an empty object otherwise, without consuming it. Mounted together with signup by email link.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [cb2607b]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [4da962c]
+- Updated dependencies [0c9a406]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e33c839]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-renderer@0.431.0
+  - @cosmicdrift/kumiko-bundled-features@0.431.0
+
 ## 0.430.0
 
 ### Patch Changes

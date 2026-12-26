@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-provider-anthropic",
-  "version": "0.430.0",
+  "version": "0.431.0",
   "description": "Anthropic LLMProvider plugin for ai-foundation. Owns the @anthropic-ai/sdk dep.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

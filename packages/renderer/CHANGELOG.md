@@ -1,5 +1,376 @@
 # @cosmicdrift/kumiko-renderer
 
+## 0.431.0
+
+### Patch Changes
+
+- d9b3cca: Account & Security shows one line per protection with its state and one button; the form opens below on demand. Dashboard panels take an optional `collapsed` for this. `createAccountSecurityFeature` takes an optional `passwordChange` that adds a password row. Links to account security in mails no longer double a slash.
+  
+  Existing options: `chromeless` and `fallback` only decide how an embedded screen is framed or replaced, none folds it away; `collapsible-section` is a web widget inside a screen that a declared dashboard cannot reach. `authMfa` and `authPasskey` pass a feature instance, but apps composing with `composeAuthStack` have no auth-email-password instance to pass, so the password row is a flag.
+  
+  <!-- kumiko-changes
+  feature: account-security
+  type: improvement
+  title: One line per protection with state and one button, password change included on request
+  detail: Pass accountSecurity passwordChange true where auth-email-password offers password login.
+  -->
+- d9b3cca: A web app can show its own component in place of a server screen while the native app keeps the server's screen: `createKumikoApp({ adaptSchema })` changes the schema once, before the shell and the screens see it. Apps that do not set it look as before.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: "createKumikoApp({ adaptSchema }) changes the schema for the web only"
+  detail: Until now a shell could reshape the schema only for the menu; the routed screen was still drawn from the schema the server sent.
+  -->
+- d9b3cca: The native app can show a fixed bottom bar on Android phones: `bottomBarScreens` names the screens that get a button between the start page and "More". Each area keeps its way back; entries with a menu badge show their number. Apps that do not set it look as before.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Optional bottom bar on Android
+  detail: Set bottomBarScreens to name the screens that get a button between the start page and More. Apps that do not set it look as before.
+  -->
+- d9b3cca: Lists, forms and headers of the native app changed in ways every app will see.
+  
+  The app has one main colour, taken from the app theme, also for the floating button. A locked field is plain text without a frame or a required mark. Short lists (up to five rows, nothing filtered, no further page) show no search and no filter. Row titles take up to two lines. A date stands alone at the right edge of a row only when its column sets `cardTime`. A row gets a tile only for a status tone or a person, never for the screen symbol alone. Sorting by hand starts with "Sort" in the menu; only then do rows show handles. A primary action or a lone toolbar action stays visible instead of hiding behind the menu. Forms are left by the back arrow; the cross is gone, the discard question stays. A changed field no longer carries a marker on the phone. In a list sorted by hand, a row without sub-rows shows its button, sub-rows start further right and their chevrons line up with the toggles.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Calmer lists and one main colour in the native app
+  detail: Set cardTime on a column to keep a date at the right edge of its row. Short lists no longer show search and filter, locked fields show as plain text, and forms are left by the back arrow.
+  -->
+- d9b3cca: Sign-in, reset, activation and invitation pages say what is going on in plain words.
+  
+  - Every password field has a button that shows the typed characters. Choosing a new password takes one field, no confirmation field.
+  - A link that no longer works leads to one common view with the reason and the next step.
+  - The invitation mail and page name the inviting person, the company, the translated role and what it allows. A role without a translated name is left out.
+  - `InviteInfo` and `POST /api/auth/invite-info` additionally carry `role`, `inviterName` and `companyName`; `hasAccount` stays and preselects the form.
+  - The sign-in links for a forgotten or locked password sit under the password field, the lockout one is always there.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in, activation and invitation pages in plain words
+  detail: One view for links that no longer work, one password field with a show button, and invitations name the inviter, company and role. Names of the inviter and the company no longer turn into links in invitation mails.
+  -->
+- e7f1751: Existing options: `rowActions` has the same shape as on every other list and dashboard list panels had no buttons per row; a panel could not start closed, and always closing one would hide figures in existing apps; `emptyStart` replaces the whole page while there is no record, which `visibleWhen` cannot, because it hides single panels only.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Dashboards work as a daily to-do page, and the app shell is calmer
+  detail: List panels take `rowActions` and `collapsedByDefault`, header buttons may open a drawer, and `emptyStart` shows a first-run state. The app shells take `settingsScreenId` for a single settings entry in the sidebar. Visible changes for existing apps: list panels have no card frame; phone columns are tappable; date columns without a `dateStyle` read as weekday or day and month; the menu search appears from nine entries; a brand without a logo shows no letter tile; on desktop the title bar no longer repeats a heading the screen draws itself; the sidebar button shows only on keyboard focus while the sidebar is open. On a phone, lists without a header row draw each row as a block with a call button, a menu of up to five entries with icons stands as a bar at the bottom, and the empty title bar and empty overflow button are gone. Due labels have no dot; a date column at the end is right-aligned; `BrandingLogoTile` draws nothing without an own logo. On a wide screen a dashboard title, its date and its main action stand in the title bar, whose left edge matches the page content. A detail page with its name below the bar shows the parent crumb without a trailing separator. The sidebar app name has the same inset and spacing as the entries. In dashboard date columns the next day reads as "tomorrow". On a phone, a list card with a phone column shows its details as one comma line with a round call button. A list of one page with at most ten rows has no range footer, and on a phone no sort line. On a phone the empty-state buttons stack at full width, a toast stands above the bars at the bottom instead of over the title, a list that reads as a menu shows its chevron, and the only button of a drawer form fills the width. A dialog with its own content takes the initial focus itself instead of its first button, unless it has a text entry.
+  -->
+- d9b3cca: In a list with `expandableRow` and `phoneRow.countField`, a row with sub-rows whose `badgeToneField` shows a warning or failure starts open. The web toolbar no longer has an "Expand all" button; rows open one by one. `optionsQuery` rows of a `display: "grouped"` multi-select take a `group` text that stands as a heading above them on the web. In the app, swiping a delete that opens its own form opens that form and no longer hides the row or reports it as deleted. `Card` takes `options.flat`, which drops the drop shadow and nothing else.
+  
+  Existing options: `framed: false` also drops border, background and radius.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Disturbed groups start open, headings in grouped choices, swipe to delete respects its own form
+  detail: Return `group` from the optionsQuery handler to put a heading above the rows.
+  -->
+- 65a8ea5: Date quick choices and text chips on form fields, a status edit in the detail header, and `prefill` on actionForm fields.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Date quick choices, text chips and a status edit at the header badge
+  detail: New form field options `quickChoices` (date) and `textChips` (multiline text), `addDays` on `prefill: { kind: "today" }`, and `header.statusEdit` on projectionDetail. `prefill` declared on an actionForm field was ignored before; it now fills the field and is checked at boot.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: issue-login-link can sign in on opening, without a click
+  detail: `redeemOnOpen: true` is for a server that redirects the person's browser to the link itself. The login-link page then redeems it while loading, unless the browser is signed in as someone else (then the click stays); such a link lives 60 seconds at most and replaces only an earlier redeem-on-open link, never one already handed out or mailed. Never send it by mail. Links requested by mail keep the click.
+  -->
+  
+  Existing options: `quickChoices` and `textChips` depend on the field's content (`prefill` sets one value and offers no choice, `footerActions.patch` submits, `aiAssist.chips` steer a query); `addDays` moves the date of the existing today prefill, which could not be shifted; `statusEdit` edits at the header badge what a column edit only offers in lists, without one action button per status value.
+- e7f1751: Forms: send through the user's mail program, fill fields from a query, a link below the form, dialog drawers, and two-column sections inside drawers.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: actionForm options mailto, fillOnChange and formLink
+  detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen. A `mailto` form says under its fields when the message is saved, and copying the text is a frameless button before the main one.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Drawers can open as a dialog and keep their columns
+  detail: A drawer action takes `width: "dialog"`. Sections declaring `columns` now lay out side by side inside a drawer from 380px width. Confirm dialogs open from the bottom on phones. Drawers use the surface of the page content, dialogs and the image lightbox the same dark unblurred veil as drawers, and a form in a drawer no longer shows a Cancel button beside the drawer's close button.
+  -->
+  
+  Discarding unsaved input in the leave dialog also drops the unsent mail draft.
+  
+  Existing options: `fillOnChange` fills several fields from a query, while `fillAction` and `aiAssist` fill one field (the latter marked as AI text), `derive` cannot query and `load` runs once; nothing but `mailto` sends through the user's own mail program, and which fields its `confirmFields` moves into the question depends on the form, so no fixed default fits; `successLinks` only appear after a submit, so a link to another screen under the unsent form needs `formLink`, whose `prompt` keeps the question plain text and only the action a link.
+- d9b3cca: Reporters can write back on a helpdesk request, and the mails name the request.
+  
+  The reporter's request page shows the status translated.
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: Reporters can write back on their request
+  detail: helpdesk:write:write-back and the screen helpdesk:screen:write-back add a message with files to the reporter's own request and reopen it. SystemAdmins and Telegram are told. Confirmation and reply mails carry the request subject and, with the new helpdesk option reporterLink, a button to the request.
+  migration: Generate a migration, read_helpdesk_replies gets the column fromReporter. Set reporterLink on createHelpdeskFeature to get the button in mails. Apps that override the confirmation or reply mail template can use requestSubject and requestUrl.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: breaking
+  title: Report a problem is one page with a conversation per report
+  detail: helpdesk:screen:report-page shows the report form beside the caller's reports. helpdesk:screen:my-request shows one report as a conversation with the field to write back under it; sending a report opens it. The subject is optional, "Bug" is preselected and keys inside the page path are not stored. Replies are signed by the app's team, not by a person. The helpdesk option reportCancelTarget is gone. A projectionDetail writeForm can upload through an actionForm screen (uploadScreen), and a dashboard may embed a form that redirects to the record it created (redirect.idFrom).
+  migration: Point your menu entry at helpdesk:screen:report-page. Remove reportCancelTarget from createHelpdeskFeature. Set reporterLink to the address of helpdesk:screen:my-request.
+  affects: createHelpdeskFeature, HelpdeskOptions
+  -->
+- d9b3cca: Native settings screens no longer write "Default: On" or "Default: Off" under a switch that inherits its value: the switch already shows it.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No default note under inherited switches
+  detail: Native settings screens no longer repeat the inherited value under a switch.
+  -->
+- c28f1db: `Input` has a color kind that opens the system color picker on the web.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: `Input` has a color kind for picking a `#rrggbb` code
+  detail: `<Input kind="color">` opens the system color picker on the web and shows `fallback` while the value is not a six-digit code, so a custom screen needs no raw `<input type="color">`; native shows the color without a picker.
+  -->
+- 0c9a406: iPhone: a list row with a labelled button shows its text again when the row also has a hold menu. The edit button of a row's page keeps the page while its sheet is open. A text area stays above the keyboard while it is typed in, and a long selected value wraps instead of being cut off.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: iPhone list rows with a button show their text, the edit sheet stays open and text areas stay above the keyboard
+  detail: Rows with a hold menu and a labelled button collapsed to the button, and editing a row's page closed the sheet at once.
+  -->
+- d9b3cca: Native app: the bottom bar's "More" is translated. A list row's second line may wrap to three lines, a short state stands in full beside the row's button, and rows without a state start at the same edge as the others. Section headings of the start page line up with its cards. Above a bottom bar, the create button of a dashboard start page shows the plus alone. Buttons no longer stay announced as busy to screen readers after loading. The legal links under the sign-in stand closer together. On a locked account the unlock link stands directly under the error message. On Android forms the bar's save button reads "Save", the title never breaks inside a word, a form with its own heading has no second title in the bar, and the back arrow sits where detail pages have it. A form without fields shows its docked hint at the top; in a sheet the hint stays above the gesture area. Section titles are larger than field headings and aligned with the fields. Destructive form actions are red, the sheet has one "Done" button, and tab labels and row names are no longer cut or broken inside a word. Short lists to be read stand on the detail page itself (read-only ones, and ones without a header that offer no way to add), up to ten rows. A row's labelled button stands under its text. Read-only values carry no required mark, read-only references included. While a list is being sorted, the Android bar shows the "Done" button and rows hide their labelled button. In a row editor the sheet is named after the first column, only possible moves are offered, the buttons read "Add …" and "Remove", and it is closed with "Done". A row of a related list whose record has a detail screen opens that screen. On Android a list with several create actions offers all of them behind its floating button. An email address in a list row breaks behind the "@" and stands on a line of its own; a web-only section with `valueField` shows its value on every look. A row whose only action is its button has no "⋮". Picking a page from "More" opens it afresh, and a tap on the bottom bar leaves an open password page. The notification settings name the address alarms go to, their mail rows carry the explanation and an arrow, and who else gets alarms is only told to someone who gets none. A form that saves at once shows no "no unsaved changes" bar. Named filters stay above the list, however short it is, and the chosen chip is announced and ticked. The note card above a form keeps the same distance as two fields.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Phone lists, home and sign-in in the native app
+  detail: Layout, wording and behaviour fixes for list rows, the Android bottom bar, forms, sheets and the sign-in screen.
+  -->
+- d9b3cca: The native sign-in screens say what to do next.
+  
+  - A locked account is recognised by the response key and shows the wait in minutes when the server sends it, plus the unlock link.
+  - The second step names the method of the account; a mailed code shows the masked address and can be sent again.
+  - Every password field has a button that shows the typed characters; a failed attempt marks the field and keeps the input.
+  - Changing the password says that this device gets no notifications until the next sign-in.
+  - Phrases in the sign-up sentence that name a legal page are tappable.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Native sign-in names the lock wait, the second factor and the next step
+  detail: No app change needed. Legal pages in the sign-up sentence become tappable when the sentence uses the same words as the link labels.
+  -->
+- d9b3cca: The sidebar search field no longer counts entries inside groups that are collapsed by default, and the selected entry no longer lands under the faded scroll edge.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: The menu search field depends on the entries shown, not on those folded away
+  detail: Children of a node with `collapsedByDefault` no longer count towards the length that brings the search field. A provider node anywhere in the menu still brings it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: The selected menu entry scrolls clear of the faded edge
+  detail: The sidebar scroller reserves the height of the edge fade as scroll padding, so scrolling the selected entry into view leaves it fully visible.
+  -->
+- d9b3cca: Default texts say "credentials" instead of "secrets" and "AI assistant" instead of "agent" in all languages. Keys and routes are unchanged.
+  
+  German texts say "Wiederherstellungscode" instead of "Recovery-Code", and delivery log and proof call the customer column "Firma".
+  
+  <!-- kumiko-changes
+  feature: secrets
+  type: improvement
+  title: Screens say "credentials" and "AI assistant" instead of "secrets" and "agent"
+  detail: Only texts changed. Apps that want their own word, for tenant too, override the key in their client translations.
+  -->
+- e7f1751: Record pages can show a "next step" box, a history feed and a closed "all details" section; lists are calmer.
+  
+  Multiline table columns get the free width, the "used by" list in the document designer shows short names in full, and the sections of a single page without a record use normal headings.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Next-step box, history feed and due dates on record pages and lists
+  detail: projectionDetail takes nextStep, related lists take display "history", fields sections take collapsed, list columns take display "due". Lists with five rows or fewer show no search field, the idle sort arrow appears on hover or focus, and a row menu holding only the automatic Edit of a clickable row is gone when the opened page offers editing itself.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Record pages on phones keep the main action within thumb reach
+  detail: On phones the primary header action of a record page is a wide button at the bottom edge, the record is named once in the shell bar, and the phone number and contact action of the next-step box are two buttons side by side. A history feed never sits in a card and has a small muted heading. With a bottom menu bar, sticky footers stand above it and an arrow before the record name leads back to the list; the phone number never wraps. A history feed and phone dashboard lists align flush with their headings, folded history text skips blank lines, drawers use the content surface on phones too, and the actions of a closed section sit in its title row once it is open. Opening a section scrolls it into view.
+  -->
+  
+  Existing options: collapsed, iconByValue, nextStep, dueField, noteField, contact, phoneField and action replace nothing. No section option starts closed (hideOnNarrow and tabs hide differently); no option maps a select value of a row to an icon (select options carry no icon); no detail option draws a box with a headline, due date, note and call target (header, metrics and actions have no phone link or due pill), and nextStep with its fields is that one box, each field optional because a record may lack it.
+- f25c642: <!-- kumiko-changes
+  feature: files
+  type: improvement
+  title: Removed files of a record can be listed, viewed, restored or deleted for good
+  detail: |
+    New on the files feature: query files:query:deleted-files, writes files:write:restore-file and
+    files:write:purge-file (TenantAdmin/Admin, with a reason, records files:event:file-purged) and
+    GET /files/:id/deleted.
+    Below every file field of a saved record, web and app now show the removed files with view,
+    restore and permanent delete. Entries carry the names of who uploaded and removed the file
+    (the user feature exports resolveUserDisplayNames), and the audit log labels the purge event.
+    A removed file stays in the trash, with its bytes, as long as the record it belongs to has to be
+    kept under a blockDelete retention; an admin can still delete it for good. The audit log detail of
+    a purge names the record and the reason, and tells the file by size, upload and removal (people and
+    times, never its name): files:event:file-purged carries size, uploadedAt, uploadedBy, removedAt and
+    removedBy.
+    When a save takes a file id out of the record, the fileRef's fieldName now first moves to the field
+    it was removed from (a fileRef.updated event), so a restore never lands in the upload field.
+    An app's accessGuard that denies `delete` also removes the permanent delete of a removed file.
+    The purge reason is stored under the tenant's key; the audit log shows event payload fields
+    declared `personal: "tenant"` in clear text to readers of that tenant.
+    DialogProps gains confirmDisabled, LinkProps gains opensFile.
+  migration: |
+    none
+  -->
+- 40aaf41: Android lists and forms follow Material in ten places users stumbled over, the character counter appears only near the limit, and the member list shows dates without the time of day.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Android lists name the create action, keep one card while rows open and move "expand all" into the menu
+  detail: The floating create button carries its label and also shows on sortable lists; the bare plus in the top bar is gone. "Expand all" is an entry of the "..." menu instead of a text button in the bar. An open row no longer splits the list into separate cards on Android.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Grouped multi-select uses square checkboxes on Android, list chevrons and shows the search only above ten choices
+  detail: Android draws Material checkboxes, iOS keeps the round marks. Groups open with the same down/up chevron as list rows on both systems. The search field appears once groups and their rows add up to more than ten choices.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: The character counter appears from 80 percent of the limit
+  detail: A field with `maxLength` shows "n / max" once the input reaches 80 percent of the limit, on web and native. The limit itself is unchanged, and the counter stays as an error above it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Android forms: no drag handle on a sheet with a close button, aligned group headings, red required mark
+  detail: A sheet that shows a top bar with a close button draws no drag handle. Group headings align with the outlined fields. The required asterisk uses the destructive colour as on iOS and web.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: The member list shows dates without the time of day, and the secrets entry carries a lock
+  detail: The columns "created" and "last activity" use the date format. The secrets entry in the navigation carries a lock symbol so it differs from token entries with a key.
+  -->
+- e33c839: A select field with a single option shows its whole label instead of cutting it off with "…".
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A select with one option shows its whole label
+  detail: The segmented control capped each segment at the group width, which is 1px narrower than a lone segment, so its label was truncated. Controls with more options look as before, and labels wider than the column still end in "…".
+  -->
+- d9b3cca: Calmer forms and short lists in the browser, and a database search adapter for apps without a search server.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Forms and settings look the same everywhere
+  detail: Switch-only settings save at once and offer Undo. An action form without inputs opens as a dialog. Read-only values show as text, destructive actions stand apart from Save, and short lists drop search, filters and columns that say the same everywhere.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: List search can run on the database
+  detail: createDatabaseSearchAdapter matches plaintext fields without a search server. Fields with personal data still need the search server.
+  -->
+  
+  <!-- kumiko-changes
+  feature: mail-foundation
+  type: improvement
+  title: Test your mail server and see how the sender looks
+  detail: mail-foundation:write:send-test mails the calling admin's own address through the stored settings, limited to 10 per hour, with plain-language reasons. The choices and the sender address field now say who sends and how to add a name.
+  -->
+  
+  A settings mask can carry action buttons; the mail settings have "Send test email".
+  The notification pages say at the top whether an alarm reaches you, with one button to try or fix it. New options of the delivery feature: `pushStartsOn` hides phone switches until that date and names it, `audienceNoteKey` adds one sentence about who gets alarms.
+  The single switch for marketing mail shows "on" while any marketing type is still on, so switching it off reaches every type and Undo never turns one on.
+  
+  Existing options: `hidden` and `hideOnNarrow` are fixed per screen, but only the loaded rows say whether a column tells them apart (`onlyWhenDiffering`); a status column must stay even when all rows agree, so this cannot apply to every column.
+- d9b3cca: A checkbox list with six entries or fewer no longer shows the "select all" button.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No select all on short checkbox lists
+  detail: A checkbox list with six entries or fewer no longer shows the select all button.
+  -->
+- d9b3cca: Tables keep space above and below cells that wrap, and a long text column no longer shrinks to a sliver beside its neighbours.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Long table text keeps its width
+  detail: Wrapped cells get space above and below, and a long text column no longer shrinks to a sliver.
+  -->
+- d9b3cca: The credentials screen shows a status badge only while a value is missing, and the Telegram bot token hint says where the token comes from and that all Telegram chats use it. The translation key `config.secrets.saved` is gone.
+  
+  <!-- kumiko-changes
+  feature: secrets
+  type: improvement
+  title: Credentials show a badge only while a value is missing
+  detail: The "Saved" badge and its key config.secrets.saved are gone. The Telegram bot token has a clearer hint.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+
 ## 0.430.0
 
 ### Minor Changes

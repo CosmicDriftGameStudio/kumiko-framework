@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-foundation",
-  "version": "0.430.0",
+  "version": "0.431.0",
   "description": "AI-Foundation — provider abstraction, AI connections and metering for the AI feature packages",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

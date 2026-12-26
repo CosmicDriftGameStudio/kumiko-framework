@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Simple view in the mail editor"
+  },
+  {
     "version": "0.430.0",
     "type": "breaking",
     "title": "German texts of the template overview come from the German language package",

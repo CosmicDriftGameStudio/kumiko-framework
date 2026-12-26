@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-pipeline",
-  "version": "0.430.0",
+  "version": "0.431.0",
   "description": "AI-Pipeline — tenant-editable per-step policy (enabled, params) for AI pipelines defined in code.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

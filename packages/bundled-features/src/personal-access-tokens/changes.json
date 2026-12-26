@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "A guided page creates access tokens, and a mail warns before they expire",
+    "detail": "The page lists each scope with its levels and shows the token with a first call after creating. createScreen on createPersonalAccessTokensFeature sets apiOrigin, guideUrl and blockedExamples; a scope takes an optional summary per level. The reminder is sent 14 days before the end.",
+    "migration": "Mount personalAccessTokensClient from personal-access-tokens/web in your client. Generate a migration, store_api_tokens gets the column expiry_reminder_sent_at. Translate the new key patScopeLabelKey(scope) for every scope in each required language, boot names the missing ones.",
+    "affects": [
+      "createPersonalAccessTokensFeature",
+      "PersonalAccessTokensOptions"
+    ]
+  },
+  {
     "version": "0.430.0",
     "type": "breaking",
     "title": "In-process API for MCP tokens and deps.dispatch for HTTP routes",

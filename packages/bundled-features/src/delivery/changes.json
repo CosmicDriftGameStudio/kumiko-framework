@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Account mails wear the operator brand and explain why they come"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "Mail modes of a category ignore notifications without a mail channel",

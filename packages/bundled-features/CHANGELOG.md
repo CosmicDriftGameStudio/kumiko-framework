@@ -1,5 +1,439 @@
 # @cosmicdrift/kumiko-bundled-features
 
+## 0.431.0
+
+### Minor Changes
+
+- d9b3cca: Billing shows three boxes (plan, usage, plans side by side) and one leading button. The notification settings open with a card that says whether alarms arrive. Mail bodies can mark a paragraph with `data-tone="danger"`.
+  
+  Existing options: a plan catalog could only give one sentence about the end of a plan; the optional `endedEffects` lists what stays, stops and changes, which cannot be split out of a sentence.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Billing in three boxes, with an optional list of what changes after a cancellation
+  detail: Return endedEffects from the plan catalog to show the list in the cancel dialog.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: breaking
+  title: CapSpec.accentColor and the showLabel prop of CapUsageBar are gone
+  detail: The cap cards no longer draw an accent, and the usage bar always shows its used and limit text.
+  migration: Delete accentColor from your CapSpec entries and showLabel where you render CapUsageBar.
+  affects: CapSpec, CapUsageWithMeta, CapUsageBar
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Order and cancellation open as side panels that say what it costs, when it starts or ends and what happens next
+  detail: Cancelling takes one confirmation from the panel. BillingPlansResult.firstChargeAtIso names the first charge while a catalog trial defers it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: PlanGate and the plan-offer query show which plan a locked feature needs and what it costs
+  -->
+- d9b3cca: Reporters can write back on a helpdesk request, and the mails name the request.
+  
+  The reporter's request page shows the status translated.
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: Reporters can write back on their request
+  detail: helpdesk:write:write-back and the screen helpdesk:screen:write-back add a message with files to the reporter's own request and reopen it. SystemAdmins and Telegram are told. Confirmation and reply mails carry the request subject and, with the new helpdesk option reporterLink, a button to the request.
+  migration: Generate a migration, read_helpdesk_replies gets the column fromReporter. Set reporterLink on createHelpdeskFeature to get the button in mails. Apps that override the confirmation or reply mail template can use requestSubject and requestUrl.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: breaking
+  title: Report a problem is one page with a conversation per report
+  detail: helpdesk:screen:report-page shows the report form beside the caller's reports. helpdesk:screen:my-request shows one report as a conversation with the field to write back under it; sending a report opens it. The subject is optional, "Bug" is preselected and keys inside the page path are not stored. Replies are signed by the app's team, not by a person. The helpdesk option reportCancelTarget is gone. A projectionDetail writeForm can upload through an actionForm screen (uploadScreen), and a dashboard may embed a form that redirects to the record it created (redirect.idFrom).
+  migration: Point your menu entry at helpdesk:screen:report-page. Remove reportCancelTarget from createHelpdeskFeature. Set reporterLink to the address of helpdesk:screen:my-request.
+  affects: createHelpdeskFeature, HelpdeskOptions
+  -->
+- e7f1751: The member list shows translated status and role names on every app, without `tenantClient()` registering cell components.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: breaking
+  title: The member list needs no client cell components; `MemberStatusCell` and `MemberRolesCell` are removed
+  detail: The status and role columns are declared with `enumOption`, so they read as words also in apps that never registered the cells. `MemberStatusCell`, `MemberRolesCell` (`/tenant/web`) and `MEMBER_STATUS_CELL_COMPONENT`, `MEMBER_ROLES_CELL_COMPONENT` (`/tenant/constants`) are gone.
+  affects: MemberStatusCell, MemberRolesCell, MEMBER_STATUS_CELL_COMPONENT, MEMBER_ROLES_CELL_COMPONENT
+  migration: Remove the import. For the same look in a list of your own, declare the column with `renderer: { format: "enumOption", keyPrefix: "tenant.members.filter.status.option.", tones: { active: "ok", pending: "neutral" } }`.
+  -->
+- d9b3cca: Creating an access token is a guided page, and its owner gets a mail 14 days before the token expires.
+  
+  The create page is a client component, because a declared form cannot show the summary of the chosen rights beside the choices.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: breaking
+  title: A guided page creates access tokens, and a mail warns before they expire
+  detail: The page lists each scope with its levels and shows the token with a first call after creating. createScreen on createPersonalAccessTokensFeature sets apiOrigin, guideUrl and blockedExamples; a scope takes an optional summary per level. The reminder is sent 14 days before the end.
+  migration: Mount personalAccessTokensClient from personal-access-tokens/web in your client. Generate a migration, store_api_tokens gets the column expiry_reminder_sent_at. Translate the new key patScopeLabelKey(scope) for every scope in each required language, boot names the missing ones.
+  affects: createPersonalAccessTokensFeature, PersonalAccessTokensOptions
+  -->
+
+### Patch Changes
+
+- d9b3cca: Account & Security shows one line per protection with its state and one button; the form opens below on demand. Dashboard panels take an optional `collapsed` for this. `createAccountSecurityFeature` takes an optional `passwordChange` that adds a password row. Links to account security in mails no longer double a slash.
+  
+  Existing options: `chromeless` and `fallback` only decide how an embedded screen is framed or replaced, none folds it away; `collapsible-section` is a web widget inside a screen that a declared dashboard cannot reach. `authMfa` and `authPasskey` pass a feature instance, but apps composing with `composeAuthStack` have no auth-email-password instance to pass, so the password row is a flag.
+  
+  <!-- kumiko-changes
+  feature: account-security
+  type: improvement
+  title: One line per protection with state and one button, password change included on request
+  detail: Pass accountSecurity passwordChange true where auth-email-password offers password login.
+  -->
+- d9b3cca: API docs are ordered by task: the entry page shows what you need and the first calls in full, each call lists its response fields and possible errors, and rights, errors and lists moved to one lookup page that comes last. Locked fields no longer appear, scope names follow the locale, and write calls carry a `requestId`. New optional `apiDocs.entry` names the calls of the entry page and may end with a `closing` section, such as one program that makes all calls. A token over its rate limit now gets a `Retry-After` header. Field tables also list the fields of objects inside a list (`items[].name`), and write calls on a named record list `not_found`. Webhook events keep the order in which the app registers them, and what you need before the first call is a numbered list. Recorded examples move `modifiedAt` with `version` and keep messages a minute apart.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: API docs ordered by task
+  detail: The entry page shows the first calls in full, each call lists response fields and errors, and a token over its rate limit gets a Retry-After header. apiDocs.entry is optional.
+  -->
+- d9b3cca: Lists, forms and headers of the native app changed in ways every app will see.
+  
+  The app has one main colour, taken from the app theme, also for the floating button. A locked field is plain text without a frame or a required mark. Short lists (up to five rows, nothing filtered, no further page) show no search and no filter. Row titles take up to two lines. A date stands alone at the right edge of a row only when its column sets `cardTime`. A row gets a tile only for a status tone or a person, never for the screen symbol alone. Sorting by hand starts with "Sort" in the menu; only then do rows show handles. A primary action or a lone toolbar action stays visible instead of hiding behind the menu. Forms are left by the back arrow; the cross is gone, the discard question stays. A changed field no longer carries a marker on the phone. In a list sorted by hand, a row without sub-rows shows its button, sub-rows start further right and their chevrons line up with the toggles.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Calmer lists and one main colour in the native app
+  detail: Set cardTime on a column to keep a date at the right edge of its row. Short lists no longer show search and filter, locked fields show as plain text, and forms are left by the back arrow.
+  -->
+- d9b3cca: Sign-in, reset, activation and invitation pages say what is going on in plain words.
+  
+  - Every password field has a button that shows the typed characters. Choosing a new password takes one field, no confirmation field.
+  - A link that no longer works leads to one common view with the reason and the next step.
+  - The invitation mail and page name the inviting person, the company, the translated role and what it allows. A role without a translated name is left out.
+  - `InviteInfo` and `POST /api/auth/invite-info` additionally carry `role`, `inviterName` and `companyName`; `hasAccount` stays and preselects the form.
+  - The sign-in links for a forgotten or locked password sit under the password field, the lockout one is always there.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in, activation and invitation pages in plain words
+  detail: One view for links that no longer work, one password field with a show button, and invitations name the inviter, company and role. Names of the inviter and the company no longer turn into links in invitation mails.
+  -->
+- e7f1751: Existing options: `rowActions` has the same shape as on every other list and dashboard list panels had no buttons per row; a panel could not start closed, and always closing one would hide figures in existing apps; `emptyStart` replaces the whole page while there is no record, which `visibleWhen` cannot, because it hides single panels only.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Dashboards work as a daily to-do page, and the app shell is calmer
+  detail: List panels take `rowActions` and `collapsedByDefault`, header buttons may open a drawer, and `emptyStart` shows a first-run state. The app shells take `settingsScreenId` for a single settings entry in the sidebar. Visible changes for existing apps: list panels have no card frame; phone columns are tappable; date columns without a `dateStyle` read as weekday or day and month; the menu search appears from nine entries; a brand without a logo shows no letter tile; on desktop the title bar no longer repeats a heading the screen draws itself; the sidebar button shows only on keyboard focus while the sidebar is open. On a phone, lists without a header row draw each row as a block with a call button, a menu of up to five entries with icons stands as a bar at the bottom, and the empty title bar and empty overflow button are gone. Due labels have no dot; a date column at the end is right-aligned; `BrandingLogoTile` draws nothing without an own logo. On a wide screen a dashboard title, its date and its main action stand in the title bar, whose left edge matches the page content. A detail page with its name below the bar shows the parent crumb without a trailing separator. The sidebar app name has the same inset and spacing as the entries. In dashboard date columns the next day reads as "tomorrow". On a phone, a list card with a phone column shows its details as one comma line with a round call button. A list of one page with at most ten rows has no range footer, and on a phone no sort line. On a phone the empty-state buttons stack at full width, a toast stands above the bars at the bottom instead of over the title, a list that reads as a menu shows its chevron, and the only button of a drawer form fills the width. A dialog with its own content takes the initial focus itself instead of its first button, unless it has a text entry.
+  -->
+- cb2607b: The link in the data export mail works on a host that resolves to no tenant: POST /user-export/by-token no longer answers `tenant_required` there.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: fix
+  title: The export download link works on every host
+  detail: Apps whose tenant resolver maps the mailed link's host to no tenant (apex or admin host of a multi-tenant app) refused the download with tenant_required. The route now looks the export up by its token alone.
+  -->
+- 65a8ea5: Date quick choices and text chips on form fields, a status edit in the detail header, and `prefill` on actionForm fields.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Date quick choices, text chips and a status edit at the header badge
+  detail: New form field options `quickChoices` (date) and `textChips` (multiline text), `addDays` on `prefill: { kind: "today" }`, and `header.statusEdit` on projectionDetail. `prefill` declared on an actionForm field was ignored before; it now fills the field and is checked at boot.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: issue-login-link can sign in on opening, without a click
+  detail: `redeemOnOpen: true` is for a server that redirects the person's browser to the link itself. The login-link page then redeems it while loading, unless the browser is signed in as someone else (then the click stays); such a link lives 60 seconds at most and replaces only an earlier redeem-on-open link, never one already handed out or mailed. Never send it by mail. Links requested by mail keep the click.
+  -->
+  
+  Existing options: `quickChoices` and `textChips` depend on the field's content (`prefill` sets one value and offers no choice, `footerActions.patch` submits, `aiAssist.chips` steer a query); `addDays` moves the date of the existing today prefill, which could not be shifted; `statusEdit` edits at the header badge what a column edit only offers in lists, without one action button per status value.
+- 4da962c: The invitation page names the person who invited, as the mail does.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: Invitation page names the inviter
+  detail: The lookup behind the invitation page compared the encrypted id of the inviter with the user table, so with subject keys the name was always missing. The id is decrypted first. An inviter who was anonymized or erased is still left out.
+  -->
+- d9b3cca: The native sign-in screens say what to do next.
+  
+  - A locked account is recognised by the response key and shows the wait in minutes when the server sends it, plus the unlock link.
+  - The second step names the method of the account; a mailed code shows the masked address and can be sent again.
+  - Every password field has a button that shows the typed characters; a failed attempt marks the field and keeps the input.
+  - Changing the password says that this device gets no notifications until the next sign-in.
+  - Phrases in the sign-up sentence that name a legal page are tappable.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Native sign-in names the lock wait, the second factor and the next step
+  detail: No app change needed. Legal pages in the sign-up sentence become tappable when the sentence uses the same words as the link labels.
+  -->
+- d9b3cca: Mails about an account now come in the operator's brand, and their footer says in one plain sentence why they come. `platformBrand` takes an optional https `logoUrl`, and `createRendererMailHtmlFeature` takes an optional `defaultAccentColor` for mails and mail pages whose brand stores no color. Notifications of kind `security` default to `sender: "platform"` unless their audience is `address`, in apps whose mail renderer has a `platformBrand` (apps without one keep the administration's look); templates a tenant overrode for such a mail no longer apply. In those apps the mails `lifecycle-mails` sends render as platform mails too (delivery, consent and unsubscribe unchanged). `composeRendererStack` takes `mailDefaultAccentColor`. Mails nobody can switch off now link the notification settings. The helpdesk contact form no longer requires a name; without one the request shows the email address.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: Account mails wear the operator brand and explain why they come
+  detail: Set platformBrand.logoUrl and defaultAccentColor on the mail renderer. With a platformBrand, security notifications without a sender now render as platform mails; set sender "tenant" to keep the old look.
+  -->
+- d9b3cca: Default texts say "credentials" instead of "secrets" and "AI assistant" instead of "agent" in all languages. Keys and routes are unchanged.
+  
+  German texts say "Wiederherstellungscode" instead of "Recovery-Code", and delivery log and proof call the customer column "Firma".
+  
+  <!-- kumiko-changes
+  feature: secrets
+  type: improvement
+  title: Screens say "credentials" and "AI assistant" instead of "secrets" and "agent"
+  detail: Only texts changed. Apps that want their own word, for tenant too, override the key in their client translations.
+  -->
+- d9b3cca: Web apps can opt in to a privacy page with one box per action (`privacy-center`) and to a one-card report page (`report-page`, needs `helpdeskClient()` from `helpdesk/web`), both through `adaptSchema`. The mail editor shows labelled fields, full language names, example values in place of placeholder names and a taller preview. An incomplete verification link offers to send a new one.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: improvement
+  title: Optional one-box privacy and report pages, plainer mail editor
+  detail: Opt in through adaptSchema with privacy-center and report-page. Apps that do not opt in keep their pages.
+  -->
+- d9b3cca: `createReadinessFeature({ hiddenProbes })` leaves the named probes out of tenant runs; system runs still check them. The system-check screen no longer shows the duration in milliseconds.
+  
+  <!-- kumiko-changes
+  feature: readiness
+  type: improvement
+  title: Hide probes from tenant runs
+  detail: createReadinessFeature({ hiddenProbes }) leaves the named probes out of tenant runs. System runs still check them.
+  -->
+- 598175c: `seeds.releaseProbeFromEnv` seeds the account a post-deploy check signs in with.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Seed an account for post-deploy checks
+  detail: runProdApp takes seeds.releaseProbeFromEnv with a tenant (with id) and roles. With KUMIKO_RELEASE_PROBE_EMAIL and KUMIKO_RELEASE_PROBE_PASSWORD (at least 32 characters) set, the boot creates that verified account without global roles; a changed password replaces the stored one and ends the old sessions. Nothing happens while both are unset, and a seed that fails is logged without stopping the app.
+  -->
+- f25c642: <!-- kumiko-changes
+  feature: files
+  type: improvement
+  title: Removed files of a record can be listed, viewed, restored or deleted for good
+  detail: |
+    New on the files feature: query files:query:deleted-files, writes files:write:restore-file and
+    files:write:purge-file (TenantAdmin/Admin, with a reason, records files:event:file-purged) and
+    GET /files/:id/deleted.
+    Below every file field of a saved record, web and app now show the removed files with view,
+    restore and permanent delete. Entries carry the names of who uploaded and removed the file
+    (the user feature exports resolveUserDisplayNames), and the audit log labels the purge event.
+    A removed file stays in the trash, with its bytes, as long as the record it belongs to has to be
+    kept under a blockDelete retention; an admin can still delete it for good. The audit log detail of
+    a purge names the record and the reason, and tells the file by size, upload and removal (people and
+    times, never its name): files:event:file-purged carries size, uploadedAt, uploadedBy, removedAt and
+    removedBy.
+    When a save takes a file id out of the record, the fileRef's fieldName now first moves to the field
+    it was removed from (a fileRef.updated event), so a restore never lands in the upload field.
+    An app's accessGuard that denies `delete` also removes the permanent delete of a removed file.
+    The purge reason is stored under the tenant's key; the audit log shows event payload fields
+    declared `personal: "tenant"` in clear text to readers of that tenant.
+    DialogProps gains confirmDisabled, LinkProps gains opensFile.
+  migration: |
+    none
+  -->
+- 40aaf41: Android lists and forms follow Material in ten places users stumbled over, the character counter appears only near the limit, and the member list shows dates without the time of day.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Android lists name the create action, keep one card while rows open and move "expand all" into the menu
+  detail: The floating create button carries its label and also shows on sortable lists; the bare plus in the top bar is gone. "Expand all" is an entry of the "..." menu instead of a text button in the bar. An open row no longer splits the list into separate cards on Android.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Grouped multi-select uses square checkboxes on Android, list chevrons and shows the search only above ten choices
+  detail: Android draws Material checkboxes, iOS keeps the round marks. Groups open with the same down/up chevron as list rows on both systems. The search field appears once groups and their rows add up to more than ten choices.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: The character counter appears from 80 percent of the limit
+  detail: A field with `maxLength` shows "n / max" once the input reaches 80 percent of the limit, on web and native. The limit itself is unchanged, and the counter stays as an error above it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Android forms: no drag handle on a sheet with a close button, aligned group headings, red required mark
+  detail: A sheet that shows a top bar with a close button draws no drag handle. Group headings align with the outlined fields. The required asterisk uses the destructive colour as on iOS and web.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: The member list shows dates without the time of day, and the secrets entry carries a lock
+  detail: The columns "created" and "last activity" use the date format. The secrets entry in the navigation carries a lock symbol so it differs from token entries with a key.
+  -->
+- a91c571: New apps include the AI assistant.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: New apps come with the AI assistant in the header
+  detail: `bun create kumiko-app my-app --yes` mounts ai-agent with the Anthropic and OpenAI-compatible providers, and `scaffoldApp` adds the packages, the header button, the chat window and the stylesheet whenever the features include `ai-agent`. `--blank` leaves it out. The generated `.env.example` now comments out `DEMO_ADMIN_PASSWORD`, so `bun run boot` passes on a fresh copy. The `user-data-rights/missing-hook` boot error names the `<name>UserDataFeature` companion convention.
+  -->
+- d9b3cca: Security, export and deletion mails name the account, the time in the recipient's zone and what to do if it was not you.
+  
+  Deletion mails name the grace period that really applies, export and deletion mails show local time, the account line follows the first sentence, mails with a button say "click the button", and buttons in stored mail templates keep their distance to the next block.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Security and data mails say what happened and what to do
+  detail: Times use the recipient's language and time zone. The new template placeholders are optional, so stored templates keep working.
+  -->
+- d9b3cca: Signed-in devices: equal sign-ins (same browser and address) show as one row with a count, "Sign out" ends all of them, and the current device is marked at its name. Account & Security lists the devices first, names the two-factor state "Off", and updates after the e-mail code is switched on or off.
+  
+  Device rows no longer show a loopback address, and "deactivate account" is a normal button; only deleting stays red.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: improvement
+  title: Signed-in devices show equal sign-ins as one row and mark the current one
+  detail: Signing out a grouped row ends all of its sessions. `user-session:revoke` takes onlyThisSession for callers that name every session themselves.
+  -->
+- d9b3cca: Calmer forms and short lists in the browser, and a database search adapter for apps without a search server.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Forms and settings look the same everywhere
+  detail: Switch-only settings save at once and offer Undo. An action form without inputs opens as a dialog. Read-only values show as text, destructive actions stand apart from Save, and short lists drop search, filters and columns that say the same everywhere.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: List search can run on the database
+  detail: createDatabaseSearchAdapter matches plaintext fields without a search server. Fields with personal data still need the search server.
+  -->
+  
+  <!-- kumiko-changes
+  feature: mail-foundation
+  type: improvement
+  title: Test your mail server and see how the sender looks
+  detail: mail-foundation:write:send-test mails the calling admin's own address through the stored settings, limited to 10 per hour, with plain-language reasons. The choices and the sender address field now say who sends and how to add a name.
+  -->
+  
+  A settings mask can carry action buttons; the mail settings have "Send test email".
+  The notification pages say at the top whether an alarm reaches you, with one button to try or fix it. New options of the delivery feature: `pushStartsOn` hides phone switches until that date and names it, `audienceNoteKey` adds one sentence about who gets alarms.
+  The single switch for marketing mail shows "on" while any marketing type is still on, so switching it off reaches every type and Undo never turns one on.
+  
+  Existing options: `hidden` and `hideOnNarrow` are fixed per screen, but only the loaded rows say whether a column tells them apart (`onlyWhenDiffering`); a status column must stay even when all rows agree, so this cannot apply to every column.
+- 98b8aa7: A signup link can be described before it is confirmed: POST /api/auth/signup-link-info returns the masked address.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Signup links name their masked address
+  detail: POST /api/auth/signup-link-info with the token answers with maskedEmail for a live link and an empty object otherwise, without consuming it. Mounted together with signup by email link.
+  -->
+- d9b3cca: The mail editor shows subject, text, preview and test mail; everything else is folded away.
+  
+  The list of platform templates no longer has the column "Used by", so titles keep their words whole; the customisations drawer names the uses.
+  
+  <!-- kumiko-changes
+  feature: document-designer
+  type: improvement
+  title: Simple view in the mail editor
+  detail: When the mail goes out under its name, subject, text and hint at the end on the left, live preview with "send me a test mail" on the right, one bar to save and publish that says from when on recipients get the text. Above the text stay bold, italic, link and placeholder. Block tools, comparison with the standard text, placeholders, files, sender, layout, chrome, usage and versions are under "More settings", which stays open across a save. The language choice shows only with more than one language. The edit/preview switch and the header buttons are gone.
+  -->
+- d9b3cca: The team screens show people and say what a role allows.
+  
+  - The list and the role panel are titled with the person's name, or the email address when there is none; the user id is no longer shown.
+  - Inviting and changing a role show each built-in role with one sentence. Apps can override `tenant.members.roleHint.<Role>`.
+  - "Edit roles" opens in a panel over the list.
+  - A member can be removed from the team from the list; the existing handler rules apply (not yourself, not the last tenant admin).
+  - The errors for removing or demoting the last tenant admin now have a text.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Team list shows names, roles are explained, members can be removed
+  detail: team:list rows additionally carry name and secondaryEmail.
+  -->
+- d9b3cca: The credentials screen shows a status badge only while a value is missing, and the Telegram bot token hint says where the token comes from and that all Telegram chats use it. The translation key `config.secrets.saved` is gone.
+  
+  <!-- kumiko-changes
+  feature: secrets
+  type: improvement
+  title: Credentials show a badge only while a value is missing
+  detail: The "Saved" badge and its key config.secrets.saved are gone. The Telegram bot token has a clearer hint.
+  -->
+- d9b3cca: Cancelling a contract: the subscriber can recognise the contract and take the cancellation back.
+  
+  - For a matched contract the receipt mail names account, plan and a short reference number. The sender address appears once.
+  - The take-back page shows account, plan, time of receipt and reference number; its button reads "Take the cancellation back".
+  - The public result page shows the time of receipt but no reference number.
+  - The form asks for name and email; customer number and contract sit under "More details", the reason appears only for an extraordinary termination, and each choice has one explaining sentence.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Cancellation receipt names the contract
+  detail: The receipt mail and the take-back page show account, plan, time of receipt and a reference number.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [0c9a406]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e33c839]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-renderer@0.431.0
+  - @cosmicdrift/kumiko-testing@0.431.0
+
 ## 0.430.0
 
 ### Minor Changes

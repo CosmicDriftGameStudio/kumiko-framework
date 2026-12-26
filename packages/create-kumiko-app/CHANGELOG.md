@@ -1,5 +1,68 @@
 # create-kumiko-app
 
+## 0.431.0
+
+### Patch Changes
+
+- a91c571: A new app gets a `.env` with fresh `JWT_SECRET` and `KUMIKO_SECRETS_MASTER_KEY_V1`, so it starts without editing a file. The generated `docker-compose.yml` waits for Postgres with `docker compose up -d --wait`.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: A new app starts without editing a file
+  detail: `bun create kumiko-app` writes a `.env` next to `.env.example`, readable only by its owner, with freshly generated `JWT_SECRET` and `KUMIKO_SECRETS_MASTER_KEY_V1`. The generated `docker-compose.yml` has a Postgres healthcheck, so `docker compose up -d --wait` returns once the database accepts connections.
+  -->
+- a91c571: New apps include the AI assistant.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: New apps come with the AI assistant in the header
+  detail: `bun create kumiko-app my-app --yes` mounts ai-agent with the Anthropic and OpenAI-compatible providers, and `scaffoldApp` adds the packages, the header button, the chat window and the stylesheet whenever the features include `ai-agent`. `--blank` leaves it out. The generated `.env.example` now comments out `DEMO_ADMIN_PASSWORD`, so `bun run boot` passes on a fresh copy. The `user-data-rights/missing-hook` boot error names the `<name>UserDataFeature` companion convention.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-server-runtime@0.431.0
+  - @cosmicdrift/kumiko-ai-foundation@0.431.0
+  - @cosmicdrift/kumiko-ai-agent@0.431.0
+  - @cosmicdrift/kumiko-testing@0.431.0
+  - @cosmicdrift/kumiko-dev-server@0.431.0
+  - @cosmicdrift/kumiko-prompt-store@0.431.0
+  - @cosmicdrift/kumiko-ai-provider-anthropic@0.431.0
+  - @cosmicdrift/kumiko-ai-provider-openai-compat@0.431.0
+
 ## 0.430.0
 
 ### Patch Changes
