@@ -104,7 +104,8 @@ test("mail-editor-chrome-rail", async ({ page }) => {
   await note.click();
   await page.keyboard.type("Sie erhalten diese Mail, weil Sie Kunde bei uns sind. ");
   await page.getByTestId("mail-placeholder-noticeLabel-insert").click();
-  await expect(page.getByTestId("mail-footer-note")).toContainText("Kennzeichen der Rechnung");
+  // In the text a placeholder reads as its example.
+  await expect(page.getByTestId("mail-footer-note")).toContainText("Neue Rechnung");
   await expect(chrome).not.toContainText("noticeLabel");
   await expect(chrome).not.toContainText("noticeTone");
   await expect(chrome).not.toContainText("{{");

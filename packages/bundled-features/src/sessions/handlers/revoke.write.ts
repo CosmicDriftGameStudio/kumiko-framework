@@ -31,6 +31,9 @@ export const revokeWrite = defineWriteHandler({
   name: "user-session:revoke",
   schema: z.object({
     id: z.uuid(),
+    /** Ends only this sign-in. For callers that name every session themselves, such as a list that
+     *  tells devices apart by more than browser and address. */
+    onlyThisSession: z.boolean().optional(),
   }),
   access: {
     openToAll: {
@@ -40,7 +43,7 @@ export const revokeWrite = defineWriteHandler({
     },
   },
   description:
-    "Irreversibly signs one of the caller's own devices out by the id of one of its sessions, ending every live sign-in with the same browser and address except the current one; use it when a user wants to drop a single device, and note that revoking their current session logs them out.",
+    "Irreversibly signs one of the caller's own devices out by the id of one of its sessions, ending every live sign-in with the same browser and address except the current one (onlyThisSession limits it to the given id); use it when a user wants to drop a single device, and note that revoking their current session logs them out.",
   agent: { risk: "high" },
   handler: async (event, ctx) => {
     const updated = await updateMany<{ userAgent: string | null; ip: string | null }>(
@@ -54,7 +57,10 @@ export const revokeWrite = defineWriteHandler({
     if (target) {
       // The device list shows equal sign-ins as one row, so signing the row out ends all of them.
       const sessionIds = [event.payload.id];
-      const key = await deviceKeyOf(target, "sessions:revoke");
+      const key =
+        event.payload.onlyThisSession === true
+          ? null
+          : await deviceKeyOf(target, "sessions:revoke");
       if (key !== null) {
         const live = await selectMany<{ id: string; userAgent: string | null; ip: string | null }>(
           ctx.db,

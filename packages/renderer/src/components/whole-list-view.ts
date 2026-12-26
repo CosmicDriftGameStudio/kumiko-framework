@@ -24,7 +24,7 @@ export function wholeListView<TColumn extends { readonly field: string }>(input:
   if (!wholeListShown) return { wholeListShown, columnsShown: input.columns };
   const sameEverywhere = new Set(
     input.screenColumns
-      .map(normalizeListColumn)
+      .map((column) => normalizeListColumn(column))
       .filter((column) => column.onlyWhenDiffering === true && !differs(rows, column.field))
       .map((column) => column.field),
   );

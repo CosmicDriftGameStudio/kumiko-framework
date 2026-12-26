@@ -53,6 +53,16 @@ test("SystemAdmin: tenant-cap-list search narrows, row click deep-links with the
   await expect(devRow).toContainText("free");
   await expect(betaRow).toContainText("pro");
 
+  // seed.ts pushes notes to 12/10 (danger), tags sits at the free-tier limit of
+  // 4/5 (warn, >=80%) and seats at 2/5 (default). The cards carry no tone for
+  // warn vs default, so the three tones are proven on the list's usage bars.
+  const devBarFills = devRow.getByTestId("cap-usage-bar").locator("div");
+  // Fourth bar: templates, whose limit only the operator list shows. apiCalls has none.
+  await expect(devBarFills).toHaveCount(4);
+  await expect(devBarFills.nth(0)).toHaveClass(/bg-status-critical/);
+  await expect(devBarFills.nth(1)).toHaveClass(/bg-status-warn/);
+  await expect(devBarFills.nth(2)).toHaveClass(/bg-primary/);
+
   await captureScreenshot(page, "e2e-cap-overview/tenant-cap-list");
 
   // Search narrows: "Beta" matches only the Beta Tenant row.
@@ -82,35 +92,28 @@ test("SystemAdmin: tenant-cap-list search narrows, row click deep-links with the
   const dashboardCards = page.getByTestId("cap-cards-panel");
   await expect(dashboardCards).toBeVisible();
   await expect(page.getByTestId("cap-card")).toHaveCount(5); // notes + tags + seats + apiCalls + templates (cap-overview-caps.ts)
-  await expect(dashboardCards).toContainText("Notes");
-  await expect(dashboardCards).toContainText("Tags");
-  await expect(dashboardCards).toContainText("Seats");
-  // seed.ts pushes notes to 12/10 (danger, >=100%), tags sits at the
-  // free-tier limit of 4/5 (warn, >=80%), and seats sits at 2/5 (default,
-  // well under 80%) — all three CapUsageTone states visible at once.
-  await expect(dashboardCards).toContainText("120%");
-  await expect(dashboardCards).toContainText("80%");
-  await expect(dashboardCards).toContainText("40%");
-  // apiCalls is unlimited (limit: null) — shares notes' 12-row count but
-  // renders as a raw number, no percent badge.
-  const apiCallsCard = page.locator('[data-testid="cap-card"]', { hasText: "API calls" });
-  await expect(apiCallsCard).toContainText("12");
-  await expect(apiCallsCard).not.toContainText("%");
+  const capCard = (name: string) => page.getByTestId("cap-card").filter({ hasText: name });
+  await expect(capCard("Notes")).toContainText("12 of 10");
+  await expect(capCard("Notes")).toContainText("None left");
+  await expect(capCard("Tags")).toContainText("4 of 5");
+  await expect(capCard("Tags")).not.toContainText("None left");
+  await expect(capCard("Seats")).toContainText("2 of 5");
+  await expect(capCard("Seats")).not.toContainText("None left");
+  // apiCalls is unlimited (limit: null): a count without a denominator.
+  const apiCallsCard = capCard("API calls");
+  await expect(apiCallsCard).toContainText("12 · unlimited");
+  await expect(apiCallsCard).not.toContainText(" of ");
   // templates is counter-only (showLimit: false) — a count with no limit,
   // percent badge or remaining hint.
-  const templatesCard = page.locator('[data-testid="cap-card"]', { hasText: "Templates" });
+  const templatesCard = capCard("Templates");
   await expect(templatesCard).toBeVisible();
   await expect(templatesCard).not.toContainText("%");
-  await expect(templatesCard).not.toContainText("/");
+  await expect(templatesCard).not.toContainText(" of ");
   await expect(templatesCard).not.toContainText("left");
 
-  // Regression guard for the grid-track-width bug: an arbitrary Tailwind
-  // bracket class on cap-cards-panel.tsx's grid never compiled (bundled-
-  // features/src isn't in styles.css's @source scan), so the grid fell
-  // back to one implicit column and cards stacked full-width. Measure the
-  // real rendered boxes instead of trusting the className — the grid is
-  // sm:grid-cols-2 lg:grid-cols-4, so all three cards land in one row on a
-  // desktop viewport: same y, pairwise-distinct x, no full-width card.
+  // Layout classes from bundled-features only compile if styles.css scans that
+  // source; otherwise the cards stack full-width. Measure the rendered boxes:
+  // on a desktop viewport they share one row.
   const cards = page.getByTestId("cap-card");
   const firstCardBox = await cards.nth(0).boundingBox();
   const secondCardBox = await cards.nth(1).boundingBox();

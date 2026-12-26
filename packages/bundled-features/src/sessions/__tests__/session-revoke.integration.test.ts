@@ -66,6 +66,17 @@ describe("revoke", () => {
     expect(await whoAmI(phone.token)).toBe("200");
   });
 
+  test("onlyThisSession leaves the other sign-ins of that browser alone", async () => {
+    const current = await signUp();
+    const older = await signInAgain(current, "Laptop/1.0");
+    const newer = await signInAgain(current, "Laptop/1.0");
+    const payload = { id: older.sid, onlyThisSession: true };
+
+    expect(await writeOutcome(current.token, SessionHandlers.revoke, payload)).toBe("200");
+    expect(await whoAmI(older.token)).toBe("401 revoked");
+    expect(await whoAmI(newer.token)).toBe("200");
+  });
+
   test("another user's session and an unknown one get the same ownership_denied", async () => {
     const alice = await signUp();
     const mallory = await signUp();

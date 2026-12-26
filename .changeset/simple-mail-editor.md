@@ -9,6 +9,8 @@
 
 The mail editor shows subject, text, preview and test mail; everything else is folded away.
 
+The list of platform templates no longer has the column "Used by", so titles keep their words whole; the customisations drawer names the uses.
+
 <!-- kumiko-changes
 feature: document-designer
 type: improvement

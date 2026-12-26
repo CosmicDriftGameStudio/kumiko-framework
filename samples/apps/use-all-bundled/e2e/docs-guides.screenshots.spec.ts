@@ -98,10 +98,14 @@ test("mailboxes are connected in the states the docs describe", async ({ page })
 
   // Two rows run on the in-memory provider so the real supervisor can quarantine and fail them;
   // the docs image hides that provider name, which no real installation shows.
-  await page.getByRole("button", { name: "View", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Provider" }).uncheck();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("columnheader", { name: "Provider" })).toHaveCount(0);
+  // A list this short offers no column picker, so the column is hidden by style.
+  const providerHeader = page.getByRole("columnheader", { name: "Provider" });
+  const providerColumn = await providerHeader.evaluate((cell) =>
+    cell instanceof HTMLTableCellElement ? cell.cellIndex + 1 : 0,
+  );
+  expect(providerColumn).toBeGreaterThan(0);
+  await page.addStyleTag({ content: `tr > :nth-child(${providerColumn}) { display: none; }` });
+  await expect(providerHeader).toHaveCount(0);
 
   await supportRow.getByRole("button", { name: /actions/i }).click();
   await expect(page.getByRole("menuitem", { name: "Confirm quarantine" })).toBeVisible();
@@ -179,6 +183,6 @@ test("cap overview: a counter-only cap shows no limit next to a cap with one", a
   const notesCard = page.locator('[data-testid="cap-card"]', { hasText: "Notes" });
   await expect(templatesCard).not.toContainText("%");
   await expect(templatesCard).not.toContainText("/");
-  await expect(notesCard).toContainText("120%");
+  await expect(notesCard).toContainText("12 of 10");
   await captureScreenshot(page, "billing/cap-overview-show-limit", { fit: "content" });
 });

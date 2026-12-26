@@ -153,7 +153,7 @@ function notificationModes(args: CategoryModeArgs): readonly DeliveryMode[] {
 // otherwise the person cannot switch that one off.
 export function effectiveCategoryMode(args: CategoryModeArgs): DeliveryMode {
   const modes = notificationModes(args);
-  if (args.info.kind === "marketing") return modes.reduce(strongerMode, "never");
+  if (args.info.kind === "marketing") return modes.reduce((a, b) => strongerMode(a, b), "never");
   return weakestMode(modes) ?? "never";
 }
 

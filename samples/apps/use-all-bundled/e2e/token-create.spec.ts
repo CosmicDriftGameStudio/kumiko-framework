@@ -26,14 +26,21 @@ async function write<T>(page: Page, type: string, payload: unknown): Promise<T> 
   return ((await res.json()) as { data: T }).data;
 }
 
+function pagesRead(page: Page) {
+  return page.getByRole("radiogroup", { name: "Pages" }).getByRole("radio", {
+    name: "Read",
+    exact: true,
+  });
+}
+
 async function openAndFillForm(page: Page): Promise<void> {
   await page.goto("/tenant-admin/api-token-create");
-  await expect(page.getByLabel("Valid for (days)")).toHaveValue("90", {
+  await expect(page.getByLabel("How long is it valid?")).toHaveValue("90", {
     timeout: E2E_TIMEOUT_MS.navigation,
   });
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await page.getByLabel("Name").fill("n8n weekly report");
-  await page.getByLabel("Pages (read)").check();
+  await pagesRead(page).check();
 }
 
 async function save(page: Page): Promise<void> {
@@ -49,7 +56,7 @@ function isPasskeySignIn(response: Response): boolean {
 }
 
 async function expectToken(page: Page): Promise<void> {
-  await expect(page.getByTestId("kumiko-screen-secret-mint-reveal")).toContainText("kpat_");
+  await expect(page.getByTestId("token-created-secret")).toContainText("kpat_");
   await expect(confirmation(page)).toHaveCount(0);
 }
 
@@ -76,8 +83,9 @@ test("later the password is asked on saving; cancelling keeps the input", async 
   await save(page);
   await confirmation(page).getByRole("button", { name: "Close" }).click();
   await expect(confirmation(page)).toHaveCount(0);
-  await expect(page.getByTestId("kumiko-screen-secret-mint-reveal")).toHaveCount(0);
+  await expect(page.getByTestId("token-created")).toHaveCount(0);
   await expect(page.getByLabel("Name")).toHaveValue("n8n weekly report");
+  await expect(pagesRead(page)).toBeChecked();
 
   await save(page);
   const password = confirmation(page).getByLabel("Password");
@@ -116,7 +124,7 @@ test("with an authenticator app the second factor follows the password", async (
   await confirmation(page).getByRole("button", { name: "Confirm" }).click();
   const code = confirmation(page).getByLabel("Code");
   await expect(code).toBeVisible();
-  await expect(page.getByTestId("kumiko-screen-secret-mint-reveal")).toHaveCount(0);
+  await expect(page.getByTestId("token-created")).toHaveCount(0);
   // Enrolling used up the current code; the next one is already accepted.
   await code.fill(currentTotpCode(secret, Date.now() + 30_000));
   await expectToken(page);

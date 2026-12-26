@@ -44,7 +44,7 @@ export async function revokeOwnSession(
   const result = await ctx.dispatch.writeAs(
     session.tenantId === user.tenantId ? user : { ...user, tenantId: session.tenantId, roles: [] },
     SessionHandlers.revoke,
-    { id: session.id },
+    { id: session.id, onlyThisSession: true },
   );
   return result.isSuccess ? null : result;
 }

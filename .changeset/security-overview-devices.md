@@ -14,5 +14,5 @@ Device rows no longer show a loopback address, and "deactivate account" is a nor
 feature: sessions
 type: improvement
 title: Signed-in devices show equal sign-ins as one row and mark the current one
-detail: Signing out a grouped row ends all of its sessions.
+detail: Signing out a grouped row ends all of its sessions. `user-session:revoke` takes onlyThisSession for callers that name every session themselves.
 -->

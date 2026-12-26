@@ -98,18 +98,19 @@ export const mineQuery = definePagedQueryHandler({
         thisDevice: current ? SESSION_MINE_THIS_DEVICE_KEY : null,
       };
     });
-    const byDevice = new Map<string, (typeof decryptedRows)[number][]>();
-    for (const row of decryptedRows) {
-      const group = byDevice.get(row.deviceKey ?? row.id);
-      if (group) group.push(row);
-      else byDevice.set(row.deviceKey ?? row.id, [row]);
+    const byDevice = new Map<
+      string,
+      Omit<(typeof decryptedRows)[number], "deviceKey"> & { sessionCount: number }
+    >();
+    for (const { deviceKey, ...row } of decryptedRows) {
+      const shown = byDevice.get(deviceKey ?? row.id);
+      const latest =
+        shown === undefined || String(row.lastSeenAt) > String(shown.lastSeenAt) ? row : shown;
+      byDevice.set(deviceKey ?? row.id, {
+        ...latest,
+        sessionCount: (shown?.sessionCount ?? 0) + 1,
+      });
     }
-    const deviceRows = [...byDevice.values()].map((group) => {
-      const { deviceKey: _deviceKey, ...latest } = group.reduce((newest, row) =>
-        String(row.lastSeenAt) > String(newest.lastSeenAt) ? row : newest,
-      );
-      return { ...latest, sessionCount: group.length };
-    });
-    return { rows: deviceRows, nextCursor: null };
+    return { rows: [...byDevice.values()], nextCursor: null };
   },
 });

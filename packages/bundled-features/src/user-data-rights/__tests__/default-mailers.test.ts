@@ -127,7 +127,11 @@ describe("default-mailers dispatch", () => {
     expect(cap.calls[0]?.type).toBe(GdprMailNotificationTypes.deletionRequested);
     expect(cap.calls[0]?.options).toMatchObject({
       to: "u1",
-      data: { appName: "Acme", deletionDate: "Jul 30, 2026 at 9:00 AM UTC" },
+      // ICU versions join date and time with "at" or a comma.
+      data: {
+        appName: "Acme",
+        deletionDate: expect.stringMatching(/^Jul 30, 2026(,| at) 9:00\sAM UTC$/),
+      },
     });
   });
 

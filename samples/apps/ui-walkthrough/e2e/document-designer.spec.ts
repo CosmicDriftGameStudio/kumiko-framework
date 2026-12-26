@@ -30,7 +30,7 @@ test("tenant admin sees the own mail template and edits the mail layout without 
   await page.goto("/templates");
 
   const invoiceRow = await rowOf(page, "Rechnung versendet");
-  await expect(invoiceRow.getByTestId("document-designer-origin")).toContainText("Mandant");
+  await expect(invoiceRow.getByTestId("document-designer-origin")).toContainText("Firma");
 
   const layoutRow = await rowOf(page, "Mail-Layout");
   await layoutRow.getByRole("button", { name: "Bearbeiten" }).click();
@@ -117,9 +117,7 @@ test("mail rows open the mail editor and PDF rows the PDF editor", async ({ page
 
   await page.goto("/templates");
 
-  const pdfRow = page
-    .getByRole("row")
-    .filter({ has: page.getByText("billing:invoice", { exact: true }) });
+  const pdfRow = page.getByRole("row").filter({ has: page.getByText("Rechnung", { exact: true }) });
   await expect(pdfRow).toHaveCount(1);
   await pdfRow.getByRole("button", { name: "Bearbeiten" }).click();
 
