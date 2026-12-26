@@ -43,7 +43,7 @@ function focusField(fieldBottom: number, options: { os?: "ios" | "android"; mult
   const windowHeight = Dimensions.get("window").height;
   const keyboardTop = windowHeight - 300;
   keyboardMetrics({ screenX: 0, screenY: keyboardTop, width: 400, height: 300 });
-  const scrollTo = mock((_target: { readonly y: number }) => {});
+  const scrollTo = mock((_target: { readonly y: number; readonly animated: boolean }) => {});
   const scroll = {
     scrollTo,
     getNativeScrollRef: () => boxOf(0, windowHeight - 58),
