@@ -9,7 +9,7 @@ import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { formatMailWhen, INVITE_ROLE_EXPLANATIONS_EN } from "../shared/index.ts";
 
-export { SECURITY_MAIL_EN } from "../shared/security-mail.ts";
+export { SECURITY_MAIL_EN } from "../shared/index.ts";
 
 export type AuthMailLocale = string;
 

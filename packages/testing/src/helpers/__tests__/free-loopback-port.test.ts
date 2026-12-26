@@ -6,7 +6,8 @@ const listen = Server.prototype.listen;
 let spy: { mockRestore: () => void } | undefined;
 afterEach(() => spy?.mockRestore());
 
-/** The first bind on all addresses fails with `code`, every other one is real. */
+/** The first bind on all addresses fails with `code`; the next ones take any free port, because the
+ *  picked one may really be in use on a busy machine. */
 function failFirstBindOnAllAddresses(code: string) {
   const hosts: string[] = [];
   spy = spyOn(Server.prototype, "listen").mockImplementation(function (
@@ -19,6 +20,7 @@ function failFirstBindOnAllAddresses(code: string) {
       process.nextTick(() => this.emit("error", Object.assign(new Error(code), { code })));
       return this;
     }
+    if (host === "0.0.0.0") return Reflect.apply(listen, this, [{ host, port: 0 }, args[1]]);
     return Reflect.apply(listen, this, args);
   });
   return hosts;
