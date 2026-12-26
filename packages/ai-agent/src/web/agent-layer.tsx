@@ -369,16 +369,17 @@ function PoppedOutAgent({
       <PoppedOutBubble onRestore={onRestore} />
       {createPortal(
         <div className={docked ? "flex h-screen flex-col" : "flex h-screen flex-col gap-3 p-3"}>
-          {/* The docked header opens menus in the main document, unreachable from this window. */}
-          {/* The docked presentation has no window padding of its own. */}
-          <div className={docked ? "px-3 pt-3" : undefined}>
+          {/* Menus open in the main document, unreachable from this window. */}
+          {docked ? (
+            <DockedAgentHeader {...pipActions} rareActions="inline" />
+          ) : (
             <AgentPanelHeader
               {...pipActions}
               onMinimize={onRestore}
               rareActions="inline"
               compact={compact}
             />
-          </div>
+          )}
           <div className="min-h-0 flex-1">{children}</div>
         </div>,
         pipWindow.document.body,

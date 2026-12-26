@@ -128,7 +128,13 @@ type IconActionSpec = ActionMenuItemSpec & {
   readonly icon: NonNullable<ActionMenuItemSpec["icon"]>;
 };
 
-function IconAction({ action }: { readonly action: IconActionSpec }) {
+function IconAction({
+  action,
+  bordered = false,
+}: {
+  readonly action: IconActionSpec;
+  readonly bordered?: boolean;
+}) {
   const { Button } = usePrimitives();
   return (
     <Button
@@ -139,6 +145,7 @@ function IconAction({ action }: { readonly action: IconActionSpec }) {
       ariaLabel={action.label}
       title={action.label}
       onClick={action.onSelect}
+      {...(bordered && { className: BOARD_ICON_BUTTON_CLASS })}
       {...(action.testId && { testId: action.testId })}
     />
   );
@@ -360,6 +367,7 @@ export function DockedAgentHeader({
   onToggleSettings,
   onClose,
   onPopOut,
+  rareActions = "menu",
 }: AgentPanelActionsProps) {
   const t = useTranslation();
   const { Button } = usePrimitives();
@@ -381,25 +389,49 @@ export function DockedAgentHeader({
       >
         {t("ai-agent:ui.conversationNew")}
       </Button>
-      <div className={BOARD_MENU_TRIGGER_CLASS}>
-        <QuietMoreMenu
-          omitHeaderActions
-          onNewConversation={onNewConversation}
-          onToggleConversations={onToggleConversations}
-          onToggleSettings={onToggleSettings}
-          {...(onPopOut && { onPopOut })}
-        />
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        icon="x"
-        ariaLabel={t("ai-agent:ui.closeAriaLabel")}
-        title={t("ai-agent:ui.closeAriaLabel")}
-        onClick={onClose}
-        className={BOARD_ICON_BUTTON_CLASS}
-        testId="ai-agent-close"
+      {rareActions === "menu" ? (
+        <div className={BOARD_MENU_TRIGGER_CLASS}>
+          <QuietMoreMenu
+            omitHeaderActions
+            onNewConversation={onNewConversation}
+            onToggleConversations={onToggleConversations}
+            onToggleSettings={onToggleSettings}
+            {...(onPopOut && { onPopOut })}
+          />
+        </div>
+      ) : (
+        <>
+          <IconAction
+            bordered
+            action={{
+              id: "conversations",
+              testId: "ai-agent-conversations-toggle",
+              label: t("ai-agent:ui.conversationsToggle"),
+              icon: "list",
+              onSelect: onToggleConversations,
+            }}
+          />
+          <IconAction
+            bordered
+            action={{
+              id: "settings",
+              testId: "ai-agent-settings-toggle",
+              label: t("ai-agent:ui.settingsToggle"),
+              icon: "settings",
+              onSelect: onToggleSettings,
+            }}
+          />
+        </>
+      )}
+      <IconAction
+        bordered
+        action={{
+          id: "close",
+          testId: "ai-agent-close",
+          label: t("ai-agent:ui.closeAriaLabel"),
+          icon: "x",
+          onSelect: onClose,
+        }}
       />
     </div>
   );
