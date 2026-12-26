@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "A new app starts without editing a file"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "New apps come with the AI assistant in the header"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "create-kumiko-app --dest"

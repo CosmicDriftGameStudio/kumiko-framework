@@ -14,6 +14,7 @@ Use `kumiko upgrade` to check what's new since your current version.
 
 | Version | Breaking entries |
 | --- | --- |
+| 0.431.0 | 6 |
 | 0.430.0 | 55 |
 | 0.429.0 | 11 |
 | 0.428.0 | 22 |
@@ -23,7 +24,54 @@ Use `kumiko upgrade` to check what's new since your current version.
 | 0.425.1 | 0 |
 | 0.425.0 | 153 |
 | 0.424.1 | 0 |
-| 0.424.0 | 2 |
+
+## 0.431.0
+
+### cap-overview
+
+**CapSpec.accentColor and the showLabel prop of CapUsageBar are gone**
+
+The cap cards no longer draw an accent, and the usage bar always shows its used and limit text.
+
+**Migration:** Delete accentColor from your CapSpec entries and showLabel where you render CapUsageBar.
+
+### framework-core
+
+**The AI, prompt store and OAuth server packages move to the @cosmicdrift scope**
+
+kumiko-ai-foundation, kumiko-ai-agent, kumiko-ai-tasks, kumiko-ai-pipeline, kumiko-ai-provider-anthropic, kumiko-ai-provider-openai-compat, kumiko-prompt-store and kumiko-oauth-server change their scope from @cosmicdriftgamestudio to @cosmicdrift.
+
+**Migration:** From this version on the eight packages are published on npm under @cosmicdrift with the framework version. Run kumiko-upgrade --apply; it rewrites imports, CSS sources and package.json entries. Run bun install afterwards. If you no longer use any package under @cosmicdriftgamestudio, you can remove the registry entry for that scope.
+
+**A row action that opens a record page without naming the record fails at boot**
+
+A `navigate` rowAction to a `projectionDetail`, or to an `entityEdit` other than the list's own entity form, needs `entityId`. Without it the page opened empty or as a new record. `singleton` targets and actions with `params` are exempt.
+
+**Migration:** Set `entityId` on the rowAction to the row field that holds the record's id, usually `entityId: "id"`.
+
+### helpdesk
+
+**Report a problem is one page with a conversation per report**
+
+helpdesk:screen:report-page shows the report form beside the caller's reports. helpdesk:screen:my-request shows one report as a conversation with the field to write back under it; sending a report opens it. The subject is optional, "Bug" is preselected and keys inside the page path are not stored. Replies are signed by the app's team, not by a person. The helpdesk option reportCancelTarget is gone. A projectionDetail writeForm can upload through an actionForm screen (uploadScreen), and a dashboard may embed a form that redirects to the record it created (redirect.idFrom).
+
+**Migration:** Point your menu entry at helpdesk:screen:report-page. Remove reportCancelTarget from createHelpdeskFeature. Set reporterLink to the address of helpdesk:screen:my-request.
+
+### personal-access-tokens
+
+**A guided page creates access tokens, and a mail warns before they expire**
+
+The page lists each scope with its levels and shows the token with a first call after creating. createScreen on createPersonalAccessTokensFeature sets apiOrigin, guideUrl and blockedExamples; a scope takes an optional summary per level. The reminder is sent 14 days before the end.
+
+**Migration:** Mount personalAccessTokensClient from personal-access-tokens/web in your client. Generate a migration, store_api_tokens gets the column expiry_reminder_sent_at. Translate the new key patScopeLabelKey(scope) for every scope in each required language, boot names the missing ones.
+
+### tenant
+
+**The member list needs no client cell components; `MemberStatusCell` and `MemberRolesCell` are removed**
+
+The status and role columns are declared with `enumOption`, so they read as words also in apps that never registered the cells. `MemberStatusCell`, `MemberRolesCell` (`/tenant/web`) and `MEMBER_STATUS_CELL_COMPONENT`, `MEMBER_ROLES_CELL_COMPONENT` (`/tenant/constants`) are gone.
+
+**Migration:** Remove the import. For the same look in a list of your own, declare the column with `renderer: { format: "enumOption", keyPrefix: "tenant.members.filter.status.option.", tones: { active: "ok", pending: "neutral" } }`.
 
 ## 0.430.0
 

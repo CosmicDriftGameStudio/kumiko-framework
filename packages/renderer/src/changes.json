@@ -1,5 +1,95 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "\"createKumikoApp({ adaptSchema }) changes the schema for the web only\""
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Optional bottom bar on Android"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Calmer lists and one main colour in the native app"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Disturbed groups start open, headings in grouped choices, swipe to delete respects its own form"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "No default note under inherited switches"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "`Input` has a color kind for picking a `#rrggbb` code"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "iPhone list rows with a button show their text, the edit sheet stays open and text areas stay above the keyboard"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Phone lists, home and sign-in in the native app"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "The menu search field depends on the entries shown, not on those folded away"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "The selected menu entry scrolls clear of the faded edge"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Android lists name the create action, keep one card while rows open and move \"expand all\" into the menu"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Grouped multi-select uses square checkboxes on Android, list chevrons and shows the search only above ten choices"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "The character counter appears from 80 percent of the limit"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Android forms: no drag handle on a sheet with a close button, aligned group headings, red required mark"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A select with one option shows its whole label"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Forms and settings look the same everywhere"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "No select all on short checkbox lists"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Long table text keeps its width"
+  },
+  {
     "version": "0.430.0",
     "type": "improvement",
     "title": "The app lock also covers open sheets and the photo viewer",

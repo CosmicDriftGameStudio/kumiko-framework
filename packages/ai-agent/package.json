@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-agent",
-  "version": "0.430.0",
+  "version": "0.431.0",
   "description": "AI-Agent — tool-loop agent core: turn entity, stream:turn tool loop, ask_user clarify, approve/reject proposals",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

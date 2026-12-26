@@ -1,0 +1,12 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "German AI calls screen says Firma"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Edit in AI providers opens the chosen provider"
+  }
+]

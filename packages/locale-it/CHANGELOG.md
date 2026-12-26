@@ -1,5 +1,315 @@
 # @cosmicdrift/kumiko-locale-it
 
+## 0.431.0
+
+### Patch Changes
+
+- d9b3cca: Account & Security shows one line per protection with its state and one button; the form opens below on demand. Dashboard panels take an optional `collapsed` for this. `createAccountSecurityFeature` takes an optional `passwordChange` that adds a password row. Links to account security in mails no longer double a slash.
+  
+  Existing options: `chromeless` and `fallback` only decide how an embedded screen is framed or replaced, none folds it away; `collapsible-section` is a web widget inside a screen that a declared dashboard cannot reach. `authMfa` and `authPasskey` pass a feature instance, but apps composing with `composeAuthStack` have no auth-email-password instance to pass, so the password row is a flag.
+  
+  <!-- kumiko-changes
+  feature: account-security
+  type: improvement
+  title: One line per protection with state and one button, password change included on request
+  detail: Pass accountSecurity passwordChange true where auth-email-password offers password login.
+  -->
+- a91c571: The assistant points to "AI providers" while nothing is connected.
+  
+  <!-- kumiko-changes
+  feature: ai-agent
+  type: improvement
+  title: The assistant leads to AI providers while no provider is connected
+  detail: With no connection to choose from, an admin now reads "No AI provider is connected yet." with a button to AI providers instead of the empty standard models screen. `capability-availability` reports `hasConnection` next to a text `noModelSelected` for admins.
+  -->
+- d9b3cca: Sign-in, reset, activation and invitation pages say what is going on in plain words.
+  
+  - Every password field has a button that shows the typed characters. Choosing a new password takes one field, no confirmation field.
+  - A link that no longer works leads to one common view with the reason and the next step.
+  - The invitation mail and page name the inviting person, the company, the translated role and what it allows. A role without a translated name is left out.
+  - `InviteInfo` and `POST /api/auth/invite-info` additionally carry `role`, `inviterName` and `companyName`; `hasAccount` stays and preselects the form.
+  - The sign-in links for a forgotten or locked password sit under the password field, the lockout one is always there.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in, activation and invitation pages in plain words
+  detail: One view for links that no longer work, one password field with a show button, and invitations name the inviter, company and role. Names of the inviter and the company no longer turn into links in invitation mails.
+  -->
+- d9b3cca: Billing shows three boxes (plan, usage, plans side by side) and one leading button. The notification settings open with a card that says whether alarms arrive. Mail bodies can mark a paragraph with `data-tone="danger"`.
+  
+  Existing options: a plan catalog could only give one sentence about the end of a plan; the optional `endedEffects` lists what stays, stops and changes, which cannot be split out of a sentence.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Billing in three boxes, with an optional list of what changes after a cancellation
+  detail: Return endedEffects from the plan catalog to show the list in the cancel dialog.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: breaking
+  title: CapSpec.accentColor and the showLabel prop of CapUsageBar are gone
+  detail: The cap cards no longer draw an accent, and the usage bar always shows its used and limit text.
+  migration: Delete accentColor from your CapSpec entries and showLabel where you render CapUsageBar.
+  affects: CapSpec, CapUsageWithMeta, CapUsageBar
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Order and cancellation open as side panels that say what it costs, when it starts or ends and what happens next
+  detail: Cancelling takes one confirmation from the panel. BillingPlansResult.firstChargeAtIso names the first charge while a catalog trial defers it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: PlanGate and the plan-offer query show which plan a locked feature needs and what it costs
+  -->
+- e7f1751: Existing options: `rowActions` has the same shape as on every other list and dashboard list panels had no buttons per row; a panel could not start closed, and always closing one would hide figures in existing apps; `emptyStart` replaces the whole page while there is no record, which `visibleWhen` cannot, because it hides single panels only.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Dashboards work as a daily to-do page, and the app shell is calmer
+  detail: List panels take `rowActions` and `collapsedByDefault`, header buttons may open a drawer, and `emptyStart` shows a first-run state. The app shells take `settingsScreenId` for a single settings entry in the sidebar. Visible changes for existing apps: list panels have no card frame; phone columns are tappable; date columns without a `dateStyle` read as weekday or day and month; the menu search appears from nine entries; a brand without a logo shows no letter tile; on desktop the title bar no longer repeats a heading the screen draws itself; the sidebar button shows only on keyboard focus while the sidebar is open. On a phone, lists without a header row draw each row as a block with a call button, a menu of up to five entries with icons stands as a bar at the bottom, and the empty title bar and empty overflow button are gone. Due labels have no dot; a date column at the end is right-aligned; `BrandingLogoTile` draws nothing without an own logo. On a wide screen a dashboard title, its date and its main action stand in the title bar, whose left edge matches the page content. A detail page with its name below the bar shows the parent crumb without a trailing separator. The sidebar app name has the same inset and spacing as the entries. In dashboard date columns the next day reads as "tomorrow". On a phone, a list card with a phone column shows its details as one comma line with a round call button. A list of one page with at most ten rows has no range footer, and on a phone no sort line. On a phone the empty-state buttons stack at full width, a toast stands above the bars at the bottom instead of over the title, a list that reads as a menu shows its chevron, and the only button of a drawer form fills the width. A dialog with its own content takes the initial focus itself instead of its first button, unless it has a text entry.
+  -->
+- e7f1751: Forms: send through the user's mail program, fill fields from a query, a link below the form, dialog drawers, and two-column sections inside drawers.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: actionForm options mailto, fillOnChange and formLink
+  detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen. A `mailto` form says under its fields when the message is saved, and copying the text is a frameless button before the main one.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Drawers can open as a dialog and keep their columns
+  detail: A drawer action takes `width: "dialog"`. Sections declaring `columns` now lay out side by side inside a drawer from 380px width. Confirm dialogs open from the bottom on phones. Drawers use the surface of the page content, dialogs and the image lightbox the same dark unblurred veil as drawers, and a form in a drawer no longer shows a Cancel button beside the drawer's close button.
+  -->
+  
+  Discarding unsaved input in the leave dialog also drops the unsent mail draft.
+  
+  Existing options: `fillOnChange` fills several fields from a query, while `fillAction` and `aiAssist` fill one field (the latter marked as AI text), `derive` cannot query and `load` runs once; nothing but `mailto` sends through the user's own mail program, and which fields its `confirmFields` moves into the question depends on the form, so no fixed default fits; `successLinks` only appear after a submit, so a link to another screen under the unsent form needs `formLink`, whose `prompt` keeps the question plain text and only the action a link.
+- d9b3cca: Native app: the bottom bar's "More" is translated. A list row's second line may wrap to three lines, a short state stands in full beside the row's button, and rows without a state start at the same edge as the others. Section headings of the start page line up with its cards. Above a bottom bar, the create button of a dashboard start page shows the plus alone. Buttons no longer stay announced as busy to screen readers after loading. The legal links under the sign-in stand closer together. On a locked account the unlock link stands directly under the error message. On Android forms the bar's save button reads "Save", the title never breaks inside a word, a form with its own heading has no second title in the bar, and the back arrow sits where detail pages have it. A form without fields shows its docked hint at the top; in a sheet the hint stays above the gesture area. Section titles are larger than field headings and aligned with the fields. Destructive form actions are red, the sheet has one "Done" button, and tab labels and row names are no longer cut or broken inside a word. Short lists to be read stand on the detail page itself (read-only ones, and ones without a header that offer no way to add), up to ten rows. A row's labelled button stands under its text. Read-only values carry no required mark, read-only references included. While a list is being sorted, the Android bar shows the "Done" button and rows hide their labelled button. In a row editor the sheet is named after the first column, only possible moves are offered, the buttons read "Add …" and "Remove", and it is closed with "Done". A row of a related list whose record has a detail screen opens that screen. On Android a list with several create actions offers all of them behind its floating button. An email address in a list row breaks behind the "@" and stands on a line of its own; a web-only section with `valueField` shows its value on every look. A row whose only action is its button has no "⋮". Picking a page from "More" opens it afresh, and a tap on the bottom bar leaves an open password page. The notification settings name the address alarms go to, their mail rows carry the explanation and an arrow, and who else gets alarms is only told to someone who gets none. A form that saves at once shows no "no unsaved changes" bar. Named filters stay above the list, however short it is, and the chosen chip is announced and ticked. The note card above a form keeps the same distance as two fields.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Phone lists, home and sign-in in the native app
+  detail: Layout, wording and behaviour fixes for list rows, the Android bottom bar, forms, sheets and the sign-in screen.
+  -->
+- d9b3cca: The native sign-in screens say what to do next.
+  
+  - A locked account is recognised by the response key and shows the wait in minutes when the server sends it, plus the unlock link.
+  - The second step names the method of the account; a mailed code shows the masked address and can be sent again.
+  - Every password field has a button that shows the typed characters; a failed attempt marks the field and keeps the input.
+  - Changing the password says that this device gets no notifications until the next sign-in.
+  - Phrases in the sign-up sentence that name a legal page are tappable.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Native sign-in names the lock wait, the second factor and the next step
+  detail: No app change needed. Legal pages in the sign-up sentence become tappable when the sentence uses the same words as the link labels.
+  -->
+- d9b3cca: Mails about an account now come in the operator's brand, and their footer says in one plain sentence why they come. `platformBrand` takes an optional https `logoUrl`, and `createRendererMailHtmlFeature` takes an optional `defaultAccentColor` for mails and mail pages whose brand stores no color. Notifications of kind `security` default to `sender: "platform"` unless their audience is `address`, in apps whose mail renderer has a `platformBrand` (apps without one keep the administration's look); templates a tenant overrode for such a mail no longer apply. In those apps the mails `lifecycle-mails` sends render as platform mails too (delivery, consent and unsubscribe unchanged). `composeRendererStack` takes `mailDefaultAccentColor`. Mails nobody can switch off now link the notification settings. The helpdesk contact form no longer requires a name; without one the request shows the email address.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: Account mails wear the operator brand and explain why they come
+  detail: Set platformBrand.logoUrl and defaultAccentColor on the mail renderer. With a platformBrand, security notifications without a sender now render as platform mails; set sender "tenant" to keep the old look.
+  -->
+- d9b3cca: Default texts say "credentials" instead of "secrets" and "AI assistant" instead of "agent" in all languages. Keys and routes are unchanged.
+  
+  German texts say "Wiederherstellungscode" instead of "Recovery-Code", and delivery log and proof call the customer column "Firma".
+  
+  <!-- kumiko-changes
+  feature: secrets
+  type: improvement
+  title: Screens say "credentials" and "AI assistant" instead of "secrets" and "agent"
+  detail: Only texts changed. Apps that want their own word, for tenant too, override the key in their client translations.
+  -->
+- d9b3cca: Web apps can opt in to a privacy page with one box per action (`privacy-center`) and to a one-card report page (`report-page`, needs `helpdeskClient()` from `helpdesk/web`), both through `adaptSchema`. The mail editor shows labelled fields, full language names, example values in place of placeholder names and a taller preview. An incomplete verification link offers to send a new one.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: improvement
+  title: Optional one-box privacy and report pages, plainer mail editor
+  detail: Opt in through adaptSchema with privacy-center and report-page. Apps that do not opt in keep their pages.
+  -->
+- e7f1751: Record pages can show a "next step" box, a history feed and a closed "all details" section; lists are calmer.
+  
+  Multiline table columns get the free width, the "used by" list in the document designer shows short names in full, and the sections of a single page without a record use normal headings.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Next-step box, history feed and due dates on record pages and lists
+  detail: projectionDetail takes nextStep, related lists take display "history", fields sections take collapsed, list columns take display "due". Lists with five rows or fewer show no search field, the idle sort arrow appears on hover or focus, and a row menu holding only the automatic Edit of a clickable row is gone when the opened page offers editing itself.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Record pages on phones keep the main action within thumb reach
+  detail: On phones the primary header action of a record page is a wide button at the bottom edge, the record is named once in the shell bar, and the phone number and contact action of the next-step box are two buttons side by side. A history feed never sits in a card and has a small muted heading. With a bottom menu bar, sticky footers stand above it and an arrow before the record name leads back to the list; the phone number never wraps. A history feed and phone dashboard lists align flush with their headings, folded history text skips blank lines, drawers use the content surface on phones too, and the actions of a closed section sit in its title row once it is open. Opening a section scrolls it into view.
+  -->
+  
+  Existing options: collapsed, iconByValue, nextStep, dueField, noteField, contact, phoneField and action replace nothing. No section option starts closed (hideOnNarrow and tabs hide differently); no option maps a select value of a row to an icon (select options carry no icon); no detail option draws a box with a headline, due date, note and call target (header, metrics and actions have no phone link or due pill), and nextStep with its fields is that one box, each field optional because a record may lack it.
+- bf9bc78: "Edit" in AI providers opens the provider instead of an empty form, and a row action that forgets its record fails at boot.
+  
+  <!-- kumiko-changes
+  feature: ai-foundation
+  type: fix
+  title: Edit in AI providers opens the chosen provider
+  detail: The pencil opened the empty "New provider" form, so a wrong address or an old key could not be corrected. It now opens the provider of that row, and the address field shows an example with its path. "Open" on a golden example (ai-pipeline) had the same fault.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: A row action that opens a record page without naming the record fails at boot
+  detail: A `navigate` rowAction to a `projectionDetail`, or to an `entityEdit` other than the list's own entity form, needs `entityId`. Without it the page opened empty or as a new record. `singleton` targets and actions with `params` are exempt.
+  affects: all
+  migration: Set `entityId` on the rowAction to the row field that holds the record's id, usually `entityId: "id"`.
+  -->
+- f25c642: <!-- kumiko-changes
+  feature: files
+  type: improvement
+  title: Removed files of a record can be listed, viewed, restored or deleted for good
+  detail: |
+    New on the files feature: query files:query:deleted-files, writes files:write:restore-file and
+    files:write:purge-file (TenantAdmin/Admin, with a reason, records files:event:file-purged) and
+    GET /files/:id/deleted.
+    Below every file field of a saved record, web and app now show the removed files with view,
+    restore and permanent delete. Entries carry the names of who uploaded and removed the file
+    (the user feature exports resolveUserDisplayNames), and the audit log labels the purge event.
+    A removed file stays in the trash, with its bytes, as long as the record it belongs to has to be
+    kept under a blockDelete retention; an admin can still delete it for good. The audit log detail of
+    a purge names the record and the reason, and tells the file by size, upload and removal (people and
+    times, never its name): files:event:file-purged carries size, uploadedAt, uploadedBy, removedAt and
+    removedBy.
+    When a save takes a file id out of the record, the fileRef's fieldName now first moves to the field
+    it was removed from (a fileRef.updated event), so a restore never lands in the upload field.
+    An app's accessGuard that denies `delete` also removes the permanent delete of a removed file.
+    The purge reason is stored under the tenant's key; the audit log shows event payload fields
+    declared `personal: "tenant"` in clear text to readers of that tenant.
+    DialogProps gains confirmDisabled, LinkProps gains opensFile.
+  migration: |
+    none
+  -->
+- d9b3cca: Security, export and deletion mails name the account, the time in the recipient's zone and what to do if it was not you.
+  
+  Deletion mails name the grace period that really applies, export and deletion mails show local time, the account line follows the first sentence, mails with a button say "click the button", and buttons in stored mail templates keep their distance to the next block.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Security and data mails say what happened and what to do
+  detail: Times use the recipient's language and time zone. The new template placeholders are optional, so stored templates keep working.
+  -->
+- d9b3cca: Signed-in devices: equal sign-ins (same browser and address) show as one row with a count, "Sign out" ends all of them, and the current device is marked at its name. Account & Security lists the devices first, names the two-factor state "Off", and updates after the e-mail code is switched on or off.
+  
+  Device rows no longer show a loopback address, and "deactivate account" is a normal button; only deleting stays red.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: improvement
+  title: Signed-in devices show equal sign-ins as one row and mark the current one
+  detail: Signing out a grouped row ends all of its sessions. `user-session:revoke` takes onlyThisSession for callers that name every session themselves.
+  -->
+- d9b3cca: The mail editor shows subject, text, preview and test mail; everything else is folded away.
+  
+  The list of platform templates no longer has the column "Used by", so titles keep their words whole; the customisations drawer names the uses.
+  
+  <!-- kumiko-changes
+  feature: document-designer
+  type: improvement
+  title: Simple view in the mail editor
+  detail: When the mail goes out under its name, subject, text and hint at the end on the left, live preview with "send me a test mail" on the right, one bar to save and publish that says from when on recipients get the text. Above the text stay bold, italic, link and placeholder. Block tools, comparison with the standard text, placeholders, files, sender, layout, chrome, usage and versions are under "More settings", which stays open across a save. The language choice shows only with more than one language. The edit/preview switch and the header buttons are gone.
+  -->
+- d9b3cca: The team screens show people and say what a role allows.
+  
+  - The list and the role panel are titled with the person's name, or the email address when there is none; the user id is no longer shown.
+  - Inviting and changing a role show each built-in role with one sentence. Apps can override `tenant.members.roleHint.<Role>`.
+  - "Edit roles" opens in a panel over the list.
+  - A member can be removed from the team from the list; the existing handler rules apply (not yourself, not the last tenant admin).
+  - The errors for removing or demoting the last tenant admin now have a text.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Team list shows names, roles are explained, members can be removed
+  detail: team:list rows additionally carry name and secondaryEmail.
+  -->
+- d9b3cca: The credentials screen shows a status badge only while a value is missing, and the Telegram bot token hint says where the token comes from and that all Telegram chats use it. The translation key `config.secrets.saved` is gone.
+  
+  <!-- kumiko-changes
+  feature: secrets
+  type: improvement
+  title: Credentials show a badge only while a value is missing
+  detail: The "Saved" badge and its key config.secrets.saved are gone. The Telegram bot token has a clearer hint.
+  -->
+- d9b3cca: Cancelling a contract: the subscriber can recognise the contract and take the cancellation back.
+  
+  - For a matched contract the receipt mail names account, plan and a short reference number. The sender address appears once.
+  - The take-back page shows account, plan, time of receipt and reference number; its button reads "Take the cancellation back".
+  - The public result page shows the time of receipt but no reference number.
+  - The form asks for name and email; customer number and contract sit under "More details", the reason appears only for an extraordinary termination, and each choice has one explaining sentence.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Cancellation receipt names the contract
+  detail: The receipt mail and the take-back page show account, plan, time of receipt and a reference number.
+  -->
+- d9b3cca: Creating an access token is a guided page, and its owner gets a mail 14 days before the token expires.
+  
+  The create page is a client component, because a declared form cannot show the summary of the chosen rights beside the choices.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: breaking
+  title: A guided page creates access tokens, and a mail warns before they expire
+  detail: The page lists each scope with its levels and shows the token with a first call after creating. createScreen on createPersonalAccessTokensFeature sets apiOrigin, guideUrl and blockedExamples; a scope takes an optional summary per level. The reminder is sent 14 days before the end.
+  migration: Mount personalAccessTokensClient from personal-access-tokens/web in your client. Generate a migration, store_api_tokens gets the column expiry_reminder_sent_at. Translate the new key patScopeLabelKey(scope) for every scope in each required language, boot names the missing ones.
+  affects: createPersonalAccessTokensFeature, PersonalAccessTokensOptions
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-framework@0.431.0
+
 ## 0.430.0
 
 ### Patch Changes

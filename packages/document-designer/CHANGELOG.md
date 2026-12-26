@@ -1,5 +1,129 @@
 # @cosmicdrift/kumiko-document-designer
 
+## 0.431.0
+
+### Patch Changes
+
+- d9b3cca: Web apps can opt in to a privacy page with one box per action (`privacy-center`) and to a one-card report page (`report-page`, needs `helpdeskClient()` from `helpdesk/web`), both through `adaptSchema`. The mail editor shows labelled fields, full language names, example values in place of placeholder names and a taller preview. An incomplete verification link offers to send a new one.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: improvement
+  title: Optional one-box privacy and report pages, plainer mail editor
+  detail: Opt in through adaptSchema with privacy-center and report-page. Apps that do not opt in keep their pages.
+  -->
+- e7f1751: Record pages can show a "next step" box, a history feed and a closed "all details" section; lists are calmer.
+  
+  Multiline table columns get the free width, the "used by" list in the document designer shows short names in full, and the sections of a single page without a record use normal headings.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Next-step box, history feed and due dates on record pages and lists
+  detail: projectionDetail takes nextStep, related lists take display "history", fields sections take collapsed, list columns take display "due". Lists with five rows or fewer show no search field, the idle sort arrow appears on hover or focus, and a row menu holding only the automatic Edit of a clickable row is gone when the opened page offers editing itself.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Record pages on phones keep the main action within thumb reach
+  detail: On phones the primary header action of a record page is a wide button at the bottom edge, the record is named once in the shell bar, and the phone number and contact action of the next-step box are two buttons side by side. A history feed never sits in a card and has a small muted heading. With a bottom menu bar, sticky footers stand above it and an arrow before the record name leads back to the list; the phone number never wraps. A history feed and phone dashboard lists align flush with their headings, folded history text skips blank lines, drawers use the content surface on phones too, and the actions of a closed section sit in its title row once it is open. Opening a section scrolls it into view.
+  -->
+  
+  Existing options: collapsed, iconByValue, nextStep, dueField, noteField, contact, phoneField and action replace nothing. No section option starts closed (hideOnNarrow and tabs hide differently); no option maps a select value of a row to an icon (select options carry no icon); no detail option draws a box with a headline, due date, note and call target (header, metrics and actions have no phone link or due pill), and nextStep with its fields is that one box, each field optional because a record may lack it.
+- d9b3cca: Calmer forms and short lists in the browser, and a database search adapter for apps without a search server.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Forms and settings look the same everywhere
+  detail: Switch-only settings save at once and offer Undo. An action form without inputs opens as a dialog. Read-only values show as text, destructive actions stand apart from Save, and short lists drop search, filters and columns that say the same everywhere.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: List search can run on the database
+  detail: createDatabaseSearchAdapter matches plaintext fields without a search server. Fields with personal data still need the search server.
+  -->
+  
+  <!-- kumiko-changes
+  feature: mail-foundation
+  type: improvement
+  title: Test your mail server and see how the sender looks
+  detail: mail-foundation:write:send-test mails the calling admin's own address through the stored settings, limited to 10 per hour, with plain-language reasons. The choices and the sender address field now say who sends and how to add a name.
+  -->
+  
+  A settings mask can carry action buttons; the mail settings have "Send test email".
+  The notification pages say at the top whether an alarm reaches you, with one button to try or fix it. New options of the delivery feature: `pushStartsOn` hides phone switches until that date and names it, `audienceNoteKey` adds one sentence about who gets alarms.
+  The single switch for marketing mail shows "on" while any marketing type is still on, so switching it off reaches every type and Undo never turns one on.
+  
+  Existing options: `hidden` and `hideOnNarrow` are fixed per screen, but only the loaded rows say whether a column tells them apart (`onlyWhenDiffering`); a status column must stay even when all rows agree, so this cannot apply to every column.
+- d9b3cca: The mail editor shows subject, text, preview and test mail; everything else is folded away.
+  
+  The list of platform templates no longer has the column "Used by", so titles keep their words whole; the customisations drawer names the uses.
+  
+  <!-- kumiko-changes
+  feature: document-designer
+  type: improvement
+  title: Simple view in the mail editor
+  detail: When the mail goes out under its name, subject, text and hint at the end on the left, live preview with "send me a test mail" on the right, one bar to save and publish that says from when on recipients get the text. Above the text stay bold, italic, link and placeholder. Block tools, comparison with the standard text, placeholders, files, sender, layout, chrome, usage and versions are under "More settings", which stays open across a save. The language choice shows only with more than one language. The edit/preview switch and the header buttons are gone.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [cb2607b]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [4da962c]
+- Updated dependencies [0c9a406]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e33c839]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-renderer@0.431.0
+  - @cosmicdrift/kumiko-bundled-features@0.431.0
+
 ## 0.430.0
 
 ### Minor Changes

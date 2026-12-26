@@ -1,5 +1,105 @@
 [
   {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "The AI, prompt store and OAuth server packages move to the @cosmicdrift scope",
+    "detail": "kumiko-ai-foundation, kumiko-ai-agent, kumiko-ai-tasks, kumiko-ai-pipeline, kumiko-ai-provider-anthropic, kumiko-ai-provider-openai-compat, kumiko-prompt-store and kumiko-oauth-server change their scope from @cosmicdriftgamestudio to @cosmicdrift.",
+    "migration": "From this version on the eight packages are published on npm under @cosmicdrift with the framework version. Run kumiko-upgrade --apply; it rewrites imports, CSS sources and package.json entries. Run bun install afterwards. If you no longer use any package under @cosmicdriftgamestudio, you can remove the registry entry for that scope.",
+    "codemod": "scripts/codemod/ai-packages-scope.ts",
+    "affects": [
+      "@cosmicdriftgamestudio/kumiko-ai-foundation",
+      "@cosmicdriftgamestudio/kumiko-ai-agent",
+      "@cosmicdriftgamestudio/kumiko-ai-tasks",
+      "@cosmicdriftgamestudio/kumiko-ai-pipeline",
+      "@cosmicdriftgamestudio/kumiko-ai-provider-anthropic",
+      "@cosmicdriftgamestudio/kumiko-ai-provider-openai-compat",
+      "@cosmicdriftgamestudio/kumiko-prompt-store",
+      "@cosmicdriftgamestudio/kumiko-oauth-server"
+    ]
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "API docs ordered by task"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Recorded API examples keep the order of timestamps and hide local addresses"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Dashboards work as a daily to-do page, and the app shell is calmer"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "The event stream ignores a session cookie on a foreign address"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Date quick choices, text chips and a status edit at the header badge"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "actionForm options mailto, fillOnChange and formLink"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Drawers can open as a dialog and keep their columns"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "The list table example names what every list has"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A list that opts out of the density default no longer trips the JSON-safety warning"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Next-step box, history feed and due dates on record pages and lists"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Record pages on phones keep the main action within thumb reach"
+  },
+  {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "A row action that opens a record page without naming the record fails at boot",
+    "detail": "A `navigate` rowAction to a `projectionDetail`, or to an `entityEdit` other than the list's own entity form, needs `entityId`. Without it the page opened empty or as a new record. `singleton` targets and actions with `params` are exempt.",
+    "migration": "Set `entityId` on the rowAction to the row field that holds the record's id, usually `entityId: \"id\"`."
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Seed an account for post-deploy checks"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Security and data mails say what happened and what to do"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "List search can run on the database"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Jobs of a new version survive a rolling deploy"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "An app without the MCP server feature can serve its own /api/mcp again"

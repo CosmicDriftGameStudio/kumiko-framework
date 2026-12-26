@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "The export download link works on every host"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Optional one-box privacy and report pages, plainer mail editor"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "A failed file deletion names its entity and tenant"
