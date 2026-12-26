@@ -47,7 +47,7 @@ function projectScreen(
     case "projectionList":
       return projectProjectionListScreen(screen, registry);
     case "entityList": {
-      const projected = withoutUndefinedTableExport(
+      const projected = withoutUndefinedTableOptOuts(
         projectNamedFilterRoles(
           screen,
           registry.features.get(featureName)?.entities?.[screen.entity]?.namedFilters,
@@ -189,7 +189,7 @@ function projectProjectionListScreen(
   const searchable =
     capabilities.searchable &&
     !isListQueryWithoutSearchableFields(screen.query, handler, (name) => registry.getEntity(name));
-  return withoutUndefinedTableExport({
+  return withoutUndefinedTableOptOuts({
     ...screen,
     searchable: screen.searchable ?? searchable,
     sortable: capabilities.sortable,
@@ -197,14 +197,21 @@ function projectProjectionListScreen(
   });
 }
 
-// `table: { export: undefined }` opts a list out of the app-wide export default. Once the defaults are
-// merged it carries no information, and an explicit undefined would trip the JSON-safety walk.
-function withoutUndefinedTableExport<S extends { readonly table?: ListTableOptions }>(
+// `table: { export: undefined }` or `{ density: undefined }` opts a list out of the app-wide default. Once
+// the defaults are merged it carries no information, and an explicit undefined would trip the JSON-safety walk.
+function withoutUndefinedTableOptOuts<S extends { readonly table?: ListTableOptions }>(
   screen: S,
 ): S {
-  if (screen.table === undefined || screen.table.export !== undefined) return screen;
-  const { export: _dropped, ...table } = screen.table;
-  return { ...screen, table };
+  if (screen.table === undefined) return screen;
+  const { export: exportOptions, density, ...table } = screen.table;
+  return {
+    ...screen,
+    table: {
+      ...table,
+      ...(exportOptions !== undefined && { export: exportOptions }),
+      ...(density !== undefined && { density }),
+    },
+  };
 }
 
 // Zod v4: a ZodObject's param names live on `.shape`. A schema that isn't a

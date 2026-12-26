@@ -19,6 +19,7 @@ export type CapabilityAvailabilityAnswer = {
       readonly available: boolean;
       readonly reason?: unknown;
       readonly isPlatform?: unknown;
+      readonly hasConnection?: unknown;
     };
   };
 };
@@ -26,6 +27,7 @@ export type CapabilityAvailabilityAnswer = {
 export type TextSetupGap = {
   readonly reason?: AiAvailabilityReason;
   readonly isPlatform?: boolean;
+  readonly hasConnection?: boolean;
 };
 
 function isAvailabilityReason(value: unknown): value is AiAvailabilityReason {
@@ -50,6 +52,7 @@ export function useTextSetupGap(enabled: boolean): TextSetupGap | null {
   return {
     ...(isAvailabilityReason(text.reason) && { reason: text.reason }),
     ...(typeof text.isPlatform === "boolean" && { isPlatform: text.isPlatform }),
+    ...(typeof text.hasConnection === "boolean" && { hasConnection: text.hasConnection }),
   };
 }
 
@@ -61,13 +64,10 @@ export function useTextAssistantAvailable(): boolean {
 const AI_FOUNDATION_FEATURE = "ai-foundation";
 
 /** The button only shows when the app mounts the screen it would open. */
-function useSetupTarget(
-  reason: AiAvailabilityReason | undefined,
-  isPlatform: boolean | undefined,
-): SetupTarget | null {
+function useSetupTarget({ reason, isPlatform, hasConnection }: TextSetupGap): SetupTarget | null {
   const roles = useUserRoles();
   const features = useAppFeatures();
-  const target = setupTargetFor(roles, reason, isPlatform);
+  const target = setupTargetFor(roles, reason, isPlatform, hasConnection);
   if (target === null) return null;
   const mounted = features.some(
     (feature) =>
@@ -82,12 +82,19 @@ export function AgentSetupNotice({ gap }: { readonly gap: TextSetupGap }) {
   const nav = useNav();
   const roles = useUserRoles();
   const { Button, Text } = usePrimitives();
-  const target = useSetupTarget(gap.reason, gap.isPlatform);
+  const target = useSetupTarget(gap);
   const isAdmin =
     roles?.includes("SystemAdmin") === true || roles?.includes("TenantAdmin") === true;
   const message =
     isAdmin && gap.reason !== undefined
-      ? t(setupReasonKey(gap.reason, roles?.includes("SystemAdmin") === true, gap.isPlatform))
+      ? t(
+          setupReasonKey(
+            gap.reason,
+            roles?.includes("SystemAdmin") === true,
+            gap.isPlatform,
+            gap.hasConnection,
+          ),
+        )
       : t(target !== null ? "ai-agent:ui.setupNeededAdmin" : "ai-agent:ui.setupNeededUser");
   return (
     <div className="flex flex-col items-start gap-3 py-3" data-testid="ai-agent-setup-notice">

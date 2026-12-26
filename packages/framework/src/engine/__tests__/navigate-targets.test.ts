@@ -59,7 +59,9 @@ const editSection = (target: Target) =>
     },
   });
 const listRow = (target: Target) =>
-  listScreen("source", "vehicle", ["name"], { rowActions: [action(target)] });
+  listScreen("source", "vehicle", ["name"], {
+    rowActions: [{ ...action(target), entityId: "id" }],
+  });
 const listToolbar = (target: Target) =>
   listScreen("source", "vehicle", ["name"], { toolbarActions: [action(target)] });
 const projectionToolbar = (target: Target) =>

@@ -1,5 +1,9 @@
 # @cosmicdrift/kumiko-ai-foundation
 
+Connects your Kumiko app to AI models and records what each call costs.
+
+MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/ai-wiring.md).
+
 Provider abstraction, AI connections and metering for the AI layer. Every other AI package depends on it. Mount it once per app, next to at least one provider plugin and `prompt-store`.
 
 ## Install

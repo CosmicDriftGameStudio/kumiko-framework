@@ -171,6 +171,11 @@ export const SCREEN_ACTION_RULES = {
     summary: "An entity navigate-target on a non-entityList screen sets an explicit entityId.",
     fix: "Set entityId on the navigate action.",
   },
+  navigateRecordScreenNeedsEntityId: {
+    id: "screen/navigate-record-screen-needs-entity-id",
+    summary: "A rowAction opening a record's detail page or edit form names the record.",
+    fix: 'Set entityId to the row field holding the record\'s id, usually "id".',
+  },
   navigateEntityTargetNoDetail: {
     id: "screen/navigate-entity-target-no-detail",
     summary: "An entity navigate-target has a screen declaring detailFor for that entity.",

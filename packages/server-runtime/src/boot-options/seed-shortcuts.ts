@@ -1,18 +1,32 @@
 import { AuthHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import {
   ensureBootstrapAdminRoles,
+  type OutdatedProbeAccount,
   type SeedAdminOptions,
   seedAdminGuarded,
   seedBootstrapAdmin,
+  seedReleaseProbeAccount,
   seedTenant,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
-import { BOOTSTRAP_ADMIN_EMAIL_ENV } from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
+import {
+  BOOTSTRAP_ADMIN_EMAIL_ENV,
+  RELEASE_PROBE_EMAIL_ENV,
+  RELEASE_PROBE_PASSWORD_ENV,
+} from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
+import { UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type Registry } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  type Registry,
+  SYSTEM_TENANT_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { isVersionConflict } from "@cosmicdrift/kumiko-framework/errors";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import type { Dispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-types/identifiers";
+import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { isTransientConnectionError } from "../boot/wait-for-database.ts";
 import type { ProdSeedEntry } from "../run-prod-app.ts";
 
 const log = createFallbackLogger("seed-shortcuts");
@@ -44,6 +58,12 @@ type SeededAccountOptions = {
  *    and the global role `SystemAdmin`; it sets its password via password reset. One-shot:
  *    skipped when the account already has a password or the tenant already has another member.
  *    With `sendSetPasswordMail`, a newly created account gets one set-password mail.
+ *  - `releaseProbeFromEnv`: `KUMIKO_RELEASE_PROBE_EMAIL` / `KUMIKO_RELEASE_PROBE_PASSWORD` (no
+ *    seed while both are unset), a verified account without global roles, member of `tenant` with
+ *    `roles`, for a post-deploy check. A changed password replaces the stored one and ends the old
+ *    sessions, unless the account has global roles, a membership outside `tenant` or other roles
+ *    there than `roles`: roles are only set when the account is created.
+ *    A failing seed is logged and never stops the app.
  *  - `run`: free seed functions, same contract as the array form.
  *
  *  @example
@@ -72,6 +92,10 @@ export type ProdSeedsConfig = {
          *  password-reset flow (needs `mail` + `auth.mail`); a send failure never aborts the boot. */
         readonly sendSetPasswordMail?: boolean;
       });
+  readonly releaseProbeFromEnv?: {
+    readonly tenant: ProdSeedTenant & { readonly id: string };
+    readonly roles: readonly string[];
+  };
   readonly run?: readonly ProdSeedEntry[];
 };
 
@@ -260,6 +284,71 @@ function buildBootstrapAdminSeed(
   };
 }
 
+// The probe must never keep the app from starting: its own check turns red instead.
+// Code or name only, a message can carry the probe address.
+function logProbeFailure(cause: string): void {
+  log.error(`release probe seed failed (${cause})`);
+}
+
+function causeOf(error: unknown): string {
+  return errorCodeOf(error) ?? (error instanceof Error ? error.name : "unknown");
+}
+
+function replaceProbePassword({ id, version, passwordHash }: OutdatedProbeAccount): SeedFollowUp {
+  return async ({ dispatcher }) => {
+    try {
+      const result = await dispatcher.write(
+        UserHandlers.update,
+        { id, version, changes: { passwordHash } },
+        createSystemUser(SYSTEM_TENANT_ID),
+      );
+      if (result.isSuccess) return;
+      const { code } = result.error;
+      // A version conflict means another replica replaced it first.
+      if (!isVersionConflict(result)) logProbeFailure(code);
+    } catch (error) {
+      logProbeFailure(causeOf(error));
+    }
+  };
+}
+
+function buildReleaseProbeSeed(
+  value: NonNullable<ProdSeedsConfig["releaseProbeFromEnv"]>,
+  envSource: Record<string, string | undefined>,
+): DbSeedFn | undefined {
+  const tenantId = parseTenantId(value.tenant.id);
+  if (tenantId === null) {
+    throw new Error("[runProdApp] seeds.releaseProbeFromEnv.tenant needs a UUID id.");
+  }
+  if (!envSource[RELEASE_PROBE_EMAIL_ENV] && !envSource[RELEASE_PROBE_PASSWORD_ENV]) {
+    return undefined;
+  }
+  const account = requireAccountEnv(
+    envSource,
+    RELEASE_PROBE_EMAIL_ENV,
+    RELEASE_PROBE_PASSWORD_ENV,
+    "releaseProbeFromEnv",
+  );
+  const tenant = { id: tenantId, key: value.tenant.key, name: value.tenant.name };
+  const admin = {
+    ...account,
+    displayName: "Release probe",
+    emailVerified: true,
+    memberships: [membershipOf(tenant, value.roles)],
+  };
+  return async (db) => {
+    try {
+      const outdated = await seedReleaseProbeAccount(db, admin);
+      return outdated && replaceProbePassword(outdated);
+    } catch (error) {
+      // The boot waits for the database and runs the seeds again.
+      if (isTransientConnectionError(error)) throw error;
+      logProbeFailure(causeOf(error));
+      return undefined;
+    }
+  };
+}
+
 /** Validates env and options at boot (before any connection) and returns the
  *  seeds to run once the database is up. */
 export function resolveSeedShortcuts(
@@ -273,10 +362,11 @@ export function resolveSeedShortcuts(
   const wantsAccounts =
     Boolean(seeds.demoAdminFromEnv) ||
     Boolean(seeds.sysadminFromEnv) ||
-    Boolean(seeds.bootstrapAdminFromEnv);
+    Boolean(seeds.bootstrapAdminFromEnv) ||
+    Boolean(seeds.releaseProbeFromEnv);
   if ((wantsAccounts || seeds.demoTenant) && !deps.hasAuth) {
     throw new Error(
-      "[runProdApp] seeds.demoTenant / demoAdminFromEnv / sysadminFromEnv / bootstrapAdminFromEnv need `auth` (user, tenant and auth-email-password features).",
+      "[runProdApp] seeds.demoTenant / demoAdminFromEnv / sysadminFromEnv / bootstrapAdminFromEnv / releaseProbeFromEnv need `auth` (user, tenant and auth-email-password features).",
     );
   }
   if (seeds.demoAdminFromEnv && deps.hasAuthAdmin) {
@@ -307,6 +397,10 @@ export function resolveSeedShortcuts(
       deps.envSource,
     );
     if (bootstrapSeed) result.push(bootstrapSeed);
+  }
+  if (seeds.releaseProbeFromEnv) {
+    const probeSeed = buildReleaseProbeSeed(seeds.releaseProbeFromEnv, deps.envSource);
+    if (probeSeed) result.push(probeSeed);
   }
   return result;
 }

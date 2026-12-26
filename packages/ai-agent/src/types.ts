@@ -296,6 +296,8 @@ export type ProposalTurnPayload = ContinuationReplay & {
   /** Calls of the same response that need their own confirmation: the app proposes them itself once
    *  this proposal ran, with the record ids its steps wrote. */
   readonly heldBack?: readonly ProposedToolCall[];
+  /** The server would save an "always" rule for these calls and it would take effect. */
+  readonly alwaysApprovable?: true;
   /** Set on a proposal that offers a postponed proposal's call again, unchanged. */
   readonly reopens?: string;
 };

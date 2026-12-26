@@ -2,10 +2,10 @@ import * as z from "zod";
 
 const SEED_PASSWORD_MIN_LENGTH = 16;
 
-function seedPassword(description: string) {
+function seedPassword(description: string, minLength = SEED_PASSWORD_MIN_LENGTH) {
   return z
     .string()
-    .min(SEED_PASSWORD_MIN_LENGTH)
+    .min(minLength)
     .optional()
     .describe(`${description} Generate with: openssl rand -hex 24`)
     .meta({ kumiko: { pulumi: { generator: "openssl rand -hex 24", secret: true } } });
@@ -32,4 +32,15 @@ export const bootstrapAdminEnvSchema = z.object({
     .describe(
       "Login of the person who created the app; the first start makes it the admin without a password, set via password reset.",
     ),
+});
+
+export const RELEASE_PROBE_EMAIL_ENV = "KUMIKO_RELEASE_PROBE_EMAIL";
+export const RELEASE_PROBE_PASSWORD_ENV = "KUMIKO_RELEASE_PROBE_PASSWORD";
+
+export const releaseProbeEnvSchema = z.object({
+  [RELEASE_PROBE_EMAIL_ENV]: z
+    .email()
+    .optional()
+    .describe("Login of the account a post-deploy check signs in with; set with its password."),
+  [RELEASE_PROBE_PASSWORD_ENV]: seedPassword("Password of the release probe account.", 32),
 });

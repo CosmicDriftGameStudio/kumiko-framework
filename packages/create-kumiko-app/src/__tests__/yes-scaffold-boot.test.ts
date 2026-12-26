@@ -7,6 +7,7 @@
 // only actually booting the resolved set through validateBoot can.
 
 import { describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { frameworkCoreEnvSchema } from "@cosmicdrift/kumiko-dev-server";
 import { requireKmsWiring, resolveKmsWiring } from "@cosmicdrift/kumiko-framework/crypto";
@@ -243,13 +244,19 @@ describe("the env contract of a generated app", () => {
     expect(stdout).toMatch(/^\s+DEMO_ADMIN_PASSWORD\s+\S+\s+required\s+missing$/m);
   });
 
-  test("boot with the empty DEMO_ADMIN_PASSWORD from .env.example reports an error naming the variable", async () => {
+  test("boot with an empty DEMO_ADMIN_PASSWORD reports an error naming the variable", async () => {
     const { reportedText, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "boot",
       DEMO_ADMIN_PASSWORD: "",
     });
     expect(reportedErrorCount).toBe(1);
     expect(reportedText).toContain("DEMO_ADMIN_PASSWORD");
+  });
+
+  test(".env.example leaves DEMO_ADMIN_PASSWORD commented out, so a copied .env passes boot", () => {
+    const example = readFileSync(join(scaffolded.appDir, ".env.example"), "utf-8");
+    expect(example).toContain("# DEMO_ADMIN_PASSWORD=");
+    expect(example).not.toMatch(/^DEMO_ADMIN_PASSWORD=/m);
   });
 
   test("KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {

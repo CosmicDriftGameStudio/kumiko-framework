@@ -14,7 +14,7 @@ export const USER_DATA_RIGHTS_BOOT_RULES = {
   missingHook: {
     id: "user-data-rights/missing-hook",
     summary: "An entity with user-subject fields registers an EXT_USER_DATA hook.",
-    fix: "Register r.applyExtension({ name: EXT_USER_DATA, ... }) for the entity, or a documented no-op hook if it is covered elsewhere.",
+    fix: "Register r.applyExtension({ name: EXT_USER_DATA, ... }) for the entity, or a documented no-op hook if it is covered elsewhere. Feature packages often ship this hook as a companion feature `<name>UserDataFeature` and name it in their README.",
   },
   mailAppNameMissing: {
     id: "user-data-rights/mail-app-name-missing",

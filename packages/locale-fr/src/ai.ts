@@ -57,6 +57,7 @@ export const aiFr: Readonly<Record<string, string>> = {
   "ai-foundation:connection.field.name": "Nom",
   "ai-foundation:connection.field.kind": "Type",
   "ai-foundation:connection.field.endpoint": "Adresse",
+  "ai-foundation:connection.field.endpoint.placeholder": "https://openrouter.ai/api/v1",
   "ai-foundation:connection.field.apiKey": "Clé API",
   "ai-foundation:connection.field.requireEuZdr": "UE uniquement, aucune conservation des données",
   "ai-foundation:connection.kind.option:anthropic": "Anthropic",
@@ -676,6 +677,7 @@ export const aiFr: Readonly<Record<string, string>> = {
   "ai-agent:ui.setupNeededUser":
     "L'assistant n'est pas encore configuré. Veuillez contacter votre administrateur.",
   "ai-agent:ui.setupReason.noModelSelected": "Aucun modèle de texte n'est encore sélectionné.",
+  "ai-agent:ui.setupReason.noConnection": "Aucun fournisseur d'IA n'est encore connecté.",
   "ai-agent:ui.setupReason.noKey":
     "La clé API de la connexion de la plateforme sélectionnée est manquante.",
   "ai-agent:ui.setupReason.noProviderCapable": "Aucun fournisseur installé ne gère le texte.",

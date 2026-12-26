@@ -1,5 +1,9 @@
 # @cosmicdrift/kumiko-ai-agent
 
+An assistant inside your Kumiko app that answers from its data and proposes changes for approval.
+
+MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/ai-wiring.md).
+
 Tool-loop agent core. It provides the conversation and turn entities, the streamed tool loop, an `ask_user` clarification step and approve or reject of proposed writes. Mount it to add an assistant to an app. It requires `ai-foundation`, `prompt-store`, `tenant` and `cap-counter`.
 
 ## Install
@@ -7,6 +11,8 @@ Tool-loop agent core. It provides the conversation and turn entities, the stream
 ```bash
 bun add @cosmicdrift/kumiko-ai-agent
 ```
+
+Mount `aiAgentUserDataFeature` and `promptStoreUserDataFeature` (from `@cosmicdrift/kumiko-prompt-store`) with the features. They cover export and erasure of personal data, and an app with `user-data-rights` does not boot without them.
 
 ## Exports
 

@@ -2495,6 +2495,7 @@ export const workOrdersScreen: ProjectionListScreenDefinition = {
       id: "open",
       label: "field-service:action.open",
       screen: "work-order-file",
+      entityId: "id",
       rowClick: true,
     },
     {

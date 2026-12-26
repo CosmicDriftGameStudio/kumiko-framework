@@ -50,14 +50,10 @@ This recipe includes a runnable service-desk app under `src/app/`. From the repo
 bun install
 docker compose up -d
 cd samples/recipes/ai-agent-basic
-TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:15432/kumiko_test \
-REDIS_URL=redis://localhost:16379 \
-JWT_SECRET=$(openssl rand -base64 32) \
-KUMIKO_SECRETS_MASTER_KEY_V1=$(openssl rand -base64 32) \
-KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION=1 \
-FILE_STORAGE_PROVIDER=inmemory \
-bun run src/app/server.ts
+bun run demo
 ```
+
+`demo` sets fixed demo-only secrets and the ports of the repo's containers; a variable you export yourself wins. Provider keys such as `ANTHROPIC_API_KEY` are dropped, so the demo stays on the mock.
 
 Then open `http://localhost:4190` and sign in as `admin@service-desk.test` /
 `service-desk-demo`.
@@ -4296,8 +4292,8 @@ export const serviceDeskFeature = defineFeature(FEATURE_NAME, (r) => {
     // an existing ticket, and not through a ticket it creates itself.
     excludeFields: { update: ["status", "customerEmail"] },
     agents: { create: { expose: false } },
-    // Per-verb descriptions are what turn generated CRUD into agent tools —
-    // a verb without one reaches the model with no description of what it does.
+    // Per-verb descriptions turn generated CRUD into agent tools:
+    // a write verb without one stays invisible to the model.
     descriptions: {
       create: "Create a support ticket with a subject line and the customer's email address.",
       update: "Update a support ticket's subject.",

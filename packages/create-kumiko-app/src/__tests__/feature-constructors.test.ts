@@ -44,7 +44,9 @@ describe("FEATURE_CONSTRUCTORS callExpression/callArgs consistency", () => {
         );
         return;
       }
-      expect(entry.callExpression).toBe(`${entry.exportName}()`);
+      // A ready-made feature object is listed by name, a factory is called.
+      const isCall = entry.callExpression.endsWith(")");
+      expect(entry.callExpression).toBe(isCall ? `${entry.exportName}()` : entry.exportName);
     });
   }
 });

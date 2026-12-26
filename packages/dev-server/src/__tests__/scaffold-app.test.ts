@@ -1,7 +1,7 @@
 // What scaffoldApp writes. That the generated app boots: scaffold-app-boot.integration.test.ts.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findKumikoPinErrors } from "../managed-files/index.ts";
 import { FRAMEWORK_AGENTS_IMPORT } from "../scaffold-agent-docs.ts";
@@ -110,6 +110,24 @@ describe("the default app", () => {
     expect(result.destination).toBe(join(parent, "my-shop"));
     expect(result.files).toEqual(expect.arrayContaining(SCAFFOLD_FILES));
     expect(SCAFFOLD_FILES.filter((file) => !app.has(file))).toEqual([]);
+  });
+
+  test(".env is .env.example with two fresh 32-byte secrets", () => {
+    const secretLine = /^(JWT_SECRET|KUMIKO_SECRETS_MASTER_KEY_V1)=(.*)$/gm;
+    const env = app.text(".env");
+    const secrets = [...env.matchAll(secretLine)].map((match) => match[2] ?? "");
+    expect(secrets.map((secret) => Buffer.from(secret, "base64").length)).toEqual([32, 32]);
+    expect(new Set(secrets).size).toBe(2);
+    expect(env.replace(secretLine, "")).toBe(app.text(".env.example").replace(secretLine, ""));
+    expect(statSync(join(result.destination, ".env")).mode & 0o777).toBe(0o600);
+  });
+
+  test("an existing directory is refused, so its .env stays untouched", async () => {
+    const destination = join(folder(), "taken");
+    mkdirSync(destination);
+    writeFileSync(join(destination, ".env"), "KEEP=1\n");
+    await expect(scaffoldApp({ name: "taken", destination })).rejects.toThrow("already exists");
+    expect(readFileSync(join(destination, ".env"), "utf-8")).toBe("KEEP=1\n");
   });
 
   test("package.json has no kumiko.deploy without an infraRef", () => {

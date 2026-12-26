@@ -14,7 +14,6 @@ import { AI_AGENT_EDIT_FEATURE_NAME } from "../edit/feature-name.ts";
 import type { ApproveResult } from "../feature.ts";
 import { stripDisplayControlChars } from "../label.ts";
 import { callTitle, openRecordLabel } from "../lib/handler-label.ts";
-import { blocksPlanSelection } from "../lib/plan-selection.ts";
 import { stepPositions, stepSubject } from "../lib/plan-steps.ts";
 import { approvalBlockOf } from "../lib/preview-rows.ts";
 import {
@@ -95,10 +94,8 @@ export function ProposalTurn({
 
   const [onlyCall] = payload.calls;
   const consequence = payload.calls.length === 1 ? onlyCall?.consequence : undefined;
-  // approve-always writes a rule for every handler in the batch server-side and refuses
-  // high-risk and consequence calls, so one such call makes it unavailable for the whole card.
   const canAlwaysApprove =
-    !payload.calls.some(blocksPlanSelection) &&
+    payload.alwaysApprovable === true &&
     features.some((feature) => feature.featureName === AI_AGENT_EDIT_FEATURE_NAME);
 
   const requestPayload = { conversationId, proposalTurnId: turnId };

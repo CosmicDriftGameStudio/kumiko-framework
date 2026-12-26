@@ -8,6 +8,7 @@ import {
 import {
   bootstrapAdminEnvSchema,
   demoAdminEnvSchema,
+  releaseProbeEnvSchema,
 } from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
 import { subscriptionStripeEnvSchema } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe/env";
 import { type ComposedEnvSchema, readKumikoMeta } from "@cosmicdrift/kumiko-framework/env";
@@ -89,10 +90,13 @@ function seedEnvBlock(seeds: ProdSeedsConfig): OptionEnvBlock | undefined {
     required.push("DEMO_SYSADMIN_EMAIL", "DEMO_SYSADMIN_PASSWORD");
   }
   const bootstrapShape = seeds.bootstrapAdminFromEnv ? bootstrapAdminEnvSchema.shape : {};
-  if (keys.length === 0 && !seeds.bootstrapAdminFromEnv) return undefined;
+  const probeShape = seeds.releaseProbeFromEnv ? releaseProbeEnvSchema.shape : {};
+  if (keys.length === 0 && !seeds.bootstrapAdminFromEnv && !seeds.releaseProbeFromEnv) {
+    return undefined;
+  }
   return {
     source: "runProdApp.seeds",
-    shape: { ...pickShape(demoAdminEnvSchema.shape, keys), ...bootstrapShape },
+    shape: { ...pickShape(demoAdminEnvSchema.shape, keys), ...bootstrapShape, ...probeShape },
     required,
   };
 }

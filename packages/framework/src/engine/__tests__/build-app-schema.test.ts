@@ -261,6 +261,20 @@ describe("buildAppSchema", () => {
     expect(projected).toHaveProperty("table", { density: { default: "compact" } });
     expect(findNonJsonSafePath(schema, "schema")).toBeNull();
   });
+
+  test("`table: { density: undefined }` leaves no undefined behind", () => {
+    const { schema, feature } = schemaOf("ledger", (r) => {
+      r.entity(textEntity("thing", ["name"], "density_listed_things"));
+      r.screen({
+        ...listScreen("things", "thing", ["name"]),
+        table: { export: undefined, density: undefined, columnPicker: false },
+      });
+    });
+    expect(screenOf(feature.screens, "things", "entityList")).toHaveProperty("table", {
+      columnPicker: false,
+    });
+    expect(findNonJsonSafePath(schema, "schema")).toBeNull();
+  });
 });
 
 describe("buildAppSchema — named filter roles on entityList screens", () => {

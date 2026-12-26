@@ -6,7 +6,78 @@ evidence: "packages/ai-foundation/src; packages/ai-agent/src; samples/recipes/ai
 
 # Wiring up AI
 
-This guide is for the developer who deploys an app with `ai-foundation` and for the SystemAdmin who runs it. It says where each value comes from and which screen shows what is wrong.
+This guide is for the developer who deploys an app with `ai-foundation` and for the SystemAdmin who runs it. It shows how to add the assistant to an app, says where each value comes from and which screen shows what is wrong.
+
+## Add the assistant to an existing app
+
+The AI packages are part of the regular version from 0.431.0; until it is out, use the preview (`@next`). First move every `@cosmicdrift/*` package in your app to the same version, then add the AI packages at that version:
+
+```bash
+bun add @cosmicdrift/kumiko-ai-agent@next @cosmicdrift/kumiko-ai-foundation@next \
+  @cosmicdrift/kumiko-prompt-store@next \
+  @cosmicdrift/kumiko-ai-provider-anthropic@next \
+  @cosmicdrift/kumiko-ai-provider-openai-compat@next
+```
+
+In `src/run-config.ts`, add the imports and append the entries to `APP_FEATURES`. The assistant also needs `tenant`, `config` and `secrets`, which a scaffolded app already has.
+
+```ts illustration
+import { aiAgentUserDataFeature, createAiAgentFeature } from "@cosmicdrift/kumiko-ai-agent";
+import { aiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation";
+import { aiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic";
+import { aiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";
+import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
+import { promptStoreFeature, promptStoreUserDataFeature } from "@cosmicdrift/kumiko-prompt-store";
+
+export const APP_FEATURES = [
+  // ...the features already in the list
+  createCapCounterFeature(), // counts tokens against the monthly limit
+  aiFoundationFeature,
+  promptStoreFeature,
+  promptStoreUserDataFeature, // export and erasure of personal data
+  aiProviderAnthropicFeature,
+  aiProviderOpenAICompatFeature,
+  createAiAgentFeature(),
+  aiAgentUserDataFeature, // same for the assistant's conversations
+] as const;
+```
+
+The two `UserData` features are required once your app uses `user-data-rights`; without them it does not boot.
+
+In `src/client.tsx`, show the assistant in three places:
+
+```tsx illustration
+import { AgentLayer, AgentTrigger, aiAgentClient } from "@cosmicdrift/kumiko-ai-agent/web";
+
+// 1. and 2. inside your app shell: the header button and the window
+<DefaultAppShell
+  brand={<span className="font-semibold tracking-tight">my-app</span>}
+  schema={schema}
+  headerActions={<AgentTrigger />}
+  {...(user !== undefined && { user })}
+>
+  {children}
+  <AgentLayer />
+</DefaultAppShell>
+
+// 3. in createKumikoApp: add aiAgentClient() to your client features
+clientFeatures: [localeDeClient(), emailPasswordClient(), tasksClient, aiAgentClient()],
+```
+
+In `src/styles.css`, add this line after the existing renderer import:
+
+```css
+@import "@cosmicdrift/kumiko-ai-agent/web/styles.css";
+```
+
+`bun dev` creates the new tables by itself. For production, run `bun run schema:generate add-assistant`, commit the migration and apply it with `bun run schema:apply`. Then connect a model: sign in as admin, add a connection under "AI providers" and pick a standard text model.
+
+## When the assistant asks
+
+Every write, and every read with a risk above low, waits for **Apply** (the button reads **Create** when every step creates a record). There are two exceptions, both set up by the developer:
+
+- A write marked `agent: { risk: "low", effect: "proposal" }` runs at once. Use it for writes that only change a suggestion a person still approves.
+- Users can allow single actions for good. Pass `editEnabled: true` to `createAiAgentFeature`, mount `createAiAgentEditFeature()` from `@cosmicdrift/kumiko-ai-agent/edit` (the app needs both or does not boot) and have an admin set the assistant's mode to edit in **Agent settings**. The card then offers "Run without asking from now on", and the exception applies to the user who clicks it. The link shows only in edit mode. High-risk actions, `effect: "outbound"` handlers and calls for which `resolveToolCallNotes` reports a consequence never show it.
 
 ## Where a standard model comes from
 

@@ -484,8 +484,8 @@ export type RowActionNavigateBase = Omit<RecordAction, "icon"> &
     readonly kind: "navigate";
     /** Like every action icon; `false` draws none, not even the id-derived default. */
     readonly icon?: IconKey | false;
-    /** Field whose value becomes the entityId in the URL path (`/<workspace>/<screen>/<entityId>`); entityEdit reads the id only from the path. Default "id" if the
-     *  target is an entityEdit or `entity` is set. */
+    /** Field whose value becomes the entityId in the URL path (`/<workspace>/<screen>/<entityId>`); entityEdit reads the id only from the path. Default "id"
+     *  only on an entityList, for an entityEdit of the same entity or when `entity` is set; every other list names the field. */
     readonly entityId?: string;
     /** Opens the target list screen with one facet already selected (visible and removable there):
      *  `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).

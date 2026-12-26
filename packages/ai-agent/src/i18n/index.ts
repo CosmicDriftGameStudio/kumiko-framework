@@ -951,6 +951,11 @@ export const AI_AGENT_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "No text model is selected yet.",
     es: "Aún no se ha elegido un modelo de texto.",
   },
+  "ai-agent:ui.setupReason.noConnection": {
+    de: "Es ist noch kein KI-Anbieter verbunden.",
+    en: "No AI provider is connected yet.",
+    es: "Aún no hay ningún proveedor de IA conectado.",
+  },
   "ai-agent:ui.setupReason.noKey": {
     de: "Für die gewählte Plattform-Verbindung fehlt der API-Schlüssel.",
     en: "The API key for the selected platform connection is missing.",

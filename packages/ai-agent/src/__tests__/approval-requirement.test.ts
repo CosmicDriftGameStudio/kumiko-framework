@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ToolDispatchDescriptor } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import type { AgentEffect, AgentRisk } from "@cosmicdrift/kumiko-framework/engine";
-import { requiresApproval } from "../approval-requirement.ts";
+import { isAlwaysApprovable, requiresApproval } from "../approval-requirement.ts";
+import type { ProposedToolCall } from "../types.ts";
 
 function serverWrite(risk: AgentRisk, effect?: AgentEffect): ToolDispatchDescriptor {
   return {
@@ -45,5 +46,39 @@ describe("requiresApproval", () => {
   test("client tools and unknown descriptors need no approval", () => {
     expect(requiresApproval({ kind: "client", op: "ask_user" })).toBe(false);
     expect(requiresApproval(undefined)).toBe(false);
+  });
+});
+
+describe("isAlwaysApprovable", () => {
+  const call: ProposedToolCall = {
+    toolCallId: "c1",
+    toolName: "adjust",
+    handlerQn: "plan:write:adjust",
+    risk: "mid",
+    input: {},
+    label: "Plan",
+  };
+  const table = (descriptor: ToolDispatchDescriptor) => new Map([["adjust", descriptor]]);
+
+  test("only edit mode offers it, because no other mode applies the saved rule", () => {
+    expect(isAlwaysApprovable("edit", [call], table(serverWrite("mid")))).toBe(true);
+    expect(isAlwaysApprovable("approval", [call], table(serverWrite("mid")))).toBe(false);
+  });
+
+  test("outbound, high-risk and consequence calls never offer it", () => {
+    expect(isAlwaysApprovable("edit", [call], table(serverWrite("mid", "outbound")))).toBe(false);
+    expect(isAlwaysApprovable("edit", [call], table(serverWrite("high")))).toBe(false);
+    const paid = { ...call, consequence: { kinds: ["costs"], text: "Costs money." } } as const;
+    expect(isAlwaysApprovable("edit", [paid], table(serverWrite("mid")))).toBe(false);
+  });
+
+  test("a step that needs no approval does not hide it, an unknown tool does", () => {
+    const openRecord = { ...call, toolCallId: "c2", toolName: "navigate" };
+    const withClientTool = new Map<string, ToolDispatchDescriptor>([
+      ["adjust", serverWrite("mid")],
+      ["navigate", { kind: "client", op: "ask_user" }],
+    ]);
+    expect(isAlwaysApprovable("edit", [call, openRecord], withClientTool)).toBe(true);
+    expect(isAlwaysApprovable("edit", [call, openRecord], table(serverWrite("mid")))).toBe(false);
   });
 });
