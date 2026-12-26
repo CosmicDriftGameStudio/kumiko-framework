@@ -39,7 +39,6 @@ export const CAP_OVERVIEW_CAPS: readonly CapSpec[] = [
       return rows.length;
     },
     icon: "hash",
-    accentColor: "var(--color-status-ok)",
   },
   {
     id: "seats",

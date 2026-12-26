@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { ComponentProps, ContextType, ReactNode } from "react";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { ComponentProps, ReactNode } from "react";
 import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -8,7 +8,7 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Animated, Platform } = await import("react-native");
+const { Animated } = await import("react-native");
 const { ArrangeProvider } = await import("../../app/arrange-context.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { Row } = await import("../home-parts.tsx");
@@ -18,24 +18,12 @@ const { NativeDialog } = await import("../dialog.tsx");
 const { NativeBanner } = await import("../banner.tsx");
 const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
-const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { InsetListContext } = await import("../detail-section-context.ts");
 const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
-
-type HeaderSpec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
+const { onPlatform, recordedHeader, withNative } = await import("./native-test-utils.tsx");
 
 afterEach(cleanup);
-
-const originalOs = Platform.OS;
-function useOs(os: "android" | "ios"): void {
-  beforeEach(() => {
-    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
-  });
-  afterEach(() => {
-    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-  });
-}
 
 const CHEVRON = "›";
 const LIST_TITLE = "Leases";
@@ -59,19 +47,24 @@ const CHIP_FACET: DataTableFacet = {
   showCounts: false,
 };
 
-function ScreenList({ props }: { readonly props: DataTableProps }): ReactNode {
-  return (
+function ScreenList({
+  props,
+  header = recordedHeader(),
+}: {
+  readonly props: DataTableProps;
+  readonly header?: ReturnType<typeof recordedHeader>;
+}): ReactNode {
+  return withNative(
     <InsetListContext value>
       <ScreenTitleContext value={LIST_TITLE}>
-        <ScreenHeaderContext value={{ setSpec: () => {}, enableLargeTitle: () => {} }}>
-          <CollapsingTitleContext
-            value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
-          >
-            <NativeDataTable {...props} />
-          </CollapsingTitleContext>
-        </ScreenHeaderContext>
+        <CollapsingTitleContext
+          value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
+        >
+          <NativeDataTable {...props} />
+        </CollapsingTitleContext>
       </ScreenTitleContext>
-    </InsetListContext>
+    </InsetListContext>,
+    { header },
   );
 }
 
@@ -91,40 +84,38 @@ function sitsOnCard(element: HTMLElement): boolean {
   return false;
 }
 
-const createAction = (
-  <ToolbarActionView
-    action={{ id: "create", label: "New lease", style: "primary", onTrigger: () => {} }}
-    Button={NativeButton}
-    Dialog={NativeDialog}
-    Banner={NativeBanner}
-  />
-);
+function toolbarAction(action: ComponentProps<typeof ToolbarActionView>["action"]) {
+  return (
+    <ToolbarActionView
+      key={action.id}
+      action={action}
+      Button={NativeButton}
+      Dialog={NativeDialog}
+      Banner={NativeBanner}
+    />
+  );
+}
+
+const createAction = toolbarAction({
+  id: "create",
+  label: "New lease",
+  style: "primary",
+  onTrigger: () => {},
+});
 
 /** The list as a screen of its own; returns what it puts into the navigation bar. */
 function renderListWithCreate(arrange?: ComponentProps<typeof ArrangeProvider>["api"]) {
-  const specs: HeaderSpec[] = [];
+  const header = recordedHeader();
   render(
-    <InsetListContext value>
-      <ScreenTitleContext value={LIST_TITLE}>
-        <ScreenHeaderContext
-          value={{ setSpec: (spec) => specs.push(spec), enableLargeTitle: () => {} }}
-        >
-          <CollapsingTitleContext
-            value={{ scrollY: new Animated.Value(0), title: LIST_TITLE, setActive: () => {} }}
-          >
-            <ArrangeProvider api={arrange}>
-              <NativeDataTable {...openableList} toolbarEnd={createAction} />
-            </ArrangeProvider>
-          </CollapsingTitleContext>
-        </ScreenHeaderContext>
-      </ScreenTitleContext>
-    </InsetListContext>,
+    <ArrangeProvider api={arrange}>
+      <ScreenList props={{ ...openableList, toolbarEnd: createAction }} header={header} />
+    </ArrangeProvider>,
   );
-  return specs;
+  return header.specs;
 }
 
 describe("on Android", () => {
-  useOs("android");
+  onPlatform("android");
 
   test("an openable list row has no chevron", () => {
     render(<ScreenList props={openableList} />);
@@ -204,15 +195,8 @@ describe("on Android", () => {
 
   test("two create actions are a choice behind the floating button", () => {
     const opened: string[] = [];
-    const create = (id: string, label: string) => (
-      <ToolbarActionView
-        key={id}
-        action={{ id, label, icon: "plus", onTrigger: () => void opened.push(id) }}
-        Button={NativeButton}
-        Dialog={NativeDialog}
-        Banner={NativeBanner}
-      />
-    );
+    const create = (id: string, label: string) =>
+      toolbarAction({ id, label, icon: "plus", onTrigger: () => void opened.push(id) });
     render(
       <ScreenList
         props={{
@@ -234,19 +218,12 @@ describe("on Android", () => {
       <ScreenList
         props={{
           ...openableList,
-          toolbarEnd: (
-            <ToolbarActionView
-              action={{
-                id: "close",
-                label: "Close period",
-                style: "primary",
-                onTrigger: () => {},
-              }}
-              Button={NativeButton}
-              Dialog={NativeDialog}
-              Banner={NativeBanner}
-            />
-          ),
+          toolbarEnd: toolbarAction({
+            id: "close",
+            label: "Close period",
+            style: "primary",
+            onTrigger: () => {},
+          }),
         }}
       />,
     );
@@ -283,7 +260,7 @@ describe("on Android", () => {
 });
 
 describe("on iOS", () => {
-  useOs("ios");
+  onPlatform("ios");
 
   test("an openable list row and a home navigation row keep their chevron", () => {
     render(

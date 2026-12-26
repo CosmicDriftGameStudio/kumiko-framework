@@ -1,29 +1,8 @@
 import { expect, test } from "bun:test";
-import {
-  createStaticLocaleResolver,
-  DispatcherProvider,
-  kumikoDefaultTranslations,
-  LiveEventsProvider,
-  LocaleProvider,
-  NavProvider,
-  PrimitivesProvider,
-  TokensProvider,
-} from "@cosmicdrift/kumiko-renderer";
 import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
-import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import { helpdeskClient } from "../client-plugin.ts";
+import { fireEvent, waitFor } from "@testing-library/react";
 import { HelpdeskHandlers, HelpdeskQueries } from "../constants.ts";
-import { ReportPageScreen } from "../report-page-screen.tsx";
-
-const resolver = createStaticLocaleResolver();
-const tokens = {
-  tokens: defaultTokens,
-  mode: "light" as const,
-  setMode: () => {},
-  toggleMode: () => {},
-};
-const translations = helpdeskClient().translations ?? {};
+import { renderReportPage } from "./_render-report-page.tsx";
 
 test("sends kind and message, then opens the new report", async () => {
   const writes: unknown[] = [];
@@ -44,24 +23,7 @@ test("sends kind and message, then opens the new report", async () => {
     }),
     batch: async () => ({ isSuccess: true, results: [] }),
   });
-  const view = render(
-    <TokensProvider value={tokens}>
-      <LocaleProvider
-        resolver={resolver}
-        fallbackBundles={[translations, kumikoDefaultTranslations]}
-      >
-        <PrimitivesProvider value={defaultPrimitives}>
-          <LiveEventsProvider value={() => () => {}}>
-            <DispatcherProvider dispatcher={dispatcher}>
-              <NavProvider value={nav}>
-                <ReportPageScreen />
-              </NavProvider>
-            </DispatcherProvider>
-          </LiveEventsProvider>
-        </PrimitivesProvider>
-      </LocaleProvider>
-    </TokensProvider>,
-  );
+  const view = renderReportPage(dispatcher, nav);
 
   const send = view.getByTestId("report-submit");
   expect(send.hasAttribute("disabled")).toBe(true);

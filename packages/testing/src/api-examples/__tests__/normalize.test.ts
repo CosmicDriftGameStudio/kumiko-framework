@@ -1,31 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeApiExample } from "../normalize.ts";
+import { closeTicketExample } from "./_normalize-fixtures.ts";
 
 const A = "3f2b8c1e-5a7d-4e0b-9c3a-1d2e3f4a5b6c";
 const B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
+function exampleOf(
+  body: unknown,
+  payload: Record<string, unknown> = {},
+  options?: Parameters<typeof normalizeApiExample>[1],
+) {
+  return normalizeApiExample(
+    {
+      request: { endpoint: "/api/write", body: { type: "a:write:b:c", payload } },
+      response: { status: 200, body },
+    },
+    options,
+  );
+}
+
+const recorded = (data: unknown): unknown => exampleOf({ data }).response.body;
+
 describe("normalizeApiExample", () => {
-  const normalized = normalizeApiExample({
-    request: {
-      endpoint: "/api/write",
-      body: { type: "ticketing:write:ticket:close", payload: { id: A }, requestId: B },
-    },
-    response: {
-      status: 200,
-      body: {
-        isSuccess: true,
-        data: {
-          id: A,
-          other: B,
-          createdAt: "2025-03-04T05:06:07.123456Z",
-          label: "kpat_sample_value",
-        },
-        timestamp: "2025-03-04T05:06:07Z",
-        nextCursor: "opaque",
-        note: `see ${A}`,
-      },
-    },
-  });
+  const normalized = normalizeApiExample(closeTicketExample(A, B));
 
   test("numbers uuids by first occurrence and keeps equal ids equal", () => {
     expect(normalized.request.body.payload).toEqual({ id: "00000000-0000-4000-8000-000000000001" });
@@ -39,11 +36,9 @@ describe("normalizeApiExample", () => {
   });
 
   test("known ids are numbered first, so a record keeps its number across recordings", () => {
-    const later = normalizeApiExample(
-      {
-        request: { endpoint: "/api/query", body: { type: "a:query:b:get", payload: { id: B } } },
-        response: { status: 200, body: { data: { id: B, parentId: A } } },
-      },
+    const later = exampleOf(
+      { data: { id: B, parentId: A } },
+      { id: B },
       { knownIds: [A.toUpperCase(), B, A] },
     );
     expect(later.response.body).toEqual({
@@ -64,24 +59,15 @@ describe("normalizeApiExample", () => {
   });
 
   test("a null cursor stays null", () => {
-    const result = normalizeApiExample({
-      request: { endpoint: "/api/query", body: { type: "a:query:b:list", payload: {} } },
-      response: { status: 200, body: { rows: [], nextCursor: null } },
-    });
+    const result = exampleOf({ rows: [], nextCursor: null });
     expect(result.response.body).toEqual({ rows: [], nextCursor: null });
   });
 
   test("credentials in a payload never reach the recording", () => {
-    const result = normalizeApiExample({
-      request: {
-        endpoint: "/api/write",
-        body: {
-          type: "a:write:token:create",
-          payload: { name: "ci", currentPassword: "hunter2", mfaCode: "123456" },
-        },
-      },
-      response: { status: 200, body: { isSuccess: true, data: { clientSecret: "s3cr3t" } } },
-    });
+    const result = exampleOf(
+      { isSuccess: true, data: { clientSecret: "s3cr3t" } },
+      { name: "ci", currentPassword: "hunter2", mfaCode: "123456" },
+    );
     expect(result.request.body.payload).toEqual({
       name: "ci",
       currentPassword: "REDACTED",
@@ -95,24 +81,18 @@ describe("normalizeApiExample credential coverage", () => {
   const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
 
   test("token-like keys are redacted, harmless counters are not", () => {
-    const result = normalizeApiExample({
-      request: { endpoint: "/api/write", body: { type: "a:write:b:c", payload: {} } },
-      response: {
-        status: 200,
-        body: {
-          isSuccess: true,
-          data: {
-            accessToken: "opaque-a",
-            refreshToken: "opaque-b",
-            apiKey: "k-1",
-            api_key: "k-2",
-            authorization: "Bearer abc",
-            token: "opaque-c",
-            credentials: "user:pass",
-            tokenCount: 3,
-            note: "visible",
-          },
-        },
+    const result = exampleOf({
+      isSuccess: true,
+      data: {
+        accessToken: "opaque-a",
+        refreshToken: "opaque-b",
+        apiKey: "k-1",
+        api_key: "k-2",
+        authorization: "Bearer abc",
+        token: "opaque-c",
+        credentials: "user:pass",
+        tokenCount: 3,
+        note: "visible",
       },
     });
     expect(result.response.body).toEqual({
@@ -132,25 +112,12 @@ describe("normalizeApiExample credential coverage", () => {
   });
 
   test("a JWT in an arbitrary string field is replaced", () => {
-    const result = normalizeApiExample({
-      request: { endpoint: "/api/write", body: { type: "a:write:b:c", payload: {} } },
-      response: {
-        status: 200,
-        body: { isSuccess: true, data: { session: JWT, hint: `Bearer ${JWT}` } },
-      },
-    });
+    const result = exampleOf({ isSuccess: true, data: { session: JWT, hint: `Bearer ${JWT}` } });
     const serialized = JSON.stringify(result.response.body);
     expect(serialized).not.toContain("c2lnbmF0dXJl");
     expect(serialized).toContain("eyJEXAMPLE.EXAMPLE.EXAMPLE");
   });
 });
-
-function recorded(data: Record<string, unknown>): unknown {
-  return normalizeApiExample({
-    request: { endpoint: "/api/write", body: { type: "a:write:b:c", payload: {} } },
-    response: { status: 200, body: { data } },
-  }).response.body;
-}
 
 describe("normalizeApiExample timestamps", () => {
   const window = (now: string, later: string) =>
@@ -204,10 +171,7 @@ describe("normalizeApiExample secrets in addresses", () => {
       insertedAt: "2026-12-26T10:00:00.120Z",
       modifiedAt: "2026-12-26T10:00:00.120Z",
     });
-    const example = normalizeApiExample({
-      request: { endpoint: "/api/write", body: {} },
-      response: { status: 200, body: { data: row(5), previous: row(4), first: row(1) } },
-    });
+    const example = exampleOf({ data: row(5), previous: row(4), first: row(1) });
     expect(example.response.body).toMatchObject({
       data: { modifiedAt: "2026-01-15T09:34:00.000Z" },
       previous: { modifiedAt: "2026-01-15T09:33:00.000Z" },
@@ -218,10 +182,7 @@ describe("normalizeApiExample secrets in addresses", () => {
   test("messages posted in the same test stand a minute apart, in their order", () => {
     const at = (postedAt: string) => ({ postedAt });
     const newestFirst = [at("2026-12-26T10:00:00.480Z"), at("2026-12-26T10:00:00.120Z")];
-    const example = normalizeApiExample({
-      request: { endpoint: "/api/query", body: {} },
-      response: { status: 200, body: { data: { rows: newestFirst } } },
-    });
+    const example = exampleOf({ data: { rows: newestFirst } });
     expect(example.response.body).toEqual({
       data: { rows: [at("2026-01-15T09:31:00.000Z"), at("2026-01-15T09:30:00.000Z")] },
     });

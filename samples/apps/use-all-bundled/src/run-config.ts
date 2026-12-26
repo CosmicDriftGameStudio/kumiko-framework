@@ -387,7 +387,6 @@ export const APP_FEATURES = [
     appName: "publicstatus",
     appVersion: "2026.10.30",
     fields: { phone: "optional" },
-    reportCancelTarget: "admin-shell:screen:tenant-overview",
     // Lowest values the options allow, so the e2e submit does not wait on the challenge.
     spamProtection: { minSubmitSeconds: 0, proofOfWorkBits: 8 },
   }),

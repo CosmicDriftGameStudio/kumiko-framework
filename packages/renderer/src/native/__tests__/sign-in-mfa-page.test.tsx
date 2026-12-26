@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+import { restoreServer, serverAnswering } from "./_scripted-server.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
@@ -17,42 +18,10 @@ const SERVER = "https://srv.test";
 const WEB = "https://web.test/app";
 const SIGNED_IN = { isSuccess: true, token: "t-1", user: { id: "u-1", roles: ["Admin"] } };
 
-let fetchSpy: { readonly mockRestore: () => void } | undefined;
 afterEach(() => {
   cleanup();
-  fetchSpy?.mockRestore();
-  fetchSpy = undefined;
+  restoreServer();
 });
-
-type Answer = {
-  readonly status: number;
-  readonly body: unknown;
-  readonly headers?: HeadersInit;
-  readonly after?: Promise<void>;
-};
-
-// One answer per call to the given path, the last one repeats.
-function serverAnswering(byPath: Record<string, readonly Answer[]>): { readonly bodies: string[] } {
-  const bodies: string[] = [];
-  const counts = new Map<string, number>();
-  const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const path = new URL(String(input)).pathname;
-    bodies.push(`${path} ${String(init?.body)}`);
-    const answers = byPath[path] ?? [];
-    const index = Math.min(counts.get(path) ?? 0, answers.length - 1);
-    counts.set(path, (counts.get(path) ?? 0) + 1);
-    const given = answers[index] ?? { status: 500, body: {} };
-    await given.after;
-    return new Response(JSON.stringify(given.body), {
-      status: given.status,
-      ...(given.headers !== undefined && { headers: given.headers }),
-    });
-  };
-  fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(answer, { preconnect: fetch.preconnect }),
-  );
-  return { bodies };
-}
 
 function page(onSignedIn: (session: Session) => void): ReactElement {
   return (

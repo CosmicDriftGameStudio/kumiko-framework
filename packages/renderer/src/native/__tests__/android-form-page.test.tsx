@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { previewSlotProps } from "../../app/action-form-preview.tsx";
 import { RenderEditActionButton } from "../../components/render-edit-action-button.tsx";
 import { PrimitivesProvider } from "../../primitives.tsx";
@@ -7,25 +7,18 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext();
 await import("../test-setup/react-native-web-alias.ts");
-const { Platform } = await import("react-native");
 const { SafeAreaInsetsContext } = await import("react-native-safe-area-context");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeForm } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
 const { NativeSheet } = await import("../sheet.tsx");
 const { WindowInsetsContext } = await import("../bottom-bar.tsx");
-const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
 const { titleLines } = await import("../title-lines.ts");
+const { onPlatform, renderNative } = await import("./native-test-utils.tsx");
 
-const originalOs = Platform.OS;
-beforeEach(() => {
-  Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
-});
-afterEach(() => {
-  cleanup();
-  Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-});
+onPlatform("android");
+afterEach(cleanup);
 
 const primitives = createNativePrimitives();
 const hint = previewSlotProps({ query: "q", placement: "docked" }, () => (
@@ -35,23 +28,16 @@ const hint = previewSlotProps({ query: "q", placement: "docked" }, () => (
 function renderForm(form: React.ReactNode) {
   const labels: string[] = [];
   const titles: string[] = [];
-  render(
-    <PrimitivesProvider value={primitives}>
-      <ScreenTitleContext value="Edit">
-        <ScreenHeaderContext
-          value={{
-            setSpec: (spec) => {
-              for (const button of spec.buttons ?? []) labels.push(button.label);
-            },
-            enableLargeTitle: () => {},
-            setTitle: (title) => void titles.push(title),
-          }}
-        >
-          {form}
-        </ScreenHeaderContext>
-      </ScreenTitleContext>
-    </PrimitivesProvider>,
-  );
+  renderNative(<ScreenTitleContext value="Edit">{form}</ScreenTitleContext>, {
+    nativePrimitives: true,
+    header: {
+      setSpec: (spec) => {
+        for (const button of spec.buttons ?? []) labels.push(button.label);
+      },
+      enableLargeTitle: () => {},
+      setTitle: (title) => void titles.push(title),
+    },
+  });
   return { labels, titles };
 }
 
@@ -59,6 +45,12 @@ const save = (
   <NativeButton type="submit" testId="save">
     Save changes
   </NativeButton>
+);
+
+const nameField = (
+  <primitives.Field id="name" label="Name">
+    <span />
+  </primitives.Field>
 );
 
 describe("a form on an Android page", () => {
@@ -88,9 +80,7 @@ describe("a form on an Android page", () => {
     cleanup();
     renderForm(
       <NativeForm onSubmit={() => {}}>
-        <primitives.Field id="name" label="Name">
-          <span />
-        </primitives.Field>
+        {nameField}
         {hint.belowSections?.({})}
       </NativeForm>,
     );
@@ -133,9 +123,7 @@ test("a sheet over the bottom bar keeps its docked hint above the gesture area",
         <SafeAreaInsetsContext value={{ top: 0, left: 0, right: 0, bottom: 0 }}>
           <NativeSheet visible title="Neu" onClose={() => {}}>
             <NativeForm onSubmit={() => {}}>
-              <primitives.Field id="name" label="Name">
-                <span />
-              </primitives.Field>
+              {nameField}
               {hint.belowSections?.({})}
             </NativeForm>
           </NativeSheet>
