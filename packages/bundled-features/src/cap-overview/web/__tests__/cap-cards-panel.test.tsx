@@ -67,6 +67,7 @@ const EN_COPY = {
   en: {
     "cap-overview.cards.remaining": "{amount} left",
     "cap-overview.cards.noneLeft": "None left",
+    "cap-overview.cards.usedOfLimit": "{used} of {limit}",
     "cap-overview.cards.viewAll": "View all usage",
   },
 };
@@ -161,8 +162,8 @@ describe("CapCardsPanel", () => {
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
     screen.getByText("Storage");
     screen.getByText("Seats");
-    screen.getByText("3 / 10");
-    screen.getByText("7 / 20");
+    screen.getByText("3 of 10");
+    screen.getByText("7 of 20");
   });
 
   test("shows the translated sub-label with its params under the card", () => {
@@ -243,7 +244,7 @@ describe("CapCardsPanel", () => {
 
     renderPanel();
 
-    screen.getByText("2 / 20");
+    screen.getByText("2 of 20");
     expect(screen.queryByText("None left")).toBeNull();
   });
 
@@ -343,7 +344,7 @@ describe("CapCardsPanel", () => {
     renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
-    screen.getByText("3 / 10");
+    screen.getByText("3 of 10");
     screen.getByTestId("cap-usage-not-measured");
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
   });
@@ -385,7 +386,7 @@ describe("CapCardsPanel", () => {
     renderPanel();
 
     expect(screen.getAllByTestId("cap-card")).toHaveLength(2);
-    screen.getByText("3 / 10");
+    screen.getByText("3 of 10");
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(cardAt(1)?.textContent).toContain("cap-overview.cards.unlimited");
     expect(screen.queryByText("165 / null")).toBeNull();
@@ -436,8 +437,8 @@ describe("CapCardsPanel", () => {
 
     renderPanel();
 
-    expect(cardAt(0)?.textContent).toMatch(/1\.5.GB \/ 100.GB/);
-    expect(cardAt(1)?.textContent).toContain("1,500 / 150,000");
+    expect(cardAt(0)?.textContent).toMatch(/1\.5.GB of 100.GB/);
+    expect(cardAt(1)?.textContent).toContain("1,500 of 150,000");
     expect(cardAt(2)?.textContent).toContain("cap-overview.cards.unlimited");
   });
 });

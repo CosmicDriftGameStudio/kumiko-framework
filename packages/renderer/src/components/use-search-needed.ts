@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { NAMED_FILTER_FACET_FIELD } from "../app/named-filter-facet.ts";
 import { TRASH_FACET_FIELD } from "../app/trash-facet.ts";
 import type { DataTableFacet } from "../data-table-facet-types.ts";
 
@@ -26,16 +27,17 @@ export function useSearchNeeded(input: {
 }
 
 /** Facets worth offering when every record is on screen: none on a short list, else those whose field
- *  varies. The trash facet stays, it is the only way to deleted rows. */
+ *  varies. The trash facet stays, it is the only way to deleted rows, and so do named filters: they
+ *  choose what the list shows at all. */
 export function facetsThatNarrow(
   facets: readonly DataTableFacet[] | undefined,
   rows: readonly Readonly<Record<string, unknown>>[],
   shortList: boolean,
 ): readonly DataTableFacet[] | undefined {
   return facets?.filter(({ field }) => {
-    if (field === TRASH_FACET_FIELD) return true;
+    if (field === TRASH_FACET_FIELD || field === NAMED_FILTER_FACET_FIELD) return true;
     if (shortList) return false;
-    // A field the rows do not carry (named filter) cannot be judged from them.
+    // A field the rows do not carry cannot be judged from them.
     if (rows.every((row) => row[field] === undefined)) return true;
     return differs(rows, field);
   });

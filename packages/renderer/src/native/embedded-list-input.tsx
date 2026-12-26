@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { formatTotalValue } from "../embedded-list-format.ts";
 import type { EmbeddedListInputProps } from "../embedded-list-types.ts";
-import { useOptionalLocale } from "../i18n.tsx";
+import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import { NativeButton } from "./button.tsx";
 import {
   AddRowButton,
@@ -15,41 +15,35 @@ import {
 } from "./embedded-list-row.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
 import { isSystemLook } from "./system-look.ts";
-import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { useNativeTheme } from "./theme.tsx";
 
-const listStyles = createThemedStyles((colors) => {
-  const font = fontFamilyStyle(colors.fontFamily);
-  return StyleSheet.create({
-    root: { gap: 8 },
-    group: {
-      backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).lg + 4,
-      overflow: "hidden",
-    },
-    empty: { fontSize: 15, color: colors.mutedForeground, padding: 16, ...font },
-    issues: { paddingHorizontal: 16 },
-    fields: { gap: 12 },
-    actions: { gap: 4, marginTop: 8 },
-  });
+// The field around the list already draws the card and its inset.
+const styles = StyleSheet.create({
+  root: { gap: 8 },
+  fields: { gap: 12 },
+  actions: { gap: 4, marginTop: 8 },
 });
 
 const DEFAULT_CURRENCY = "EUR";
 const DEFAULT_LOCALE = "en";
+
+/** A row without a value yet is named after what goes into its first column. */
+function fallbackTitle(
+  props: EmbeddedListInputProps,
+  row: EmbeddedListInputProps["rows"][number],
+  rowIndex: number,
+): string {
+  return visibleColumnsOf(props.columns, row)[0]?.label ?? String(rowIndex + 1);
+}
 
 function ListIssues({
   issues,
 }: {
   readonly issues: EmbeddedListInputProps["listIssues"];
 }): ReactNode {
-  const styles = useThemedStyles(listStyles);
-  return (
-    <View style={styles.issues}>
-      <RowIssueText issues={issues} />
-    </View>
-  );
+  return <RowIssueText issues={issues} />;
 }
 
 function RowSheetActions({
@@ -63,8 +57,9 @@ function RowSheetActions({
   readonly close: () => void;
   readonly select: (index: number) => void;
 }): ReactNode {
-  const styles = useThemedStyles(listStyles);
+  const t = useTranslation();
   const rowCount = props.rows.length;
+  const hasSiblings = rowCount > 1;
   const canRemove = rowCount > (props.minItems ?? 0);
   const canDuplicate = props.maxItems === undefined || rowCount < props.maxItems;
   const move = (to: number): void => {
@@ -73,33 +68,36 @@ function RowSheetActions({
   };
   return (
     <View style={styles.actions}>
-      <NativeButton
-        variant="secondary"
-        width="full"
-        disabled={!canDuplicate}
-        onClick={() => props.onDuplicateRow(rowIndex)}
-        testId={props.testId === undefined ? undefined : `${props.testId}-duplicate`}
-      >
-        {props.duplicateLabel}
-      </NativeButton>
-      <NativeButton
-        variant="secondary"
-        width="full"
-        disabled={rowIndex === 0}
-        onClick={() => move(rowIndex - 1)}
-        testId={props.testId === undefined ? undefined : `${props.testId}-move-up`}
-      >
-        {props.moveUpLabel}
-      </NativeButton>
-      <NativeButton
-        variant="secondary"
-        width="full"
-        disabled={rowIndex === rowCount - 1}
-        onClick={() => move(rowIndex + 1)}
-        testId={props.testId === undefined ? undefined : `${props.testId}-move-down`}
-      >
-        {props.moveDownLabel}
-      </NativeButton>
+      {hasSiblings && canDuplicate && (
+        <NativeButton
+          variant="secondary"
+          width="full"
+          onClick={() => props.onDuplicateRow(rowIndex)}
+          testId={props.testId === undefined ? undefined : `${props.testId}-duplicate`}
+        >
+          {props.duplicateLabel}
+        </NativeButton>
+      )}
+      {rowIndex > 0 && (
+        <NativeButton
+          variant="secondary"
+          width="full"
+          onClick={() => move(rowIndex - 1)}
+          testId={props.testId === undefined ? undefined : `${props.testId}-move-up`}
+        >
+          {props.moveUpLabel}
+        </NativeButton>
+      )}
+      {rowIndex < rowCount - 1 && (
+        <NativeButton
+          variant="secondary"
+          width="full"
+          onClick={() => move(rowIndex + 1)}
+          testId={props.testId === undefined ? undefined : `${props.testId}-move-down`}
+        >
+          {props.moveDownLabel}
+        </NativeButton>
+      )}
       <NativeButton
         variant="danger-ghost"
         width="full"
@@ -110,7 +108,7 @@ function RowSheetActions({
         }}
         testId={props.testId === undefined ? undefined : `${props.testId}-remove`}
       >
-        {props.removeLabel}
+        {t("kumiko.native.embedded-list.remove")}
       </NativeButton>
     </View>
   );
@@ -133,7 +131,7 @@ function RowSheet({
   readonly close: () => void;
   readonly select: (index: number) => void;
 }): ReactNode {
-  const styles = useThemedStyles(listStyles);
+  const t = useTranslation();
   const system = isSystemLook(useNativeTheme());
   const row = props.rows[rowIndex];
   if (row === undefined) return null;
@@ -148,7 +146,8 @@ function RowSheet({
   return (
     <NativeSheet
       visible
-      title={title === "" ? String(rowIndex + 1) : title}
+      title={title === "" ? fallbackTitle(props, row, rowIndex) : title}
+      closeLabel={t("kumiko.actions.done")}
       onClose={close}
       testID={props.testId === undefined ? undefined : `${props.testId}-sheet`}
     >
@@ -184,6 +183,7 @@ function RowList({
   readonly locale: string;
   readonly open: (index: number) => void;
 }): ReactNode {
+  const t = useTranslation();
   const system = isSystemLook(useNativeTheme());
   const canRemove = showControls && props.rows.length > (props.minItems ?? 0);
   return (
@@ -194,12 +194,12 @@ function RowList({
           <SwipeToRemove
             // biome-ignore lint/suspicious/noArrayIndexKey: rows have no caller-guaranteed stable id; fields are controlled and the swipe row closes before it removes, so no row state survives on a shifted index.
             key={rowIndex}
-            label={props.removeLabel}
+            label={t("kumiko.native.embedded-list.remove")}
             enabled={canRemove}
             onRemove={() => props.onRemoveRow(rowIndex)}
           >
             <ListRowButton
-              title={title === "" ? String(rowIndex + 1) : title}
+              title={title === "" ? fallbackTitle(props, row, rowIndex) : title}
               subtitle={subtitle}
               issues={props.rowIssues?.[rowIndex]}
               onPress={() => open(rowIndex)}
@@ -213,13 +213,15 @@ function RowList({
 }
 
 export function NativeEmbeddedListInput(props: EmbeddedListInputProps): ReactNode {
-  const styles = useThemedStyles(listStyles);
+  const t = useTranslation();
   const locale = useOptionalLocale() ?? DEFAULT_LOCALE;
   const currency = props.currency ?? DEFAULT_CURRENCY;
   const [editing, setEditing] = useState<number | undefined>(undefined);
   const showControls = props.disabled !== true && props.fixedRows !== true;
   const canAdd = props.maxItems === undefined || props.rows.length < props.maxItems;
-  const isEmpty = props.rows.length === 0;
+  const column = props.columns[0]?.label;
+  const addLabel =
+    column === undefined ? props.addLabel : t("kumiko.native.embedded-list.add", { column });
   const addRow = (): void => {
     const newIndex = props.rows.length;
     props.onAddRow();
@@ -228,8 +230,7 @@ export function NativeEmbeddedListInput(props: EmbeddedListInputProps): ReactNod
   const addId = props.testId === undefined ? undefined : `${props.testId}-add`;
   return (
     <View testID={props.testId} style={styles.root}>
-      <View style={styles.group}>
-        {isEmpty ? <Text style={styles.empty}>{props.emptyLabel}</Text> : null}
+      <View>
         <RowList
           props={props}
           showControls={showControls}
@@ -238,12 +239,7 @@ export function NativeEmbeddedListInput(props: EmbeddedListInputProps): ReactNod
           open={setEditing}
         />
         {showControls && (
-          <AddRowButton
-            label={isEmpty ? props.emptyCtaLabel : props.addLabel}
-            disabled={!canAdd}
-            onPress={addRow}
-            testId={addId}
-          />
+          <AddRowButton label={addLabel} disabled={!canAdd} onPress={addRow} testId={addId} />
         )}
       </View>
       {props.totals === undefined || props.totals.length === 0 ? null : (

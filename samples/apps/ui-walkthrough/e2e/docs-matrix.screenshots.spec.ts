@@ -24,7 +24,7 @@ const open = (path: string) => async (page: Page) => {
   await page.goto(path);
 };
 
-const PLAN_CARD = '[data-testid="billing-plan-card-starter"]';
+const PLAN_CARD = 'article[aria-label="Starter"]';
 
 async function openPlansAsTenantAdmin(page: Page): Promise<void> {
   await loginAs(page, TENANT_ADMIN_EMAIL, TENANT_ADMIN_PASSWORD);

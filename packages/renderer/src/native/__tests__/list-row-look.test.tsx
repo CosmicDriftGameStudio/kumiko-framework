@@ -94,6 +94,18 @@ describe("a muted, struck or filled row", () => {
   });
 });
 
+test("a row without a state keeps the tile's room beside rows that have one", () => {
+  const columns = [text("tenant")];
+  renderTable({ columns, rowTone: (row) => (row.id === "l1" ? "warn" : undefined) });
+  inRow("l1").getByTestId("row-tile");
+  inRow("l2").getByTestId("row-tile-slot");
+});
+
+test("a list without any state reserves no tile room", () => {
+  renderTable({ columns: [text("tenant")] });
+  expect(screen.queryByTestId("row-tile-slot")).toBeNull();
+});
+
 test("a long title takes a second line", () => {
   renderTable();
   expect(styleOf("Anna Becker").whiteSpace).not.toBe("nowrap");

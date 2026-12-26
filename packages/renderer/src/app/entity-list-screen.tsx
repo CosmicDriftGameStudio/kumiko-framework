@@ -4,10 +4,12 @@ import type {
   EntityListScreenDefinition,
   ListRowAction,
   RowActionNavigate,
+  SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
+import { normalizeListColumn } from "@cosmicdrift/kumiko-framework/ui-types";
+import { entityListDeclaresSearch, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ListGroupPageBridges } from "../components/list-group-page-bridges.tsx";
 import { RenderList } from "../components/render-list.tsx";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
@@ -79,6 +81,7 @@ import {
   navigateActionSearchParams,
   runDrawerRowAction,
 } from "./row-actions.ts";
+import type { Row } from "./row-replacements.ts";
 import { findEditScreenFor } from "./screen-access.ts";
 import { rowTargetReachesEdit } from "./screen-lookup.ts";
 import {
@@ -292,10 +295,35 @@ function listNarrowing(
   };
 }
 
+const CONSPICUOUS_TONES: ReadonlySet<unknown> = new Set<ListBadgeTone | SelectOptionTone>([
+  "warn",
+  "negative",
+  "bad",
+  "critical",
+]);
+
+/** Rows whose status asks for attention and that have sub-rows, which only a `countField` tells. */
+function conspicuousRowIds(
+  rows: readonly Row[],
+  { columns, phoneRow }: Pick<EntityListScreenDefinition, "columns" | "phoneRow">,
+): readonly string[] {
+  const countField = phoneRow?.countField;
+  if (countField === undefined) return [];
+  const toneFields = columns.flatMap((column) => normalizeListColumn(column).badgeToneField ?? []);
+  return rows
+    .filter(
+      (row) =>
+        Number(row[countField]) > 0 &&
+        toneFields.some((field) => CONSPICUOUS_TONES.has(row[field])),
+    )
+    .map((row) => String(row["id"]));
+}
+
 // Expandable rows: open state is keyed by row id, so it survives refetch,
 // sort and page changes. Several rows can be open at once.
 function useExpandableRows({
-  expandableRow,
+  screen,
+  rows,
   translate,
   propTranslate,
   featureName,
@@ -304,7 +332,8 @@ function useExpandableRows({
   expansionEpoch,
   arrangeApi,
 }: {
-  readonly expandableRow: EntityListScreenDefinition["expandableRow"];
+  readonly screen: EntityListScreenDefinition;
+  readonly rows: readonly Row[];
   readonly translate: Translate;
   readonly propTranslate: Translate | undefined;
   readonly featureName: string;
@@ -313,6 +342,7 @@ function useExpandableRows({
   readonly expansionEpoch: ReturnType<typeof createExpansionEpoch>;
   readonly arrangeApi: ArrangeApi | undefined;
 }) {
+  const { expandableRow } = screen;
   const expandableSection = useMemo(
     () =>
       expandableRow !== undefined
@@ -324,6 +354,15 @@ function useExpandableRows({
   const toggleRowExpanded = useCallback((rowId: string) => {
     setExpandedRowIds((prev) => toggleSetMember(prev, rowId));
   }, []);
+  // Each row is opened at most once, so a refetch does not reopen what the user closed.
+  const openedByStatus = useRef(new Set<string>());
+  useEffect(() => {
+    if (expandableRow === undefined) return;
+    const opening = conspicuousRowIds(rows, screen).filter((id) => !openedByStatus.current.has(id));
+    if (opening.length === 0) return;
+    for (const id of opening) openedByStatus.current.add(id);
+    setExpandedRowIds((previous) => new Set([...previous, ...opening]));
+  }, [expandableRow, rows, screen]);
   const invalidateExpansions = expansionEpoch.bump;
   const renderExpandedRow = useCallback(
     (row: ListRowViewModel): ReactNode =>
@@ -822,7 +861,8 @@ function EntityListBody({
     renderExpandedRow,
     invalidateExpansions,
   } = useExpandableRows({
-    expandableRow: screen.expandableRow,
+    screen,
+    rows: listRows.rows,
     translate: effectiveTranslate,
     propTranslate: translate,
     featureName,

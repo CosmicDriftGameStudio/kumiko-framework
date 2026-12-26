@@ -1,7 +1,7 @@
 import { useLocale, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { PlanCard } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
 import type { BillingPlanContactCard } from "../types.ts";
+import { BillingPlanCell } from "./billing-plan-cell.tsx";
 import { isContactCardHref } from "./contact-card.ts";
 import { localizedParams } from "./localized-params.ts";
 
@@ -14,7 +14,7 @@ export function BillingContactPlan({
   const locale = useLocale().locale();
   if (!isContactCardHref(contact.href)) return null;
   return (
-    <PlanCard
+    <BillingPlanCell
       title={t(contact.labelKey)}
       features={contact.benefits.map((benefit) =>
         t(benefit.labelKey, localizedParams(benefit.params, locale)),

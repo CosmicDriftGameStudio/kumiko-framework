@@ -1,10 +1,9 @@
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { Translate } from "@cosmicdrift/kumiko-renderer/headless";
 import { CollapsibleSection } from "@cosmicdrift/kumiko-renderer/web";
-import { type ReactNode, useState } from "react";
-import { EditorLocaleSwitch } from "./editor-header.tsx";
-import { MailEditCenter, MailPreviewTextLine } from "./mail-edit-center.tsx";
-import type { MailEditorBodyProps } from "./mail-editor-logic.ts";
+import { type ReactNode, useMemo, useState } from "react";
+import { type EditorVocabulary, MailEditCenter, MailPreviewTextLine } from "./mail-edit-center.tsx";
+import { type MailEditorBodyProps, withSampleValues } from "./mail-editor-logic.ts";
 import type { MailEditorModel } from "./mail-editor-model.ts";
 import {
   PlaceholderSection,
@@ -21,19 +20,47 @@ import {
   PropertiesSection,
   UsageSection,
 } from "./mail-right-rail.tsx";
+import type { PickedValues } from "./mail-types.ts";
 import { UploadModal } from "./mail-upload-modal.tsx";
 import { VersionsSection } from "./mail-versions.tsx";
 
 type Banner = ReturnType<typeof usePrimitives>["Banner"];
 
-function renderLocaleSwitch(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+function LocaleField({
+  props,
+  m,
+}: {
+  readonly props: MailEditorBodyProps;
+  readonly m: MailEditorModel;
+}): ReactNode {
+  const t = useTranslation();
+  const { Field, Input, Text } = usePrimitives();
   return (
-    <EditorLocaleSwitch
-      testIdPrefix="mail"
-      locales={props.locales}
-      locale={props.locale}
-      onLocale={(next) => m.leave({ kind: "locale", locale: next })}
-    />
+    <div className="space-y-1">
+      <div className="max-w-56">
+        <Field id="mail-locale" label={t("documentDesigner.mail.language.label")}>
+          <Input
+            kind="select"
+            id="mail-locale"
+            name="mail-locale"
+            value={props.locale}
+            onChange={(next) => {
+              if (next !== "" && next !== props.locale) m.leave({ kind: "locale", locale: next });
+            }}
+            display="dropdown"
+            options={props.locales.map((locale) => ({
+              value: locale,
+              label: languageName(t, locale),
+            }))}
+          />
+        </Field>
+      </div>
+      {!m.locked && (
+        <Text variant="muted" testId="mail-language-scope">
+          {t("documentDesigner.mail.language.scope", { language: languageName(t, props.locale) })}
+        </Text>
+      )}
+    </div>
   );
 }
 
@@ -89,6 +116,7 @@ function renderPlaceholdersAndFiles(m: MailEditorModel): ReactNode {
 function renderCenterCanvas(
   props: MailEditorBodyProps,
   m: MailEditorModel,
+  vocabulary: EditorVocabulary,
   blockToolsHost: HTMLElement | null,
 ): ReactNode {
   if (m.locked) {
@@ -107,7 +135,7 @@ function renderCenterCanvas(
     <MailEditCenter
       key={m.ui.editorEpoch}
       draft={m.ui.draft}
-      vocabulary={m.vocabulary}
+      vocabulary={vocabulary}
       resourcePreviews={m.resourcePreviews}
       insert={m.services.insert}
       readOnly={false}
@@ -135,7 +163,11 @@ export function renderMailOrigin(props: MailEditorBodyProps, m: MailEditorModel)
   );
 }
 
-function renderSettings(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+function renderSettings(
+  props: MailEditorBodyProps,
+  m: MailEditorModel,
+  vocabulary: EditorVocabulary,
+): ReactNode {
   const { row } = props;
   return (
     <>
@@ -143,7 +175,7 @@ function renderSettings(props: MailEditorBodyProps, m: MailEditorModel): ReactNo
       <MailPreviewTextLine
         key={m.ui.editorEpoch}
         draft={m.ui.draft}
-        vocabulary={m.vocabulary}
+        vocabulary={vocabulary}
         insert={m.services.insert}
         error={m.fieldErrors.previewText}
         onChange={m.update}
@@ -187,24 +219,21 @@ export function MailEditColumns({
   readonly m: MailEditorModel;
 }): ReactNode {
   const t = useTranslation();
-  const { Text } = usePrimitives();
   const [blockToolsHost, setBlockToolsHost] = useState<HTMLElement | null>(null);
+  // Kept while a new preview loads: a chip that changes its text rebuilds the editor around it.
+  const [samples, setSamples] = useState<PickedValues | null>(null);
+  const { vocabulary: names, validation } = m;
+  const vocabulary = useMemo(
+    () => withSampleValues(t, names, validation, samples, props.locale),
+    [t, names, validation, samples, props.locale],
+  );
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 content-start overflow-y-auto lg:grid-cols-2 lg:grid-rows-1 lg:overflow-hidden">
-      <div className="min-w-0 space-y-3 bg-muted p-3 lg:min-h-0 lg:overflow-y-auto">
-        {props.locales.length > 1 && (
-          <div className="flex flex-wrap items-center gap-3">
-            {renderLocaleSwitch(props, m)}
-            {!m.locked && (
-              <Text variant="muted" testId="mail-language-scope">
-                {t("documentDesigner.mail.language.scope", {
-                  language: languageName(t, props.locale),
-                })}
-              </Text>
-            )}
-          </div>
-        )}
-        {renderCenterCanvas(props, m, blockToolsHost)}
+    <div className="grid min-h-0 flex-1 grid-cols-1 content-start overflow-y-auto bg-background lg:grid-cols-2 lg:grid-rows-1 lg:overflow-hidden">
+      <div className="min-w-0 space-y-4 p-4 lg:min-h-0 lg:overflow-y-auto lg:pr-2">
+        <div className="space-y-5 rounded-xl border bg-card p-4 sm:p-5">
+          {props.locales.length > 1 && <LocaleField props={props} m={m} />}
+          {renderCenterCanvas(props, m, vocabulary, blockToolsHost)}
+        </div>
         <CollapsibleSection
           title={t("documentDesigner.mail.more.title")}
           testId="mail-more"
@@ -212,12 +241,12 @@ export function MailEditColumns({
           onOpenChange={props.onMoreOpenChange}
         >
           <div ref={setBlockToolsHost} />
-          {renderSettings(props, m)}
+          {renderSettings(props, m, vocabulary)}
         </CollapsibleSection>
       </div>
       {!m.locked && (
-        <div className="min-w-0 border-t bg-background lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
-          {renderMailPreview(props, m)}
+        <div className="min-w-0 p-4 lg:min-h-0 lg:overflow-y-auto lg:pl-2">
+          {renderMailPreview(props, m, setSamples)}
         </div>
       )}
     </div>

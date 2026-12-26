@@ -55,10 +55,19 @@ export type StartDownload = (
 // its own, ExtensionSectionProps (entityName/entityId/...) are unused since
 // export status/actions are scoped to the current user session, not to a
 // host entity row.
+export type ExportSectionParts = {
+  readonly intro: string;
+  readonly request: ReactNode;
+  readonly notices: ReactNode;
+};
+
 export function ExportSectionBody({
   startDownload,
+  arrange,
 }: {
   readonly startDownload: StartDownload;
+  /** Places the parts itself; default is one under the other. */
+  readonly arrange?: (parts: ExportSectionParts) => ReactNode;
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
@@ -104,9 +113,24 @@ export function ExportSectionBody({
     return () => clearInterval(id);
   }, [inProgress, refetch]);
 
-  return (
+  const intro = t("userDataRights.privacyCenter.export.intro");
+  const requestButton = !inProgress && (
+    <Button
+      variant="secondary"
+      onClick={() => void request()}
+      disabled={submitting}
+      loading={submitting}
+      testId="privacy-export-request"
+    >
+      {done
+        ? t("userDataRights.privacyCenter.export.requestNew")
+        : submitting
+          ? t("userDataRights.privacyCenter.export.requesting")
+          : t("userDataRights.privacyCenter.export.request")}
+    </Button>
+  );
+  const notices = (
     <>
-      <Text variant="muted">{t("userDataRights.privacyCenter.export.intro")}</Text>
       {statusQuery.error && (
         <Banner variant="error">{t("userDataRights.privacyCenter.errors.generic")}</Banner>
       )}
@@ -139,21 +163,15 @@ export function ExportSectionBody({
           </Button>
         </Banner>
       )}
-      {!inProgress && (
-        <Button
-          onClick={() => void request()}
-          disabled={submitting}
-          loading={submitting}
-          testId="privacy-export-request"
-        >
-          {done
-            ? t("userDataRights.privacyCenter.export.requestNew")
-            : submitting
-              ? t("userDataRights.privacyCenter.export.requesting")
-              : t("userDataRights.privacyCenter.export.request")}
-        </Button>
-      )}
       <StatusBanner status={status} />
+    </>
+  );
+  if (arrange !== undefined) return arrange({ intro, request: requestButton, notices });
+  return (
+    <>
+      <Text variant="muted">{intro}</Text>
+      {notices}
+      {requestButton}
     </>
   );
 }

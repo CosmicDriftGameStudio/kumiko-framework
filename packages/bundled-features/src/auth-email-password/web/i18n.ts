@@ -173,6 +173,12 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.verifyEmail.errorBody":
       "This link has expired or was already used. Sign in, and we will offer you a new one.",
     "auth.verifyEmail.goToLogin": "Go to sign in",
+    "auth.verifyEmail.incompleteTitle": "This link is incomplete",
+    "auth.verifyEmail.incompleteIntro":
+      "Open it again from the email. Or enter your address and we will send you a new one.",
+    "auth.verifyEmail.sendNewLink": "Send a new link",
+    "auth.verifyEmail.newLinkSent":
+      "If the address is not confirmed yet, a new link will arrive in your inbox shortly.",
     "auth.requestUnlock.title": "Unlock account",
     "auth.requestUnlock.intro":
       "Enter your email address. If your account is locked, we'll send you an unlock link. The lock also ends on its own. You can set a new password with “Forgot password?” on the sign-in page.",
@@ -223,9 +229,13 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signupComplete.continue": "Continue",
     "auth.password.rule": "At least 8 characters.",
     "auth.linkUnusable.title": "This link no longer works",
-    "auth.linkUnusable.incomplete": "The link is incomplete. Open it again from the email.",
+    "auth.linkUnusable.incompleteTitle": "This link is incomplete",
+    "auth.linkUnusable.incomplete":
+      "A piece of it is missing. Click the button in the email instead of copying the link.",
     "auth.linkUnusable.newLink": "Request a new link",
     "auth.signupComplete.forAddress": "Your account: {email}",
+    "auth.inviteAccept.incomplete":
+      "A piece of it is missing. Click the button in the email instead of copying the link. If that does not work, ask the person who invited you for a new invitation.",
     "auth.inviteAccept.introInviter": "{inviter} has invited you to a workspace.",
     "auth.inviteAccept.introCompany": "You have been invited to {company}.",
     "auth.inviteAccept.introBoth": "{inviter} has invited you to {company}.",
@@ -236,7 +246,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.inviteAccept.role.User": INVITE_ROLE_EXPLANATIONS_EN.User,
     "auth.inviteAccept.role.Member": INVITE_ROLE_EXPLANATIONS_EN.Member,
     "auth.inviteAccept.newHint":
-      "Choose a new password with at least 8 characters, then click 'Accept invitation'.",
+      "We create an account for you. You only choose a password with at least 8 characters.",
     "auth.inviteAccept.newHintPasswordless":
       "Click 'Accept invitation' to create your account. You do not need a password.",
     "auth.inviteAccept.existingHint": "Enter the password you already sign in with.",
@@ -256,7 +266,6 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.inviteAccept.useOtherAccount": "Sign in with a different account",
     "auth.inviteAccept.toggleNew": "I don't have an account yet",
     "auth.inviteAccept.toggleExisting": "I already have an account",
-    "auth.inviteAccept.goToLogin": "Go to sign in",
     "auth.sessionBootstrap.errorTitle": "Couldn't load your session",
     "auth.sessionBootstrap.errorBody":
       "The server could not be reached or returned an error. Please try again.",

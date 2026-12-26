@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { inputValues, proposedFieldValues } from "../turn-input-values.ts";
+import { formPrefillValues, inputValues, proposedFieldValues } from "../turn-input-values.ts";
+
+test("formPrefillValues keeps the rows of a list and reads primitives as text", () => {
+  const rows = [{ componentId: "c-1", state: "down" }];
+  expect(formPrefillValues({ title: "Down", count: 2, rows, nested: { a: 1 } })).toEqual({
+    title: "Down",
+    count: "2",
+    rows,
+  });
+});
 
 describe("inputValues", () => {
   test("stringifies string/number/boolean fields", () => {

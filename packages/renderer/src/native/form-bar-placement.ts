@@ -1,5 +1,6 @@
 import { isValidElement, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { Platform } from "react-native";
+import { useTranslation } from "../i18n.tsx";
 import type { FormProps } from "../primitives.tsx";
 import { FORM_CANCEL_TEST_ID, FORM_DISCARD_TEST_ID } from "./button.tsx";
 import { type FormActionRow, formActionRowsOf } from "./form-action-rows.tsx";
@@ -61,6 +62,17 @@ function useReportedDirty(sheetHeader: SheetHeaderStore | undefined, dirty: bool
   }, [sheetHeader, dirty]);
 }
 
+// A phone's bar has no room for "Save changes" beside the title; a label the screen chose stays.
+function shortSaveLabel(
+  action: SheetMainAction | undefined,
+  t: ReturnType<typeof useTranslation>,
+): SheetMainAction | undefined {
+  if (action === undefined || action.ownLabel === true) return action;
+  return action.label === t("kumiko.form.saveChanges")
+    ? { ...action, label: t("kumiko.actions.save") }
+    : action;
+}
+
 export type FormBarPlacement = {
   /** The main action when it sits in the bar of the sheet or page. */
   readonly mainAction: SheetMainAction | undefined;
@@ -88,6 +100,7 @@ export function useFormBarPlacement({
   FormProps,
   "actions" | "secondaryActions" | "unsavedCount" | "hasUnsavedChanges" | "onSubmit"
 >): FormBarPlacement {
+  const t = useTranslation();
   const sheetHeader = useContext(SheetHeaderContext);
   const screenHeader = useContext(ScreenHeaderContext);
   // A sheet and a pushed page both carry the main action in their bar; the page's back is its cancel.
@@ -98,7 +111,7 @@ export function useFormBarPlacement({
     [sheetHeader, screenHeader],
   );
   const split = bar === undefined ? undefined : splitSheetMainAction(actions, onSubmit);
-  const mainAction = mainActionFor(split?.main);
+  const mainAction = shortSaveLabel(mainActionFor(split?.main), t);
   const mainInBar = mainAction !== undefined;
   const onPage = sheetHeader === undefined && screenHeader !== undefined;
   const guardsLeave = onPage || (sheetHeader !== undefined && sheetHeader.setDirty === undefined);

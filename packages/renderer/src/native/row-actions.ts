@@ -42,6 +42,11 @@ export function hasAuthorConfirm(action: DataTableRowAction): boolean {
   );
 }
 
+/** The action only opens a form, and nothing happens to the row until that form is sent. */
+export function confirmsInOwnForm(action: DataTableRowAction): boolean {
+  return action.confirmRequired === false;
+}
+
 // A swallowed write error looks like "nothing happened", so a failed action is reported.
 export function runRowAction(
   action: DataTableRowAction,

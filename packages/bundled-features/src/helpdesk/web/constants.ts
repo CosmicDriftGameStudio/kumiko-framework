@@ -106,6 +106,9 @@ export const HelpdeskScreens = {
   forwarding: "helpdesk:screen:forwarding",
 } as const;
 
+// Unqualified: the client registers its web version of the screen under this name.
+export const REPORT_PAGE_SCREEN_ID = "report-page" as const;
+
 // Files field of both upload forms (report, reply); the uploads are pending under the screen QN.
 export const HELPDESK_UPLOAD_FIELD = "fileIds" as const;
 

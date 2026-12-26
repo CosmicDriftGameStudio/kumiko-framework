@@ -62,6 +62,16 @@ describe("way back per area", () => {
     const top = stackAfterSwitch({ stack: back, memory, from: "notes", to: "notes", isForm });
     expect(top.map((route) => route.key)).toEqual(["__home", "notes"]);
   });
+
+  test("a page picked again from More starts afresh", () => {
+    const pick = (stack: readonly ReturnType<typeof page>[]) =>
+      stackAfterSwitch({ stack, memory: new Map(), from: "__more", to: "__account", isForm });
+    const [first, second] = [pick([home]), pick([home, page("__account")])].map(
+      (stack) => stack[1]?.key,
+    );
+    expect(first).toBeDefined();
+    expect(second).not.toBe(first);
+  });
 });
 
 describe("bottom bar with a form open", () => {

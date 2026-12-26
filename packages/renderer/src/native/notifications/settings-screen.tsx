@@ -278,6 +278,8 @@ function MailRows({
             <Row
               testID={`notification-${category.category}-email`}
               label={t(category.labelKey)}
+              hint={t(category.hintKey)}
+              chevron="always"
               trailing={
                 <ValueText>
                   {mail.view.mode === null
@@ -521,7 +523,7 @@ function MainPage({
   return (
     <ScrollView testID="notification-settings-page" contentInsetAdjustmentBehavior="automatic">
       {stateBox}
-      {data.audienceNoteKey === undefined ? null : (
+      {data.audienceNoteKey === undefined || hasAlarm ? null : (
         <Note testID="notification-audience-note">{t(data.audienceNoteKey)}</Note>
       )}
       {introLines.length > 0 ? (

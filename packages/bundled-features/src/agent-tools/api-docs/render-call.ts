@@ -24,13 +24,16 @@ export function exampleBlocks(
   handler: ApiDocsHandler,
   texts: ApiDocsTexts,
   baseUrl: string,
+  explainsRequestId = true,
 ): readonly string[] {
   const text = texts.text;
   const response = handler.example?.response;
   return [
     `**${text["reference.exampleRequest"]}**`,
     fenced("bash", curlExample(handler, baseUrl)),
-    ...(handler.kind === "write" ? [repeatText(text["reference.requestId"])] : []),
+    ...(handler.kind === "write" && explainsRequestId
+      ? [repeatText(text["reference.requestId"])]
+      : []),
     ...(response === undefined
       ? []
       : [
@@ -41,14 +44,30 @@ export function exampleBlocks(
   ];
 }
 
+function isIdField(name: unknown): boolean {
+  return typeof name === "string" && /^id$|Id$/.test(name);
+}
+
+/** The body every failed write answers with; `details` differs per code. */
+export function failureExample(error: Readonly<Record<string, unknown>>): string {
+  return fenced("json", JSON.stringify({ isSuccess: false, error }, null, 2));
+}
+
 /** Errors that depend on what the call takes; the ones every call can raise are listed once. */
 export function errorsOfCall(handler: ApiDocsHandler): readonly DocumentedErrorCode[] {
   const properties = handler.inputSchema?.["properties"];
+  const required = handler.inputSchema?.["required"];
+  // A query filtered by a foreign id may answer with an empty list instead.
+  const changesNamedRecord =
+    handler.kind === "write" && Array.isArray(required) && required.some(isIdField);
   const takes = (field: string): boolean => isPlainObject(properties) && field in properties;
   const codes: DocumentedErrorCode[] = ["validation_error"];
-  if (takes("id")) codes.push("not_found");
+  const namesNotFound = handler.description["en"]?.includes("`not_found`") === true;
+  if (takes("id") || changesNamedRecord || namesNotFound) codes.push("not_found");
   if (takes("version")) codes.push("version_conflict");
-  if (handler.kind === "write") codes.push("unprocessable");
+  // A plain create has no state a rule could object to, unless its description names such a rule.
+  const namesRule = handler.description["en"]?.includes("`details.reason`") === true;
+  if (changesNamedRecord || (handler.kind === "write" && namesRule)) codes.push("unprocessable");
   return codes;
 }
 

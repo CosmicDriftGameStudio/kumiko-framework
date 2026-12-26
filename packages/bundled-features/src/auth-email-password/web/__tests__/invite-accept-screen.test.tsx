@@ -15,7 +15,6 @@ import {
 import {
   alertText,
   clickButton,
-  fieldValue,
   fillIn,
   hrefOfLink,
   installLocationMocks,
@@ -78,10 +77,11 @@ describe("opened without a session", () => {
     screen.getByLabelText(EMAIL);
   });
 
-  test("without a token: says so and links to the sign-in", () => {
+  test("without a token: says so, names the inviter as the way on and still links to the sign-in", () => {
     renderAnonymous({ token: "" });
-    screen.getByText("The link is incomplete. Open it again from the email.");
-    expect(hrefOfLink("Go to sign in")).toBe("/login");
+    screen.getByText("This link is incomplete");
+    screen.getByText(/ask the person who invited you/);
+    expect(hrefOfLink(HAVE_ACCOUNT)).toBe("/login");
   });
 
   test("an existing account signs in and accepts in one request", async () => {
@@ -278,8 +278,8 @@ describe("what the server knows about the invitation", () => {
       companyName: "Acme",
     });
     await waitFor(() => screen.getByText(/You have been invited to Acme\./));
-    expect(fieldValue(EMAIL)).toBe("new@example.com");
-    expect(screen.getByLabelText(EMAIL).hasAttribute("disabled")).toBe(true);
+    screen.getByText("Your account: new@example.com");
+    expect(screen.queryByLabelText(EMAIL)).toBeNull();
     expect(buttonType(HAVE_ACCOUNT)).toBe("button");
     expect(screen.getByLabelText(/^New password/).getAttribute("autocomplete")).toBe(
       "new-password",
@@ -288,7 +288,7 @@ describe("what the server knows about the invitation", () => {
 
   test("an account exists: preselects the login form", async () => {
     renderInvited({ email: "old@example.com", hasAccount: true, role: "Editor" });
-    await waitFor(() => expect(fieldValue(EMAIL)).toBe("old@example.com"));
+    await waitFor(() => screen.getByText("Your account: old@example.com"));
     expect(buttonType(NEW_HERE)).toBe("button");
   });
 
@@ -298,7 +298,7 @@ describe("what the server knows about the invitation", () => {
     expect(screen.queryByLabelText(PASSWORD)).toBeNull();
 
     clickButton(NEW_HERE);
-    expect(fieldValue(EMAIL)).toBe("new@example.com");
+    screen.getByText("Your account: new@example.com");
   });
 
   test("a dead invitation shows an error card instead of the form", async () => {

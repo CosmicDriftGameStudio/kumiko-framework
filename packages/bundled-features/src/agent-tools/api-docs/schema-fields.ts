@@ -130,13 +130,19 @@ function rowsOf(schema: SchemaNode, root: SchemaNode, prefix: string): readonly 
 }
 
 /** One row per top-level field; an object field with known properties (`changes` of a
- *  CRUD update) is followed by its own properties as `parent.child` rows, one level deep. */
+ *  CRUD update) is followed by its own properties as `parent.child` rows, a list of such
+ *  objects by `parent[].child` rows, one level deep. */
 export function fieldRows(schema: SchemaNode | undefined): readonly FieldRow[] {
   if (schema === undefined) return [];
   const properties = asNode(schema["properties"]) ?? {};
   return rowsOf(schema, schema, "").flatMap((row) => {
     const node = resolveRef(asNode(properties[row.name]) ?? {}, schema);
-    return [row, ...rowsOf(node, schema, `${row.name}.`)];
+    const items = resolveRef(asNode(node["items"]) ?? {}, schema);
+    return [
+      row,
+      ...rowsOf(node, schema, `${row.name}.`),
+      ...rowsOf(items, schema, `${row.name}[].`),
+    ];
   });
 }
 

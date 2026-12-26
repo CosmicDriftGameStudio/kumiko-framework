@@ -55,6 +55,11 @@ export type AppApiDocsConfig = {
       readonly handler: string;
       readonly text?: Readonly<Record<string, string>>;
     }[];
+    /** Section after the steps, such as one program that makes all the calls. */
+    readonly closing?: {
+      readonly title: Readonly<Record<string, string>>;
+      readonly text: Readonly<Record<string, string>>;
+    };
   };
   /** One text per locale for the delivery section of the events page: signature, timeouts, retries. Required for every requested locale once an event is public. */
   readonly webhookDelivery?: Readonly<Record<string, string>>;

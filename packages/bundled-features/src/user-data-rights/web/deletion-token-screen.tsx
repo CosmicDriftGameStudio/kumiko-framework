@@ -9,7 +9,7 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useState } from "react";
-import { DeletionConsequences } from "./deletion-consequences.tsx";
+import { DeletionConsequences, type DeletionLink } from "./deletion-consequences.tsx";
 import { formatDate } from "./export-section-body.tsx";
 
 type Phase = "idle" | "submitting" | "success" | "missing" | "invalid" | "error" | "kept";
@@ -42,7 +42,10 @@ export type DeletionTokenScreenProps = {
   readonly submitVariant: "primary" | "danger";
   readonly title?: string;
   /** Set on the confirm step only: shows the consequences box and the way to keep the account. */
-  readonly consequences?: { readonly gracePeriodDays?: number | undefined };
+  readonly consequences?: {
+    readonly gracePeriodDays?: number | undefined;
+    readonly links?: readonly DeletionLink[] | undefined;
+  };
 };
 
 export function DeletionTokenScreen({
@@ -74,7 +77,7 @@ export function DeletionTokenScreen({
   return (
     <Card
       // biome-ignore lint/plugin: narrow centered confirmation card, not a screen container
-      className="w-full max-w-sm mx-auto"
+      className={`w-full mx-auto ${consequences ? "max-w-xl" : "max-w-sm"}`}
       options={{ padded: false }}
       slots={{
         header: (
@@ -104,30 +107,30 @@ export function DeletionTokenScreen({
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{t(copy.intro)}</p>
-            {consequences && (
-              <DeletionConsequences gracePeriodDays={consequences.gracePeriodDays} />
-            )}
+            {consequences && <DeletionConsequences {...consequences} />}
             {phase === "invalid" && <Banner variant="error">{t(copy.invalidToken)}</Banner>}
             {phase === "error" && <Banner variant="error">{t(copy.error)}</Banner>}
-            <Button
-              type="button"
-              variant={submitVariant}
-              loading={phase === "submitting"}
-              disabled={phase === "submitting"}
-              onClick={() => void submit()}
-            >
-              {phase === "submitting" ? t(copy.submitting) : t(copy.submit)}
-            </Button>
-            {consequences && (
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              {consequences && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={phase === "submitting"}
+                  onClick={() => setPhase("kept")}
+                >
+                  {t("userDataRights.deletion.consequences.keep")}
+                </Button>
+              )}
               <Button
                 type="button"
-                variant="secondary"
+                variant={submitVariant}
+                loading={phase === "submitting"}
                 disabled={phase === "submitting"}
-                onClick={() => setPhase("kept")}
+                onClick={() => void submit()}
               >
-                {t("userDataRights.deletion.consequences.keep")}
+                {phase === "submitting" ? t(copy.submitting) : t(copy.submit)}
               </Button>
-            )}
+            </div>
           </>
         )}
       </div>

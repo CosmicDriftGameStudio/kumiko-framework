@@ -9,6 +9,7 @@
 
 import type { ReactNode } from "react";
 import { UserDataRightsHandlers } from "./constants.ts";
+import type { DeletionLink } from "./deletion-consequences.tsx";
 import { DeletionTokenScreen, type DeletionTokenScreenCopy } from "./deletion-token-screen.tsx";
 
 const CONFIRM_COPY: DeletionTokenScreenCopy = {
@@ -27,11 +28,14 @@ export type ConfirmAccountDeletionScreenProps = {
   readonly title?: string;
   /** The app's deletion grace period; names the deletion day before the confirmation. */
   readonly gracePeriodDays?: number;
+  /** Shown below the consequences, for what to do first (cancel a subscription, take the data along). */
+  readonly links?: readonly DeletionLink[];
 };
 
 export function ConfirmAccountDeletionScreen({
   title,
   gracePeriodDays,
+  links,
 }: ConfirmAccountDeletionScreenProps): ReactNode {
   return (
     <DeletionTokenScreen
@@ -39,7 +43,7 @@ export function ConfirmAccountDeletionScreen({
       copy={CONFIRM_COPY}
       submitVariant="danger"
       title={title}
-      consequences={{ gracePeriodDays }}
+      consequences={{ gracePeriodDays, links }}
     />
   );
 }

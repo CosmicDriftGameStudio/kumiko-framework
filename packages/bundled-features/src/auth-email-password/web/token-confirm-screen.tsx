@@ -3,7 +3,7 @@
 // Tokens can be single-use server-side (verify-email), so the once-guard keeps Strict Mode's
 // double effect from showing an invalid-token error after a successful first call.
 
-import { usePrimitives } from "@cosmicdrift/kumiko-renderer";
+import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AuthCard, textWithAddress, useUrlToken } from "./auth-form-primitives.tsx";
 import { buildLoginRedirectUrl } from "./auth-redirect.ts";
@@ -59,6 +59,7 @@ export function TokenConfirmScreen({
   confirm,
   labels,
 }: TokenConfirmScreenProps): ReactNode {
+  const t = useTranslation();
   const { Link, Button } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [status, setStatus] = useState<Status>(token === "" ? "missing-token" : "verifying");
@@ -80,7 +81,7 @@ export function TokenConfirmScreen({
   if (status === "missing-token") {
     return (
       <LinkUnusable
-        title={title ?? labels.errorTitle}
+        title={title ?? t("auth.linkUnusable.incompleteTitle")}
         reason={labels.missingToken}
         actionLabel={labels.goToLogin}
         actionHref={loginHref}

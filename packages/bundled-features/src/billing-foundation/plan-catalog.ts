@@ -266,5 +266,14 @@ export function toBillingPlansResult(
     ...(catalog.priceNoteKey !== undefined && { priceNoteKey: catalog.priceNoteKey }),
     ...(currentTierValue === catalog.freeTier && { onFreeTier: true as const }),
     ...(catalog.endedNoteKey !== undefined && { endedNoteKey: catalog.endedNoteKey }),
+    ...(catalog.freeTier !== undefined && {
+      freeTierLabelKey: catalog.tierLabelKey(catalog.freeTier),
+    }),
+    ...(catalog.endedEffects !== undefined && {
+      endedEffects:
+        typeof catalog.endedEffects === "function"
+          ? catalog.endedEffects(subscription?.tier ?? currentTierValue)
+          : catalog.endedEffects,
+    }),
   };
 }

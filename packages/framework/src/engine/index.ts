@@ -406,7 +406,7 @@ export {
 } from "./field-approval.ts";
 export { DEFAULT_CURRENCIES, DEFAULT_LOCALES } from "./field-helpers.ts";
 export { findEntity } from "./find-entity.ts";
-export { handlerFieldReference } from "./handler-field-references.ts";
+export { handlerFieldReference, handlerFieldReferences } from "./handler-field-references.ts";
 export { withResponseData } from "./handler-helpers.ts";
 export { HookPhases } from "./hook-helpers.ts";
 export { i18nKey } from "./i18n-key.ts";

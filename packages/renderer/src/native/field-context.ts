@@ -34,6 +34,9 @@ export const GroupToggleLookContext = createContext<
 /** Set around an action in the rows at the end of a form: a button there is a full-width text line. */
 export const ActionRowLookContext = createContext(false);
 
+/** A form counts the fields it draws; a field reports itself and returns its removal. */
+export const FieldPresenceContext = createContext<(() => () => void) | undefined>(undefined);
+
 /** Set on Android around an empty state: its buttons are Material 3 filled buttons with fully rounded ends. */
 export const PillButtonLookContext = createContext(false);
 

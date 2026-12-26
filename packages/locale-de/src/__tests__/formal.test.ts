@@ -70,7 +70,7 @@ describe("locale-de formal overrides", () => {
     const informalBundle = germanBundleFor("informal");
     expect(informalBundle).toBe(localeDeBundle);
     expect(informalBundle["auth.resetPassword.intro"]).toBe(
-      "Wähle ein neues Passwort mit mindestens 8 Zeichen.",
+      "Danach meldest du dich mit dem neuen Passwort an.",
     );
   });
 
@@ -85,10 +85,10 @@ describe("locale-de formal overrides", () => {
 
   test("localeDeClient defaults to informal and switches to formal on request", () => {
     expect(localeDeClient().translations["de"]["auth.resetPassword.intro"]).toBe(
-      "Wähle ein neues Passwort mit mindestens 8 Zeichen.",
+      "Danach meldest du dich mit dem neuen Passwort an.",
     );
     expect(
       localeDeClient({ address: "formal" }).translations["de"]["auth.resetPassword.intro"],
-    ).toBe("Wählen Sie ein neues Passwort mit mindestens 8 Zeichen.");
+    ).toBe("Danach melden Sie sich mit dem neuen Passwort an.");
   });
 });

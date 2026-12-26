@@ -13,6 +13,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { useTranslation } from "../i18n.tsx";
 import { BarMainButton } from "./android-header.tsx";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
+import { WindowInsetsContext } from "./bottom-bar.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { DockArea, SheetDockContext } from "./form-dock.tsx";
 import { type HeaderButtonSpec, type HeaderSearchSpec, sheetStoreOf } from "./header-bridge.ts";
@@ -40,6 +41,8 @@ const sheetStyles = createThemedStyles((colors) => {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderStrong,
     },
+    // The arrow stands where the system draws it on a page.
+    headerWithArrow: { paddingLeft: 6 },
     side: { minWidth: SHEET_SIDE_MIN_WIDTH, flexDirection: "row" },
     sideEnd: { justifyContent: "flex-end" },
     titleBesideArrow: { textAlign: "left" },
@@ -76,6 +79,8 @@ export type SheetProps = {
   readonly visible: boolean;
   readonly title: string;
   readonly onClose: () => void;
+  /** Names the close control of the drawn sheet where closing keeps what was entered; default "Close". */
+  readonly closeLabel?: string | undefined;
   /** Closes without asking; for an owner whose `onClose` asks about unsaved input, which the system sheet has already done. */
   readonly onDiscard?: (() => void) | undefined;
   readonly children: ReactNode;
@@ -99,6 +104,7 @@ function DrawnSheet({
   visible,
   title,
   onClose,
+  closeLabel,
   children,
   footer,
   testID,
@@ -118,9 +124,13 @@ function DrawnSheet({
     }),
     [],
   );
-  const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
+  const pageInsets = useContext(SafeAreaInsetsContext);
+  const statusBarInset = pageInsets?.top ?? 0;
+  // The sheet covers the bottom bar, so the gesture area below it is the sheet's to keep free.
+  const insets = useContext(WindowInsetsContext) ?? pageInsets;
   // A full page is left by its arrow; a grab bar would promise a sheet to drag.
   const isFullPage = mainButton !== undefined && dismiss === "close";
+  const hasArrow = mainButton !== undefined || dismiss === "back";
   const rootStyle =
     Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
   return (
@@ -134,7 +144,7 @@ function DrawnSheet({
       <View style={rootStyle} testID={testID}>
         <KeyboardRoom>
           {isFullPage ? null : <AndroidSheetHandle />}
-          <View style={styles.header}>
+          <View style={[styles.header, hasArrow && styles.headerWithArrow]}>
             {mainButton === undefined ? (
               <View style={styles.side}>
                 {dismiss === "back" && <SheetBackButton onPress={onClose} />}
@@ -151,7 +161,10 @@ function DrawnSheet({
             {mainButton === undefined ? (
               <View style={[styles.side, styles.sideEnd]}>
                 {dismiss === "close" && (
-                  <SheetCloseButton label={t("kumiko.dialog.close")} onPress={onClose} />
+                  <SheetCloseButton
+                    label={closeLabel ?? t("kumiko.dialog.close")}
+                    onPress={onClose}
+                  />
                 )}
               </View>
             ) : (
@@ -172,7 +185,9 @@ function DrawnSheet({
               </ScreenHeaderContext>
             </SheetHeaderContext>
           </ScrollView>
-          <DockArea>{docked}</DockArea>
+          <SafeAreaInsetsContext.Provider value={insets}>
+            <DockArea>{docked}</DockArea>
+          </SafeAreaInsetsContext.Provider>
           {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
         </KeyboardRoom>
       </View>

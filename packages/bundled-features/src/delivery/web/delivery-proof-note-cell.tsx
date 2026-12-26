@@ -12,7 +12,7 @@ function isProofNote(value: unknown): value is ProofNote {
   );
 }
 
-function NoteText({ note }: { readonly note: ProofNote }): ReactNode {
+export function NoteText({ note }: { readonly note: ProofNote }): ReactNode {
   const t = useTranslation();
   const translatedParams = Object.fromEntries(
     Object.entries(note.keyParams ?? {}).map(([name, key]) => [name, translateOrRaw(t, key, key)]),

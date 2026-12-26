@@ -13,7 +13,11 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
     en: "Termination notice to operator",
   },
   "screen:billing-plans.title": { en: "Billing" },
-  "billing-foundation.subscription.heading": { en: "Your subscription" },
+  "billing-foundation.plans.heading": { en: "Plans" },
+  "billing-foundation.subscription.freeNote": {
+    en: "It is free and has no end date. There is no subscription and nothing is charged.",
+  },
+  "billing-foundation.subscription.changePlan": { en: "Change plan" },
   "billing-foundation.subscription.current": { en: "You are on the {plan} plan." },
   "billing-foundation.subscription.nextCharge": { en: "The next charge is {amount} on {date}." },
   "billing-foundation.subscription.paymentMethod": { en: "Payment method" },
@@ -26,6 +30,10 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
   "billing-foundation.subscription.view": { en: "View" },
   "billing-foundation.subscription.cancel": { en: "Cancel" },
   "billing-foundation.subscription.cancelAt": { en: "As of {date}" },
+  "billing-foundation.subscription.cancelAtThenFree": {
+    en: "As of {date}. After that the free {plan} plan applies.",
+  },
+  "billing-foundation.subscription.keepsRunning": { en: "Your {plan} plan keeps running." },
   "billing-foundation.subscription.cancellationReceived": {
     en: "We received your cancellation on {date}.",
   },
@@ -33,7 +41,7 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
     en: "Until then everything stays as it is, and nothing more is charged.",
   },
   "billing-foundation.subscription.switchAfterWithdraw": {
-    en: "You can change the plan again once you take back your cancellation.",
+    en: "Take back your cancellation first, then you can change the plan.",
   },
   "billing-foundation.subscription.endedOn": { en: "Your subscription ended on {date}." },
   "billing-foundation.subscription.nowPlan": {
@@ -45,12 +53,14 @@ export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> 
     en: "Change the payment method so your {plan} plan keeps running.",
   },
   "billing-foundation.plans.billingDisabled": {
-    en: "Booking is not possible right now. This is on our side: we have switched off payment for now. Your current plan keeps running.",
+    en: "Booking and switching plans is not possible right now.",
   },
-  "billing-foundation.gate.title": { en: "{feature}: not included in your plan" },
-  "billing-foundation.gate.current": { en: "Your plan: {plan}" },
-  "billing-foundation.gate.required": { en: "Needed: {plan}" },
-  "billing-foundation.gate.requiredWithPrice": { en: "Needed: {plan}, {price}" },
+  "billing-foundation.plans.billingDisabledReason": {
+    en: "This is on our side: we have switched off payment for now. The other plans appear here again as soon as booking works.",
+  },
+  "billing-foundation.gate.current": { en: "Your plan" },
+  "billing-foundation.gate.required": { en: "Needed" },
+  "billing-foundation.gate.requiredWithPrice": { en: "{plan}, {price}" },
   "billing-foundation.gate.view": { en: "View the {plan} plan" },
   "billing-foundation.gate.askAdmin": { en: "An admin can change the plan." },
   "billing-foundation.plans.nativeHint": { en: "You manage your plan and billing on the web." },

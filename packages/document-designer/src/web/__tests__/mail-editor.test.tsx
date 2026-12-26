@@ -273,6 +273,13 @@ async function makeDirty(): Promise<void> {
   fireEvent.click(marketing);
 }
 
+async function chooseEnglish(): Promise<void> {
+  fireEvent.click(await screen.findByTestId("combobox-mail-locale"));
+  const english = await screen.findByTestId("combobox-mail-locale-option-en");
+  expect(english.textContent).toContain("English");
+  fireEvent.click(english);
+}
+
 afterEach(cleanup);
 
 describe("MailEditor", () => {
@@ -527,12 +534,7 @@ describe("MailEditor", () => {
   test("switching the language with unsaved changes asks first", async () => {
     renderEditor(fakeDispatcher("draft", []));
     await makeDirty();
-    const switcher = await screen.findByTestId("mail-locale-switch");
-    const english = Array.from(switcher.querySelectorAll("button,input,label")).find(
-      (node) => node.textContent === "en",
-    );
-    if (english === undefined) throw new Error("en option not found");
-    fireEvent.click(english);
+    await chooseEnglish();
     await screen.findByText("Unsaved changes");
   });
 
@@ -542,12 +544,7 @@ describe("MailEditor", () => {
     try {
       renderEditor(fakeDispatcher("draft", []));
       await makeDirty();
-      const switcher = await screen.findByTestId("mail-locale-switch");
-      const english = Array.from(switcher.querySelectorAll("button,input,label")).find(
-        (node) => node.textContent === "en",
-      );
-      if (english === undefined) throw new Error("en option not found");
-      fireEvent.click(english);
+      await chooseEnglish();
       fireEvent.click(await screen.findByTestId("mail-leave-discard"));
       await waitFor(() => expect(screen.queryByTestId("mail-leave-dialog")).toBeNull());
       expect(asked).toEqual([]);
@@ -561,7 +558,7 @@ describe("MailEditor", () => {
     const stop = setLeaveConfirmer(() => asked.push("asked"));
     try {
       renderEditor(fakeDispatcher("draft", []));
-      await screen.findByTestId("mail-locale-switch");
+      await screen.findByTestId("combobox-mail-locale");
       let left = 0;
       requestLeave(() => (left += 1));
       expect(left).toBe(1);

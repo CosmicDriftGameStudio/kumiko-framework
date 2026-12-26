@@ -142,7 +142,11 @@ export function buildWebhookFixtureFeatures(): FeatureDefinition[] {
       r.defineWebhookEvent({
         name: "created",
         description: "A customer opened a ticket.",
-        payload: z.object({ id: z.uuid(), subject: z.string().describe("Short summary") }),
+        payload: z.object({
+          customerId: z.uuid(),
+          ticketId: z.uuid(),
+          subject: z.string().describe("Short summary"),
+        }),
         version: 2,
         wireName: "ticket.opened",
       });

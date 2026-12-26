@@ -8,9 +8,11 @@ import {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
 import { useDispatcher, useLocale, useTranslation } from "../../index.ts";
+import { useAccount } from "../account-context.ts";
 import { NativeButton } from "../button.tsx";
 import { REGISTER_DEVICE_HANDLER } from "../push.tsx";
 import { useSystemControls } from "../system-controls.ts";
+import { breakableTitle } from "../title-lines.ts";
 import { useAppName } from "./app-name.tsx";
 import { CHANNEL_EMAIL, CHANNEL_PUSH, currentDeviceOf } from "./model.ts";
 import { openAppNotificationSettings } from "./open-app-settings.ts";
@@ -34,6 +36,7 @@ export function PhoneStateBox({
   const locale = useLocale().locale();
   const dispatcher = useDispatcher();
   const { push } = useSystemControls();
+  const email = useAccount()?.user.email?.trim() ?? "";
   const app = useAppName() ?? t("kumiko.native.notifications.thisApp");
   const [signingUp, setSigningUp] = useState(false);
   const [signUpFailed, setSignUpFailed] = useState(false);
@@ -83,17 +86,20 @@ export function PhoneStateBox({
 
   if (pendingStart !== undefined) {
     const from = t("kumiko.native.notifications.state.from", {
-      date: formatDate(`${pendingStart}T12:00:00Z`, locale),
+      // "20." and "January" stay on one line.
+      date: formatDate(`${pendingStart}T12:00:00Z`, locale).replaceAll(" ", "\u00a0"),
     });
+    const byEmail = arrivesOn(alarms, CHANNEL_EMAIL);
+    const lead = [
+      ...(byEmail && email !== ""
+        ? [t("kumiko.native.notifications.state.mailTo", { email: breakableTitle(email) })]
+        : []),
+      from,
+      ...(own?.notifications === "on" ? [t("kumiko.native.notifications.state.signedUp")] : []),
+    ];
     return box(
-      t(
-        arrivesOn(alarms, CHANNEL_EMAIL)
-          ? "delivery.alarmState.emailTitle"
-          : "delivery.alarmState.noneTitle",
-      ),
-      own?.notifications === "on"
-        ? `${from} ${t("kumiko.native.notifications.state.signedUp")}`
-        : from,
+      t(byEmail ? "delivery.alarmState.emailTitle" : "delivery.alarmState.noneTitle"),
+      lead.join(" "),
     );
   }
   const silent = t("kumiko.native.notifications.state.silent");

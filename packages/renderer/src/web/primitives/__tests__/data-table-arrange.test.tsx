@@ -204,16 +204,14 @@ describe("DataTable arranging rows", () => {
     },
   );
 
-  test("the toolbar unfolds every row at once", () => {
-    const onExpandedRowsChange = mock();
+  test("rows unfold one by one, the toolbar has no button for all of them", () => {
     renderArranged({
       expandedRowIds: new Set<string>(),
       onToggleRowExpanded: () => {},
-      onExpandedRowsChange,
+      onExpandedRowsChange: () => {},
       renderExpandedRow: () => null,
     });
-    fireEvent.click(screen.getByRole("button", { name: /expand.all/i }));
-    expect(onExpandedRowsChange).toHaveBeenCalledWith(new Set(["r1", "r2"]));
+    expect(screen.queryByRole("button", { name: /expand.all/i })).toBeNull();
   });
 
   test("phone cards carry the grip too", () => {

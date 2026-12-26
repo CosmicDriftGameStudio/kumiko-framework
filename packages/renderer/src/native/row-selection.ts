@@ -15,6 +15,7 @@ import { showNativeConfirm } from "./confirm.ts";
 import { rowTitleText, type Translate } from "./data-table-text.ts";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
 import {
+  confirmsInOwnForm,
   DELETE_ACTION_ID,
   isDeleteAction,
   offeredActions,
@@ -94,8 +95,14 @@ function deleteWordsOf(deletes: readonly SelectedDelete[]): ReadonlySet<string |
   return new Set(deletes.map(({ row, action }) => action?.typeToConfirm?.(row)));
 }
 
+function opensOwnForm({ action }: SelectedDelete): boolean {
+  return action !== undefined && confirmsInOwnForm(action);
+}
+
 // One word has to stand for the whole selection, so rows asking for different words cannot be deleted together.
 function canDeleteTogether(deletes: readonly SelectedDelete[]): boolean {
+  // A form asks about one row.
+  if (deletes.length > 1 && deletes.some(opensOwnForm)) return false;
   return deletes.every(({ action }) => action !== undefined) && deleteWordsOf(deletes).size <= 1;
 }
 
@@ -300,16 +307,21 @@ export function useListSelection(props: DataTableProps): {
   const count = selectedRows.length;
   const deletes = selectedRows.map((row) => ({ row, action: deleteActionOf(menuActions, row) }));
   const canDelete = canDeleteTogether(deletes);
+  const runDeletes = (): void => {
+    for (const { row, action } of deletes) {
+      if (action !== undefined) runRowAction(action, row, reportFailure, undefined);
+    }
+    end();
+  };
   const deleteSelected = (): void => {
+    if (deletes.some(opensOwnForm)) {
+      runDeletes();
+      return;
+    }
     const [onlyRow] = selectedRows;
     const name =
       count === 1 && onlyRow !== undefined ? rowTitleText(props.columns, onlyRow, locale, t) : "";
-    confirmDelete(deletes, name, t, () => {
-      for (const { row, action } of deletes) {
-        if (action !== undefined) runRowAction(action, row, reportFailure, undefined);
-      }
-      end();
-    });
+    confirmDelete(deletes, name, t, runDeletes);
   };
 
   const bulk = props.bulk;

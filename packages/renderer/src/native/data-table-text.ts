@@ -220,8 +220,10 @@ export function detailText(
   nowMs: number,
 ): string {
   const atMs = timestampMsOf(row, col);
-  if (Number.isNaN(atMs) || !isSameLocalDay(atMs, nowMs, locale)) {
-    return cellText(row, col, locale, t);
+  if (Number.isNaN(atMs)) return cellText(row, col, locale, t);
+  if (!isSameLocalDay(atMs, nowMs, locale)) {
+    // In a wrapping line a date stays in one piece.
+    return cellText(row, col, locale, t).replaceAll(" ", "\u00a0");
   }
   return `${t("kumiko.timeline.today")}, ${clockTime(atMs, locale)}`;
 }

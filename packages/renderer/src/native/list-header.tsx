@@ -24,6 +24,8 @@ export type CreateAction = {
   /** False for a main action that does not create: a plus would say the wrong thing. */
   readonly plus?: false;
   readonly iconKey?: string;
+  /** What else the list creates; the floating button then opens a choice. */
+  readonly more?: readonly CreateAction[];
 };
 
 /** The label a screen reader gets: the action's own, plus why it is disabled. */
@@ -85,6 +87,21 @@ export function splitCreateAction(toolbarEnd: ReactNode): {
   const creating = lifted.findIndex((action) => action !== undefined && action.plus !== false);
   const main = creating >= 0 ? creating : lifted.findIndex((action) => action !== undefined);
   return { create: lifted[main], rest: nodes.filter((_, index) => index !== main) };
+}
+
+/** Like `splitCreateAction`, with every further create action behind the first one. */
+export function splitCreateActions(toolbarEnd: ReactNode): ReturnType<typeof splitCreateAction> {
+  const { create, rest } = splitCreateAction(toolbarEnd);
+  if (create === undefined || create.plus === false) return { create, rest };
+  const more: CreateAction[] = [];
+  let left = rest;
+  for (;;) {
+    const next = splitCreateAction(left);
+    if (next.create === undefined || next.create.plus === false) break;
+    more.push(next.create);
+    left = next.rest;
+  }
+  return { create: more.length === 0 ? create : { ...create, more }, rest: left };
 }
 
 /** Takes the toolbar's other actions out for the "more" menu. */

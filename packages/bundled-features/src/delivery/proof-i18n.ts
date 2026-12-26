@@ -4,6 +4,11 @@ type LocalizedString = { readonly en: string };
 
 export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-proof-detail.title": { en: "Proof of delivery" },
+  "delivery.proof.back": { en: "Back to the list" },
+  "delivery.proof.result.bounced": { en: "The mail came back" },
+  "delivery.proof.result.notSent": { en: "The mail was not sent" },
+  "delivery.proof.result.sent": { en: "The mail was sent and has not come back so far" },
+  "delivery.proof.result.waiting": { en: "The mail is waiting to be sent" },
   "delivery.proof.subline": { en: "Email to {name}, {when}" },
   "delivery.proof.section.send": { en: "Delivery proof" },
   "delivery.proof.section.known": { en: "What we know" },

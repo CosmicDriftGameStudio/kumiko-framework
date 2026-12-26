@@ -29,6 +29,7 @@ import {
   FieldChromeContext,
   FieldFocusRefContext,
   FieldLabelContext,
+  FieldPresenceContext,
   type FieldShape,
   GroupToggleLookContext,
 } from "./field-context.ts";
@@ -134,7 +135,9 @@ type ShapeInputs = Pick<
 type ControlProps = {
   readonly kind?: unknown;
   readonly display?: unknown;
-  readonly field?: { readonly display?: unknown };
+  readonly field?: { readonly display?: unknown; readonly readOnly?: boolean };
+  readonly disabled?: boolean;
+  readonly readOnly?: boolean;
 };
 
 // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -192,6 +195,16 @@ function shapeOf(field: ShapeInputs): FieldShape | undefined {
   }
   if (kind === "select" && display === "radio") return "cards";
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
+}
+
+// A required mark on a value nobody can change only asks for something that cannot be done.
+function asksForInput(field: Pick<FieldProps, "required" | "children">): boolean {
+  if (field.required !== true) return false;
+  // A read-only reference shows its record's name through a component that is no control.
+  const control = findControl(field.children) ?? flattenChildren(field.children)[0];
+  if (!isValidElement<ControlProps>(control)) return true;
+  const { disabled, readOnly, field: queried } = control.props;
+  return disabled !== true && readOnly !== true && queried?.readOnly !== true;
 }
 
 /** Under a group of rows: every row's errors first, then every row's hint, each as its own paragraph. */
@@ -279,7 +292,7 @@ function FieldLabelRow({
         {field.label}
       </Text>
       {/* A multi-line input says "Required" itself, as its placeholder. */}
-      {field.required === true && shape !== "area" && <Text style={styles.required}>*</Text>}
+      {asksForInput(field) && shape !== "area" && <Text style={styles.required}>*</Text>}
       {field.labelAppendix}
       {status !== undefined && (
         <View
@@ -303,7 +316,7 @@ function chromeOf(
     shape,
     label: field.label,
     labelId: `${field.id}-label`,
-    required: field.required === true,
+    required: asksForInput(field),
     hasError: state.hasError,
     ...(state.outlined && { outlined: true }),
   };
@@ -540,6 +553,8 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
   const { id, label, issues, testId } = props;
   const hasError = issues !== undefined && issues.length > 0;
   const shape = shapeOf(props);
+  const reportField = useContext(FieldPresenceContext);
+  useLayoutEffect(() => reportField?.(), [reportField]);
   const outlined = isOutlinedOnAndroid(shape, props.children);
   const groupRef = useErrorRegistration(id, hasError);
   const controlFocus = useRef<(() => void) | null>(null);

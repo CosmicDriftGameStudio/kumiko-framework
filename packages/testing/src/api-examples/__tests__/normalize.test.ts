@@ -38,6 +38,22 @@ describe("normalizeApiExample", () => {
     });
   });
 
+  test("known ids are numbered first, so a record keeps its number across recordings", () => {
+    const later = normalizeApiExample(
+      {
+        request: { endpoint: "/api/query", body: { type: "a:query:b:get", payload: { id: B } } },
+        response: { status: 200, body: { data: { id: B, parentId: A } } },
+      },
+      [A.toUpperCase(), B, A],
+    );
+    expect(later.response.body).toEqual({
+      data: {
+        id: "00000000-0000-4000-8000-000000000002",
+        parentId: "00000000-0000-4000-8000-000000000001",
+      },
+    });
+  });
+
   test("fixes timestamps, request id, cursor and tokens", () => {
     expect(normalized.request.body.requestId).toBe("11111111-1111-4111-8111-111111111111");
     expect(normalized.response.body).toMatchObject({
@@ -180,5 +196,34 @@ describe("normalizeApiExample secrets in addresses", () => {
   ];
   test.each(cases)("%s", (input, expected) => {
     expect(recorded({ url: input })).toEqual({ data: { url: expected } });
+  });
+
+  test("modifiedAt moves with version, so an example never shows a change without a change time", () => {
+    const row = (version: number) => ({
+      version,
+      insertedAt: "2026-12-26T10:00:00.120Z",
+      modifiedAt: "2026-12-26T10:00:00.120Z",
+    });
+    const example = normalizeApiExample({
+      request: { endpoint: "/api/write", body: {} },
+      response: { status: 200, body: { data: row(5), previous: row(4), first: row(1) } },
+    });
+    expect(example.response.body).toMatchObject({
+      data: { modifiedAt: "2026-01-15T09:34:00.000Z" },
+      previous: { modifiedAt: "2026-01-15T09:33:00.000Z" },
+      first: { modifiedAt: "2026-01-15T09:30:00.000Z" },
+    });
+  });
+
+  test("messages posted in the same test stand a minute apart, in their order", () => {
+    const at = (postedAt: string) => ({ postedAt });
+    const newestFirst = [at("2026-12-26T10:00:00.480Z"), at("2026-12-26T10:00:00.120Z")];
+    const example = normalizeApiExample({
+      request: { endpoint: "/api/query", body: {} },
+      response: { status: 200, body: { data: { rows: newestFirst } } },
+    });
+    expect(example.response.body).toEqual({
+      data: { rows: [at("2026-01-15T09:31:00.000Z"), at("2026-01-15T09:30:00.000Z")] },
+    });
   });
 });

@@ -6,9 +6,10 @@
 
 import { useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
-import { confirmEmailChange, verifyEmail } from "./auth-client.ts";
+import { confirmEmailChange, requestEmailVerification, verifyEmail } from "./auth-client.ts";
 import { ADDRESS_MARKER, useUrlToken } from "./auth-form-primitives.tsx";
 import { EMAIL_CHANGE_TOKEN_PREFIX } from "./constants.ts";
+import { EmailRequestScreen } from "./email-request-screen.tsx";
 import { TokenConfirmScreen } from "./token-confirm-screen.tsx";
 
 export type VerifyEmailScreenProps = {
@@ -53,6 +54,27 @@ export function VerifyEmailScreen({
             action: t("auth.confirmEmailChange.retry"),
           },
         }}
+      />
+    );
+  }
+  if (token === "") {
+    return (
+      <EmailRequestScreen
+        title={title}
+        loginHref={loginHref}
+        fieldId="verify-email-address"
+        textKeys={{
+          title: "auth.verifyEmail.incompleteTitle",
+          intro: "auth.verifyEmail.incompleteIntro",
+          email: "auth.requestUnlock.email",
+          submit: "auth.verifyEmail.sendNewLink",
+          submitting: "auth.requestUnlock.submitting",
+          successTitle: "auth.requestUnlock.successTitle",
+          successBody: "auth.verifyEmail.newLinkSent",
+          backToLogin: "auth.verifyEmail.goToLogin",
+          rateLimitedWithMinutes: "auth.requestUnlock.rateLimited",
+        }}
+        submitEmail={requestEmailVerification}
       />
     );
   }

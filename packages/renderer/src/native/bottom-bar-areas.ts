@@ -61,10 +61,13 @@ export function areaOf(stack: readonly StackRoute[], config: BottomBarConfig): s
   return config.more.some((item) => item.screenId === opened) ? MORE_AREA : HOME_SCREEN_ID;
 }
 
+let openedAreas = 0;
+
+/** A key of its own per opening: with a repeated key the page would keep its old state, such as an open subpage. */
 function rootPagesOf(screenId: string): readonly StackRoute[] {
   return screenId === HOME_SCREEN_ID
     ? []
-    : [{ key: `area-${screenId}`, name: "screen", params: { screenId } }];
+    : [{ key: `area-${screenId}-${++openedAreas}`, name: "screen", params: { screenId } }];
 }
 
 /** The stack after a tap on the bar. Leaving an area keeps its pages for the way back to it, a second tap on the open area returns to its first page. */

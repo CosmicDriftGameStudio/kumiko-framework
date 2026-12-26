@@ -161,9 +161,9 @@ describe("the profile screen's web-only sections", () => {
     screen.getByText("Wohin wir schreiben");
   });
 
-  test.each(OTHER_LOOKS)("stay a titled card with the note: %s", (look) => {
+  test.each(OTHER_LOOKS)("stay a titled card with the value and the note: %s", (look) => {
     openSection(look, email);
-    expect(screen.queryByText("ada@example.test")).toBeNull();
+    screen.getByText("ada@example.test");
     screen.getByText("profile.email.nativeHint");
   });
 });

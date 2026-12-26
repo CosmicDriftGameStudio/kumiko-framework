@@ -40,10 +40,13 @@ export function MailPreviewMode({
   testMail,
   picked,
   onPick,
+  onSamples,
   resourcesKey,
 }: {
   readonly picked: PickedValues | null;
   readonly onPick: (values: PickedValues) => void;
+  /** The example values the server put into the shown mail; must keep its identity. */
+  readonly onSamples: (samples: PickedValues) => void;
   readonly payload: PreviewPayload;
   readonly validation: MailValidation | null;
   readonly slug: string;
@@ -59,15 +62,24 @@ export function MailPreviewMode({
   const [width, setWidth] = useState<PreviewWidth>("desktop");
   const [preview, setPreview] = useState<MailPreview | null>(null);
   const onResult = useCallback(
-    (result: unknown) => setPreview(isMailPreview(result) ? result : null),
-    [],
+    (result: unknown) => {
+      const mail = isMailPreview(result) ? result : null;
+      setPreview(mail);
+      if (mail !== null) onSamples(mail.sampleValues);
+    },
+    [onSamples],
   );
   const view = useMemo(() => ({ format, width, fromName, own }), [format, width, fromName, own]);
 
   return (
-    <div className="space-y-3 p-3">
-      <TestMailSend testMail={testMail} />
-      <div className="flex min-h-[560px] flex-col overflow-hidden rounded-lg border bg-muted">
+    <div className="space-y-4">
+      <div className="flex min-h-[720px] flex-col overflow-hidden rounded-xl border bg-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-card px-5 py-4">
+          <h2 className="text-base font-semibold">{t("documentDesigner.mail.preview.title")}</h2>
+          <div className="flex flex-col items-start gap-1">
+            <TestMailSend testMail={testMail} />
+          </div>
+        </div>
         <MailPreviewViewContext.Provider value={view}>
           <PreviewPane
             key={resourcesKey}

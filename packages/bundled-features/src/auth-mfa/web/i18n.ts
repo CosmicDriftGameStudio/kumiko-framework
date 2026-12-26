@@ -46,7 +46,20 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.mfa.enable.recoveryHint":
       "Save these codes somewhere safe. They're shown only this once and let you back in if you lose your device.",
     "auth.mfa.enable.acknowledge": "I've saved my recovery codes.",
+    "auth.mfa.enable.appHint":
+      "Install an authenticator app on your phone, for example Google Authenticator or 1Password. It shows a new six-digit code every 30 seconds.",
+    "auth.mfa.enable.appTitle": "Where does the code come from?",
     "auth.mfa.enable.code": "Code from your authenticator app",
+    "auth.mfa.enable.connectHint":
+      "Scan this picture with the app. Then enter the code the app shows.",
+    "auth.mfa.enable.connectTitle": "Connect your phone",
+    "auth.mfa.enable.done":
+      "Two-step verification is on. From now on you also need the code from your app to sign in.",
+    "auth.mfa.enable.intro": "After this, your password alone is no longer enough to sign in.",
+    "auth.mfa.enable.noScan": "Scanning does not work? Type this key into the app:",
+    "auth.mfa.enable.saveTitle": "Save the recovery codes and switch on",
+    "auth.mfa.enable.start": "Continue",
+    "auth.mfa.enable.submit": "Switch on",
     "auth.mfa.setup.title": "Set up two-step verification",
     "auth.mfa.setup.subtitle":
       "Your account needs a second step when you sign in. Choose how you get it.",

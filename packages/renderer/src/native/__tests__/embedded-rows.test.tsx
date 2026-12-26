@@ -48,6 +48,11 @@ function isSingleLine(element: HTMLElement): boolean {
   return getComputedStyle(element).whiteSpace === "nowrap";
 }
 
+// happy-dom drops -webkit-line-clamp; the ellipsis is what tells a cut text from a full one.
+function isCutOff(element: HTMLElement): boolean {
+  return getComputedStyle(element.closest("div") ?? element).textOverflow === "ellipsis";
+}
+
 function rgbOf(css: string): string {
   return (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).join(",");
 }
@@ -167,7 +172,7 @@ describe("a list inside a plain scroll view", () => {
       </EmbeddedRowsContext>,
     );
     expect(isSingleLine(screen.getByText(LONG_BODY))).toBe(false);
-    expect(isSingleLine(screen.getByText("Status: Offen"))).toBe(true);
+    expect(isCutOff(screen.getByText("Status: Offen"))).toBe(true);
     expect(screen.queryByText(/Update:/)).toBeNull();
   });
 
@@ -176,9 +181,9 @@ describe("a list inside a plain scroll view", () => {
     expect(isSingleLine(screen.getByText(LONG_BODY))).toBe(false);
   });
 
-  test("outside the context a row that opens a page keeps the one subtitle line", () => {
+  test("outside the context a row that opens a page keeps the subtitle cut off after two lines", () => {
     render(<NativeDataTable {...props} onRowClick={() => {}} />);
-    expect(isSingleLine(screen.getByText(/Update: Anmeldung/))).toBe(true);
+    expect(isCutOff(screen.getByText(/Update: Anmeldung/))).toBe(true);
   });
 
   test("the text of a row that opens nothing ends before the card edge", () => {

@@ -145,13 +145,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.forgotPassword.backToLogin": "Zurück zur Anmeldung",
   "auth.forgotPassword.email": "E-Mail",
   "auth.forgotPassword.intro":
-    "Gib deine E-Mail-Adresse ein. Falls ein Konto existiert, schicken wir dir einen Reset-Link.",
+    "Gib deine E-Mail-Adresse ein. Falls ein Konto existiert, schicken wir dir einen Link, mit dem du ein neues Passwort festlegst.",
   "auth.forgotPassword.submit": "Link anfordern",
   "auth.forgotPassword.submitting": "…",
   "auth.forgotPassword.successBody":
-    "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Reset-Link unterwegs. Bitte schau in deinen Posteingang.",
+    "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Link für ein neues Passwort unterwegs. Bitte schau in deinen Posteingang.",
   "auth.forgotPassword.successTitle": "Mail gesendet",
-  "auth.forgotPassword.title": "Passwort zurücksetzen",
+  "auth.forgotPassword.title": "Neues Passwort festlegen",
   "auth.forgotPassword.firstSuccessBody":
     "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Link zum Festlegen deines Passworts unterwegs. Bitte schau in deinen Posteingang.",
   "auth.forgotPassword.firstIntro":
@@ -159,7 +159,6 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.forgotPassword.firstTitle": "Passwort festlegen",
   "auth.inviteAccept.acceptButton": "Annehmen",
   "auth.inviteAccept.email": "E-Mail",
-  "auth.inviteAccept.goToLogin": "Zum Login",
   "auth.inviteAccept.intro": "Du wurdest in einen Arbeitsbereich eingeladen.",
   "auth.inviteAccept.loggedInAs":
     "Du bist als {email} angemeldet. Klicke auf „Annehmen“, um Mitglied zu werden.",
@@ -259,6 +258,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChanged.intro":
     "dein Konto hat jetzt eine andere E-Mail-Adresse. Mit dieser hier kannst du dich nicht mehr anmelden.",
   "auth.mail.emailChanged.subject": "Deine E-Mail-Adresse wurde geändert",
+  "auth.mail.emailChanged.account": "Bisherige Adresse: {email}",
   "auth.mail.emailChanged.when": "Geändert am {changedAt}.",
   "auth.mail.emailChange.button": "Diese Adresse verwenden",
   "auth.mail.emailChange.expiry":
@@ -271,14 +271,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChange.intro":
     "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klick auf den Knopf, dann gilt sie ab sofort.",
   "auth.mail.emailChange.subject": "Bestätige deine neue E-Mail-Adresse",
-  "auth.mail.reset.button": "Passwort festlegen",
+  "auth.mail.reset.button": "Neues Passwort festlegen",
   "auth.mail.reset.expiry": "Der Link ist {duration} gültig (bis {when}).",
   "auth.mail.reset.greeting": "Hallo,",
   "auth.mail.reset.ignore":
     "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren. Dein Passwort bleibt gleich.",
-  "auth.mail.reset.intro": "Über den Knopf legst du ein neues Passwort fest.",
-  "auth.mail.reset.subject": "Passwort festlegen",
-  "auth.mail.reset.subjectApp": "Passwort für {app} festlegen",
+  "auth.mail.reset.intro": "über den Knopf legst du ein neues Passwort fest.",
+  "auth.mail.reset.subject": "Neues Passwort festlegen",
+  "auth.mail.reset.subjectApp": "Neues Passwort für {app} festlegen",
   "auth.mail.loginCode.subject": "{code} ist dein Anmeldecode",
   "auth.mail.loginCode.title": "Dein Anmeldecode",
   "auth.mail.loginCode.intro": "Mit diesem Code meldest du dich an:",
@@ -310,14 +310,27 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.title": "Bestätigung in zwei Schritten deaktivieren",
   "auth.mfa.disable.trigger": "Bestätigung in zwei Schritten deaktivieren",
   "auth.mfa.enable.acknowledge": "Ich habe die Wiederherstellungscodes gespeichert.",
+  "auth.mfa.enable.appHint":
+    "Installiere eine Authenticator-App auf deinem Handy, zum Beispiel Google Authenticator oder 1Password. Sie zeigt alle 30 Sekunden einen neuen Code mit sechs Ziffern.",
+  "auth.mfa.enable.appTitle": "Woher kommt der Code?",
   "auth.mfa.enable.code": "Code aus der Authenticator-App",
+  "auth.mfa.enable.connectHint":
+    "Scanne dieses Bild mit der App. Gib dann den Code ein, den die App anzeigt.",
+  "auth.mfa.enable.connectTitle": "Handy verbinden",
   "auth.mfa.enable.copyKey": "Schlüssel kopieren",
   "auth.mfa.enable.copyRecoveryCodes": "Wiederherstellungscodes kopieren",
+  "auth.mfa.enable.done":
+    "Der zweite Schritt ist eingeschaltet. Ab jetzt brauchst du beim Anmelden auch den Code aus deiner App.",
+  "auth.mfa.enable.intro": "Danach reicht dein Passwort allein nicht mehr.",
   "auth.mfa.enable.manualEntry": "Oder manuell eingeben:",
+  "auth.mfa.enable.noScan": "Scannen geht nicht? Tipp diesen Schlüssel in die App:",
   "auth.mfa.enable.recoveryHint":
     "Speichere diese Codes an einem sicheren Ort. Sie werden nur dieses eine Mal angezeigt und erlauben dir den Zugriff, falls du dein Gerät verlierst.",
   "auth.mfa.enable.recoveryTitle": "Wiederherstellungscodes",
+  "auth.mfa.enable.saveTitle": "Wiederherstellungscodes sichern und einschalten",
   "auth.mfa.enable.scanTitle": "QR-Code scannen",
+  "auth.mfa.enable.start": "Weiter",
+  "auth.mfa.enable.submit": "Einschalten",
   "auth.mfa.errors.challengeExpired": "Die Anmeldung ist abgelaufen. Bitte erneut einloggen.",
   "auth.mfa.errors.invalidChallengeToken": "Die Anmeldung ist abgelaufen. Bitte erneut einloggen.",
   "auth.mfa.errors.invalidCode": "Ungültiger Code. Bitte erneut versuchen.",
@@ -374,14 +387,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Falls die E-Mail in unserem System existiert und gesperrt ist, ist eine Nachricht mit einem Entsperren-Link unterwegs. Bitte schau in deinen Posteingang.",
   "auth.requestUnlock.successTitle": "Mail gesendet",
   "auth.requestUnlock.title": "Konto entsperren",
-  "auth.resetPassword.goToLogin": "Zum Login",
-  "auth.resetPassword.intro": "Wähle ein neues Passwort mit mindestens 8 Zeichen.",
+  "auth.resetPassword.goToLogin": "Zur Anmeldung",
+  "auth.resetPassword.intro": "Danach meldest du dich mit dem neuen Passwort an.",
   "auth.resetPassword.newPassword": "Neues Passwort",
   "auth.resetPassword.submit": "Passwort speichern",
   "auth.resetPassword.submitting": "…",
   "auth.resetPassword.successBody": "Du kannst dich jetzt mit deinem neuen Passwort anmelden.",
   "auth.resetPassword.successTitle": "Passwort gesetzt",
-  "auth.resetPassword.title": "Neues Passwort setzen",
+  "auth.resetPassword.title": "Neues Passwort festlegen",
   "auth.resetPassword.tooShort": "Passwort muss mindestens 8 Zeichen lang sein.",
   "auth.sessionBootstrap.errorBody":
     "Der Server war nicht erreichbar oder hat einen Fehler gemeldet. Bitte erneut versuchen.",
@@ -431,7 +444,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.tenant.switcher.none": "Keine Firma",
   "auth.unlockAccount.errorBody":
     "Dieser Link ist abgelaufen oder wurde schon benutzt. Auf der Anmeldeseite kannst du einen neuen anfordern.",
-  "auth.unlockAccount.goToLogin": "Zum Login",
+  "auth.unlockAccount.goToLogin": "Zur Anmeldung",
   "auth.unlockAccount.successBody":
     "Dein Konto ist wieder entsperrt. Du kannst dich jetzt anmelden.",
   "auth.unlockAccount.successTitle": "Konto entsperrt",
@@ -454,7 +467,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.successTitle": "Deine neue E-Mail-Adresse gilt",
   "auth.verifyEmail.errorBody":
     "Dieser Link ist abgelaufen oder wurde schon benutzt. Melde dich an, dann bieten wir dir einen neuen an.",
-  "auth.verifyEmail.goToLogin": "Zum Login",
+  "auth.verifyEmail.goToLogin": "Zur Anmeldung",
   "auth.verifyEmail.successBody":
     "Deine E-Mail-Adresse ist bestätigt. Du bist noch nicht angemeldet.",
   "auth.verifyEmail.successTitle": "E-Mail bestätigt",
@@ -473,7 +486,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation.cancel.endsOn": "Dein Tarif {plan} endet dann am {date}.",
   "billing-foundation.cancel.otherOptions": "Du willst etwas anderes?",
   "billing-foundation.cancel.extraordinaryHint":
-    "Du schreibst den Grund dazu. Den Wirksamkeitszeitpunkt bestätigen wir dir per E-Mail.",
+    "Du schreibst den Grund dazu. Ab wann die Kündigung gilt, bestätigen wir dir per E-Mail.",
   "billing-foundation.cancel.reasonMissing": "Schreib zuerst den Grund dazu.",
   "billing-foundation.cancel.onlyThisClick":
     "Erst dieser Klick schickt deine Erklärung ab. Die Bestätigung kommt per E-Mail.",
@@ -496,7 +509,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Ein Widerruf ist nur innerhalb der gesetzlichen Widerrufsfrist möglich.",
   "billing-foundation.consent.back": "Zurück",
   "billing-foundation.consent.chooseProvider": "Zahlungsanbieter",
-  "billing-foundation.subscription.heading": "Dein Abo",
+  "billing-foundation.plans.heading": "Tarife",
+  "billing-foundation.subscription.freeNote":
+    "Er ist kostenlos und hat kein Enddatum. Es gibt kein Abo, abgebucht wird nichts.",
+  "billing-foundation.subscription.changePlan": "Tarif wechseln",
   "billing-foundation.subscription.current": "Du hast den Tarif {plan}.",
   "billing-foundation.subscription.nextCharge": "Die nächste Abbuchung ist {amount} am {date}.",
   "billing-foundation.subscription.paymentMethod": "Zahlungsart",
@@ -509,12 +525,15 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation.subscription.view": "Ansehen",
   "billing-foundation.subscription.cancel": "Kündigen",
   "billing-foundation.subscription.cancelAt": "Zum {date}",
+  "billing-foundation.subscription.cancelAtThenFree":
+    "Zum {date}. Danach gilt der kostenlose Tarif {plan}.",
+  "billing-foundation.subscription.keepsRunning": "Dein Tarif {plan} läuft weiter.",
   "billing-foundation.subscription.cancellationReceived":
     "Deine Kündigung ist am {date} eingegangen.",
   "billing-foundation.subscription.unchangedUntilEnd":
     "Bis dahin bleibt alles, wie es ist, abgebucht wird nichts mehr.",
   "billing-foundation.subscription.switchAfterWithdraw":
-    "Den Tarif wechseln geht wieder, wenn du die Kündigung zurücknimmst.",
+    "Nimm zuerst die Kündigung zurück, dann kannst du den Tarif wechseln.",
   "billing-foundation.subscription.endedOn": "Dein Abo ist seit dem {date} beendet.",
   "billing-foundation.subscription.nowPlan":
     "Jetzt gilt der Tarif {plan}, abgebucht wird nichts mehr.",
@@ -594,14 +613,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation.planSwitch.recurring": "Neuer wiederkehrender Preis: {amount}",
   "billing-foundation.planSwitch.summary": "{from} zu {to}",
   "billing-foundation.planSwitch.title": "Tarifwechsel bestätigen",
-  "billing-foundation.plans.billingDisabled":
-    "Buchen geht gerade nicht. Das liegt an uns: Wir haben die Bezahlung vorübergehend abgeschaltet. Dein Tarif läuft weiter.",
+  "billing-foundation.plans.billingDisabled": "Buchen und Wechseln geht gerade nicht.",
+  "billing-foundation.plans.billingDisabledReason":
+    "Das liegt an uns: Wir haben die Bezahlung vorübergehend abgeschaltet. Die anderen Tarife stehen hier wieder, sobald das Buchen geht.",
   "billing-foundation.plans.cancelScheduled": "Dein Tarif {plan} endet am {date}.",
   "billing-foundation.plans.choose": "{plan} wählen",
-  "billing-foundation.gate.title": "{feature}: in deinem Tarif nicht enthalten",
-  "billing-foundation.gate.current": "Dein Tarif: {plan}",
-  "billing-foundation.gate.required": "Nötig: {plan}",
-  "billing-foundation.gate.requiredWithPrice": "Nötig: {plan}, {price}",
+  "billing-foundation.gate.current": "Dein Tarif",
+  "billing-foundation.gate.required": "Nötig",
+  "billing-foundation.gate.requiredWithPrice": "{plan}, {price}",
   "billing-foundation.gate.view": "Tarif {plan} ansehen",
   "billing-foundation.gate.askAdmin": "Den Tarif kann ein Admin ändern.",
   "billing-foundation.plans.nativeHint": "Tarif und Abrechnung verwaltest du im Web.",
@@ -623,7 +642,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation.plans.reactivate": "Kündigung zurücknehmen",
   "billing-foundation.plans.subscriptionPending": "Dein Tarifwechsel wird gerade verarbeitet.",
   "billing-foundation.plans.switch": "Zu {plan} wechseln",
-  "cap-overview.cards.unlimited": "{used} · unbegrenzt",
+  "cap-overview.cards.title": "Verbrauch",
+  "cap-overview.cards.usedOfLimit": "{used} von {limit}",
+  "cap-overview.cards.unlimited": "{used} (unbegrenzt)",
   "cap-overview.cards.nativeHint": "Deine Nutzungsübersicht siehst du im Web.",
   "cap-overview.cards.empty": "Für diese Firma sind keine Limits konfiguriert.",
   "cap-overview.cards.loading": "Lade Nutzungsdaten …",
@@ -1472,6 +1493,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.screenCrashed": "Die Maske ist abgestürzt: {message}",
   "kumiko.native.retry": "Erneut versuchen",
   "kumiko.native.reload": "Erneut laden",
+  "kumiko.native.embedded-list.add": "{column} hinzufügen",
+  "kumiko.native.embedded-list.remove": "Entfernen",
   "kumiko.native.loading": "Lade die App …",
   "kumiko.native.unauthorized": "Dieses Konto darf die App nicht öffnen.",
   "kumiko.native.loadFailed": "Die App konnte nicht geladen werden. Prüfe, ob der Server läuft.",
@@ -1548,6 +1571,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.home.statusAsOf": "Stand {time}",
   "kumiko.native.stale.offlineAsOf": "Keine Verbindung, Stand {time}",
   "kumiko.native.stale.offlineAsOfDay": "Keine Verbindung, Stand {day}, {time}",
+  "kumiko.native.more": "Mehr",
   "kumiko.native.home.create": "Neu anlegen",
   "kumiko.native.home.searchEmpty": "Keine Treffer",
   "kumiko.native.home.showAll": "Alle anzeigen",
@@ -2616,7 +2640,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Der Link ist ungültig oder abgelaufen. Bitte fordere einen neuen an.",
   "userDataRights.deletion.confirm.missingToken":
     "Kein Token im Link gefunden. Bitte öffne den Link aus der E-Mail erneut.",
-  "userDataRights.deletion.confirm.submit": "Löschung bestätigen",
+  "userDataRights.deletion.confirm.submit": "Konto löschen",
   "userDataRights.deletion.confirm.submitting": "…",
   "userDataRights.deletion.confirm.successBody":
     "Dein Konto wird nach Ablauf der Frist gelöscht. Bis dahin kannst du abbrechen: In der E-Mail, die du gerade bekommst, steht wie.",
@@ -2625,6 +2649,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Bestätigst du heute, wird dein Konto am {date} gelöscht. Bis dahin kannst du abbrechen.",
   "userDataRights.deletion.consequences.afterGrace":
     "Dein Konto wird nach einer Frist gelöscht. Bis dahin kannst du abbrechen.",
+  "userDataRights.deletion.consequences.whenTitle": "Wann",
   "userDataRights.deletion.consequences.removedTitle": "Das wird gelöscht",
   "userDataRights.deletion.consequences.removedAccount":
     "Dein Name, deine E-Mail-Adresse und dein Passwort",
@@ -2642,17 +2667,17 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "userDataRights.deletion.consequences.keep": "Konto behalten",
   "userDataRights.deletion.consequences.kept": "Es wurde nichts gelöscht. Dein Konto bleibt.",
   "userDataRights.deletion.confirm.deletionDate": "Löschdatum: {date}",
-  "userDataRights.deletion.confirm.title": "Konto-Löschung bestätigen",
+  "userDataRights.deletion.confirm.title": "Konto wirklich löschen?",
   "userDataRights.deletion.request.email": "E-Mail",
   "userDataRights.deletion.request.error": "Etwas ist schief gegangen. Bitte erneut versuchen.",
   "userDataRights.deletion.request.intro":
-    "Gib die E-Mail-Adresse deines Kontos ein. Falls ein Konto existiert, schicken wir dir einen Bestätigungs-Link zum Löschen.",
-  "userDataRights.deletion.request.submit": "Bestätigungs-Link anfordern",
+    "Du bekommst einen Link per E-Mail. Dort siehst du, was passiert, und bestätigst. Vorher passiert nichts.",
+  "userDataRights.deletion.request.submit": "Link per E-Mail schicken",
   "userDataRights.deletion.request.submitting": "…",
   "userDataRights.deletion.request.successBody":
     "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Bestätigungs-Link unterwegs. Bitte schau in deinen Posteingang.",
   "userDataRights.deletion.request.successTitle": "Mail gesendet",
-  "userDataRights.deletion.request.title": "Konto-Löschung beantragen",
+  "userDataRights.deletion.request.title": "Dein Konto löschen",
   "userDataRights.errors.download.expired":
     "Dein Download ist abgelaufen. Bitte fordere einen neuen Export an.",
   "userDataRights.errors.download.notFound":
@@ -2689,6 +2714,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "userDataRights.privacyCenter.deletion.dialogTitle": "Konto wirklich löschen?",
   "userDataRights.privacyCenter.deletion.explainer":
     "Dein Konto wird nach einer Frist gelöscht, bis dahin kannst du abbrechen. Gelöscht werden Name, E-Mail-Adresse, Passwort und Inhalte, die immer nur dir gehört haben. Was du mit anderen teilst, bleibt. Ein bezahltes Abo endet dadurch nicht.",
+  "userDataRights.privacyCenter.deletion.short":
+    "Dein Konto wird nach einer Frist gelöscht, bis dahin kannst du abbrechen. Vorher siehst du alle Folgen.",
   "userDataRights.privacyCenter.deletion.title": "Konto löschen",
   "userDataRights.privacyCenter.errors.generic":
     "Etwas ist schief gegangen. Bitte erneut versuchen.",
@@ -2956,6 +2983,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.language.de": "Deutsch",
   "documentDesigner.mail.language.en": "Englisch",
   "documentDesigner.mail.language.es": "Spanisch",
+  "documentDesigner.mail.language.fr": "Französisch",
+  "documentDesigner.mail.language.it": "Italienisch",
+  "documentDesigner.mail.language.label": "Sprache",
   "documentDesigner.mail.origin.overrides": "Du verwendest deine eigene Fassung.",
   "documentDesigner.mail.origin.tenantOnly": "Diese Fassung gibt es nur bei dir.",
   "documentDesigner.mail.origin.activeSince": "Aktiv seit {when}.",
@@ -2974,6 +3004,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.languageAdjective.de": "deutsche",
   "documentDesigner.mail.languageAdjective.en": "englische",
   "documentDesigner.mail.languageAdjective.es": "spanische",
+  "documentDesigner.mail.languageAdjective.fr": "französische",
+  "documentDesigner.mail.languageAdjective.it": "italienische",
   "documentDesigner.mail.origin.copyNote":
     "Beim Kopieren einer System-Fassung kommen Bilder und Anhänge nicht mit; lade sie danach neu hoch.",
   "documentDesigner.mail.origin.createBlank": "Leer anlegen",
@@ -3021,6 +3053,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Das Bild oder der Anhang wird aus dieser Vorlage entfernt.",
   "documentDesigner.mail.remove.confirm": "Entfernen",
   "documentDesigner.mail.meta.subject": "Betreff",
+  "documentDesigner.mail.meta.body": "Text",
   "documentDesigner.mail.meta.previewText": "Vorschautext",
   "documentDesigner.mail.props.layoutBuiltIn": "Standard-Layout (eingebaut)",
   "documentDesigner.mail.meta.previewTextPlaceholder":
@@ -3090,7 +3123,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.more.preview": "Mehr zur Vorschau",
   "documentDesigner.mail.more.title": "Mehr Einstellungen",
   "documentDesigner.mail.language.scope":
-    "Du änderst nur die Mail in {language}. Andere Sprachen behalten ihren eigenen Text.",
+    "Du änderst nur die Mail auf {language}. Andere Sprachen behalten ihren eigenen Text.",
   "documentDesigner.mail.discard.title": "Änderungen verwerfen?",
   "documentDesigner.mail.discard.description": "Deine ungespeicherten Änderungen gehen verloren.",
   "documentDesigner.mail.discard.confirm": "Verwerfen",
@@ -3112,6 +3145,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.preview.attachments": "Anhang",
   "documentDesigner.mail.preview.generatedOnSend": "wird beim Versand erzeugt",
   "documentDesigner.mail.preview.frameTitle": "Mail-Vorschau",
+  "documentDesigner.mail.preview.title": "So kommt die Mail an",
   "documentDesigner.mail.preview.from": "Von",
   "documentDesigner.mail.preview.to": "An",
   "documentDesigner.mail.preview.samples": "Beispielwerte",
@@ -3598,7 +3632,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:helpdesk-request:field:answeredAt": "Beantwortet",
   "helpdesk:entity:helpdesk-request:field:closedAt": "Abgeschlossen",
   "helpdesk:entity:helpdesk-request:field:replyCount": "Antworten",
-  "helpdesk:report.submit": "An den Support senden",
+  "helpdesk:report.submit": "Meldung absenden",
   "helpdesk:reply.submit": "Antwort senden",
   "screen:report.title": "Problem melden",
   "screen:my-requests.title": "Deine Meldungen",
@@ -3607,9 +3641,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:entity:__write-form-section__:field:fileIds": "Dateien",
   "screen:write-back.title": "Zurückschreiben",
   "helpdesk:write-back.field.message": "Zurückschreiben",
-  "helpdesk:write-back.submit": "An den Support senden",
+  "helpdesk:write-back.submit": "Nachricht absenden",
   "helpdesk:write-back.success":
-    "Gesendet. Die Meldung ist wieder offen, die Antwort kommt per Mail.",
+    "Gesendet. Die Meldung ist wieder offen, die Antwort kommt per E-Mail.",
   "helpdesk:entity:helpdesk-reply:field:fromReporter": "Von der meldenden Person",
   "screen:request-list.title": "Meldungen",
   "screen:request-detail.title": "Meldung",
@@ -3622,9 +3656,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "screen:my-request.title": "Problem melden",
   "helpdesk:my-request.thread": "Verlauf",
   "helpdesk:write-back.description":
-    "Danach ist die Meldung wieder offen. Die Antwort kommt per Mail und steht dann hier.",
+    "Danach ist die Meldung wieder offen. Die Antwort kommt per E-Mail und steht dann hier.",
   "helpdesk:report.field.files.description":
-    "Konto, App-Version und Browser schicken wir mit. Die Antwort kommt per Mail und steht unter „Deine Meldungen“.",
+    "Konto, App-Version und Browser schicken wir mit. Die Antwort kommt per E-Mail und steht unter „Deine Meldungen“.",
   "helpdesk:report.field.phone": "Telefon",
   "helpdesk:report.field.subject": "Betreff (freiwillig)",
   "helpdesk:report.field.message": "Was ist passiert?",
@@ -3758,9 +3792,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "handbook-knowledge:help.allGuides": "Alle Anleitungen",
   "handbook-knowledge:help.reportProblem": "Problem auf dieser Seite melden",
   "helpdesk:report.field.message.description":
-    "Der erste Satz wird die Überschrift. Namen und andere persönliche Daten brauchst du nicht.",
+    "Der erste Satz wird der Betreff. Namen und andere persönliche Daten brauchst du nicht.",
   "helpdesk:report.field.page": "Die Adresse der Seite, von der du kommst, schicken wir mit",
+  "helpdesk:my-requests.all": "Alle Meldungen anzeigen",
   "helpdesk:my-requests.empty": "Noch keine Meldungen.",
+  "helpdesk:my-requests.answer": "Antwort",
   "helpdesk:my-requests.col.reported": "Gemeldet am",
   "helpdesk:config.send-test.description": "Schickt jetzt eine Testnachricht an den Chat.",
   "signature:feature.label": "Unterschriften",
@@ -4843,11 +4879,22 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.sendNew": "Neuen Link per E-Mail schicken",
   "auth.loginLink.sentTo": "Wir haben ihn an {email} geschickt; schau auch im Spam-Ordner nach.",
   "auth.password.rule": "Mindestens 8 Zeichen.",
+  "profile.email.rule":
+    "Wir schicken einen Link an die neue Adresse. Sie gilt, sobald du ihn öffnest.",
   "profile.password.rule": "Mindestens 8 Zeichen.",
   "auth.linkUnusable.title": "Dieser Link geht nicht mehr",
+  "auth.linkUnusable.incompleteTitle": "Dieser Link ist unvollständig",
   "auth.linkUnusable.incomplete":
-    "Der Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
+    "Es fehlt ein Stück. Klick in der E-Mail auf den Knopf, statt den Link zu kopieren.",
+  "auth.inviteAccept.incomplete":
+    "Es fehlt ein Stück. Klick in der E-Mail auf den Knopf, statt den Link zu kopieren. Klappt das nicht, bitte die Person, die dich eingeladen hat, um eine neue Einladung.",
   "auth.linkUnusable.newLink": "Neuen Link anfordern",
+  "auth.verifyEmail.incompleteTitle": "Dieser Link ist unvollständig",
+  "auth.verifyEmail.incompleteIntro":
+    "Öffne ihn noch einmal aus der E-Mail. Oder gib deine Adresse ein, dann schicken wir dir einen neuen.",
+  "auth.verifyEmail.sendNewLink": "Neuen Link schicken",
+  "auth.verifyEmail.newLinkSent":
+    "Wenn die Adresse noch nicht bestätigt ist, liegt gleich ein neuer Link in deinem Postfach.",
   "auth.signupComplete.forAddress": "Dein Konto: {email}",
   "auth.inviteAccept.introInviter": "{inviter} hat dich in einen Arbeitsbereich eingeladen.",
   "auth.inviteAccept.introCompany": "Du wurdest zu {company} eingeladen.",
@@ -4876,13 +4923,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.role.Member":
     "In dieser Rolle kannst du mitmachen, aber nicht verwalten, wer Zugriff hat.",
   "auth.inviteAccept.newHint":
-    "Wähle ein neues Passwort mit mindestens 8 Zeichen und klicke dann auf „Einladung annehmen“.",
+    "Wir legen dir ein Konto an. Du wählst nur noch ein Passwort mit mindestens 8 Zeichen.",
   "auth.inviteAccept.newHintPasswordless":
     "Klicke auf „Einladung annehmen“, um dein Konto anzulegen. Ein Passwort brauchst du nicht.",
   "auth.inviteAccept.existingHint": "Gib das Passwort ein, mit dem du dich schon anmeldest.",
   "auth.inviteAccept.existingHintPasswordless":
     "Wir schicken dir einen Code zum Anmelden per E-Mail.",
-  "auth.inviteAccept.newPassword": "Neues Passwort",
+  "auth.inviteAccept.newPassword": "Passwort für dein neues Konto",
   "auth.inviteAccept.submitNew": "Einladung annehmen",
   "auth.inviteAccept.failed":
     "Das hat nicht geklappt. Prüfe deine Eingaben oder wähle unten die andere Möglichkeit.",
@@ -4902,7 +4949,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.state.switchedOff": "Du hast die Alarme ausgeschaltet.",
   "kumiko.native.notifications.state.switchOn": "Alarme einschalten",
   "kumiko.native.notifications.state.from": "Auf diesem Handy kommen Alarme ab dem {date}.",
-  "kumiko.native.notifications.state.signedUp": "Dieses Handy ist schon angemeldet.",
+  "kumiko.native.notifications.state.mailTo": "Sie gehen sofort an {email}.",
+  "kumiko.native.notifications.state.signedUp": "Dafür musst du nichts mehr tun.",
+  "delivery.alarmState.arrives": "Kommt an",
+  "delivery.settings.groupMine": "Was du bekommst",
+  "delivery.settings.groupMineHint": "Gilt nur für dich.",
+  "delivery.settings.groupMarketing": "Werbung per E-Mail",
+  "delivery.settings.audienceTitle": "Wer noch alarmiert wird",
   "delivery.alarmState.emailTitle": "Alarme erreichen dich per E-Mail",
   "delivery.alarmState.noneTitle": "Kein Alarm erreicht dich",
   "delivery.alarmState.phoneTitle": "Alarme erreichen dein Handy",

@@ -72,7 +72,7 @@ describe("RequestAccountDeletionScreen", () => {
     const calls: WriteCall[] = [];
     const ui = renderWith(<RequestAccountDeletionScreen />, makeDispatcher(true, calls));
     fireEvent.change(ui.getByRole("textbox"), { target: { value: "a@b.com" } });
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/Email sent/));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.type).toBe("user-data-rights:write:request-deletion-by-email");
@@ -83,7 +83,7 @@ describe("RequestAccountDeletionScreen", () => {
     const calls: WriteCall[] = [];
     const ui = renderWith(<RequestAccountDeletionScreen />, makeDispatcher(false, calls));
     fireEvent.change(ui.getByRole("textbox"), { target: { value: "a@b.com" } });
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/went wrong/));
     expect(ui.queryByText(/Email sent/)).toBeNull();
   });
@@ -101,7 +101,7 @@ describe("ConfirmAccountDeletionScreen", () => {
     window.history.replaceState({}, "", "/delete-account/confirm#token=tok-123");
     const calls: WriteCall[] = [];
     const ui = renderWith(<ConfirmAccountDeletionScreen />, makeDispatcher(true, calls));
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/Deletion scheduled/));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.type).toBe("user-data-rights:write:confirm-deletion-by-token");
@@ -111,7 +111,7 @@ describe("ConfirmAccountDeletionScreen", () => {
   test("write-Failure → invalidToken-Banner, no Success", async () => {
     window.history.replaceState({}, "", "/delete-account/confirm#token=bad");
     const ui = renderWith(<ConfirmAccountDeletionScreen />, makeDispatcher(false, []));
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/invalid or expired/));
     expect(ui.queryByText(/Deletion scheduled/)).toBeNull();
   });
@@ -119,7 +119,7 @@ describe("ConfirmAccountDeletionScreen", () => {
   test("write throws → generic Error-Banner, NOT invalidToken", async () => {
     window.history.replaceState({}, "", "/delete-account/confirm#token=tok-123");
     const ui = renderWith(<ConfirmAccountDeletionScreen />, makeThrowingDispatcher());
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/went wrong/));
     expect(ui.queryByText(/invalid or expired/)).toBeNull();
     expect(ui.queryByText(/Deletion scheduled/)).toBeNull();
@@ -148,7 +148,7 @@ describe("CancelAccountDeletionScreen", () => {
   test("write-Failure → invalidToken-Banner, no Success", async () => {
     window.history.replaceState({}, "", "/delete-account/cancel#token=bad");
     const ui = renderWith(<CancelAccountDeletionScreen />, makeDispatcher(false, []));
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/invalid or expired/));
     expect(ui.queryByText("Deletion cancelled")).toBeNull();
   });
@@ -156,25 +156,33 @@ describe("CancelAccountDeletionScreen", () => {
   test("write throws → generic Error-Banner, NOT invalidToken", async () => {
     window.history.replaceState({}, "", "/delete-account/cancel#token=tok-456");
     const ui = renderWith(<CancelAccountDeletionScreen />, makeThrowingDispatcher());
-    fireEvent.click(ui.getByRole("button", { name: /Send confirmation|Confirm|Cancel|Delet/i }));
+    fireEvent.click(ui.getByRole("button", { name: /Send link|Cancel|Delete/i }));
     await waitFor(() => ui.getByText(/went wrong/));
     expect(ui.queryByText(/invalid or expired/)).toBeNull();
   });
 });
 
 describe("Consequences before deleting", () => {
-  test("request screen names what goes, what stays and the day, before anything is sent", () => {
+  test("request screen names the day; what goes and what stays follow behind the link", () => {
     const calls: WriteCall[] = [];
-    const ui = renderWith(
+    const dayInThirtyDays = Temporal.Now.plainDateISO()
+      .add({ days: 30 })
+      .toLocaleString("en", { dateStyle: "long" });
+    const request = renderWith(
       <RequestAccountDeletionScreen gracePeriodDays={30} />,
       makeDispatcher(true, calls),
     );
-    const day = Temporal.Now.plainDateISO()
-      .add({ days: 30 })
-      .toLocaleString("en", { dateStyle: "long" });
-    ui.getByText(new RegExp(`deleted on ${day}`));
-    ui.getByText("This is deleted");
-    ui.getByText("This stays");
+    request.getByText(new RegExp(`deleted on ${dayInThirtyDays}`));
+    expect(request.queryByText("This is deleted")).toBeNull();
+
+    window.history.replaceState(null, "", "/#token=abc");
+    const confirm = renderWith(
+      <ConfirmAccountDeletionScreen gracePeriodDays={30} />,
+      makeDispatcher(true, calls),
+    );
+    confirm.getByText(new RegExp(`deleted on ${dayInThirtyDays}`));
+    confirm.getByText("This is deleted");
+    confirm.getByText("This stays");
     expect(calls).toHaveLength(0);
   });
 
@@ -182,10 +190,10 @@ describe("Consequences before deleting", () => {
     const calls: WriteCall[] = [];
     window.history.replaceState(null, "", "/#token=abc");
     const ui = renderWith(<ConfirmAccountDeletionScreen />, makeDispatcher(true, calls));
-    ui.getByTestId("deletion-consequences");
+    ui.getByText("This stays");
     fireEvent.click(ui.getByRole("button", { name: "Keep account" }));
     ui.getByText(/Nothing was deleted/);
-    expect(ui.queryByTestId("deletion-consequences")).toBeNull();
+    expect(ui.queryByText("This stays")).toBeNull();
     expect(calls).toHaveLength(0);
   });
 });

@@ -30,11 +30,11 @@ describe("generateApiDocs", () => {
     expect(file("en/tokens.md")).toContain("Open Settings › API tokens.");
     expect(file("en/tokens.md")).toContain("Choose **Create a new token**.");
     expect(file("de/tokens.md")).toContain("Öffne Einstellungen › API-Tokens.");
-    expect(file("en/tokens.md")).toContain("| Tickets | Read (`tickets:read`) |");
+    expect(file("en/tokens.md")).toContain("| Tickets | Read `tickets:read` |");
     expect(file("en/tokens.md")).toMatch(
-      /\| Tickets \| Read and change \(`tickets:write`\) \|[^\n]*Close ticket/,
+      /\| Tickets \| Read and change `tickets:write` \|[^\n]*Close ticket/,
     );
-    expect(file("en/tokens.md")).toContain("Each token may send 30 requests per 10 seconds.");
+    expect(file("en/tokens.md")).toContain("Each token may send 30 calls per 10 seconds.");
     expect(file("en/overview.md")).not.toContain("feature_disabled");
   });
 
@@ -52,9 +52,12 @@ describe("generateApiDocs", () => {
   test("reference uses short anchors, curl with the base URL and no response block without a recording", () => {
     const page = file("en/reference/tickets.md");
     expect(page).toContain("### ticket: close");
-    expect(page).toContain("curl -X POST https://api.example.test/api/write \\");
+    expect(page).toContain("curl -X POST \\\n  https://api.example.test/api/write \\");
     expect(page).toContain(`"reason": "solved"`);
-    expect(page).not.toContain("Example response");
+    expect(page.slice(0, page.indexOf("## Errors of every call"))).not.toContain(
+      "Example response",
+    );
+    expect(page).toContain("[Plus the errors of every call](#errors-every-call)");
     expect(file("de/reference/tickets.md")).toContain("**Ticket schließen**");
     expect(file("de/reference/tickets.md")).toContain(
       '| `reason` | "solved" \\| "duplicate" | ja | Grund |',

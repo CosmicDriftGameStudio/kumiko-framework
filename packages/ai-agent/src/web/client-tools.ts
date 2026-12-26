@@ -10,7 +10,7 @@ export type AgentClientTools = {
   readonly recordHref: (entity: string, id: string) => string;
   readonly openForm: (
     screenId: string,
-    values: Readonly<Record<string, string>>,
+    values: Readonly<Record<string, unknown>>,
     entityId?: string,
   ) => void;
   readonly openScreen: (
@@ -37,7 +37,7 @@ export function useAgentClientTools(): AgentClientTools {
 
   // Values stay in memory: in the URL a crafted link could forge the prefill.
   const openForm = useCallback(
-    (screenId: string, values: Readonly<Record<string, string>>, entityId?: string) => {
+    (screenId: string, values: Readonly<Record<string, unknown>>, entityId?: string) => {
       navigateWithInitialValues(
         entityId === undefined ? { screenId } : { screenId, entityId },
         values,

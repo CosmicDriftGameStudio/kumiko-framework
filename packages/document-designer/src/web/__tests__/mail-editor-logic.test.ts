@@ -6,6 +6,8 @@ import {
   railValidationOf,
   resourcePreviewsOfMail,
   testMailPayload,
+  vocabularyOf,
+  withSampleValues,
 } from "../mail-editor-logic.ts";
 import type { MailDraft, MailValidation, TemplateRowView } from "../mail-types.ts";
 
@@ -192,5 +194,37 @@ describe("test mail and preview payloads", () => {
       kind: "mail",
       content: "<p>Hi</p>",
     });
+  });
+});
+
+describe("withSampleValues", () => {
+  test("chips show short example texts, links and amounts keep their name", () => {
+    const typed: MailValidation = {
+      ...validation,
+      variables: {
+        pageName: { type: "text", label: "Page name" },
+        confirmUrl: { type: "link", label: "Confirm link" },
+        total: { type: "money", label: "Total" },
+        note: { type: "text", label: "Note" },
+      },
+    };
+    const names = vocabularyOf(t, typed);
+    const { labels } = withSampleValues(
+      t,
+      names,
+      typed,
+      {
+        pageName: "Acme Cloud",
+        confirmUrl: "https://example.com/confirm",
+        total: 1200,
+        note: "x".repeat(61),
+      },
+      "en",
+    );
+
+    expect(labels["pageName"]).toBe("Acme Cloud");
+    for (const name of ["confirmUrl", "total", "note"]) {
+      expect(labels[name]).toBe(names.labels[name]);
+    }
   });
 });

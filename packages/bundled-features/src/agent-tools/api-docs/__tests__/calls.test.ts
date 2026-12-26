@@ -10,6 +10,8 @@ import {
 import { createTenantFeature } from "../../../tenant/index.ts";
 import { createUserFeature } from "../../../user/feature.ts";
 import { generateApiDocs } from "../generate.ts";
+import type { ApiDocsHandler } from "../model.ts";
+import { errorsOfCall } from "../render-call.ts";
 import { fixtureConfig, fixtureInput } from "./fixtures.ts";
 
 const desk = defineFeature("desk", (r) => {
@@ -53,6 +55,39 @@ const { files, problems } = generateApiDocs(
   }),
 );
 const file = (path: string): string => files.get(path) ?? "";
+
+describe("errors of a call", () => {
+  const callWith = (kind: "query" | "write", required: readonly string[]): ApiDocsHandler => ({
+    qn: "desk:write:note:close",
+    kind,
+    title: {},
+    description: {},
+    fieldLabels: {},
+    example: undefined,
+    inputSchema: {
+      type: "object",
+      properties: { noteId: { type: "string" }, body: { type: "string" } },
+      required,
+    },
+  });
+
+  test("a write that needs the id of a record can miss it", () => {
+    expect(errorsOfCall(callWith("write", ["noteId"]))).toContain("not_found");
+  });
+
+  test("an optional reference or a filter does not make the call fail with not_found", () => {
+    expect(errorsOfCall(callWith("write", ["body"]))).not.toContain("not_found");
+    expect(errorsOfCall(callWith("query", ["noteId"]))).not.toContain("not_found");
+  });
+
+  test("a call whose description names not_found lists it", () => {
+    const described = {
+      ...callWith("query", ["noteId"]),
+      description: { en: "An unknown `noteId` fails with `not_found`." },
+    };
+    expect(errorsOfCall(described)).toContain("not_found");
+  });
+});
 
 describe("api docs calls", () => {
   test("locked fields appear in no page and not in openapi", () => {

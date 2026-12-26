@@ -86,7 +86,9 @@ export function ToolbarActionView({
     }
   };
 
-  const variant: "primary" | "secondary" | "danger" = action.style ?? "secondary";
+  // Outlined like on a detail page: the filled red belongs to the confirm button of the dialog.
+  const outlinedDanger = action.style === "danger";
+  const variant = action.style === "primary" ? "primary" : "secondary";
   const needsConfirm = needsActionConfirm(action);
   const showIconOnly = iconOnly && action.icon !== undefined;
 
@@ -94,6 +96,7 @@ export function ToolbarActionView({
     <>
       <Button
         variant={variant}
+        {...(outlinedDanger && { className: "text-destructive hover:text-destructive" })}
         loading={busy}
         {...disabledButtonProps(action)}
         {...(action.icon !== undefined && { icon: action.icon })}

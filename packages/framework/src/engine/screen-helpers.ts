@@ -39,6 +39,10 @@ export function explicitListScreenId(screen: ScreenDefinition): string | undefin
     case "entityEdit":
     case "actionForm":
     case "secretMint":
+    case "entityList":
+    case "projectionList":
+    case "configEdit":
+    case "dashboard":
       return screen.listScreenId;
     default:
       return undefined;

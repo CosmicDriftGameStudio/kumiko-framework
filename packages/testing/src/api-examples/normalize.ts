@@ -104,10 +104,58 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A test changes a record within milliseconds, so the clock gives every version the same
+ *  instant. One minute per version keeps `modifiedAt` moving with `version`. */
+function withModifiedAtOfVersion(row: Record<string, unknown>): Record<string, unknown> {
+  const { version, insertedAt, modifiedAt } = row;
+  if (typeof version !== "number" || version < 2) return row;
+  if (typeof insertedAt !== "string" || modifiedAt !== insertedAt) return row;
+  const moved = epochMs(insertedAt) + (version - 1) * MINUTE;
+  return {
+    ...row,
+    modifiedAt: Temporal.Instant.fromEpochMilliseconds(moved).toString({
+      fractionalSecondDigits: 3,
+    }),
+  };
+}
+
+/** Messages of one test are posted within milliseconds and would all show the same instant.
+ *  One minute apart keeps the order readable that the list promises. */
+function withPostedAtApart(recorded: readonly unknown[], walked: readonly unknown[]): unknown[] {
+  const postedAt = (row: unknown) =>
+    isRecord(row) && typeof row["postedAt"] === "string" ? row["postedAt"] : undefined;
+  const shown = walked.map(postedAt);
+  const first = shown[0];
+  if (first === undefined || walked.length < 2 || shown.some((at) => at !== first)) {
+    return [...walked];
+  }
+  const instants = recorded.map((row) => epochMs(postedAt(row) ?? EXAMPLE_TIMESTAMP));
+  const order = [...new Set(instants)].sort((a, b) => a - b);
+  return walked.map((row, index) => {
+    const moved = epochMs(first) + order.indexOf(instants[index] ?? 0) * MINUTE;
+    return isRecord(row)
+      ? {
+          ...row,
+          postedAt: Temporal.Instant.fromEpochMilliseconds(moved).toString({
+            fractionalSecondDigits: 3,
+          }),
+        }
+      : row;
+  });
+}
+
 /** One walker per recording: UUIDs and instants are numbered across everything it walks. */
-function createExampleWalker(recorded: unknown): (value: unknown) => unknown {
+function createExampleWalker(
+  recorded: unknown,
+  knownIds: readonly string[] = [],
+): (value: unknown) => unknown {
   const clock = exampleClock(recorded);
-  const uuids = new Map<string, string>();
+  const uuids = new Map(
+    [...new Set(knownIds.map((id) => id.toLowerCase()))].map((id, index) => [
+      id,
+      placeholderUuid(index + 1),
+    ]),
+  );
   const normalizeString = (text: string): string =>
     text
       .replace(JWT, EXAMPLE_JWT)
@@ -125,34 +173,43 @@ function createExampleWalker(recorded: unknown): (value: unknown) => unknown {
 
   const walk = (value: unknown): unknown => {
     if (typeof value === "string") return normalizeString(value);
-    if (Array.isArray(value)) return value.map(walk);
+    if (Array.isArray(value)) return withPostedAtApart(value, value.map(walk));
     if (!isRecord(value)) return value;
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]): [string, unknown] => {
-        if (SECRET_KEY.test(key) && typeof entry === "string") return [key, EXAMPLE_SECRET];
-        if (key === "requestId") return [key, EXAMPLE_REQUEST_ID];
-        // Epoch numbers and the like; ISO strings go through the clock.
-        if (key === "timestamp" && typeof entry !== "string") return [key, EXAMPLE_TIMESTAMP];
-        if (key === "nextCursor" && entry !== null && entry !== undefined) {
-          return [key, EXAMPLE_CURSOR];
-        }
-        return [key, walk(entry)];
-      }),
+    return withModifiedAtOfVersion(
+      Object.fromEntries(
+        Object.entries(value).map(([key, entry]): [string, unknown] => {
+          if (SECRET_KEY.test(key) && typeof entry === "string") return [key, EXAMPLE_SECRET];
+          if (key === "requestId") return [key, EXAMPLE_REQUEST_ID];
+          // Epoch numbers and the like; ISO strings go through the clock.
+          if (key === "timestamp" && typeof entry !== "string") return [key, EXAMPLE_TIMESTAMP];
+          if (key === "nextCursor" && entry !== null && entry !== undefined) {
+            return [key, EXAMPLE_CURSOR];
+          }
+          return [key, walk(entry)];
+        }),
+      ),
     );
   };
   return walk;
 }
 
-/** Makes a recording stable across runs: the same input shape always yields the same file. */
-export function normalizeApiExample(example: ApiExampleFile): ApiExampleFile {
+/** Makes a recording stable across runs: the same input shape always yields the same file.
+ *  `knownIds` are numbered first, so a record keeps its number across the files of one test. */
+export function normalizeApiExample(
+  example: ApiExampleFile,
+  knownIds?: readonly string[],
+): ApiExampleFile {
   // Numbered by first occurrence, request before response; the same UUID keeps its number.
-  const walk = createExampleWalker(example);
+  const walk = createExampleWalker(example, knownIds);
   const request = walk(example.request);
   const response = walk(example.response);
   return ApiExampleFileSchema.parse({ request, response });
 }
 
-export function normalizeWebhookExample(example: WebhookExampleFile): WebhookExampleFile {
-  const walk = createExampleWalker(example.payload);
+export function normalizeWebhookExample(
+  example: WebhookExampleFile,
+  knownIds?: readonly string[],
+): WebhookExampleFile {
+  const walk = createExampleWalker(example.payload, knownIds);
   return WebhookExampleFileSchema.parse({ ...example, payload: walk(example.payload) });
 }

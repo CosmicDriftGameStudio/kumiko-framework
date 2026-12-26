@@ -79,32 +79,6 @@ export function AgentSettings({ voiceSettings }: { readonly voiceSettings: Voice
 
   return (
     <div data-testid="ai-agent-settings" className="flex flex-col gap-4">
-      <Field
-        id="ai-agent-send-after-dictation"
-        label={t("ai-agent:ui.sendAfterDictationToggle")}
-        layout="inline"
-      >
-        <Input
-          kind="boolean"
-          id="ai-agent-send-after-dictation"
-          name="ai-agent-send-after-dictation"
-          value={sendAfterDictation.enabled}
-          onChange={sendAfterDictation.setEnabled}
-        />
-      </Field>
-      <Field
-        id="ai-agent-hands-free-setting"
-        label={t("ai-agent:ui.handsFreeSetting")}
-        layout="inline"
-      >
-        <Input
-          kind="boolean"
-          id="ai-agent-hands-free-setting"
-          name="ai-agent-hands-free-setting"
-          value={handsFree.enabled}
-          onChange={handsFree.setEnabled}
-        />
-      </Field>
       <div className="flex flex-col gap-1">
         <Field id="ai-agent-read-only" label={t("ai-agent:ui.readOnlyToggle")} layout="inline">
           <Input
@@ -118,31 +92,37 @@ export function AgentSettings({ voiceSettings }: { readonly voiceSettings: Voice
         <span className="text-xs text-muted-foreground">{t("ai-agent:ui.readOnlyHint")}</span>
       </div>
       {rows.length > 0 ? (
-        <DetailList
-          testId="ai-agent-settings-rules"
-          rows={rows.map((row) => ({
-            id: row.handlerQn,
-            label: handlerLabel(features, row.handlerQn, t),
-            value: (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => resetOne(row.handlerQn)}
-                disabled={resetRule.pending}
-                testId={`ai-agent-settings-rule-delete-${row.handlerQn}`}
-              >
-                {t("ai-agent:ui.settingsRuleDelete")}
-              </Button>
-            ),
-          }))}
-        />
+        <div className="flex flex-col gap-2 border-t pt-4">
+          <span className="text-sm font-medium">{t("ai-agent:ui.settingsRulesHeading")}</span>
+          <span className="text-xs text-muted-foreground">
+            {t("ai-agent:ui.settingsRulesHint")}
+          </span>
+          <DetailList
+            testId="ai-agent-settings-rules"
+            rows={rows.map((row) => ({
+              id: row.handlerQn,
+              label: handlerLabel(features, row.handlerQn, t),
+              value: (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => resetOne(row.handlerQn)}
+                  disabled={resetRule.pending}
+                  testId={`ai-agent-settings-rule-delete-${row.handlerQn}`}
+                >
+                  {t("ai-agent:ui.settingsRuleDelete")}
+                </Button>
+              ),
+            }))}
+          />
+        </div>
       ) : null}
       {hasMoreRules ? (
         <Text testId="ai-agent-settings-rules-more">{t("ai-agent:ui.settingsRulesMore")}</Text>
       ) : null}
-      <div className="flex items-center gap-3">
-        {rows.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-3 empty:hidden">
+        {rows.length > 1 || hasMoreRules ? (
           <Button
             type="button"
             variant="secondary"
@@ -158,9 +138,40 @@ export function AgentSettings({ voiceSettings }: { readonly voiceSettings: Voice
             {t("ai-agent:ui.settingsResetFailed")}
           </StatusBadge>
         ) : null}
-        <Link href={nav.hrefFor({ screenId: MY_PERMISSIONS_SCREEN_ID })}>
-          {t("ai-agent:nav.myPermissions")}
-        </Link>
+        {hasMoreRules ? (
+          <Link href={nav.hrefFor({ screenId: MY_PERMISSIONS_SCREEN_ID })}>
+            {t("ai-agent:nav.myPermissions")}
+          </Link>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-4 border-t pt-4">
+        <span className="text-sm font-medium">{t("ai-agent:ui.settingsVoiceHeading")}</span>
+        <Field
+          id="ai-agent-send-after-dictation"
+          label={t("ai-agent:ui.sendAfterDictationToggle")}
+          layout="inline"
+        >
+          <Input
+            kind="boolean"
+            id="ai-agent-send-after-dictation"
+            name="ai-agent-send-after-dictation"
+            value={sendAfterDictation.enabled}
+            onChange={sendAfterDictation.setEnabled}
+          />
+        </Field>
+        <Field
+          id="ai-agent-hands-free-setting"
+          label={t("ai-agent:ui.handsFreeSetting")}
+          layout="inline"
+        >
+          <Input
+            kind="boolean"
+            id="ai-agent-hands-free-setting"
+            name="ai-agent-hands-free-setting"
+            value={handsFree.enabled}
+            onChange={handsFree.setEnabled}
+          />
+        </Field>
       </div>
     </div>
   );

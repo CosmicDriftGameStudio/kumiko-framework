@@ -291,6 +291,21 @@ describe("proposalFieldRows for nested values", () => {
     ]);
   });
 
+  test("an element that references a record is named by the record, not by its id", () => {
+    const rows = proposalFieldRows(
+      "billing:write:invoice:close",
+      { lines: [{ productId: "p-1", severity: "major" }, { productId: "p-2" }] },
+      nestedT,
+      undefined,
+      undefined,
+      { "lines.productId": [{ id: "p-1", label: "Checkout" }] },
+    );
+    expect(rows.map((row) => row.label)).toEqual(["lines: Checkout", "p-2"]);
+    expect(rows[0]?.children).toEqual([
+      { id: "lines.0.severity", label: "severity", value: "Schwerwiegend" },
+    ]);
+  });
+
   test("a nested object lists its primitive subfields under the field label", () => {
     const rows = proposalFieldRows(
       "billing:write:invoice:close",

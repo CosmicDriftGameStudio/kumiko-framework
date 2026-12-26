@@ -91,6 +91,8 @@ export function ProposalTurn({
       return next;
     });
 
+  const [continuedInForm, setContinuedInForm] = useState(false);
+
   const [onlyCall] = payload.calls;
   const consequence = payload.calls.length === 1 ? onlyCall?.consequence : undefined;
   // approve-always writes a rule for every handler in the batch server-side and refuses
@@ -168,7 +170,9 @@ export function ProposalTurn({
   } else if (running) {
     card = <StepChecklist turnId={turnId} calls={payload.calls} results={undefined} />;
   } else if (results !== undefined && declined) {
-    card = (
+    card = continuedInForm ? (
+      <p className="text-sm">{t("ai-agent:ui.continuedInForm")}</p>
+    ) : (
       <DeclinedLine
         turnId={turnId}
         postponed={consequence !== undefined || onlyCall?.notesUnavailable === true}
@@ -186,6 +190,11 @@ export function ProposalTurn({
         error={errorText}
         onConfirm={() => handleApprove("approved")}
         onLater={() => handleReject("resume")}
+        onOpenForm={() => {
+          // The form publishes the same thing, so the card must not offer it a second time.
+          setContinuedInForm(true);
+          void handleReject("none");
+        }}
       />
     );
   } else {
@@ -249,6 +258,7 @@ function ConsequenceConfirmation({
   error,
   onConfirm,
   onLater,
+  onOpenForm,
 }: {
   readonly turnId: string;
   readonly call: ProposedToolCall;
@@ -257,6 +267,7 @@ function ConsequenceConfirmation({
   readonly error: string | undefined;
   readonly onConfirm: () => void;
   readonly onLater: () => void;
+  readonly onOpenForm: () => void;
 }) {
   const t = useTranslation();
   const { Button, Card } = usePrimitives();
@@ -326,7 +337,13 @@ function ConsequenceConfirmation({
         <StepThumbnails call={call} positions={positions} />
         <CostLine call={call} />
         {docked && call.preview !== undefined ? null : (
-          <StepDetails call={call} positions={positions} />
+          <StepDetails
+            call={call}
+            positions={positions}
+            forceOpen
+            hideToggle
+            onOpenForm={onOpenForm}
+          />
         )}
         {docked ? null : <ConsequenceEditLink turnId={turnId} edit={consequence.edit} />}
         {error !== undefined ? (

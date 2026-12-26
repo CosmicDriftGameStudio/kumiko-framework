@@ -72,6 +72,26 @@ describe("on Android", () => {
     expect(swipes()).toStrictEqual(["swipe-delete", "swipe-delete"]);
   });
 
+  test("a delete with its own form only opens the form, by swipe and from the selection", () => {
+    const opened: string[] = [];
+    const alert = spyOn(Alert, "alert").mockImplementation(() => {});
+    renderList([
+      action("delete", { confirmRequired: false, onTrigger: (row) => void opened.push(row.id) }),
+    ]);
+    const [firstSwipe] = screen.getAllByTestId("swipe-delete");
+    if (firstSwipe === undefined) throw new Error("no swipe");
+    fireEvent.click(firstSwipe);
+    expect(opened).toEqual(["l1"]);
+    expect(screen.queryByText(/undo/i)).toBeNull();
+    longPress("row-l1-open");
+    fireEvent.click(screen.getByTestId("row-l2-open"));
+    expect(screen.queryByTestId("selection-delete")).toBeNull();
+    fireEvent.click(screen.getByTestId("row-l2-open"));
+    fireEvent.click(screen.getByTestId("selection-delete"));
+    expect(opened).toEqual(["l1", "l1"]);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
   const nameless = LEASE_ROWS.map((row) => ({ ...row, values: { ...row.values, tenant: "" } }));
   const single = "This entry will be permanently deleted.";
   const several = "The selection will be permanently deleted.";

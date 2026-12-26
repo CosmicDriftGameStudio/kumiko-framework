@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -385,5 +385,40 @@ describe("NativeField label tap", () => {
     );
     await userEvent.click(screen.getByText("Beschreibung"));
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Beschreibung" }));
+  });
+});
+
+function ReferenceText(_: { readonly field: { readonly readOnly: boolean } }): ReactNode {
+  return <NativeText>Backup</NativeText>;
+}
+
+describe("NativeField required mark", () => {
+  const field = (disabled: boolean) => (
+    <NativeField id="title" label="Titel" required labelAppendix={<NativeText>i</NativeText>}>
+      <NativeInput
+        kind="text"
+        id="title"
+        name="title"
+        value="x"
+        onChange={noop}
+        disabled={disabled}
+      />
+    </NativeField>
+  );
+
+  test("marks a value to be entered, not one nobody can change", () => {
+    const view = render(field(false));
+    screen.getByText("*");
+    view.rerender(field(true));
+    expect(screen.queryByText("*")).toBeNull();
+  });
+
+  test("a read-only reference shown as text carries no mark", () => {
+    render(
+      <NativeField id="monitor" label="Monitor" required>
+        <ReferenceText field={{ readOnly: true }} />
+      </NativeField>,
+    );
+    expect(screen.queryByText("*")).toBeNull();
   });
 });

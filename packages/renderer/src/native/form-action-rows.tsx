@@ -47,7 +47,8 @@ function rowNodesOf(actions: ReactNode): readonly ReactElement<ActionNodeProps>[
     if (node.props.testId === FOOTER_HINT_TEST_ID) continue;
     if (isActionButton(node)) {
       // A row has room for the label, however many actions the form folds to icons elsewhere.
-      rows.push(cloneElement(node, { iconOnly: false, hideIcon: false }));
+      // A row is text already; the outlined look would take a destructive one its colour.
+      rows.push(cloneElement(node, { iconOnly: false, hideIcon: false, outlinedDanger: false }));
       continue;
     }
     if (typeof node.props.children !== "string") {

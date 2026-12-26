@@ -11,6 +11,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { renderNative } = await import("./native-test-utils.tsx");
+const { AccountContext } = await import("../account-context.ts");
 const { NativeToastHost } = await import("../toast.tsx");
 const { createNotificationScreens, NotificationHomeNotice, useNotificationsHint } = await import(
   "../notifications/index.tsx"
@@ -84,6 +85,7 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
     quietHoursTimeZone: undefined as string | undefined,
     currentTenantId: "t-1",
     pushStartsOn: undefined as string | undefined,
+    audienceNoteKey: undefined as string | undefined,
     tenants,
     categories: [
       {
@@ -964,6 +966,24 @@ describe("phone state at the top of the settings", () => {
     screen.getByText(/from January 20\. This phone is already signed up\./);
     gone("notification-outage-push-switch");
     gone("notification-test-row");
+  });
+
+  test("someone who gets the alarms reads the address they go to, not who else gets them", async () => {
+    setSystemTime(before);
+    const account = {
+      user: { id: "u-1", roles: [], email: "alex@company.example" },
+      workspaceChoice: undefined,
+      entries: [],
+      onSignOut: () => {},
+    };
+    mount(
+      <AccountContext value={account}>
+        <SettingsScreen />
+      </AccountContext>,
+      { settings: { ...announced(), audienceNoteKey: "app.audience" }, devices: [device({})] },
+    );
+    await screen.findByText(/They go to alex@\u200b?company\.example at once\./);
+    gone("notification-audience-note");
   });
 
   test("from the start date on the hint is gone and the signed-in phone is ready", async () => {

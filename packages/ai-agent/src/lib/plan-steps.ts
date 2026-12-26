@@ -25,6 +25,12 @@ export function stepSubject(call: ProposedToolCall): string | undefined {
   return names.length === 0 ? undefined : [...new Set(names)].join(", ");
 }
 
+/** Name of the record a step writes, for steps whose label does not carry it. */
+export function proposedRecordName(call: ProposedToolCall): string | undefined {
+  const name = call.input["name"] ?? call.input["title"];
+  return typeof name === "string" ? stripDisplayControlChars(name) || undefined : undefined;
+}
+
 /** The heading the app's notes give the plan; the first step that sets one wins. */
 export function planTitleOf(calls: readonly ProposedToolCall[]): string | undefined {
   return calls.find((call) => call.planTitle !== undefined)?.planTitle;

@@ -7,11 +7,11 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { EMPTY_VALUE_PLACEHOLDER, type Translate } from "@cosmicdrift/kumiko-renderer/headless";
-import { EmptyState } from "@cosmicdrift/kumiko-renderer/web";
-import { Database, FileText, Gauge, Hash, Mail, Users } from "lucide-react";
+import { cn, EmptyState } from "@cosmicdrift/kumiko-renderer/web";
+import { ChartLine, Database, FileText, Gauge, Hash, Layers, Mail, Users } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import type { CapIconKey, CapUsageWithMeta } from "../types.ts";
-import { formatCapAmount, formatCapUsedOfLimit } from "./cap-amount-format.ts";
+import { formatCapAmount } from "./cap-amount-format.ts";
 import { CapUsageBar } from "./cap-usage-bar.tsx";
 import { CapOverviewContracts, MY_CAPS_SCREEN_ID } from "./constants.ts";
 import { isCapNotIncluded, isCapUsedWithoutAllowance } from "./usage-math.ts";
@@ -24,6 +24,8 @@ const CAP_ICONS: Record<CapIconKey, ComponentType<{ className?: string }>> = {
   users: Users,
   mail: Mail,
   gauge: Gauge,
+  layers: Layers,
+  chart: ChartLine,
 };
 
 // Narrows `used` only — `percent` can independently be null for an
@@ -54,7 +56,7 @@ function ViewAllLink(): ReactNode {
   );
 }
 
-// One line of the usage box: name, amount and what the thing is.
+// One column of the usage box: name, amount and what the thing is.
 function CapUsageRow({
   cap,
   footer,
@@ -69,17 +71,23 @@ function CapUsageRow({
   const reached =
     !isCapNotIncluded(cap.limit) && isMeasured(cap) && cap.limit !== null && cap.used >= cap.limit;
   return (
-    <div className="flex flex-col gap-1" data-testid="cap-card">
+    <div className="flex min-w-0 flex-1 flex-col gap-1 px-5 py-4" data-testid="cap-card">
       <div className="flex items-center gap-2">
         {Icon !== undefined && <Icon className="size-4" />}
-        <Text>{t(cap.label)}</Text>
+        <Text>
+          <strong className="font-semibold">{t(cap.label)}</strong>
+        </Text>
       </div>
-      <Text>{capAmount(cap, t, locale)}</Text>
+      <span className="text-lg font-bold">{capAmount(cap, t, locale)}</span>
       {!isMeasured(cap) && !isCapNotIncluded(cap.limit) && <CapUsageBar usage={cap} />}
       {cap.subLabel !== undefined && (
         <Text variant="muted">{t(cap.subLabel, cap.subLabelParams)}</Text>
       )}
-      {reached && <Text variant="error">{t("cap-overview.cards.noneLeft")}</Text>}
+      {reached && (
+        <span className="text-sm font-semibold text-status-warn">
+          {t("cap-overview.cards.noneLeft")}
+        </span>
+      )}
       {footer}
     </div>
   );
@@ -99,7 +107,10 @@ function capAmount(cap: CapUsageWithMeta, t: Translate, locale: string): string 
       used: formatCapAmount(cap.used, cap.unit, locale),
     });
   }
-  return formatCapUsedOfLimit(cap.used, cap.limit, cap.unit, locale);
+  return t("cap-overview.cards.usedOfLimit", {
+    used: formatCapAmount(cap.used, cap.unit, locale),
+    limit: formatCapAmount(cap.limit, cap.unit, locale),
+  });
 }
 
 export function CapCardsPanel({ filterParams }: ExtensionSectionProps): ReactNode {
@@ -133,21 +144,22 @@ export function CapCardsPanel({ filterParams }: ExtensionSectionProps): ReactNod
   const linkInCard = capKeys !== undefined && rows.length === 1;
   return (
     <div className="flex flex-col gap-2">
-      <Card className="p-4">
+      <Card
+        // A panel narrowed to single caps sits under a heading of its own.
+        {...(capKeys === undefined && { slots: { title: t("cap-overview.cards.title") } })}
+        options={{ headerLayout: "inline", padded: false }}
+      >
         <div
-          // Arbitrary bracket values (grid-cols-[repeat(...)]) never compiled:
-          // styles.css's Tailwind v4 @source scan only covers renderer/web/src,
-          // renderer/src and samples/**/src (see its comment) — bundled-features
-          // isn't scanned, so a class unique to this file has no generated rule
-          // and silently no-ops (the grid fell back to one implicit column,
-          // stacking every card full-width). Reusing the exact classes
-          // dashboard-body.tsx's own panel grid already uses guarantees the
-          // rule exists, since that file IS in the scanned surface.
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+          className={cn(
+            "flex flex-col divide-y lg:flex-row lg:divide-x lg:divide-y-0",
+            capKeys === undefined && "mt-3 border-t",
+          )}
           data-testid="cap-cards-panel"
         >
           {query.loading && rows.length === 0 && (
-            <div className="text-sm text-muted-foreground">{t("cap-overview.cards.loading")}</div>
+            <div className="px-5 py-4 text-sm text-muted-foreground">
+              {t("cap-overview.cards.loading")}
+            </div>
           )}
           {rows.map((cap) => (
             <CapUsageRow key={cap.id} cap={cap} footer={linkInCard ? <ViewAllLink /> : undefined} />

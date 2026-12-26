@@ -13,7 +13,7 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { DeletionConsequences } from "./deletion-consequences.tsx";
+import { useDeletionDaySentence } from "./deletion-consequences.tsx";
 
 const REQUEST_BY_EMAIL = "user-data-rights:write:request-deletion-by-email";
 
@@ -32,7 +32,7 @@ export function RequestAccountDeletionScreen({
   const { Form, Field, Input, Button, Banner, Card } = usePrimitives();
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
-  const [kept, setKept] = useState(false);
+  const deletionDay = useDeletionDaySentence(gracePeriodDays);
   const failed = t("userDataRights.deletion.request.error");
   const { submitting, error, submit } = useSubmit(failed);
 
@@ -64,11 +64,7 @@ export function RequestAccountDeletionScreen({
         ),
       }}
     >
-      {kept ? (
-        <div className="p-6 pt-0">
-          <Banner variant="info">{t("userDataRights.deletion.consequences.kept")}</Banner>
-        </div>
-      ) : done ? (
+      {done ? (
         <div className="p-6 pt-0">
           <Banner variant="info">
             <p className="font-medium text-foreground">
@@ -79,10 +75,10 @@ export function RequestAccountDeletionScreen({
         </div>
       ) : (
         <div className="p-6 pt-0 flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            {t("userDataRights.deletion.request.intro")}
-          </p>
-          <DeletionConsequences gracePeriodDays={gracePeriodDays} />
+          <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+            <p>{t("userDataRights.deletion.request.intro")}</p>
+            <p>{deletionDay}</p>
+          </div>
           <Form chromeless onSubmit={onSubmit}>
             <div className="flex flex-col gap-4">
               <Field id="delete-email" label={t("userDataRights.deletion.request.email")} required>
@@ -101,14 +97,6 @@ export function RequestAccountDeletionScreen({
                 {submitting
                   ? t("userDataRights.deletion.request.submitting")
                   : t("userDataRights.deletion.request.submit")}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={submitting}
-                onClick={() => setKept(true)}
-              >
-                {t("userDataRights.deletion.consequences.keep")}
               </Button>
             </div>
           </Form>

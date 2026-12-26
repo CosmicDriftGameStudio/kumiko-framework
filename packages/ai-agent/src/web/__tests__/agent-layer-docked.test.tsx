@@ -20,6 +20,7 @@ import { WINDOW_MODE_STORAGE_KEY } from "../window-mode.ts";
 import {
   makeDispatcher as baseDispatcher,
   englishText,
+  expectMoreAction,
   FEATURES_WITH_EDIT,
   installVoiceStubs,
   removeVoiceStubs,
@@ -162,30 +163,21 @@ describe("AgentLayer presentation docked", () => {
     expect(layer.querySelector("[data-drag-handle]")).toBeNull();
     expect(within(layer).getByTestId("ai-agent-panel-title").textContent).toBe("Assistant");
     within(layer).getByTestId("ai-agent-more");
-    for (const present of [
-      "ai-agent-close",
-      "ai-agent-minimize",
-      "ai-agent-new-conversation",
-      "ai-agent-settings-toggle",
-    ]) {
-      within(layer).getByTestId(present);
-    }
+    within(layer).getByTestId("ai-agent-close");
+    expect(within(layer).getByTestId("ai-agent-new-conversation").textContent).toBe(
+      "New conversation",
+    );
+    await expectMoreAction(layer, "ai-agent-settings-toggle");
   });
 
-  test("publishes the panel width for the shell while it is open and removes it on close and minimize", async () => {
+  test("publishes the panel width for the shell while it is open and removes it on close", async () => {
     const widthVariable = () =>
       document.documentElement.style.getPropertyValue("--agent-panel-width");
     renderLayer(makeDispatcher().dispatcher, { presentation: "docked" });
     const layer = await openLayer();
     expect(widthVariable()).toBe("420px");
 
-    fireEvent.click(within(layer).getByTestId("ai-agent-minimize"));
-    await waitFor(() => expect(widthVariable()).toBe(""));
-    screen.getByTestId("ai-agent-bubble");
-
-    fireEvent.click(screen.getByTestId("ai-agent-bubble"));
-    await waitFor(() => expect(widthVariable()).toBe("420px"));
-    fireEvent.click(within(await openLayer()).getByTestId("ai-agent-close"));
+    fireEvent.click(within(layer).getByTestId("ai-agent-close"));
     await waitFor(() => expect(widthVariable()).toBe(""));
   });
 
@@ -254,7 +246,7 @@ describe("AgentLayer presentation docked", () => {
 
     const chip = within(layer).getByTestId("ai-agent-context-badge");
     expect(chip.textContent).toBe("WE-02");
-    expect(chip.parentElement?.textContent).toBe("Looking atWE-02");
+    expect(chip.parentElement?.textContent).toBe("The assistant seesWE-02");
     expect(chip.className).toContain("max-sm:text-xs");
     expect(chip.querySelector(".truncate")).toBeTruthy();
     fireEvent.click(chip);
@@ -704,20 +696,20 @@ describe("docked plan card selection", () => {
 });
 
 describe("AgentTrigger appearance", () => {
-  test("dark shows the AI label with a keyboard chip on the promo background", () => {
+  test("dark shows the label with a keyboard chip on the promo background", () => {
     renderLayer(makeDispatcher().dispatcher, {}, "dark");
     const trigger = screen.getByTestId("ai-agent-trigger");
 
     expect(trigger.className).toContain("bg-promo");
-    expect(trigger.textContent).toContain("AI");
+    expect(trigger.textContent).toContain("Assistant");
     expect(trigger.querySelector("kbd")?.textContent).toBe("⌘K");
   });
 
-  test("default has no keyboard chip and no promo background", () => {
+  test("default shows the keyboard chip without the promo background", () => {
     renderLayer(makeDispatcher().dispatcher, {});
     const trigger = screen.getByTestId("ai-agent-trigger");
 
     expect(trigger.className).not.toContain("bg-promo");
-    expect(trigger.querySelector("kbd")).toBeNull();
+    expect(trigger.querySelector("kbd")?.textContent).toBe("⌘K");
   });
 });

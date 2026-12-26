@@ -1,8 +1,10 @@
 import {
   handlerFieldReference,
+  handlerFieldReferences,
   parseQn,
   parseRefTarget,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ZodType } from "zod";
 import { isCallResultReference } from "./call-references.ts";
 import {
@@ -47,7 +49,32 @@ function referenceFieldsOf(schema: ZodType, input: unknown): readonly ReferenceF
       multiple: reference.multiple,
     });
   }
-  return fields;
+  return [...fields, ...listElementReferenceFieldsOf(schema, input)];
+}
+
+/** References inside the objects of a list field (`rows[].customerId`), named `rows.customerId`. */
+function listElementReferenceFieldsOf(schema: ZodType, input: object): readonly ReferenceField[] {
+  return handlerFieldReferences(schema).flatMap(({ segments, reference }) => {
+    const [list, element, leaf, ...deeper] = segments;
+    if (list?.kind !== "field" || element?.kind !== "element" || leaf?.kind !== "field") return [];
+    if (deeper.length > 0 || reference.multiple) return [];
+    const elements: unknown = Reflect.get(input, list.name);
+    if (!Array.isArray(elements)) return [];
+    const values = elements
+      .filter(isPlainObject)
+      .map((item) => item[leaf.name])
+      .filter(isNonEmptyString);
+    if (values.length === 0) return [];
+    return [
+      {
+        name: `${list.name}.${leaf.name}`,
+        values: [...new Set(values)],
+        reference: reference.entity,
+        by: reference.by,
+        multiple: true,
+      },
+    ];
+  });
 }
 
 type ValueLabeler = (value: string) => Promise<string | undefined>;
@@ -100,7 +127,7 @@ async function labelForField(
   return single === undefined ? undefined : [field.name, single];
 }
 
-/** Display names for the top-level input fields that reference an entity, read as the caller. Fields without a resolvable name are left out so the card keeps showing the id. */
+/** Display names for the input fields that reference an entity, top-level or inside a list of objects, read as the caller. Fields without a resolvable name are left out so the card keeps showing the id. */
 export async function resolveReferenceLabels(
   deps: ReferenceLabelsDeps,
   call: ReferenceLabelCall,

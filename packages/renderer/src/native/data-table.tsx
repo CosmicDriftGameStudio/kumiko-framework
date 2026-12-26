@@ -43,7 +43,12 @@ import { useKeptLargeTitle } from "./kept-large-title.ts";
 import { isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
-import { activeFilterCount, hasParamFilters, pageFacetsOf } from "./list-controls-model.ts";
+import {
+  activeFilterCount,
+  hasNamedFilterFacet,
+  hasParamFilters,
+  pageFacetsOf,
+} from "./list-controls-model.ts";
 import { FilterSheet } from "./list-filter-sheet.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
@@ -51,6 +56,7 @@ import {
   searchSpecOf,
   searchTextOf,
   splitCreateAction,
+  splitCreateActions,
   splitMenuActions,
 } from "./list-header.tsx";
 import { listHeaderButtonsOf } from "./list-header-menus.ts";
@@ -197,7 +203,9 @@ function useSelectionHeaderTitle(
 /** What the navigation header takes out of the toolbar's end; a list without that header keeps it all. */
 function splitToolbarEnd(toolbarEnd: ReactNode, headerTakesActions: boolean) {
   if (!headerTakesActions) return { create: undefined, menuActions: [], rest: [toolbarEnd] };
-  const { create, rest } = splitCreateAction(toolbarEnd);
+  // The bar of the iPhone has one plus, which runs at once; its other create actions stay in the menu.
+  const { create, rest } =
+    Platform.OS === "android" ? splitCreateActions(toolbarEnd) : splitCreateAction(toolbarEnd);
   const split = splitMenuActions(rest);
   // A lone action is the list's main one: behind "..." nobody finds it.
   if (create === undefined && split.menuActions.length === 1) {
@@ -300,7 +308,8 @@ function useListSearch(
     headerSearch,
     quiet,
     search: quiet || sorting ? undefined : headerSearch,
-    showsChips: !quiet && hasChipFacets(props),
+    // Named filters choose what the list shows at all, so a short list keeps them too.
+    showsChips: hasChipFacets(props) && (!quiet || hasNamedFilterFacet(props)),
   };
 }
 

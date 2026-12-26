@@ -646,6 +646,8 @@ export type ListPhoneRow = {
 export type EntityListScreenDefinition = ScreenFrame &
   ScreenFillHeight & {
     readonly type: "entityList";
+    /** Parent screen of a list that has no menu entry of its own, e.g. a settings page. */
+    readonly listScreenId?: string;
     /** Full-width note above the table. */
     readonly notice?: ListNotice;
     readonly entity: string;

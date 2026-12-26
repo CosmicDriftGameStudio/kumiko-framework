@@ -9,18 +9,20 @@ export function LinkUnusable({
   reason,
   actionLabel,
   actionHref,
+  actionVariant = "button",
 }: {
   readonly title?: string | undefined;
   readonly reason: string;
   readonly actionLabel: string;
   readonly actionHref: string;
+  readonly actionVariant?: "button" | "default";
 }): ReactNode {
   const t = useTranslation();
   const { Link } = usePrimitives();
   return (
     <AuthCard title={title ?? t("auth.linkUnusable.title")}>
       <p className="text-sm text-muted-foreground">{reason}</p>
-      <Link href={actionHref} variant="button">
+      <Link href={actionHref} variant={actionVariant}>
         {actionLabel}
       </Link>
     </AuthCard>

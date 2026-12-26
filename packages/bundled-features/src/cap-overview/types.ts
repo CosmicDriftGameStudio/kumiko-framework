@@ -10,7 +10,8 @@ export type CapUnit = "count" | "mb" | "tokens" | "cents";
 // Closed vocabulary for the dashboard cards' icon chip — cap-cards-panel.tsx
 // holds the matching lucide-react lookup. Small on purpose (YAGNI): extend
 // both together when a cap needs a shape not covered here.
-export type CapIconKey = "file" | "hash" | "database" | "users" | "mail" | "gauge";
+export type CapIconKey =
+  "file" | "hash" | "database" | "users" | "mail" | "gauge" | "layers" | "chart";
 
 // What a limit sees besides the tier: the target tenant, the same db `usage` gets (app-owned rows
 // such as booked add-ons are read from it, filtered by tenantId), and the target tenant's config.

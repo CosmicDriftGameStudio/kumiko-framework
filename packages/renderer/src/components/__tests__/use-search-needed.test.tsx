@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
+import { NAMED_FILTER_FACET_FIELD } from "../../app/named-filter-facet.ts";
 import { TRASH_FACET_FIELD } from "../../app/trash-facet.ts";
 import { facetsThatNarrow, useSearchNeeded } from "../use-search-needed.ts";
 
@@ -19,7 +20,7 @@ describe("useSearchNeeded", () => {
 });
 
 describe("facetsThatNarrow", () => {
-  const facets = ["status", "kind", TRASH_FACET_FIELD].map((field) => ({
+  const facets = ["status", "kind", NAMED_FILTER_FACET_FIELD, TRASH_FACET_FIELD].map((field) => ({
     field,
     label: field,
     options: [],
@@ -31,11 +32,11 @@ describe("facetsThatNarrow", () => {
   const fields = (shortList: boolean) =>
     facetsThatNarrow(facets, rows, shortList)?.map(({ field }) => field);
 
-  test("a short list keeps only the way to deleted rows", () => {
-    expect(fields(true)).toEqual([TRASH_FACET_FIELD]);
+  test("a short list keeps only named filters and the way to deleted rows", () => {
+    expect(fields(true)).toEqual([NAMED_FILTER_FACET_FIELD, TRASH_FACET_FIELD]);
   });
 
   test("a longer list drops the filter whose field has one value", () => {
-    expect(fields(false)).toEqual(["status", TRASH_FACET_FIELD]);
+    expect(fields(false)).toEqual(["status", NAMED_FILTER_FACET_FIELD, TRASH_FACET_FIELD]);
   });
 });

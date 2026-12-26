@@ -158,7 +158,12 @@ function ChangeEmailForm({ values }: Pick<ExtensionSectionProps, "values">): Rea
       <Text variant="muted" testId="profile-email-current">
         {t("profile.email.current")}: {currentEmail}
       </Text>
-      <Field id="profile-new-email" label={t("profile.email.new")} required>
+      <Field
+        id="profile-new-email"
+        label={t("profile.email.new")}
+        required
+        description={t("profile.email.rule")}
+      >
         <Input
           kind="email"
           id="profile-new-email"

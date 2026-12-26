@@ -225,12 +225,13 @@ export function QueryOptionsMultiSelect({
   const options: SelectOptionEntry[] = [
     ...missing.map((value) => ({ value, label: value })),
     ...rows.map((r) => {
-      const { value, label, description, disabled, parent } = toSelectOption(r, "");
+      const { value, label, description, disabled, parent, group } = toSelectOption(r, "");
       return {
         value,
         label,
         ...(description !== undefined && { description }),
         ...(parent !== undefined && { parent }),
+        ...(group !== undefined && { group }),
         ...(disabled === true && !values.includes(value) && { disabled: true }),
       };
     }),

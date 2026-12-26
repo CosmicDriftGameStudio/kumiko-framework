@@ -65,7 +65,8 @@ test("a select fed by a query shows the label of its value, not the stored id", 
     },
     { valueDisplay: "text", dispatcher },
   );
-  expect(await screen.findByText("Deploy bot")).toBeTruthy();
+  await screen.findByText("Deploy bot");
+  expect(screen.queryByText("id-1")).toBeNull();
 });
 
 describe("read-only text per field type", () => {

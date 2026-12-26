@@ -27,6 +27,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.password.old": "Current password",
     "profile.password.new": "New password",
     "profile.password.submit": "Change password",
+    "profile.email.rule": "We send a link to the new address. It applies as soon as you open it.",
     "profile.password.rule": "At least 8 characters.",
     "profile.password.success": "Password changed.",
 

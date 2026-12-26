@@ -61,7 +61,7 @@ export type ApiDocsEvent = {
 
 export type ApiDocsModel = {
   readonly scopes: readonly ApiDocsScope[];
-  /** Public webhook events, sorted by QN; empty when no scope lists one. */
+  /** Public webhook events in the order the scopes list them; empty when no scope lists one. */
   readonly events: readonly ApiDocsEvent[];
   /** Every handler any scope reaches, sorted by QN. */
   readonly handlers: readonly ApiDocsHandler[];

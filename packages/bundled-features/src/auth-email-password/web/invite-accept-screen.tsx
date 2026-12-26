@@ -283,9 +283,12 @@ function InviteAcceptBody({
   if (token === "" || inviteInfo.kind === "invalid") {
     return (
       <LinkUnusable
-        reason={t(token === "" ? "auth.linkUnusable.incomplete" : "auth.errors.invalidInviteToken")}
-        actionLabel={t("auth.inviteAccept.goToLogin")}
+        title={token === "" ? t("auth.linkUnusable.incompleteTitle") : undefined}
+        reason={t(token === "" ? "auth.inviteAccept.incomplete" : "auth.errors.invalidInviteToken")}
+        // Whoever was invited usually has no account yet, so signing in is not the way on.
+        actionLabel={t("auth.inviteAccept.toggleExisting")}
         actionHref={loginHref}
+        actionVariant="default"
       />
     );
   }
@@ -555,8 +558,12 @@ function CredentialsAcceptForm({
   return (
     <Form onSubmit={onSubmit}>
       <p className="text-sm">{t(credentialsHintKey(existingAccount, passwordless))}</p>
-      {(existingAccount || emailLocked) && (
-        <InviteEmailField email={email} onEmail={onEmail} disabled={submitting || emailLocked} />
+      {emailLocked ? (
+        <p className="text-sm">{t("auth.signupComplete.forAddress", { email })}</p>
+      ) : (
+        existingAccount && (
+          <InviteEmailField email={email} onEmail={onEmail} disabled={submitting} />
+        )
       )}
       {!passwordless && (
         <InvitePasswordField

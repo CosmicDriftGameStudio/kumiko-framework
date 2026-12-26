@@ -199,9 +199,11 @@ function translatedHtml(locale: string, key: string): string {
 }
 
 function accountLine(locale: string, translationKey: string): readonly string[] {
-  return ACCOUNT_LINE_TRANSLATION_KEYS.has(translationKey)
-    ? [`<p data-if="accountEmail">${translatedHtml(locale, "auth.mail.account")}</p>`]
-    : [];
+  if (!ACCOUNT_LINE_TRANSLATION_KEYS.has(translationKey)) return [];
+  // The change notice goes to the address the account no longer has.
+  const key =
+    translationKey === "emailChanged" ? "auth.mail.emailChanged.account" : "auth.mail.account";
+  return [`<p data-if="accountEmail">${translatedHtml(locale, key)}</p>`];
 }
 
 function mailBody(locale: string, translationKey: string, introPart = "intro"): string {

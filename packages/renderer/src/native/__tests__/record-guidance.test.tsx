@@ -218,27 +218,27 @@ describe("EmbeddedListInput native", () => {
     screen.getByText("Apple");
     screen.getByText("Quantity: 3");
     screen.getByText("Pear");
-    screen.getByRole("button", { name: "Add item" });
+    screen.getByRole("button", { name: "Add Name" });
   });
 
-  test("an empty list shows the empty label and the first-row call to action", async () => {
+  test("an empty list offers only the add button, named after the first column", async () => {
     const user = userEvent.setup();
     const onAddRow = mock(() => {});
     render(<NativeEmbeddedListInput {...listProps({ rows: [], onAddRow })} />);
-    screen.getByText("No items");
-    await user.click(screen.getByRole("button", { name: "Add first item" }));
+    expect(screen.queryByText("No items")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add Name" }));
     expect(onAddRow).toHaveBeenCalledTimes(1);
   });
 
   test("the add row is blocked at maxItems and absent for fixed or disabled lists", () => {
     const { rerender } = render(<NativeEmbeddedListInput {...listProps({ maxItems: 2 })} />);
-    expect(screen.getByRole("button", { name: "Add item" }).getAttribute("aria-disabled")).toBe(
+    expect(screen.getByRole("button", { name: "Add Name" }).getAttribute("aria-disabled")).toBe(
       "true",
     );
     rerender(<NativeEmbeddedListInput {...listProps({ fixedRows: true })} />);
-    expect(screen.queryByRole("button", { name: "Add item" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Name" })).toBeNull();
     rerender(<NativeEmbeddedListInput {...listProps({ disabled: true })} />);
-    expect(screen.queryByRole("button", { name: "Add item" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Name" })).toBeNull();
   });
 
   test("opening a row shows its fields; typing reports the cell change", async () => {
@@ -269,7 +269,7 @@ describe("EmbeddedListInput native", () => {
     await user.click(screen.getByText("Pear"));
     await user.click(screen.getByRole("button", { name: "Duplicate item" }));
     expect(onDuplicateRow).toHaveBeenCalledWith(1);
-    await user.click(screen.getByRole("button", { name: "Remove item" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemoveRow).toHaveBeenCalledWith(1);
   });
 
@@ -278,11 +278,21 @@ describe("EmbeddedListInput native", () => {
     const onMoveRow = mock((_from: number, _to: number) => {});
     render(<NativeEmbeddedListInput {...listProps({ onMoveRow })} />);
     await user.click(screen.getByText("Apple"));
-    expect(screen.getByRole("button", { name: "Move up" }).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(screen.queryByRole("button", { name: "Move up" })).toBeNull();
+    screen.getByRole("button", { name: "Done" });
     await user.click(screen.getByRole("button", { name: "Move down" }));
     expect(onMoveRow).toHaveBeenCalledWith(0, 1);
+  });
+
+  test("a single row without a value is titled by its first column and offers no reordering", async () => {
+    const user = userEvent.setup();
+    const rows = [{ name: "", qty: "" }];
+    render(<NativeEmbeddedListInput {...listProps({ rows })} />);
+    await user.click(screen.getByText("Name"));
+    screen.getByRole("heading", { name: "Name" });
+    for (const name of ["Duplicate item", "Move up", "Move down"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
   test("totals show formatted values", () => {

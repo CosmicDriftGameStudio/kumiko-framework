@@ -194,7 +194,8 @@ test("mail-editor-without-mail", async ({ page }) => {
 
 test("mail-editor-edit-en-missing", async ({ page }) => {
   await openEditor(page);
-  await page.getByTestId("mail-locale-switch").getByText("en", { exact: true }).click();
+  await page.getByTestId("combobox-mail-locale").click();
+  await page.getByTestId("combobox-mail-locale-option-en").click();
   await expect(page.getByTestId("mail-origin-bar")).toHaveAttribute("data-variant", "warn");
   await expectTitleFits(page);
   await shot(page, "mail-editor-edit-en-missing");

@@ -133,7 +133,7 @@ export function DefaultCard({
       data-slot="card"
       data-testid={testId}
       className={cn(
-        framed ? cardSurface({ radius }) : "flex flex-col",
+        framed ? cardSurface({ radius, flat: options?.flat }) : "flex flex-col",
         // An unframed card has no radius to clip; overflow-hidden would also
         // zero its flex-item min-height and cut off content inside a scroller.
         (framed || fillHeight) && "overflow-hidden",

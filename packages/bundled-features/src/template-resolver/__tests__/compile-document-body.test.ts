@@ -69,6 +69,13 @@ describe("compileDocumentBodyToHandlebars", () => {
     ).toContain('style="max-width:180px;max-height:64px;width:auto;height:auto"');
   });
 
+  test("a danger paragraph turns red in a mail", () => {
+    const out = compileDocumentBodyToHandlebars('<p data-tone="danger">404</p>', variables, {
+      alignmentAsInlineStyle: true,
+    });
+    expect(out).toContain('<p style="color:#A1161B">404</p>');
+  });
+
   test("table cells get padding inline for mail only and keep their alignment", () => {
     const html =
       '<table><tr><th><p>Item</p></th><td data-align="right">Rent</td></tr></table><p data-size="small" data-align="right">x</p>';

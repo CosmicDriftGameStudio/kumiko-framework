@@ -9,6 +9,7 @@ import {
   errorsOfCall,
   errorsOfEveryCall,
   exampleBlocks,
+  failureExample,
   rightLabel,
 } from "./render-call.ts";
 import { fieldRows } from "./schema-fields.ts";
@@ -87,10 +88,22 @@ export function renderReferencePage(input: ReferenceInput): RenderedPage {
       ...exampleBlocks(handler, texts, input.baseUrl),
       `**${text["reference.errors"]}**`,
       errorMeaningTable(texts, text["overview.errors.columns"], errorsOfCall(handler)),
+      `[${text["reference.moreErrors"]}](#errors-every-call)`,
+      `[${text["reference.answers.heading"]}](#answer-fields)`,
     );
   }
+  page.section("answer-fields", text["reference.answers.heading"]);
+  page.add(text["reference.answers.body"]);
   page.section("errors-every-call", text["reference.everyCall.heading"]);
   page.add(
+    text["overview.failures.body"],
+    `**${text["reference.exampleResponse"]}**`,
+    failureExample({
+      code: "validation_error",
+      httpStatus: 400,
+      message: "...",
+      details: { fields: [{ path: "title", code: "invalid_type" }] },
+    }),
     errorMeaningTable(texts, text["overview.errors.columns"], errorsOfEveryCall(input.toggleable)),
   );
   return page.finish();

@@ -16,6 +16,8 @@ export type RecordWebhookExampleOptions = {
   readonly dir: string;
   readonly contract: WebhookEventContract;
   readonly payload: unknown;
+  /** Records that keep the same placeholder ID in every file, in this order. */
+  readonly knownIds?: readonly string[];
 };
 
 /** Checks the payload against its contract and returns what delivery would send. A recording
@@ -31,11 +33,14 @@ export async function recordWebhookExample(
     );
   }
   if (process.env[RECORD_API_EXAMPLES_ENV] === "1") {
-    const file = normalizeWebhookExample({
-      event: options.contract.qn,
-      version: options.contract.version,
-      payload: parsed.payload,
-    });
+    const file = normalizeWebhookExample(
+      {
+        event: options.contract.qn,
+        version: options.contract.version,
+        payload: parsed.payload,
+      },
+      options.knownIds,
+    );
     await Bun.write(
       join(options.dir, WEBHOOK_EXAMPLES_SUBDIR, `${options.name}.json`),
       `${JSON.stringify(file, null, 2)}\n`,

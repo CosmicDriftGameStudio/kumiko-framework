@@ -2,7 +2,7 @@ import { useAppFeatures, usePrimitives, useTranslation } from "@cosmicdrift/kumi
 import { useState } from "react";
 import { callTitle } from "../lib/handler-label.ts";
 import { isPlanSelectable } from "../lib/plan-selection.ts";
-import { planTitleOf, stepPositions, stepSubject } from "../lib/plan-steps.ts";
+import { planTitleOf, proposedRecordName, stepPositions, stepSubject } from "../lib/plan-steps.ts";
 import type { ApprovalBlock } from "../lib/preview-rows.ts";
 import type { ProposedToolCall } from "../types.ts";
 import { BOARD_PRIMARY_BUTTON_CLASS, BOARD_SECONDARY_BUTTON_CLASS } from "./agent-presentation.tsx";
@@ -77,7 +77,7 @@ function DockedPlanStep({
   const [previewOpen, setPreviewOpen] = useState(false);
   const { detailRows, thumbnails } = useStepFields(call, positions);
   const title = callTitle(features, call, t);
-  const subtitle = call.stepDetail ?? stepSubject(call);
+  const subtitle = call.stepDetail ?? stepSubject(call) ?? proposedRecordName(call);
   const hasDetails =
     hasOwnDetails(call) ||
     (showsRawFields(call, false) && detailRows.length > 0) ||

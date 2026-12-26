@@ -23,7 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeButton } from "./button.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
@@ -502,7 +502,8 @@ export function NativeFormSheet({
       onClose={onClose}
       testID={testID}
       footer={
-        inSystemHeader ? undefined : (
+        // Android's drawn header already holds the done button.
+        inSystemHeader || Platform.OS === "android" ? undefined : (
           <NativeButton
             variant="primary"
             width="full"

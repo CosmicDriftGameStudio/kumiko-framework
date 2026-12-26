@@ -1,9 +1,9 @@
 // Render test against real i18n bundles (catches missing keys — the Section
 // must never show raw "userDataRights.privacyCenter.*" keys) plus QN wiring
 // (the dispatched query/handler names). Restriction/deletion (status-driven
-// branches) moved to declarative fields/actions (feature.ts,
-// booted in inspector-screens.boot.test.ts) — only Export (ExportSection) is
-// still a React component. Provider wrapper is local (the renderer/web →
+// branches) are declarative by default (feature.ts, booted in
+// inspector-screens.boot.test.ts); PrivacyCenterScreen draws them for apps that opt in.
+// Provider wrapper is local (the renderer/web →
 // bundled-features dependency direction forbids importing test-utils).
 
 import { describe, expect, spyOn, test } from "bun:test";
@@ -35,7 +35,7 @@ import {
   UserDataRightsQueries,
 } from "../constants.ts";
 import { defaultTranslations } from "../default-translations.ts";
-import { ExportSection, formatDate } from "../privacy-center-screen.tsx";
+import { ExportSection, formatDate, PrivacyCenterScreen } from "../privacy-center-screen.tsx";
 
 const stubLiveEvents: LiveEventSubscriber = () => () => {};
 const stubTokens = {
@@ -47,6 +47,7 @@ const stubTokens = {
 const stubResolver = createStaticLocaleResolver();
 
 type QueryResponses = {
+  readonly me?: unknown;
   readonly exportStatus?: unknown;
   readonly auditLog?: unknown;
   /** Signed URL returned by downloadByJob — drives postWithDownload navigation. */
@@ -72,6 +73,7 @@ function makeDispatcher(
       }
       return { isSuccess: true, data: { url: responses.downloadUrl } };
     }
+    if (type === USER_ME_QUERY) return { isSuccess: true, data: responses.me ?? null };
     return { isSuccess: true, data: null };
   };
   const write: MockWriteHandler = async (type: string, payload: unknown) => {
@@ -85,7 +87,22 @@ function makeDispatcher(
   });
 }
 
-function renderExportSection(responses: QueryResponses): {
+function renderExportSection(responses: QueryResponses) {
+  // ExportSection renders no Section/title of its own in production (the
+  // renderer's ExtensionSectionMount supplies that) — a plain testId wrapper
+  // here is test-only scaffolding to detect "mounted".
+  return renderWithResponses(
+    <div data-testid="export-section-root">
+      <ExportSection />
+    </div>,
+    responses,
+  );
+}
+
+function renderWithResponses(
+  screen: ReactNode,
+  responses: QueryResponses,
+): {
   view: ReturnType<typeof render>;
   writes: Array<{ type: string; payload: unknown }>;
   queries: Array<{ type: string; payload: unknown }>;
@@ -108,15 +125,7 @@ function renderExportSection(responses: QueryResponses): {
       </LocaleProvider>
     </TokensProvider>
   );
-  // ExportSection renders no Section/title of its own in production (the
-  // renderer's ExtensionSectionMount supplies that) — a plain testId wrapper
-  // here is test-only scaffolding to detect "mounted".
-  const view = render(
-    <div data-testid="export-section-root">
-      <ExportSection />
-    </div>,
-    { wrapper },
-  );
+  const view = render(screen, { wrapper });
   return { view, writes, queries };
 }
 
@@ -147,6 +156,42 @@ async function waitForDownloadReady(view: ReturnType<typeof render>): Promise<vo
 // plus accumulated global DOM/event state across ~30 prior DOM test files corrupts
 // these in-flight renders. A fresh process has no such accumulation.
 // The QN-Drift-Pins + formatDate describes below are pure-logic and CI-stable.
+describe("PrivacyCenterScreen", () => {
+  test("three boxes; deleting asks first and then sends the deletion request", async () => {
+    const { view, writes } = renderWithResponses(<PrivacyCenterScreen />, {
+      me: { status: "active" },
+    });
+    await waitFor(() => {
+      expect(view.getByTestId("privacy-deletion-request").hasAttribute("disabled")).toBe(false);
+    });
+    const boxes = view.getAllByRole("heading", { level: 2 });
+    expect(boxes).toHaveLength(3);
+    for (const heading of boxes) {
+      expect(heading.closest("section")?.querySelectorAll("button")).toHaveLength(1);
+    }
+    expect(view.container.textContent).not.toContain("userDataRights.privacyCenter");
+
+    fireEvent.click(view.getByTestId("privacy-deletion-request"));
+    const confirm = await view.findByTestId("privacy-deletion-dialog-confirm");
+    expect(writes).toEqual([]);
+    fireEvent.click(confirm);
+    await waitFor(() => {
+      expect(writes).toEqual([{ type: UserDataRightsHandlers.requestDeletion, payload: {} }]);
+    });
+  });
+
+  test("a requested deletion can be cancelled", async () => {
+    const { view, writes } = renderWithResponses(<PrivacyCenterScreen />, {
+      me: { status: "deletionRequested", gracePeriodEnd: "2026-07-11T00:00:00Z" },
+    });
+    fireEvent.click(await view.findByTestId("privacy-deletion-cancel"));
+    await waitFor(() => {
+      expect(writes).toEqual([{ type: UserDataRightsHandlers.cancelDeletion, payload: {} }]);
+    });
+    expect(view.queryByTestId("privacy-deletion-request")).toBeNull();
+  });
+});
+
 describe("ExportSection", () => {
   test("idle: Intro + Request button, translated text (no raw keys)", async () => {
     const { view } = renderExportSection({});

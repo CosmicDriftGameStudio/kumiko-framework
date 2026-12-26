@@ -13,6 +13,8 @@ export type RecordApiExampleOptions = {
   readonly body: ApiExampleFile["request"]["body"];
   /** Raw personal access token; sent as bearer token and never written to the file. */
   readonly token: string;
+  /** Record ids earlier examples showed, in order; they keep their number in this file. */
+  readonly knownIds?: readonly string[];
 };
 
 /** Sends the request as an API client would and returns the result. The recording is only
@@ -27,10 +29,10 @@ export async function recordApiExample(
   const body: unknown = await response.json();
   const result = { status: response.status, body };
   if (process.env[RECORD_API_EXAMPLES_ENV] === "1") {
-    const file = normalizeApiExample({
-      request: { endpoint: options.endpoint, body: options.body },
-      response: result,
-    });
+    const file = normalizeApiExample(
+      { request: { endpoint: options.endpoint, body: options.body }, response: result },
+      options.knownIds,
+    );
     await Bun.write(
       join(options.dir, `${options.name}.json`),
       `${JSON.stringify(file, null, 2)}\n`,

@@ -126,15 +126,29 @@ export function InstantSection({
   const t = useTranslation();
   const { Text } = usePrimitives();
   const showPushColumn = categories.some((category) => hasChannel(category, DeliveryChannels.push));
+  // With nothing but "at once" to pick, the mail is a plain switch.
+  const offersMailTiming = (category: SettingsCategory): boolean =>
+    category.whenUnreadChannels.includes(DeliveryChannels.email) ||
+    category.collectedChannels.includes(DeliveryChannels.email);
+  const wideMail = categories.some(offersMailTiming);
   const grid = showPushColumn
-    ? "md:grid-cols-[minmax(0,1fr)_9rem_17rem]"
-    : "md:grid-cols-[minmax(0,1fr)_17rem]";
+    ? wideMail
+      ? "md:grid-cols-[minmax(0,1fr)_9rem_17rem]"
+      : "md:grid-cols-[minmax(0,1fr)_7rem_7rem]"
+    : wideMail
+      ? "md:grid-cols-[minmax(0,1fr)_17rem]"
+      : "md:grid-cols-[minmax(0,1fr)_7rem]";
   const columns = [
     ...(showPushColumn ? [t("delivery.settings.columnPush")] : []),
     t("delivery.settings.columnEmail"),
   ];
   return (
-    <TableSection title={t("delivery.settings.groupInstant")} columns={columns} grid={grid}>
+    <TableSection
+      title={t("delivery.settings.groupMine")}
+      subtitle={t("delivery.settings.groupMineHint")}
+      columns={columns}
+      grid={grid}
+    >
       {categories.map((category) => {
         const label = t(category.labelKey);
         const push = cellOf(context, category, DeliveryChannels.push);
@@ -168,7 +182,18 @@ export function InstantSection({
               </div>
             )}
             <div>
-              {hasChannel(category, DeliveryChannels.email) && (
+              {hasChannel(category, DeliveryChannels.email) && !offersMailTiming(category) && (
+                <SwitchChoice
+                  id={`notification-${category.category}-email`}
+                  label={column("delivery.settings.columnEmail")}
+                  mobileLabel={t("delivery.settings.columnEmail")}
+                  entries={mail.entries}
+                  view={mail.view}
+                  busy={mail.busy}
+                  onChange={(mode) => void onSave(category, DeliveryChannels.email, mode)}
+                />
+              )}
+              {hasChannel(category, DeliveryChannels.email) && offersMailTiming(category) && (
                 <EmailChoice
                   id={`notification-${category.category}-email`}
                   label={column("delivery.settings.columnEmail")}
@@ -202,9 +227,17 @@ export function DigestSection({
 }): ReactNode {
   const t = useTranslation();
   const { Text } = usePrimitives();
-  const grid = "md:grid-cols-[minmax(0,1fr)_17rem]";
+  const grid = "md:grid-cols-[minmax(0,1fr)_7rem]";
   return (
-    <TableSection title={t("delivery.settings.groupDigest")} columns={[]} grid={grid}>
+    <TableSection
+      title={t(
+        categories.every((category) => category.kind === "marketing")
+          ? "delivery.settings.groupMarketing"
+          : "delivery.settings.groupDigest",
+      )}
+      columns={[]}
+      grid={grid}
+    >
       {categories.map((category) => {
         const label = t(category.labelKey);
         const mail = cellOf(context, category, DeliveryChannels.email);

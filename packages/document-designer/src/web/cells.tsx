@@ -24,7 +24,7 @@ function SendOccasion({ row }: { readonly row: OverviewRowView }): ReactNode {
   const t = useTranslation();
   const sentence = sendOccasion(t, row);
   return sentence === null ? null : (
-    <span className="block max-w-80 whitespace-normal text-xs text-muted-foreground">
+    <span className="block max-w-xl whitespace-normal text-xs text-muted-foreground">
       {sentence}
     </span>
   );

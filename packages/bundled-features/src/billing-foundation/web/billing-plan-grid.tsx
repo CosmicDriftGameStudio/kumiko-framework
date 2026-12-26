@@ -1,14 +1,10 @@
-import { useLocale, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import {
-  formatMoney,
-  PlanCard,
-  type PlanCardActionSlot,
-  PlanGrid,
-} from "@cosmicdrift/kumiko-renderer/web";
+import { useLocale, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { formatMoney, type PlanCardActionSlot } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
 import type { BillingPlansResult, BillingPlanView } from "../types.ts";
 import { BillingContactPlan } from "./billing-contact-plan.tsx";
-import { BillingPlanActions } from "./constants.ts";
+import { BillingPlanCell } from "./billing-plan-cell.tsx";
+import { BillingPlanActions, SubscriptionStatuses } from "./constants.ts";
 import { localizedParams } from "./localized-params.ts";
 import { cheapestPrice, intervalKey, pricesDiffer, tierPrices } from "./plan-price.ts";
 
@@ -83,7 +79,6 @@ function planPriceProp(plan: BillingPlanView, { result, t, locale }: CardContext
   return {
     amount: formatMoney(price.unitAmount, price.currency, { locale }),
     ...(fromPrice !== undefined && { prefix: t("billing-foundation.plans.priceFrom") }),
-    ...(result.priceNoteKey !== undefined && { note: t(result.priceNoteKey) }),
     ...(key !== undefined && {
       period: t(key, { count: new Intl.NumberFormat(locale).format(price.intervalCount ?? 1) }),
     }),
@@ -114,12 +109,29 @@ function planCardProps(plan: BillingPlanView, context: CardContext) {
   };
 }
 
+/** The next plan up leads. When the subscription needs attention, its own box leads instead. */
+function leadingTier(plans: readonly BillingPlanView[], context: CardContext): string | undefined {
+  const { subscription } = context.result;
+  if (subscription?.terminal === true || subscription?.status === SubscriptionStatuses.pastDue) {
+    return undefined;
+  }
+  return plans
+    .slice(plans.findIndex((plan) => plan.isCurrent) + 1)
+    .find(
+      (plan) =>
+        plan.action !== BillingPlanActions.unavailable &&
+        plan.blockedReasons === undefined &&
+        planCta(plan, context) !== undefined,
+    )?.tier;
+}
+
 export function BillingPlanGrid({
   shownPlans,
   ...card
 }: Omit<CardContext, "t" | "locale"> & {
   readonly shownPlans: readonly BillingPlanView[];
 }): ReactNode {
+  const { Card, Text } = usePrimitives();
   const context = { ...card, t: useTranslation(), locale: useLocale().locale() };
   const { result, t, locale } = context;
   const visiblePlans = result.enabled ? shownPlans : shownPlans.filter((plan) => plan.isCurrent);
@@ -127,27 +139,45 @@ export function BillingPlanGrid({
   // tier outside `catalog.plans`) — then a synthetic current-tier card (no price, no cta) keeps it
   // visible regardless of enabled/disabled.
   const currentTierInPlans = shownPlans.some((plan) => plan.isCurrent);
+  const leading = leadingTier(visiblePlans, context);
+  const showsPrice = visiblePlans.some((plan) => planPriceProp(plan, context));
   return (
-    <PlanGrid testId="billing-plans-grid">
-      {!currentTierInPlans && (
-        <PlanCard
-          title={t(result.currentTier.labelKey)}
-          current
-          testId="billing-plan-card-current"
-          features={result.currentTier.benefits.map((benefit) =>
-            t(benefit.labelKey, localizedParams(benefit.params, locale)),
-          )}
-          {...(result.onFreeTier === true && { price: freePrice(shownPlans, locale) })}
-        />
-      )}
-      {visiblePlans.map((plan) => (
-        <PlanCard
-          key={plan.tier}
-          testId={`billing-plan-card-${plan.tier}`}
-          {...planCardProps(plan, context)}
-        />
-      ))}
-      {result.contact !== undefined && <BillingContactPlan contact={result.contact} />}
-    </PlanGrid>
+    <Card
+      slots={{
+        title: t("billing-foundation.plans.heading"),
+        ...(result.priceNoteKey !== undefined &&
+          showsPrice && {
+            footer: (
+              <Text variant="muted" testId="billing-plans-price-note">
+                {t(result.priceNoteKey)}
+              </Text>
+            ),
+          }),
+      }}
+      options={{ headerLayout: "inline", padded: false }}
+    >
+      <div className="mt-3 flex flex-col divide-y border-t lg:flex-row lg:divide-x lg:divide-y-0">
+        {!currentTierInPlans && (
+          <BillingPlanCell
+            title={t(result.currentTier.labelKey)}
+            current
+            testId="billing-plan-card-current"
+            features={result.currentTier.benefits.map((benefit) =>
+              t(benefit.labelKey, localizedParams(benefit.params, locale)),
+            )}
+            {...(result.onFreeTier === true && { price: freePrice(shownPlans, locale) })}
+          />
+        )}
+        {visiblePlans.map((plan) => (
+          <BillingPlanCell
+            key={plan.tier}
+            testId={`billing-plan-card-${plan.tier}`}
+            leading={plan.tier === leading}
+            {...planCardProps(plan, context)}
+          />
+        ))}
+        {result.contact !== undefined && <BillingContactPlan contact={result.contact} />}
+      </div>
+    </Card>
   );
 }

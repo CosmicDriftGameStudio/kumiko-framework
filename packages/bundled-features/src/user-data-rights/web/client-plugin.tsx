@@ -16,9 +16,13 @@
 
 import { mergeTranslations, type TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
-import { EXPORT_SECTION_EXTENSION_NAME, USER_DATA_RIGHTS_FEATURE } from "./constants.ts";
+import {
+  EXPORT_SECTION_EXTENSION_NAME,
+  PRIVACY_CENTER_SCREEN_ID,
+  USER_DATA_RIGHTS_FEATURE,
+} from "./constants.ts";
 import { defaultTranslations } from "./default-translations.ts";
-import { ExportSection } from "./privacy-center-screen.tsx";
+import { ExportSection, PrivacyCenterScreen } from "./privacy-center-screen.tsx";
 import { makePublicDeletionGate, type PublicDeletionRoutes } from "./public-deletion-gate.tsx";
 
 export type UserDataRightsClientOptions = {
@@ -40,6 +44,8 @@ export function userDataRightsClient(
     extensionSectionComponents: {
       [EXPORT_SECTION_EXTENSION_NAME]: ExportSection,
     },
+    // Drawn only where the app turns the screen into a custom one through `adaptSchema`.
+    components: { [PRIVACY_CENTER_SCREEN_ID]: PrivacyCenterScreen },
   };
   if (options?.publicDeletion === undefined) return base;
   // Extend, not overwrite (570/2) — base.gates is empty today, but a spread

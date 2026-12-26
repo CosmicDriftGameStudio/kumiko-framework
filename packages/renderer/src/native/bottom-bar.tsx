@@ -1,6 +1,10 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useEffect, useState } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  type EdgeInsets,
+  SafeAreaInsetsContext,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { useQuery, useTranslation } from "../index.ts";
 import { type BottomBarConfig, type BottomBarItem, MORE_AREA } from "./bottom-bar-areas.ts";
 import { fontFamilyStyle } from "./palette.ts";
@@ -38,6 +42,9 @@ const barStyles = createThemedStyles((colors) => {
 });
 
 /** The pages above the bar end where it starts, so they must not keep the gesture area free a second time. */
+/** The window's own insets, for what covers the bottom bar, like a full-screen sheet. */
+export const WindowInsetsContext = createContext<EdgeInsets | undefined>(undefined);
+
 export function AboveBottomBar({
   barShown,
   children,
@@ -47,9 +54,11 @@ export function AboveBottomBar({
 }): ReactNode {
   const insets = useSafeAreaInsets();
   return (
-    <SafeAreaInsetsContext.Provider value={barShown ? { ...insets, bottom: 0 } : insets}>
-      {children}
-    </SafeAreaInsetsContext.Provider>
+    <WindowInsetsContext value={insets}>
+      <SafeAreaInsetsContext.Provider value={barShown ? { ...insets, bottom: 0 } : insets}>
+        {children}
+      </SafeAreaInsetsContext.Provider>
+    </WindowInsetsContext>
   );
 }
 
@@ -109,6 +118,8 @@ function Tab({
       </View>
       <Text
         numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
         maxFontSizeMultiplier={MAX_FONT_SCALE}
         style={[styles.label, selected && styles.labelSelected]}
       >

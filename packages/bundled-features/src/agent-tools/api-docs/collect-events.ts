@@ -122,7 +122,7 @@ function buildEvent(
   };
 }
 
-/** Events some scope lists, deduplicated and sorted by QN. An entry without a contract is
+/** Events some scope lists, deduplicated: scopes by name, inside a scope in the order the app lists them. An entry without a contract is
  *  skipped: the token feature's boot check already refuses to start with one. */
 export function collectApiDocsEvents(
   registry: RegistryManifestView,
@@ -138,7 +138,7 @@ export function collectApiDocsEvents(
     }
   }
   const resolver = createWebhookContractResolver([...registry.features.values()]);
-  return [...domainsByEvent.keys()].sort(compareByCodepoint).flatMap((qn) => {
+  return [...domainsByEvent.keys()].flatMap((qn) => {
     const contract = resolver.get(qn);
     return contract === undefined
       ? []

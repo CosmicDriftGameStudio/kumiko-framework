@@ -20,7 +20,7 @@ import {
   SubscriptionStatuses,
 } from "./constants.ts";
 import { resolveConsentLocale } from "./consumer-protection/consent-locale.ts";
-import { pricesDiffer, renewalKey, tierPrices } from "./plan-price.ts";
+import { intervalKey, pricesDiffer, renewalKey, tierPrices } from "./plan-price.ts";
 import { PlanSwitchConfirmDialog } from "./plan-switch-confirm-dialog.tsx";
 
 type NoticeError = NonNullable<ReturnType<typeof useQuery>["error"]>;
@@ -29,10 +29,12 @@ function BillingPlansNotices({
   result,
   mutationError,
   switchRequested,
+  showOverLimit,
 }: {
   readonly result: BillingPlansResult;
   readonly mutationError: NoticeError | null;
   readonly switchRequested: boolean;
+  readonly showOverLimit: boolean;
 }): ReactNode {
   const t = useTranslation();
   const { Banner } = usePrimitives();
@@ -48,7 +50,7 @@ function BillingPlansNotices({
           {t(mutationError.i18nKey, mutationError.i18nParams)}
         </Banner>
       )}
-      {result.currentTier.overLimitReasons !== undefined && (
+      {showOverLimit && result.currentTier.overLimitReasons !== undefined && (
         <Banner variant="warning" testId="billing-plans-panel-over-limit">
           {t("billing-foundation.plans.overLimit")} {result.currentTier.overLimitReasons.join(" ")}
         </Banner>
@@ -169,6 +171,8 @@ function PlanConsent({
   // skip: no plan is waiting for consent, or it has no price to consent to
   if (plan === undefined || plan.price === null) return null;
   const { tier, price } = plan;
+  const count = new Intl.NumberFormat(locale).format(price.intervalCount ?? 1);
+  const periodKey = intervalKey(price);
   const noteLocale = resolveConsentLocale(locale);
   const noteOf = (provider: { readonly note?: Readonly<Record<string, string>> }) =>
     provider.note?.[noteLocale] ?? provider.note?.["en"];
@@ -210,8 +214,9 @@ function PlanConsent({
       planName={t(plan.labelKey)}
       price={{
         amount: formatMoney(price.unitAmount, price.currency, { locale }),
+        ...(periodKey !== undefined && { period: t(periodKey, { count }) }),
         renewalKey: renewalKey(price),
-        count: new Intl.NumberFormat(locale).format(price.intervalCount ?? 1),
+        count,
       }}
       consumerProtection={activeProvider?.consumerProtection ?? result.consumerProtection}
       providerChoice={providerChoice()}
@@ -288,6 +293,8 @@ function BillingPanel({
         result={result}
         mutationError={ordering.mutationError}
         switchRequested={switchRequested}
+        // An app that splits the panel in two shows the warning once, above the subscription.
+        showOverLimit={subscriptionBox}
       />
       {subscriptionBox && (
         <BillingSubscriptionBox
@@ -336,6 +343,7 @@ function BillingPanel({
           planName={t(result.currentTier.labelKey)}
           periodEndIso={result.subscription.currentPeriodEnd}
           {...(result.endedNoteKey !== undefined && { endedNoteKey: result.endedNoteKey })}
+          {...(result.endedEffects !== undefined && { endedEffects: result.endedEffects })}
           pastDue={result.subscription.status === SubscriptionStatuses.pastDue}
         />
       )}

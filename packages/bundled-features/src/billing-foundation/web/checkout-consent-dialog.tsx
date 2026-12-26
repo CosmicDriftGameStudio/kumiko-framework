@@ -25,6 +25,8 @@ export type CheckoutConsentDialogProps = {
   readonly planName: string;
   readonly price: {
     readonly amount: string;
+    /** "/ month" behind the amount. */
+    readonly period?: string;
     readonly renewalKey?: string;
     readonly count?: string;
   };
@@ -155,9 +157,11 @@ export function CheckoutConsentDialog({
         className="flex flex-col gap-1 rounded-lg border p-4"
         data-testid="checkout-consent-summary"
       >
-        <Text>
-          {planName} — {price.amount}
-        </Text>
+        <Heading variant="group">{planName}</Heading>
+        <div className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
+          <span className="text-2xl font-bold text-foreground">{price.amount}</span>
+          {price.period !== undefined && <span>{price.period}</span>}
+        </div>
         {priceNote !== undefined && <Text variant="muted">{priceNote}</Text>}
         {price.renewalKey !== undefined && (
           <>
@@ -175,7 +179,7 @@ export function CheckoutConsentDialog({
       </div>
       {nextSteps !== undefined && (
         <div className="flex flex-col gap-2">
-          <Heading>{t("billing-foundation.consent.nextStepsHeading")}</Heading>
+          <Heading variant="group">{t("billing-foundation.consent.nextStepsHeading")}</Heading>
           <StepList
             items={nextSteps.map((title) => ({ id: title, title }))}
             testId="checkout-next-steps"

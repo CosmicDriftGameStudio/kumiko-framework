@@ -7,7 +7,7 @@ import type { AttachmentRef } from "../attachments.ts";
 import { sanitizeAgentLabel } from "../label.ts";
 import type { ProposedReferences } from "../types.ts";
 import { formatIsoDateValue } from "./preview-rows.ts";
-import { referenceDisplayText } from "./proposal-references.ts";
+import { referenceDisplayText, referenceLabelFor } from "./proposal-references.ts";
 import { entityFromHandlerQn } from "./screen-for-proposal.ts";
 import type { Translate } from "./translate.ts";
 import { translateOrFallback } from "./translate.ts";
@@ -181,7 +181,7 @@ export function proposalFieldRows(
     );
     const shown = entries.slice(0, MAX_NESTED_ENTRIES).map(([key, value]) => ({
       id: `${parentId}.${key}`,
-      label: sanitizeAgentLabel(key),
+      label: labelFor(key),
       value: nestedValueText(key, value),
     }));
     return entries.length > MAX_NESTED_ENTRIES
@@ -196,6 +196,17 @@ export function proposalFieldRows(
       return value.map((item) => display(key, String(item))).join(", ");
     }
     return COLLAPSED_MARKER;
+  }
+
+  function referencedName(listKey: string, nameKey: string, name: string): string | undefined {
+    const label = referenceLabelFor(references, `${listKey}.${nameKey}`, name);
+    return label === undefined ? undefined : sanitizeAgentLabel(label);
+  }
+
+  // A record's name alone does not say what the list is about, so the list's own label leads.
+  function elementLabel(listKey: string, listLabel: string, nameKey: string, name: string): string {
+    const record = referencedName(listKey, nameKey, name);
+    return record === undefined ? display(nameKey, name) : `${listLabel}: ${record}`;
   }
 
   function elementNameKey(element: Readonly<Record<string, unknown>>): string | undefined {
@@ -218,7 +229,7 @@ export function proposalFieldRows(
       if (nameKey === undefined || !hasText(name) || childrenOf(key, element, nameKey).length > 0) {
         return undefined;
       }
-      names.push(display(nameKey, name));
+      names.push(referencedName(key, nameKey, name) ?? display(nameKey, name));
     }
     if (elements.length > MAX_NESTED_ENTRIES) names.push(COLLAPSED_MARKER);
     return { id: key, label, value: names.join(", ") };
@@ -243,7 +254,7 @@ export function proposalFieldRows(
       const children = childrenOf(id, element, nameKey);
       return {
         id,
-        label: hasText(name) ? display(nameKey ?? key, name) : position,
+        label: hasText(name) ? elementLabel(key, label, nameKey ?? key, name) : position,
         value: children.length === 0 && nameKey === undefined ? COLLAPSED_MARKER : "",
         children,
       };

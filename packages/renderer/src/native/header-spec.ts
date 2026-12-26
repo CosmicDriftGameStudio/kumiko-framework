@@ -49,9 +49,11 @@ export type HeaderButtonSpec = {
 };
 
 /** Ends a mode that took over the bar. */
+export const DONE_BUTTON_KEY = "done";
+
 export function doneButtonSpec(label: string, onPress: () => void): HeaderButtonSpec {
   return {
-    key: "done",
+    key: DONE_BUTTON_KEY,
     label,
     symbol: "checkmark",
     iconKey: "check",

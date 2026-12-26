@@ -170,7 +170,6 @@ export function TestMailSend({ testMail }: { readonly testMail: TestMailControls
     <>
       <Button
         variant="secondary"
-        width="full"
         disabled={testMail.pending || !testMail.availability.canSend}
         loading={testMail.pending}
         onClick={testMail.onSend}

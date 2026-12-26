@@ -1,6 +1,7 @@
 import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
 import {
+  alarmsWithPush,
   categoriesReceivedIn,
   collectedTimesText,
   collectedWhenText,
@@ -191,7 +192,7 @@ function SettingsBody({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Heading, Banner, Text } = usePrimitives();
+  const { Heading, Banner, Card, Text } = usePrimitives();
   const [scope, setScope] = useState(ALL_SCOPE);
 
   const { tenants } = data;
@@ -217,12 +218,14 @@ function SettingsBody({
   const collectedTimes = collectedTimesText(data.collectedMail.hours, locale, t);
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6 p-6">
-      <AlarmState categories={data.categories} pendingStart={pendingStart} />
+    <div className="flex max-w-3xl flex-col gap-5 p-6">
+      <AlarmState
+        categories={data.categories}
+        pendingStart={pendingStart}
+        emailBlocked={tenantsWithBlockedMail(data, tenants).length === tenants.length}
+      />
 
-      {data.audienceNoteKey !== undefined && <Text>{t(data.audienceNoteKey)}</Text>}
-
-      {data.categories.length > 0 && (
+      {data.categories.length > 0 && alarmsWithPush(data.categories).length === 0 && (
         <IntroText appHasInbox={appHasInbox} appHasPush={appHasPush} />
       )}
 
@@ -252,6 +255,14 @@ function SettingsBody({
         collectedTimes={collectedTimes}
         onSave={save}
       />
+      {data.audienceNoteKey !== undefined && (
+        <Card
+          options={{ radius: "lg", headerLayout: "inline" }}
+          slots={{ title: t("delivery.settings.audienceTitle") }}
+        >
+          <Text variant="muted">{t(data.audienceNoteKey)}</Text>
+        </Card>
+      )}
       <QuietHoursSection data={data} refetch={refetch} />
       {data.always.length > 0 && <AlwaysSection always={data.always} />}
       {DevicesSummary !== undefined && <DevicesSummary />}

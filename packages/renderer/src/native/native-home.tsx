@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   type ReactNode,
   useCallback,
   useContext,
@@ -140,10 +141,10 @@ function useScrollReveal() {
 /** Android: the start page's floating "new" button over the scrolling menu; iOS has the plus in its bar. */
 function HomeFrame({
   createButton,
-  scrolled,
+  compactCreate,
   children,
 }: {
-  readonly scrolled: boolean;
+  readonly compactCreate: boolean;
   readonly createButton: HeaderButtonSpec | undefined;
   readonly children: ReactNode;
 }): ReactNode {
@@ -155,7 +156,7 @@ function HomeFrame({
         <NativeFab
           label={createButton.label}
           targets={createFabTargetsOf(createButton)}
-          compact={scrolled}
+          compact={compactCreate}
         />
       )}
     </View>
@@ -256,6 +257,19 @@ function useAccountLast(inSidebar: boolean): boolean {
   return useNativeTheme().brandLook === true && !inSidebar;
 }
 
+function HomeSearchOutcome({
+  nothingFound,
+  ...results
+}: ComponentProps<typeof SearchResults> & { readonly nothingFound: boolean }): ReactNode {
+  const t = useTranslation();
+  return (
+    <>
+      <SearchResults {...results} />
+      {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
+    </>
+  );
+}
+
 export function HomeList({
   nodes,
   features,
@@ -297,7 +311,6 @@ export function HomeList({
     [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
   );
   const { pending, hits } = useCrossListSearch(lists, query);
-  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
   // In the sidebar the search sits on top (stacked), so no capsule floats over the list.
   const searchInset = useSearchCapsuleContentInset(!searchInList && !inSidebar);
   // A search still finds menu entries.
@@ -313,7 +326,11 @@ export function HomeList({
       <ScreenRefreshContext value={refresh.registry}>
         <SidebarLookContext value={inSidebar}>
           <RevealRowContext value={revealRow}>
-            <HomeFrame createButton={createButton} scrolled={scrolled}>
+            <HomeFrame
+              createButton={createButton}
+              // Above a bottom bar the labelled button would cover the figures of the dashboard's rows.
+              compactCreate={scrolled || (menuInBar && homeDashboard !== undefined)}
+            >
               <ScrollView
                 ref={scrollRef}
                 scrollEventThrottle={16}
@@ -350,10 +367,12 @@ export function HomeList({
                     sidebar={sidebar}
                   />
                   {searching ? (
-                    <SearchResults hits={hits} features={features} onOpen={openTarget} />
-                  ) : null}
-                  {nothingFound ? (
-                    <SearchEmpty label={t("kumiko.native.home.searchEmpty")} />
+                    <HomeSearchOutcome
+                      hits={hits}
+                      features={features}
+                      onOpen={openTarget}
+                      nothingFound={!pending && hits.length === 0 && groups.length === 0}
+                    />
                   ) : null}
                   {accountLast && !searching && !menuHidden ? accountRow : null}
                   <View style={home.bottom} />

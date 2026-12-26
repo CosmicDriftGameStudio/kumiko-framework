@@ -391,4 +391,15 @@ describe("NativeFormSheet in the system header", () => {
     view.rerender(formSheet({ onDone, doneDisabled: true }));
     expect(screen.getByTestId("sheet-done").getAttribute("aria-disabled")).toBe("true");
   });
+
+  test("on Android the drawn header alone holds the done button", () => {
+    const original = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    try {
+      render(formSheet({}));
+      expect(screen.queryByTestId("sheet-done")).toBeNull();
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
+    }
+  });
 });

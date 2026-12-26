@@ -5,6 +5,7 @@ import { useTranslation } from "../i18n.tsx";
 import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import {
   CREATE_BUTTON_KEY,
+  DONE_BUTTON_KEY,
   type HeaderButtonSpec,
   type HeaderCollapseSpec,
   type HeaderMenuEntrySpec,
@@ -19,6 +20,7 @@ import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { titleLines } from "./title-lines.ts";
 
 const MAIN_KEY = "main";
 const EDIT_KEY = "edit";
@@ -51,6 +53,8 @@ const barStyles = createThemedStyles((colors) =>
       alignItems: "center",
       justifyContent: "center",
     },
+    // Puts a form's arrow and title where the system draws them on the other pages.
+    leave: { marginLeft: -12, marginRight: 4 },
     dim: { opacity: 0.4 },
     actions: { flexDirection: "row", alignItems: "center" },
     besideSystemIcons: { transform: [{ translateY: SYSTEM_ICON_OFFSET }] },
@@ -268,7 +272,7 @@ function LeaveButton({ onPress }: { readonly onPress: () => void }): ReactNode {
       testID="bar-back"
       accessibilityLabel={t("kumiko.actions.back")}
       onPress={onPress}
-      style={styles.icon}
+      style={[styles.icon, styles.leave]}
     >
       <ControlSymbol name="arrow-left" size={ICON_SIZE} color={theme.foreground} />
     </Pressable>
@@ -283,11 +287,18 @@ function BesideSystemIcons({ children }: { readonly children: ReactNode }): Reac
 
 const beside = (node: ReactNode): ReactNode => <BesideSystemIcons>{node}</BesideSystemIcons>;
 
-/** A page's title in the bar; two lines before it is cut. */
+/** A page's title in the bar; it wraps between words only, a single long word shrinks instead. */
 function BarTitle({ children }: { readonly children: string }): ReactNode {
   const styles = useThemedStyles(barStyles);
   return (
-    <Text role="heading" testID="bar-title" numberOfLines={2} style={styles.barTitle}>
+    <Text
+      role="heading"
+      testID="bar-title"
+      numberOfLines={titleLines(children)}
+      adjustsFontSizeToFit
+      minimumFontScale={0.8}
+      style={styles.barTitle}
+    >
       {children}
     </Text>
   );
@@ -417,6 +428,9 @@ export function androidBarOptionsOf(
   const buttons = spec.buttons ?? [];
   const main = buttons.find((button) => button.key === MAIN_KEY);
   const edit = buttons.find((button) => button.key === EDIT_KEY);
+  // Ends a mode of the page, so the back arrow stays next to it.
+  const done = buttons.find((button) => button.key === DONE_BUTTON_KEY);
+  const filled = main ?? done;
   return {
     ...barFill,
     headerBackVisible: latest.hideBack === true ? false : undefined,
@@ -427,8 +441,9 @@ export function androidBarOptionsOf(
     headerLeft:
       main === undefined ? undefined : () => beside(<LeaveButton onPress={latest.closeLatest} />),
     headerRight:
-      main !== undefined
-        ? () => beside(<BarMainButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />)
+      filled !== undefined
+        ? () =>
+            beside(<BarMainButton button={filled} onPress={() => latest.pressLatest(filled.key)} />)
         : edit !== undefined
           ? () => beside(<EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />)
           : buttons.some((button) => button.menu !== undefined || isDrawnInBar(button))

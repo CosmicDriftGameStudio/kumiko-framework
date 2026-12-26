@@ -54,7 +54,7 @@
     "packages/document-designer/src/web/layout-editor-paper.tsx": 3,
     "packages/document-designer/src/web/layout-rails.tsx": 1,
     "packages/document-designer/src/web/layout-usage-section.tsx": 1,
-    "packages/document-designer/src/web/mail-edit-center.tsx": 4,
+    "packages/document-designer/src/web/mail-edit-center.tsx": 3,
     "packages/document-designer/src/web/mail-missing-locale.tsx": 1,
     "packages/document-designer/src/web/mail-preview-renderer.tsx": 7,
     "packages/document-designer/src/web/mail-preview-side.tsx": 1,

@@ -34,7 +34,7 @@ function scopeTable(input: TokensInput): string {
   const rows = input.model.scopes.flatMap((scope) =>
     (scope.hasWriteLevel ? (["read", "write"] as const) : (["read"] as const)).map((grant) => [
       scope.label[locale] ?? scope.domain,
-      `${texts.text[`level.${grant}`]} (${codeSpan(`${scope.domain}:${grant}`)})`,
+      `${texts.text[`level.${grant}`]} ${codeSpan(`${scope.domain}:${grant}`)}`,
       scope.handlers
         .filter((handler) => handler.grant === grant)
         .map((handler) => titles.get(handler.qn) ?? handler.qn)
@@ -95,7 +95,9 @@ export function renderTokens(input: TokensInput): RenderedPage {
   page.section(ids.use, text["tokens.use.heading"]);
   page.add(
     text["tokens.use.body"],
-    ...(example === undefined ? [] : [fenced("bash", curlExample(example, baseUrl))]),
+    ...(example === undefined
+      ? []
+      : [`**${text["reference.exampleRequest"]}**`, fenced("bash", curlExample(example, baseUrl))]),
     addressNote(texts, baseUrl),
   );
   page.section(ids.scopes, text["tokens.scopes.heading"]);

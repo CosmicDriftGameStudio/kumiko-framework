@@ -387,8 +387,8 @@ export type MultiSelectFieldDef<TOptions extends readonly string[] = readonly st
   readonly access?: FieldAccess;
   /** Default: combobox dropdown. `"checkboxes"`: every option visible, with a select-all toggle.
    *  `"chips"`: toggle chips. `"count"`: read-only number of held values, for an id list handed in by a
-   *  `ListBulkFormAction` (no `options` needed). `"grouped"`: searchable checklist of groups, for
-   *  `optionsQuery` rows that name their group in `parent`; a group ticks and clears with its members. */
+   *  `ListBulkFormAction` (no `options` needed). `"grouped"`: searchable checklist for `optionsQuery`
+   *  rows naming their group in `parent` (a group ticks its members); the web heads rows by `group`, not `description`. */
   readonly display?: "checkboxes" | "chips" | "dropdown" | "count" | "grouped";
   /** Renderer metadata: column count for the `"checkboxes"` grid at the widest
    *  breakpoint; narrow viewports always collapse to one column. Omitted =
@@ -405,8 +405,8 @@ export type MultiSelectFieldDef<TOptions extends readonly string[] = readonly st
    *  enforce the same rule, the renderer only mirrors it. Called with an empty payload. */
   readonly optionsAvailabilityQuery?: string;
   /** Options from a query handler instead of static `options` (rows `{ value, label, description?,
-   *  disabled?, hint?, parent? }`; `default` is ignored, `aside` only takes effect on select, `parent` only on
-   *  `display: "grouped"`). Only on actionForm/configEdit screen fields with `options: []`; entity
+   *  disabled?, hint?, parent?, group? }`; `default` is ignored, `aside` only takes effect on select, `parent`
+   *  only on `display: "grouped"`). Only on actionForm/configEdit screen fields with `options: []`; entity
    *  fields reject it at boot because the stored values would not be checked against the result.
    *  The write handler must check every submitted value against the same source itself. */
   readonly optionsQuery?: string;

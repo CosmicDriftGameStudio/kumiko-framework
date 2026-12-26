@@ -62,21 +62,35 @@ export function PlanGate({
     : null;
 
   return (
-    <Card testId={testId}>
-      <div className="flex flex-col items-start gap-2">
-        <Heading>{t("billing-foundation.gate.title", { feature: title })}</Heading>
-        <Text>{description}</Text>
-        <Text testId={`${testId}-current`}>
-          {t("billing-foundation.gate.current", { plan: t(offer.currentTierLabelKey) })}
-        </Text>
-        <Text testId={`${testId}-required`}>
-          {priceText === null
-            ? t("billing-foundation.gate.required", { plan })
-            : t("billing-foundation.gate.requiredWithPrice", { plan, price: priceText })}
-        </Text>
-        {priceText !== null && offer.priceNoteKey !== undefined && (
-          <Text variant="muted">{t(offer.priceNoteKey)}</Text>
-        )}
+    <Card testId={testId} className="bg-muted/40">
+      <div className="flex flex-col items-start gap-4">
+        <div className="flex flex-col gap-1">
+          <Heading variant="group">{title}</Heading>
+          <Text>{description}</Text>
+        </div>
+        <Card options={{ flat: true, padded: false, radius: "lg" }} className="w-full">
+          <div className="flex flex-col divide-y sm:flex-row sm:divide-x sm:divide-y-0">
+            <div className="flex flex-1 flex-col gap-1 p-4">
+              <Text variant="muted">{t("billing-foundation.gate.current")}</Text>
+              <Text>
+                <strong className="font-semibold">{t(offer.currentTierLabelKey)}</strong>
+              </Text>
+            </div>
+            <div className="flex flex-col gap-1 p-4 sm:flex-[2]">
+              <Text variant="muted">{t("billing-foundation.gate.required")}</Text>
+              <Text>
+                <strong className="font-semibold">
+                  {priceText === null
+                    ? plan
+                    : t("billing-foundation.gate.requiredWithPrice", { plan, price: priceText })}
+                </strong>
+              </Text>
+              {priceText !== null && offer.priceNoteKey !== undefined && (
+                <Text variant="muted">{t(offer.priceNoteKey)}</Text>
+              )}
+            </div>
+          </div>
+        </Card>
         {offer.canPurchase ? (
           <Button
             onClick={() => nav.navigate({ screenId: billingScreenId })}

@@ -31,7 +31,8 @@ export function curlExample(handler: ApiDocsHandler, baseUrl: string): string {
     2,
   );
   return [
-    `curl -X POST ${baseUrl}${endpointOf(handler)} \\`,
+    "curl -X POST \\",
+    `  ${baseUrl}${endpointOf(handler)} \\`,
     `  -H "Authorization: Bearer $API_TOKEN" \\`,
     `  -H "Content-Type: application/json" \\`,
     `  -d ${shellSingleQuoted(body)}`,

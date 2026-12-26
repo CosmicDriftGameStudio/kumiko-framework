@@ -1,3 +1,4 @@
+export { type HelpdeskClientOptions, helpdeskClient } from "./client-plugin.ts";
 export {
   HELPDESK_ADMIN_KINDS,
   HELPDESK_CLIENT_PATH,
@@ -28,3 +29,4 @@ export {
   type HelpdeskSource,
   type HelpdeskStatus,
 } from "./constants.ts";
+export { ReportPageScreen } from "./report-page-screen.tsx";

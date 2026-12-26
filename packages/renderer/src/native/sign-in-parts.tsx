@@ -97,6 +97,8 @@ export const signInStyles = StyleSheet.create({
   },
   error: { flexShrink: 1, fontSize: 14, lineHeight: 20 },
   errorRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  errorBlock: { gap: 8 },
+  errorAction: { alignSelf: "flex-start" },
   revealBox: { justifyContent: "center" },
   revealInput: { paddingRight: 48 },
   reveal: { position: "absolute", right: 12 },
@@ -205,6 +207,8 @@ type SignInFrameProps = {
   readonly title: string;
   readonly notice?: { readonly testId: string; readonly text: ReactNode } | undefined;
   readonly error: string | undefined;
+  /** A way out of the error, directly under it. */
+  readonly errorAction?: SignInAction | undefined;
   readonly back?: SignInAction | undefined;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
@@ -256,8 +260,9 @@ export function useIsSystemSignIn(): boolean {
 export function FrameMessages({
   notice,
   error,
+  errorAction,
   noticeStyle,
-}: Pick<SignInFrameProps, "notice" | "error"> & {
+}: Pick<SignInFrameProps, "notice" | "error" | "errorAction"> & {
   readonly noticeStyle: StyleProp<TextStyle>;
 }): ReactNode {
   const colors = useNativeTheme();
@@ -269,15 +274,20 @@ export function FrameMessages({
         </Text>
       )}
       {error === undefined ? null : (
-        <View style={signInStyles.errorRow}>
-          <ControlSymbol name="alert-circle-fill" size={18} color={colors.destructive} />
-          <Text
-            style={inkStyle(colors, colors.destructive, signInStyles.error)}
-            testID="login-error"
-            accessibilityRole="alert"
-          >
-            {error}
-          </Text>
+        <View style={signInStyles.errorBlock}>
+          <View style={signInStyles.errorRow}>
+            <ControlSymbol name="alert-circle-fill" size={18} color={colors.destructive} />
+            <Text
+              style={inkStyle(colors, colors.destructive, signInStyles.error)}
+              testID="login-error"
+              accessibilityRole="alert"
+            >
+              {error}
+            </Text>
+          </View>
+          {errorAction === undefined ? null : (
+            <InlineLink {...errorAction} style={signInStyles.errorAction} />
+          )}
         </View>
       )}
     </>
@@ -289,8 +299,9 @@ export function BrandedCard({
   title,
   notice,
   error,
+  errorAction,
   children,
-}: Pick<SignInFrameProps, "title" | "notice" | "error" | "children">): ReactNode {
+}: Pick<SignInFrameProps, "title" | "notice" | "error" | "errorAction" | "children">): ReactNode {
   const colors = useNativeTheme();
   // A screen header that owns the title already says it.
   const titledByHeader = useContext(ScreenHeaderContext)?.setTitle !== undefined;
@@ -316,7 +327,12 @@ export function BrandedCard({
           {title}
         </Text>
       )}
-      <FrameMessages notice={notice} error={error} noticeStyle={brandedStyles.cardText} />
+      <FrameMessages
+        notice={notice}
+        error={error}
+        errorAction={errorAction}
+        noticeStyle={brandedStyles.cardText}
+      />
       {children}
     </View>
   );
@@ -352,6 +368,7 @@ function BrandedSignInFrame({
   title,
   notice,
   error,
+  errorAction,
   back,
   footer,
   children,
@@ -392,7 +409,7 @@ function BrandedSignInFrame({
           {look.brand}
         </View>
       )}
-      <BrandedCard title={title} notice={notice} error={error}>
+      <BrandedCard title={title} notice={notice} error={error} errorAction={errorAction}>
         {children}
       </BrandedCard>
       {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
@@ -452,7 +469,7 @@ export function SignInFrame(props: SignInFrameProps): ReactNode {
   const insets = useSafeAreaInsets();
   const look = useContext(SignInBrandContext);
   if (look !== undefined) return <BrandedSignInFrame look={look} {...props} />;
-  const { title, notice, error, back, footer, children } = props;
+  const { title, notice, error, errorAction, back, footer, children } = props;
   const android = Platform.OS === "android";
   return (
     <View style={[signInStyles.pageBackdrop, { backgroundColor: colors.background }]}>
@@ -481,7 +498,12 @@ export function SignInFrame(props: SignInFrameProps): ReactNode {
         >
           {title}
         </Text>
-        <FrameMessages notice={notice} error={error} noticeStyle={signInStyles.notice} />
+        <FrameMessages
+          notice={notice}
+          error={error}
+          errorAction={errorAction}
+          noticeStyle={signInStyles.notice}
+        />
         {children}
         {footer}
       </ScrollView>
@@ -758,6 +780,8 @@ export function SubmitButton({
       role="button"
       testID={testId}
       disabled={inert}
+      // Android rewrites a view's spoken text reliably only with a label; else "busy" can stick.
+      accessibilityLabel={label}
       accessibilityState={{ disabled: inert, busy }}
       onPress={branded && disabled ? () => setPressedTooEarly(true) : onPress}
       style={look.box}
@@ -820,25 +844,42 @@ export function LinkButton({
   );
 }
 
-/** A line of text with a link at its end, e.g. "No account yet? Sign up". */
-export function PromptLink({
+/** A link in the text flow, without the padding of a link button. */
+function InlineLink({
   testId,
-  prompt,
   label,
   onPress,
-}: SignInAction & { readonly prompt: string }): ReactNode {
+  style,
+}: SignInAction & { readonly style?: StyleProp<ViewStyle> }): ReactNode {
   const colors = useNativeTheme();
   const linkStyle = isSystemLook(colors)
     ? brandedStyles.promptLinkSystem
     : brandedStyles.promptLink;
   return (
+    <Pressable
+      role="button"
+      testID={testId}
+      hitSlop={LINK_HIT_SLOP}
+      onPress={onPress}
+      style={style}
+    >
+      <Text style={inkStyle(colors, colors.primary, linkStyle)}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A line of text with a link at its end, e.g. "No account yet? Sign up". */
+export function PromptLink({
+  prompt,
+  ...link
+}: SignInAction & { readonly prompt: string }): ReactNode {
+  const colors = useNativeTheme();
+  return (
     <View style={brandedStyles.promptRow}>
       <Text style={inkStyle(colors, colors.mutedForeground, brandedStyles.labelAction)}>
         {`${prompt} `}
       </Text>
-      <Pressable role="button" testID={testId} hitSlop={LINK_HIT_SLOP} onPress={onPress}>
-        <Text style={inkStyle(colors, colors.primary, linkStyle)}>{label}</Text>
-      </Pressable>
+      <InlineLink {...link} />
     </View>
   );
 }

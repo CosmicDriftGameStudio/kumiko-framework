@@ -2,6 +2,7 @@
 export const overviewSectionIds = {
   need: "what-you-need",
   firstCall: "first-call",
+  closing: "all-together",
   failures: "when-a-call-fails",
 } as const;
 

@@ -358,6 +358,27 @@ export const DocumentTextSize = Extension.create({
   },
 });
 
+// Only "danger" exists: the value in a mail that names what went wrong.
+export const DocumentTextTone = Extension.create({
+  name: "documentTextTone",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph"],
+        attributes: {
+          textTone: {
+            default: null,
+            parseHTML: (element) =>
+              element.getAttribute("data-tone") === "danger" ? "danger" : null,
+            renderHTML: (attributes) =>
+              attributes["textTone"] === "danger" ? { "data-tone": "danger" } : {},
+          },
+        },
+      },
+    ];
+  },
+});
+
 // A block shown only when the named variable has a value (data-if, the
 // conditional counterpart of data-each). Table rows qualify so an invoice can
 // drop a discount line; tiptap merges the attribute into paragraph, heading
@@ -426,6 +447,7 @@ export const documentExtensions: Extensions = [
   DocumentImages,
   DocumentTextAlign,
   DocumentTextSize,
+  DocumentTextTone,
   DocumentCondition,
   DocumentTextStyleMark,
   DocumentBlockStyleAttributes,

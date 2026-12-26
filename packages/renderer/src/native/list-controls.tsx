@@ -55,6 +55,9 @@ const controlStyles = createThemedStyles((colors) => {
       borderRadius: system ? 999 : 8,
       borderWidth: system ? 0 : 1,
       borderColor: colors.borderStrong,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
       ...(system ? { backgroundColor: colors.secondary } : {}),
     },
     chipOn: system
@@ -63,9 +66,6 @@ const controlStyles = createThemedStyles((colors) => {
     chipScrollPage: { marginHorizontal: 0 },
     chipRowPage: { paddingVertical: 8, paddingHorizontal: PAGE_INSET },
     chipPageOn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
       backgroundColor: colors.secondaryContainer,
       borderColor: colors.secondaryContainer,
     },
@@ -116,6 +116,7 @@ function DrawnChips({
 }): ReactNode {
   const styles = useThemedStyles(controlStyles);
   const theme = useNativeTheme();
+  const system = isSystemLook(theme);
   return (
     <ScrollView
       horizontal
@@ -132,6 +133,7 @@ function DrawnChips({
               key={chip.id}
               role="button"
               aria-pressed={on}
+              aria-selected={on}
               testID={`list-filter-chip-${facet.field}-${chip.id}`}
               onPress={() =>
                 props.onFilterChange?.(facet.field, valuesAfterChipTap(facet, chip, pressed))
@@ -142,8 +144,12 @@ function DrawnChips({
                 tonal ? styles.chipPageOn : undefined,
               ]}
             >
-              {tonal ? (
-                <ControlSymbol name="check" size={14} color={theme.onSecondaryContainer} />
+              {on && !system ? (
+                <ControlSymbol
+                  name="check"
+                  size={14}
+                  color={onPage ? theme.onSecondaryContainer : theme.primaryForeground}
+                />
               ) : null}
               <Text
                 style={[

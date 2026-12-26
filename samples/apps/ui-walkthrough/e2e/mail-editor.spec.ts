@@ -26,9 +26,11 @@ function editorTitle(page: Page): Locator {
 // text; a click on that fallback can put the caret inside a placeholder token.
 // It also remounts once when the validation result delivers the placeholder
 // labels, which would drop the keystrokes typed meanwhile: the placeholder
-// rail lists the variables only after that result arrived.
+// rail lists the variables only after that result arrived. The first preview remounts it once more,
+// because the chips then show the example values.
 async function appendToSubject(page: Page, text: string): Promise<void> {
   await expect(page.locator('[data-testid^="mail-placeholder-"]').first()).toBeAttached();
+  await expect(page.getByTestId("mail-preview-iframe")).toBeAttached();
   const subject = page.locator("#mail-subject[contenteditable='true']");
   await expect(subject).toBeVisible();
   await subject.click();
@@ -127,7 +129,8 @@ test("switching the language with unsaved changes asks first and keeps the input
   await appendToSubject(page, " (geprüft)");
   const subject = page.locator("#mail-subject");
 
-  await page.getByTestId("mail-locale-switch").getByText("en", { exact: true }).click();
+  await page.getByTestId("combobox-mail-locale").click();
+  await page.getByTestId("combobox-mail-locale-option-en").click();
   const dialog = page.getByTestId("mail-leave-dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
@@ -135,7 +138,7 @@ test("switching the language with unsaved changes asks first and keeps the input
   await expect(subject).toContainText("(geprüft)");
 });
 
-test("the rail and the paper name placeholders by their translated labels, the button shows its chip", async ({
+test("the rail names placeholders by their translated labels, the text shows the example value", async ({
   page,
 }) => {
   await loginAs(page, TENANT_ADMIN_EMAIL, TENANT_ADMIN_PASSWORD);
@@ -151,7 +154,7 @@ test("the rail and the paper name placeholders by their translated labels, the b
   await expect(railRow.locator("[title='invoiceNumber']")).toHaveCount(1);
 
   const button = page.locator(".ProseMirror a[data-button]").first();
-  const chip = button.locator("span", { hasText: "Rechnungsnummer" }).first();
+  const chip = button.locator("span", { hasText: "RE-2026-0142" }).first();
   await expect(chip).toBeVisible();
   const contrast = await chip.evaluate((element) => {
     const anchor = element.closest("a");

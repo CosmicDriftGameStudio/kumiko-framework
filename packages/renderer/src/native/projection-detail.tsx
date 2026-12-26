@@ -15,7 +15,7 @@ import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { DetailChartSection, DetailStepListSection } from "./detail-data-section.tsx";
 import { DetailExtensionSection } from "./detail-extension-section.tsx";
-import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
+import { DetailInlineList, isInlineList, RelatedRowsPage } from "./detail-inline-list.tsx";
 import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-card.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
@@ -320,7 +320,10 @@ function sectionBlocksOf(
     if (section.kind === "extension") {
       return <DetailExtensionSection key={key} section={section} model={model} record={record} />;
     }
-    if (section.kind === "relatedList" && isInlineList(section)) {
+    if (
+      section.kind === "relatedList" &&
+      isInlineList(section, model.counts[relatedListKeyOf(section)])
+    ) {
       return <DetailInlineList key={key} section={section} model={model} record={record} />;
     }
     if (section.kind === "chart") {
@@ -358,8 +361,9 @@ function sectionRowsOf(
   open: ((target: DetailSectionTarget) => void) | undefined,
 ): readonly SectionRowModel[] {
   return model.sections.flatMap((section): SectionRowModel[] => {
-    if (section.kind !== "relatedList" || isInlineList(section)) return [];
+    if (section.kind !== "relatedList") return [];
     const key = relatedListKeyOf(section);
+    if (isInlineList(section, model.counts[key])) return [];
     return [
       {
         key,
@@ -548,18 +552,20 @@ function SectionPage({
       )}
       <ScreenTitleContext value="">
         <PrimitivesProvider value={{ ...primitives, Section: FillSection }}>
-          <RelatedListSection
-            section={section}
-            parentId={parentId}
-            record={record}
-            featureName={featureName}
-            translate={model.translate}
-            omitTitle
-            onAfterWrite={model.reload}
-            refreshToken={model.reloadNonce}
-            onOpenDrawer={model.openDrawer}
-            {...(actions !== undefined && { actions })}
-          />
+          <RelatedRowsPage section={section}>
+            <RelatedListSection
+              section={section}
+              parentId={parentId}
+              record={record}
+              featureName={featureName}
+              translate={model.translate}
+              omitTitle
+              onAfterWrite={model.reload}
+              refreshToken={model.reloadNonce}
+              onOpenDrawer={model.openDrawer}
+              {...(actions !== undefined && { actions })}
+            />
+          </RelatedRowsPage>
         </PrimitivesProvider>
       </ScreenTitleContext>
     </>

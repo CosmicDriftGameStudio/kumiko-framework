@@ -50,12 +50,16 @@ beforeEach(() => {
   };
 });
 
+function columnText(column: "current" | "required"): string | null | undefined {
+  return screen.getByText(`billing-foundation.gate.${column}`).parentElement?.textContent;
+}
+
 describe("PlanGate", () => {
   test("names both plans and the price, and leads a buyer to the plans", () => {
     renderGate();
-    expect(screen.getByTestId("plan-gate-current").textContent).toContain("plan.free");
-    expect(screen.getByTestId("plan-gate-required").textContent).toContain("plan.pro|");
-    expect(screen.getByTestId("plan-gate-required").textContent).toContain("9.00");
+    expect(columnText("current")).toContain("plan.free");
+    expect(columnText("required")).toContain("plan.pro|");
+    expect(columnText("required")).toContain("9.00");
     fireEvent.click(screen.getByTestId("plan-gate-view"));
     expect(navigate).toHaveBeenCalledWith({ screenId: "billing-plans" });
   });
@@ -72,8 +76,6 @@ describe("PlanGate", () => {
   test("shows no price the provider did not report", () => {
     offer = { ...offer, plans: [{ tier: "pro", labelKey: "plan.pro", price: null }] };
     renderGate();
-    expect(screen.getByTestId("plan-gate-required").textContent).toBe(
-      "billing-foundation.gate.required|plan.pro",
-    );
+    expect(columnText("required")).toBe("billing-foundation.gate.requiredplan.pro");
   });
 });

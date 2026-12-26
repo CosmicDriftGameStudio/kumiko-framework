@@ -3,8 +3,13 @@ import type { MailEditorBodyProps } from "./mail-editor-logic.ts";
 import { previewPayload } from "./mail-editor-logic.ts";
 import type { MailEditorModel } from "./mail-editor-model.ts";
 import { MailPreviewMode } from "./mail-preview.tsx";
+import type { PickedValues } from "./mail-types.ts";
 
-export function renderMailPreview(props: MailEditorBodyProps, m: MailEditorModel): ReactNode {
+export function renderMailPreview(
+  props: MailEditorBodyProps,
+  m: MailEditorModel,
+  onSamples: (samples: PickedValues) => void,
+): ReactNode {
   const { ui, services } = m;
   const { testMail } = services;
   return (
@@ -19,6 +24,7 @@ export function renderMailPreview(props: MailEditorBodyProps, m: MailEditorModel
       })}
       picked={m.picked}
       onPick={m.setPicked}
+      onSamples={onSamples}
       validation={m.validation}
       slug={props.slug}
       locale={props.locale}

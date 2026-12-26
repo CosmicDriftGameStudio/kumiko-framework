@@ -16,7 +16,7 @@ export {
   UserDataRightsScreens,
 } from "./constants.ts";
 export { defaultTranslations } from "./default-translations.ts";
-export { formatDate } from "./privacy-center-screen.tsx";
+export { formatDate, PrivacyCenterScreen } from "./privacy-center-screen.tsx";
 export { makePublicDeletionGate, type PublicDeletionRoutes } from "./public-deletion-gate.tsx";
 export type { RequestAccountDeletionScreenProps } from "./request-deletion-screen.tsx";
 export { RequestAccountDeletionScreen } from "./request-deletion-screen.tsx";

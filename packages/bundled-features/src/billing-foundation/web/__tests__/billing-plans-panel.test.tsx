@@ -8,7 +8,7 @@ import {
 import type { DispatcherError, WriteResult } from "@cosmicdrift/kumiko-renderer/headless";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type {
   BillingPlansResult,
@@ -195,6 +195,14 @@ function show(overrides: Partial<BillingPlansResult> = {}): void {
   renderPanel();
 }
 
+function planCard(name: string): HTMLElement {
+  return screen.getByRole("article", { name });
+}
+
+function queryPlanCard(name: string): HTMLElement | null {
+  return screen.queryByRole("article", { name });
+}
+
 function currentPlan(): BillingPlanView {
   return plan({ isCurrent: true, action: BillingPlanActions.current });
 }
@@ -229,12 +237,12 @@ function summaryText(testId: string): string {
 }
 
 describe("BillingPlansPanel — price note", () => {
-  test("renders the translated note under the price of every card with priceNoteKey", () => {
+  test("renders the translated note once under the plans with priceNoteKey", () => {
     show({
       priceNoteKey: "app.plans.priceNote",
       plans: [plan(), plan({ tier: "team", labelKey: "plan.team.label" })],
     });
-    expect(screen.getAllByText("app.plans.priceNote")).toHaveLength(2);
+    expect(screen.getAllByText("app.plans.priceNote")).toHaveLength(1);
   });
 
   test("renders no note without priceNoteKey", () => {
@@ -285,8 +293,8 @@ describe("BillingPlansPanel — contact card", () => {
 
   test("renders as the last card without a price row, with benefits and a link", () => {
     show({ contact });
-    const grid = screen.getByTestId("billing-plans-grid");
-    expect(grid.lastElementChild).toBe(screen.getByTestId("billing-plan-card-contact"));
+    const card = planCard("plan.enterprise.label");
+    expect(card.parentElement?.lastElementChild).toBe(card);
     expect(screen.queryByTestId("billing-plan-card-contact-price-unavailable")).toBeNull();
     screen.getByText("plan.enterprise.benefit");
     const link = screen.getByTestId("billing-plan-card-contact-cta");
@@ -307,7 +315,7 @@ describe("BillingPlansPanel — contact card", () => {
     ["billing is disabled", { enabled: false }],
   ])("stays visible when %s", (_name, overrides) => {
     show({ contact, ...overrides });
-    screen.getByTestId("billing-plan-card-contact");
+    planCard("plan.enterprise.label");
   });
 
   test.each<[string, Partial<BillingPlansResult>]>([
@@ -315,7 +323,7 @@ describe("BillingPlansPanel — contact card", () => {
     ["for an unsafe href", { contact: { ...contact, href: "javascript:alert(1)" } }],
   ])("renders no card %s", (_name, overrides) => {
     show(overrides);
-    expect(screen.queryByTestId("billing-plan-card-contact")).toBeNull();
+    expect(queryPlanCard("plan.enterprise.label")).toBeNull();
   });
 });
 
@@ -336,9 +344,9 @@ describe("BillingPlansPanel", () => {
     screen.getByText("billing-foundation.errors.unexpected");
   });
 
-  test("renders one PlanCard per catalog plan with its price and benefits", () => {
+  test("renders one column per catalog plan with its price and benefits", () => {
     show();
-    screen.getByTestId("billing-plan-card-pro");
+    planCard("plan.pro.label");
     screen.getByText("$9.99");
   });
 
@@ -348,15 +356,15 @@ describe("BillingPlansPanel", () => {
       plans: [plan({ action: BillingPlanActions.unavailable, price: null })],
     });
     screen.getByTestId("billing-plans-panel-disabled");
-    screen.getByTestId("billing-plan-card-current");
+    planCard("plan.free.label");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
   test("billing disabled, current tier in the catalog: its card has no price row", () => {
     show({ enabled: false, plans: [{ ...currentPlan(), price: null }] });
     screen.getByTestId("billing-plans-panel-disabled");
-    screen.getByTestId("billing-plan-card-pro");
-    expect(screen.queryByTestId("billing-plan-card-current")).toBeNull();
+    planCard("plan.pro.label");
+    expect(queryPlanCard("plan.free.label")).toBeNull();
     expect(screen.queryByText("Price not available")).toBeNull();
   });
 
@@ -365,8 +373,8 @@ describe("BillingPlansPanel", () => {
       currentTier: { tier: "free", labelKey: "plan.free.label", benefits: [] },
       plans: [plan({ tier: "pro", isCurrent: false, action: BillingPlanActions.checkout })],
     });
-    screen.getByTestId("billing-plan-card-current");
-    screen.getByTestId("billing-plan-card-pro");
+    planCard("plan.free.label");
+    planCard("plan.pro.label");
   });
 
   test("canPurchase=false renders the purchaseNotAllowed banner and no cta at all", () => {
@@ -475,6 +483,29 @@ describe("BillingPlansPanel", () => {
       },
     });
     screen.getByTestId("billing-subscription-next-charge");
+  });
+
+  test("ended plan names its losses from the list of the cancel panel, not from the note", () => {
+    show({
+      subscription: subscription({ terminal: true, status: "canceled" }),
+      endedNoteKey: "app:ended.note",
+      endedEffects: {
+        titleKey: "app:ended.title",
+        items: [
+          { effect: "stays", labelKey: "app:ended.page" },
+          { effect: "stops", labelKey: "app:ended.domain" },
+          { effect: "changes", labelKey: "app:ended.limits" },
+        ],
+      },
+    });
+    const box = screen.getByTestId("billing-subscription");
+    const effects = within(box).getAllByRole("listitem");
+    expect(effects.map((item) => item.textContent)).toEqual([
+      "app:ended.page",
+      "app:ended.domain",
+      "app:ended.limits",
+    ]);
+    expect(box.textContent).not.toContain("app:ended.note");
   });
 
   test("an ended subscription says so and can be booked again", () => {
@@ -733,7 +764,7 @@ describe("BillingPlansPanel — providers", () => {
 
   test("cards show the cheapest price with a prefix when the providers disagree", () => {
     showProviders();
-    const card = screen.getByTestId("billing-plan-card-pro").textContent ?? "";
+    const card = planCard("plan.pro.label").textContent ?? "";
     expect(card).toContain("billing-foundation.plans.priceFrom");
     expect(card).toContain("€9.99");
   });
@@ -741,7 +772,7 @@ describe("BillingPlansPanel — providers", () => {
   test("cards show the plain price when the providers agree", () => {
     const sameAsStripe: BillingProviderView = { ...paddleProvider, plans: stripePlans };
     show({ plans: stripePlans, providers: [stripeProvider, sameAsStripe] });
-    expect(screen.getByTestId("billing-plan-card-pro").textContent).not.toContain(
+    expect(planCard("plan.pro.label").textContent).not.toContain(
       "billing-foundation.plans.priceFrom",
     );
   });

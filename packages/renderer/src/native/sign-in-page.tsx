@@ -49,12 +49,10 @@ const PASSWORD_STEP: Step = { kind: "password" };
 /** The ways out below the sign-in button; the branded look shows the password link at its field instead. */
 function AccountPaths({
   actions,
-  locked,
   forgotPassword,
   onOpen,
 }: {
   readonly actions: SignInAccountActions;
-  readonly locked: boolean;
   readonly forgotPassword: ComponentProps<typeof LinkButton> | undefined;
   readonly onOpen: (flow: EmailRequestFlow) => void;
 }): ReactNode {
@@ -68,13 +66,6 @@ function AccountPaths({
   return (
     <>
       {!branded && forgotPassword !== undefined && <LinkButton {...forgotPassword} />}
-      {actions.unlockAccount === true && locked && (
-        <LinkButton
-          testId="login-unlock-account"
-          label={t("kumiko.native.signIn.unlockAccount")}
-          onPress={() => onOpen("unlock-account")}
-        />
-      )}
       {actions.signUp === true && !branded && <LinkButton {...signUp} />}
       {actions.signUp === true && branded && (
         <PromptLink {...signUp} prompt={t("kumiko.native.signIn.noAccount")} />
@@ -300,6 +291,15 @@ export function SignInPage({
       notice={notice === undefined ? undefined : { testId: notice.testId, text: t(notice.key) }}
       footer={<SignInLinks links={openableLinks(links)} />}
       error={error}
+      errorAction={
+        accountActions.unlockAccount === true && locked
+          ? {
+              testId: "login-unlock-account",
+              label: t("kumiko.native.signIn.unlockAccount"),
+              onPress: () => openRequest("unlock-account"),
+            }
+          : undefined
+      }
       back={
         onBack === undefined
           ? undefined
@@ -344,7 +344,6 @@ export function SignInPage({
       <ForgotPasswordCell system={systemSignIn} action={forgotPasswordAction} />
       <AccountPaths
         actions={accountActions}
-        locked={locked}
         forgotPassword={forgotPasswordAction}
         onOpen={openRequest}
       />

@@ -55,7 +55,7 @@ export function textWithLinks(
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 16 },
+  row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 10 },
   link: { paddingVertical: 8 },
   label: { fontSize: 13 },
 });

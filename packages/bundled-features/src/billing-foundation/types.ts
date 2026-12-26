@@ -479,6 +479,18 @@ export type BillingPlanBenefit = {
   readonly params?: Readonly<Record<string, string | number>>;
 };
 
+/** What happens to one thing once a paid plan has ended. */
+export type BillingEndedEffect = {
+  readonly effect: "stays" | "stops" | "changes";
+  readonly labelKey: string;
+  readonly params?: Readonly<Record<string, string | number>>;
+};
+
+export type BillingEndedEffects = {
+  readonly titleKey: string;
+  readonly items: readonly BillingEndedEffect[];
+};
+
 /** Price-less card (e.g. "Enterprise · Contact us"); `href` must be an absolute https: or mailto: URL. */
 export type BillingPlanContactCard = {
   readonly labelKey: string;
@@ -532,6 +544,9 @@ export type BillingPlanCatalog<TTier extends string = string> = {
   readonly freeTier?: string;
   /** App i18n key saying what stops and what stays once a paid plan has ended. */
   readonly endedNoteKey?: string;
+  /** The same as a list for the cancel panel, where the consequences are weighed one by one.
+   *  As a function it gets the subscribed tier, so only what that tier has is listed as lost. */
+  readonly endedEffects?: BillingEndedEffects | ((tier: string) => BillingEndedEffects);
   /** Blocks a plan whose limits the tenant's current stock exceeds: the plans query lists the
    *  reasons as `blockedReasons`, start-plan-checkout and switch-plan answer 422 `plan_does_not_fit`. */
   readonly fit?: BillingPlanFit;
@@ -767,6 +782,10 @@ export type BillingPlansResult = {
   readonly onFreeTier?: true;
   /** Present only when `catalog.endedNoteKey` is configured. */
   readonly endedNoteKey?: string;
+  /** Label of `catalog.freeTier`: the plan that applies once a subscription ended. */
+  readonly freeTierLabelKey?: string;
+  /** Present only when `catalog.endedEffects` is configured. */
+  readonly endedEffects?: BillingEndedEffects;
   /** Present when more than one provider is offered, or the single offered
    *  provider has a `providerTexts` checkout note. `plans` above are the first
    *  entry's plans. */

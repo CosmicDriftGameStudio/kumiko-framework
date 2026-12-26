@@ -138,6 +138,7 @@ function FillButton({ fill }: { readonly fill: InputFillAction }): ReactNode {
       onPress={fill.onPress}
       disabled={blocked}
       testID={fill.testId}
+      accessibilityLabel={fill.label}
       accessibilityState={{ disabled: blocked, busy: fill.busy === true }}
       style={styles.fill}
     >

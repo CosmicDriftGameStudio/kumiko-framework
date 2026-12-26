@@ -79,6 +79,20 @@ describe.each<[string, LinkScreen, string, string, string, string]>([
   });
 });
 
+test("an incomplete verification link offers a new one without signing in", async () => {
+  const server = answerWith();
+  renderWithProviders(<VerifyEmailScreen />);
+
+  fillIn(/^Email/, "alex@example.com");
+  clickButton("Send a new link");
+
+  await screen.findByText(/a new link will arrive/i);
+  expect(server).toHaveBeenCalledWith(
+    "/api/auth/request-email-verification",
+    postOf({ email: "alex@example.com" }),
+  );
+});
+
 test("a custom title also replaces the failure title of the missing-token page", () => {
   renderWithProviders(<ConfirmAccountUnlockScreen title="Unlock kaputt" />);
   screen.getByText("Unlock kaputt");

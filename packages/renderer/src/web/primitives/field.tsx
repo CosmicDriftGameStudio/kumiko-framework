@@ -180,7 +180,8 @@ function DefaultFieldBody({
   if (layout === "inline") {
     return (
       <div data-testid={testId} className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-2">
+        {/* The box stays on the first line when the label wraps. */}
+        <div className="flex items-start gap-2 [&>:first-child]:mt-px">
           <FieldLayoutContext.Provider value="inline">{children}</FieldLayoutContext.Provider>
           {labelEl}
           {labelAppendix !== undefined && labelAppendix}

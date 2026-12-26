@@ -18,7 +18,7 @@ import {
 import { proposalFieldRows } from "../lib/proposal-fields.ts";
 import { formTargetForProposal } from "../lib/screen-for-proposal.ts";
 import { translateOrFallback } from "../lib/translate.ts";
-import { inputValues, proposedFieldValues } from "../lib/turn-input-values.ts";
+import { formPrefillValues, proposedFieldValues } from "../lib/turn-input-values.ts";
 import type { AgentConsequencePreview, ProposedToolCall } from "../types.ts";
 import { useIsDockedPresentation } from "./agent-presentation.tsx";
 import { useAgentState } from "./agent-provider.tsx";
@@ -133,12 +133,14 @@ export function StepDetails({
   positions,
   forceOpen = false,
   hideToggle = false,
+  onOpenForm,
 }: {
   readonly call: ProposedToolCall;
   readonly positions: ReadonlyMap<string, number>;
   readonly forceOpen?: boolean;
   /** The caller draws its own toggle and drives the body through forceOpen. */
   readonly hideToggle?: boolean;
+  readonly onOpenForm?: () => void;
 }) {
   const t = useTranslation();
   const { Button } = usePrimitives();
@@ -171,13 +173,14 @@ export function StepDetails({
             <Button
               type="button"
               variant="link"
-              onClick={() =>
+              onClick={() => {
                 openForm(
                   formTarget.screenId,
-                  inputValues(proposedFieldValues(call.input)),
+                  formPrefillValues(proposedFieldValues(call.input)),
                   formTarget.entityId,
-                )
-              }
+                );
+                onOpenForm?.();
+              }}
               testId={`ai-agent-proposal-openform-${call.toolCallId}`}
             >
               {t("ai-agent:ui.stepOpenForm")}

@@ -158,7 +158,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.forgotPassword.firstTitle": "Establecer contraseña",
   "auth.inviteAccept.acceptButton": "Aceptar",
   "auth.inviteAccept.email": "Correo electrónico",
-  "auth.inviteAccept.goToLogin": "Ir a iniciar sesión",
   "auth.inviteAccept.intro": "Te han invitado a un espacio de trabajo.",
   "auth.inviteAccept.loggedInAs":
     "Has iniciado sesión como {email} — haz clic en 'Aceptar' para unirte.",
@@ -255,6 +254,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.emailChanged.intro":
     "tu cuenta tiene ahora otra dirección de correo. Ya no puedes iniciar sesión con esta.",
   "auth.mail.emailChanged.subject": "Tu dirección de correo ha cambiado",
+  "auth.mail.emailChanged.account": "Dirección anterior: {email}",
   "auth.mail.emailChanged.when": "Cambiado el {changedAt}.",
   "auth.mail.emailChange.button": "Usar esta dirección",
   "auth.mail.emailChange.expiry":
@@ -305,14 +305,27 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.title": "Desactivar la verificación en dos pasos",
   "auth.mfa.disable.trigger": "Desactivar la verificación en dos pasos",
   "auth.mfa.enable.acknowledge": "He guardado mis códigos de recuperación.",
+  "auth.mfa.enable.appHint":
+    "Instala una app de autenticación en tu móvil, por ejemplo Google Authenticator o 1Password. Muestra un código nuevo de seis cifras cada 30 segundos.",
+  "auth.mfa.enable.appTitle": "¿De dónde viene el código?",
   "auth.mfa.enable.code": "Código de la app de autenticación",
+  "auth.mfa.enable.connectHint":
+    "Escanea esta imagen con la app. Después introduce el código que muestra.",
+  "auth.mfa.enable.connectTitle": "Conecta tu móvil",
   "auth.mfa.enable.copyKey": "Copiar clave",
   "auth.mfa.enable.copyRecoveryCodes": "Copiar códigos de recuperación",
+  "auth.mfa.enable.done":
+    "La verificación en dos pasos está activada. A partir de ahora también necesitas el código de tu app para entrar.",
+  "auth.mfa.enable.intro": "Después, tu contraseña sola ya no bastará para entrar.",
   "auth.mfa.enable.manualEntry": "O introdúcelo manualmente:",
+  "auth.mfa.enable.noScan": "¿No puedes escanear? Escribe esta clave en la app:",
   "auth.mfa.enable.recoveryHint":
     "Guarda estos códigos en un lugar seguro. Solo se muestran esta vez y te permiten entrar si pierdes tu dispositivo.",
   "auth.mfa.enable.recoveryTitle": "Códigos de recuperación",
+  "auth.mfa.enable.saveTitle": "Guarda los códigos de recuperación y activa",
   "auth.mfa.enable.scanTitle": "Escanea el código QR",
+  "auth.mfa.enable.start": "Continuar",
+  "auth.mfa.enable.submit": "Activar",
   "auth.mfa.errors.challengeExpired": "Tu inicio de sesión ha caducado. Vuelve a iniciar sesión.",
   "auth.mfa.errors.invalidChallengeToken":
     "Tu inicio de sesión ha caducado. Vuelve a iniciar sesión.",
@@ -490,7 +503,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "billing-foundation.cancel.withdrawalHint":
     "El desistimiento solo es posible dentro del plazo legal.",
   "billing-foundation.consent.back": "Volver",
-  "billing-foundation.subscription.heading": "Tu suscripción",
+  "billing-foundation.plans.heading": "Planes",
+  "billing-foundation.subscription.freeNote":
+    "Es gratis y no tiene fecha de fin. No hay suscripción y no se cobra nada.",
+  "billing-foundation.subscription.changePlan": "Cambiar de plan",
   "billing-foundation.subscription.current": "Tienes el plan {plan}.",
   "billing-foundation.subscription.nextCharge": "El próximo cargo es de {amount} el {date}.",
   "billing-foundation.subscription.paymentMethod": "Método de pago",
@@ -503,6 +519,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "billing-foundation.subscription.view": "Ver",
   "billing-foundation.subscription.cancel": "Cancelar",
   "billing-foundation.subscription.cancelAt": "A partir del {date}",
+  "billing-foundation.subscription.cancelAtThenFree":
+    "A partir del {date}. Después se aplica el plan gratuito {plan}.",
+  "billing-foundation.subscription.keepsRunning": "Tu plan {plan} sigue activo.",
   "billing-foundation.subscription.cancellationReceived": "Recibimos tu cancelación el {date}.",
   "billing-foundation.subscription.unchangedUntilEnd":
     "Hasta entonces todo sigue igual y no se cobra nada más.",
@@ -588,14 +607,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "billing-foundation.errors.termsUnavailable":
     "Las condiciones no están disponibles temporalmente. Inténtalo de nuevo más tarde.",
   "billing-foundation.errors.unknownPrice": "Este precio no es reconocido.",
-  "billing-foundation.plans.billingDisabled":
-    "Ahora no se puede contratar. Es cosa nuestra: hemos desactivado los pagos temporalmente. Tu plan sigue activo.",
+  "billing-foundation.plans.billingDisabled": "Ahora no se puede contratar ni cambiar de plan.",
+  "billing-foundation.plans.billingDisabledReason":
+    "Es cosa nuestra: hemos desactivado los pagos temporalmente. Los demás planes volverán a aparecer aquí en cuanto se pueda contratar.",
   "billing-foundation.plans.cancelScheduled": "Tu plan {plan} termina el {date}.",
   "billing-foundation.plans.choose": "Elegir {plan}",
-  "billing-foundation.gate.title": "{feature}: no incluido en tu plan",
-  "billing-foundation.gate.current": "Tu plan: {plan}",
-  "billing-foundation.gate.required": "Necesario: {plan}",
-  "billing-foundation.gate.requiredWithPrice": "Necesario: {plan}, {price}",
+  "billing-foundation.gate.current": "Tu plan",
+  "billing-foundation.gate.required": "Necesario",
+  "billing-foundation.gate.requiredWithPrice": "{plan}, {price}",
   "billing-foundation.gate.view": "Ver el plan {plan}",
   "billing-foundation.gate.askAdmin": "Un administrador puede cambiar el plan.",
   "billing-foundation.plans.nativeHint": "Gestionas tu plan y la facturación en la web.",
@@ -615,6 +634,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "billing-foundation.plans.reactivate": "Retirar la cancelación",
   "billing-foundation.plans.subscriptionPending": "Tu cambio de plan se está procesando.",
   "billing-foundation.plans.switch": "Cambiar a {plan}",
+  "cap-overview.cards.title": "Uso",
+  "cap-overview.cards.usedOfLimit": "{used} de {limit}",
   "cap-overview.cards.unlimited": "{used} · sin límite",
   "cap-overview.cards.nativeHint": "Ves tu resumen de uso en la web.",
   "cap-overview.cards.empty": "No hay límites configurados para esta organización.",
@@ -1459,6 +1480,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.screenCrashed": "La pantalla se ha bloqueado: {message}",
   "kumiko.native.retry": "Reintentar",
   "kumiko.native.reload": "Recargar",
+  "kumiko.native.embedded-list.add": "Añadir: {column}",
+  "kumiko.native.embedded-list.remove": "Eliminar",
   "kumiko.native.loading": "Cargando la aplicación …",
   "kumiko.native.unauthorized": "Esta cuenta no puede abrir la aplicación.",
   "kumiko.native.loadFailed":
@@ -1535,6 +1558,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.home.statusAsOf": "Actualizado a las {time}",
   "kumiko.native.stale.offlineAsOf": "Sin conexión, actualizado a las {time}",
   "kumiko.native.stale.offlineAsOfDay": "Sin conexión, actualizado el {day} a las {time}",
+  "kumiko.native.more": "Más",
   "kumiko.native.home.create": "Crear nuevo",
   "kumiko.native.home.searchEmpty": "Sin resultados",
   "kumiko.native.home.showAll": "Ver todo",
@@ -2586,7 +2610,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "El enlace no es válido o ha caducado. Solicita uno nuevo.",
   "userDataRights.deletion.confirm.missingToken":
     "No se encontró ningún token en el enlace. Abre de nuevo el enlace del correo.",
-  "userDataRights.deletion.confirm.submit": "Confirmar eliminación",
+  "userDataRights.deletion.confirm.submit": "Eliminar la cuenta",
   "userDataRights.deletion.confirm.submitting": "…",
   "userDataRights.deletion.confirm.successBody":
     "Tu cuenta se eliminará cuando finalice el plazo. Hasta entonces puedes cancelar: el correo que acabas de recibir explica cómo.",
@@ -2595,6 +2619,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Si confirmas hoy, tu cuenta se eliminará el {date}. Hasta entonces puedes cancelar.",
   "userDataRights.deletion.consequences.afterGrace":
     "Tu cuenta se elimina tras un plazo. Hasta entonces puedes cancelar.",
+  "userDataRights.deletion.consequences.whenTitle": "Cuándo",
   "userDataRights.deletion.consequences.removedTitle": "Se elimina",
   "userDataRights.deletion.consequences.removedAccount": "Tu nombre, tu correo y tu contraseña",
   "userDataRights.deletion.consequences.removedSignIn": "Tu sesión en todos tus dispositivos",
@@ -2612,17 +2637,17 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "userDataRights.deletion.consequences.keep": "Conservar la cuenta",
   "userDataRights.deletion.consequences.kept": "No se ha eliminado nada. Tu cuenta se conserva.",
   "userDataRights.deletion.confirm.deletionDate": "Fecha de eliminación: {date}",
-  "userDataRights.deletion.confirm.title": "Confirmar la eliminación de la cuenta",
+  "userDataRights.deletion.confirm.title": "¿Eliminar la cuenta de verdad?",
   "userDataRights.deletion.request.email": "Correo electrónico",
   "userDataRights.deletion.request.error": "Algo salió mal. Inténtalo de nuevo.",
   "userDataRights.deletion.request.intro":
-    "Introduce la dirección de correo de tu cuenta. Si existe una cuenta, te enviaremos un enlace de confirmación para eliminarla.",
-  "userDataRights.deletion.request.submit": "Solicitar enlace de confirmación",
+    "Recibirás un enlace por correo. Allí verás lo que pasará y podrás confirmar. Antes no pasa nada.",
+  "userDataRights.deletion.request.submit": "Enviar enlace por correo",
   "userDataRights.deletion.request.submitting": "…",
   "userDataRights.deletion.request.successBody":
     "Si el correo existe en nuestro sistema, te hemos enviado un mensaje con un enlace de confirmación. Revisa tu bandeja de entrada.",
   "userDataRights.deletion.request.successTitle": "Correo enviado",
-  "userDataRights.deletion.request.title": "Solicitar la eliminación de la cuenta",
+  "userDataRights.deletion.request.title": "Eliminar tu cuenta",
   "userDataRights.errors.download.expired":
     "Tu descarga ha caducado. Solicita una nueva exportación.",
   "userDataRights.errors.download.notFound":
@@ -2659,6 +2684,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "userDataRights.privacyCenter.deletion.dialogTitle": "¿Seguro que quieres eliminar tu cuenta?",
   "userDataRights.privacyCenter.deletion.explainer":
     "Tu cuenta se elimina tras un plazo; hasta entonces puedes cancelar. Se borran tu nombre, correo, contraseña y el contenido que siempre ha sido solo tuyo. Lo que compartes con otros se conserva. Una suscripción de pago no se cancela con esto.",
+  "userDataRights.privacyCenter.deletion.short":
+    "Tu cuenta se elimina tras un plazo; hasta entonces puedes cancelarlo. Antes verás todas las consecuencias.",
   "userDataRights.privacyCenter.deletion.title": "Eliminar cuenta",
   "userDataRights.privacyCenter.errors.generic": "Algo salió mal. Inténtalo de nuevo.",
   "userDataRights.privacyCenter.export.availableUntil": "Disponible hasta {date}",
@@ -2919,6 +2946,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.language.de": "Alemán",
   "documentDesigner.mail.language.en": "Inglés",
   "documentDesigner.mail.language.es": "Español",
+  "documentDesigner.mail.language.fr": "Francés",
+  "documentDesigner.mail.language.it": "Italiano",
+  "documentDesigner.mail.language.label": "Idioma",
   "documentDesigner.mail.origin.overrides": "Usas tu propia versión.",
   "documentDesigner.mail.origin.tenantOnly": "Esta versión solo existe para ti.",
   "documentDesigner.mail.origin.activeSince": "Activa desde {when}.",
@@ -2937,6 +2967,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.languageAdjective.de": "alemana",
   "documentDesigner.mail.languageAdjective.en": "inglesa",
   "documentDesigner.mail.languageAdjective.es": "española",
+  "documentDesigner.mail.languageAdjective.fr": "francesa",
+  "documentDesigner.mail.languageAdjective.it": "italiana",
   "documentDesigner.mail.origin.copyNote":
     "Al copiar una versión del sistema no se copian las imágenes ni los adjuntos; vuelve a subirlos después.",
   "documentDesigner.mail.origin.createBlank": "Empezar en blanco",
@@ -2982,6 +3014,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.remove.description": "La imagen o el adjunto se quita de esta plantilla.",
   "documentDesigner.mail.remove.confirm": "Quitar",
   "documentDesigner.mail.meta.subject": "Asunto",
+  "documentDesigner.mail.meta.body": "Texto",
   "documentDesigner.mail.meta.previewText": "Texto de vista previa",
   "documentDesigner.mail.props.layoutBuiltIn": "Diseño estándar (integrado)",
   "documentDesigner.mail.meta.previewTextPlaceholder":
@@ -3075,6 +3108,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.preview.attachments": "Adjunto",
   "documentDesigner.mail.preview.generatedOnSend": "se genera al enviar",
   "documentDesigner.mail.preview.frameTitle": "Vista previa del correo",
+  "documentDesigner.mail.preview.title": "Así llega el correo",
   "documentDesigner.mail.preview.from": "De",
   "documentDesigner.mail.preview.to": "Para",
   "documentDesigner.mail.preview.samples": "Valores de ejemplo",
@@ -3721,7 +3755,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "helpdesk:report.field.message.description":
     "La primera frase será el título. No hacen falta nombres ni otros datos personales.",
   "helpdesk:report.field.page": "Enviamos también la dirección de la página de la que vienes",
+  "helpdesk:my-requests.all": "Ver todos los avisos",
   "helpdesk:my-requests.empty": "Todavía no hay avisos.",
+  "helpdesk:my-requests.answer": "Respuesta",
   "helpdesk:my-requests.col.reported": "Notificado el",
   "helpdesk:config.send-test.description": "Ahora envía un mensaje de prueba al chat.",
   "signature:feature.label": "Firmas",
@@ -4820,10 +4856,20 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.sendNew": "Enviarme un enlace nuevo",
   "auth.loginLink.sentTo": "Te lo hemos enviado a {email}; revisa también el spam.",
   "auth.password.rule": "Al menos 8 caracteres.",
+  "profile.email.rule": "Enviamos un enlace a la dirección nueva. Es válida en cuanto lo abras.",
   "profile.password.rule": "Al menos 8 caracteres.",
   "auth.linkUnusable.title": "Este enlace ya no funciona",
-  "auth.linkUnusable.incomplete": "El enlace está incompleto. Ábrelo otra vez desde el correo.",
+  "auth.linkUnusable.incompleteTitle": "Este enlace está incompleto",
+  "auth.linkUnusable.incomplete": "Ábrelo otra vez desde el correo.",
+  "auth.inviteAccept.incomplete":
+    "Ábrelo otra vez desde el correo. Si no funciona, pide una nueva invitación a la persona que te invitó.",
   "auth.linkUnusable.newLink": "Pedir un enlace nuevo",
+  "auth.verifyEmail.incompleteTitle": "Este enlace está incompleto",
+  "auth.verifyEmail.incompleteIntro":
+    "Ábrelo otra vez desde el correo. O escribe tu dirección y te enviamos uno nuevo.",
+  "auth.verifyEmail.sendNewLink": "Enviar un enlace nuevo",
+  "auth.verifyEmail.newLinkSent":
+    "Si la dirección aún no está confirmada, recibirás enseguida un enlace nuevo.",
   "auth.signupComplete.forAddress": "Tu cuenta: {email}",
   "auth.inviteAccept.introInviter": "{inviter} te ha invitado a un espacio de trabajo.",
   "auth.inviteAccept.introCompany": "Te han invitado a {company}.",
@@ -4878,7 +4924,13 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.state.switchedOff": "Has desactivado las alarmas.",
   "kumiko.native.notifications.state.switchOn": "Activar alarmas",
   "kumiko.native.notifications.state.from": "En este móvil las alarmas llegan a partir del {date}.",
+  "kumiko.native.notifications.state.mailTo": "Llegan enseguida a {email}.",
   "kumiko.native.notifications.state.signedUp": "Este móvil ya está registrado.",
+  "delivery.alarmState.arrives": "Llega",
+  "delivery.settings.groupMine": "Qué recibes",
+  "delivery.settings.groupMineHint": "Solo se aplica a ti.",
+  "delivery.settings.groupMarketing": "Publicidad por correo",
+  "delivery.settings.audienceTitle": "Quién más recibe la alarma",
   "delivery.alarmState.emailTitle": "Las alarmas te llegan por correo",
   "delivery.alarmState.noneTitle": "No te llega ninguna alarma",
   "delivery.alarmState.phoneTitle": "Las alarmas llegan a tu móvil",

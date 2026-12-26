@@ -18,6 +18,7 @@ export const structureTextKeys = [
   "level.write",
   "reference.tasks.columns",
   "reference.errors",
+  "reference.moreErrors",
   "reference.everyCall.heading",
   "events.overview.columns",
   "overview.endpoints.heading",
@@ -52,6 +53,7 @@ export const structureTextKeys = [
   "events.versions.heading",
   "events.list.heading",
   "events.version",
+  "events.fields.columns",
   "events.example",
 ] as const;
 
@@ -97,9 +99,12 @@ export const paragraphTextKeys = [
   "tokens.security.item3",
   "reference.description",
   "reference.noFields",
+  "reference.answers.heading",
+  "reference.answers.body",
   "events.description",
   "events.intro",
   "events.versions.body",
+  "events.list.intro",
   "events.noFields",
   "events.entity.created",
   "events.entity.updated",

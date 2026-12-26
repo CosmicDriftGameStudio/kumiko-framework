@@ -9,7 +9,6 @@ import {
   mailHeading,
   mailParagraph,
   mailParagraphWithLink,
-  mailRepeatedRows,
 } from "../shared/index.ts";
 import { HELPDESK_KIND, type HelpdeskKind } from "./web/constants.ts";
 
@@ -61,6 +60,13 @@ function toParagraphRows(message: string): readonly { readonly text: string }[] 
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .map((text) => ({ text }));
+}
+
+// Line breaks of a text variable survive in the mail, so the message reads as text, not as a table.
+function toRunningText(message: string): string {
+  return toParagraphRows(message)
+    .map(({ text }) => text)
+    .join("\n\n");
 }
 
 // The notification names only the kind, the app and the inbox link: requests carry personal
@@ -165,18 +171,18 @@ type ConfirmationStrings = {
 const CONFIRMATION_STRINGS: Readonly<Record<HelpdeskMailLocale, ConfirmationStrings>> = {
   en: {
     subject: "We received your report: {{requestSubject}}",
-    header: "Thanks for your message",
+    header: "Thanks for your report",
     intro: (appName) =>
-      `We received your message to the ${appName} team and will get back to you personally. Here is a copy:`,
-    quoteIntro: "Your message:",
+      `Your report reached the team at ${appName}. We will get back to you personally by email.`,
+    quoteIntro: "This is what you wrote:",
     button: "View report",
   },
   de: {
     subject: "Deine Meldung ist angekommen: {{requestSubject}}",
-    header: "Danke für deine Nachricht",
+    header: "Danke für deine Meldung",
     intro: (appName) =>
-      `Deine Nachricht ist beim ${appName}-Team angekommen, wir melden uns persönlich bei dir. Hier ist eine Kopie:`,
-    quoteIntro: "Deine Nachricht:",
+      `Deine Meldung ist beim Team von ${appName} angekommen. Wir antworten dir persönlich per E-Mail.`,
+    quoteIntro: "Das hast du geschrieben:",
     button: "Meldung ansehen",
   },
 };
@@ -208,10 +214,9 @@ export const HELPDESK_CONFIRMATION_VARIABLES: TemplateVariables = {
   requestUrl: templateVariable.link(),
   intro: templateVariable.text({ required: true }),
   quoteIntro: templateVariable.text({ required: true }),
-  paragraphs: templateVariable.list(
-    { text: templateVariable.text({ required: true }) },
-    { required: true },
-  ),
+  // Mail texts an operator saved before `message` existed still use the list.
+  paragraphs: templateVariable.list({ text: templateVariable.text({ required: true }) }),
+  message: templateVariable.text(),
 };
 
 export function helpdeskConfirmationVariables(args: {
@@ -227,6 +232,7 @@ export function helpdeskConfirmationVariables(args: {
     intro: t.intro(args.appName),
     quoteIntro: t.quoteIntro,
     paragraphs: toParagraphRows(args.message),
+    message: toRunningText(args.message),
     requestSubject: args.requestSubject,
     ...(args.link !== undefined && { requestUrl: args.link }),
   };
@@ -267,9 +273,8 @@ export function helpdeskConfirmationTemplate(): NotificationLocalizedTemplate {
         body: [
           mailHeading(t.header),
           mailParagraph("{intro}"),
-          mailHeading("{requestSubject}", 3),
           mailParagraph("{quoteIntro}"),
-          mailRepeatedRows("paragraphs", "text"),
+          mailParagraph(locale === "de" ? "„{message}“" : "“{message}”"),
           mailButton(t.button, "requestUrl", { showIf: "requestUrl" }),
         ].join(""),
         meta: { subject: t.subject, category: "transactional" as const },
@@ -279,6 +284,7 @@ export function helpdeskConfirmationTemplate(): NotificationLocalizedTemplate {
 }
 
 type ReplyStrings = {
+  readonly header: string;
   readonly footer: string;
   readonly button: string;
   readonly quoteIntro: (date: string) => string;
@@ -286,12 +292,14 @@ type ReplyStrings = {
 
 const REPLY_STRINGS: Readonly<Record<HelpdeskMailLocale, ReplyStrings>> = {
   en: {
-    footer: "You can reply directly to this email.",
+    header: "Answer to your report",
+    footer: "Do you have a question about this? Just reply to this email.",
     button: "View report",
-    quoteIntro: (date) => `Your request from ${date}:`,
+    quoteIntro: (date) => `Your report from ${date}:`,
   },
   de: {
-    footer: "Du kannst direkt auf diese Mail antworten.",
+    header: "Antwort auf deine Meldung",
+    footer: "Du hast noch eine Frage dazu? Antworte einfach auf diese E-Mail.",
     button: "Meldung ansehen",
     quoteIntro: (date) => `Deine Meldung vom ${date}:`,
   },
@@ -301,10 +309,9 @@ export const HELPDESK_REPLY_VARIABLES: TemplateVariables = {
   subject: templateVariable.text({ required: true }),
   requestSubject: templateVariable.text({ required: true }),
   requestUrl: templateVariable.link(),
-  paragraphs: templateVariable.list(
-    { text: templateVariable.text({ required: true }) },
-    { required: true },
-  ),
+  // Mail texts an operator saved before `message` existed still use the list.
+  paragraphs: templateVariable.list({ text: templateVariable.text({ required: true }) }),
+  message: templateVariable.text(),
   signedBy: templateVariable.text({ required: true }),
   quoteIntro: templateVariable.text({ required: true }),
   quote: templateVariable.text({ required: true }),
@@ -358,6 +365,7 @@ export function helpdeskReplyVariables(args: {
     requestSubject: args.requestSubject,
     ...(args.link !== undefined && { requestUrl: args.link }),
     paragraphs: toParagraphRows(args.replyMessage),
+    message: toRunningText(args.replyMessage),
     signedBy: helpdeskThreadAuthors(args.appName, args.locale).team,
     quoteIntro: t.quoteIntro(
       formatMailWhen(
@@ -377,13 +385,14 @@ export function helpdeskReplyTemplate(): NotificationLocalizedTemplate {
       locale,
       {
         body: [
+          mailHeading(t.header),
           mailHeading("{requestSubject}", 3),
-          mailRepeatedRows("paragraphs", "text"),
+          mailParagraph("{message}"),
           mailParagraph("{signedBy}"),
+          mailParagraph("{footer}"),
           mailButton(t.button, "requestUrl", { showIf: "requestUrl" }),
           mailParagraph("{quoteIntro}"),
           mailParagraph(locale === "de" ? "„{quote}“" : "“{quote}”"),
-          mailParagraph("{footer}"),
         ].join(""),
         meta: { subject: "{{subject}}", category: "transactional" as const },
       },

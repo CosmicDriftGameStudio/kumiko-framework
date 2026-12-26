@@ -235,7 +235,8 @@ function PlainButton({
       role="button"
       onPress={press}
       disabled={blocked}
-      accessibilityLabel={ariaLabel}
+      // Without a label Android can keep saying "busy" after loading ended.
+      accessibilityLabel={ariaLabel ?? (typeof children === "string" ? children : undefined)}
       accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}
       testID={testId}
       hitSlop={hitSlopFor(variant, size)}

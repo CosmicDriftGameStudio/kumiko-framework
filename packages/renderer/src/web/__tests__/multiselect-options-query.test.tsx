@@ -218,7 +218,7 @@ describe("multiSelect optionsAvailabilityQuery", () => {
 
   test("a readOnly field never queries availability", async () => {
     const { queries } = showRoles({ display: "checkboxes", readOnly: true });
-    await screen.findByText("TenantAdmin");
+    await screen.findByTestId("field-value-roles");
     expect(queries).toEqual([]);
   });
 });

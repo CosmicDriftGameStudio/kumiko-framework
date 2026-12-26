@@ -166,6 +166,7 @@ function SignupCompleteBody({
   if (token === "" || linkDead) {
     return (
       <LinkUnusable
+        title={linkDead ? undefined : t("auth.linkUnusable.incompleteTitle")}
         reason={t(linkDead ? "auth.errors.invalidSignupToken" : "auth.linkUnusable.incomplete")}
         actionLabel={t("auth.linkUnusable.newLink")}
         actionHref={signupHref}

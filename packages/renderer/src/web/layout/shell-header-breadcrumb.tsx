@@ -66,13 +66,15 @@ export function useHeaderRoute({
       const detailCrumbs = resolveDetailBreadcrumb(allScreens, screenId, t);
       if (detailCrumbs !== undefined && detailCrumbs.length > 1) return detailCrumbs;
     }
-    const navLabel =
-      (allowedTree !== undefined ? activeNavLabel(allowedTree, screenId, t) : undefined) ??
-      activeNavLabel(tree, screenId, t);
-    if (navLabel !== undefined) return [{ label: navLabel }];
-    return resolveDetailBreadcrumb(allScreens, screenId, t, {
+    const shownLabel = activeNavLabel(allowedTree ?? tree, screenId, t);
+    if (shownLabel !== undefined) return [{ label: shownLabel }];
+    const detailCrumbs = resolveDetailBreadcrumb(allScreens, screenId, t, {
       creating: standInScreenId === undefined && entityId === undefined,
     });
+    // The menu does not show this screen here: its parent says more than its label elsewhere.
+    if (detailCrumbs !== undefined && detailCrumbs.length > 1) return detailCrumbs;
+    const navLabel = activeNavLabel(tree, screenId, t);
+    return navLabel !== undefined ? [{ label: navLabel }] : detailCrumbs;
   }, [allScreens, screenId, standInScreenId, entityId, t, tree, allowedTree]);
 
   // A stand-in without a translated title must not surface the raw i18n key.

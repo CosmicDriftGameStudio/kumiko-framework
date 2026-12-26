@@ -245,7 +245,12 @@ export function makeDispatcher(options: {
         if (turnsQueriesSeen <= conversationTurnsFailures) {
           return {
             isSuccess: false,
-            error: { code: "unavailable", message: "offline", details: {} },
+            error: {
+              code: "unavailable",
+              i18nKey: "errors.unavailable",
+              message: "offline",
+              details: {},
+            },
           };
         }
         return { isSuccess: true, data: { turns: conversationTurns } };

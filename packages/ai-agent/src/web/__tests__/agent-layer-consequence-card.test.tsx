@@ -1,5 +1,6 @@
 // kumiko-lint-ignore-file test-length existing suite, predates the test-length budget
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { formatWhen, type NavApi } from "@cosmicdrift/kumiko-renderer";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { AttachmentRef } from "../../attachments.ts";
@@ -382,6 +383,35 @@ describe("AgentLayer — consequence card and cost line", () => {
     await within(layer).findByTestId("ai-agent-consequence-turn-no-preview");
     expect(within(layer).queryByTestId("ai-agent-consequence-preview-turn-no-preview")).toBeNull();
     expect(within(layer).queryByTestId("ai-agent-consequence-edit-turn-no-preview")).toBeNull();
+  });
+
+  test("opening the form hands the step over: the card withdraws and no run follows", async () => {
+    const turn = proposalTurn("turn-in-form", {
+      ...BASE_CALL,
+      toolCallId: "call-in-form",
+      input: { id: "REC-1", reason: "Duplicate" },
+      consequence: { kinds: ["public"], text: "Goes live." },
+    });
+    const closeForm: ActionFormScreenDefinition = {
+      id: "invoice-close-form",
+      type: "actionForm",
+      handler: "billing:write:invoice:close",
+      fields: { reason: { type: "text" } },
+      layout: { sections: [{ title: "Close invoice", fields: ["reason"] }] },
+    };
+    const { dispatcher, writeCalls, streamCalls } = makeDispatcher({
+      streamScripts: [[turn]],
+      writeResult: { isSuccess: true, data: {} },
+    });
+    renderAgentTree(dispatcher, [{ featureName: "billing", entities: {}, screens: [closeForm] }]);
+
+    const layer = await openDrawerAndSend("go");
+    fireEvent.click(await within(layer).findByTestId("ai-agent-proposal-openform-call-in-form"));
+
+    await within(layer).findByText(englishText("ai-agent:ui.continuedInForm"));
+    expect(within(layer).queryByTestId("ai-agent-consequence-confirm-turn-in-form")).toBeNull();
+    expect(writeCalls.map((call) => call.type)).toEqual([REJECT_QN]);
+    expect(streamCalls).toHaveLength(1);
   });
 
   test("Later rejects the step and lets the assistant close, without a prompt of the user's", async () => {

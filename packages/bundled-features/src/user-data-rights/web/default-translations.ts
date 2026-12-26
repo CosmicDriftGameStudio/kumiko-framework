@@ -11,11 +11,11 @@ import { USER_DATA_RIGHTS_I18N } from "./i18n.ts";
 
 const apexTranslations: TranslationsByLocale = {
   en: {
-    "userDataRights.deletion.request.title": "Request account deletion",
+    "userDataRights.deletion.request.title": "Delete your account",
     "userDataRights.deletion.request.intro":
-      "Enter the email address of your account. If an account exists, we'll send you a confirmation link to delete it.",
+      "You get a link by email. There you see what happens and confirm. Nothing happens before that.",
     "userDataRights.deletion.request.email": "Email",
-    "userDataRights.deletion.request.submit": "Request confirmation link",
+    "userDataRights.deletion.request.submit": "Send link by email",
     "userDataRights.deletion.request.submitting": "…",
     "userDataRights.deletion.request.successTitle": "Email sent",
     "userDataRights.deletion.request.successBody":
@@ -38,6 +38,7 @@ const apexTranslations: TranslationsByLocale = {
       "If you confirm today, your account is deleted on {date}. Until then you can cancel.",
     "userDataRights.deletion.consequences.afterGrace":
       "Your account is deleted after a grace period. Until then you can cancel.",
+    "userDataRights.deletion.consequences.whenTitle": "When",
     "userDataRights.deletion.consequences.removedTitle": "This is deleted",
     "userDataRights.deletion.consequences.removedAccount": "Your name, email address and password",
     "userDataRights.deletion.consequences.removedSignIn": "Your sign-in on all your devices",
@@ -54,9 +55,9 @@ const apexTranslations: TranslationsByLocale = {
     "userDataRights.deletion.consequences.keep": "Keep account",
     "userDataRights.deletion.consequences.kept": "Nothing was deleted. Your account stays.",
     "userDataRights.deletion.confirm.deletionDate": "Deletion date: {date}",
-    "userDataRights.deletion.confirm.title": "Confirm account deletion",
+    "userDataRights.deletion.confirm.title": "Really delete your account?",
     "userDataRights.deletion.confirm.intro": "Please read what happens before you confirm.",
-    "userDataRights.deletion.confirm.submit": "Confirm deletion",
+    "userDataRights.deletion.confirm.submit": "Delete account",
     "userDataRights.deletion.confirm.submitting": "…",
     "userDataRights.deletion.confirm.successTitle": "Deletion scheduled",
     "userDataRights.deletion.confirm.successBody":
@@ -102,6 +103,8 @@ const apexTranslations: TranslationsByLocale = {
     "userDataRights.privacyCenter.deletion.title": "Delete account",
     "userDataRights.privacyCenter.deletion.explainer":
       "Your account is deleted after a grace period; until then you can cancel. Deleted: your name, email address, password and content that only ever belonged to you. Kept: what you share with others. A paid subscription is not cancelled by this.",
+    "userDataRights.privacyCenter.deletion.short":
+      "Your account is deleted after a grace period; until then you can cancel. You see all consequences before you confirm.",
     "userDataRights.privacyCenter.deletion.delete": "Delete account",
     "userDataRights.privacyCenter.deletion.cancel": "Cancel deletion",
     "userDataRights.privacyCenter.deletion.dialogTitle": "Delete your account?",

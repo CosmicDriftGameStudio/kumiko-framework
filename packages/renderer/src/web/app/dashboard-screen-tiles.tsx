@@ -162,14 +162,22 @@ function PanelRowHead({
       : row.isOpen
         ? t("kumiko.dialog.close")
         : translate(row.actionLabel);
+  // Open, the embedded screen's own description takes over.
+  const hint =
+    panel.collapsed?.hint !== undefined && row?.isOpen !== true
+      ? translate(panel.collapsed.hint)
+      : undefined;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <PanelHeading
-        panel={panel}
-        title={title}
-        showsStatus={row !== undefined}
-        translate={translate}
-      />
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex min-w-0 flex-col gap-1">
+        <PanelHeading
+          panel={panel}
+          title={title}
+          showsStatus={row !== undefined}
+          translate={translate}
+        />
+        {hint !== undefined && <Text variant="muted">{hint}</Text>}
+      </div>
       {action === undefined ? (
         <Text variant="muted">{t("kumiko.widget.loading")}</Text>
       ) : (

@@ -5,12 +5,14 @@ import { DeliveryChannelCell } from "./delivery-channel-cell.tsx";
 import { DeliveryErrorCell } from "./delivery-error-cell.tsx";
 import { DeliveryProofNoteCell } from "./delivery-proof-note-cell.tsx";
 import { printProofAction } from "./delivery-proof-print.ts";
+import { DeliveryProofScreen } from "./delivery-proof-sheet.tsx";
 import { DeliveryProofTextCell } from "./delivery-proof-text-cell.tsx";
 import { DeliveryStatusCell } from "./delivery-status-cell.tsx";
 import { DeliveryTimeCell } from "./delivery-time-cell.tsx";
 import { DeliveryTypeCell } from "./delivery-type-cell.tsx";
 import { NotificationSettingsScreen } from "./notification-settings-screen.tsx";
 import {
+  PROOF_DETAIL_SCREEN_ID,
   PROOF_NOTE_CELL_COMPONENT,
   PROOF_PRINT_ACTION,
   PROOF_TEXT_CELL_COMPONENT,
@@ -41,6 +43,7 @@ export function deliveryClient(options?: DeliveryClientOptions): ClientFeatureDe
   return {
     name: DELIVERY_FEATURE,
     components: {
+      [PROOF_DETAIL_SCREEN_ID]: DeliveryProofScreen,
       [NOTIFICATION_SETTINGS_SCREEN_ID]: () => (
         <NotificationSettingsScreen {...(devicesSummary !== undefined && { devicesSummary })} />
       ),

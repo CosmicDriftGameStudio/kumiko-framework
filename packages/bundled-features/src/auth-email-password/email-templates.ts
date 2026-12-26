@@ -52,6 +52,7 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.emailChanged.greeting": "Hi,",
   "auth.mail.emailChanged.intro":
     "your account now uses another email address. You can no longer sign in with this one.",
+  "auth.mail.emailChanged.account": "Previous address: {email}",
   "auth.mail.emailChanged.when": "Changed on {changedAt}.",
   "auth.mail.emailChanged.ignore":
     "If you didn't change it, someone else has access to your account. Contact the operator of the app right away.",

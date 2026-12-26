@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ComponentProps, ContextType, ReactNode } from "react";
 import type { DataTableFacet } from "../../data-table-facet-types.ts";
 import type { DataTableProps } from "../../primitives.tsx";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
@@ -200,6 +200,33 @@ describe("on Android", () => {
     expect(screen.queryByTestId("list-empty-create")).toBeNull();
     expect(screen.getAllByText("New lease")).toHaveLength(1);
     expect(screen.getByTestId("fab").textContent).toContain("New lease");
+  });
+
+  test("two create actions are a choice behind the floating button", () => {
+    const opened: string[] = [];
+    const create = (id: string, label: string) => (
+      <ToolbarActionView
+        key={id}
+        action={{ id, label, icon: "plus", onTrigger: () => void opened.push(id) }}
+        Button={NativeButton}
+        Dialog={NativeDialog}
+        Banner={NativeBanner}
+      />
+    );
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          toolbarEnd: [create("new-group", "New group"), create("new-lease", "New lease")],
+        }}
+      />,
+    );
+    expect(screen.getByTestId("fab").textContent).toContain("Create new");
+    expect(screen.queryByText("New lease")).toBeNull();
+    fireEvent.click(screen.getByTestId("fab"));
+    screen.getByText("New group");
+    fireEvent.click(screen.getByText("New lease"));
+    expect(opened).toEqual(["new-lease"]);
   });
 
   test("a list arranged by hand names its create action on the floating button, none in the bar", () => {

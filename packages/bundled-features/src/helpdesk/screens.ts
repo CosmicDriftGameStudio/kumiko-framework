@@ -191,8 +191,8 @@ const writeBackScreen: ActionFormScreenDefinition = {
 
 const requestStatusTones = {
   [HELPDESK_STATUS.Open]: "warn",
-  [HELPDESK_STATUS.Answered]: "accent",
-  [HELPDESK_STATUS.Done]: "ok",
+  [HELPDESK_STATUS.Answered]: "ok",
+  [HELPDESK_STATUS.Done]: "neutral",
 } as const;
 
 const MY_REQUESTS_PAGE_SIZE = 25;

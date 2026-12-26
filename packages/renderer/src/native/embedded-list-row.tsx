@@ -26,7 +26,6 @@ const rowStyles = createThemedStyles((colors) => {
       gap: 12,
       minHeight: 44,
       paddingVertical: 10,
-      paddingHorizontal: 16,
     },
     body: { flex: 1, gap: 2 },
     title: { fontSize: 17, color: colors.foreground, ...font },

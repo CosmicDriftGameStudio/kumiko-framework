@@ -24,7 +24,7 @@ import {
 } from "react";
 import { buildNavRegistrySliceForApp } from "../../app/nav-registry-slice.ts";
 import { qualifyNavId } from "../../app/qualify-nav-id.ts";
-import { resolveParentScreenId } from "../../app/shell-breadcrumb.ts";
+import { resolveAncestorScreenIds } from "../../app/shell-breadcrumb.ts";
 import { parseTargetFromSearchParams } from "../../app/target-url.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
@@ -94,7 +94,7 @@ const NavFilterContext = createContext<NavFilter>({ q: "", matches: () => true }
 // Which nav node should highlight for the current route. `exact` means the
 // active screen has its own node in {tree} (aria-current="page" belongs
 // here); otherwise {screenId} is the resolved parent from
-// resolveParentScreenId — a screen reachable only through a list stays
+// resolveAncestorScreenIds — a screen reachable only through a list stays
 // orientable, but a Screen-Reader shouldn't be told it IS that list.
 type ActiveScreenMarker = { readonly screenId: string; readonly exact: boolean } | undefined;
 const ActiveScreenMarkerContext = createContext<ActiveScreenMarker>(undefined);
@@ -178,7 +178,9 @@ export function useActiveScreenMarker(
   return useMemo((): ActiveScreenMarker => {
     if (activeScreenId === undefined) return undefined;
     const allScreens = app.features.flatMap((f) => f.screens);
-    const parentScreenId = resolveParentScreenId(allScreens, activeScreenId);
+    const ancestors = resolveAncestorScreenIds(allScreens, activeScreenId);
+    const parentScreenId =
+      ancestors.find((screenId) => treeContainsScreen(tree, screenId)) ?? ancestors[0];
     // A nav entry on an edit screen means "create"; an existing record (entityId
     // in the route) belongs to its list, same rule as the breadcrumb.
     const isRecordOfListedParent =

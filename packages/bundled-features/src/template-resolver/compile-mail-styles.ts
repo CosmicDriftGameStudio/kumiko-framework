@@ -13,6 +13,7 @@ const MAIL_TABLE_STYLE = "width:100%;border-collapse:collapse";
 const MAIL_TABLE_CELL_STYLE = "padding:6px 12px;vertical-align:top;border-bottom:1px solid #e5e5e5";
 const MAIL_TABLE_HEAD_STYLE = "font-size:12px;font-weight:600;color:#6b7280;text-align:left";
 const MAIL_SMALL_STYLE = "font-size:13px;color:#4A515E";
+const MAIL_DANGER_STYLE = "color:#A1161B";
 const MAIL_HEADING_STYLES: Readonly<Record<string, string>> = {
   h1: "margin:0 0 12px 0;font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-0.035em;color:#0B0D12",
   h2: "margin:0 0 12px 0;font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-0.02em;color:#0B0D12",
@@ -37,6 +38,10 @@ function applyAlignmentInlineStyles(root: ScanElement): void {
   for (const element of Array.from(root.querySelectorAll("[data-size]"))) {
     element.removeAttribute("data-size");
     appendStyle(element, MAIL_SMALL_STYLE);
+  }
+  for (const element of Array.from(root.querySelectorAll("[data-tone]"))) {
+    element.removeAttribute("data-tone");
+    appendStyle(element, MAIL_DANGER_STYLE);
   }
 }
 

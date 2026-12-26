@@ -767,6 +767,8 @@ export type DashboardHeaderSubtitle = {
 
 export type DashboardScreenDefinition = ScreenFrame & {
   readonly type: "dashboard";
+  /** Parent screen of a dashboard that has no menu entry of its own, e.g. a settings page. */
+  readonly listScreenId?: string;
   /** Subtitle under the title from a query, e.g. "Accepted quotes from Lantek · November 2026". `query` (QN) gets the screen filter, time range and record params; `field` of its answer is a string or DashboardI18nText. Nothing shows while it loads, fails or answers empty. Independent of the static `description`, which still shows too. */
   readonly headerSubtitle?: DashboardHeaderSubtitle;
   readonly panels: readonly DashboardPanelDefinition[];

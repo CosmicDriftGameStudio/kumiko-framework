@@ -50,7 +50,7 @@ export type PlatformComponent = {
 /** The declarative `native` branch of an extension section that only shows a note on the phone. */
 export type NativeHintComponent = {
   readonly hint: string;
-  /** iPhone system look: the section is a value row (title left, this record field right) with the hint as its footnote. */
+  /** Record field the native app shows with the hint: a value row (title left) on an iPhone without brand look, else a line above the note. */
   readonly valueField?: string;
   /** Same, for a secret that is never shown: the value is a row of dots. */
   readonly masked?: boolean;

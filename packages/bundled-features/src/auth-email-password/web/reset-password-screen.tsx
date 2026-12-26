@@ -80,6 +80,7 @@ export function ResetPasswordScreen({
   if (token === "" || linkDead) {
     return (
       <LinkUnusable
+        title={linkDead ? undefined : t("auth.linkUnusable.incompleteTitle")}
         reason={t(linkDead ? "auth.errors.invalidResetToken" : "auth.linkUnusable.incomplete")}
         actionLabel={t("auth.linkUnusable.newLink")}
         actionHref={forgotPasswordHref}
