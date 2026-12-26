@@ -44,6 +44,7 @@ import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { NativeFileKindInput } from "./file-input.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
+import { useKeyboardReveal } from "./keyboard-reveal.ts";
 import { NativeMoneyField } from "./money-input.tsx";
 import { NativeMonthInput, NativeRangeInput } from "./month-range-input.tsx";
 import {
@@ -213,6 +214,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
     };
   }, [controlFocus]);
   const multiline = props.multiline === true;
+  const keyboardReveal = useKeyboardReveal(input, multiline);
   const textHeight = (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT;
   const minHeight = multiline
     ? Math.max(MIN_TAP_SIZE, outlined ? textHeight : textHeight + 20)
@@ -255,6 +257,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
               ? () => submitForm()
               : undefined
           }
+          {...keyboardReveal}
           autoFocus={props.autoFocus}
           secureTextEntry={props.secure}
           keyboardType={props.keyboardType}

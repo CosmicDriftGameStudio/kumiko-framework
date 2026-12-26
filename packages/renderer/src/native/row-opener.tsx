@@ -32,6 +32,7 @@ const keepHoldFromTapping = (): void => {};
 export function RowOpener({
   testID,
   style,
+  lineStyle,
   onPress,
   row,
   actions,
@@ -41,6 +42,8 @@ export function RowOpener({
 }: {
   readonly testID: string;
   readonly style: StyleProp<ViewStyle>;
+  /** How the row shares its line with a button; it belongs on the outermost view, which with a system menu is the menu's wrapper. */
+  readonly lineStyle?: StyleProp<ViewStyle>;
   readonly onPress: () => void;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
@@ -57,7 +60,7 @@ export function RowOpener({
     <Pressable
       role="button"
       testID={testID}
-      style={holdsMenu ? [style, fillWrapper] : style}
+      style={holdsMenu ? [style, fillWrapper] : [style, lineStyle]}
       onPress={onPress}
       // A pressable with a long-press handler does not report the tap that ends a long hold.
       onLongPress={onHold ?? (holdsMenu ? keepHoldFromTapping : undefined)}
@@ -70,6 +73,7 @@ export function RowOpener({
     <Menu
       onLongPress
       fill
+      fillStyle={lineStyle}
       {...(preview !== undefined && { preview })}
       actions={systemMenuActionsOf(actions, row)}
       onPick={(id) => {
