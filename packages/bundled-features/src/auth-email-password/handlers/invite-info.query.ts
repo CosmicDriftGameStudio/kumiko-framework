@@ -101,11 +101,16 @@ export const inviteInfoQuery = defineQueryHandler({
       isDeleted: false,
     });
 
-    // A provisioning invite is issued by the system identity, which has no user row.
+    // Stored encrypted for the inviter. Not a user id for a provisioning invite (issued by the
+    // system identity, which has no user row) or once the inviter is anonymized or erased.
+    const inviterId =
+      invitation.invitedBy === null
+        ? null
+        : await decryptStoredPii(invitation.invitedBy, "invitedBy", "auth:invite-info");
     const inviter =
-      invitation.invitedBy !== null && isUuid(invitation.invitedBy)
+      inviterId !== null && isUuid(inviterId)
         ? await ctx.db.global(userTable).fetchOne<{ readonly displayName: string | null }>({
-            id: invitation.invitedBy,
+            id: inviterId,
           })
         : undefined;
     const inviterName = inviter?.displayName
