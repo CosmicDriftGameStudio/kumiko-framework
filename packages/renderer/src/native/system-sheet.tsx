@@ -23,7 +23,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import {
+  type HostInstance,
+  Platform,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeButton } from "./button.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
@@ -35,6 +42,7 @@ import {
   sheetStoreOf,
   useHeaderBridge,
 } from "./header-bridge.ts";
+import { FieldScrollContext } from "./keyboard-reveal.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
 import { NativeSheet as ChromeSheet, type SheetProps } from "./sheet.tsx";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
@@ -90,6 +98,9 @@ function SheetBody({
 }): ReactNode {
   const styles = useThemedStyles(systemSheetStyles);
   const [docked, setDocked] = useState<ReactNode>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const page = useRef<HostInstance>(null);
+  const scroll = useMemo(() => ({ scroll: scrollRef, page }), []);
   const { setSpec } = useHeaderBridge(navigation, noExtraOptions);
   const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const latestSearch = useRef(search);
@@ -126,8 +137,9 @@ function SheetBody({
     showHeader();
   });
   return (
-    <View style={styles.root} testID={testID}>
+    <View ref={page} style={styles.root} testID={testID}>
       <ScrollView
+        ref={scrollRef}
         style={styles.root}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
@@ -136,7 +148,9 @@ function SheetBody({
         automaticallyAdjustKeyboardInsets
       >
         <SheetHeaderContext value={ownHeader}>
-          <SheetDockContext value={setDocked}>{children}</SheetDockContext>
+          <SheetDockContext value={setDocked}>
+            <FieldScrollContext value={scroll}>{children}</FieldScrollContext>
+          </SheetDockContext>
         </SheetHeaderContext>
       </ScrollView>
       <DockArea>{docked}</DockArea>

@@ -1,6 +1,7 @@
 import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
 import type { SFSymbol } from "sf-symbols-typescript";
 
 /** Neutral symbol keys: the menu icon vocabulary plus the one the core draws itself; the binding maps them to its glyphs. */
@@ -172,6 +173,8 @@ export type NativeSystemControls = {
     readonly onLongPress?: boolean;
     /** The wrapper takes all the room left in its row, so a flexible child keeps its width. */
     readonly fill?: boolean;
+    /** Replaces how the wrapper of `fill` shares its line with what stands beside it. */
+    readonly fillStyle?: StyleProp<ViewStyle>;
     /** Shown with `onLongPress` where the system knows such a card (iPhone, iPad); others ignore it. */
     readonly preview?: SystemMenuPreview;
     readonly children: ReactNode;

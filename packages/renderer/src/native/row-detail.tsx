@@ -310,6 +310,15 @@ function RelatedCard({
   );
 }
 
+/** An action that opened a sheet keeps this page under it; leaving at once would close the sheet too. */
+function doneOf(
+  action: DataTableRowAction,
+  onDone: () => void,
+  onSheetOpened: (() => void) | undefined,
+): () => void {
+  return action.opensDrawer === true && onSheetOpened !== undefined ? onSheetOpened : onDone;
+}
+
 export function ActionGroup({
   actions,
   detail,
@@ -354,9 +363,7 @@ export function ActionGroup({
                   detail.row,
                   t,
                   reportFailure,
-                  action.opensDrawer === true && onSheetOpened !== undefined
-                    ? onSheetOpened
-                    : onDone,
+                  doneOf(action, onDone, onSheetOpened),
                 )
               }
             >
@@ -419,7 +426,13 @@ export function RowDetailView({
               label: editLabel,
               disabled: editDisabled,
               onPress: () =>
-                triggerWithConfirm(editAction, detail.row, t, reportFailure, onActionDone),
+                triggerWithConfirm(
+                  editAction,
+                  detail.row,
+                  t,
+                  reportFailure,
+                  doneOf(editAction, onActionDone, onSheetOpened),
+                ),
             },
           ];
     const sortButtons: HeaderButtonSpec[] = arranged

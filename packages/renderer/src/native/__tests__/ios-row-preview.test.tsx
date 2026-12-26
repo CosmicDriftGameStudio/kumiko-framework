@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import type { NativeSystemControls } from "../system-controls.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Platform } = await import("react-native");
+const { Platform, StyleSheet } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { initialsOf } = await import("../row-initials.ts");
 const { rowPreviewOf } = await import("../row-detail-content.ts");
@@ -188,6 +188,37 @@ describe("the card above a row's hold menu", () => {
 
   test("Android has no such card", () => {
     expect(previewsOf("android").filter((candidate) => candidate !== undefined)).toEqual([]);
+  });
+});
+
+const seenFillStyles: MenuProps["fillStyle"][] = [];
+
+function StyleRecorder({ fillStyle, children }: MenuProps): ReactNode {
+  seenFillStyles.push(fillStyle);
+  return children;
+}
+
+describe("a row with a hold menu and a labelled button", () => {
+  test("the menu's wrapper takes the text's share of the line, not the view inside it", () => {
+    const originalOs = Platform.OS;
+    Platform.OS = "ios";
+    seenFillStyles.length = 0;
+    render(
+      <SystemControlsContext value={{ Menu: StyleRecorder }}>
+        <RowDetailContext value={() => {}}>
+          <NativeDataTable
+            columns={LEASE_COLUMNS}
+            rows={LEASE_ROWS.slice(0, 1)}
+            rowActions={[
+              { id: "print", label: "Print", onTrigger: () => {} },
+              { id: "check-in", label: "Check in", display: "button", onTrigger: () => {} },
+            ]}
+          />
+        </RowDetailContext>
+      </SystemControlsContext>,
+    );
+    Platform.OS = originalOs;
+    expect(seenFillStyles.map((style) => StyleSheet.flatten(style)?.minWidth)).toContain("60%");
   });
 });
 

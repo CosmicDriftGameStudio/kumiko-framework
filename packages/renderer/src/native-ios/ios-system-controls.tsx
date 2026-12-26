@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -133,6 +133,7 @@ function IosMenu({
   onPick,
   onLongPress,
   fill,
+  fillStyle,
   preview,
   children,
 }: {
@@ -140,12 +141,13 @@ function IosMenu({
   readonly onPick: (id: string) => void;
   readonly onLongPress?: boolean;
   readonly fill?: boolean;
+  readonly fillStyle?: StyleProp<ViewStyle>;
   readonly preview?: SystemMenuPreview;
   readonly children: ReactNode;
 }): ReactNode {
   return (
     <MenuView
-      style={fill === true ? styles.fill : undefined}
+      style={fill === true ? [styles.fill, fillStyle] : undefined}
       shouldOpenOnLongPress={onLongPress === true}
       actions={menuEntriesOf(actions)}
       onPressAction={({ nativeEvent }) => onPick(nativeEvent.event)}

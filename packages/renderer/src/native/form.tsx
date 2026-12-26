@@ -1,5 +1,13 @@
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { type HostInstance, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { FormDockContext } from "../app/action-form-preview.tsx";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
 import { GroupedSelectionViewContext } from "../components/multi-select-grouped.tsx";
@@ -15,6 +23,7 @@ import { useFormBarPlacement } from "./form-bar-placement.ts";
 import { DockArea, DockSlotContext, HandedUpDock, SheetDockContext } from "./form-dock.tsx";
 import { FormLeaveGuard } from "./form-leave-guard.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
+import { FieldScrollContext } from "./keyboard-reveal.ts";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { NativeGroupedSelection } from "./multi-select-grouped.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
@@ -254,6 +263,9 @@ export function NativeForm({
   const hasFields = fieldCount > 0;
   // A sheet scrolls the form and brings its own margins, so the dock stands below that sheet's content.
   const setSheetDocked = useContext(SheetDockContext);
+  const sheetScroll = useContext(FieldScrollContext);
+  const page = useRef<HostInstance>(null);
+  const ownScroll = useMemo(() => ({ scroll: rememberedScroll.ref, page }), [rememberedScroll.ref]);
   const placement = useFormBarPlacement({
     actions,
     secondaryActions,
@@ -291,7 +303,7 @@ export function NativeForm({
     <FormSubmitContext value={onSubmit}>
       <ErrorFieldRegistryContext value={registry}>
         <ShownNamesContext value={shownNames}>
-          <View testID={testId} style={styles.root}>
+          <View ref={page} testID={testId} style={styles.root}>
             {placement.guardsLeave && (
               <FormLeaveGuard dirty={placement.dirty} submit={mainAction} />
             )}
@@ -311,17 +323,19 @@ export function NativeForm({
                 <FormHeader title={title} titleAction={titleAction} />
                 <FormSummary summary={summary} />
                 {hasFields ? null : docked}
-                <FieldPresenceContext value={reportField}>
-                  <DockSlotContext value={hasFields ? (setSheetDocked ?? setDocked) : setDocked}>
-                    <FormDockContext value={HandedUpDock}>
-                      <GroupedSelectionViewContext value={NativeGroupedSelection}>
-                        <AllRequiredHintHiddenContext value>
-                          {children}
-                        </AllRequiredHintHiddenContext>
-                      </GroupedSelectionViewContext>
-                    </FormDockContext>
-                  </DockSlotContext>
-                </FieldPresenceContext>
+                <FieldScrollContext value={setSheetDocked ? sheetScroll : ownScroll}>
+                  <FieldPresenceContext value={reportField}>
+                    <DockSlotContext value={hasFields ? (setSheetDocked ?? setDocked) : setDocked}>
+                      <FormDockContext value={HandedUpDock}>
+                        <GroupedSelectionViewContext value={NativeGroupedSelection}>
+                          <AllRequiredHintHiddenContext value>
+                            {children}
+                          </AllRequiredHintHiddenContext>
+                        </GroupedSelectionViewContext>
+                      </FormDockContext>
+                    </DockSlotContext>
+                  </FieldPresenceContext>
+                </FieldScrollContext>
                 {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
                 <FormFootnote subtitle={subtitle} />
                 {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}

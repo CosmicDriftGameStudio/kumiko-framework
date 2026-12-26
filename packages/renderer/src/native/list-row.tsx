@@ -229,19 +229,16 @@ function RowBody({
   const styles = useThemedStyles(rowStyles);
   const embedded = useEmbeddedRows();
   const opens = open !== undefined || toggle !== undefined;
-  const openerStyle = [
-    styles.opener,
-    (embedded || !opens) && styles.openerEmbedded,
-    fits && styles.fitsContent,
-    aboveButton && styles.aboveButton,
-  ];
+  const openerStyle = [styles.opener, (embedded || !opens) && styles.openerEmbedded];
+  const lineStyle = [fits && styles.fitsContent, aboveButton && styles.aboveButton];
   if (!opens) {
-    return <View style={openerStyle}>{children}</View>;
+    return <View style={[openerStyle, lineStyle]}>{children}</View>;
   }
   return (
     <RowOpener
       testID={testID}
       style={openerStyle}
+      lineStyle={lineStyle}
       onPress={(selecting ? toggle : open) ?? noop}
       onHold={toggle}
       row={row}
