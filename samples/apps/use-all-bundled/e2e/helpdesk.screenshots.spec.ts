@@ -202,7 +202,8 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
   await expect(page.getByText("curl-frankfurt.txt")).toBeVisible();
   await captureScreenshot(page, "b02-report", { fit: "content" });
   await page.getByRole("button", { name: "Meldung absenden" }).click();
-  await expect(page.getByText("Deine Meldung ist angekommen.")).toBeVisible();
+  // The toast is announced to screen readers in a second node that contains the same text.
+  await expect(page.getByText("Deine Meldung ist angekommen.", { exact: true })).toBeVisible();
 
   await loginAsAdmin(page);
   const rows = await listRequests(page);

@@ -52,6 +52,13 @@ async function storedRow(table: EntityTableMeta, column: "id" | "tenant_id", val
 const storedInvitationOf = ({ tenantId }: SessionUser) =>
   storedRow(tenantInvitationsTable, "tenant_id", tenantId);
 
+const requestOf = ({ id: userId }: Account, { tenantId }: SessionUser) => ({
+  db: createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
+  registry: stack.registry,
+  tenantId,
+  userId,
+});
+
 describe("with encrypted addresses", () => {
   test("a user is stored as ciphertext with a blind index, and can sign in", async () => {
     const user = await accountInNewTenant();
@@ -117,6 +124,19 @@ describe("with encrypted addresses", () => {
     ]);
   });
 
+  test("the invitation page names the inviter until they are forgotten", async () => {
+    const { admin } = await adminAndInvitee();
+    const token = await inviteToken(admin, unusedEmail(), "Editor");
+    expect(isPiiCiphertext((await storedInvitationOf(admin))["invited_by"])).toBe(true);
+    const lookUp = async () => (await post("invite-info", { token })).json();
+    expect(await lookUp()).toMatchObject({ role: "Editor", inviterName: "Max Member" });
+
+    await tenantInvitationDeleteHook(requestOf(admin, admin), "delete");
+    const anonymized = await lookUp();
+    expect(anonymized).toMatchObject({ role: "Editor" });
+    expect(anonymized).not.toHaveProperty("inviterName");
+  });
+
   test("the list of invitations is readable", async () => {
     const { admin } = await adminAndInvitee();
     const email = unusedEmail();
@@ -128,13 +148,6 @@ describe("with encrypted addresses", () => {
 });
 
 describe("data rights over encrypted invitations", () => {
-  const requestOf = ({ id: userId }: Account, { tenantId }: SessionUser) => ({
-    db: createTenantDb({ db: stack.db, tenantId, mode: "tenant" }),
-    registry: stack.registry,
-    tenantId,
-    userId,
-  });
-
   test("the export of the invitee has the address in plain text", async () => {
     const { admin, invitee } = await adminAndInvitee();
     await inviteToken(admin, invitee.email, "Editor");
