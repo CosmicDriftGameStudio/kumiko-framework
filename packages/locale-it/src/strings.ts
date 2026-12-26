@@ -4296,6 +4296,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "config:write:set:field:scope": "Ambito",
   "sessions:write:user-session:revoke:title": "Termina sessione",
   "sessions:write:user-session:revoke:field:id": "Sessione",
+  "sessions:write:user-session:revoke:field:onlyThisSession": "Solo questo accesso",
   "sessions:write:user-session:revoke-all-for-user:title": "Disconnetti utente ovunque",
   "sessions:write:user-session:revoke-all-for-user:field:userId": "Utente",
   "sessions:write:user-session:revoke-all-for-user:field:tenantId": "Organizzazione",

@@ -4342,6 +4342,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config:write:set:field:scope": "Portée",
   "sessions:write:user-session:revoke:title": "Déconnecter la session",
   "sessions:write:user-session:revoke:field:id": "Session",
+  "sessions:write:user-session:revoke:field:onlyThisSession": "Uniquement cette connexion",
   "sessions:write:user-session:revoke-all-for-user:title": "Déconnecter l'utilisateur partout",
   "sessions:write:user-session:revoke-all-for-user:field:userId": "Utilisateur",
   "sessions:write:user-session:revoke-all-for-user:field:tenantId": "Organisation",

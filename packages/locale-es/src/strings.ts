@@ -4287,6 +4287,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "config:write:set:field:scope": "Ámbito",
   "sessions:write:user-session:revoke:title": "Cerrar sesión",
   "sessions:write:user-session:revoke:field:id": "Sesión",
+  "sessions:write:user-session:revoke:field:onlyThisSession": "Solo este inicio de sesión",
   "sessions:write:user-session:revoke-all-for-user:title": "Cerrar todas las sesiones del usuario",
   "sessions:write:user-session:revoke-all-for-user:field:userId": "Usuario",
   "sessions:write:user-session:revoke-all-for-user:field:tenantId": "Inquilino",

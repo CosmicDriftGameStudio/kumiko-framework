@@ -4304,6 +4304,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "config:write:set:field:scope": "Geltungsbereich",
   "sessions:write:user-session:revoke:title": "Sitzung abmelden",
   "sessions:write:user-session:revoke:field:id": "Sitzung",
+  "sessions:write:user-session:revoke:field:onlyThisSession": "Nur diese Anmeldung",
   "sessions:write:user-session:revoke-all-for-user:title": "Benutzer überall abmelden",
   "sessions:write:user-session:revoke-all-for-user:field:userId": "Benutzer",
   "sessions:write:user-session:revoke-all-for-user:field:tenantId": "Firma",
