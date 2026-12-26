@@ -29,17 +29,18 @@ export function billingSplitPanels(): {
   readonly subscription: DashboardCustomPanel;
   readonly plans: DashboardCustomPanel;
 } {
-  const panel = (id: string, component: string): DashboardCustomPanel => ({
-    kind: "custom",
-    id,
-    component: {
-      react: { __component: component },
-      native: { hint: "billing-foundation.plans.nativeHint" },
-    },
-  });
+  const native = { hint: "billing-foundation.plans.nativeHint" };
   return {
-    subscription: panel("billing-subscription", BILLING_SUBSCRIPTION_PANEL_COMPONENT),
-    plans: panel("billing-plans", BILLING_PLAN_OFFER_PANEL_COMPONENT),
+    subscription: {
+      kind: "custom",
+      id: "billing-subscription",
+      component: { react: { __component: BILLING_SUBSCRIPTION_PANEL_COMPONENT }, native },
+    },
+    plans: {
+      kind: "custom",
+      id: "billing-plans",
+      component: { react: { __component: BILLING_PLAN_OFFER_PANEL_COMPONENT }, native },
+    },
   };
 }
 

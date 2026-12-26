@@ -101,6 +101,17 @@ describe("read-only text per field type", () => {
     expect(german).not.toBe(textOf(field));
   });
 
+  test("prefix and suffix stay beside the value, an empty value shows neither", () => {
+    const address = { prefix: "https://", suffix: { field: "domain" } } as const;
+    const shown = (field: FieldOverrides) =>
+      showReadOnly(field, { valueDisplay: "text", row: { domain: ".example.org" } }).texts.find(
+        (text) => text.testId === "field-value-title",
+      )?.children;
+    expect(shown({ ...address, value: "acme" })).toBe("https://acme.example.org");
+    expect(shown({ ...address, value: "" })).toBe(EMPTY_VALUE_PLACEHOLDER);
+    expect(shown({ type: "number", suffix: "days", value: 3 })).toBe("3 days");
+  });
+
   test("a German date is written with a leading zero", () => {
     expect(textOf({ ...day, dateLocale: "de-DE" })).toContain("05");
   });

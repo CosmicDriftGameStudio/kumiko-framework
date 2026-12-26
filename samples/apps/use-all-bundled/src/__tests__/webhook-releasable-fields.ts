@@ -45,7 +45,7 @@ export const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "helpdesk/helpdesk-request":
     "id kind status source reporterUserId reporterTenantId reporterTenantName reporterTenantPlan page appVersion browser locale fileCount submittedAt answeredAt closedAt replyCount",
   "helpdesk/helpdesk-reply":
-    "id requestId reporterUserId authorUserId authorName fileIds channels sentAt",
+    "id requestId reporterUserId fromReporter authorUserId authorName channels sentAt",
   "template-resolver/template-resource":
     "id slug kind locale title folder content contentFormat variableSchema linkedResources meta scope parentTemplateId status draft activeVersion activeSince",
   "document-draft/documentDraft":

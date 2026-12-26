@@ -20,7 +20,7 @@ import { isComplexFieldType, isFileFieldType } from "./render-field-meta.ts";
 import { FieldRendererOutput, readOnlyDisplayText } from "./render-field-read-only.tsx";
 import { ReadOnlyReferenceValue, ReferenceInput } from "./render-field-reference.tsx";
 import { ValueChipsControl } from "./render-field-value-chips.tsx";
-import { stringArrayOf, stringValue } from "./render-field-values.ts";
+import { resolveAffix, stringArrayOf, stringValue } from "./render-field-values.ts";
 import { WriteOnlyTextInput } from "./render-field-write-only.tsx";
 
 export type ControlContext = RenderInputArgs & {
@@ -168,6 +168,17 @@ function queriedValuesOf({ value }: EditFieldViewModel): readonly string[] {
   return typeof value === "string" && value !== "" ? [value] : [];
 }
 
+/** The value with its unit or address part, which an input draws beside the box. */
+function displayTextWithAffixes(ctx: ControlContext): string {
+  const { field, appLocale, t } = ctx;
+  const text = displayTextOf(field, appLocale, t);
+  if (field.value === undefined || field.value === null || field.value === "") return text;
+  const prefix = resolveAffix(field.prefix, rowOf(ctx)) ?? "";
+  const suffix = resolveAffix(field.suffix, rowOf(ctx));
+  if (suffix === undefined) return prefix + text;
+  return `${prefix}${text}${field.type === "text" ? "" : " "}${suffix}`;
+}
+
 const readOnlyTextRule: ControlRule = (ctx) => {
   const { field, Text, Link, appLocale, t, readOnlyText } = ctx;
   if (!readOnlyText || isComplexFieldType(field.type) || isFileFieldType(field.type)) {
@@ -198,7 +209,7 @@ const readOnlyTextRule: ControlRule = (ctx) => {
           value={queried}
         />
       ) : (
-        displayTextOf(field, appLocale, t)
+        displayTextWithAffixes(ctx)
       )}
     </Text>
   );

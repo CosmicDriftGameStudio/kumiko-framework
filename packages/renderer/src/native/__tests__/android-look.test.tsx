@@ -204,9 +204,20 @@ describe("the Android bar", () => {
     expect(press).toHaveBeenCalledWith("create");
   });
 
+  test("Done stands on the right and leaves the back arrow alone", async () => {
+    const options = headerOptionsOf(
+      { buttons: [{ key: "done", label: "Fertig", onPress: () => {} }] },
+      latest,
+    );
+    expect(options.headerLeft).toBeUndefined();
+    render(<Show node={options.headerRight?.(barProps)} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Fertig" }));
+    expect(press).toHaveBeenCalledWith("done");
+  });
+
   test("other buttons draw nothing of their own", () => {
     const options = headerOptionsOf(
-      { buttons: [{ key: "done", label: "Fertig", symbol: "checkmark", onPress: () => {} }] },
+      { buttons: [{ key: "share", label: "Teilen", symbol: "checkmark", onPress: () => {} }] },
       latest,
     );
     expect(options.headerRight).toBeUndefined();

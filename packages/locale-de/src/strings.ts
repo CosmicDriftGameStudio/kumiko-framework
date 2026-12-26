@@ -4278,6 +4278,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:request-contract-termination:field:terminationKind":
     "Art der Kündigung",
   "billing-foundation:write:request-contract-termination:title": "Vertragskündigung erklären",
+  "billing-foundation:write:revoke-contract-termination:field:preview": "Nur Vorschau",
   "billing-foundation:write:revoke-contract-termination:field:requestId": "Vorgang",
   "billing-foundation:write:revoke-contract-termination:field:tenantId": "Konto",
   "billing-foundation:write:revoke-contract-termination:field:token": "Token",

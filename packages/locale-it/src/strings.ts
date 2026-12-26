@@ -4269,6 +4269,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "billing-foundation:write:request-contract-termination:field:terminationKind": "Tipo di disdetta",
   "billing-foundation:write:request-contract-termination:title":
     "Dichiarare la disdetta del contratto",
+  "billing-foundation:write:revoke-contract-termination:field:preview": "Solo anteprima",
   "billing-foundation:write:revoke-contract-termination:field:requestId": "Richiesta",
   "billing-foundation:write:revoke-contract-termination:field:tenantId": "Account",
   "billing-foundation:write:revoke-contract-termination:field:token": "Token",

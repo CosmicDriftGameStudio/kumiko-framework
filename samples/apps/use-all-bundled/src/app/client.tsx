@@ -36,6 +36,7 @@ import { documentDraftClient } from "@cosmicdrift/kumiko-bundled-features/docume
 import { featureTogglesClient } from "@cosmicdrift/kumiko-bundled-features/feature-toggles/web";
 import { foldersClient } from "@cosmicdrift/kumiko-bundled-features/folders/web";
 import { handbookKnowledgeClient } from "@cosmicdrift/kumiko-bundled-features/handbook-knowledge/web";
+import { helpdeskClient } from "@cosmicdrift/kumiko-bundled-features/helpdesk/web";
 import { inboundMailFoundationClient } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation/web";
 import { jobsClient } from "@cosmicdrift/kumiko-bundled-features/jobs/web";
 import { managedPagesClient } from "@cosmicdrift/kumiko-bundled-features/managed-pages/web";
@@ -148,6 +149,7 @@ createKumikoApp({
     // Branding settings screen translations.
     brandingClient(),
     handbookKnowledgeClient(),
+    helpdeskClient(),
     // Document editor of the page-edit body section.
     managedPagesClient(),
     connectorsClient(),

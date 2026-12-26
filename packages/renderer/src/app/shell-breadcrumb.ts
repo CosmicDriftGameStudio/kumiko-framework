@@ -74,8 +74,8 @@ export function resolveDetailBreadcrumb(
   if (detail === undefined) return undefined;
 
   return [
-    ...resolveAncestorScreenIds(screens, detailScreenId)
-      .toReversed()
+    ...[...resolveAncestorScreenIds(screens, detailScreenId)]
+      .reverse()
       .map((screenId) => ({ label: t(screenTitleKey(screenId)), screenId })),
     { label: detailTitle(detailScreenId, creating, t) },
   ];

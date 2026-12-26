@@ -231,7 +231,12 @@ export function RenderField({
   // is actually readOnly — a FormatSpec/PlatformComponent renderer has no
   // editable widget of its own, so applying it to an editable field would
   // silently make that field un-editable.
-  const readOnlyText = valueDisplay === "text" && field.readOnly && field.renderer === undefined;
+  // A fill action writes into the locked field, so that field keeps its input and button.
+  const readOnlyText =
+    valueDisplay === "text" &&
+    field.readOnly &&
+    field.renderer === undefined &&
+    field.fillAction === undefined;
   const lengthLimit = lengthLimitOf(field);
   const shownIssues = withLengthIssue(issues, field, lengthLimit);
   const control = renderControl({

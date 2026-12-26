@@ -277,6 +277,7 @@ export const BILLING_FOUNDATION_HANDLER_I18N = handlerTranslationKeys("billing-f
         requestId: { en: "Request" },
         token: { en: "Token" },
         tenantId: { en: "Account" },
+        preview: { en: "Preview only" },
       },
     },
     "terminate-contract": {

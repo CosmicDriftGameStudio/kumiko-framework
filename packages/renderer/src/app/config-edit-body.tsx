@@ -479,9 +479,10 @@ export function ConfigEditBody({
         const cascade = cascades[fieldName];
         if (compact || cascade === undefined) return undefined;
         // Emptying a text field already takes its only value back.
-        const isOnlyValue =
-          cascade.levels.filter((level) => level.hasValue && level.value !== "").length === 1;
-        if (isOnlyValue && screen.fields[fieldName]?.type === "text") return undefined;
+        const filled = cascade.levels.filter((level) => level.hasValue && level.value !== "");
+        const isOwnOnlyValue =
+          filled.length === 1 && filled[0]?.source === CONFIG_SCOPE_SOURCE[screen.scope];
+        if (isOwnOnlyValue && screen.fields[fieldName]?.type === "text") return undefined;
         const renderValue = cascadeValueRenderer(fieldName);
         return (
           <ConfigCascadeView

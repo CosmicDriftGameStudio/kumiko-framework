@@ -1,4 +1,4 @@
-import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import type { DashboardCustomPanel, ScreenDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import type { CapSpec } from "./types.ts";
 import {
   CAP_CARDS_PANEL_COMPONENT,
@@ -73,22 +73,20 @@ export function createTenantCapListScreen(
   };
 }
 
-const CAP_CARDS_PANEL = {
-  react: { __component: CAP_CARDS_PANEL_COMPONENT },
-  native: { hint: "cap-overview.cards.nativeHint" },
-} as const;
+const CAP_CARDS_PANEL: DashboardCustomPanel = {
+  kind: "custom",
+  id: "cap-cards",
+  component: {
+    react: { __component: CAP_CARDS_PANEL_COMPONENT },
+    native: { hint: "cap-overview.cards.nativeHint" },
+  },
+};
 
 export function createMyCapsScreen(usageRoles: readonly string[]): ScreenDefinition {
   return {
     id: MY_CAPS_SCREEN_ID,
     type: "dashboard",
-    panels: [
-      {
-        kind: "custom",
-        id: "cap-cards",
-        component: CAP_CARDS_PANEL,
-      },
-    ],
+    panels: [CAP_CARDS_PANEL],
     access: { roles: usageRoles },
     // No nav wiring yet (see feature.ts header) — no nav area to resolve in
     // isolation.
@@ -99,13 +97,7 @@ export function createMyCapsScreen(usageRoles: readonly string[]): ScreenDefinit
 export const platformTenantCapsScreen: ScreenDefinition = {
   id: PLATFORM_TENANT_CAPS_SCREEN_ID,
   type: "dashboard",
-  panels: [
-    {
-      kind: "custom",
-      id: "cap-cards",
-      component: CAP_CARDS_PANEL,
-    },
-  ],
+  panels: [CAP_CARDS_PANEL],
   filter: {
     id: "tenantId",
     label: "cap-overview.platform.filter.tenant",

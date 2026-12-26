@@ -286,7 +286,7 @@ describe("KumikoScreen: navigating list actions", () => {
       screens: [editScreen],
     });
     const button = screen.getByTestId("render-list-toolbar-action-edit");
-    expect(button.getAttribute("data-variant") === "destructive").toBe(destructive);
+    expect(button.className.includes("text-destructive")).toBe(destructive);
     await press("render-list-toolbar-action-edit");
     await waitFor(() => expect(navigated).toEqual([toEdit]));
     noDialog("render-list-toolbar-action-edit");

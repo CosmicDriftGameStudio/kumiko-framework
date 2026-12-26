@@ -4261,6 +4261,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Tipo de rescisión",
   "billing-foundation:write:request-contract-termination:title":
     "Declarar la rescisión del contrato",
+  "billing-foundation:write:revoke-contract-termination:field:preview": "Solo vista previa",
   "billing-foundation:write:revoke-contract-termination:field:requestId": "Solicitud",
   "billing-foundation:write:revoke-contract-termination:field:tenantId": "Cuenta",
   "billing-foundation:write:revoke-contract-termination:field:token": "Token",

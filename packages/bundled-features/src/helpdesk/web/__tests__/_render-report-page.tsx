@@ -8,11 +8,12 @@ import {
   NavProvider,
   PrimitivesProvider,
   TokensProvider,
+  translationsByLocaleFromKeys,
 } from "@cosmicdrift/kumiko-renderer";
 import type { Dispatcher } from "@cosmicdrift/kumiko-renderer/headless";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { type RenderResult, render } from "@testing-library/react";
-import { helpdeskClient } from "../client-plugin.ts";
+import { createHelpdeskI18n } from "../../i18n.ts";
 import { ReportPageScreen } from "../report-page-screen.tsx";
 
 const resolver = createStaticLocaleResolver();
@@ -22,7 +23,7 @@ const tokens = {
   setMode: () => {},
   toggleMode: () => {},
 };
-const translations = helpdeskClient().translations ?? {};
+const translations = translationsByLocaleFromKeys(createHelpdeskI18n());
 
 export function renderReportPage(dispatcher: Dispatcher, nav: NavApi): RenderResult {
   return render(
