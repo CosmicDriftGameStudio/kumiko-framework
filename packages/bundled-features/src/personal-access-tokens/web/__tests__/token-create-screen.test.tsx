@@ -73,4 +73,24 @@ describe("TokenCreateScreen", () => {
     expect(notice.textContent).toContain("Your role has no access");
     expect(screen.queryByTestId("token-create-form")).toBeNull();
   });
+
+  test("promises a reminder only for a lifetime above the lead time and names the minimum", async () => {
+    mount(
+      <TokenCreateScreen />,
+      createMockDispatcher({
+        query: () => ({ isSuccess: true, data: { ...data, reminderDaysBefore: 14 } }),
+      }),
+    );
+    const summary = await screen.findByTestId("token-summary");
+    expect(summary.textContent).toContain("We remind you");
+
+    const days = document.getElementById("token-days") as HTMLInputElement;
+    fireEvent.change(days, { target: { value: "14" } });
+    expect(summary.textContent).not.toContain("We remind you");
+
+    fireEvent.change(days, { target: { value: "0" } });
+    expect(screen.getByTestId("token-create-form").textContent).toContain(
+      "errors.validation.too_small",
+    );
+  });
 });

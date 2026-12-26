@@ -525,6 +525,18 @@ export function createStripeRetrieveBillingSummary(runtime: StripeCtxRuntime) {
       stripe.invoices.list({ customer: options.providerCustomerId, limit: 3 }),
     ]);
     const current = subscription.status === "fulfilled" ? subscription.value : undefined;
+    // A canceled subscription has no preview, so that rejection is expected and stays quiet.
+    const unexpected = [
+      ["subscriptions.retrieve", subscription],
+      ["invoices.createPreview", current?.status === "canceled" ? undefined : upcoming],
+      ["invoices.list", invoices],
+    ] as const;
+    for (const [call, outcome] of unexpected) {
+      if (outcome?.status !== "rejected") continue;
+      ctx.obs.log?.warn(`subscription-stripe: ${call} failed`, {
+        message: errorMessageOf(outcome.reason),
+      });
+    }
     const next = upcoming.status === "fulfilled" ? upcoming.value : undefined;
     const last =
       invoices.status === "fulfilled"

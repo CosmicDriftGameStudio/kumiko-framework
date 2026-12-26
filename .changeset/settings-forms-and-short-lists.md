@@ -17,7 +17,7 @@ detail: Switch-only settings save at once and offer Undo. An action form without
 -->
 
 <!-- kumiko-changes
-feature: search
+feature: framework
 type: improvement
 title: List search can run on the database
 detail: createDatabaseSearchAdapter matches plaintext fields without a search server. Fields with personal data still need the search server.

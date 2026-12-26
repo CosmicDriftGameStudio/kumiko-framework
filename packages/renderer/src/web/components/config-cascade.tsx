@@ -93,12 +93,10 @@ export function ConfigCascadeView({
   // Settings forms speak up only when there is something to know: a value that differs from the
   // default (with the way back), or a required one that is missing.
   if (compact) {
-    const fallback = reading.fallbackLevel?.value;
     const differsFromDefault =
       hasOverride &&
-      fallback !== undefined &&
-      fallback !== "" &&
-      fallback !== reading.active?.level.value;
+      !reading.isClearedOverride &&
+      reading.fallbackLevel?.value !== reading.active?.level.value;
     if (!differsFromDefault && !(reading.isUnset && required)) return null;
     return (
       <div

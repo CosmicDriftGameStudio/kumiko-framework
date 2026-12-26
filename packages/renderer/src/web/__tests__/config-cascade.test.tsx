@@ -91,6 +91,26 @@ describe("ConfigCascadeView — compact", () => {
     expect(view.container.querySelector("button")).toBeNull();
     expect(view.container.querySelector("ul")).toBeNull();
   });
+
+  test("an own value of a key without a default names its origin and offers the reset", () => {
+    render(
+      <ConfigCascadeView
+        cascade={{
+          value: "acme",
+          source: "tenant-row",
+          levels: [
+            level({ source: "tenant-row", value: "acme", hasValue: true, isActive: true }),
+            level({ source: "default" }),
+          ],
+        }}
+        screenScope="tenant"
+        qualifiedKey="ops:config:host"
+        onReset={() => {}}
+        compact
+      />,
+    );
+    screen.getByTestId("config-cascade-reset");
+  });
 });
 
 describe("ConfigCascadeView — Scope-Filter (Bug 8)", () => {

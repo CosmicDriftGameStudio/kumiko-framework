@@ -105,7 +105,10 @@ export function renderOverview(input: OverviewInput): RenderedPage {
   page.add(
     text["overview.failures.body"],
     `**${text["reference.exampleResponse"]}**`,
-    failureExample({ code: "access_denied", httpStatus: 403, message: "..." }),
+    failureExample(
+      { code: "access_denied", httpStatus: 403, message: "..." },
+      steps.map((step) => step.handler),
+    ),
     errorMeaningTable(texts, text["overview.errors.columns"], [
       "validation_error",
       ...errorsOfEveryCall(model.toggleable),

@@ -12,6 +12,16 @@ export const EXAMPLE_CURSOR = "CURSOR";
 export const EXAMPLE_TOKEN = "kpat_EXAMPLE";
 export const EXAMPLE_SECRET = "REDACTED";
 export const EXAMPLE_JWT = "eyJEXAMPLE.EXAMPLE.EXAMPLE";
+export const EXAMPLE_BASE_URL = "https://api.example.com";
+
+export type NormalizeExampleOptions = {
+  /** Numbered first, so a record keeps its number across the files of one test. */
+  readonly knownIds?: readonly string[];
+  /** Public address that replaces the address of the machine the recording ran on. */
+  readonly baseUrl?: string;
+  /** ISO instants the test chose itself; they stay as they are, the same in every file. */
+  readonly fixedInstants?: readonly string[];
+};
 
 // Recordings are committed and published, so credentials sent in a payload never reach the file.
 // Only string values are replaced, so counters such as `tokenCount` stay readable.
@@ -29,6 +39,7 @@ const URL_PARTS = /^([a-z][a-z0-9+.-]*:\/\/)?([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/
 const SECRET_PATH_MARKER =
   /^(ping|heartbeats?|hooks?|webhooks?|services|tokens?|keys?|secrets?|invite|reset|verify)$/i;
 const PLAIN_WORDS = /^[a-z]+(?:[-_.][a-z]+)*$/;
+const LOCAL_HOST = /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\])(?::\d+)?$/i;
 const WHOLE_UUID = new RegExp(`^${UUID.source}$`, "i");
 
 const MINUTE = 60_000;
@@ -52,7 +63,7 @@ function redactPath(path: string): string {
     .join("/");
 }
 
-function redactUrl(url: string): string {
+function redactUrl(url: string, baseUrl: string): string {
   const [, scheme = "", authority = "", path = "", query, fragment] = URL_PARTS.exec(url) ?? [];
   const at = authority.lastIndexOf("@");
   const host = at === -1 ? authority : `${EXAMPLE_SECRET}${authority.slice(at)}`;
@@ -65,8 +76,7 @@ function redactUrl(url: string): string {
     })
     .join("&");
   return [
-    scheme,
-    host,
+    scheme !== "" && LOCAL_HOST.test(authority) ? baseUrl.replace(/\/+$/, "") : `${scheme}${host}`,
     redactPath(path),
     params === undefined ? "" : `?${params}`,
     fragment === undefined ? "" : `#${EXAMPLE_SECRET}`,
@@ -80,10 +90,16 @@ function epochMs(isoInstant: string): number {
 /** Maps the instants of one recording onto a fixed clock that keeps their order and rough
  *  distance. Gaps under a minute are run-to-run jitter and collapse; long gaps are capped,
  *  because the distance between "now" and a fixed future date changes every day. */
-function exampleClock(recorded: unknown): ReadonlyMap<number, string> {
+function exampleClock(
+  recorded: unknown,
+  fixedInstants: readonly string[],
+): ReadonlyMap<number, string> {
   const found = JSON.stringify(recorded).match(ISO_TIMESTAMP) ?? [];
-  const instants = [...new Set(found.map((text) => epochMs(text)))].sort((a, b) => a - b);
-  const clock = new Map<number, string>();
+  const fixed = new Map(fixedInstants.map((text) => [epochMs(text), text]));
+  const instants = [...new Set(found.map((text) => epochMs(text)))]
+    .filter((instant) => !fixed.has(instant))
+    .sort((a, b) => a - b);
+  const clock = new Map<number, string>(fixed);
   let example = epochMs(EXAMPLE_TIMESTAMP);
   let previous: number | undefined;
   for (const instant of instants) {
@@ -147,9 +163,9 @@ function withPostedAtApart(recorded: readonly unknown[], walked: readonly unknow
 /** One walker per recording: UUIDs and instants are numbered across everything it walks. */
 function createExampleWalker(
   recorded: unknown,
-  knownIds: readonly string[] = [],
+  { knownIds = [], baseUrl = EXAMPLE_BASE_URL, fixedInstants = [] }: NormalizeExampleOptions,
 ): (value: unknown) => unknown {
-  const clock = exampleClock(recorded);
+  const clock = exampleClock(recorded, fixedInstants);
   const uuids = new Map(
     [...new Set(knownIds.map((id) => id.toLowerCase()))].map((id, index) => [
       id,
@@ -160,7 +176,7 @@ function createExampleWalker(
     text
       .replace(JWT, EXAMPLE_JWT)
       .replace(PAT_TOKEN, EXAMPLE_TOKEN)
-      .replace(URL_IN_TEXT, redactUrl)
+      .replace(URL_IN_TEXT, (found) => redactUrl(found, baseUrl))
       .replace(UUID, (found) => {
         const key = found.toLowerCase();
         const known = uuids.get(key);
@@ -193,14 +209,13 @@ function createExampleWalker(
   return walk;
 }
 
-/** Makes a recording stable across runs: the same input shape always yields the same file.
- *  `knownIds` are numbered first, so a record keeps its number across the files of one test. */
+/** Makes a recording stable across runs: the same input shape always yields the same file. */
 export function normalizeApiExample(
   example: ApiExampleFile,
-  knownIds?: readonly string[],
+  options: NormalizeExampleOptions = {},
 ): ApiExampleFile {
   // Numbered by first occurrence, request before response; the same UUID keeps its number.
-  const walk = createExampleWalker(example, knownIds);
+  const walk = createExampleWalker(example, options);
   const request = walk(example.request);
   const response = walk(example.response);
   return ApiExampleFileSchema.parse({ request, response });
@@ -208,8 +223,8 @@ export function normalizeApiExample(
 
 export function normalizeWebhookExample(
   example: WebhookExampleFile,
-  knownIds?: readonly string[],
+  options: NormalizeExampleOptions = {},
 ): WebhookExampleFile {
-  const walk = createExampleWalker(example.payload, knownIds);
+  const walk = createExampleWalker(example.payload, options);
   return WebhookExampleFileSchema.parse({ ...example, payload: walk(example.payload) });
 }

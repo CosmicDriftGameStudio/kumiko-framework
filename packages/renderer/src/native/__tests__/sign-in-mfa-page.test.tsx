@@ -24,7 +24,12 @@ afterEach(() => {
   fetchSpy = undefined;
 });
 
-type Answer = { readonly status: number; readonly body: unknown; readonly headers?: HeadersInit };
+type Answer = {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers?: HeadersInit;
+  readonly after?: Promise<void>;
+};
 
 // One answer per call to the given path, the last one repeats.
 function serverAnswering(byPath: Record<string, readonly Answer[]>): { readonly bodies: string[] } {
@@ -37,6 +42,7 @@ function serverAnswering(byPath: Record<string, readonly Answer[]>): { readonly 
     const index = Math.min(counts.get(path) ?? 0, answers.length - 1);
     counts.set(path, (counts.get(path) ?? 0) + 1);
     const given = answers[index] ?? { status: 500, body: {} };
+    await given.after;
     return new Response(JSON.stringify(given.body), {
       status: given.status,
       ...(given.headers !== undefined && { headers: given.headers }),
@@ -160,6 +166,27 @@ describe("second factor", () => {
     expect(screen.queryByTestId("mfa-toggle-recovery")).toBeNull();
   });
 
+  test("a method that turns out to be e-mail takes back the switch to recovery codes", async () => {
+    let answer = (): void => {};
+    const after = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    serverAnswering({
+      "/api/auth/login": [{ status: 200, body: MFA_REQUIRED }],
+      "/api/query": [
+        { status: 200, body: { data: { method: "email", maskedEmail: "a…@b.de" } }, after },
+      ],
+    });
+    render(page(() => {}));
+    const user = await passwordStep();
+    await user.click(await screen.findByTestId("mfa-toggle-recovery"));
+    answer();
+    await waitFor(() =>
+      expect(screen.getByTestId("mfa-hint").textContent).toBe("We sent the code to a…@b.de."),
+    );
+    expect(screen.getByTestId("mfa-code").getAttribute("inputmode")).toBe("numeric");
+  });
+
   test("after sending again the code verifies against the new challenge", async () => {
     const { user, bodies, onSignedIn } = await resendMailedCode();
     await waitFor(() => expect(screen.getByTestId("mfa-hint").textContent).toContain("new code"));
@@ -206,4 +233,27 @@ describe("second factor", () => {
     await passwordStep();
     await waitFor(() => expect(screen.getByTestId("login-error").textContent).toContain("12"));
   });
+});
+
+test("leaving the password step and coming back clears the wrong-credentials marking", async () => {
+  serverAnswering({ "/api/auth/login": [{ status: 401, body: {} }] });
+  render(
+    <LocaleProvider
+      resolver={createStaticLocaleResolver()}
+      fallbackBundles={[kumikoDefaultTranslations]}
+    >
+      <SignInPage
+        serverUrl={SERVER}
+        accountActions={{ resetPassword: true }}
+        onSignedIn={() => {}}
+      />
+    </LocaleProvider>,
+  );
+  const user = await passwordStep();
+  await waitFor(() =>
+    expect(screen.getByTestId("login-email").getAttribute("aria-invalid")).toBe("true"),
+  );
+  await user.click(screen.getByTestId("login-forgot-password"));
+  await user.click(screen.getByTestId("email-request-back"));
+  expect(screen.getByTestId("login-email").getAttribute("aria-invalid")).toBeNull();
 });

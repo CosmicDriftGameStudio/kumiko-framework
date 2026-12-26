@@ -3,7 +3,7 @@ title: "Token, Fehler und Listen"
 description: "Lege einen Token für Helpdesk an, wähle seine Rechte und schlage Fehler und Listen nach."
 ---
 
-Mit einem API-Token kann ein Skript oder ein anderer Dienst die API von Helpdesk in deinem Namen aufrufen. Seine Rechte bestimmen, welche Daten er lesen oder ändern darf.
+Mit einem API-Token kann ein Skript oder ein anderes Programm die API von Helpdesk in deinem Namen aufrufen. Seine Rechte bestimmen, welche Daten er lesen oder ändern darf.
 
 API-Tokens sind in jedem Helpdesk-Tarif enthalten.
 
@@ -22,8 +22,11 @@ Ein Token läuft nach 90 Tagen ab, wenn du nichts anderes wählst, möglich sind
 
 Sende den Token im Header `Authorization`. Anfragen mit Token brauchen weder Cookie noch CSRF-Token.
 
+**Beispielaufruf**
+
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -38,16 +41,16 @@ Ersetze in den Beispielen `https://ticketing.example.com` durch die Adresse dein
 
 ## Rechte
 
-Jeder Bereich hat zwei Stufen. Lesen und ändern enthält alles, was Lesen erlaubt. Der Name in Code-Schrift ist der, den die Token-Liste zeigt.
+Ohne Auswahl hat der Token auf einen Bereich keinen Zugriff. Sonst gibt es zwei Stufen, „Lesen“ und „Lesen und ändern“. Die zweite erlaubt auch alles, was die erste erlaubt. Der Name in Code-Schrift ist der, den die Token-Liste zeigt.
 
 | Bereich | Stufe | Aufrufe |
 | --- | --- | --- |
-| Tickets | Lesen (`tickets:read`) | Ticket anzeigen, Tickets auflisten |
-| Tickets | Lesen und ändern (`tickets:write`) | Ticket schließen, Ticket anlegen, Ticket ändern |
+| Tickets | Lesen `tickets:read` | Ticket anzeigen, Tickets auflisten |
+| Tickets | Lesen und ändern `tickets:write` | Ticket schließen, Ticket anlegen, Ticket ändern |
 
 ## Ratenbegrenzung
 
-Jeder Token darf 60 Anfragen pro 60 Sekunden senden. Darüber antwortet die API mit 429 `pat_rate_limited`.
+Jeder Token darf 60 Aufrufe pro 60 Sekunden senden. Darüber antwortet die API mit 429 `pat_rate_limited`.
 
 ## Token widerrufen
 
@@ -55,7 +58,7 @@ Widerrufe einen Token in Einstellungen › API-Tokens, sobald du ihn nicht mehr 
 
 ## Sicherheit
 
-- Behandle einen Token wie ein Passwort. Bewahre ihn in einem Secret Store auf, nie im Code, in einem Repository, in einer App oder Webseite oder in einem Log.
+- Behandle einen Token wie ein Passwort. Bewahre ihn in einem Passwort-Manager oder Secret Store auf, nie im Code, in einem Repository, in einer App oder Webseite oder in einem Log.
 - Gib jedem Skript einen eigenen Token mit nur den Rechten, die es braucht.
 - Widerrufe Tokens, die du nicht mehr nutzt. Widerrufe einen Token sofort, wenn er in fremde Hände gelangt sein könnte.
 
@@ -64,11 +67,11 @@ Widerrufe einen Token in Einstellungen › API-Tokens, sobald du ihn nicht mehr 
 | Adresse | Was sie tut |
 | --- | --- |
 | `POST /api/query` | Liest Daten. Ändert nie etwas. |
-| `POST /api/query-batch` | Führt mehrere Abfragen in einem Request aus. Jede wird einzeln geprüft, eine fehlgeschlagene beeinflusst die anderen nicht. |
+| `POST /api/query-batch` | Führt mehrere Abfragen in einem Aufruf aus. Jede wird einzeln geprüft, eine fehlgeschlagene beeinflusst die anderen nicht. |
 | `POST /api/write` | Ändert Daten: anlegen, ändern, löschen oder eine bestimmte Aktion. |
-| `POST /api/batch` | Führt mehrere Schreibaufrufe in einer Transaktion aus. |
+| `POST /api/batch` | Führt mehrere Schreibaufrufe zusammen aus: entweder alle oder keinen. |
 
-## Authentifizierung
+## Konto
 
 Sende einen API-Token im Header `Authorization` als `Bearer <token>`. Anfragen mit Token brauchen weder Cookie noch CSRF-Token. Der Token legt auch das Konto fest, in dem die Anfrage läuft. Du sendest also nie eine Konto- oder Mandanten-ID.
 
@@ -88,31 +91,31 @@ Bei einem Fehler ist der HTTP-Status 4xx oder 5xx und der Body enthält `error`.
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `ambiguous_auth` | 400 | Die Anfrage enthielt Session-Cookie und Token. Sende nur eines von beiden. |
-| `validation_error` | 400 | Das Payload passt nicht zu den Feldern des Aufrufs. `details` nennt die Felder. |
+| `ambiguous_auth` | 400 | Der Aufruf enthielt Session-Cookie und Token. Sende nur eines von beiden. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
 | `invalid_token` | 401 | Der Token ist unbekannt, widerrufen oder abgelaufen. |
 | `missing_token` | 401 | Der Header `Authorization` fehlt. |
 | `unauthenticated` | 401 | Es wurden keine gültigen Zugangsdaten gesendet. |
-| `access_denied` | 403 | Dem Token fehlt das Recht für diesen Aufruf, oder die Adresse nimmt keine Tokens an. |
+| `access_denied` | 403 | Dem Token fehlt das Recht für diesen Aufruf, oder es gibt den Aufruf nur in der App. Welches Recht nötig ist, steht bei jedem Aufruf in der Zeile „Recht“. |
 | `feature_disabled` | 403 | Diese Funktion ist abgeschaltet oder nicht Teil deines Tarifs. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
 | `conflict` | 409 | Die Änderung widerspricht dem aktuellen Stand der Daten. |
-| `idempotent_replay` | 409 | Die Aktion hatte diese Änderung intern unter einem eigenen Schlüssel gegen Dopplungen schon geschrieben, es wurde nichts Neues gespeichert. Lies den Datensatz für den aktuellen Stand. Ein wiederholter Aufruf mit derselben `requestId` löst das nicht aus: Er liefert das erste Ergebnis. |
+| `idempotent_replay` | 409 | Diese Änderung hat schon ein früherer Aufruf gespeichert, nichts wurde doppelt geschrieben. Behandle das wie einen Erfolg. Das kommt selten vor: Wiederholst du einen Aufruf mit derselben `requestId`, bekommst du normalerweise einfach die erste Antwort. |
 | `precondition_failed` | 409 | Ein Feld des Datensatzes hat nicht mehr den Wert, den die Änderung erwartet hat. Lies den Datensatz neu und wiederhole. |
 | `record_locked` | 409 | Eine andere Änderung sperrt den Datensatz. Wiederhole gleich. |
 | `unique_violation` | 409 | Ein Datensatz mit diesem Wert existiert bereits. |
 | `version_conflict` | 409 | Der Datensatz hat sich nach deinem Lesen geändert. Lies ihn neu und wiederhole mit der neuen `version`. |
 | `unconfigured` | 422 | Eine Einstellung, die diese Funktion braucht, ist noch leer. Richte sie zuerst in der App ein und wiederhole dann. |
-| `unprocessable` | 422 | Die Daten sind gültig, aber eine Fachregel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+| `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
 | `pat_rate_limited` | 429 | Zu viele Aufrufe mit diesem Token. Warte so viele Sekunden, wie der Header `Retry-After` angibt. |
-| `rate_limited` | 429 | Zu viele Anfragen. Warte so viele Sekunden, wie der Header `Retry-After` angibt. |
-| `internal_error` | 500 | Unerwarteter Serverfehler. Wiederhole später. |
-| `rate_limit_unavailable` | 503 | Die Ratenbegrenzung ist vorübergehend nicht verfügbar, die Anfrage wurde abgelehnt. Wiederhole gleich. |
+| `rate_limited` | 429 | Zu viele Aufrufe. Warte so viele Sekunden, wie der Header `Retry-After` angibt. |
+| `internal_error` | 500 | Unerwarteter Serverfehler. Lies nach einem Schreibaufruf erst nach, ob die Änderung angekommen ist. Wenn nicht, wiederhole später. |
+| `rate_limit_unavailable` | 503 | Die Ratenbegrenzung ist vorübergehend nicht verfügbar, der Aufruf wurde abgelehnt und nichts geändert. Wiederhole gleich. |
 | `member_read_timeout` | 504 | Ein Lesevorgang auf dem Server hat zu lange gedauert und wurde abgebrochen. Wiederhole später. |
 
 ## Versionen und Konflikte
 
-Jeder Datensatz hat eine `version`. Ein Update nimmt die `version`, die du zuletzt gelesen hast. Hat jemand den Datensatz zwischenzeitlich geändert, schlägt der Aufruf mit 409 `version_conflict` fehl. Lies den Datensatz neu, prüfe die Änderung und sende sie mit der neuen Version.
+Jeder Datensatz hat eine `version`. Aufrufe mit dem Feld `version` nehmen die, die du zuletzt gelesen hast. Aufrufe ohne dieses Feld brauchen keine. Hat jemand den Datensatz zwischenzeitlich geändert, schlägt der Aufruf mit 409 `version_conflict` fehl. Lies den Datensatz neu, prüfe die Änderung und sende sie mit der neuen Version.
 
 ## Listen
 
@@ -128,19 +131,19 @@ Aufrufe, die auf `:list` enden, liefern Listen und akzeptieren diese Felder:
 | `sortDirection` | "asc" \| "desc" | `asc` oder `desc`. |
 | `offset` | integer | Anzahl der zu überspringenden Zeilen. Nutze besser `cursor` zum Blättern. |
 | `totalCount` | boolean | Mit `true` bekommst du zusätzlich `total`, die Anzahl der passenden Zeilen. |
-| `includeDeleted` | boolean | Mit `true` sind gelöschte Zeilen enthalten. Nur für Entitäten mit Soft Delete. |
-| `onlyDeleted` | boolean | Mit `true` kommen nur gelöschte Zeilen zurück. Nur für Entitäten mit Soft Delete, nicht zusammen mit `includeDeleted`. |
+| `includeDeleted` | boolean | Mit `true` sind gelöschte Zeilen enthalten. Geht nur bei Einträgen, die sich wiederherstellen lassen. |
+| `onlyDeleted` | boolean | Mit `true` kommen nur gelöschte Zeilen zurück. Geht nur bei Einträgen, die sich wiederherstellen lassen, und nicht zusammen mit `includeDeleted`. |
 | `filter` | object | Ein Feldfilter mit `field`, `op` und `value`. `op` ist einer von `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `filters` | array of object | Mehrere Feldfilter, je mit `field`, `op` und `value`. `op` ist einer von `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
-| `namedFilter` | string | Name eines vordefinierten Filters der Entität, zum Beispiel einer Arbeitsliste. |
-| `aggregate` | object | Liefert aggregierte Werte statt Zeilen. |
-| `fields` | array of string | Nur diese gespeicherten Felder liefern. Die Zeilen enthalten dann `id`, `version` und die genannten Felder; abgeleitete Felder werden nicht berechnet. Ein unbekannter Name scheitert mit `unknown_field`. |
+| `namedFilter` | string | Name eines Filters, den die App mitbringt. |
+| `aggregate` | object | Liefert Summen, Durchschnitte oder Anzahlen statt einzelner Zeilen. |
+| `fields` | array of string | Nur diese gespeicherten Felder liefern. Die Zeilen enthalten dann `id`, `version` und die genannten Felder; berechnete Felder fehlen. Ein unbekannter Name scheitert mit `unknown_field`. |
 
 Die Antwort enthält `rows` und `nextCursor`. Für die nächste Seite sendest du `nextCursor` als `cursor`. Auf der letzten Seite ist `nextCursor` `null`.
 
 ## Batches
 
-`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des fehlgeschlagenen Befehls ab 0 gezählt.
+`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des gescheiterten Aufrufs ab 0 gezählt.
 
 ## Sicher wiederholen
 

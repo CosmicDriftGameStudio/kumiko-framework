@@ -30,8 +30,6 @@ export function ConfirmAccountUnlockScreen({
       loginHref={loginHref}
       confirm={confirmAccountUnlock}
       labels={{
-        errorTitle: t("auth.linkUnusable.title"),
-        missingToken: t("auth.linkUnusable.incomplete"),
         goToLogin: t("auth.unlockAccount.goToLogin"),
         verifying: t("auth.unlockAccount.verifying"),
         successTitle: t("auth.unlockAccount.successTitle"),

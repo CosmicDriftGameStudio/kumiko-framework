@@ -5,7 +5,7 @@ description: "Webhook-Ereignisse: wann sie gesendet werden und was ihre Nutzlast
 
 Ein Webhook-Ereignis meldet deinem System, dass sich etwas geändert hat. Jedes Ereignis hat einen Namen, eine Version und eine Nutzlast.
 
-| Ereignis | Wann es gesendet wird | Erkennbar an |
+| Ereignis | Wann es gesendet wird | ID in `data` |
 | --- | --- | --- |
 | [ticket.created](#ticketcreated) | Ein Datensatz vom Typ Ticket wurde angelegt. | `id` |
 | [ticket.closed](#ticketclosed) | Ein Ticket wurde geschlossen und seine Lösung festgehalten. | `id` |
@@ -16,24 +16,26 @@ Webhook-Zustellungen kommen vom Zustelldienst, den der Betreiber deines Helpdesk
 
 ## Versionen
 
-Ein neues optionales Feld behält die Version. Eine inkompatible Änderung, etwa ein entferntes oder umbenanntes Feld oder ein geänderter Typ, bekommt eine neue Version.
+Jedes Ereignis hat eine eigene Versionsnummer. Sie steigt nur, wenn ein Feld wegfällt, umbenannt wird oder seinen Typ ändert. Kommt ein Feld dazu, bleibt sie gleich. Übergehe deshalb Felder, die du nicht kennst.
 
 ## Ereignisse
+
+Unter jedem Ereignis stehen seine Felder und ein Beispiel. Beides zeigt nur die Nutzlast, ohne die Angaben zur Zustellung.
 
 ### ticket.created
 
 Ein Datensatz vom Typ Ticket wurde angelegt.
 
-- Version: `1`
+- Version des Ereignisses: `1`
 
-| Feld | Typ | Pflicht | Beschreibung |
+| Feld | Typ | Immer dabei | Beschreibung |
 | --- | --- | --- | --- |
 | `id` | string (uuid) | ja | Ticket-ID |
 | `title` | string | ja | Titel |
 | `status` | "open" \| "closed" | ja | Status |
 | `priority` | "low" \| "normal" \| "high" | ja | Priorität |
 
-**Beispiel-Nutzlast**
+**Beispiel für `data`**
 
 ```json
 {
@@ -48,14 +50,14 @@ Ein Datensatz vom Typ Ticket wurde angelegt.
 
 Ein Ticket wurde geschlossen und seine Lösung festgehalten.
 
-- Version: `1`
+- Version des Ereignisses: `1`
 
-| Feld | Typ | Pflicht | Beschreibung |
+| Feld | Typ | Immer dabei | Beschreibung |
 | --- | --- | --- | --- |
 | `id` | string (uuid) | ja | ID des geschlossenen Tickets |
 | `resolution` | string | ja | Wie das Ticket gelöst wurde |
 
-**Beispiel-Nutzlast**
+**Beispiel für `data`**
 
 ```json
 {

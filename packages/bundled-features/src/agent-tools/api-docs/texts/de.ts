@@ -85,7 +85,7 @@ export const deApiDocsTexts = {
     "reference.no": "nein",
     "reference.answers.heading": "Felder in Antworten",
     "reference.answers.body":
-      "Ein schreibender Aufruf antwortet mit `isSuccess: true`, ein lesender nicht: Prüfe dort den HTTP-Status. Diese Felder kommen in vielen Antworten vor:\n\n- `version`: zählt die Änderungen eines Eintrags. Du sendest sie bei Aufrufen mit, die danach fragen.\n- `insertedAt`, `modifiedAt`: wann der Eintrag angelegt und zuletzt geändert wurde.\n- `insertedById`, `modifiedById`: welcher Benutzer das war.\n- `changes`, `previous`: was dieser Aufruf geändert hat, und der Eintrag davor.\n- `kind`, `isNew`, `entityName`, `claimedFileRefIds`: intern, du kannst sie übergehen.",
+      "Ein schreibender Aufruf antwortet mit `isSuccess: true`, ein lesender nicht: Prüfe dort den HTTP-Status. Diese Felder kommen in vielen Antworten vor:\n\n- `version`: zählt die Änderungen eines Eintrags. Du sendest sie bei Aufrufen mit, die danach fragen.\n- `insertedAt`, `modifiedAt`: wann der Eintrag angelegt und zuletzt geändert wurde.\n- `insertedById`, `modifiedById`: welcher Benutzer das war.\n- `changes`, `previous`: was dieser Aufruf geändert hat, und der Eintrag davor.\n- `data.kind` mit `save` oder `delete`, `isNew`, `entityName`, `claimedFileRefIds` in der Antwort eines schreibenden Aufrufs: intern, du kannst sie übergehen.",
     "reference.noFields": "Dieser Aufruf nimmt keine Felder.",
     "reference.exampleRequest": "Beispielaufruf",
     "reference.exampleResponse": "Beispielantwort",
@@ -145,7 +145,7 @@ export const deApiDocsTexts = {
     invalid_token: "Der Token ist unbekannt, widerrufen oder abgelaufen.",
     ambiguous_auth: "Der Aufruf enthielt Session-Cookie und Token. Sende nur eines von beiden.",
     access_denied:
-      "Dem Token fehlt das Recht für diesen Aufruf, oder es gibt den Aufruf nur in der App. Welches Recht nötig ist, steht unter „API nachschlagen“ bei jedem Aufruf in der Zeile „Recht“.",
+      "Dem Token fehlt das Recht für diesen Aufruf, oder es gibt den Aufruf nur in der App. Welches Recht nötig ist, steht bei jedem Aufruf in der Zeile „Recht“.",
     feature_disabled: "Diese Funktion ist abgeschaltet oder nicht Teil deines Tarifs.",
     not_found: "Der Datensatz existiert nicht oder du darfst ihn nicht sehen.",
     conflict: "Die Änderung widerspricht dem aktuellen Stand der Daten.",

@@ -57,6 +57,14 @@ describe("deriveSubjectFromMessage", () => {
     expect(deriveSubjectFromMessage("The page is down. Since noon!")).toBe("The page is down.");
   });
 
+  test.each([
+    "Hallo! Der Export bricht ab",
+    "1. Login öffnen schlägt fehl",
+    "Dr. Müller kann sich nicht anmelden",
+  ])("does not cut after a greeting, list number or abbreviation: %s", (message) => {
+    expect(deriveSubjectFromMessage(message)).toBe(message);
+  });
+
   test("truncates long lines with an ellipsis within the limit", () => {
     const subject = deriveSubjectFromMessage("x".repeat(HELPDESK_SUBJECT_MAX_CHARS + 50));
     expect([...subject]).toHaveLength(HELPDESK_SUBJECT_MAX_CHARS);

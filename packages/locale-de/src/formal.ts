@@ -142,18 +142,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "templateResolver.errors.collection.slugExists":
     "Ein Eintrag mit dem Kürzel „{detail}“ existiert bereits. Wählen Sie ein anderes.",
   "tenant.errors.cannotRemoveLastTenantAdmin":
-    "Das ist der letzte Admin des Teams und kann nicht entfernt werden. Machen Sie zuerst eine andere Person zum Admin.",
+    "Das ist der letzte Inhaber des Teams und kann nicht entfernt werden. Machen Sie zuerst eine andere Person zum Inhaber.",
   "tenant.errors.cannotDemoteLastTenantAdmin":
-    "Das ist der letzte Admin des Teams. Machen Sie zuerst eine andere Person zum Admin.",
-  "tenant.members.roleHint.User":
-    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
-  "tenant.members.roleHint.Member":
-    "In dieser Rolle können Sie mitmachen, aber nicht verwalten, wer Zugriff hat.",
-  "tenant.members.roleHint.Editor":
-    "In dieser Rolle dürfen Sie Inhalte anlegen und ändern, aber nicht verwalten, wer Zugriff hat.",
-  "tenant.members.roleHint.Admin": "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat.",
-  "tenant.members.roleHint.TenantAdmin":
-    "In dieser Rolle dürfen Sie alles ändern, auch wer Zugriff hat. Außerdem können Sie weitere Inhaber ernennen.",
+    "Das ist der letzte Inhaber des Teams. Machen Sie zuerst eine andere Person zum Inhaber.",
   "userDataRights.privacyCenter.subtitle":
     "Nehmen Sie Ihre Daten mit, legen Sie Ihr Konto still oder löschen Sie es.",
   "userDataRights.privacyCenter.subtitleWithoutDeletion":
@@ -240,7 +231,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Link ist {duration} gültig (bis {when}). Danach fordern Sie über „Passwort vergessen?“ auf der Anmeldeseite einen neuen an.",
   "auth.mail.initialPassword.ignore":
     "Falls Sie dieses Konto nicht erwartet haben, können Sie diese E-Mail ignorieren.",
-  "auth.mail.initialPassword.intro": "über den Knopf legen Sie Ihr Passwort fest:",
+  "auth.mail.initialPassword.intro": "Über den Knopf legen Sie Ihr Passwort fest:",
   "auth.mail.initialPassword.subject": "Ihr Zugang: Passwort festlegen",
   "auth.mail.initialPassword.appLine": "Für Sie wurde ein Zugang zu {app} angelegt.",
   "auth.mail.initialPassword.subjectApp": "Ihr Zugang zu {app}: Passwort festlegen",

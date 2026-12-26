@@ -35,7 +35,7 @@ export function MfaCodePage({
   const t = useTranslation();
   const locale = useLocale().locale();
   const [code, setCode] = useState("");
-  const [recovery, setRecovery] = useState(false);
+  const [recoveryChosen, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MfaVerifyFailure | undefined>(undefined);
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
@@ -47,6 +47,8 @@ export function MfaCodePage({
   const [info, setInfo] = useState<MfaChallengeInfo | undefined>(undefined);
   const [resent, setResent] = useState(false);
   const mailed = info?.method === "email";
+  // The method can arrive after the switch; an e-mail factor has no recovery codes.
+  const recovery = recoveryChosen && !mailed;
   useEffect(() => {
     let current = true;
     void readMfaChallengeInfo({ serverUrl, challengeToken, locale }).then((read) => {

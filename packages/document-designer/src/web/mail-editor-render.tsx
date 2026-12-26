@@ -172,14 +172,16 @@ function renderSettings(
   return (
     <>
       {row !== null && renderMailOrigin(props, m)}
-      <MailPreviewTextLine
-        key={m.ui.editorEpoch}
-        draft={m.ui.draft}
-        vocabulary={vocabulary}
-        insert={m.services.insert}
-        error={m.fieldErrors.previewText}
-        onChange={m.update}
-      />
+      {!m.locked && (
+        <MailPreviewTextLine
+          key={m.ui.editorEpoch}
+          draft={m.ui.draft}
+          vocabulary={vocabulary}
+          insert={m.services.insert}
+          error={m.fieldErrors.previewText}
+          onChange={m.update}
+        />
+      )}
       <PropertiesSection
         slug={props.slug}
         draft={m.ui.draft}

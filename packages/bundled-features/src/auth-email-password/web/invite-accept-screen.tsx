@@ -211,8 +211,13 @@ function InviteAcceptBody({
         return null;
       }
       const failure = await failureFromResponse(res);
-      // The link was fine when the page opened, so the server's collapsed code means the credentials.
-      if (inviteInfo.kind === "ready" && failure.reason === AuthErrors.invalidInviteToken) {
+      // The link was fine when the page opened, so where the visitor typed something the server's
+      // collapsed code means the credentials. A signed-in accept has no input that could be wrong.
+      if (
+        inviteInfo.kind === "ready" &&
+        mode !== "loggedin" &&
+        failure.reason === AuthErrors.invalidInviteToken
+      ) {
         return t("auth.inviteAccept.failed");
       }
       const { key, params } =

@@ -160,8 +160,7 @@ export function createHelpdeskReplyEntity(retentionKeepFor: string = DEFAULT_RET
       fileIds: createFilesField({
         maxCount: HELPDESK_MAX_FILES,
         maxSize: MAX_FILE_SIZE,
-        personal: false,
-        reason: "is_business_data",
+        personal: REPORTER_SUBJECT,
       }),
       channels: createSelectField({ options: REPLY_CHANNEL_OPTIONS, required: true }),
       sentAt: createTimestampField({

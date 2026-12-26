@@ -11,7 +11,7 @@ export type HelpdeskNotifyReporterData = {
 };
 
 // Runs as the platform identity of the reporter's tenant, so the in-app note lands in that
-// tenant's inbox. The note names the author only; the answer itself goes by mail.
+// tenant's inbox. The note names the team, never a person; the answer itself goes by mail.
 export const notifyReporterInAppHandler = defineWriteHandler<
   "notify-reporter-in-app",
   typeof HelpdeskNotifyReporterInAppSchema,
@@ -24,7 +24,7 @@ export const notifyReporterInAppHandler = defineWriteHandler<
   description:
     "Internal: adds an in-app note about a helpdesk reply to a signed-in reporter in the reporter's own tenant; skipped when the reporter is no longer a member or in-app delivery is not mounted.",
   handler: async (event, ctx) => {
-    const { userId, replyId, authorName, locale } = event.payload;
+    const { userId, replyId, locale } = event.payload;
     if (!(await ctx.hasFeature(IN_APP_FEATURE)))
       return { isSuccess: true, data: { kind: "skipped" } };
     const membership = await fetchOne(helpdeskDb(ctx), tenantMembershipsTable, {
@@ -37,7 +37,7 @@ export const notifyReporterInAppHandler = defineWriteHandler<
       notify(HELPDESK_NOTIFICATION_TYPES.replyInApp, {
         route: { inApp: userId },
         recipientId: userId,
-        data: helpdeskReplyInAppData({ authorName, locale }),
+        data: helpdeskReplyInAppData(locale),
         idempotencyKey: helpdeskIdempotencyKeys.replyInApp(replyId),
         priority: "normal",
         locale: resolveHelpdeskMailLocale(locale),

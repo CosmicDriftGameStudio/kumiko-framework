@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { formatTotalValue } from "../embedded-list-format.ts";
 import type { EmbeddedListInputProps } from "../embedded-list-types.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
@@ -15,9 +15,10 @@ import {
 } from "./embedded-list-row.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
+import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
 import { isSystemLook } from "./system-look.ts";
-import { useNativeTheme } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 // The field around the list already draws the card and its inset.
 const styles = StyleSheet.create({
@@ -25,6 +26,17 @@ const styles = StyleSheet.create({
   fields: { gap: 12 },
   actions: { gap: 4, marginTop: 8 },
 });
+
+const emptyStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    empty: {
+      fontSize: 15,
+      color: colors.mutedForeground,
+      paddingVertical: 8,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+  }),
+);
 
 const DEFAULT_CURRENCY = "EUR";
 const DEFAULT_LOCALE = "en";
@@ -214,6 +226,7 @@ function RowList({
 
 export function NativeEmbeddedListInput(props: EmbeddedListInputProps): ReactNode {
   const t = useTranslation();
+  const emptyText = useThemedStyles(emptyStyles).empty;
   const locale = useOptionalLocale() ?? DEFAULT_LOCALE;
   const currency = props.currency ?? DEFAULT_CURRENCY;
   const [editing, setEditing] = useState<number | undefined>(undefined);
@@ -238,6 +251,10 @@ export function NativeEmbeddedListInput(props: EmbeddedListInputProps): ReactNod
           locale={locale}
           open={setEditing}
         />
+        {/* Without the add button an empty list would be a blank field. */}
+        {!showControls && props.rows.length === 0 ? (
+          <Text style={emptyText}>{props.emptyLabel}</Text>
+        ) : null}
         {showControls && (
           <AddRowButton label={addLabel} disabled={!canAdd} onPress={addRow} testId={addId} />
         )}

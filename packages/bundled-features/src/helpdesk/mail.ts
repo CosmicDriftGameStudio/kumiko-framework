@@ -443,24 +443,23 @@ export function helpdeskTestTemplate(): NotificationLocalizedTemplate {
   );
 }
 
-const REPLY_IN_APP_STRINGS: Readonly<
-  Record<HelpdeskMailLocale, (authorName: string) => { title: string; body: string }>
-> = {
-  en: (authorName) => ({
-    title: "Answer to your request",
-    body: `${authorName} replied. The answer is in your inbox.`,
-  }),
-  de: (authorName) => ({
-    title: "Antwort auf deine Meldung",
-    body: `${authorName} hat geantwortet. Die Antwort liegt in deinem Postfach.`,
-  }),
-};
+const REPLY_IN_APP_STRINGS: Readonly<Record<HelpdeskMailLocale, { title: string; body: string }>> =
+  {
+    en: {
+      title: "Answer to your request",
+      body: "Our team replied. The answer is in your inbox.",
+    },
+    de: {
+      title: "Antwort auf deine Meldung",
+      body: "Unser Team hat geantwortet. Die Antwort liegt in deinem Postfach.",
+    },
+  };
 
-export function helpdeskReplyInAppData(args: {
-  readonly authorName: string;
-  readonly locale: string | undefined;
-}): { readonly inAppTitle: string; readonly inAppBody: string } {
-  const copy = REPLY_IN_APP_STRINGS[resolveHelpdeskMailLocale(args.locale)](args.authorName);
+export function helpdeskReplyInAppData(locale: string | undefined): {
+  readonly inAppTitle: string;
+  readonly inAppBody: string;
+} {
+  const copy = REPLY_IN_APP_STRINGS[resolveHelpdeskMailLocale(locale)];
   return { inAppTitle: copy.title, inAppBody: copy.body };
 }
 

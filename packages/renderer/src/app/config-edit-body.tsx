@@ -478,6 +478,10 @@ export function ConfigEditBody({
       fieldAppendix={(fieldName: string) => {
         const cascade = cascades[fieldName];
         if (compact || cascade === undefined) return undefined;
+        // Emptying a text field already takes its only value back.
+        const isOnlyValue =
+          cascade.levels.filter((level) => level.hasValue && level.value !== "").length === 1;
+        if (isOnlyValue && screen.fields[fieldName]?.type === "text") return undefined;
         const renderValue = cascadeValueRenderer(fieldName);
         return (
           <ConfigCascadeView

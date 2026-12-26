@@ -42,7 +42,6 @@ type InAppNoteArgs = {
     readonly reporterTenantId?: string | null | undefined;
     readonly locale?: string | null | undefined;
   };
-  readonly authorName: string;
 };
 
 async function noteReporterInApp(ctx: HandlerContext, args: InAppNoteArgs): Promise<void> {
@@ -58,7 +57,6 @@ async function noteReporterInApp(ctx: HandlerContext, args: InAppNoteArgs): Prom
         replyId: args.replyId,
         requestId: request.id,
         userId: request.reporterUserId,
-        authorName: args.authorName,
         locale: request.locale ?? undefined,
       },
     );
@@ -181,7 +179,7 @@ export function createReplyHandler() {
       });
 
       if (channels === HELPDESK_REPLY_CHANNELS.EmailAndInApp) {
-        await noteReporterInApp(ctx, { replyId, request, authorName });
+        await noteReporterInApp(ctx, { replyId, request });
       }
 
       return { isSuccess: true, data: { kind: "replied", id: replyId, status } };

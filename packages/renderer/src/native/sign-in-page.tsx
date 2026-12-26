@@ -226,6 +226,7 @@ export function SignInPage({
     setPassword("");
     setError(undefined);
     setLocked(false);
+    setWrongCredentials(false);
     setStep(PASSWORD_STEP);
   };
 

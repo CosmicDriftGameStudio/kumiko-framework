@@ -252,7 +252,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.subject": "Invitation à l'espace de travail",
   "auth.mail.emailChanged.footer":
     "Vous recevez cet e-mail parce que cette adresse appartenait jusqu'ici à un compte.",
-  "auth.mail.account": "Compte : {email}",
   "auth.mail.emailChanged.greeting": "Bonjour,",
   "auth.mail.emailChanged.ignore":
     "Si ce n'était pas vous, quelqu'un d'autre a accès à votre compte. Contactez immédiatement l'exploitant de l'application.",
@@ -312,19 +311,19 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.trigger": "Désactiver la vérification en deux étapes",
   "auth.mfa.enable.acknowledge": "J'ai enregistré mes codes de récupération.",
   "auth.mfa.enable.appHint":
-    "Installe une application d'authentification sur ton téléphone, par exemple Google Authenticator ou 1Password. Elle affiche un nouveau code à six chiffres toutes les 30 secondes.",
+    "Installez une application d'authentification sur votre téléphone, par exemple Google Authenticator ou 1Password. Elle affiche un nouveau code à six chiffres toutes les 30 secondes.",
   "auth.mfa.enable.appTitle": "D'où vient le code ?",
   "auth.mfa.enable.code": "Code de votre application d'authentification",
   "auth.mfa.enable.connectHint":
-    "Scanne cette image avec l'application, puis saisis le code qu'elle affiche.",
-  "auth.mfa.enable.connectTitle": "Connecter ton téléphone",
+    "Scannez cette image avec l'application, puis saisissez le code qu'elle affiche.",
+  "auth.mfa.enable.connectTitle": "Connecter votre téléphone",
   "auth.mfa.enable.copyKey": "Copier la clé",
   "auth.mfa.enable.copyRecoveryCodes": "Copier les codes de récupération",
   "auth.mfa.enable.done":
-    "La vérification en deux étapes est activée. Tu as désormais aussi besoin du code de ton application pour te connecter.",
-  "auth.mfa.enable.intro": "Ensuite, ton mot de passe seul ne suffira plus.",
+    "La vérification en deux étapes est activée. Vous avez désormais aussi besoin du code de votre application pour vous connecter.",
+  "auth.mfa.enable.intro": "Ensuite, votre mot de passe seul ne suffira plus.",
   "auth.mfa.enable.manualEntry": "Ou saisissez-le manuellement :",
-  "auth.mfa.enable.noScan": "Le scan ne marche pas ? Saisis cette clé dans l'application :",
+  "auth.mfa.enable.noScan": "Le scan ne marche pas ? Saisissez cette clé dans l'application :",
   "auth.mfa.enable.recoveryHint":
     "Conservez ces codes en lieu sûr. Ils ne sont affichés qu'une seule fois et vous permettent de vous reconnecter si vous perdez votre appareil.",
   "auth.mfa.enable.recoveryTitle": "Codes de récupération",
@@ -373,7 +372,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.verify.submit": "Vérifier",
   "auth.mfa.verify.submitting": "…",
   "auth.mfa.verify.subtitle":
-    "Ouvrez l'application d'authentification sur votre téléphone et saisissez le code à 6 chiffres. Pas de téléphone sous la main ? Utilisez un code de secours.",
+    "Ouvrez l'application d'authentification sur votre téléphone et saisissez le code à 6 chiffres. Pas de téléphone sous la main ? Utilisez un code de récupération.",
   "auth.mfa.verify.title": "Vérification en deux étapes",
   "auth.mfa.verify.useAuthenticatorCode": "Utiliser le code de l'application",
   "auth.mfa.verify.useRecoveryCode": "Utiliser un code de récupération",
@@ -484,8 +483,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation.consent.step.chargeLater":
     "Rien n'est prélevé aujourd'hui. Le premier paiement aura lieu à partir du {date}.",
   "billing-foundation.consent.step.planApplies":
-    "La formule {plan} s'applique dès que la commande est confirmée. Vos factures se trouvent dans la facturation.",
-  "billing-foundation.cancel.endsOn": "Votre formule {plan} prend alors fin le {date}.",
+    "L'offre {plan} s'applique dès que la commande est confirmée. Vos factures se trouvent dans la facturation.",
+  "billing-foundation.cancel.endsOn": "Votre offre {plan} prend alors fin le {date}.",
   "billing-foundation.cancel.otherOptions": "Vous voulez autre chose ?",
   "billing-foundation.cancel.extraordinaryHint":
     "Vous indiquez le motif. Nous vous confirmons par e-mail la date d'effet.",
@@ -585,11 +584,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation.errors.cancellationScheduled":
     "Cet abonnement est programmé pour se terminer. Réactivez-le avant de changer d'offre.",
   "billing-foundation.errors.planDoesNotFit":
-    "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
+    "Vous utilisez {used} {label}, cette offre en autorise {limit}.",
   "billing-foundation.plans.blockedByStockCap":
-    "Vous utilisez {used} {label}, ce forfait en autorise {limit}.",
+    "Vous utilisez {used} {label}, cette offre en autorise {limit}.",
   "billing-foundation.plans.overLimit":
-    "Votre utilisation dépasse les limites de votre forfait actuel. Les ajouts sont bloqués jusqu'à ce que vous la réduisiez ou passiez à un forfait supérieur.",
+    "Votre utilisation dépasse les limites de votre offre actuelle. Les ajouts sont bloqués jusqu'à ce que vous la réduisiez ou passiez à une offre supérieure.",
   "billing-foundation.errors.consentRequired":
     "Cochez les deux cases de consentement avant de continuer.",
   "billing-foundation.errors.consentTextOutdated":
@@ -627,11 +626,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Cela vient de nous : nous avons suspendu le paiement. Les autres offres réapparaîtront ici dès que la souscription fonctionnera.",
   "billing-foundation.plans.cancelScheduled": "Votre offre {plan} prend fin le {date}.",
   "billing-foundation.plans.choose": "Choisir {plan}",
-  "billing-foundation.gate.current": "Ton forfait",
+  "billing-foundation.gate.current": "Votre offre",
   "billing-foundation.gate.required": "Nécessaire",
   "billing-foundation.gate.requiredWithPrice": "{plan}, {price}",
-  "billing-foundation.gate.view": "Voir le forfait {plan}",
-  "billing-foundation.gate.askAdmin": "Un administrateur peut changer de forfait.",
+  "billing-foundation.gate.view": "Voir l'offre {plan}",
+  "billing-foundation.gate.askAdmin": "Un administrateur peut changer d'offre.",
   "billing-foundation.plans.nativeHint": "Vous gérez votre offre et la facturation sur le web.",
   "billing-foundation.plans.currentPlan": "Offre actuelle",
   "billing-foundation.plans.everyInterval.day": "tous les {count} jours",
@@ -2527,19 +2526,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant.members.invite.next":
     "La personne reçoit un e-mail avec un lien. Elle a accès dès qu'elle accepte l'invitation.",
   "tenant.members.roles.edit.title": "{name}",
-  "tenant.members.roleHint.User": "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
-  "tenant.members.roleHint.Member":
-    "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
-  "tenant.members.roleHint.Editor":
-    "Avec ce rôle, vous pouvez créer et modifier du contenu, mais pas gérer les accès.",
-  "tenant.members.roleHint.Admin":
-    "Avec ce rôle, vous pouvez tout modifier, y compris qui a accès.",
+  "tenant.members.roleHint.User": "Peut participer, mais pas gérer les accès.",
+  "tenant.members.roleHint.Member": "Peut participer, mais pas gérer les accès.",
+  "tenant.members.roleHint.Editor": "Peut créer et modifier du contenu, mais pas gérer les accès.",
+  "tenant.members.roleHint.Admin": "Peut tout modifier, y compris qui a accès.",
   "tenant.members.roleHint.TenantAdmin":
-    "Avec ce rôle, vous pouvez tout modifier, y compris qui a accès. Permet aussi de nommer d'autres propriétaires.",
+    "Peut tout modifier, y compris qui a accès, et nommer d'autres propriétaires.",
   "tenant.errors.cannotRemoveLastTenantAdmin":
-    "C'est le dernier admin de l'équipe, impossible de le retirer. Nommez d'abord un autre admin.",
+    "C'est le dernier propriétaire de l'équipe, impossible de le retirer. Nommez d'abord un autre propriétaire.",
   "tenant.errors.cannotDemoteLastTenantAdmin":
-    "C'est le dernier admin de l'équipe. Nommez d'abord un autre admin.",
+    "C'est le dernier propriétaire de l'équipe. Nommez d'abord un autre propriétaire.",
   "tenant.members.col.email": "E-mail",
   "tenant.members.col.lastActivity": "Dernière activité",
   "tenant.members.col.roles": "Rôles",
@@ -4931,9 +4927,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "profile.password.rule": "Au moins 8 caractères.",
   "auth.linkUnusable.title": "Ce lien ne fonctionne plus",
   "auth.linkUnusable.incompleteTitle": "Ce lien est incomplet",
-  "auth.linkUnusable.incomplete": "Ouvrez-le à nouveau depuis l'e-mail.",
+  "auth.linkUnusable.incomplete":
+    "Il manque une partie du lien. Cliquez sur le bouton dans l'e-mail au lieu de copier le lien.",
   "auth.inviteAccept.incomplete":
-    "Ouvrez-le à nouveau depuis l'e-mail. Si cela ne marche pas, demandez une nouvelle invitation à la personne qui vous a invité.",
+    "Il manque une partie du lien. Cliquez sur le bouton dans l'e-mail au lieu de copier le lien. Si cela ne marche pas, demandez une nouvelle invitation à la personne qui vous a invité.",
   "auth.linkUnusable.newLink": "Demander un nouveau lien",
   "auth.verifyEmail.incompleteTitle": "Ce lien est incomplet",
   "auth.verifyEmail.incompleteIntro":
@@ -4966,7 +4963,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.role.User": "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
   "auth.mail.invite.role.Member": "Avec ce rôle, vous pouvez participer, mais pas gérer les accès.",
   "auth.inviteAccept.newHint":
-    "Choisissez un nouveau mot de passe d'au moins 8 caractères, puis cliquez sur « Accepter l'invitation ».",
+    "Nous créons un compte pour vous. Il vous suffit de choisir un mot de passe d'au moins 8 caractères.",
   "auth.inviteAccept.newHintPasswordless":
     "Cliquez sur « Accepter l'invitation » pour créer votre compte. Aucun mot de passe n'est nécessaire.",
   "auth.inviteAccept.existingHint":

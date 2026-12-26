@@ -205,6 +205,12 @@ async function currentMembershipVersion(
   return membershipVersionOf(ctx.db, tenantId, user.id);
 }
 
+// The mail goes to an address the inviter picked and carries the operator's brand: a name like
+// "Locked, see evil.example" must not become a link there. Mail programs link bare domains.
+export function nameWithoutAutolinks(name: string): string {
+  return name.replace(/([.:@/])(?=\S)/g, "$1\u200b");
+}
+
 // Read as the inviter: both queries only ever answer about the caller. A provisioning (system)
 // caller has no user record, so its mail names the company alone.
 async function readInviteSender(ctx: HandlerContext): Promise<InviteSender> {
@@ -215,8 +221,10 @@ async function readInviteSender(ctx: HandlerContext): Promise<InviteSender> {
   const inviterName = isPlainObject(me) ? me["displayName"] : undefined;
   const companyName = isPlainObject(tenant) ? tenant["name"] : undefined;
   return {
-    ...(typeof inviterName === "string" && inviterName !== "" && { inviterName }),
-    ...(typeof companyName === "string" && companyName !== "" && { companyName }),
+    ...(typeof inviterName === "string" &&
+      inviterName !== "" && { inviterName: nameWithoutAutolinks(inviterName) }),
+    ...(typeof companyName === "string" &&
+      companyName !== "" && { companyName: nameWithoutAutolinks(companyName) }),
   };
 }
 

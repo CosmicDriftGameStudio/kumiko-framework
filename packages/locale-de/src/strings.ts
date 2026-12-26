@@ -251,7 +251,6 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.subject": "Einladung zum Arbeitsbereich",
   "auth.mail.emailChanged.footer":
     "Du bekommst diese E-Mail, weil diese Adresse bisher zu einem Konto gehörte.",
-  "auth.mail.account": "Konto: {email}",
   "auth.mail.emailChanged.greeting": "Hallo,",
   "auth.mail.emailChanged.ignore":
     "Wenn du das nicht warst, hat jemand anderes Zugriff auf dein Konto. Melde dich sofort beim Betreiber der App.",
@@ -2516,19 +2515,17 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant.members.invite.next":
     "Die Person bekommt eine E-Mail mit einem Link. Zugriff hat sie erst, wenn sie die Einladung annimmt.",
   "tenant.members.roles.edit.title": "{name}",
-  "tenant.members.roleHint.User":
-    "In dieser Rolle kannst du mitmachen, aber nicht verwalten, wer Zugriff hat.",
-  "tenant.members.roleHint.Member":
-    "In dieser Rolle kannst du mitmachen, aber nicht verwalten, wer Zugriff hat.",
+  "tenant.members.roleHint.User": "Kann mitarbeiten, aber nicht verwalten, wer Zugriff hat.",
+  "tenant.members.roleHint.Member": "Kann mitarbeiten, aber nicht verwalten, wer Zugriff hat.",
   "tenant.members.roleHint.Editor":
-    "In dieser Rolle darfst du Inhalte anlegen und ändern, aber nicht verwalten, wer Zugriff hat.",
-  "tenant.members.roleHint.Admin": "In dieser Rolle darfst du alles ändern, auch wer Zugriff hat.",
+    "Kann Inhalte anlegen und ändern, aber nicht verwalten, wer Zugriff hat.",
+  "tenant.members.roleHint.Admin": "Kann alles ändern, auch wer Zugriff hat.",
   "tenant.members.roleHint.TenantAdmin":
-    "In dieser Rolle darfst du alles ändern, auch wer Zugriff hat. Außerdem kannst du weitere Inhaber ernennen.",
+    "Kann alles ändern, auch wer Zugriff hat, und weitere Inhaber ernennen.",
   "tenant.errors.cannotRemoveLastTenantAdmin":
-    "Das ist der letzte Admin des Teams und kann nicht entfernt werden. Mach zuerst eine andere Person zum Admin.",
+    "Das ist der letzte Inhaber des Teams und kann nicht entfernt werden. Mach zuerst eine andere Person zum Inhaber.",
   "tenant.errors.cannotDemoteLastTenantAdmin":
-    "Das ist der letzte Admin des Teams. Mach zuerst eine andere Person zum Admin.",
+    "Das ist der letzte Inhaber des Teams. Mach zuerst eine andere Person zum Inhaber.",
   "tenant.members.col.email": "E-Mail",
   "tenant.members.col.lastActivity": "Letzte Aktivität",
   "tenant.members.col.roles": "Rollen",

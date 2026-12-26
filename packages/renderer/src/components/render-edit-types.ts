@@ -224,12 +224,9 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  `onControlsReady`'s `submit`. Omitting this prop keeps unchanged
    *  behavior. */
   readonly hideActions?: boolean;
-  /** "form" (default) — every field renders as its Input widget, disabled
-   *  when `field.readOnly`, unchanged behavior. "text" renders a
-   *  `field.readOnly` field as plain text instead of a disabled Input
-   *  (ProjectionDetailBody's read view) — editable fields are
-   *  unaffected either way, so this only changes forms that already have
-   *  readOnly fields. */
+  /** "text" (default) renders a `field.readOnly` field as plain text;
+   *  "form" keeps it as a disabled Input widget. Editable fields are
+   *  unaffected either way. */
   readonly valueDisplay?: "form" | "text";
   /** Suppresses every section's own title (fields-section header, relatedList
    *  Section title) AND the form's own top-level title/subtitle — for a host

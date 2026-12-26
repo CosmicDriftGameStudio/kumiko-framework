@@ -114,6 +114,7 @@ export function ListFrame({
               subtitle: create.more === undefined ? undefined : action.disabledReason,
               disabled: action.disabled,
               iconKey: action.iconKey,
+              plus: action.plus,
               onPress: () => runCreateAction(action, reportFailure),
             }))}
           />

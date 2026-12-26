@@ -44,7 +44,7 @@ describe("normalizeApiExample", () => {
         request: { endpoint: "/api/query", body: { type: "a:query:b:get", payload: { id: B } } },
         response: { status: 200, body: { data: { id: B, parentId: A } } },
       },
-      [A.toUpperCase(), B, A],
+      { knownIds: [A.toUpperCase(), B, A] },
     );
     expect(later.response.body).toEqual({
       data: {
@@ -224,6 +224,44 @@ describe("normalizeApiExample secrets in addresses", () => {
     });
     expect(example.response.body).toEqual({
       data: { rows: [at("2026-01-15T09:31:00.000Z"), at("2026-01-15T09:30:00.000Z")] },
+    });
+  });
+});
+
+describe("normalizeApiExample with addresses and chosen instants", () => {
+  const record = (data: Record<string, string>) => ({
+    request: { endpoint: "/api/write" as const, body: { type: "shop:write:order:place" } },
+    response: { status: 200, body: { data } },
+  });
+
+  test("replaces the local machine by the public address", () => {
+    const { response } = normalizeApiExample(
+      record({
+        a: "https://localhost:4174/status/page",
+        b: "http://tenant.localhost/x",
+        c: "http://127.0.0.1:3000/y",
+        d: "https://example.org/z",
+      }),
+      { baseUrl: "https://status.example.com/" },
+    );
+    expect(response.body).toEqual({
+      data: {
+        a: "https://status.example.com/status/page",
+        b: "https://status.example.com/x",
+        c: "https://status.example.com/y",
+        d: "https://example.org/z",
+      },
+    });
+  });
+
+  test("keeps instants the test chose while the others move to the example clock", () => {
+    const chosen = "2030-01-15T22:00:00.000Z";
+    const { response } = normalizeApiExample(
+      record({ startsAt: chosen, createdAt: "2025-03-04T05:06:07.000Z" }),
+      { fixedInstants: [chosen] },
+    );
+    expect(response.body).toEqual({
+      data: { startsAt: chosen, createdAt: "2026-01-15T09:30:00.000Z" },
     });
   });
 });

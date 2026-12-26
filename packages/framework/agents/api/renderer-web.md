@@ -77,6 +77,7 @@ function NavTree(props: NavTreeProps): ReactNode;
 function NumberField(props: NumberFieldProps): ReactNode; // Number field = Field + Input(kind:"number"); avoids repeating the id/name/value/onChange wiring at each screen.
 function NumericLineChart(props: NumericLineChartProps): ReactNode; // Lines over a numeric x axis (e.g. years) with y ticks, reference lines and a hover tooltip.
 function PageSection(props: PageSectionProps): ReactNode;
+function PaperSheet(props: { children: ReactNode; }): ReactNode; // A document as a centred sheet of paper; prints without frame, shadow or padding.
 function PdfPreview(props: PdfPreviewProps): ReactNode; // PDF pages rendered with pdf.js; pages render lazily as they scroll into view.
 function PhotoSlots(props: PhotoSlotsProps): ReactNode; // Guided photo capture: one tile per requested shot in a two-column grid, each its own camera/gallery picker, filled tiles show the thumbnail.
 function PlainContentEditor(props: ContentEditorProps): ReactNode;
@@ -91,6 +92,7 @@ function ProgressBar(props: { value: number; tone?: ProgressTone; size?: "defaul
 function ProgressList(props: { rows: ProgressListRow[]; emptyContent?: ReactNode; testId?: string; }): ReactNode; // Label/value header with its progress bar right below, per entry (for example, loan repayment progress).
 function PublicShell(props: PublicShellProps): ReactNode; // One header and footer for anonymous pages; `focus` narrows to a task column, `card` centers a single card (sign-in).
 function QueryTable<TData = unknown>(props: QueryTableProps<TData>): ReactNode;
+function RadioStrip<T extends string>(props: { legend: string; name: string; options: { value: T; label: string; }[]; value: T; onChange: (value: T) => void; }): ReactNode; // A few exclusive choices as equal-width joined segments, each a native radio.
 function RailField(props: { children: ReactNode; }): ReactNode;
 function RailHint(props: { children: ReactNode; }): ReactNode;
 function RailRow(props: { symbol?: string; label: string; nameHint?: string; required?: boolean; trailing?: ReactNode; trailingTone?: keyof typeof TRAILING_TONE; action?: ReactNode; bad?: boolean; testId?: string; onPress?: () => void; }): ReactNode;
@@ -462,6 +464,7 @@ type CreateKumikoAppOptions = {
   onError?: BoundaryErrorHandler; // Called when the screen or root error boundary catches an error, after it was logged with console.error — attach telemetry here.
   reportClientErrors?: boolean; // POST caught render errors and unhandled window errors to `/api/client-errors` (default true).
   schema?: AppSchema | FeatureSchema; // App schema.
+  adaptSchema?: (schema: AppSchema) => AppSchema; // Changes the schema for the web app only, once per load, before the shell and the screens see it: swap a dashboard for a web component while native apps keep the server's screen.
   rootId?: string;
   dispatcher?: Dispatcher;
   schemaUrl?: string; // URL of the authenticated schema endpoint, fetched when no `schema` is given.
@@ -1570,7 +1573,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   disabled?: boolean; // Locked state: every rendered field and the submit button go visibly inactive, no write possible.
   viewMode?: boolean; // Read-only view of an existing record (`EntityEditScreenDefinition.readOnly`): every field is disabled, no submit, discard or dirty footer, and the title resolves `screen:<id>.view.title` first.
   hideActions?: boolean; // Renders the fields without RenderEdit's own action bar (save, cancel, delete, copy-link).
-  valueDisplay?: "form" | "text"; // "form" (default) — every field renders as its Input widget, disabled when `field.readOnly`, unchanged behavior.
+  valueDisplay?: "form" | "text"; // "text" (default) renders a `field.readOnly` field as plain text; "form" keeps it as a disabled Input widget.
   hideSectionTitles?: boolean; // Suppresses every section's own title (fields-section header, relatedList Section title) AND the form's own top-level title/subtitle — for a host that already renders that label itself elsewhere (e.g. a tab strip whose label duplicates it, or a page-level header above RenderEdit).
   activeTabId?: string; // Id of the active tab of a tabbed projectionDetail; handed to the `afterForm` slot.
   recordSections?: {

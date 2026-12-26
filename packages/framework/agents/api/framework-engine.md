@@ -107,6 +107,7 @@ function guardTransition<TStates extends string>(transitions: TransitionGraph<TS
 function handlerDescriptionKey(handlerQn: string): string;
 function handlerFieldLabelKey(handlerQn: string, fieldName: string): string;
 function handlerFieldReference(schema: z.ZodType, field: string): HandlerFieldReference | undefined;
+function handlerFieldReferences(schema: z.ZodType): { path: string; segments: HandlerFieldPathSegment[]; reference: HandlerFieldReference; }[];
 function handlerTitleKey(handlerQn: string): string;
 function handlerTranslationKeys(featureName: string, handlers: HandlerTranslations): TranslationKeys;
 function hasAccess(user: Pick<SessionUser, "roles">, access: AccessRule | undefined): boolean;
@@ -418,6 +419,7 @@ type ConfigCascadeLevel = {
 };
 type ConfigEditScreenDefinition = ScreenFrame & {
   type: "configEdit";
+  listScreenId?: string; // Parent screen of a form that has no menu entry of its own, e.g. a settings page.
   fillHeight?: boolean; // Default true: the form fills the shell content height with a pinned footer.
   scope: "tenant" | "system" | "user"; // scope for config:write:set calls.
   configKeys: Readonly<Record<string, string>>; // Map: form field name (short, as referenced in the layout) → fully qualified config key (`<feature>:config:<short>`).
@@ -702,6 +704,7 @@ type EntityEditScreenDefinition = ScreenFrame & ScreenFillHeight & {
 type EntityId = number | string;
 type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "entityList";
+  listScreenId?: string; // Parent screen of a list that has no menu entry of its own, e.g. a settings page.
   notice?: ListNotice; // Full-width note above the table.
   entity: string;
   createScreen?: string; // Short screen id (same feature) the create button opens instead of the entity's default edit screen.
@@ -1550,6 +1553,7 @@ type ProjectionDetailScreenDefinition = ScreenFrame & ScreenFillHeight & {
 };
 type ProjectionListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   type: "projectionList";
+  listScreenId?: string; // Parent screen of a list that has no menu entry of its own, e.g. a settings page.
   notice?: ListNotice; // Full-width note above the table.
   footnote?: string; // i18n key of a muted line drawn under the table; `{total}` is the hit count.
   query: string;

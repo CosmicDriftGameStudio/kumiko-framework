@@ -84,7 +84,7 @@ export const frApiDocsTexts = {
     "reference.no": "non",
     "reference.answers.heading": "Champs des réponses",
     "reference.answers.body":
-      "Un appel d'écriture répond avec `isSuccess: true`, un appel de lecture non : vérifiez-y le statut HTTP. Ces champs figurent dans de nombreuses réponses :\n\n- `version` : compte les modifications d'un enregistrement. Vous la renvoyez aux appels qui la demandent.\n- `insertedAt`, `modifiedAt` : date de création et de dernière modification.\n- `insertedById`, `modifiedById` : l'utilisateur concerné.\n- `changes`, `previous` : ce que cet appel a modifié, et l'enregistrement d'avant.\n- `kind`, `isNew`, `entityName`, `claimedFileRefIds` : internes, vous pouvez les ignorer.",
+      "Un appel d'écriture répond avec `isSuccess: true`, un appel de lecture non : vérifiez-y le statut HTTP. Ces champs figurent dans de nombreuses réponses :\n\n- `version` : compte les modifications d'un enregistrement. Vous la renvoyez aux appels qui la demandent.\n- `insertedAt`, `modifiedAt` : date de création et de dernière modification.\n- `insertedById`, `modifiedById` : l'utilisateur concerné.\n- `changes`, `previous` : ce que cet appel a modifié, et l'enregistrement d'avant.\n- `data.kind` valant `save` ou `delete`, `isNew`, `entityName`, `claimedFileRefIds` dans la réponse d'un appel d'écriture : internes, vous pouvez les ignorer.",
     "reference.noFields": "Cet appel ne prend aucun champ.",
     "reference.exampleRequest": "Exemple de requête",
     "reference.exampleResponse": "Exemple de réponse",
@@ -145,7 +145,7 @@ export const frApiDocsTexts = {
     ambiguous_auth:
       "La requête contenait un cookie de session et un jeton. N'envoyez que l'un des deux.",
     access_denied:
-      "Il manque au jeton le droit pour cet appel, ou l'appel n'existe que dans l'app. Le droit nécessaire figure sous « Consulter l'API », à la ligne « Droit » de chaque appel.",
+      "Il manque au jeton le droit pour cet appel, ou l'appel n'existe que dans l'app. Le droit nécessaire figure à la ligne « Droit » de chaque appel.",
     feature_disabled: "Cette fonction est désactivée ou ne fait pas partie de votre offre.",
     not_found: "L'enregistrement n'existe pas ou vous ne pouvez pas le voir.",
     conflict: "La modification est en conflit avec l'état actuel des données.",

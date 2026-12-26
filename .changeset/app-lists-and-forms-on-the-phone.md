@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
+"@cosmicdrift/kumiko-renderer": patch
 "@cosmicdrift/kumiko-framework": patch
 "@cosmicdrift/kumiko-bundled-features": patch
 ---

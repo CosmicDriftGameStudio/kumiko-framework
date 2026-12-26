@@ -9,15 +9,7 @@ import {
   isCapUsedWithoutAllowance,
 } from "./usage-math.ts";
 
-export function CapUsageBar({
-  usage,
-  showLabel = true,
-}: {
-  readonly usage: CapUsage;
-  // cap-cards-panel already shows used/limit itself,
-  // the bar's own label would repeat it there.
-  readonly showLabel?: boolean;
-}): ReactNode {
+export function CapUsageBar({ usage }: { readonly usage: CapUsage }): ReactNode {
   const { Progress, Text } = usePrimitives();
   const t = useTranslation();
   const locale = useLocale().locale();
@@ -49,11 +41,11 @@ export function CapUsageBar({
 
   if (usage.limit === null) {
     // A progress bar with no denominator says nothing — show the raw count instead.
-    return showLabel ? (
+    return (
       <Text variant="small" testId="cap-usage-unlimited">
         {t("cap-overview.unlimited", { used: formatCapAmount(usage.used, usage.unit, locale) })}
       </Text>
-    ) : null;
+    );
   }
 
   return (
@@ -63,11 +55,9 @@ export function CapUsageBar({
         tone={computeTone(computeUnclampedFraction(usage.used, usage.limit))}
         testId="cap-usage-bar"
       />
-      {showLabel && (
-        <Text variant="small">
-          {formatCapUsedOfLimit(usage.used, usage.limit, usage.unit, locale)}
-        </Text>
-      )}
+      <Text variant="small">
+        {formatCapUsedOfLimit(usage.used, usage.limit, usage.unit, locale)}
+      </Text>
     </div>
   );
 }

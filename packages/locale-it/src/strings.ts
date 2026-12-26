@@ -247,7 +247,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.subject": "Invito allo spazio di lavoro",
   "auth.mail.emailChanged.footer":
     "Ricevi questa e-mail perché questo indirizzo apparteneva finora a un account.",
-  "auth.mail.account": "Account: {email}",
   "auth.mail.emailChanged.greeting": "Ciao,",
   "auth.mail.emailChanged.ignore":
     "Se non sei stato tu, un'altra persona ha accesso al tuo account. Contatta subito il gestore dell'app.",
@@ -2490,19 +2489,17 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "tenant.members.invite.next":
     "La persona riceve un'email con un link. Ha accesso quando accetta l'invito.",
   "tenant.members.roles.edit.title": "{name}",
-  "tenant.members.roleHint.User":
-    "Con questo ruolo puoi partecipare, ma non gestire chi ha accesso.",
-  "tenant.members.roleHint.Member":
-    "Con questo ruolo puoi partecipare, ma non gestire chi ha accesso.",
+  "tenant.members.roleHint.User": "Può partecipare, ma non gestire chi ha accesso.",
+  "tenant.members.roleHint.Member": "Può partecipare, ma non gestire chi ha accesso.",
   "tenant.members.roleHint.Editor":
-    "Con questo ruolo puoi creare e modificare contenuti, ma non gestire chi ha accesso.",
-  "tenant.members.roleHint.Admin": "Con questo ruolo puoi modificare tutto, anche chi ha accesso.",
+    "Può creare e modificare contenuti, ma non gestire chi ha accesso.",
+  "tenant.members.roleHint.Admin": "Può modificare tutto, anche chi ha accesso.",
   "tenant.members.roleHint.TenantAdmin":
-    "Con questo ruolo puoi modificare tutto, anche chi ha accesso. Consente anche di nominare altri proprietari.",
+    "Può modificare tutto, anche chi ha accesso, e nominare altri proprietari.",
   "tenant.errors.cannotRemoveLastTenantAdmin":
-    "È l'ultimo admin del team e non può essere rimosso. Nomina prima un altro admin.",
+    "È l'ultimo proprietario del team e non può essere rimosso. Nomina prima un altro proprietario.",
   "tenant.errors.cannotDemoteLastTenantAdmin":
-    "È l'ultimo admin del team. Nomina prima un altro admin.",
+    "È l'ultimo proprietario del team. Nomina prima un altro proprietario.",
   "tenant.members.col.email": "E-mail",
   "tenant.members.col.lastActivity": "Ultima attività",
   "tenant.members.col.roles": "Ruoli",
@@ -4865,9 +4862,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "profile.password.rule": "Almeno 8 caratteri.",
   "auth.linkUnusable.title": "Questo link non funziona più",
   "auth.linkUnusable.incompleteTitle": "Questo link è incompleto",
-  "auth.linkUnusable.incomplete": "Aprilo di nuovo dall'e-mail.",
+  "auth.linkUnusable.incomplete":
+    "Manca una parte del link. Clicca sul pulsante nell'e-mail invece di copiare il link.",
   "auth.inviteAccept.incomplete":
-    "Aprilo di nuovo dall'e-mail. Se non funziona, chiedi un nuovo invito alla persona che ti ha invitato.",
+    "Manca una parte del link. Clicca sul pulsante nell'e-mail invece di copiare il link. Se non funziona, chiedi un nuovo invito alla persona che ti ha invitato.",
   "auth.linkUnusable.newLink": "Richiedi un nuovo link",
   "auth.verifyEmail.incompleteTitle": "Questo link è incompleto",
   "auth.verifyEmail.incompleteIntro":
@@ -4902,7 +4900,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.role.Member":
     "Con questo ruolo puoi partecipare, ma non gestire chi ha accesso.",
   "auth.inviteAccept.newHint":
-    "Scegli una nuova password di almeno 8 caratteri e poi clicca su «Accetta invito».",
+    "Creiamo un account per te. Devi solo scegliere una password di almeno 8 caratteri.",
   "auth.inviteAccept.newHintPasswordless":
     "Clicca su «Accetta invito» per creare il tuo account. Non serve una password.",
   "auth.inviteAccept.existingHint": "Inserisci la password con cui accedi già.",

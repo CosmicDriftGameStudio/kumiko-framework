@@ -35,25 +35,12 @@ const actualRenderer = { ...(await import("@cosmicdrift/kumiko-renderer")) };
 mockModuleForFile("@cosmicdrift/kumiko-renderer", actualRenderer, {
   useQuery: useQuerySpy,
 });
-
-// The real StatusBadge bakes `tone` into a computed Tailwind class string and
-// exposes it nowhere in the DOM — asserting TONE_TO_STATUS through it would
-// mean matching class substrings. Surface the prop as data-tone instead.
+// The web barrel re-exports useQuery, so its copy has to be put back too.
 mockModuleForFile(
   "@cosmicdrift/kumiko-renderer/web",
   await import("@cosmicdrift/kumiko-renderer/web"),
-  {
-    StatusBadge: ({
-      tone,
-      children,
-    }: {
-      readonly tone: string;
-      readonly children: ReactNode;
-    }): ReactNode => <span data-tone={tone}>{children}</span>,
-  },
-  {
-    restoreOverrides: { useQuery: actualRenderer.useQuery },
-  },
+  {},
+  { restoreOverrides: { useQuery: actualRenderer.useQuery } },
 );
 
 const navigateSpy = mock((_target: unknown) => {});
@@ -65,7 +52,6 @@ const navApi = createStubNav({
 
 const EN_COPY = {
   en: {
-    "cap-overview.cards.remaining": "{amount} left",
     "cap-overview.cards.noneLeft": "None left",
     "cap-overview.cards.usedOfLimit": "{used} of {limit}",
     "cap-overview.cards.viewAll": "View all usage",

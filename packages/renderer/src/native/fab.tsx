@@ -40,6 +40,8 @@ export type FabTarget = {
   readonly subtitle?: string | undefined;
   /** Neutral icon key of the target's screen; the plus stands in without one. */
   readonly iconKey?: string | undefined;
+  /** False for a target that does not create: no plus stands in for its missing icon. */
+  readonly plus?: false | undefined;
   /** Targets of one section stand together under this title. */
   readonly section?: string | undefined;
   /** Greyed out and not pressable. */
@@ -111,6 +113,17 @@ const fabStyles = createThemedStyles((colors) => {
   });
 });
 
+function symbolOf(target: FabTarget): string | undefined {
+  return target.iconKey ?? (target.plus === false ? undefined : "plus");
+}
+
+/** An item without a symbol keeps its room, so the labels stay aligned. */
+function TargetSymbol({ target, color }: { readonly target: FabTarget; readonly color: string }) {
+  const symbol = symbolOf(target);
+  if (symbol === undefined) return <View style={{ width: ITEM_ICON_SIZE }} />;
+  return <ControlSymbol name={symbol} size={ITEM_ICON_SIZE} color={color} />;
+}
+
 /** The Material floating action button at the bottom right: one target runs at once, several open a list of them. */
 export function NativeFab({
   label,
@@ -130,6 +143,7 @@ export function NativeFab({
   if (only === undefined) return null;
   const blocked = targets.length === 1 && only.disabled === true;
   const contentColor = mainButtonColors(theme).label;
+  const symbol = targets.length === 1 ? symbolOf(only) : "plus";
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -152,12 +166,11 @@ export function NativeFab({
           { backgroundColor: mainButtonColors(theme).fill },
         ]}
       >
-        <ControlSymbol
-          name={(targets.length === 1 ? only.iconKey : undefined) ?? "plus"}
-          size={24}
-          color={contentColor}
-        />
-        {compact ? null : (
+        {symbol === undefined ? null : (
+          <ControlSymbol name={symbol} size={24} color={contentColor} />
+        )}
+        {/* Without a symbol the label is all the button shows, so it never shrinks. */}
+        {compact && symbol !== undefined ? null : (
           <Text numberOfLines={1} style={[styles.fabLabel, { color: contentColor }]}>
             {/* `label` may carry the reason a single action is blocked, which is for screen readers. */}
             {targets.length === 1 ? only.label : label}
@@ -198,11 +211,7 @@ export function NativeFab({
                     target.onPress();
                   }}
                 >
-                  <ControlSymbol
-                    name={target.iconKey ?? "plus"}
-                    size={ITEM_ICON_SIZE}
-                    color={theme.foreground}
-                  />
+                  <TargetSymbol target={target} color={theme.foreground} />
                   <View style={styles.itemText}>
                     <Text style={styles.itemLabel}>{target.label}</Text>
                     {target.subtitle === undefined ? null : (

@@ -229,6 +229,32 @@ describe("on Android", () => {
     expect(opened).toEqual(["new-lease"]);
   });
 
+  test("a main action that creates nothing floats by its name, without a plus", () => {
+    render(
+      <ScreenList
+        props={{
+          ...openableList,
+          toolbarEnd: (
+            <ToolbarActionView
+              action={{
+                id: "close",
+                label: "Close period",
+                style: "primary",
+                onTrigger: () => {},
+              }}
+              Button={NativeButton}
+              Dialog={NativeDialog}
+              Banner={NativeBanner}
+            />
+          ),
+        }}
+      />,
+    );
+    const fab = screen.getByTestId("fab");
+    expect(fab.textContent).toBe("Close period");
+    expect(fab.querySelector("svg")).toBeNull();
+  });
+
   test("a list arranged by hand names its create action on the floating button, none in the bar", () => {
     const specs = renderListWithCreate({ hint: undefined, move: async () => true });
     expect(specs.at(-1)?.buttons?.find((button) => button.key === "create")).toBeUndefined();

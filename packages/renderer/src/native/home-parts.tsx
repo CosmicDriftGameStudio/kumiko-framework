@@ -45,6 +45,7 @@ export const homeStyles = createThemedStyles((colors) => {
       overflow: "hidden",
     },
     groupAfterHeading: { marginTop: 0 },
+    groupEmpty: { marginTop: 0, borderWidth: 0 },
     row: {
       minHeight: 48,
       flexDirection: "row",
@@ -263,9 +264,12 @@ export function Row({
 
 export function Group({
   title,
+  empty = false,
   children,
 }: {
   readonly title: string | undefined;
+  /** Nothing is drawn inside: the card takes no room. */
+  readonly empty?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
@@ -288,6 +292,7 @@ export function Group({
           styles.group,
           sidebar && styles.sidebarGroup,
           title !== undefined && styles.groupAfterHeading,
+          empty && styles.groupEmpty,
         ]}
       >
         {children}

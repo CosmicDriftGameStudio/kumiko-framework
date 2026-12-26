@@ -48,9 +48,16 @@ function isIdField(name: unknown): boolean {
   return typeof name === "string" && /^id$|Id$/.test(name);
 }
 
-/** The body every failed write answers with; `details` differs per code. */
-export function failureExample(error: Readonly<Record<string, unknown>>): string {
-  return fenced("json", JSON.stringify({ isSuccess: false, error }, null, 2));
+/** A failed write also answers `isSuccess: false`, a failed query only `error`. `details` differs per code. */
+export function failureExample(
+  error: Readonly<Record<string, unknown>>,
+  calls: readonly ApiDocsHandler[],
+): string {
+  const showsWrites = calls.some((call) => call.kind === "write");
+  return fenced(
+    "json",
+    JSON.stringify({ ...(showsWrites && { isSuccess: false }), error }, null, 2),
+  );
 }
 
 /** Errors that depend on what the call takes; the ones every call can raise are listed once. */

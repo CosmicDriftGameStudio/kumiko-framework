@@ -87,7 +87,11 @@ export function ScreenPanelRow({
   const features = useAppFeatures();
   const roles = useUserRoles();
   const ask = useChoiceQuestion();
-  const target = { screenId: lastSegment(panel.screen) };
+  const allowed = [panel, ...ways].filter((way) =>
+    navigateTargetAllows({ screen: lastSegment(way.screen) }, features, roles),
+  );
+  const [first] = allowed;
+  const target = { screenId: lastSegment((first ?? panel).screen) };
   const titleKey = screenTitleKey(target.screenId);
   const title = translate(titleKey);
   // Like the web tile: an explicit panel label, else the screen's own title, else its id.
@@ -97,7 +101,7 @@ export function ScreenPanelRow({
       : title === titleKey
         ? target.screenId
         : title;
-  if (!navigateTargetAllows({ screen: target.screenId }, features, roles)) return null;
+  if (first === undefined) return null;
   const sentence =
     panel.collapsed?.hint === undefined ? undefined : translate(panel.collapsed.hint);
   const state =
@@ -111,11 +115,11 @@ export function ScreenPanelRow({
   const open = (screen: string): void => nav.navigate({ screenId: lastSegment(screen) });
   const press = (): void => {
     if (gate !== undefined) gate.retry();
-    else if (ways.length === 0) open(panel.screen);
+    else if (allowed.length === 1) open(first.screen);
     else
       ask(
         rowLabel,
-        [panel, ...ways].map((way) => ({
+        allowed.map((way) => ({
           label: translate(way.collapsed?.wayLabel ?? screenTitleKey(lastSegment(way.screen))),
           onPress: () => open(way.screen),
         })),

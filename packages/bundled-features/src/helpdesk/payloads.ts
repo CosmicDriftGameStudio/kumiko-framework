@@ -122,7 +122,6 @@ export const HelpdeskNotifyReporterInAppSchema = z
     replyId: z.uuid(),
     requestId: z.uuid(),
     userId: z.uuid(),
-    authorName: z.string().max(HELPDESK_FIELD_LIMITS.name),
     locale: z.string().max(HELPDESK_FIELD_LIMITS.locale).optional(),
   })
   .strict();

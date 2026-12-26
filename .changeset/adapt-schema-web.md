@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
+"@cosmicdrift/kumiko-renderer": patch
 ---
 
 A web app can show its own component in place of a server screen while the native app keeps the server's screen: `createKumikoApp({ adaptSchema })` changes the schema once, before the shell and the screens see it. Apps that do not set it look as before.

@@ -12,7 +12,6 @@ import { formatMailWhen, INVITE_ROLE_EXPLANATIONS_EN } from "../shared/index.ts"
 export type AuthMailLocale = string;
 
 export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
-  "auth.mail.account": "Account: {email}",
   "auth.mail.reset.subject": "Set your password",
   "auth.mail.reset.subjectApp": "Set your password for {app}",
   "auth.mail.reset.greeting": "Hi,",

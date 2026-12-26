@@ -155,6 +155,28 @@ export type BillingPlansBase = {
   readonly firstChargeAtIso?: string;
 };
 
+/** A checkout that never activated (stale `incomplete`) is no subscription at all. A canceled one
+ *  ended no later than the cancellation was recorded, even if the paid period runs further. */
+export function planSubscriptionOf(
+  view: Awaited<ReturnType<typeof getSubscriptionForTenant>>,
+  blocking: boolean,
+): BillingPlansResult["subscription"] {
+  if (view === null || (view.status === SubscriptionStatuses.incomplete && !blocking)) return null;
+  const scheduledEnd = view.cancelAt ?? view.currentPeriodEnd;
+  const cancelAt = blocking
+    ? view.cancelAt
+    : Temporal.Instant.compare(scheduledEnd, view.lastChangedAt) < 0
+      ? scheduledEnd
+      : view.lastChangedAt;
+  return {
+    status: view.status,
+    tier: view.tier,
+    terminal: !blocking,
+    currentPeriodEnd: view.currentPeriodEnd.toString(),
+    cancelAt: cancelAt?.toString() ?? null,
+  };
+}
+
 export async function loadBillingPlansBase(
   ctx: HandlerContext,
   catalog: BillingPlanCatalog,
@@ -164,15 +186,7 @@ export async function loadBillingPlansBase(
   const subscriptionView = await getSubscriptionForTenant(ctx, ctx.user.tenantId);
   const blockingSubscription =
     subscriptionView !== null && isSubscriptionBlockingCheckout(subscriptionView, now());
-  const subscription = subscriptionView
-    ? {
-        status: subscriptionView.status,
-        tier: subscriptionView.tier,
-        terminal: !blockingSubscription,
-        currentPeriodEnd: subscriptionView.currentPeriodEnd.toString(),
-        cancelAt: subscriptionView.cancelAt?.toString() ?? null,
-      }
-    : null;
+  const subscription = planSubscriptionOf(subscriptionView, blockingSubscription);
   const canPurchase = purchaseRolesOf(catalog).some((role) => ctx.user.roles.includes(role));
   const overLimitReasons = overLimitReasonsOf(
     ctx,

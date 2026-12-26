@@ -28,10 +28,11 @@ Schließt ein Ticket und hält fest, wie es gelöst wurde.
 | `id` | string (uuid) | ja | Ticket |
 | `resolution` | string | ja | Lösung |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -63,9 +64,13 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Das Payload passt nicht zu den Feldern des Aufrufs. `details` nennt die Felder. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
-| `unprocessable` | 422 | Die Daten sind gültig, aber eine Fachregel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+| `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
 
 ### ticket: create
 
@@ -83,10 +88,11 @@ Legt ein neues Ticket an.
 | `status` | "open" \| "closed" | nein | Status |
 | `priority` | "low" \| "normal" \| "high" | nein | Priorität |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -139,8 +145,11 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Das Payload passt nicht zu den Feldern des Aufrufs. `details` nennt die Felder. |
-| `unprocessable` | 422 | Die Daten sind gültig, aber eine Fachregel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
 
 ### ticket: update
 
@@ -161,10 +170,11 @@ Status: 200
 | `changes.status` | "open" \| "closed" | nein | Status |
 | `changes.priority` | "low" \| "normal" \| "high" | nein | Priorität |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -229,10 +239,14 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Das Payload passt nicht zu den Feldern des Aufrufs. `details` nennt die Felder. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
 | `version_conflict` | 409 | Der Datensatz hat sich nach deinem Lesen geändert. Lies ihn neu und wiederhole mit der neuen `version`. |
-| `unprocessable` | 422 | Die Daten sind gültig, aber eine Fachregel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+| `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
 
 ### ticket: detail
 
@@ -248,10 +262,11 @@ Liefert ein Ticket.
 | --- | --- | --- | --- |
 | `id` | string (uuid) | ja | Ticket-ID |
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -287,8 +302,12 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Das Payload passt nicht zu den Feldern des Aufrufs. `details` nennt die Felder. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
 
 ### ticket: list
 
@@ -302,10 +321,11 @@ Listet Tickets, neueste zuerst.
 
 Dieser Aufruf liefert eine Liste und nimmt die gemeinsamen Listen-Felder, siehe Token, Fehler und Listen.
 
-**Beispielanfrage**
+**Beispielaufruf**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -344,13 +364,50 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Das Payload passt nicht zu den Feldern des Aufrufs. `details` nennt die Felder. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+
+[Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
+
+[Felder in Antworten](#answer-fields)
+
+## Felder in Antworten
+
+Ein schreibender Aufruf antwortet mit `isSuccess: true`, ein lesender nicht: Prüfe dort den HTTP-Status. Diese Felder kommen in vielen Antworten vor:
+
+- `version`: zählt die Änderungen eines Eintrags. Du sendest sie bei Aufrufen mit, die danach fragen.
+- `insertedAt`, `modifiedAt`: wann der Eintrag angelegt und zuletzt geändert wurde.
+- `insertedById`, `modifiedById`: welcher Benutzer das war.
+- `changes`, `previous`: was dieser Aufruf geändert hat, und der Eintrag davor.
+- `data.kind` mit `save` oder `delete`, `isNew`, `entityName`, `claimedFileRefIds` in der Antwort eines schreibenden Aufrufs: intern, du kannst sie übergehen.
 
 ## Fehler bei jedem Aufruf
+
+Ein gescheiterter Aufruf antwortet mit Status 4xx oder 5xx. Bei 5xx liegt der Fehler bei uns. `error.code` nennt den Grund, zum Beispiel:
+
+**Beispielantwort**
+
+```json
+{
+  "isSuccess": false,
+  "error": {
+    "code": "validation_error",
+    "httpStatus": 400,
+    "message": "...",
+    "details": {
+      "fields": [
+        {
+          "path": "title",
+          "code": "invalid_type"
+        }
+      ]
+    }
+  }
+}
+```
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
 | `invalid_token` | 401 | Der Token ist unbekannt, widerrufen oder abgelaufen. |
 | `missing_token` | 401 | Der Header `Authorization` fehlt. |
-| `access_denied` | 403 | Dem Token fehlt das Recht für diesen Aufruf, oder die Adresse nimmt keine Tokens an. |
+| `access_denied` | 403 | Dem Token fehlt das Recht für diesen Aufruf, oder es gibt den Aufruf nur in der App. Welches Recht nötig ist, steht bei jedem Aufruf in der Zeile „Recht“. |
 | `pat_rate_limited` | 429 | Zu viele Aufrufe mit diesem Token. Warte so viele Sekunden, wie der Header `Retry-After` angibt. |

@@ -452,13 +452,6 @@ function fieldLabelAppendix(
   };
 }
 
-// Action form body: non-CRUD form driven by a write handler. Reuses
-// RenderEdit via a synthesized EntityDefinition + EntityEditScreen
-// definition (see action-form-shim.ts for the debt doc). The form mechanics
-// (useForm, RenderEdit, DefaultInput, Banner, submit button) are identical
-// to entityEdit, only the submit path switches from the CRUD verb to the
-// author-declared handler QN + payloadMode="values" (send all form values
-// instead of only the changes).
 // Only where confirming leaves the form: it closes its drawer or navigates on. A hidden
 // required field without a value would fail with no place to show why.
 function confirmInDialogFor(input: {
@@ -485,6 +478,13 @@ function confirmInDialogFor(input: {
   return { confirmInDialog: { onCancel, sentence, ...(content !== undefined && { content }) } };
 }
 
+// Action form body: non-CRUD form driven by a write handler. Reuses
+// RenderEdit via a synthesized EntityDefinition + EntityEditScreen
+// definition (see action-form-shim.ts for the debt doc). The form mechanics
+// (useForm, RenderEdit, DefaultInput, Banner, submit button) are identical
+// to entityEdit, only the submit path switches from the CRUD verb to the
+// author-declared handler QN + payloadMode="values" (send all form values
+// instead of only the changes).
 export function ActionFormBody({
   schema,
   screen,

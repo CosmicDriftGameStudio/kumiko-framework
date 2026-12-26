@@ -48,7 +48,12 @@ function pickDefaultAuthPage(
   const path = stripBasePath(trimmed, basePath);
   if (path === DEFAULT_FORGOT_PASSWORD_PATH) return <ForgotPasswordScreen loginHref={loginHref} />;
   if (path === resolvedPaths.resetPassword) {
-    return hasToken(search) ? <ResetPasswordScreen loginHref={loginHref} /> : null;
+    return hasToken(search) ? (
+      <ResetPasswordScreen
+        loginHref={loginHref}
+        forgotPasswordHref={prependBasePath(DEFAULT_FORGOT_PASSWORD_PATH, basePath)}
+      />
+    ) : null;
   }
   if (path === resolvedPaths.unlockAccount) {
     return hasToken(search) ? (
@@ -61,7 +66,14 @@ function pickDefaultAuthPage(
   // mount, so a token gate would hand the page to the app on the next render.
   if (path === resolvedPaths.verifyEmail) return <VerifyEmailScreen loginHref={loginHref} />;
   // No loggedInHref: the server's postAuthLanding decides where the visitor lands.
-  if (path === resolvedPaths.signupComplete) return <SignupCompleteScreen loginHref={loginHref} />;
+  if (path === resolvedPaths.signupComplete) {
+    return (
+      <SignupCompleteScreen
+        loginHref={loginHref}
+        signupHref={prependBasePath(DEFAULT_SIGNUP_PATH, basePath)}
+      />
+    );
+  }
   if (path === resolvedPaths.inviteAccept) return <InviteAcceptScreen loginHref={loginHref} />;
   // Shows a sign-in button that redeems the token on click, or the request form when the link is missing or spent.
   if (path === resolvedPaths.loginLink) return <LoginLinkScreen loginHref={loginHref} />;

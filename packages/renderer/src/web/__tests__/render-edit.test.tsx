@@ -8,6 +8,7 @@ import {
 import { buildFormSchema } from "../../app/form-schema.ts";
 import { resolveFieldText, type SubmitResult } from "../../headless/index.ts";
 import {
+  type EditOptions,
   type EditProps,
   editScreen,
   entityWith,
@@ -23,7 +24,15 @@ import {
   toggleUrgent,
   urgentSwitch,
 } from "./_render-edit-stage.tsx";
-import { fireEvent, inputOf, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
+import {
+  createMockDispatcher,
+  fireEvent,
+  inputOf,
+  type MockWriteHandler,
+  screen,
+  typeInto,
+  waitFor,
+} from "./test-utils.tsx";
 
 const acme = { title: "Acme", count: 1, isUrgent: false };
 
@@ -111,8 +120,8 @@ describe("RenderEdit valueDisplay", () => {
   }
   const shownValue = (field: string) => screen.getByTestId(`field-value-${field}`).textContent;
 
-  test("by default a read-only field stays a disabled input", () => {
-    mountAccount();
+  test('"form" keeps a read-only field as a disabled input', () => {
+    mountAccount({ valueDisplay: "form" });
     expect(inputOf("active").disabled).toBe(true);
   });
 
@@ -140,6 +149,50 @@ describe("RenderEdit valueDisplay", () => {
       valueDisplay: "text",
     });
     expect(shownValue("paidOn")).toBe("—");
+  });
+});
+
+describe("RenderEdit read-only multiSelect", () => {
+  function mountTags(field: Record<string, unknown>, options: EditOptions = {}): void {
+    mount(
+      {
+        screen: editScreen({ sections: [{ fields: [{ field: "tags", readOnly: true }] }] }),
+        entity: entityWith({ tags: { type: "multiSelect", options: ["a", "b"], ...field } }),
+        initial: { tags: ["a", "b"] },
+        translate: (key) => (key.includes(":option:") ? `Label ${key.split(":").at(-1)}` : key),
+        valueDisplay: "text",
+      },
+      options,
+    );
+  }
+
+  test("lists the translated option labels", () => {
+    mountTags({});
+    expect(screen.getByTestId("field-value-tags").textContent).toBe("Label a, Label b");
+  });
+
+  test("keeps the count display", () => {
+    mountTags({ display: "count" });
+    expect(screen.queryByTestId("field-value-tags")).toBeNull();
+    expect(screen.getByTestId("field-tags").textContent).toContain("2 selected");
+  });
+
+  test("shows the queried labels instead of the stored ids", async () => {
+    const dispatcher = createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: {
+          rows: [
+            { value: "a", label: "Alpha" },
+            { value: "b", label: "Beta" },
+          ],
+        },
+      }),
+    });
+    mountTags({ options: [], optionsQuery: "shop:query:tags" }, { dispatcher });
+    await waitFor(() =>
+      expect(screen.getByTestId("field-value-tags").textContent).toBe("Alpha, Beta"),
+    );
   });
 });
 
@@ -188,7 +241,7 @@ describe("RenderEdit submit", () => {
 
   test("disabled locks the fields, the submit button, the Enter key and Delete", async () => {
     const onDelete = mock(async () => {});
-    const { sent } = mount({ initial: acme, onDelete, disabled: true });
+    const { sent } = mount({ initial: acme, onDelete, disabled: true, valueDisplay: "form" });
 
     expect(inputOf("title").disabled).toBe(true);
     expect(inputOf("count").disabled).toBe(true);
@@ -234,9 +287,7 @@ describe("RenderEdit writeExcludedFields", () => {
   test("update shows the excluded field read-only and omits its unchanged value", async () => {
     const stored = { entityId: "42", initial: { title: "Old", notes: "stored value" } };
     const payloads = await submitChangedTitle(stored);
-    const notes = inputOf("notes");
-    expect(notes.value).toBe("stored value");
-    expect(notes.disabled || notes.readOnly).toBe(true);
+    expect(screen.getByTestId("field-value-notes").textContent).toBe("stored value");
     expect(payloads).toHaveLength(1);
     expect(payloads[0]).toMatchObject({ title: "Changed" });
     expect(payloads[0]).not.toHaveProperty("notes");

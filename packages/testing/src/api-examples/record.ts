@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import type { ApiExampleEndpoint, ApiExampleFile } from "@cosmicdrift/kumiko-types/api-example";
 import type { RequestHelper } from "../stack/request-helper.ts";
-import { normalizeApiExample } from "./normalize.ts";
+import { type NormalizeExampleOptions, normalizeApiExample } from "./normalize.ts";
 
 export const RECORD_API_EXAMPLES_ENV = "KUMIKO_RECORD_API_EXAMPLES";
 
-export type RecordApiExampleOptions = {
+export type RecordApiExampleOptions = NormalizeExampleOptions & {
   /** File name without extension. */
   readonly name: string;
   readonly dir: string;
@@ -13,8 +13,6 @@ export type RecordApiExampleOptions = {
   readonly body: ApiExampleFile["request"]["body"];
   /** Raw personal access token; sent as bearer token and never written to the file. */
   readonly token: string;
-  /** Record ids earlier examples showed, in order; they keep their number in this file. */
-  readonly knownIds?: readonly string[];
 };
 
 /** Sends the request as an API client would and returns the result. The recording is only
@@ -31,7 +29,7 @@ export async function recordApiExample(
   if (process.env[RECORD_API_EXAMPLES_ENV] === "1") {
     const file = normalizeApiExample(
       { request: { endpoint: options.endpoint, body: options.body }, response: result },
-      options.knownIds,
+      options,
     );
     await Bun.write(
       join(options.dir, `${options.name}.json`),

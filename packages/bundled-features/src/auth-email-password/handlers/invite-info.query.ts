@@ -6,13 +6,14 @@
 // actual accept call.
 
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler, isUuid } from "@cosmicdrift/kumiko-framework/engine";
+import { defineQueryHandler, isUuid, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import {
   decryptTenantNames,
   INVITATION_STATUS,
+  isInvitingTenantEnabled,
   readInvitationEmail,
   tenantInvitationsTable,
   tenantTable,
@@ -70,7 +71,7 @@ export const inviteInfoQuery = defineQueryHandler({
       readonly status: string;
       readonly email: string;
       readonly role: string;
-      readonly tenantId: string;
+      readonly tenantId: TenantId;
       readonly invitedBy: string | null;
     };
 
@@ -81,7 +82,11 @@ export const inviteInfoQuery = defineQueryHandler({
         id: invitationId,
       },
     );
-    if (!invitation || invitation.status !== INVITATION_STATUS.pending) {
+    if (
+      !invitation ||
+      invitation.status !== INVITATION_STATUS.pending ||
+      !(await isInvitingTenantEnabled(ctx.db.unsafeRawAllTenants(), invitation.tenantId))
+    ) {
       throwInvalidInviteToken();
     }
 

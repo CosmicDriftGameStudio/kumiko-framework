@@ -106,7 +106,8 @@ export function createRevokeContractTerminationHandler(options: ResolvedBillingF
       'Public "this was not me" link of the § 312k receipt mail: takes a public cancellation back until it takes effect; an unknown request and a wrong token answer the same.',
     schema: revokeContractTerminationSchema,
     access: { roles: ["anonymous"] },
-    rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
+    // Opening the link previews and confirming writes, so one revocation takes two calls.
+    rateLimit: { per: "ip+handler", limit: 10, windowSeconds: 600 },
     // The link only knows baseUrl, which may be a host that resolves no tenant; the token alone authorizes.
     tenantlessAnonymous: true,
     escapeHatch: {

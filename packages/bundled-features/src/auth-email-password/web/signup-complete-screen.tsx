@@ -55,7 +55,7 @@ export type SignupCompleteScreenProps = {
         roles: readonly string[];
         handover?: SignupConfirmSuccess["handover"];
       }) => string);
-  /** Href for the "already have an account?" link when the token is missing. Default "/login". */
+  /** Href for the "already have an account?" link below an unusable link. Default "/login". */
   readonly loginHref?: string;
   /** Page that mails a new activation link. Default "/signup". */
   readonly signupHref?: string;
@@ -170,7 +170,9 @@ function SignupCompleteBody({
         reason={t(linkDead ? "auth.errors.invalidSignupToken" : "auth.linkUnusable.incomplete")}
         actionLabel={t("auth.linkUnusable.newLink")}
         actionHref={signupHref}
-      />
+      >
+        <Link href={loginHref}>{t("auth.signup.haveAccount")}</Link>
+      </LinkUnusable>
     );
   }
 

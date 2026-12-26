@@ -2,7 +2,7 @@ import type {
   DashboardPanelDefinition,
   DashboardStatPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactElement, type ReactNode, useContext } from "react";
+import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import {
   type RefreshControlProps,
   ScrollView,
@@ -166,6 +166,23 @@ function PanelView({
   }
 }
 
+// Whether a row shows is decided inside it (visibility query, access), so the card measures.
+function ScreenRowsCard({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(bodyStyles);
+  const [filled, setFilled] = useState(true);
+  return (
+    <Group title={undefined} empty={!filled}>
+      <View
+        testID="dashboard-screen-rows"
+        style={styles.screenRows}
+        onLayout={(event) => setFilled(event.nativeEvent.layout.height > 0)}
+      >
+        {children}
+      </View>
+    </Group>
+  );
+}
+
 function BlockView({
   block,
   screenId,
@@ -204,6 +221,7 @@ function BlockView({
                   panel={panel}
                   translate={translate}
                   gate={{ verdict, retry }}
+                  ways={ways.get(panel.id)}
                   ruled
                 />
               )
@@ -352,9 +370,7 @@ export function NativeDashboardBody({
                       ));
                       const first = card[0];
                       return first?.kind === "panel" && isScreenBlock(first) ? (
-                        <Group key={first.panel.id} title={undefined}>
-                          <View style={styles.screenRows}>{views}</View>
-                        </Group>
+                        <ScreenRowsCard key={first.panel.id}>{views}</ScreenRowsCard>
                       ) : (
                         views
                       );

@@ -10,12 +10,15 @@ export function LinkUnusable({
   actionLabel,
   actionHref,
   actionVariant = "button",
+  children,
 }: {
   readonly title?: string | undefined;
   readonly reason: string;
   readonly actionLabel: string;
   readonly actionHref: string;
   readonly actionVariant?: "button" | "default";
+  /** Second way on, below the action. */
+  readonly children?: ReactNode;
 }): ReactNode {
   const t = useTranslation();
   const { Link } = usePrimitives();
@@ -25,6 +28,7 @@ export function LinkUnusable({
       <Link href={actionHref} variant={actionVariant}>
         {actionLabel}
       </Link>
+      {children}
     </AuthCard>
   );
 }

@@ -36,8 +36,6 @@ export function VerifyEmailScreen({
         loginHref={loginHref}
         confirm={confirmEmailChange}
         labels={{
-          errorTitle: t("auth.linkUnusable.title"),
-          missingToken: t("auth.linkUnusable.incomplete"),
           goToLogin: t("auth.confirmEmailChange.continue"),
           verifying: t("auth.verifyEmail.verifying"),
           successTitle: t("auth.confirmEmailChange.successTitle"),
@@ -85,8 +83,6 @@ export function VerifyEmailScreen({
       loginHref={loginHref}
       confirm={verifyEmail}
       labels={{
-        errorTitle: t("auth.linkUnusable.title"),
-        missingToken: t("auth.linkUnusable.incomplete"),
         goToLogin: t("auth.verifyEmail.goToLogin"),
         verifying: t("auth.verifyEmail.verifying"),
         successTitle: t("auth.verifyEmail.successTitle"),

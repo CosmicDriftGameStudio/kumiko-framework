@@ -181,7 +181,8 @@ export const helpdeskExportHook: UserDataExportHook = async (ctx) => {
       replies: await Promise.all(
         replies.map(async (reply) => ({
           message: reply.message,
-          authorName: reply.fromReporter ? request.name : reply.authorName,
+          fromReporter: reply.fromReporter,
+          ...(reply.fromReporter && { authorName: request.name }),
           sentAt: String(reply.sentAt),
           attachments: (await findAttachments(ctx, HELPDESK_REPLY_ENTITY, reply.id)).map(
             (file) => file.fileName,

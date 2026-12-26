@@ -81,7 +81,7 @@ export const esApiDocsTexts = {
     "reference.no": "no",
     "reference.answers.heading": "Campos de las respuestas",
     "reference.answers.body":
-      "Una llamada de escritura responde con `isSuccess: true`, una de lectura no: ahí comprueba el estado HTTP. Estos campos aparecen en muchas respuestas:\n\n- `version`: cuenta los cambios de un registro. La envías en las llamadas que la piden.\n- `insertedAt`, `modifiedAt`: cuándo se creó y se cambió por última vez el registro.\n- `insertedById`, `modifiedById`: qué usuario lo hizo.\n- `changes`, `previous`: qué cambió esta llamada y cómo era antes el registro.\n- `kind`, `isNew`, `entityName`, `claimedFileRefIds`: internos, puedes ignorarlos.",
+      "Una llamada de escritura responde con `isSuccess: true`, una de lectura no: ahí comprueba el estado HTTP. Estos campos aparecen en muchas respuestas:\n\n- `version`: cuenta los cambios de un registro. La envías en las llamadas que la piden.\n- `insertedAt`, `modifiedAt`: cuándo se creó y se cambió por última vez el registro.\n- `insertedById`, `modifiedById`: qué usuario lo hizo.\n- `changes`, `previous`: qué cambió esta llamada y cómo era antes el registro.\n- `data.kind` con `save` o `delete`, `isNew`, `entityName`, `claimedFileRefIds` en la respuesta de una llamada de escritura: internos, puedes ignorarlos.",
     "reference.noFields": "Esta llamada no recibe campos.",
     "reference.exampleRequest": "Petición de ejemplo",
     "reference.exampleResponse": "Respuesta de ejemplo",
@@ -140,7 +140,7 @@ export const esApiDocsTexts = {
     invalid_token: "El token es desconocido, está revocado o ha caducado.",
     ambiguous_auth: "La petición llevaba cookie de sesión y token. Envía solo uno de los dos.",
     access_denied:
-      "Al token le falta el permiso para esta llamada, o la llamada solo existe en la app. El permiso necesario figura en «Consultar la API», en la línea «Permiso» de cada llamada.",
+      "Al token le falta el permiso para esta llamada, o la llamada solo existe en la app. El permiso necesario figura en la línea «Permiso» de cada llamada.",
     feature_disabled: "Esta función está desactivada o no forma parte de tu plan.",
     not_found: "El registro no existe o no puedes verlo.",
     conflict: "El cambio entra en conflicto con el estado actual de los datos.",

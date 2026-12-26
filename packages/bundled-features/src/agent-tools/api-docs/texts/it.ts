@@ -82,7 +82,7 @@ export const itApiDocsTexts = {
     "reference.no": "no",
     "reference.answers.heading": "Campi delle risposte",
     "reference.answers.body":
-      "Una chiamata di scrittura risponde con `isSuccess: true`, una di lettura no: lì controlla lo stato HTTP. Questi campi compaiono in molte risposte:\n\n- `version`: conta le modifiche di un record. La invii nelle chiamate che la richiedono.\n- `insertedAt`, `modifiedAt`: quando il record è stato creato e modificato l'ultima volta.\n- `insertedById`, `modifiedById`: l'utente che l'ha fatto.\n- `changes`, `previous`: che cosa ha cambiato questa chiamata e il record precedente.\n- `kind`, `isNew`, `entityName`, `claimedFileRefIds`: interni, puoi ignorarli.",
+      "Una chiamata di scrittura risponde con `isSuccess: true`, una di lettura no: lì controlla lo stato HTTP. Questi campi compaiono in molte risposte:\n\n- `version`: conta le modifiche di un record. La invii nelle chiamate che la richiedono.\n- `insertedAt`, `modifiedAt`: quando il record è stato creato e modificato l'ultima volta.\n- `insertedById`, `modifiedById`: l'utente che l'ha fatto.\n- `changes`, `previous`: che cosa ha cambiato questa chiamata e il record precedente.\n- `data.kind` con `save` o `delete`, `isNew`, `entityName`, `claimedFileRefIds` nella risposta di una chiamata di scrittura: interni, puoi ignorarli.",
     "reference.noFields": "Questa chiamata non accetta campi.",
     "reference.exampleRequest": "Richiesta di esempio",
     "reference.exampleResponse": "Risposta di esempio",
@@ -142,7 +142,7 @@ export const itApiDocsTexts = {
     ambiguous_auth:
       "La richiesta conteneva sia un cookie di sessione sia un token. Invia solo uno dei due.",
     access_denied:
-      "Al token manca il permesso per questa chiamata, oppure la chiamata esiste solo nell'app. Il permesso necessario è indicato in «Consultare l'API», nella riga «Permesso» di ogni chiamata.",
+      "Al token manca il permesso per questa chiamata, oppure la chiamata esiste solo nell'app. Il permesso necessario è indicato nella riga «Permesso» di ogni chiamata.",
     feature_disabled: "Questa funzione è disattivata o non fa parte del tuo piano.",
     not_found: "Il record non esiste o non puoi vederlo.",
     conflict: "La modifica è in conflitto con lo stato attuale dei dati.",

@@ -1,5 +1,4 @@
 import { handlerTranslationKeys } from "@cosmicdrift/kumiko-framework/engine";
-import { INVITE_ROLE_EXPLANATIONS_EN } from "../shared/index.ts";
 
 type LocalizedString = { readonly en: string };
 
@@ -18,10 +17,10 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "You cannot remove yourself from the team. Ask another admin.",
   },
   "tenant.errors.cannotRemoveLastTenantAdmin": {
-    en: "This is the last admin of the team and cannot be removed. Make someone else an admin first.",
+    en: "This is the last owner of the team and cannot be removed. Make someone else an owner first.",
   },
   "tenant.errors.cannotDemoteLastTenantAdmin": {
-    en: "This is the last admin of the team. Make someone else an admin first.",
+    en: "This is the last owner of the team. Make someone else an owner first.",
   },
   "tenant.errors.sessionsNotMounted": {
     en: "Sessions cannot be ended because session management is not enabled in this installation.",
@@ -67,12 +66,15 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "They get an email with a link. They have access once they accept the invitation.",
   },
   "tenant.members.roles.edit.title": { en: "{name}" },
-  "tenant.members.roleHint.User": { en: INVITE_ROLE_EXPLANATIONS_EN.User },
-  "tenant.members.roleHint.Member": { en: INVITE_ROLE_EXPLANATIONS_EN.Member },
-  "tenant.members.roleHint.Editor": { en: INVITE_ROLE_EXPLANATIONS_EN.Editor },
-  "tenant.members.roleHint.Admin": { en: INVITE_ROLE_EXPLANATIONS_EN.Admin },
+  // Shown to the inviter, so they describe the other person, unlike the invitee's "you" texts.
+  "tenant.members.roleHint.User": { en: "Can take part, but not manage who has access." },
+  "tenant.members.roleHint.Member": { en: "Can take part, but not manage who has access." },
+  "tenant.members.roleHint.Editor": {
+    en: "Can create and change content, but not manage who has access.",
+  },
+  "tenant.members.roleHint.Admin": { en: "Can change everything, including who has access." },
   "tenant.members.roleHint.TenantAdmin": {
-    en: "In this role you can change everything, including who has access, and name further owners.",
+    en: "Can change everything, including who has access, and name further owners.",
   },
   "tenant.members.col.roles": { en: "Roles" },
   "tenant.members.col.status": { en: "Status" },

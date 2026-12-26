@@ -1,7 +1,7 @@
 import type { HandlerAnchor } from "./anchors.ts";
 import { endpointOf } from "./curl.ts";
 import { errorMeaningTable } from "./error-table.ts";
-import { listParameterText, takesEntityListInput } from "./list-parameters.ts";
+import { takesEntityListInput } from "./list-parameters.ts";
 import { codeSpan, pageBuilder, type RenderedPage, table } from "./markdown.ts";
 import type { ApiDocsHandler, ApiDocsScope } from "./model.ts";
 import {
@@ -42,10 +42,7 @@ function fieldTable(handler: ApiDocsHandler, locale: string, texts: ApiDocsTexts
       codeSpan(row.name),
       row.type,
       row.required ? texts.text["reference.yes"] : texts.text["reference.no"],
-      handler.fieldLabels[row.name]?.[locale] ??
-        row.schemaDescription ??
-        listParameterText(texts, row.name) ??
-        "",
+      handler.fieldLabels[row.name]?.[locale] ?? row.schemaDescription ?? "",
     ]),
   );
 }
@@ -98,12 +95,15 @@ export function renderReferencePage(input: ReferenceInput): RenderedPage {
   page.add(
     text["overview.failures.body"],
     `**${text["reference.exampleResponse"]}**`,
-    failureExample({
-      code: "validation_error",
-      httpStatus: 400,
-      message: "...",
-      details: { fields: [{ path: "title", code: "invalid_type" }] },
-    }),
+    failureExample(
+      {
+        code: "validation_error",
+        httpStatus: 400,
+        message: "...",
+        details: { fields: [{ path: "title", code: "invalid_type" }] },
+      },
+      calls.map((call) => call.handler),
+    ),
     errorMeaningTable(texts, text["overview.errors.columns"], errorsOfEveryCall(input.toggleable)),
   );
   return page.finish();

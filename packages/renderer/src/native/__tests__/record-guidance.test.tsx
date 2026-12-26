@@ -241,6 +241,14 @@ describe("EmbeddedListInput native", () => {
     expect(screen.queryByRole("button", { name: "Add Name" })).toBeNull();
   });
 
+  test("an empty list without the add button says so, one with the button does not", () => {
+    const { rerender } = render(<NativeEmbeddedListInput {...listProps({ rows: [] })} />);
+    const { emptyLabel } = listProps();
+    expect(screen.queryByText(emptyLabel)).toBeNull();
+    rerender(<NativeEmbeddedListInput {...listProps({ rows: [], disabled: true })} />);
+    screen.getByText(emptyLabel);
+  });
+
   test("opening a row shows its fields; typing reports the cell change", async () => {
     const user = userEvent.setup();
     const onCellChange = mock((_row: number, _field: string, _value: unknown) => {});

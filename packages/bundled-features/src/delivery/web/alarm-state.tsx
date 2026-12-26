@@ -6,7 +6,7 @@ import {
   useQuery,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
-import { cn, StatusBadge } from "@cosmicdrift/kumiko-renderer/web";
+import { cn, ErrorState, StatusBadge } from "@cosmicdrift/kumiko-renderer/web";
 import {
   alarmsWithPush,
   arrivesOn,
@@ -145,6 +145,9 @@ function PhoneState({
   const devices = useQuery<DevicesData>(MY_DEVICES_QUERY, {});
   const [answer, setAnswer] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
+  if (devices.error !== null) {
+    return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
+  }
   if (devices.data === null) return null;
   const ready = devices.data.rows.filter(
     (row) => row.kind === "phone_or_tablet" && row.notifications === "on",

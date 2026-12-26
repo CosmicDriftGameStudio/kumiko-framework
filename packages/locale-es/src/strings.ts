@@ -247,7 +247,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.subject": "Invitación al espacio de trabajo",
   "auth.mail.emailChanged.footer":
     "Recibes este correo porque esta dirección pertenecía hasta ahora a una cuenta.",
-  "auth.mail.account": "Cuenta: {email}",
   "auth.mail.emailChanged.greeting": "Hola,",
   "auth.mail.emailChanged.ignore":
     "Si no lo has hecho tú, otra persona tiene acceso a tu cuenta. Ponte en contacto de inmediato con el responsable de la aplicación.",
@@ -2486,19 +2485,17 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant.members.invite.next":
     "La persona recibe un correo con un enlace. Tendrá acceso cuando acepte la invitación.",
   "tenant.members.roles.edit.title": "{name}",
-  "tenant.members.roleHint.User":
-    "Con este rol puedes participar, pero no gestionar quién tiene acceso.",
-  "tenant.members.roleHint.Member":
-    "Con este rol puedes participar, pero no gestionar quién tiene acceso.",
+  "tenant.members.roleHint.User": "Puede participar, pero no gestionar quién tiene acceso.",
+  "tenant.members.roleHint.Member": "Puede participar, pero no gestionar quién tiene acceso.",
   "tenant.members.roleHint.Editor":
-    "Con este rol puedes crear y cambiar contenido, pero no gestionar quién tiene acceso.",
-  "tenant.members.roleHint.Admin": "Con este rol puedes cambiar todo, también quién tiene acceso.",
+    "Puede crear y cambiar contenido, pero no gestionar quién tiene acceso.",
+  "tenant.members.roleHint.Admin": "Puede cambiar todo, también quién tiene acceso.",
   "tenant.members.roleHint.TenantAdmin":
-    "Con este rol puedes cambiar todo, también quién tiene acceso. También puede nombrar a otros propietarios.",
+    "Puede cambiar todo, también quién tiene acceso, y nombrar a otros propietarios.",
   "tenant.errors.cannotRemoveLastTenantAdmin":
-    "Es la última persona administradora del equipo y no se puede quitar. Haz primero administradora a otra persona.",
+    "Es el último propietario del equipo y no se puede quitar. Nombra primero propietario a otra persona.",
   "tenant.errors.cannotDemoteLastTenantAdmin":
-    "Es la última persona administradora del equipo. Haz primero administradora a otra persona.",
+    "Es el último propietario del equipo. Nombra primero propietario a otra persona.",
   "tenant.members.col.email": "Correo electrónico",
   "tenant.members.col.lastActivity": "Última actividad",
   "tenant.members.col.roles": "Roles",
@@ -4860,9 +4857,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "profile.password.rule": "Al menos 8 caracteres.",
   "auth.linkUnusable.title": "Este enlace ya no funciona",
   "auth.linkUnusable.incompleteTitle": "Este enlace está incompleto",
-  "auth.linkUnusable.incomplete": "Ábrelo otra vez desde el correo.",
+  "auth.linkUnusable.incomplete":
+    "Falta una parte del enlace. Haz clic en el botón del correo en lugar de copiar el enlace.",
   "auth.inviteAccept.incomplete":
-    "Ábrelo otra vez desde el correo. Si no funciona, pide una nueva invitación a la persona que te invitó.",
+    "Falta una parte del enlace. Haz clic en el botón del correo en lugar de copiar el enlace. Si no funciona, pide una nueva invitación a la persona que te invitó.",
   "auth.linkUnusable.newLink": "Pedir un enlace nuevo",
   "auth.verifyEmail.incompleteTitle": "Este enlace está incompleto",
   "auth.verifyEmail.incompleteIntro":
@@ -4898,7 +4896,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.role.Member":
     "Con este rol puedes participar, pero no gestionar quién tiene acceso.",
   "auth.inviteAccept.newHint":
-    "Elige una contraseña nueva de al menos 8 caracteres y haz clic en «Aceptar invitación».",
+    "Creamos una cuenta para ti. Solo tienes que elegir una contraseña de al menos 8 caracteres.",
   "auth.inviteAccept.newHintPasswordless":
     "Haz clic en «Aceptar invitación» para crear tu cuenta. No necesitas contraseña.",
   "auth.inviteAccept.existingHint": "Escribe la contraseña con la que ya inicias sesión.",

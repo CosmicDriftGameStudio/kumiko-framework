@@ -71,8 +71,8 @@ describe("report", () => {
   });
 
   test("without a subject the first sentence is the heading", async () => {
-    await app.report(rita, { subject: "", message: "Export fails. Since Monday." });
-    expect((await onlyRequest())?.["subject"]).toBe("Export fails.");
+    await app.report(rita, { subject: "", message: "The export fails. Since Monday." });
+    expect((await onlyRequest())?.["subject"]).toBe("The export fails.");
   });
 
   test("a key inside the page path is not stored, record ids stay", async () => {

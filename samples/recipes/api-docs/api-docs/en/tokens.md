@@ -22,8 +22,11 @@ A token expires after 90 days unless you pick another expiry, at most 3650 days.
 
 Send the token in the `Authorization` header. Requests with a token need no cookie and no CSRF token.
 
+**Example call**
+
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -38,16 +41,16 @@ Replace `https://ticketing.example.com` in the examples with the address of your
 
 ## Rights
 
-Each area has two levels. Read and change includes everything Read allows. The name in code style is the one the token list shows.
+Without a choice the token has no access to an area. Otherwise there are two levels, “Read” and “Read and change”. The second also allows everything the first does. The name in code style is the one the token list shows.
 
 | Area | Level | Calls |
 | --- | --- | --- |
-| Tickets | Read (`tickets:read`) | Show ticket, List tickets |
-| Tickets | Read and change (`tickets:write`) | Close ticket, Create ticket, Update ticket |
+| Tickets | Read `tickets:read` | Show ticket, List tickets |
+| Tickets | Read and change `tickets:write` | Close ticket, Create ticket, Update ticket |
 
 ## Rate limit
 
-Each token may send 60 requests per 60 seconds. Above that the API answers 429 `pat_rate_limited`.
+Each token may send 60 calls per 60 seconds. Above that the API answers 429 `pat_rate_limited`.
 
 ## Revoke a token
 
@@ -64,11 +67,11 @@ Revoke a token in Settings › API tokens as soon as you stop using it. A token 
 | Address | What it does |
 | --- | --- |
 | `POST /api/query` | Reads data. Never changes anything. |
-| `POST /api/query-batch` | Runs several reads in one request. Each is checked on its own and a failing one does not affect the others. |
+| `POST /api/query-batch` | Runs several reads in one call. Each is checked on its own and a failing one does not affect the others. |
 | `POST /api/write` | Changes data: create, update, delete or a specific action. |
-| `POST /api/batch` | Runs several write calls in one transaction. |
+| `POST /api/batch` | Runs several write calls together: either all or none. |
 
-## Authentication
+## Account
 
 Send an API token in the `Authorization` header as `Bearer <token>`. Requests with a token need no cookie and no CSRF token. The token also fixes the account the request runs in, so you never send an account or tenant ID.
 
@@ -89,15 +92,15 @@ On failure the HTTP status is 4xx or 5xx and the body contains `error`. Write ca
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
 | `ambiguous_auth` | 400 | The request carried both a session cookie and a token. Send only one. |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
 | `invalid_token` | 401 | The token is unknown, revoked or expired. |
 | `missing_token` | 401 | The `Authorization` header is missing. |
 | `unauthenticated` | 401 | No valid credentials were sent. |
-| `access_denied` | 403 | The token lacks the right for this call, or this address does not accept tokens. |
+| `access_denied` | 403 | The token lacks the right for this call, or the call only exists in the app. Each call names it in its line “Right”. |
 | `feature_disabled` | 403 | This function is switched off or not part of your plan. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
 | `conflict` | 409 | The change conflicts with the current state of the data. |
-| `idempotent_replay` | 409 | The action had already written this change internally under its own duplicate key, so nothing new was saved. Read the record to see the current state. Repeating a call with the same `requestId` does not cause this: it returns the first result. |
+| `idempotent_replay` | 409 | An earlier call already saved this change, nothing was written twice. Treat it as a success. This is rare: if you repeat a call with the same `requestId`, you normally just get the first answer. |
 | `precondition_failed` | 409 | A field of the record no longer has the value the change expected. Read the record again and retry. |
 | `record_locked` | 409 | Another change holds a lock on the record. Retry shortly. |
 | `unique_violation` | 409 | A record with this value already exists. |
@@ -105,14 +108,14 @@ On failure the HTTP status is 4xx or 5xx and the body contains `error`. Write ca
 | `unconfigured` | 422 | A setting this function needs is still empty. Set it up in the app first, then retry. |
 | `unprocessable` | 422 | The data is valid, but a business rule rejects the change. `details.reason` names the rule. |
 | `pat_rate_limited` | 429 | Too many calls with this token. Wait as many seconds as the `Retry-After` header says. |
-| `rate_limited` | 429 | Too many requests. Wait as many seconds as the `Retry-After` header says. |
-| `internal_error` | 500 | Unexpected server error. Retry later. |
-| `rate_limit_unavailable` | 503 | The rate limiter is temporarily unavailable, so the request was refused. Retry shortly. |
+| `rate_limited` | 429 | Too many calls. Wait as many seconds as the `Retry-After` header says. |
+| `internal_error` | 500 | Unexpected server error. After a write call, first read whether the change arrived. If not, retry later. |
+| `rate_limit_unavailable` | 503 | The rate limiter is temporarily unavailable, so the call was refused and nothing was changed. Retry shortly. |
 | `member_read_timeout` | 504 | A read on the server took too long and was stopped. Retry later. |
 
 ## Versions and conflicts
 
-Every record has a `version`. An update takes the `version` you read last. If someone changed the record in between, the call fails with 409 `version_conflict`. Read the record again, check the change and send it with the new version.
+Every record has a `version`. Calls with a field `version` take the one you read last. Calls without this field need none. If someone changed the record in between, the call fails with 409 `version_conflict`. Read the record again, check the change and send it with the new version.
 
 ## Lists
 
@@ -128,19 +131,19 @@ Calls that end in `:list` return lists and accept these fields:
 | `sortDirection` | "asc" \| "desc" | `asc` or `desc`. |
 | `offset` | integer | Number of rows to skip. Prefer `cursor` for paging. |
 | `totalCount` | boolean | Set `true` to also get `total`, the number of matching rows. |
-| `includeDeleted` | boolean | Set `true` to include deleted rows. Only for entities with soft delete. |
-| `onlyDeleted` | boolean | Set `true` to return only deleted rows. Only for entities with soft delete, not together with `includeDeleted`. |
+| `includeDeleted` | boolean | Set `true` to include deleted rows. Only works for records that can be restored. |
+| `onlyDeleted` | boolean | Set `true` to return only deleted rows. Only works for records that can be restored, and not together with `includeDeleted`. |
 | `filter` | object | One field filter with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `filters` | array of object | Several field filters, each with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
-| `namedFilter` | string | Name of a predefined filter of the entity, for example a work queue. |
-| `aggregate` | object | Returns aggregated values instead of rows. |
-| `fields` | array of string | Return only these stored fields. Rows then carry `id`, `version` and the named fields; derived fields are not computed. An unknown name fails with `unknown_field`. |
+| `namedFilter` | string | Name of a filter the app ships. |
+| `aggregate` | object | Returns sums, averages or counts instead of single rows. |
+| `fields` | array of string | Return only these stored fields. Rows then carry `id`, `version` and the named fields; computed fields are missing. An unknown name fails with `unknown_field`. |
 
 The response contains `rows` and `nextCursor`. For the next page send `nextCursor` as `cursor`. On the last page `nextCursor` is `null`.
 
 ## Batches
 
-`POST /api/batch` takes `commands`, a list of `{ type, payload }` write calls. They run in one transaction: if one fails, none takes effect. The response then has `isSuccess: false`, the `error` and `failedIndex`, the position of the failed command counted from 0.
+`POST /api/batch` takes `commands`, a list of `{ type, payload }` write calls. They run in one transaction: if one fails, none takes effect. The response then has `isSuccess: false`, the `error` and `failedIndex`, the position of the failed call counted from 0.
 
 ## Safe retries
 

@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-bundled-features": minor
 "@cosmicdrift/kumiko-locale-de": patch
 "@cosmicdrift/kumiko-locale-es": patch
 "@cosmicdrift/kumiko-locale-fr": patch
@@ -15,4 +15,26 @@ feature: billing-foundation
 type: improvement
 title: Billing in three boxes, with an optional list of what changes after a cancellation
 detail: Return endedEffects from the plan catalog to show the list in the cancel dialog.
+-->
+
+<!-- kumiko-changes
+feature: cap-overview
+type: breaking
+title: CapSpec.accentColor and the showLabel prop of CapUsageBar are gone
+detail: The cap cards no longer draw an accent, and the usage bar always shows its used and limit text.
+migration: Delete accentColor from your CapSpec entries and showLabel where you render CapUsageBar.
+affects: CapSpec, CapUsageWithMeta, CapUsageBar
+-->
+
+<!-- kumiko-changes
+feature: billing-foundation
+type: improvement
+title: Order and cancellation open as side panels that say what it costs, when it starts or ends and what happens next
+detail: Cancelling takes one confirmation from the panel. BillingPlansResult.firstChargeAtIso names the first charge while a catalog trial defers it.
+-->
+
+<!-- kumiko-changes
+feature: billing-foundation
+type: improvement
+title: PlanGate and the plan-offer query show which plan a locked feature needs and what it costs
 -->

@@ -201,8 +201,7 @@ function translatedHtml(locale: string, key: string): string {
 function accountLine(locale: string, translationKey: string): readonly string[] {
   if (!ACCOUNT_LINE_TRANSLATION_KEYS.has(translationKey)) return [];
   // The change notice goes to the address the account no longer has.
-  const key =
-    translationKey === "emailChanged" ? "auth.mail.emailChanged.account" : "auth.mail.account";
+  const key = translationKey === "emailChanged" ? "auth.mail.emailChanged.account" : "mail.account";
   return [`<p data-if="accountEmail">${translatedHtml(locale, key)}</p>`];
 }
 

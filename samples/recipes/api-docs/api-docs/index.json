@@ -76,6 +76,11 @@
           "qn": "ticketing:query:ticket:list"
         },
         {
+          "id": "answer-fields",
+          "heading": "Felder in Antworten",
+          "level": 2
+        },
+        {
           "id": "errors-every-call",
           "heading": "Fehler bei jedem Aufruf",
           "level": 2
@@ -164,7 +169,7 @@
         },
         {
           "id": "authentication",
-          "heading": "Authentifizierung",
+          "heading": "Konto",
           "level": 2
         },
         {
@@ -269,6 +274,11 @@
           "qn": "ticketing:query:ticket:list"
         },
         {
+          "id": "answer-fields",
+          "heading": "Fields in responses",
+          "level": 2
+        },
+        {
           "id": "errors-every-call",
           "heading": "Errors of every call",
           "level": 2
@@ -357,7 +367,7 @@
         },
         {
           "id": "authentication",
-          "heading": "Authentication",
+          "heading": "Account",
           "level": 2
         },
         {

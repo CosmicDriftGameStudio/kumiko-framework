@@ -293,6 +293,7 @@ describe("MailEditor", () => {
     expect(screen.getByTestId("mail-copy-locale").textContent).toBe("Copy from German");
     screen.getByTestId("mail-create-blank");
     expect(screen.queryByTestId("mail-subject")).toBeNull();
+    expect(screen.queryByTestId("mail-meta-preview-text")).toBeNull();
     screen.getByTestId("mail-sender");
     // The placeholder rail comes from the validate query, which settles independently
     // of the missing-locale canvas, so it has to be awaited on its own.

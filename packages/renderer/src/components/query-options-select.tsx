@@ -164,8 +164,8 @@ export function QueryOptionsSelect({
   );
 }
 
-// Badge text for a stored value of an optionsQuery select: the row's label once
-// loaded, the raw value while loading or when the value is not in the result.
+// Badge text for stored values of an optionsQuery select: the rows' labels once
+// loaded, the raw value while loading or when it is not in the result.
 export function QueryOptionLabel({
   query,
   payload,
@@ -173,11 +173,13 @@ export function QueryOptionLabel({
 }: {
   readonly query: string;
   readonly payload: ResolvedOptionsQueryPayload;
-  readonly value: string | number | boolean;
+  readonly value: string | number | boolean | readonly string[];
 }): ReactNode {
   const { data } = useQuery<OptionsQueryResult>(query, payload);
-  const label = data?.rows.find((row) => row.value === value)?.label;
-  return label ?? String(value);
+  const values = typeof value === "object" ? value : [value];
+  return values
+    .map((one) => data?.rows.find((row) => row.value === one)?.label ?? String(one))
+    .join(", ");
 }
 
 type QueryOptionsMultiSelectProps = {

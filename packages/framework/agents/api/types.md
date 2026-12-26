@@ -1164,6 +1164,21 @@ type RequiredState = FieldStateConditions & {
 ## packages/framework/src/engine/handler-field-references.ts
 
 ```ts
+type HandlerFieldPathSegment =
+  | {
+    kind: "field";
+    name: string;
+  }
+  | {
+    kind: "element";
+  }
+  | {
+    kind: "recordKey";
+  }
+  | {
+    kind: "recordValue";
+  }
+;
 type HandlerFieldReference = {
   entity: string;
   by: string | undefined;
@@ -1916,6 +1931,7 @@ type ScreenTarget = {
 type CardOptions = { // Card-Options — Verhalten/Optik, ebenfalls additiv erweiterbar.
   padded?: boolean; // Body-Padding (px-6 py-6).
   radius?: "lg" | "xl"; // Eckenradius.
+  flat?: boolean; // true drops the drop shadow, everything else stays.
   footerBordered?: boolean; // Separates the footer with `border-t` and `bg-muted/30`.
   footerInset?: boolean; // Footer horizontal padding.
   fillHeight?: boolean; // Joins the ancestor fillHeight flex chain — a tabs-mode relatedList table sizing to the panel instead of the page — instead of normal document-flow height.
@@ -2470,12 +2486,13 @@ type FormController<TValues extends FormValues> = {
   setErrors(errors: Readonly<Record<string, FieldIssue[]>>): void;
   validate(scope?: FormScopeKey<TValues>[]): boolean;
   reset(): void;
-  rebase(): void;
+  rebase(saved?: TValues): void;
   rebaseFields(fields: string[]): void;
   adoptServerValues(next: Partial<TValues>): Promise<AdoptServerValuesResult>;
   seedField(field: string, value: unknown): void;
   setCtx(ctx: unknown): void;
   submit<TData = unknown>(overrides?: SubmitOverrides<TValues>): Promise<SubmitResult<TData>>;
+  trackWrite<TResult>(write: () => Promise<TResult>): Promise<TResult>;
 };
 type FormControllerOptions<TValues extends FormValues, TCtx = unknown> = {
   initial: TValues;
@@ -4619,7 +4636,7 @@ type MultiSelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldStat
   columns?: 1 | 2 | 3 | 4; // Renderer metadata: column count for the `"checkboxes"` grid at the widest breakpoint; narrow viewports always collapse to one column.
   maxRows?: number; // Renderer metadata: how many grid rows stay visible before the `"checkboxes"` grid becomes scrollable.
   optionsAvailabilityQuery?: string; // Query returning `{ rows: { value, disabled?, hint?
-  optionsQuery?: string; // Options from a query handler instead of static `options` (rows `{ value, label, description?, disabled?, hint?, parent?
+  optionsQuery?: string; // Options from a query handler instead of static `options` (rows `{ value, label, description?, disabled?, hint?, parent?, group?
   optionsQueryPayload?: OptionsQueryPayload; // Sent with every optionsQuery call; `{ field }` takes the current value of a sibling form field.
 };
 type NumberFieldDef = PiiAndFieldState & { // Storage: `integer` flag decides the Postgres column type, not just Zod validation.

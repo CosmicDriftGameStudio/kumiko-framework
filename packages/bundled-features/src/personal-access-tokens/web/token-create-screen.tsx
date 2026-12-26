@@ -169,9 +169,12 @@ function LifetimeField({
 }): ReactNode {
   const { Field, Input } = usePrimitives();
   const t = useTranslation();
-  const issue = isWholeDays(days)
-    ? { i18nKey: "errors.validation.too_big", params: { maximum: maxDays } }
-    : { i18nKey: "kumiko.validation.required" };
+  const issue =
+    days === ""
+      ? { i18nKey: "kumiko.validation.required" }
+      : days < 1
+        ? { i18nKey: "errors.validation.too_small", params: { minimum: 1 } }
+        : { i18nKey: "errors.validation.too_big", params: { maximum: maxDays } };
   return (
     <Field
       id="token-days"
@@ -197,6 +200,16 @@ function LifetimeField({
       />
     </Field>
   );
+}
+
+// A token that lives no longer than the reminder lead time gets no reminder.
+function reminderDaysOf(
+  { reminderDaysBefore = 0 }: PatCreateFormData,
+  kind: PatCreateFormData["kinds"][number] | undefined,
+  days: number | "",
+): number | undefined {
+  const isReminded = kind?.kind === "api" && isWholeDays(days) && days > reminderDaysBefore;
+  return isReminded && reminderDaysBefore > 0 ? reminderDaysBefore : undefined;
 }
 
 function TokenForm({
@@ -308,7 +321,7 @@ function TokenForm({
             blockedExamples={
               data.blockedExamples === undefined ? undefined : t(data.blockedExamples)
             }
-            reminderDaysBefore={kind?.kind === "api" ? data.reminderDaysBefore : undefined}
+            reminderDaysBefore={reminderDaysOf(data, kind, days)}
           />
         }
       >

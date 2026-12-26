@@ -172,8 +172,9 @@ export type FormController<TValues extends FormValues> = {
   // Promotes the current values to the new `initial`, clears errors.
   // After a successful submit the user should no longer see "unsaved
   // changes" — rebase() is what the submit path calls internally to
-  // achieve that.
-  rebase(): void;
+  // achieve that. A writer that sent `saved` itself passes it, so input typed
+  // while the write ran stays unsaved.
+  rebase(saved?: TValues): void;
 
   // Promotes only the given fields' current values to the baseline, so other
   // fields keep their unsaved changes. For a writer that persisted just a
@@ -213,6 +214,10 @@ export type FormController<TValues extends FormValues> = {
   // a controller without submit-wiring has no destination, and guessing
   // one would hide an integration bug.
   submit<TData = unknown>(overrides?: SubmitOverrides<TValues>): Promise<SubmitResult<TData>>;
+
+  // For a writer that sends the values itself: `adoptServerValues` waits until `write`
+  // settles, so it merges against the baseline `write` leaves behind.
+  trackWrite<TResult>(write: () => Promise<TResult>): Promise<TResult>;
 };
 
 /** Applies to one submit only. `payloadPatch` joins the payload and lands in the form only once the

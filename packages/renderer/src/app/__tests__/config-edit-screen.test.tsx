@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ConfigEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { Command } from "../../headless/index.ts";
 import type { FieldProps } from "../../primitives.tsx";
-import { screen } from "../../web/__tests__/test-utils.tsx";
+import { act, screen } from "../../web/__tests__/test-utils.tsx";
 import { synthesizeConfigEditEntity, synthesizeConfigEditScreen } from "../config-edit-shim.ts";
-import { shown, showScreen, textField } from "./_screen-stage.tsx";
+import { input, settle, shown, showScreen, textField } from "./_screen-stage.tsx";
 
 const fields = { first: textField, second: textField };
 const settings: ConfigEditScreenDefinition = {
@@ -85,5 +86,73 @@ describe("configEdit as an entityEdit", () => {
       description: "These settings apply to every project in the workspace.",
     };
     expect(synthesizeConfigEditScreen({ ...settings, ...declared })).toMatchObject(declared);
+  });
+});
+
+describe("configEdit with switches only", () => {
+  const toggle = { type: "boolean" } as const;
+
+  async function openSwitches() {
+    const stored: Record<string, boolean> = {
+      "app:config:first": false,
+      "app:config:second": false,
+    };
+    const sent: (readonly Command[])[] = [];
+    const releases: (() => void)[] = [];
+    showScreen(
+      { ...settings, fields: { first: toggle, second: toggle } },
+      {
+        answers: {
+          "config:query:values": () =>
+            Object.fromEntries(
+              Object.entries(stored).map(([key, value]) => [key, { value, source: "system-row" }]),
+            ),
+        },
+        server: {
+          batch: async (commands) => {
+            sent.push(commands);
+            await new Promise<void>((release) => releases.push(release));
+            for (const command of commands) {
+              const { key, value }: { key?: string; value?: boolean } = Object(command.payload);
+              if (key !== undefined && value !== undefined) stored[key] = value;
+            }
+            return { isSuccess: true, results: [] };
+          },
+        },
+      },
+    );
+    await input("first");
+    const flip = async (name: string, on: boolean): Promise<void> => {
+      const props = await input(name);
+      if (props.kind !== "boolean") throw new Error(`${name} is no switch`);
+      await act(async () => props.onChange(on));
+    };
+    const finishSave = async (): Promise<void> => {
+      await act(async () => releases.shift()?.());
+      await settle();
+    };
+    return { stored, sent, flip, finishSave };
+  }
+
+  test("a switch flipped while another is being saved is stored too", async () => {
+    const { stored, sent, flip, finishSave } = await openSwitches();
+    await flip("first", true);
+    await flip("second", true);
+    await finishSave();
+    await finishSave();
+    expect(sent).toHaveLength(2);
+    expect(stored).toEqual({ "app:config:first": true, "app:config:second": true });
+    expect(shown.inputs["second"]?.value).toBe(true);
+  });
+
+  test("a switch turned back while it is being saved stays turned back", async () => {
+    const { stored, sent, flip, finishSave } = await openSwitches();
+    await flip("first", true);
+    await flip("first", false);
+    await finishSave();
+    await finishSave();
+    expect(sent).toHaveLength(2);
+    expect(stored["app:config:first"]).toBe(false);
+    expect(shown.inputs["first"]?.value).toBe(false);
   });
 });

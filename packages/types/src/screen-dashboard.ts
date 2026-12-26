@@ -678,11 +678,12 @@ export type DashboardScreenPanel = DashboardPanelNarrow & {
    *  panel's place when `visibleWhen` is unmet or its query fails (nothing while it loads).
    *  Needs `visibleWhen`; the target must not have a `visibleWhen` of its own. */
   readonly fallback?: string;
+  /** Draws the panel as a folded row that unfolds into the embedded screen. */
+  readonly collapsed?: DashboardPanelRow;
   /** Render the embedded form without its own card frame and padding, aligned to
    *  the dashboard's page grid like a standalone settings screen. Default false
    *  (framed card); set for panels whose body is a settings-list form, where a
    *  card inside the page would double the inset. */
-  readonly collapsed?: DashboardPanelRow;
   readonly chromeless?: boolean;
 };
 

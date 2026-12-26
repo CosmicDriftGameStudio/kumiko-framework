@@ -80,7 +80,7 @@ export const enApiDocsTexts = {
     "reference.no": "no",
     "reference.answers.heading": "Fields in responses",
     "reference.answers.body":
-      "A write call answers with `isSuccess: true`, a read call does not: check the HTTP status there. These fields appear in many responses:\n\n- `version`: counts the changes of a record. You send it back with calls that ask for it.\n- `insertedAt`, `modifiedAt`: when the record was created and last changed.\n- `insertedById`, `modifiedById`: the user who did it.\n- `changes`, `previous`: what this call changed, and the record before it.\n- `kind`, `isNew`, `entityName`, `claimedFileRefIds`: internal, you can ignore them.",
+      "A write call answers with `isSuccess: true`, a read call does not: check the HTTP status there. These fields appear in many responses:\n\n- `version`: counts the changes of a record. You send it back with calls that ask for it.\n- `insertedAt`, `modifiedAt`: when the record was created and last changed.\n- `insertedById`, `modifiedById`: the user who did it.\n- `changes`, `previous`: what this call changed, and the record before it.\n- `data.kind` with `save` or `delete`, `isNew`, `entityName`, `claimedFileRefIds` in the response of a write call: internal, you can ignore them.",
     "reference.noFields": "This call takes no fields.",
     "reference.exampleRequest": "Example call",
     "reference.exampleResponse": "Example response",
@@ -139,7 +139,7 @@ export const enApiDocsTexts = {
     invalid_token: "The token is unknown, revoked or expired.",
     ambiguous_auth: "The request carried both a session cookie and a token. Send only one.",
     access_denied:
-      "The token lacks the right for this call, or the call only exists in the app. Look it up under “API reference”, in the line “Right” of each call.",
+      "The token lacks the right for this call, or the call only exists in the app. Each call names it in its line “Right”.",
     feature_disabled: "This function is switched off or not part of your plan.",
     not_found: "The record does not exist or you cannot see it.",
     conflict: "The change conflicts with the current state of the data.",

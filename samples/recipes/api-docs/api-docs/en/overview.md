@@ -7,22 +7,19 @@ Every call is a POST with a JSON body. `type` names the call, `payload` carries 
 
 ## What you need
 
-API tokens are included in every Helpdesk plan.
-
-Replace `https://ticketing.example.com` in the examples with the address of your installation, and `$API_TOKEN` with your token.
-
-Create a token in Settings › API tokens with **Create a new token**. The steps and the rights are explained under Token, errors and lists.
-
-Your token needs these rights: Tickets (Read).
-
-The token stops working when you change your password or leave the account. For a program that runs permanently, create it with a user of its own.
+1. API tokens are included in every Helpdesk plan.
+2. The token stops working when you change your password or leave the account. For a program that runs permanently, create it with a user of its own.
+3. Your token needs these rights: Tickets (Read).
+4. Create a token in Settings › API tokens with **Create a new token**. The steps and the rights are explained under Token, errors and lists.
+5. Replace `https://ticketing.example.com` in the examples with the address of your installation, and `$API_TOKEN` with your token.
 
 ## Your first call
 
-**Example request**
+**Example call**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -56,11 +53,12 @@ Status: 200
 
 ## When a call fails
 
-A failed call answers with status 4xx or 5xx. `error.code` says why, for example:
+A failed call answers with status 4xx or 5xx. With a 5xx the fault is on our side. `error.code` says why, for example:
+
+**Example response**
 
 ```json
 {
-  "isSuccess": false,
   "error": {
     "code": "access_denied",
     "httpStatus": 403,
@@ -71,11 +69,12 @@ A failed call answers with status 4xx or 5xx. `error.code` says why, for example
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
 | `invalid_token` | 401 | The token is unknown, revoked or expired. |
 | `missing_token` | 401 | The `Authorization` header is missing. |
-| `access_denied` | 403 | The token lacks the right for this call, or this address does not accept tokens. |
+| `access_denied` | 403 | The token lacks the right for this call, or the call only exists in the app. Each call names it in its line “Right”. |
 | `pat_rate_limited` | 429 | Too many calls with this token. Wait as many seconds as the `Retry-After` header says. |
+| `internal_error` | 500 | Unexpected server error. After a write call, first read whether the change arrived. If not, retry later. |
 
 No answer at all? Send the same write call again with the same `requestId` within 60 seconds, then nothing happens twice.
 

@@ -28,10 +28,11 @@ Closes a ticket and records how it was resolved.
 | `id` | string (uuid) | yes | Ticket |
 | `resolution` | string | yes | Resolution |
 
-**Example request**
+**Example call**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -63,9 +64,13 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
 | `unprocessable` | 422 | The data is valid, but a business rule rejects the change. `details.reason` names the rule. |
+
+[Plus the errors of every call](#errors-every-call)
+
+[Fields in responses](#answer-fields)
 
 ### ticket: create
 
@@ -83,10 +88,11 @@ Opens a new ticket.
 | `status` | "open" \| "closed" | no | Status |
 | `priority` | "low" \| "normal" \| "high" | no | Priority |
 
-**Example request**
+**Example call**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -139,8 +145,11 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
-| `unprocessable` | 422 | The data is valid, but a business rule rejects the change. `details.reason` names the rule. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+
+[Plus the errors of every call](#errors-every-call)
+
+[Fields in responses](#answer-fields)
 
 ### ticket: update
 
@@ -161,10 +170,11 @@ Changes the title or the priority of a ticket.
 | `changes.status` | "open" \| "closed" | no | Status |
 | `changes.priority` | "low" \| "normal" \| "high" | no | Priority |
 
-**Example request**
+**Example call**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/write \
+curl -X POST \
+  https://ticketing.example.com/api/write \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -229,10 +239,14 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
 | `version_conflict` | 409 | The record changed after you read it. Read it again and retry with the new `version`. |
 | `unprocessable` | 422 | The data is valid, but a business rule rejects the change. `details.reason` names the rule. |
+
+[Plus the errors of every call](#errors-every-call)
+
+[Fields in responses](#answer-fields)
 
 ### ticket: detail
 
@@ -248,10 +262,11 @@ Returns one ticket.
 | --- | --- | --- | --- |
 | `id` | string (uuid) | yes | Ticket ID |
 
-**Example request**
+**Example call**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -287,8 +302,12 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
+
+[Plus the errors of every call](#errors-every-call)
+
+[Fields in responses](#answer-fields)
 
 ### ticket: list
 
@@ -302,10 +321,11 @@ Lists tickets, newest first.
 
 This call returns a list and takes the shared list fields, see Token, errors and lists.
 
-**Example request**
+**Example call**
 
 ```bash
-curl -X POST https://ticketing.example.com/api/query \
+curl -X POST \
+  https://ticketing.example.com/api/query \
   -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -344,13 +364,50 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+
+[Plus the errors of every call](#errors-every-call)
+
+[Fields in responses](#answer-fields)
+
+## Fields in responses
+
+A write call answers with `isSuccess: true`, a read call does not: check the HTTP status there. These fields appear in many responses:
+
+- `version`: counts the changes of a record. You send it back with calls that ask for it.
+- `insertedAt`, `modifiedAt`: when the record was created and last changed.
+- `insertedById`, `modifiedById`: the user who did it.
+- `changes`, `previous`: what this call changed, and the record before it.
+- `data.kind` with `save` or `delete`, `isNew`, `entityName`, `claimedFileRefIds` in the response of a write call: internal, you can ignore them.
 
 ## Errors of every call
+
+A failed call answers with status 4xx or 5xx. With a 5xx the fault is on our side. `error.code` says why, for example:
+
+**Example response**
+
+```json
+{
+  "isSuccess": false,
+  "error": {
+    "code": "validation_error",
+    "httpStatus": 400,
+    "message": "...",
+    "details": {
+      "fields": [
+        {
+          "path": "title",
+          "code": "invalid_type"
+        }
+      ]
+    }
+  }
+}
+```
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
 | `invalid_token` | 401 | The token is unknown, revoked or expired. |
 | `missing_token` | 401 | The `Authorization` header is missing. |
-| `access_denied` | 403 | The token lacks the right for this call, or this address does not accept tokens. |
+| `access_denied` | 403 | The token lacks the right for this call, or the call only exists in the app. Each call names it in its line “Right”. |
 | `pat_rate_limited` | 429 | Too many calls with this token. Wait as many seconds as the `Retry-After` header says. |

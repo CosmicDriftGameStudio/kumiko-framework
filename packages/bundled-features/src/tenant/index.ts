@@ -12,6 +12,7 @@ export {
   forgottenInvitationEmail,
   INVITATION_STATUS,
   INVITATION_STATUSES,
+  isInvitingTenantEnabled,
   readInvitationEmail,
   tenantInvitationEntity,
   tenantInvitationsTable,

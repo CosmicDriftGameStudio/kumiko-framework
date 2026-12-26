@@ -4,20 +4,18 @@ import {
   parseWebhookPayload,
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { WebhookEventContract } from "@cosmicdrift/kumiko-types/feature";
-import { normalizeWebhookExample } from "./normalize.ts";
+import { type NormalizeExampleOptions, normalizeWebhookExample } from "./normalize.ts";
 import { RECORD_API_EXAMPLES_ENV } from "./record.ts";
 
 export const WEBHOOK_EXAMPLES_SUBDIR = "webhooks";
 
-export type RecordWebhookExampleOptions = {
+export type RecordWebhookExampleOptions = NormalizeExampleOptions & {
   /** File name without extension. */
   readonly name: string;
   /** The examples directory; the file lands in its `webhooks/` subdirectory. */
   readonly dir: string;
   readonly contract: WebhookEventContract;
   readonly payload: unknown;
-  /** Records that keep the same placeholder ID in every file, in this order. */
-  readonly knownIds?: readonly string[];
 };
 
 /** Checks the payload against its contract and returns what delivery would send. A recording
@@ -39,7 +37,7 @@ export async function recordWebhookExample(
         version: options.contract.version,
         payload: parsed.payload,
       },
-      options.knownIds,
+      options,
     );
     await Bun.write(
       join(options.dir, WEBHOOK_EXAMPLES_SUBDIR, `${options.name}.json`),

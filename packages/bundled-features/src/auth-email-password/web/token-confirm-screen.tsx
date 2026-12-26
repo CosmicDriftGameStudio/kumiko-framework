@@ -10,8 +10,6 @@ import { buildLoginRedirectUrl } from "./auth-redirect.ts";
 import { LinkUnusable } from "./link-unusable.tsx";
 
 export type TokenConfirmLabels = {
-  readonly errorTitle: string;
-  readonly missingToken: string;
   readonly goToLogin: string;
   readonly verifying: string;
   readonly successTitle: string;
@@ -82,7 +80,7 @@ export function TokenConfirmScreen({
     return (
       <LinkUnusable
         title={title ?? t("auth.linkUnusable.incompleteTitle")}
-        reason={labels.missingToken}
+        reason={t("auth.linkUnusable.incomplete")}
         actionLabel={labels.goToLogin}
         actionHref={loginHref}
       />
@@ -144,7 +142,7 @@ export function TokenConfirmScreen({
   // status === "error"
   return (
     <LinkUnusable
-      title={title ?? labels.errorTitle}
+      title={title}
       reason={labels.errorBody}
       actionLabel={labels.goToLogin}
       actionHref={loginHref}

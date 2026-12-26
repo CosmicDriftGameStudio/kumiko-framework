@@ -400,6 +400,29 @@ describe("requiredKeysFromScreen — record guidance and dashboard text", () => 
 });
 
 describe("requiredKeysFromScreen — board-gap labels", () => {
+  test("all three texts of a folding screen row are required", () => {
+    const keys = requiredKeysFromScreen("shop", {
+      id: "overview",
+      type: "dashboard",
+      panels: [
+        {
+          kind: "screen",
+          id: "people",
+          screen: "shop:screen:people",
+          collapsed: {
+            row: "people",
+            actionLabel: "shop:people:add",
+            hint: "shop:people:hint",
+            wayLabel: "shop:people:way",
+          },
+        },
+      ],
+    });
+    expect(keys).toEqual(
+      expect.arrayContaining(["shop:people:add", "shop:people:hint", "shop:people:way"]),
+    );
+  });
+
   test("sortOptions labels of a list are required", () => {
     const keys = requiredKeysFromScreen("shop", {
       id: "orders",
