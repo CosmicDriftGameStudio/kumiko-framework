@@ -1,4 +1,5 @@
 ---
+"@cosmicdrift/kumiko-framework": patch
 "@cosmicdrift/kumiko-testing": patch
 ---
 
