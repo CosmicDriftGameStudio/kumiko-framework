@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { pageTopOf } from "./keyboard-reveal.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const dockStyles = createThemedStyles((colors) =>
@@ -43,14 +44,12 @@ export function DockArea({ children }: { readonly children: ReactNode }): ReactN
   const { height: windowHeight } = useWindowDimensions();
   const [bottomEdge, setBottomEdge] = useState<number | undefined>(undefined);
   if (children === null) return null;
-  // The keyboard is measured from the window's top, this view from its page's: a sheet starts further down.
-  const pageTop = bottomEdge === undefined ? 0 : Math.max(0, windowHeight - bottomEdge);
   return (
     // Android's window already shrinks above the keyboard (KeyboardRoom); iOS does not.
     <KeyboardAvoidingView
       behavior="padding"
       enabled={Platform.OS === "ios"}
-      keyboardVerticalOffset={Platform.OS === "ios" && Platform.isPad ? pageTop / 2 : pageTop}
+      keyboardVerticalOffset={bottomEdge === undefined ? 0 : pageTopOf(bottomEdge, windowHeight)}
       onLayout={({ nativeEvent: { layout } }) =>
         // The first layouts of a rising sheet are still too short; the keyboard's padding never moves this edge.
         setBottomEdge((edge) => Math.max(edge ?? 0, layout.y + layout.height))

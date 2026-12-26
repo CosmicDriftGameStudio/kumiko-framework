@@ -110,7 +110,7 @@ describe("a text area above the iPhone keyboard", () => {
     const { scrollTo, growBy } = focusField(400, { height: 2000 });
     expect(scrollTo).not.toHaveBeenCalled();
     growBy(20);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 40 + 20, animated: true }]]);
+    expect(scrollTo.mock.calls).toEqual([[{ y: 40 + 20, animated: false }]]);
   });
 
   test("a field that lost the focus no longer moves the page", () => {

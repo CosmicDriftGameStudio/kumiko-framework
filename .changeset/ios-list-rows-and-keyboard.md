@@ -2,7 +2,7 @@
 "@cosmicdrift/kumiko-renderer": patch
 ---
 
-iPhone: a list row with a labelled button shows its text again when the row also has a hold menu. The edit button of a row's page keeps the page while its sheet is open. A text area stays above the keyboard while it is typed in, and a long selected value wraps to two lines.
+iPhone: a list row with a labelled button shows its text again when the row also has a hold menu. The edit button of a row's page keeps the page while its sheet is open. A text area stays above the keyboard while it is typed in, and a long selected value wraps instead of being cut off.
 
 <!-- kumiko-changes
 feature: renderer

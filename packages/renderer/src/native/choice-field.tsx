@@ -149,7 +149,7 @@ function ChoiceFieldRow({
       ) : (
         <>
           <FieldRowLabel chrome={chrome} />
-          <Text numberOfLines={2} style={styles.value}>
+          <Text numberOfLines={3} style={styles.value}>
             {text}
           </Text>
         </>
