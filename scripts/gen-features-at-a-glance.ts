@@ -188,10 +188,10 @@ export function renderPage(repoRoot: string): string {
 }
 
 const README_UI: Readonly<Record<string, string>> = {
-  screens: "✓",
-  [`screens ${FOOTNOTE_MARK}`]: "✓ *",
-  parts: "parts",
-  "code only": "—",
+  screens: "●",
+  [`screens ${FOOTNOTE_MARK}`]: "● *",
+  parts: "◐",
+  "code only": "○",
 };
 
 // GitHub renders the README about 830px wide: a Markdown table has no cell that spans the
@@ -209,8 +209,8 @@ function readmeTable(repoRoot: string): string {
         escape(row.short),
         README_UI[row.ui ?? uiCell(repoRoot, row)] ?? "",
         escape(
-          row.extrasNote ??
-            (row.extras.map((id) => EXTRAS[id].shortLabel ?? EXTRAS[id].label).join(", ") || "—"),
+          // An empty cell, not a dash: a dash reads as "not included".
+          row.extrasNote ?? row.extras.map((id) => EXTRAS[id].shortLabel ?? EXTRAS[id].label).join(", "),
         ),
       ]),
     ),
@@ -226,9 +226,9 @@ export function renderReadmeBlock(repoRoot: string): string {
     "",
     "## What's in the box",
     "",
-    `Every app has ${EVERY_APP} and a history of every change. On top you switch on any of these ${FEATURE_COUNT} features, all MIT. Every app runs on ${BASE}; "Extras" names only what a feature needs on top.`,
+    `Every app has ${EVERY_APP} and a history of every change. On top you switch on any of these ${FEATURE_COUNT} features, all MIT. Every app runs on ${BASE}; "Extras" names only what a feature needs on top, an empty cell means nothing else.`,
     "",
-    "UI: ✓ = ready-made screens · parts = pieces for your own screens · — = you call it from code · \\* opens on the web in the native app.",
+    "UI: ● ready-made screens · ◐ pieces for your own screens · ○ no screens, you call it from code · \\* opens on the web in the native app.",
     "",
     readmeTable(repoRoot),
     "",
