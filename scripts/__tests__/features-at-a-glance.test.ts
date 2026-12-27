@@ -163,18 +163,25 @@ describe("features at a glance", () => {
     expect(titles).toEqual([...rows, ...ENTERPRISE].map((row) => row.title));
   });
 
+  test("the README table has one row per feature under its group", () => {
+    const block = renderReadmeBlock(REPO_ROOT);
+    const listed = [...GROUPS.flatMap((group) => group.rows), ...ENTERPRISE];
+    expect(block.match(/<tr>/g)).toHaveLength(1 + GROUPS.length + 1 + listed.length);
+    for (const row of listed) expect(block).toContain(`>${row.title}</a>`);
+  });
+
   test("the README block is replaced between its markers and left out without them", () => {
     const stale = `intro\n${README_BEGIN}\nold\n${README_END}\noutro`;
-    expect(replaceReadmeBlock(stale)).toBe(`intro\n${renderReadmeBlock()}\noutro`);
-    expect(replaceReadmeBlock("no markers")).toBe("no markers");
+    expect(replaceReadmeBlock(stale, REPO_ROOT)).toBe(`intro\n${renderReadmeBlock(REPO_ROOT)}\noutro`);
+    expect(replaceReadmeBlock("no markers", REPO_ROOT)).toBe("no markers");
     for (const broken of [README_BEGIN, README_END, `${README_END}\n${README_BEGIN}`]) {
-      expect(() => replaceReadmeBlock(broken)).toThrow("README.md");
+      expect(() => replaceReadmeBlock(broken, REPO_ROOT)).toThrow("README.md");
     }
   });
 
   test("the committed page and README block are up to date (bun run gen:agent-docs)", () => {
     expect(readFileSync(join(REPO_ROOT, PAGE_PATH), "utf-8")).toBe(page);
     const readme = readFileSync(join(REPO_ROOT, README_PATH), "utf-8");
-    expect(readme).toBe(replaceReadmeBlock(readme));
+    expect(readme).toBe(replaceReadmeBlock(readme, REPO_ROOT));
   });
 });
