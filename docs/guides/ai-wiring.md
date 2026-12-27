@@ -145,7 +145,7 @@ An app that has a platform workspace adds the nav entry `PLATFORM_STANDARD_MODEL
 
 ## Checking a running installation
 
-The framework's **System check** (`/main/system-check`) runs probes against the real services. `ai-foundation` adds `ai-connections`, `ai-standard-models` (tenant), `ai-platform-connections` (system) and the paid `ai-extract-test-invoice`, which runs only from **More actions** and skips tenants on the platform connection. Failure texts reuse the reasons of the provider list above.
+The framework's **System check** (`/main/system-check`) runs probes against the real services. `ai-foundation` adds `ai-connections`, `ai-standard-models` (tenant), `ai-platform-connections` (system) and the paid `ai-extract-test-invoice`, which has its own button, "Test AI extraction · about 1 cent", and skips tenants on the platform connection. Failure texts reuse the reasons of the provider list above.
 
 **AI calls** shows every model call of the tenant with tokens and cost. `createAiFoundationFeature({ aiCalls: { costs: "hidden" } })` removes the costs for every caller; `handlerLabels` names the app's handlers in the "Function" column.
 
