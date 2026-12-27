@@ -1,0 +1,693 @@
+// Hand-maintained source of the public feature overview (docs page and README block).
+// Names in `features` are feature names from feature-manifest.json.
+
+export const BASE_REQUIREMENTS = ["Bun", "Postgres", "Redis"] as const;
+
+export type ExtraId =
+  | "mail"
+  | "s3"
+  | "pdf"
+  | "payment"
+  | "model"
+  | "letters"
+  | "imap"
+  | "push"
+  | "chat"
+  | "search"
+  | "admob";
+
+export type Extra = {
+  readonly label: string;
+  /** Features whose presence in a row's dependency closure means the row needs this extra. */
+  readonly impliedBy: readonly string[];
+  /** Features through which an app connects this extra. */
+  readonly connectedBy: readonly string[];
+  /** How to connect an extra that no feature connects. */
+  readonly connectedNote?: string;
+};
+
+export const EXTRAS: Readonly<Record<ExtraId, Extra>> = {
+  mail: { label: "Mail server", impliedBy: ["mail-foundation", "delivery"], connectedBy: ["mail-transport-smtp", "channel-email"] },
+  s3: { label: "S3 bucket", impliedBy: ["file-foundation", "files"], connectedBy: ["file-provider-s3"] },
+  pdf: { label: "PDF service (Puppeteer)", impliedBy: ["renderer-puppeteer-client"], connectedBy: ["renderer-puppeteer-client"] },
+  payment: { label: "Stripe, Paddle or Mollie account", impliedBy: ["billing-foundation"], connectedBy: ["subscription-stripe", "subscription-paddle", "subscription-mollie"] },
+  model: {
+    label: "Model API key (Anthropic, OpenAI or compatible)",
+    impliedBy: ["ai-foundation"],
+    connectedBy: ["ai-provider-anthropic", "ai-provider-openai-compat"],
+  },
+  letters: { label: "LetterXpress account", impliedBy: ["letter-foundation"], connectedBy: ["letter-provider-letterxpress"] },
+  imap: { label: "IMAP mailbox", impliedBy: ["inbound-mail-foundation"], connectedBy: ["inbound-provider-imap"] },
+  push: { label: "Push keys", impliedBy: ["channel-push"], connectedBy: ["channel-push"] },
+  chat: {
+    label: "Chat webhook or bot token",
+    impliedBy: [
+      "channel-discord",
+      "channel-slack",
+      "channel-teams",
+      "channel-telegram",
+      "channel-whatsapp",
+    ],
+    connectedBy: ["channel-discord", "channel-slack", "channel-teams", "channel-telegram", "channel-whatsapp"],
+  },
+  search: { label: "Meilisearch",
+    impliedBy: [],
+    connectedBy: [],
+    connectedNote:
+      '`search: { provider: "meili-env" }` in `runProdApp`, plus the `meilisearch` dependency',
+   },
+  admob: { label: "AdMob account", impliedBy: [], connectedBy: [] },
+};
+
+export type BuiltInRow = {
+  readonly title: string;
+  readonly sentence: string;
+  /** Path on the docs site. */
+  readonly link: string;
+};
+
+export type ListedRow = {
+  readonly title: string;
+  /** Path on the docs site. */
+  readonly link: string;
+  /** A few plain words for the overview table. */
+  readonly short: string;
+  readonly features: readonly string[];
+  readonly extras: readonly ExtraId[];
+  /** Replaces the Extras cell text where listing the labels would read as "all of them". */
+  readonly extrasNote?: string;
+  /** Added to the Import cell where the features' own import lines do not switch it on. */
+  readonly packagesNote?: string;
+};
+
+export type FeatureRow = ListedRow & {
+  /** Extras a dependency implies but the row does not need, with the reason. */
+  readonly waivedExtras?: Readonly<Partial<Record<ExtraId, string>>>;
+  /** For a feature that ships UI pieces but registers no screen. */
+  readonly ui?: "parts";
+};
+
+export type FeatureGroup = {
+  readonly title: string;
+  readonly summary: string;
+  readonly rows: readonly FeatureRow[];
+};
+
+export type EnterpriseRow = ListedRow & {
+  readonly sentence: string;
+  readonly ui: "code only" | "screens";
+};
+
+export type NotShownReason =
+  | "variant or provider of a listed row"
+  | "GDPR companion of a listed feature"
+  | "labels of the sample app"
+  | "language pack"
+  | "internal foundation";
+
+/** Import path where neither create-kumiko-app's constructors nor `@cosmicdrift/kumiko-bundled-features/<name>` has it. */
+export const IMPORT_PATHS: Readonly<Record<string, string>> = {
+  "ai-extract": "@cosmicdrift/kumiko-ai-tasks/extract",
+  "ai-pipeline": "@cosmicdrift/kumiko-ai-pipeline",
+  "ai-triage": "@cosmicdrift/kumiko-ai-tasks/triage",
+  "document-designer": "@cosmicdrift/kumiko-document-designer",
+  "metrics-system": "@cosmicdrift/kumiko-bundled-features/metrics",
+  oauth: "@cosmicdrift/kumiko-oauth-server",
+  "ad-reward": "@cosmicdriftgamestudio/kumiko-ad-reward",
+  "document-ingest-provider-einvoice": "@cosmicdriftgamestudio/kumiko-document-ingest-provider-einvoice",
+  "document-ingest-provider-liteparse":
+    "@cosmicdriftgamestudio/kumiko-document-ingest-provider-liteparse",
+};
+
+/** Export names that neither a create-kumiko-app constructor nor `create<Name>Feature` gives. */
+export const EXPORT_NAMES: Readonly<Record<string, string>> = {
+  "letter-provider-letterxpress": "createLetterProviderLetterXpressFeature",
+  oauth: "createOauthServerFeature",
+  "metrics-system": "createSystemMetricsFeature",
+  "ai-extract": "aiExtractFeature",
+  "ai-triage": "aiTriageFeature",
+};
+
+export const BUILT_IN: readonly BuiltInRow[] = [
+  {
+    title: "Data and API from one declaration",
+    sentence:
+      "One `defineFeature()` with an entity gives you the Postgres table, a typed API and validation.",
+    link: "/en/concepts/features/",
+  },
+  {
+    title: "Screens from your schema",
+    sentence:
+      "Lists, forms, record pages and dashboards are declared, not written. The same schema draws [native iOS and Android screens](/en/guides/mobile-version/).",
+    link: "/en/guides/screen-layout/",
+  },
+  {
+    title: "Tenant isolation",
+    sentence:
+      "A tenant is one customer's separate space. Every entity belongs to a tenant by default, and a query cannot reach another tenant's rows.",
+    link: "/en/concepts/multi-tenancy/",
+  },
+  {
+    title: "Roles down to the field",
+    sentence: "Access rules per role, per row and per field, checked on the server.",
+    link: "/en/guides/field-level-permissions/",
+  },
+  {
+    title: "History of every change",
+    sentence:
+      "Every write is stored as an event. You can show who changed what and read the state of any past moment.",
+    link: "/en/concepts/events/",
+  },
+  {
+    title: "Live updates",
+    sentence:
+      "Changes reach every open browser at once. Two people editing the same record cannot overwrite each other silently.",
+    link: "/en/samples/recipes-realtime-sse/",
+  },
+  {
+    title: "Personal data encrypted per person",
+    sentence: "Fields you mark as personal are encrypted with one key per person. The keys stay in Postgres, no extra service. To forget a person, switch on Data export and erasure.",
+    link: "/en/concepts/crypto-shredding/",
+  },
+  {
+    title: "Checks at startup",
+    sentence:
+      "A declaration that does not fit together stops the app at boot, with a message that names the fix.",
+    link: "/en/concepts/lifecycle/#boot-validation",
+  },
+];
+
+const SAMPLE_METRICS_WAIVER =
+  "`metrics` requires `delivery` only because of the metrics the sample app declares.";
+const BILLING_WITHOUT_PROVIDER_WAIVER =
+  "`billing-foundation` needs no payment account until a payment provider feature is mounted.";
+
+export const GROUPS: readonly FeatureGroup[] = [
+  {
+    title: "Sign-in and accounts",
+    summary:
+      "Password, passkeys, two-step verification, sessions, access tokens, OAuth for outside agents",
+    rows: [
+      {
+        title: "Sign-in",
+        short: "password, passkeys, mail code, two-step",
+        link: "/en/guides/auth-login-methods/",
+        features: ["auth-email-password", "auth-passkey", "auth-mfa"],
+        extrasNote: "Mail server for mail code and reset",
+        extras: ["mail"],
+      },
+      {
+        title: "Users and profile page",
+        short: "one identity across tenants, own account page",
+        link: "/en/feature-reference/user-profile/",
+        features: ["user", "user-profile", "account-security"],
+        extrasNote: "Mail server, if it should send mail",
+        extras: ["mail"],
+        waivedExtras: {
+          s3: "the profile page stores no files; `files` is only pulled in through the export hooks, and the Data export and erasure row names the storage",
+        },
+      },
+      {
+        title: "Sessions",
+        short: "signed-in devices, sign one out",
+        link: "/en/feature-reference/sessions/",
+        features: ["sessions"],
+        extras: [],
+      },
+      {
+        title: "Access tokens",
+        short: "revocable tokens for scripts and integrations",
+        link: "/en/feature-reference/personal-access-tokens/",
+        features: ["personal-access-tokens"],
+        extras: [],
+      },
+      {
+        title: "OAuth server",
+        short: "outside agents sign in with the user's consent",
+        link: "/en/ai/reference/oauth/",
+        features: ["oauth"],
+        extras: [],
+      },
+    ],
+  },
+  {
+    title: "Tenants and settings",
+    summary:
+      "Members and invitations, settings and encrypted secrets per tenant (one customer's space), tenant from the subdomain",
+    rows: [
+      {
+        title: "Tenants",
+        short: "tenants, members and invitations",
+        link: "/en/feature-reference/tenant/",
+        features: ["tenant"],
+        extras: [],
+      },
+      {
+        title: "Settings and secrets",
+        short: "settings per tenant and user, encrypted API keys",
+        link: "/en/feature-reference/config/",
+        features: ["config", "secrets", "tenant-settings"],
+        extras: [],
+      },
+      {
+        title: "Tenant from the subdomain",
+        short: "the subdomain opens the matching tenant",
+        link: "/en/feature-reference/host-routing/",
+        features: ["host-routing"],
+        extras: [],
+      },
+      {
+        title: "Try before signup",
+        short: "work without an account, keep data on signup",
+        link: "/en/feature-reference/tenant-handover/",
+        features: ["tenant-handover"],
+        extras: [],
+      },
+    ],
+  },
+  {
+    title: "Notifications, mail and letters",
+    summary:
+      "One call to email, push, in-app and five chat channels; inbound mail; postal letters; editable templates",
+    rows: [
+      {
+        title: "Notifications",
+        short: "one call to email, push, in-app and chat",
+        link: "/en/bundled-features/notifications/",
+        features: ["delivery", "channel-in-app"],
+        extras: ["mail", "push", "chat"],
+        extrasNote: "Per channel: mail server, push keys, or a chat webhook",
+      },
+      {
+        title: "Inbound mail",
+        short: "reads a mailbox, turns mails into records",
+        link: "/en/bundled-features/inbound-mail/",
+        features: ["inbound-mail-foundation"],
+        extras: ["imap"],
+      },
+      {
+        title: "Postal letters",
+        short: "sends a PDF as a printed letter, with status",
+        link: "/en/bundled-features/letters/",
+        features: ["letter-foundation"],
+        extras: ["letters", "s3"],
+      },
+      {
+        title: "Lifecycle mails",
+        short: "mail series for new tenants on day 1, 3 and 14",
+        link: "/en/feature-reference/lifecycle-mails/",
+        features: ["lifecycle-mails"],
+        extras: ["mail"],
+      },
+      {
+        title: "Operator broadcasts",
+        short: "message all customers, second admin approves",
+        link: "/en/feature-reference/broadcasts/",
+        features: ["broadcasts"],
+        extras: ["mail"],
+      },
+      {
+        title: "Mail and PDF templates",
+        short: "edit mail and PDF texts in the app, per tenant",
+        link: "/en/guides/design-mail-and-pdf-templates/",
+        features: ["template-resolver", "document-designer"],
+        extras: ["pdf"],
+      },
+    ],
+  },
+  {
+    title: "Files and documents",
+    summary:
+      "Uploads on S3, documents on records, contract drafts, signatures, page-by-page text from PDFs and scans with a reader you plug in",
+    rows: [
+      {
+        title: "File storage",
+        short: "uploads with signed URLs and thumbnails",
+        link: "/en/bundled-features/files-renderer/",
+        features: ["files", "file-derivatives"],
+        extras: ["s3"],
+      },
+      {
+        title: "Documents",
+        short: "filed on records with category and expiry date",
+        link: "/en/feature-reference/documents/",
+        features: ["documents"],
+        extras: ["s3"],
+      },
+      {
+        title: "Document drafts",
+        short: "fill a PDF template, edit it before it goes out",
+        link: "/en/feature-reference/document-draft/",
+        features: ["document-draft"],
+        extras: ["pdf", "s3"],
+      },
+      {
+        title: "Signatures",
+        short: "ask several people to sign one PDF",
+        link: "/en/feature-reference/signature/",
+        features: ["signature"],
+        extras: ["pdf", "s3"],
+      },
+      {
+        title: "Document ingest",
+        short: "text from PDFs and scans via a plug-in reader",
+        link: "/en/feature-reference/document-ingest-foundation/",
+        features: ["document-ingest-foundation"],
+        extras: [],
+        extrasNote: "A reader you plug in (OCR: Enterprise)",
+      },
+      {
+        title: "Connectors",
+        short: "files from a customer's server reach the app",
+        link: "/en/guides/connectors-satellite/",
+        features: ["connectors"],
+        extras: ["s3"],
+        extrasNote: "Satellite program at the customer, S3 bucket",
+      },
+    ],
+  },
+  {
+    title: "Data building blocks",
+    summary:
+      "Custom fields, tags, folders, notes, form drafts, second-person approval, ledger, search",
+    rows: [
+      {
+        title: "Custom fields",
+        short: "customers add their own fields to records",
+        link: "/en/bundled-features/custom-fields/",
+        features: ["custom-fields"],
+        ui: "parts",
+        extras: [],
+      },
+      {
+        title: "Tags, folders and notes",
+        short: "tag, file into folders and note any record",
+        link: "/en/bundled-features/tags/",
+        features: ["tags", "folders", "notes-history"],
+        extras: [],
+      },
+      {
+        title: "Form drafts",
+        short: "half-filled forms are kept for later",
+        link: "/en/feature-reference/form-draft/",
+        features: ["form-draft"],
+        extras: [],
+      },
+      {
+        title: "Second-person approval",
+        short: "sensitive changes wait for a second person",
+        link: "/en/feature-reference/field-approval/",
+        features: ["field-approval"],
+        extras: [],
+      },
+      {
+        title: "Ledger",
+        short: "double-entry bookkeeping, chart of accounts",
+        link: "/en/feature-reference/ledger/",
+        features: ["ledger"],
+        extras: [],
+      },
+      {
+        title: "Waitlist",
+        short: "public sign-up form with spam protection",
+        link: "/en/feature-reference/waitlist/",
+        features: ["waitlist"],
+        extras: ["mail"],
+      },
+      {
+        title: "Presence",
+        short: "who else has the same record open",
+        link: "/en/feature-reference/presence/",
+        features: ["presence"],
+        extras: [],
+      },
+      {
+        title: "Search",
+        short: "full-text search across your records",
+        link: "/en/samples/recipes-search/",
+        features: [],
+        extras: ["search"],
+        packagesNote: '`searchable: true` on a field, then `search: { provider: "meili-env" }` in `runProdApp`',
+      },
+    ],
+  },
+  {
+    title: "Operations",
+    summary: "Admin area, background jobs with a run log, metrics, feature toggles, usage limits",
+    rows: [
+      {
+        title: "Admin area",
+        short: "workspaces for customer admins and operator",
+        link: "/en/feature-reference/admin-shell/",
+        features: ["admin-shell"],
+        extras: [],
+        waivedExtras: {
+          mail: SAMPLE_METRICS_WAIVER,
+          payment:
+            "`cap-overview` is an opt-in of `admin-shell` that the sample app switches on.",
+        },
+      },
+      {
+        title: "Background jobs",
+        short: "runs your background jobs, with a run log",
+        link: "/en/feature-reference/jobs/",
+        features: ["jobs"],
+        extras: [],
+      },
+      {
+        title: "Metrics",
+        short: "your numbers on dashboards, per tenant or all",
+        link: "/en/guides/metrics-dashboards/",
+        features: ["metrics", "metrics-system"],
+        extras: [],
+        waivedExtras: { mail: SAMPLE_METRICS_WAIVER },
+      },
+      {
+        title: "Feature toggles",
+        short: "switch a feature on or off without a deploy",
+        link: "/en/feature-reference/feature-toggles/",
+        features: ["feature-toggles"],
+        extras: [],
+      },
+      {
+        title: "Usage limits",
+        short: "counts tenant usage against the plan's limit",
+        link: "/en/feature-reference/cap-counter/",
+        features: ["cap-counter", "cap-overview"],
+        extras: [],
+        waivedExtras: { payment: BILLING_WITHOUT_PROVIDER_WAIVER },
+      },
+      {
+        title: "Setup check",
+        short: "what a new tenant still has to configure",
+        link: "/en/feature-reference/readiness/",
+        features: ["readiness"],
+        extras: [],
+      },
+    ],
+  },
+  {
+    title: "Billing",
+    summary: "Subscriptions with Stripe, Paddle or Mollie; plans that unlock features",
+    rows: [
+      {
+        title: "Subscriptions and plans",
+        short: "checkout, plans that unlock features and limits",
+        link: "/en/guides/billing-plans-and-checkout/",
+        features: ["billing-foundation", "tier-engine"],
+        extras: ["payment"],
+      },
+    ],
+  },
+  {
+    title: "Compliance and GDPR",
+    summary: "Audit log screen, data export and erasure, retention rules, tenant deletion",
+    rows: [
+      {
+        title: "Audit log screen",
+        short: "filterable screen over the change history",
+        link: "/en/feature-reference/audit/",
+        features: ["audit"],
+        extras: [],
+      },
+      {
+        title: "Data export and erasure",
+        short: "users request a data export or deletion",
+        link: "/en/feature-reference/user-data-rights/",
+        features: ["user-data-rights", "crypto-shredding"],
+        // The export ZIP is written through file-foundation, a soft dependency `requires` does not show.
+        extras: ["s3"],
+      },
+      {
+        title: "Retention rules",
+        short: "how long records are kept, with law presets",
+        link: "/en/feature-reference/data-retention/",
+        features: ["data-retention", "compliance-profiles"],
+        extras: [],
+      },
+      {
+        title: "Tenant deletion",
+        short: "delete tenants after a grace period",
+        link: "/en/feature-reference/tenant-lifecycle/",
+        features: ["tenant-lifecycle", "tenant-inactivity"],
+        extras: ["mail"],
+      },
+    ],
+  },
+  {
+    title: "Public pages and support",
+    summary: "Pages a tenant edits, legal pages, branding, helpdesk",
+    rows: [
+      {
+        title: "Public pages",
+        short: "tenant-edited pages, imprint, privacy, sitemap",
+        link: "/en/bundled-features/content-seo/",
+        features: ["managed-pages", "legal-pages", "seo"],
+        extras: [],
+      },
+      {
+        title: "Branding",
+        short: "logo, colours and title per tenant",
+        link: "/en/feature-reference/branding/",
+        features: ["branding"],
+        extras: [],
+      },
+      {
+        title: "Helpdesk",
+        short: "contact widget and an inbox for your team",
+        link: "/en/bundled-features/helpdesk/",
+        features: ["helpdesk"],
+        extras: ["mail", "s3"],
+      },
+    ],
+  },
+  {
+    title: "AI",
+    summary: "Assistant in the app, pipelines with versioned prompts, MCP server",
+    rows: [
+      {
+        title: "Assistant",
+        short: "answers from your data, proposes changes",
+        link: "/en/ai/assistant/",
+        features: ["ai-agent"],
+        packagesNote:
+          "attached files also take `createAiAgentAttachmentsFeature` from `@cosmicdrift/kumiko-ai-agent` and File storage with its S3 bucket; with Data export and erasure also add `aiAgentUserDataFeature` from `@cosmicdrift/kumiko-ai-agent` and `promptStoreUserDataFeature` from `@cosmicdrift/kumiko-prompt-store`",
+        extras: ["model"],
+      },
+      {
+        title: "AI connections",
+        short: "each tenant connects its own model and key",
+        link: "/en/ai/reference/ai-foundation/",
+        features: ["ai-foundation"],
+        extras: ["model"],
+      },
+      {
+        title: "AI pipelines",
+        short: "multi-step generation with versioned prompts",
+        link: "/en/ai/reference/ai-pipeline/",
+        features: ["ai-pipeline", "prompt-store"],
+        extras: ["model"],
+      },
+      {
+        title: "Extract and triage",
+        short: "data out of documents, sorts incoming messages",
+        link: "/en/ai/reference/ai-extract/",
+        features: ["ai-extract", "ai-triage"],
+        extras: ["model"],
+      },
+      {
+        title: "MCP server",
+        short: "outside agents use your app's actions as tools",
+        link: "/en/guides/mcp-server/",
+        features: ["mcp-server"],
+        extras: [],
+      },
+    ],
+  },
+];
+
+export const ENTERPRISE: readonly EnterpriseRow[] = [
+  {
+    title: "OCR and layout parsing",
+    short: "reads scanned and complex PDFs",
+    sentence: "Reads scanned and complex PDFs for document ingest.",
+    link: "/en/enterprise/document-ingest-provider-liteparse/",
+    ui: "code only",
+    features: ["document-ingest-provider-liteparse"],
+    extras: [],
+  },
+  {
+    title: "E-invoices",
+    short: "reads XRechnung into an invoice record",
+    sentence: "Reads XRechnung into a structured invoice record.",
+    link: "/en/enterprise/document-ingest-provider-einvoice/",
+    ui: "code only",
+    features: ["document-ingest-provider-einvoice"],
+    extras: [],
+  },
+  {
+    title: "Rewarded ads",
+    short: "rewarded video ads, confirmed by the ad network",
+    sentence: "Rewarded video ads, released only after the ad network confirmed them.",
+    link: "/en/enterprise/ad-reward/",
+    ui: "code only",
+    features: ["ad-reward"],
+    extras: ["admob"],
+  },
+];
+
+export const NOT_SHOWN: Readonly<Record<string, NotShownReason>> = {
+  "admin-nav": "labels of the sample app",
+  "agent-tools": "internal foundation",
+  "ai-agent-attachments": "variant or provider of a listed row",
+  "ai-agent-attachments-tenant-data": "GDPR companion of a listed feature",
+  "ai-agent-attachments-user-data": "GDPR companion of a listed feature",
+  "ai-agent-edit": "variant or provider of a listed row",
+  "ai-agent-template-import": "variant or provider of a listed row",
+  "ai-agent-tenant-data": "GDPR companion of a listed feature",
+  "ai-agent-user-data": "GDPR companion of a listed feature",
+  "ai-foundation-tenant-data": "GDPR companion of a listed feature",
+  "ai-pipeline-tenant-data": "GDPR companion of a listed feature",
+  "ai-provider-anthropic": "variant or provider of a listed row",
+  "ai-provider-openai-compat": "variant or provider of a listed row",
+  "auth-foundation": "internal foundation",
+  "auth-self-registration": "variant or provider of a listed row",
+  "cap-overview-labels": "labels of the sample app",
+  "channel-discord": "variant or provider of a listed row",
+  "channel-email": "variant or provider of a listed row",
+  "channel-push": "variant or provider of a listed row",
+  "channel-slack": "variant or provider of a listed row",
+  "channel-teams": "variant or provider of a listed row",
+  "channel-telegram": "variant or provider of a listed row",
+  "channel-whatsapp": "variant or provider of a listed row",
+  "collection-labels": "labels of the sample app",
+  "compliance-profiles-ops": "variant or provider of a listed row",
+  "derivatives-sharp": "variant or provider of a listed row",
+  "file-foundation": "internal foundation",
+  "file-provider-inmemory": "variant or provider of a listed row",
+  "file-provider-s3": "variant or provider of a listed row",
+  "file-provider-s3-env": "variant or provider of a listed row",
+  "files-tenant-data": "GDPR companion of a listed feature",
+  "handbook-knowledge": "variant or provider of a listed row",
+  "inbound-provider-imap": "variant or provider of a listed row",
+  "inbound-provider-inmemory": "variant or provider of a listed row",
+  "letter-provider-inmemory": "variant or provider of a listed row",
+  "letter-provider-letterxpress": "variant or provider of a listed row",
+  "locale-de": "language pack",
+  "mail-foundation": "internal foundation",
+  "mail-transport-inmemory": "variant or provider of a listed row",
+  "mail-transport-smtp": "variant or provider of a listed row",
+  "oauth-user-data": "GDPR companion of a listed feature",
+  "pat-scope-labels": "labels of the sample app",
+  "prompt-store-user-data": "GDPR companion of a listed feature",
+  "rate-limiting": "internal foundation",
+  "renderer-foundation": "internal foundation",
+  "renderer-mail-html": "variant or provider of a listed row",
+  "renderer-pdf": "variant or provider of a listed row",
+  "renderer-puppeteer-client": "variant or provider of a listed row",
+  "subscription-mollie": "variant or provider of a listed row",
+  "subscription-paddle": "variant or provider of a listed row",
+  "subscription-stripe": "variant or provider of a listed row",
+  "template-record-preview": "variant or provider of a listed row",
+  "user-data-rights-defaults": "GDPR companion of a listed feature",
+};
