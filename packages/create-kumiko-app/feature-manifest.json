@@ -17,7 +17,10 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": [
+        "dashboard"
+      ]
     },
     {
       "name": "admin-nav",
@@ -31,7 +34,8 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "admin-shell",
@@ -55,6 +59,9 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [
+        "dashboard"
+      ],
       "uiHints": {
         "displayLabel": "Admin Shell",
         "category": "operations",
@@ -74,6 +81,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI Agent Tools",
         "category": "ai",
@@ -248,6 +256,10 @@
         "ai-agent:write:speak",
         "ai-agent:write:transcribe"
       ],
+      "screenTypes": [
+        "actionForm",
+        "entityList"
+      ],
       "uiHints": {
         "displayLabel": "AI Agent",
         "category": "ai",
@@ -271,6 +283,7 @@
       "writeHandlers": [
         "ai-agent-attachments:write:attach"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI Agent — Attachments",
         "category": "ai",
@@ -298,6 +311,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI agent attachments · Tenant-Destroy",
         "category": "compliance",
@@ -324,7 +338,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "ai-agent-edit",
@@ -341,6 +356,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI Agent — Edit Mode",
         "category": "ai",
@@ -366,6 +382,7 @@
       "writeHandlers": [
         "ai-agent-template-import:write:attachment-image"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Template import from a PDF",
         "category": "ai",
@@ -405,6 +422,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI agent · Tenant-Destroy",
         "category": "compliance",
@@ -439,7 +457,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "ai-extract",
@@ -479,7 +498,8 @@
         }
       ],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "ai-foundation",
@@ -971,6 +991,11 @@
         "ai-foundation:write:ai-connection:update",
         "ai-foundation:write:refresh-models",
         "ai-foundation:write:reset-models-on-platform-switch"
+      ],
+      "screenTypes": [
+        "configEdit",
+        "entityEdit",
+        "projectionList"
       ]
     },
     {
@@ -998,6 +1023,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI connections · Tenant-Destroy",
         "category": "compliance",
@@ -1029,6 +1055,12 @@
         "ai-pipeline:write:rollback",
         "ai-pipeline:write:set-policy",
         "ai-pipeline:write:start-dry-run"
+      ],
+      "screenTypes": [
+        "actionForm",
+        "entityList",
+        "projectionDetail",
+        "projectionList"
       ]
     },
     {
@@ -1060,6 +1092,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "AI pipeline · Tenant-Destroy",
         "category": "compliance",
@@ -1085,7 +1118,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "ai-provider-openai-compat",
@@ -1130,6 +1164,10 @@
         "ai-provider-openai-compat:write:model-profile:create",
         "ai-provider-openai-compat:write:model-profile:delete",
         "ai-provider-openai-compat:write:model-profile:update"
+      ],
+      "screenTypes": [
+        "entityEdit",
+        "entityList"
       ]
     },
     {
@@ -1170,7 +1208,8 @@
         }
       ],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "audit",
@@ -1236,6 +1275,10 @@
       ],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [
+        "projectionDetail",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Audit Log",
         "category": "compliance",
@@ -1279,6 +1322,9 @@
         "auth-email-password:write:switch-tenant-mfa-gate",
         "auth-email-password:write:system-invite-create",
         "auth-email-password:write:verify-email"
+      ],
+      "screenTypes": [
+        "actionForm"
       ],
       "uiHints": {
         "displayLabel": "Auth · Email + Password",
@@ -1337,6 +1383,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Auth Provider Foundation",
         "category": "identity",
@@ -1413,6 +1460,10 @@
         "auth-mfa:write:regenerate-recovery",
         "auth-mfa:write:verify"
       ],
+      "screenTypes": [
+        "actionForm",
+        "secretMint"
+      ],
       "uiHints": {
         "displayLabel": "Two-step verification (TOTP)",
         "category": "identity",
@@ -1458,6 +1509,10 @@
         "auth-passkey:write:register-verify",
         "auth-passkey:write:rename"
       ],
+      "screenTypes": [
+        "actionForm",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Passkeys",
         "category": "identity",
@@ -1476,7 +1531,8 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "billing-foundation",
@@ -1511,6 +1567,7 @@
         "billing-foundation:write:record-checkout-opened",
         "billing-foundation:write:sync-subscription"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Billing · Foundation",
         "category": "billing",
@@ -1729,6 +1786,9 @@
         "branding:write:logo-discard",
         "branding:write:logo-store"
       ],
+      "screenTypes": [
+        "configEdit"
+      ],
       "uiHints": {
         "displayLabel": "Branding",
         "category": "content",
@@ -1767,6 +1827,11 @@
         "broadcasts:write:stop",
         "broadcasts:write:submit"
       ],
+      "screenTypes": [
+        "actionForm",
+        "projectionDetail",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Operator · Broadcast messages",
         "category": "notifications",
@@ -1789,6 +1854,9 @@
         "cap-counter:write:increment",
         "cap-counter:write:increment-rolling",
         "cap-counter:write:mark-soft-warned"
+      ],
+      "screenTypes": [
+        "entityList"
       ],
       "uiHints": {
         "displayLabel": "Cap Counter · Usage Limits",
@@ -1813,6 +1881,10 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [
+        "dashboard",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Cap Overview · Tier & Usage Visibility",
         "category": "operations",
@@ -1831,7 +1903,8 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "channel-discord",
@@ -1854,6 +1927,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Discord Channel",
         "category": "notifications",
@@ -1884,6 +1958,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Email Channel",
         "category": "notifications",
@@ -1913,6 +1988,7 @@
         "channel-in-app:write:mark-all-read",
         "channel-in-app:write:mark-read"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "In-App Inbox",
         "category": "notifications",
@@ -1939,6 +2015,9 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [
+        "custom"
+      ],
       "uiHints": {
         "displayLabel": "Push Channel",
         "category": "notifications",
@@ -1966,6 +2045,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Slack Channel",
         "category": "notifications",
@@ -1993,6 +2073,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Microsoft Teams Channel",
         "category": "notifications",
@@ -2027,6 +2108,7 @@
         }
       ],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Telegram Channel",
         "category": "notifications",
@@ -2076,6 +2158,7 @@
         "channel-whatsapp:write:receive-message",
         "channel-whatsapp:write:record-status"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "WhatsApp Channel",
         "category": "notifications",
@@ -2094,7 +2177,8 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "compliance-profiles",
@@ -2112,6 +2196,9 @@
       "secrets": [],
       "writeHandlers": [
         "compliance-profiles:write:set-profile"
+      ],
+      "screenTypes": [
+        "actionForm"
       ],
       "uiHints": {
         "displayLabel": "Compliance Profiles",
@@ -2135,6 +2222,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Compliance Profiles · Operator Visibility",
         "category": "compliance",
@@ -2157,6 +2245,7 @@
         "config:write:reset",
         "config:write:set"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Tenant Config Store",
         "category": "infrastructure",
@@ -2208,6 +2297,11 @@
         "connectors:write:revoke-device-tokens",
         "connectors:write:touch-device"
       ],
+      "screenTypes": [
+        "actionForm",
+        "custom",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Connectors",
         "category": "integration",
@@ -2229,6 +2323,7 @@
       "writeHandlers": [
         "crypto-shredding:write:forget-subject"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Crypto-Shredding",
         "category": "compliance"
@@ -2255,6 +2350,7 @@
         "custom-fields:write:set-custom-field",
         "custom-fields:write:update-tenant-field"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Custom Fields",
         "category": "data",
@@ -2281,6 +2377,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Data Retention Policy",
         "category": "compliance",
@@ -2372,6 +2469,13 @@
         "delivery:write:unsubscribe-user",
         "delivery:write:withdraw"
       ],
+      "screenTypes": [
+        "actionForm",
+        "configEdit",
+        "custom",
+        "projectionDetail",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Notifications · Dispatch Core",
         "category": "notifications",
@@ -2398,6 +2502,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "File Derivatives · Sharp",
         "category": "storage",
@@ -2419,6 +2524,11 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [
+        "actionForm",
+        "custom",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Documents · Template Designer",
         "category": "content",
@@ -2454,6 +2564,9 @@
         "document-draft:write:patch",
         "document-draft:write:revise",
         "document-draft:write:save"
+      ],
+      "screenTypes": [
+        "custom"
       ],
       "uiHints": {
         "displayLabel": "Document drafts",
@@ -2532,6 +2645,7 @@
       ],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Document Ingest Foundation",
         "category": "storage",
@@ -2560,6 +2674,9 @@
         "documents:write:link",
         "documents:write:unlink"
       ],
+      "screenTypes": [
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Documents",
         "category": "data",
@@ -2580,6 +2697,9 @@
       "secrets": [],
       "writeHandlers": [
         "feature-toggles:write:set"
+      ],
+      "screenTypes": [
+        "projectionList"
       ],
       "uiHints": {
         "displayLabel": "Feature Toggles · Operator Switches",
@@ -2604,6 +2724,9 @@
         "field-approval:write:reject-change",
         "field-approval:write:request-change"
       ],
+      "screenTypes": [
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Field approval",
         "category": "data",
@@ -2626,6 +2749,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "File Derivatives",
         "category": "storage",
@@ -2669,6 +2793,7 @@
       ],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "File Provider Foundation",
         "category": "storage",
@@ -2695,6 +2820,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "File Provider · In-Memory",
         "category": "storage",
@@ -2833,6 +2959,7 @@
         }
       ],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "File Provider · S3",
         "category": "storage",
@@ -2859,6 +2986,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "File Provider · S3 (env)",
         "category": "storage",
@@ -2882,6 +3010,7 @@
         "files:write:purge-file",
         "files:write:restore-file"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Files · Metadata",
         "category": "storage",
@@ -2914,6 +3043,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Files · Tenant-Destroy & Derivative GC",
         "category": "compliance",
@@ -2948,6 +3078,7 @@
         "folders:write:folder:update",
         "folders:write:set-folder"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Folders",
         "category": "data",
@@ -3001,6 +3132,7 @@
         "form-draft:write:discard",
         "form-draft:write:save"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Form Drafts",
         "category": "data",
@@ -3020,6 +3152,9 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [
+        "custom"
+      ],
       "uiHints": {
         "displayLabel": "Handbook Knowledge",
         "category": "ai",
@@ -3091,6 +3226,14 @@
         "helpdesk:write:submit",
         "helpdesk:write:write-back"
       ],
+      "screenTypes": [
+        "actionForm",
+        "configEdit",
+        "dashboard",
+        "entityList",
+        "projectionDetail",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Helpdesk",
         "category": "communication",
@@ -3117,7 +3260,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "inbound-mail-foundation",
@@ -3155,6 +3299,10 @@
         "inbound-mail-foundation:write:set-trusted-authserv-id",
         "inbound-mail-foundation:write:update-account"
       ],
+      "screenTypes": [
+        "actionForm",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Inbound Mail · Foundation",
         "category": "notifications",
@@ -3187,6 +3335,9 @@
         "inbound-provider-imap:write:connect-my-mailbox",
         "inbound-provider-imap:write:reconnect-mailbox"
       ],
+      "screenTypes": [
+        "actionForm"
+      ],
       "uiHints": {
         "displayLabel": "Inbound Mail · IMAP",
         "category": "notifications",
@@ -3213,6 +3364,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Inbound Mail · In-Memory Provider",
         "category": "notifications",
@@ -3238,6 +3390,11 @@
         "jobs:write:consumer-skip",
         "jobs:write:retry",
         "jobs:write:trigger"
+      ],
+      "screenTypes": [
+        "actionForm",
+        "projectionDetail",
+        "projectionList"
       ],
       "uiHints": {
         "displayLabel": "Jobs · Audit & Operator UI",
@@ -3280,6 +3437,7 @@
         "ledger:write:schedule:create",
         "ledger:write:schedule:update"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Ledger",
         "category": "data",
@@ -3301,6 +3459,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Legal Pages",
         "category": "content",
@@ -3397,6 +3556,7 @@
         "letter-foundation:write:return-throttled-handover",
         "letter-foundation:write:start-submission"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Letters",
         "category": "notifications",
@@ -3423,6 +3583,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Letter Provider · In-memory",
         "category": "notifications",
@@ -3490,6 +3651,7 @@
       ],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Letter Provider · LetterXpress",
         "category": "notifications",
@@ -3523,6 +3685,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Lifecycle Mails",
         "category": "notifications",
@@ -3541,7 +3704,8 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "mail-foundation",
@@ -3583,6 +3747,7 @@
       "writeHandlers": [
         "mail-foundation:write:send-test"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Mail Transport Foundation",
         "category": "notifications",
@@ -3608,7 +3773,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "mail-transport-smtp",
@@ -3746,6 +3912,7 @@
         }
       ],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Mail Transport · SMTP",
         "category": "notifications",
@@ -3772,6 +3939,10 @@
         "managed-pages:write:page:delete",
         "managed-pages:write:page:update",
         "managed-pages:write:set"
+      ],
+      "screenTypes": [
+        "custom",
+        "entityList"
       ],
       "uiHints": {
         "displayLabel": "Managed Pages · Public CMS",
@@ -3801,6 +3972,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "MCP server",
         "category": "ai",
@@ -3824,6 +3996,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Metrics · Tenant Dashboard Data",
         "category": "operations",
@@ -3848,6 +4021,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Metrics · Platform Dashboard Data",
         "category": "operations",
@@ -3878,6 +4052,7 @@
       "writeHandlers": [
         "notes-history:write:add-note"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Notes",
         "category": "data",
@@ -3912,6 +4087,9 @@
         "oauth:write:record-connection-grant",
         "oauth:write:revoke",
         "oauth:write:token"
+      ],
+      "screenTypes": [
+        "custom"
       ]
     },
     {
@@ -3947,7 +4125,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "pat-scope-labels",
@@ -3961,7 +4140,8 @@
       "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "personal-access-tokens",
@@ -4053,6 +4233,10 @@
         "personal-access-tokens:write:system-rekey",
         "personal-access-tokens:write:system-revoke"
       ],
+      "screenTypes": [
+        "custom",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Personal Access Tokens",
         "category": "identity",
@@ -4075,6 +4259,7 @@
         "presence:write:heartbeat",
         "presence:write:leave"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Presence",
         "category": "communication",
@@ -4099,6 +4284,10 @@
       "writeHandlers": [
         "prompt-store:write:edit",
         "prompt-store:write:revert"
+      ],
+      "screenTypes": [
+        "projectionDetail",
+        "projectionList"
       ]
     },
     {
@@ -4121,7 +4310,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "rate-limiting",
@@ -4136,6 +4326,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Rate Limiting · Ops Query",
         "category": "operations",
@@ -4162,6 +4353,9 @@
       "writeHandlers": [
         "readiness:write:run-probes"
       ],
+      "screenTypes": [
+        "projectionDetail"
+      ],
       "uiHints": {
         "displayLabel": "Readiness · Onboarding Probe",
         "category": "operations",
@@ -4183,6 +4377,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Renderer Foundation",
         "category": "notifications",
@@ -4209,7 +4404,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "renderer-pdf",
@@ -4231,6 +4427,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Renderer · PDF tables",
         "category": "notifications",
@@ -4256,7 +4453,8 @@
       ],
       "configKeys": [],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "secrets",
@@ -4274,6 +4472,7 @@
         "secrets:write:delete",
         "secrets:write:set"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Tenant Secrets",
         "category": "infrastructure",
@@ -4419,6 +4618,7 @@
       ],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "SEO / Site Discovery",
         "category": "content",
@@ -4455,6 +4655,10 @@
         "sessions:write:user-session:revoke",
         "sessions:write:user-session:revoke-all-for-user",
         "sessions:write:user-session:revoke-all-others"
+      ],
+      "screenTypes": [
+        "projectionDetail",
+        "projectionList"
       ],
       "uiHints": {
         "displayLabel": "Sessions · Server-side Logout",
@@ -4501,6 +4705,10 @@
         "signature:write:sign-by-link",
         "signature:write:sign-in-person"
       ],
+      "screenTypes": [
+        "entityList",
+        "projectionDetail"
+      ],
       "uiHints": {
         "displayLabel": "Signatures",
         "category": "data",
@@ -4527,6 +4735,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Billing · Mollie",
         "category": "billing",
@@ -4667,6 +4876,7 @@
       "writeHandlers": [
         "subscription-paddle:write:ledger-backfill-marker"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Billing · Paddle",
         "category": "billing",
@@ -4764,6 +4974,7 @@
       ],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Billing · Stripe",
         "category": "billing",
@@ -4789,6 +5000,10 @@
         "tags:write:tag:delete",
         "tags:write:tag:update"
       ],
+      "screenTypes": [
+        "entityEdit",
+        "entityList"
+      ],
       "uiHints": {
         "displayLabel": "Tags",
         "category": "data",
@@ -4810,6 +5025,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Template preview with a real record",
         "category": "ai",
@@ -4906,6 +5122,7 @@
         "template-resolver:write:upsert-system",
         "template-resolver:write:upsert-tenant"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Template Resolver",
         "category": "notifications",
@@ -5316,6 +5533,12 @@
         "tenant:write:update",
         "tenant:write:update-member-roles"
       ],
+      "screenTypes": [
+        "actionForm",
+        "entityEdit",
+        "entityList",
+        "projectionList"
+      ],
       "uiHints": {
         "displayLabel": "Multi-Tenant Core",
         "category": "identity",
@@ -5342,6 +5565,7 @@
       "writeHandlers": [
         "tenant-handover:write:claim"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Tenant Handover",
         "category": "identity",
@@ -5373,6 +5597,7 @@
       "writeHandlers": [
         "tenant-inactivity:write:keep-account"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Tenant Inactivity · Deletion",
         "category": "compliance",
@@ -5458,6 +5683,7 @@
         "tenant-lifecycle:write:cancel-destruction",
         "tenant-lifecycle:write:request-destruction"
       ],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "Tenant Lifecycle · Destroy",
         "category": "compliance",
@@ -5541,7 +5767,8 @@
         }
       ],
       "secrets": [],
-      "writeHandlers": []
+      "writeHandlers": [],
+      "screenTypes": []
     },
     {
       "name": "tier-engine",
@@ -5562,6 +5789,9 @@
         "tier-engine:write:set-tenant-tier",
         "tier-engine:write:tier-assignment:create",
         "tier-engine:write:tier-assignment:update"
+      ],
+      "screenTypes": [
+        "actionForm"
       ],
       "uiHints": {
         "displayLabel": "Tier Engine · Plan Composition",
@@ -5589,6 +5819,10 @@
       "writeHandlers": [
         "user:write:user:create",
         "user:write:user:update"
+      ],
+      "screenTypes": [
+        "entityEdit",
+        "entityList"
       ],
       "uiHints": {
         "displayLabel": "User Identity",
@@ -5657,6 +5891,11 @@
         "user-data-rights:write:request-export-for-user",
         "user-data-rights:write:restrict-account",
         "user-data-rights:write:run-forget-cleanup"
+      ],
+      "screenTypes": [
+        "entityEdit",
+        "entityList",
+        "projectionDetail"
       ],
       "uiHints": {
         "displayLabel": "User Data Rights · GDPR",
@@ -5771,6 +6010,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [],
+      "screenTypes": [],
       "uiHints": {
         "displayLabel": "User Data Rights · Default Hooks",
         "category": "compliance",
@@ -5796,6 +6036,9 @@
       "secrets": [],
       "writeHandlers": [
         "user-profile:write:change-email"
+      ],
+      "screenTypes": [
+        "projectionDetail"
       ],
       "uiHints": {
         "displayLabel": "User Profile · Self-Service",
@@ -5830,6 +6073,9 @@
         "waitlist:write:purge",
         "waitlist:write:reject",
         "waitlist:write:submit"
+      ],
+      "screenTypes": [
+        "entityList"
       ],
       "uiHints": {
         "displayLabel": "Waitlist",

@@ -1270,6 +1270,7 @@ type ManifestFeature = {
   configKeys: ManifestConfigKey[];
   secrets: ManifestSecret[];
   writeHandlers: string[]; // All registered write-handler QNs for this feature (e.g. "user:write:user:create", "auth-email-password:write:login").
+  screenTypes: string[]; // Distinct screen types of the screens this feature registers, sorted.
   uiHints?: UiHints; // Picker/scaffolder UI metadata declared via r.uiHints().
   tier?: string; // Optionaler Herkunfts-Tag (z.B.
 };

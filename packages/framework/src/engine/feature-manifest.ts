@@ -68,6 +68,9 @@ export type ManifestFeature = {
    *  Derived from `collectWriteHandlerQns` and used as the source of truth
    *  for client-side type checking of `dispatcher.write` calls. */
   readonly writeHandlers: readonly string[];
+  /** Distinct screen types of the screens this feature registers, sorted. Empty for a
+   *  feature without screens. */
+  readonly screenTypes: readonly string[];
   /** Picker/scaffolder UI metadata declared via r.uiHints(). Optional —
    *  absent for features that haven't been annotated yet (the picker falls
    *  back to feature.name + feature.description). */
@@ -159,6 +162,9 @@ function manifestFeature(
     writeHandlers: Object.keys(feature.writeHandlers)
       .map((handlerName) => qualifyEntityName(feature.name, "write", handlerName))
       .sort(compareByCodepoint),
+    screenTypes: [...new Set(Object.values(feature.screens).map((screen) => screen.type))].sort(
+      compareByCodepoint,
+    ),
     ...(feature.uiHints !== undefined && { uiHints: feature.uiHints }),
     ...(tier !== undefined && { tier }),
   };
