@@ -8,3 +8,10 @@ export function errorKindOf(err: unknown): string {
   const code = errorCodeOf(err);
   return code === undefined ? name : `${name} (${code})`;
 }
+
+// Only the exact shape errorKindOf produces: free error text must never pass as a kind.
+const TRAILING_ERROR_KIND = /: ([A-Za-z]*Error(?: \((?:[A-Z][A-Z0-9_]{1,40}|\d[0-9A-Z]{4})\))?)$/;
+
+export function trailingErrorKindOf(message: string): string | undefined {
+  return TRAILING_ERROR_KIND.exec(message)?.[1];
+}

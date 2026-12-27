@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { errorKindOf } from "../../logging/error-kind.ts";
 import type { Logger } from "../../logging/types.ts";
 import { createJobLogger } from "../job-run-record.ts";
 import type { JobLogEntry } from "../job-runner-types.ts";
@@ -51,6 +52,35 @@ describe("createJobLogger pod-log sink", () => {
     jobLogger.error("tier sync failed: Maria Mustermann has no valid subscription");
     expect(podLines[0]?.msg).toBe("tier sync failed");
     expect(logs[0]?.message).toContain("Maria Mustermann");
+  });
+
+  test.each([
+    ["EENVELOPE", "Error (EENVELOPE)"],
+    ["23505", "Error (23505)"],
+    [undefined, "Error"],
+  ])("the error kind with code %p reaches the pod log as its own field", (code, errorKind) => {
+    const { podLines, jobLogger } = setup();
+    const err = Object.assign(new Error("550 ops@example.com unknown"), { code });
+    jobLogger.error(`delivery.email send_failed: ${errorKindOf(err)}`, { channel: "email" });
+    expect(podLines).toEqual([
+      {
+        level: "error",
+        msg: "delivery.email send_failed",
+        meta: { job: "feat:job:x", runId: "run-1", level: "error", errorKind },
+      },
+    ]);
+  });
+
+  test.each([
+    "send failed: Error (Maria Mustermann)",
+    "send failed: Error (+491701234567)",
+    "send failed: Error (491701234567)",
+    "send failed: Maria Mustermann Error",
+    "send failed: TypeError for Maria Mustermann",
+  ])("free text that only resembles an error kind stays out of the pod log: %s", (message) => {
+    const { podLines, jobLogger } = setup();
+    jobLogger.error(message);
+    expect(podLines[0]?.meta).toEqual({ job: "feat:job:x", runId: "run-1", level: "error" });
   });
 
   test("a colon inside a prefix does not cut the message, only the first colon-space does", () => {
