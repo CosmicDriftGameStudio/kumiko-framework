@@ -2,14 +2,15 @@
 
 import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
 import { isKumikoError } from "../errors/kumiko-error.ts";
+import { trailingErrorKindOf } from "../logging/error-kind.ts";
 import { redactErrorText, scrubLogText } from "../logging/index.ts";
 import type { Logger } from "../logging/types.ts";
 import { compareByCodepoint } from "../utils/compare.ts";
 import type { JobLogEntry, JobSubjectValue } from "./job-runner-types.ts";
 
 // The run log keeps data for the tenant-visible run record; the pod log gets only the
-// redacted message template plus job/runId/level, because stdout outlives crypto-shredded payloads.
-// Callers append free error text after the first ": "; a bare ":" keeps "[feature:part]" prefixes. The tail never reaches stdout.
+// redacted message template plus job/runId/level and the error kind, because stdout outlives crypto-shredded payloads.
+// Callers append free error text after the first ": "; a bare ":" keeps "[feature:part]" prefixes. Of the tail only an error kind reaches stdout.
 export type JobLogSink = {
   readonly logger: Pick<Logger, "warn" | "error">;
   readonly job: string;
@@ -31,10 +32,12 @@ export function createJobLogger(
     const message = Object.keys(merged).length > 0 ? `${msg} ${JSON.stringify(merged)}` : msg;
     logs.push({ level, message, timestamp: Temporal.Now.instant() });
     if (sink && level !== "info") {
+      const errorKind = trailingErrorKindOf(msg);
       sink.logger[level](scrubLogText(redactErrorText(messageTemplate(msg))), {
         job: sink.job,
         runId: sink.runId,
         level,
+        ...(errorKind !== undefined && { errorKind }),
       });
     }
   }
