@@ -228,17 +228,8 @@ type SignatureExtraRouteDeps = {
   dispatchWriteAs: (args: RoleDispatchArgs) => Promise<WriteResult>; // Same trust as dispatchSystemWrite, but runs as the tenant's system user with the "system" role plus exactly `roles` (no SystemAdmin), so the write passes app-role access checks.
   clientIp: string; // Resolved by the server's single trustedProxyHops-aware resolver; never read X-Forwarded-For yourself.
 };
-type SignatureExtraRouteVerifyDeps = {
-  registry: Registry;
-  secrets?: SecretsContext;
-};
-type SignatureExtraRouteVerifyRequest = {
-  rawBody: string;
-  headers: Readonly<Record<string, string>>; // Lowercase header names — Hono/undici normalize incoming headers to lowercase, verify() must not have to re-normalize per provider.
-  params: Readonly<Record<string, string>>;
-  query: Readonly<Record<string, string>>;
-  rawUrl: string; // Full request URL with the query string byte for byte as sent.
-};
+type SignatureExtraRouteVerifyDeps = SignatureRouteVerifyDeps;
+type SignatureExtraRouteVerifyRequest = SignatureRouteRequest;
 type SystemDispatchArgs = {
   handlerQn: string;
   payload: unknown;
@@ -4271,6 +4262,7 @@ type StackBootRequirement = {
   options: BootOptionName[];
   severity?: "error" | "warn"; // `"warn"`: a missing option logs a boot warning instead of aborting.
 };
+type StartCheckFn = () => void;
 type StoreTableDef = StoreTableEntry & { // Registry-aggregated store-table — the per-feature `StoreTableEntry` plus the owning feature name.
   featureName: string;
 };
@@ -6254,6 +6246,43 @@ type SelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldState & {
   optionsAvailabilityQuery?: string; // Marks static options as unavailable per tenant (e.g. by tier).
   conditionalOptions?: SelectConditionalOptions<TOptions[number]>[]; // Options that are only available while `when` holds for the row values; options in no rule are always available.
 };
+```
+
+## packages/types/src/signature-route.ts
+
+```ts
+type RegisteredSignatureRoute = Pick<SignatureRouteDefinition<unknown>, "method" | "path" | "rateLimit" | "systemDispatch"> & { // A stored route: `accept` keeps what verify() proved paired with its handler without a cast.
+  accept: (request: SignatureRouteRequest, deps: SignatureRouteVerifyDeps) => Promise<Respond>;
+};
+type Respond = (c: Context, deps: SignatureRouteDeps) => Response | Promise<Response>;
+type SignatureRouteDefinition<TVerified> = {
+  method: HttpRouteMethod;
+  path: string; // Under "/api/" only a fixed path: no ":param", no "*".
+  rateLimit?: HttpRouteRateLimit; // Checked before verify(); fail-open and skipped without Redis, like r.httpRoute's.
+  systemDispatch: HttpRouteSystemDispatch;
+  verify: (request: SignatureRouteRequest, deps: SignatureRouteVerifyDeps) => Promise<TVerified>; // Proves the sender before anything is written.
+  handler: (c: Context, verified: TVerified, deps: SignatureRouteDeps) => Response | Promise<Response>;
+};
+type SignatureRouteDeps = SignatureRouteVerifyDeps & {
+  dispatch: SignatureRouteDispatch;
+  clientIp: string; // Resolved with the server's trustedProxyHops; never read X-Forwarded-For yourself.
+};
+type SignatureRouteDispatch = { // Only the handlers in `systemDispatch.allow`, run as the tenant's system user.
+  write: ContractWrite<[ caller: SystemCaller ]>;
+  query: ContractQuery<[ caller: SystemCaller ]>;
+};
+type SignatureRouteRequest = {
+  rawBody: string;
+  headers: Readonly<Record<string, string>>; // Lowercase header names.
+  params: Readonly<Record<string, string>>;
+  query: Readonly<Record<string, string>>;
+  rawUrl: string; // Full request URL with the query string byte for byte as sent; some providers sign it raw.
+};
+type SignatureRouteVerifyDeps = {
+  registry: Registry;
+  secrets?: SecretsContext;
+};
+type SystemCaller = Extract<HttpRouteCaller, { as: "system"; }>;
 ```
 
 ## packages/types/src/step.ts

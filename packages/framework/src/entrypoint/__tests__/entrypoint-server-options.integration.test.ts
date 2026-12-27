@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestRedis, type TestRedis } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
-import { createRegistry, defineFeature } from "../../engine/index.ts";
+import { createRegistry, defineFeature, validateBoot } from "../../engine/index.ts";
 import { UnprocessableError, writeFailure } from "../../errors/index.ts";
 import { createLifecycle } from "../../lifecycle/index.ts";
 import { SHARED_INSTANCE_SENTINEL } from "../../pipeline/index.ts";
@@ -34,6 +34,29 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all([testDb.cleanup(), testRedis.cleanup()]);
+});
+
+describe("r.startCheck", () => {
+  const needsCredential = defineFeature("needscredential", (r) => {
+    r.startCheck(() => {
+      throw new Error("needscredential: missing apiKey");
+    });
+  });
+
+  test("boot validation passes, the start of a process without a job runner does not", async () => {
+    expect(() => validateBoot([needsCredential])).not.toThrow();
+    const api = createApiEntrypoint({
+      rowLevelSecurity: "off",
+      registry: createRegistry([needsCredential]),
+      context: { db: testDb.db, redis: testRedis.redis },
+      jwtSecret: JWT,
+    });
+    try {
+      await expect(api.start()).rejects.toThrow("needscredential: missing apiKey");
+    } finally {
+      await api.stop();
+    }
+  });
 });
 
 describe("createApiEntrypoint server options", () => {

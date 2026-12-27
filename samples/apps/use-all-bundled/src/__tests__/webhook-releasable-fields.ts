@@ -1,17 +1,28 @@
 // The field names every bundled entity may release in a derived webhook contract. A change here is a
 // review decision: these names leave the system.
 export const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
+  "ad-reward/ad-reward-claim":
+    "id userId placement subject status source startedAt resolvedAt transactionId rejectionReason",
+  "game-grants/game-grant": "id userId content status claimedAt",
+  "game-grants/game-grant-receipt":
+    "id userId givenAt refundedAt reversedAt platform productId priceMilliunits currency environment purchaseKind purchaseId state recordedKey",
   "config/config-value": "id key value userId",
   "connectors/connector": "id name kind status",
   "connectors/inbound-folder": "id connectorId parentId name idPath deleting",
   "connectors/inbound-item":
     "id connectorId folderId fileRefId relativePath sizeBytes sourceModifiedAt",
+  "game-sanctions/game-sanction": "id userId level imposedBy imposedAt until liftedAt liftedBy",
+  "game-social/game-report":
+    "id reporterId reportedId reason subjectKind subjectId reportedAt outcome decisionReason decidedBy decidedAt mark imported",
   "user/user": "id locale timezone emailVerified roles status gracePeriodEnd",
   "tenant/tenant":
     "id key isEnabled status destroyRequestedAt destroyRequestedBy gracePeriodEnd destroyStartedAt destroyedAt",
   "tenant/tenant-membership": "id userId roles",
   "tenant/tenant-invitation": "id role globalRoles status membershipVersion expiresAt",
   "secrets/tenant-secret": "id key kekVersion",
+  "auth-external-identity/external-identity":
+    "id userId provider appleClientId linkedWithoutFreshSignIn",
+  "auth-external-identity/external-identity-apple-revocation": "id clientId",
   "auth-mfa/user-mfa": "id userId enabledAt lastUsedAt",
   "auth-mfa/user-mfa-email": "id userId enabledAt lastUsedAt",
   "auth-passkey/user-passkey":

@@ -146,7 +146,7 @@ describe("the framework's own features", () => {
   // One of them is by design too: the ai-agent-basic recipe registers its mails in a loop.
   const MAX_PARSE_ERROR_COUNT = 61;
   // Rejected by design (runtime factory or closure arguments), so no parser regression.
-  const UNREADABLE_BY_DESIGN = new Set(["storeTable", "bootCheck"]);
+  const UNREADABLE_BY_DESIGN = new Set(["storeTable", "bootCheck", "startCheck"]);
   const corpus = buildFewShotCorpus({ repoRoot: resolve(import.meta.dir, "../../../..") });
 
   test("canonical feature count does not fall below the floor", () => {

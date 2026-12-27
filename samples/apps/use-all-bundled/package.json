@@ -28,6 +28,8 @@
     "@cosmicdrift/kumiko-ai-tasks": "workspace:*",
     "@cosmicdrift/kumiko-oauth-server": "workspace:*",
     "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+    "@cosmicdrift/kumiko-gaming": "workspace:*",
+    "@cosmicdrift/kumiko-gaming-ads": "workspace:*",
     "@cosmicdrift/kumiko-bundled-features": "workspace:*",
     "@cosmicdrift/kumiko-dev-server": "workspace:*",
     "@cosmicdrift/kumiko-renderer": "workspace:*",

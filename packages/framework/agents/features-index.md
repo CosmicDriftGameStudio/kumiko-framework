@@ -6,6 +6,10 @@ One entry per feature a package ships: purpose, import of its factory, required 
 
 - `account-security`: Self-service account dashboard: MFA enrollment, recovery codes and the user's own sessions, composed from the auth-mfa and sessions screens.
   `import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-features/account-security"`; requires `sessions`, `auth-mfa`
+- `ad-reward`: Rewarded video ads whose reward is released only after AdMob's server-side verification (SSV).
+  `import { createAdReward } from "@cosmicdrift/kumiko-gaming-ads"`, call `createAdReward(…).feature`
+- `ad-reward-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for ad-reward's `ad-reward-claim` entity.
+  `import { adRewardUserDataFeature } from "@cosmicdrift/kumiko-gaming-ads"`; requires `ad-reward`, `user-data-rights`
 - `admin-shell`: Registers tenant-admin and platform-admin workspaces that collect every nav with adminArea "tenant" / "platform" of the mounted features (members, audit, jobs, event consumers, export jobs, feature toggles, caps, document templates, users, optional tier-admin/caps) and the two overview dashboards (the tenant one can be dropped with `includeTenantOverview: false`), built from the metrics list (`metrics` option, default DEFAULT_METRICS).
   `import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell"`; requires `user`, `tenant`, `audit`, `jobs`, `metrics`, `metrics-system`, `tier-engine`, `cap-overview`
 - `agent-tools`: Builds a tool catalog and an agent manifest from the mounted registry so an LLM agent can call handlers and understand the app's shape.
@@ -46,6 +50,8 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit"`; requires `tenant`, `user`, `config`
 - `auth-email-password`: Provides email+password authentication: the always-on handlers are `login`, `changePassword`, and `logout`; optional flows — password reset, email verification, magic-link self-signup, tenant invite, and account-unlock — are registered only when you pass their respective option objects (`passwordReset`, `emailVerification`, `signup`, `invite`, `accountUnlock`) to `createAuthEmailPasswordFeature(opts)`.
   `import { createAuthEmailPasswordFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password"`; requires `user`, `tenant`, `delivery`
+- `auth-external-identity`: Sign-in with Apple and Google for native apps, plus optional guest accounts.
+  `import { createAuthExternalIdentityFeature } from "@cosmicdrift/kumiko-bundled-features/auth-external-identity"`; requires `user`, `tenant`, `auth-email-password`
 - `auth-foundation`: Declares auth-middleware extension points: `tokenVerifier` (Bearer), `sessionStore` (revocable JWT sid), optional `tenantResolver` + `tenantExistence` for anonymous multi-tenant.
   `import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation"`
 - `auth-mfa`: TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 single-use recovery codes, and (once wired into a login flow) a second login step after password verification.
@@ -126,6 +132,18 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createFoldersFeature } from "@cosmicdrift/kumiko-bundled-features/folders"`
 - `form-draft`: Per-user, per-tenant working copy of an in-progress form, saved BEFORE the real domain entity exists.
   `import { createFormDraftFeature } from "@cosmicdrift/kumiko-bundled-features/form-draft"`
+- `game-grants`: One-time grants to players: a reward, the content of a purchase or a gift is recorded once per player and source, even when the same trigger arrives twice, waits until the player claims it and can be withdrawn after a refund.
+  `import { createGameGrants } from "@cosmicdrift/kumiko-gaming/grants"`
+- `game-grants-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts.
+  `import { gameGrantsUserDataFeature } from "@cosmicdrift/kumiko-gaming/grants"`; requires `game-grants`, `user-data-rights`
+- `game-sanctions`: Sanctions and unusual activity: warn, mute or ban a player, or set a level of the game's own, for a time or until lifted, with reason and author, and count per player and day what the game finds unusual, marking the days that go over a limit for the staff to look at.
+  `import { createGameSanctions } from "@cosmicdrift/kumiko-gaming/sanctions"`
+- `game-sanctions-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them.
+  `import { gameSanctionsUserDataFeature } from "@cosmicdrift/kumiko-gaming/sanctions"`; requires `game-sanctions`, `user-data-rights`
+- `game-social`: Friends, blocking and reporting between players: friend requests that are accepted, declined or withdrawn, blocks that hide or end a friendship and stay invisible to the blocked player, and, if the game configures report reasons, reports that the staff decide on.
+  `import { createGameSocial } from "@cosmicdrift/kumiko-gaming/social"`
+- `game-social-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for friendships, blocks and the `game-report` entity.
+  `import { createGameSocialUserDataFeature } from "@cosmicdrift/kumiko-gaming/social"`; requires `game-social`, `user-data-rights`
 - `handbook-knowledge`: Gives the AI agent the app's handbook as two read-only query tools: `list-pages` returns the catalog of task and screen pages with the questions each answers, `read-page` returns one page in the caller's language with a fallback to the default language and a fixed length cap.
   `import { createHandbookKnowledgeFeature } from "@cosmicdrift/kumiko-bundled-features/handbook-knowledge"`
 - `helpdesk`: Helpdesk inbox: an anonymous browser client (GET /helpdesk/client.js) submits questions, contact requests, bug reports and wishes behind a honeypot, a minimum submit time and a single-use proof-of-work challenge; signed-in users file reports from the admin.

@@ -64,10 +64,10 @@ export {
   readNamedOptions,
 } from "./round3.ts";
 export {
-  extractBootCheck,
   extractEnvSchema,
   extractExposesApi,
   extractExtendsRegistrar,
+  extractRuntimeCheck,
   extractStoreTable,
   extractUsesApi,
 } from "./round5.ts";

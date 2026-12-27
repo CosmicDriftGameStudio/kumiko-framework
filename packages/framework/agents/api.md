@@ -8,7 +8,7 @@ Format: one line per function or constant, object and options types as property 
 
 | Import path | File | Exports |
 | --- | --- | --- |
-| `@cosmicdrift/kumiko-framework/engine` | `api/framework-engine.md` | 483 |
+| `@cosmicdrift/kumiko-framework/engine` | `api/framework-engine.md` | 485 |
 | `@cosmicdrift/kumiko-framework/errors` | `api/framework-errors.md` | 34 |
 | `@cosmicdrift/kumiko-framework/ui-types` | `api/framework-ui-types.md` | 252 |
 | `@cosmicdrift/kumiko-framework/db` | `api/framework-db.md` | 187 |

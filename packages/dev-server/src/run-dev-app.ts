@@ -20,7 +20,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/api";
 import type { KmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import { findTierResolverUsage, type Registry } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  findTierResolverUsage,
+  type Registry,
+  runStartChecks,
+} from "@cosmicdrift/kumiko-framework/engine";
 import type { ComposedEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import type { ProdSeedsConfig } from "@cosmicdrift/kumiko-server-runtime";
@@ -178,6 +182,7 @@ async function bootDevApp(
 ): Promise<KumikoServerHandle> {
   const config = await resolveDevBootConfig(options, bootFailure);
   const bootCrypto = validateDevBoot(options, config);
+  runStartChecks(config.features);
   const lateBindings = createDevLateBindings();
   const tierResolverUsage = findTierResolverUsage(config.features);
   const effectiveFeatures = createLateBoundEffectiveFeatures(

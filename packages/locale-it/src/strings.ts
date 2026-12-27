@@ -4977,4 +4977,16 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.password.change.done": "Password modificata.",
   "auth-email-password:entity:__action-form__:field:oldPassword": "Password attuale",
   "auth-email-password:entity:__action-form__:field:newPassword": "Nuova password",
+  "auth.externalIdentity.errors.invalidToken": "Accesso non riuscito. Riprova.",
+  "auth.externalIdentity.errors.identityTaken":
+    "Questo account Apple o Google appartiene già a un altro account.",
+  "auth.externalIdentity.errors.lastSignInMethod":
+    "È il tuo unico modo di accedere, quindi non può essere rimosso.",
+  "auth.externalIdentity.errors.notFound": "Questo collegamento non esiste più.",
+  "auth.externalIdentity.errors.emailNotVerified":
+    "Conferma il tuo indirizzo e-mail prima di aggiungere Apple o Google.",
+  "auth.externalIdentity.errors.unknownIdentity":
+    "Non esiste ancora un account per questo account Apple o Google.",
+  "auth.externalIdentity.errors.originalSignInRequired":
+    "Per rimuovere questo collegamento, accedi di nuovo come facevi prima di aggiungerlo.",
 };

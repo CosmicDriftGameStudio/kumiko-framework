@@ -35,6 +35,7 @@ import type {
   SecretNamespaceHandle,
   SecretNamespaceOptions,
   SecretOptions,
+  StartCheckFn,
   StoreTableOptions,
   UiHints,
   WebhookEventHandle,
@@ -77,6 +78,7 @@ import type {
 } from "./projection.ts";
 import type { RelationDefinition } from "./relations.ts";
 import type { ScreenDefinition } from "./screen.ts";
+import type { SignatureRouteDefinition } from "./signature-route.ts";
 import type { TreeActionDef, TreeActionsHandle } from "./tree-node.ts";
 import type { WebSocketRouteDefinition } from "./websocket-route.ts";
 import type { WorkspaceDefinition } from "./workspace.ts";
@@ -422,6 +424,13 @@ export type FeatureRegistrar<TFeature extends string = string> = {
    */
   bootCheck(fn: BootCheckFn): void;
 
+  /**
+   * Declares a check that runs when a server process starts (every entrypoint and the dev server),
+   * never in validateBoot, `kumiko check` or a schema run. Use it for what only the running server
+   * has, above all credentials; throw and name the missing setting, never its value.
+   */
+  startCheck(fn: StartCheckFn): void;
+
   // Declare a metric; `name` is the short name, the framework adds the kumiko_<feature>_ prefix on boot.
   metric(definition: { readonly name: string } & MetricOptions): void;
 
@@ -537,6 +546,9 @@ export type FeatureRegistrar<TFeature extends string = string> = {
   // not in the bootstrap. Escape-hatch for non-feature-bound routes stays
   // runProdApp.extraRoutes (declarative list with `entry` tier).
   httpRoute(definition: HttpRouteDefinition): void;
+  /** A route for signed calls of a foreign server, see {@link SignatureRouteDefinition}. The
+   *  server mounts it, so an app cannot forget it. */
+  signatureRoute<TVerified>(definition: SignatureRouteDefinition<TVerified>): void;
 
   // Register a WebSocket endpoint under /api/ws/*. Rides the /api/* auth
   // chain; the framework adds a cookie-session origin check, a per-message

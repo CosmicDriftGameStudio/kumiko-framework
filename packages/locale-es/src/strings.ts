@@ -4973,4 +4973,16 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.password.change.done": "Contraseña cambiada.",
   "auth-email-password:entity:__action-form__:field:oldPassword": "Contraseña actual",
   "auth-email-password:entity:__action-form__:field:newPassword": "Contraseña nueva",
+  "auth.externalIdentity.errors.invalidToken": "No se pudo iniciar sesión. Inténtalo de nuevo.",
+  "auth.externalIdentity.errors.identityTaken":
+    "Esta cuenta de Apple o Google ya pertenece a otra cuenta.",
+  "auth.externalIdentity.errors.lastSignInMethod":
+    "Es tu única forma de iniciar sesión, así que no se puede quitar.",
+  "auth.externalIdentity.errors.notFound": "Esta vinculación ya no existe.",
+  "auth.externalIdentity.errors.emailNotVerified":
+    "Confirma tu dirección de correo antes de añadir Apple o Google.",
+  "auth.externalIdentity.errors.unknownIdentity":
+    "Todavía no hay ninguna cuenta para esta cuenta de Apple o Google.",
+  "auth.externalIdentity.errors.originalSignInRequired":
+    "Para quitar esta vinculación, vuelve a iniciar sesión como lo hacías antes de añadirla.",
 };

@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 63,
+  "featureCount": 68,
   "features": {
     "account-security": {
       "samples": [
@@ -12,6 +12,13 @@
       "whenToUse": "Signed-in users manage MFA and their own sessions on one screen — mount next to auth-mfa and sessions, no composeAuthStack needed.",
       "sampleBlurb": "The auth-mfa recipe mounts the composed screen next to auth-mfa and sessions and boot-validates it with a sidebar entry.",
       "screenshot": "/screenshots/features/my-sessions.png"
+    },
+    "ad-reward": {
+      "samples": [
+        "recipes-ad-reward"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "defineAdPlacements is the one place the placements are described: name, limit per UTC day or UTC week (Monday start), cooldown and the ad unit per platform (null while there is none). Server and app import the same value. - createAdReward returns the feature and the path of its callback. rewards needs one entry per placement, so a placement without a reward, or a reward for an unknown placement, is a type error and throws at startup. - A reward runs in the transaction that confirms the claim. Here every placement records a one-time grant from @cosmicdrift/kumiko-gaming/grants with the claimId as its source. - After a video the reward has only the system role. A write it is refused fails the reward, even if ignored: the claim stays open and Google retries. src/__tests__/reward-rights.integration.test.ts shows each case. - ad-reward:write:start-claim opens a claim and returns claimId, customData and expiresInMs; while a claim is open it is handed out again, so an interrupted video does not cost a slot. Limit and cooldown are counted per user and placement under a lock. - ad-reward:query:allowance says how many videos are left, so the app recounts nothing. - AdMob calls the SSV route after a video. The route checks the signature against Google's public keys, confirms a claim only for an ad unit of its own placement, and logs on error level every verified callback that credits nothing. - skipsVideo(ctx, userId, placement) confirms a claim without a video, for example for paying users. Limit and cooldown still apply."
     },
     "admin-shell": {
       "samples": [
@@ -49,6 +56,7 @@
         "apps-ui-walkthrough",
         "recipes-apex-surface-auth",
         "recipes-session-exchange",
+        "recipes-sign-in-apple-google",
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
@@ -57,6 +65,13 @@
       "whenToUse": "Users sign in with email and password — login, signup, verification, and password reset on your apex surface or behind AuthGate in the admin app.",
       "sampleBlurb": "Walks through login, signup, password reset, and email verification on the public apex surface — copy the AuthGate mount and handler wiring into your app.",
       "screenshot": "/screenshots/features/auth-login.png"
+    },
+    "auth-external-identity": {
+      "samples": [
+        "recipes-sign-in-apple-google"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "1. signInFeatures in src/feature.ts mounts the features with your Apple bundle id and Google client id as audiences. 2. signInAuthConfig lists sign-in under sessionExchangeHandlers. The app posts the provider's identity token to POST /api/auth/session-exchange and gets a session; an unknown subject gets a new account. 3. For a guest the app sends a secret to create-guest, gets an address back and uses both with POST /api/auth/login. 4. A signed-in guest calls link with an identity token. It needs a sign-in within the last five minutes: password, mail code, passkey, or a fresh Apple or Google token."
     },
     "auth-foundation": {
       "samples": [
@@ -186,6 +201,7 @@
         "recipes-managed-config",
         "recipes-managed-pages",
         "recipes-security-baseline",
+        "recipes-sign-in-apple-google",
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
@@ -307,6 +323,28 @@
       "whenToUse": "Records need a hierarchical folder tree without a custom pivot table per entity — mount folders once and file entities via folder-assignment join rows.",
       "sampleBlurb": "Drop-in FolderSection on any entity edit screen — assign, move, and clear folder membership without host schema changes.",
       "screenshot": "/screenshots/features/folders.png"
+    },
+    "game-grants": {
+      "samples": [
+        "recipes-ad-reward",
+        "recipes-game-purchases"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "defineAdPlacements is the one place the placements are described: name, limit per UTC day or UTC week (Monday start), cooldown and the ad unit per platform (null while there is none). Server and app import the same value. - createAdReward returns the feature and the path of its callback. rewards needs one entry per placement, so a placement without a reward, or a reward for an unknown placement, is a type error and throws at startup. - A reward runs in the transaction that confirms the claim. Here every placement records a one-time grant from @cosmicdrift/kumiko-gaming/grants with the claimId as its source. - After a video the reward has only the system role. A write it is refused fails the reward, even if ignored: the claim stays open and Google retries. src/__tests__/reward-rights.integration.test.ts shows each case. - ad-reward:write:start-claim opens a claim and returns claimId, customData and expiresInMs; while a claim is open it is handed out again, so an interrupted video does not cost a slot. Limit and cooldown are counted per user and placement under a lock. - ad-reward:query:allowance says how many videos are left, so the app recounts nothing. - AdMob calls the SSV route after a video. The route checks the signature against Google's public keys, confirms a claim only for an ad unit of its own placement, and logs on error level every verified callback that credits nothing. - skipsVideo(ctx, userId, placement) confirms a claim without a video, for example for paying users. Limit and cooldown still apply."
+    },
+    "game-sanctions": {
+      "samples": [
+        "recipes-game-community"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`) and a daily streak (`/streaks`)."
+    },
+    "game-social": {
+      "samples": [
+        "recipes-game-community"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`) and a daily streak (`/streaks`)."
     },
     "handbook-knowledge": {
       "samples": [
@@ -578,6 +616,7 @@
         "recipes-apex-surface-auth",
         "recipes-security-baseline",
         "recipes-session-exchange",
+        "recipes-sign-in-apple-google",
         "recipes-user-profile"
       ],
       "hasVisualOutput": false,
@@ -622,6 +661,7 @@
         "recipes-apex-surface-auth",
         "recipes-security-baseline",
         "recipes-session-exchange",
+        "recipes-sign-in-apple-google",
         "recipes-user-profile"
       ],
       "hasVisualOutput": false,

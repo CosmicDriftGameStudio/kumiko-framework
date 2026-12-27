@@ -77,6 +77,9 @@ const PACKAGE_REFS = [
   "ai-provider-openai-compat",
   "prompt-store",
   "oauth-server",
+  "gaming",
+  "gaming-payment",
+  "gaming-ads",
 ] as const;
 
 const PACKAGE_PATH_PREFIXES = PACKAGE_REFS.map((p) => `@cosmicdrift/kumiko-${p}`);

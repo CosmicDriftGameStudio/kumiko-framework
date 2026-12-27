@@ -157,6 +157,36 @@ export const DEFINITION_UI_EXTENSION_RULES = {
     summary: "HTTP routes are unique per method and path within a feature.",
     fix: "Remove the duplicate route or change its method or path.",
   },
+  signatureRoutePathInvalid: {
+    id: "signature-route/path-invalid",
+    summary: "Signature route paths start with a slash and are fixed under /api.",
+    fix: "Use a fixed path under /api, or move the parameterized path outside it.",
+  },
+  signatureRouteVerifyMissing: {
+    id: "signature-route/verify-missing",
+    summary: "Signature routes declare verify().",
+    fix: "Check the sender's signature in verify() before the handler writes.",
+  },
+  signatureRouteRateLimitInvalid: {
+    id: "signature-route/rate-limit-invalid",
+    summary: "Signature route rateLimit has a positive integer limit and windowSeconds.",
+    fix: "Set limit and windowSeconds to positive integers.",
+  },
+  signatureRouteSystemDispatchInvalid: {
+    id: "signature-route/system-dispatch-invalid",
+    summary: "Signature route systemDispatch carries a valid reason and a non-empty allow list.",
+    fix: "Write a reason and list the handler names in allow.",
+  },
+  signatureRouteSystemDispatchUnknownHandler: {
+    id: "signature-route/system-dispatch-unknown-handler",
+    summary: "Signature route systemDispatch.allow names only registered write or query handlers.",
+    fix: "Correct the qualified handler name or register the handler.",
+  },
+  signatureRouteDuplicate: {
+    id: "signature-route/duplicate",
+    summary: "Signature routes are unique per method and path within a feature.",
+    fix: "Remove the duplicate route or change its method or path.",
+  },
   webSocketRoutePathPrefix: {
     id: "websocket-route/path-prefix",
     summary: "WebSocket route paths live under the WebSocket namespace prefix.",

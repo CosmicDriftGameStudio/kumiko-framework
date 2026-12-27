@@ -170,10 +170,7 @@ function assertValidExtraRoute(route: ExtraRouteDefinition): void {
   // A `:param` segment is as broad as a wildcard, and the public matchers test
   // the bare request path: "/:seg/write" and "/api/:hook" both match /api/write.
   if (route.entry === ExtraRouteEntries.signature) {
-    const routePattern = honoPathToRegex(route.path);
-    const shadowedFrameworkPath = [...PUBLIC_API_PATHS, ...NON_PUBLIC_API_PATHS].find((path) =>
-      routePattern.test(path),
-    );
+    const shadowedFrameworkPath = frameworkPathShadowedBy(route.path);
     if (shadowedFrameworkPath !== undefined) {
       throw new Error(
         `[kumiko] extraRoutes: entry:"signature" route "${route.method} ${route.path}" must not ` +
@@ -183,6 +180,11 @@ function assertValidExtraRoute(route: ExtraRouteDefinition): void {
   }
   assertValidBinaryBody(route);
   assertValidRateLimits(route);
+}
+
+export function frameworkPathShadowedBy(routePath: string): string | undefined {
+  const routePattern = honoPathToRegex(routePath);
+  return [...PUBLIC_API_PATHS, ...NON_PUBLIC_API_PATHS].find((path) => routePattern.test(path));
 }
 
 function assertValidBinaryBody(route: ExtraRouteDefinition): void {
@@ -319,7 +321,7 @@ function isKnownExtraRouteEntry(entry: unknown): entry is ExtraRouteEntry {
 // Hono path pattern ("/api/foo/:bar", "/api/foo/*") → RegExp. Only the
 // subset extraRoutes actually uses (static segments, `:param`, trailing
 // `*`) — no inline `:param{regex}` constraints, no optional `:param?`.
-function honoPathToRegex(path: string): RegExp {
+export function honoPathToRegex(path: string): RegExp {
   const segments = path
     .split("/")
     .map((segment) => {

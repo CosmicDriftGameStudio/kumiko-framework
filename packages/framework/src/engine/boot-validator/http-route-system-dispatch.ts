@@ -8,12 +8,26 @@ export function validateHttpRouteSystemDispatch(
   writeQns: ReadonlySet<string>,
   queryQns: ReadonlyMap<string, unknown>,
 ): void {
-  for (const [key, route] of Object.entries(feature.httpRoutes)) {
-    for (const qn of route.systemDispatch?.allow ?? []) {
-      if (writeQns.has(qn) || queryQns.has(qn)) continue;
-      throw bootRuleError(DEFINITION_UI_EXTENSION_RULES.httpRouteSystemDispatchUnknownHandler, {
-        message: `[Feature ${feature.name}] httpRoute "${key}" allows system dispatch to "${qn}", which is no registered write or query handler.`,
-      });
+  const declarations = [
+    {
+      verb: "httpRoute",
+      routes: feature.httpRoutes,
+      rule: DEFINITION_UI_EXTENSION_RULES.httpRouteSystemDispatchUnknownHandler,
+    },
+    {
+      verb: "signatureRoute",
+      routes: feature.signatureRoutes,
+      rule: DEFINITION_UI_EXTENSION_RULES.signatureRouteSystemDispatchUnknownHandler,
+    },
+  ] as const;
+  for (const { verb, routes, rule } of declarations) {
+    for (const [key, route] of Object.entries(routes ?? {})) {
+      for (const qn of route.systemDispatch?.allow ?? []) {
+        if (writeQns.has(qn) || queryQns.has(qn)) continue;
+        throw bootRuleError(rule, {
+          message: `[Feature ${feature.name}] ${verb} "${key}" allows system dispatch to "${qn}", which is no registered write or query handler.`,
+        });
+      }
     }
   }
 }

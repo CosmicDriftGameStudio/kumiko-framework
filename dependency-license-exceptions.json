@@ -32,6 +32,14 @@
       "reason": "Eigene private Kumiko-Platform-Workspace-Packages. Analog zu @cosmicdriftgamestudio/*.",
       "reviewedBy": "Marc, 2026-05-12",
       "expires": "2030-05-12"
+    },
+    {
+      "package": "url-template",
+      "version": "2.0.8",
+      "license": "BSD",
+      "reason": "Transitive via googleapis-common (@googleapis/androidpublisher in @cosmicdrift/kumiko-gaming-payment, server only). The npm license field is the pre-SPDX 'BSD'; the shipped LICENSE file is the BSD license text (redistribution in source and binary form with the copyright notice), which is permissive.",
+      "reviewedBy": "Marc, 2026-12-28",
+      "expires": "2027-12-02"
     }
   ]
 }

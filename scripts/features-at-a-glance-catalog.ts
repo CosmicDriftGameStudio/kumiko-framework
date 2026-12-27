@@ -118,7 +118,10 @@ export const IMPORT_PATHS: Readonly<Record<string, string>> = {
   "document-designer": "@cosmicdrift/kumiko-document-designer",
   "metrics-system": "@cosmicdrift/kumiko-bundled-features/metrics",
   oauth: "@cosmicdrift/kumiko-oauth-server",
-  "ad-reward": "@cosmicdriftgamestudio/kumiko-ad-reward",
+  "ad-reward": "@cosmicdrift/kumiko-gaming-ads",
+  "game-grants": "@cosmicdrift/kumiko-gaming/grants",
+  "game-sanctions": "@cosmicdrift/kumiko-gaming/sanctions",
+  "game-social": "@cosmicdrift/kumiko-gaming/social",
   "document-ingest-provider-einvoice": "@cosmicdriftgamestudio/kumiko-document-ingest-provider-einvoice",
   "document-ingest-provider-liteparse":
     "@cosmicdriftgamestudio/kumiko-document-ingest-provider-liteparse",
@@ -126,11 +129,15 @@ export const IMPORT_PATHS: Readonly<Record<string, string>> = {
 
 /** Export names that neither a create-kumiko-app constructor nor `create<Name>Feature` gives. */
 export const EXPORT_NAMES: Readonly<Record<string, string>> = {
+  "ad-reward": "createAdReward",
   "letter-provider-letterxpress": "createLetterProviderLetterXpressFeature",
   oauth: "createOauthServerFeature",
   "metrics-system": "createSystemMetricsFeature",
   "ai-extract": "aiExtractFeature",
   "ai-triage": "aiTriageFeature",
+  "game-grants": "createGameGrants",
+  "game-sanctions": "createGameSanctions",
+  "game-social": "createGameSocial",
 };
 
 export const BUILT_IN: readonly BuiltInRow[] = [
@@ -199,6 +206,17 @@ export const GROUPS: readonly FeatureGroup[] = [
         features: ["auth-email-password", "auth-passkey", "auth-mfa"],
         extrasNote: "Mail server for mail code and reset",
         extras: ["mail"],
+      },
+      {
+        title: "Sign in with Apple and Google",
+        extrasNote: "Apple and Google developer accounts",
+        short: "native app sign-in and guest accounts",
+        link: "/en/samples/recipes-sign-in-apple-google/",
+        features: ["auth-external-identity"],
+        extras: [],
+        waivedExtras: {
+          mail: "`auth-email-password` is required for the accounts and session handling; signing in with Apple or Google sends no mail",
+        },
       },
       {
         title: "Users and profile page",
@@ -604,6 +622,74 @@ export const GROUPS: readonly FeatureGroup[] = [
       },
     ],
   },
+  {
+    title: "Games",
+    icon: "🎮",
+    rows: [
+      {
+        title: "One-time grants",
+        short: "gifts and purchases credited exactly once",
+        link: "/en/samples/recipes-game-purchases/",
+        features: ["game-grants"],
+        packagesNote:
+          "add the result's `.feature` to `features`; with Data export and erasure also add `gameGrantsUserDataFeature`",
+        extras: [],
+      },
+      {
+        title: "Sanctions",
+        short: "warnings, mutes and bans for players",
+        link: "/en/samples/recipes-game-community/",
+        features: ["game-sanctions"],
+        packagesNote:
+          "add the result's `.feature` to `features` and mount the features it guards through its `restrictWrites`; with Data export and erasure also add `gameSanctionsUserDataFeature`",
+        extras: [],
+      },
+      {
+        title: "Friends and reports",
+        short: "friends, blocking and reporting players",
+        link: "/en/samples/recipes-game-community/",
+        features: ["game-social"],
+        packagesNote:
+          "add the result's `.feature` to `features`; with Data export and erasure also add `gameSocialUserDataFeature`",
+        extras: [],
+      },
+      {
+        title: "Player names",
+        short: "name rules, word filter, look-alikes",
+        link: "/en/samples/recipes-game-community/",
+        features: [],
+        packagesNote: "`createNameRules` from `@cosmicdrift/kumiko-gaming/player-names` in your own schema and handler",
+        extras: [],
+      },
+      {
+        title: "Daily streaks",
+        short: "runs of days, with saves for missed ones",
+        link: "/en/samples/recipes-game-community/",
+        features: [],
+        packagesNote: "`advanceStreak` from `@cosmicdrift/kumiko-gaming/streaks` in your own handler",
+        extras: [],
+      },
+      {
+        title: "Rewarded ads",
+        short: "video ads, confirmed by the ad network",
+        link: "/en/samples/recipes-ad-reward/",
+        features: ["ad-reward"],
+        packagesNote:
+          "add the result's `.feature` to `features`; with Data export and erasure also add `adRewardUserDataFeature`",
+        extras: ["admob"],
+      },
+      {
+        title: "Store purchases",
+        short: "in-app purchases and refunds via both stores",
+        link: "/en/samples/recipes-game-purchases/",
+        features: [],
+        packagesNote:
+          "`createStorePurchaseServer` from `@cosmicdrift/kumiko-gaming-payment`; add its `.feature`, the `.feature` of `createGameGrants` from `@cosmicdrift/kumiko-gaming/grants` and the user and tenant features to `features`, and register your redeem handler with its `registerRedeem`",
+        extras: [],
+        extrasNote: "Apple and Google developer accounts",
+      },
+    ],
+  },
 ];
 
 export const ENTERPRISE: readonly EnterpriseRow[] = [
@@ -624,15 +710,6 @@ export const ENTERPRISE: readonly EnterpriseRow[] = [
     ui: "code only",
     features: ["document-ingest-provider-einvoice"],
     extras: [],
-  },
-  {
-    title: "Rewarded ads",
-    short: "rewarded video ads, confirmed by the ad network",
-    sentence: "Rewarded video ads, released only after the ad network confirmed them.",
-    link: "/en/enterprise/ad-reward/",
-    ui: "code only",
-    features: ["ad-reward"],
-    extras: ["admob"],
   },
 ];
 
@@ -668,6 +745,10 @@ export const NOT_SHOWN: Readonly<Record<string, NotShownReason>> = {
   "file-provider-s3": "variant or provider of a listed row",
   "file-provider-s3-env": "variant or provider of a listed row",
   "files-tenant-data": "GDPR companion of a listed feature",
+  "ad-reward-user-data": "GDPR companion of a listed feature",
+  "game-grants-user-data": "GDPR companion of a listed feature",
+  "game-sanctions-user-data": "GDPR companion of a listed feature",
+  "game-social-user-data": "GDPR companion of a listed feature",
   "handbook-knowledge": "variant or provider of a listed row",
   "inbound-provider-imap": "variant or provider of a listed row",
   "inbound-provider-inmemory": "variant or provider of a listed row",

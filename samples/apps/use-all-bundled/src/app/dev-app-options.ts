@@ -19,7 +19,7 @@ import {
   createNotesHistoryFeature,
   NOTES_HISTORY_FEATURE_NAME,
 } from "@cosmicdrift/kumiko-bundled-features/notes-history";
-import { createTagsFeature, TAGS_FEATURE_NAME } from "@cosmicdrift/kumiko-bundled-features/tags";
+import { TAGS_FEATURE_NAME } from "@cosmicdrift/kumiko-bundled-features/tags";
 import { createTemplateResolverApi } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { DATA_RIGHTS_MEMBER_ROW_ACTIONS } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import type { RunDevAppOptions } from "@cosmicdrift/kumiko-dev-server";
@@ -33,6 +33,7 @@ import {
   AUTH_COMPOSE_OPTIONS,
   BOOT_FEATURES,
   BUNDLED_JOIN_HOSTS,
+  createTagsRefusedToMuted,
   TAGS_NOTES_ROLES,
   VALIDATE_BOOT_OPTIONS,
 } from "../run-config";
@@ -63,7 +64,7 @@ export const devAppOptions = {
   // it stays out of APP_FEATURES. appScreensFeature places the user-profile screen.
   features: [
     ...BOOT_FEATURES.filter((feature) => !DEV_HOST_FEATURES.has(feature.name)),
-    createTagsFeature({ roles: TAGS_NOTES_ROLES, parents: DEV_JOIN_HOSTS }),
+    createTagsRefusedToMuted(DEV_JOIN_HOSTS),
     createNotesHistoryFeature({ roles: TAGS_NOTES_ROLES, parents: DEV_JOIN_HOSTS }),
     createFoldersFeature({ parents: DEV_JOIN_HOSTS }),
     appScreensFeature,

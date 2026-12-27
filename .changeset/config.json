@@ -28,7 +28,10 @@
       "@cosmicdrift/kumiko-ai-provider-anthropic",
       "@cosmicdrift/kumiko-ai-provider-openai-compat",
       "@cosmicdrift/kumiko-prompt-store",
-      "@cosmicdrift/kumiko-oauth-server"
+      "@cosmicdrift/kumiko-oauth-server",
+      "@cosmicdrift/kumiko-gaming",
+      "@cosmicdrift/kumiko-gaming-payment",
+      "@cosmicdrift/kumiko-gaming-ads"
     ]
   ],
   "linked": [],

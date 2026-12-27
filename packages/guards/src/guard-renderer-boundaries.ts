@@ -34,6 +34,9 @@
  *               sessionStorage, navigator., EventSource, fetch(
  *               (bare — unqualified), HTMLElement, createRoot
  *
+ * The sources of the game packages (GAME_PACKAGES) get import rules too: no `expo*` anywhere, and no
+ * `react` or `react-native*` in their `client/` folders.
+ *
  * __tests__ folders are excluded — tests mount in jsdom, that's expected.
  */
 
@@ -68,9 +71,12 @@ const SHARED_FORBIDDEN_IMPORTS = [
 // `native` runs in a bare React Native app: no Expo (the shell app owns it), no DOM libraries.
 // It may import `live` (the dispatcher is its network access); `src/web` is already covered by
 // FORBIDDEN_IMPORTS, type-only imports included.
-const NATIVE_FORBIDDEN_IMPORTS = [
+const EXPO_IMPORTS = [
   /(?:from|import) ["']expo(?:-[\w-]+)?(?:\/.*)?["']/,
   /(?:from|import) ["']@expo\/[^"']*["']/,
+];
+const NATIVE_FORBIDDEN_IMPORTS = [
+  ...EXPO_IMPORTS,
   /(?:from|import) ["']lucide-react(?:\/.*)?["']/,
   /(?:from|import) ["'](?:@radix-ui\/[\w-]+|radix-ui)(?:\/.*)?["']/,
 ];
@@ -79,6 +85,13 @@ const NATIVE_FORBIDDEN_IMPORTS = [
 const NATIVE_CORE_FORBIDDEN_IMPORTS = [
   /from ["'](?:\.\.?\/)+native-(?:ios|android)(?:\/.*)?["']/,
   /from ["']@cosmicdrift\/kumiko-renderer\/native-(?:ios|android)["']/,
+];
+
+// The app fills the device interfaces of the game packages, so their client flows stay plain TypeScript.
+const GAME_PACKAGES = ["gaming", "gaming-payment", "gaming-ads"] as const;
+const GAME_CLIENT_FORBIDDEN_IMPORTS = [
+  /(?:from|import) ["']react(?:-native(?:-[\w-]+)?)?(?:\/.*)?["']/,
+  /(?:from|import) ["']@react-native[\w-]*\/[^"']*["']/,
 ];
 
 // The per-platform bindings of the native layer's system controls.
@@ -257,27 +270,43 @@ function isImportRulesOnly(file: string): boolean {
   return IMPORT_RULES_ONLY_DIRS.some((dir) => rendererSrcSubdir(file, dir) !== "");
 }
 
+function findGameViolations(file: string, root: string): Violation[] {
+  const isClient = file.includes(`${path.sep}src${path.sep}client${path.sep}`);
+  const patterns = [...EXPO_IMPORTS, ...(isClient ? GAME_CLIENT_FORBIDDEN_IMPORTS : [])];
+  return fs
+    .readFileSync(file, "utf-8")
+    .split("\n")
+    .flatMap((line, index) => {
+      const excerpt = line.trim();
+      if (excerpt.startsWith("//") || excerpt.startsWith("*")) return [];
+      if (!patterns.some((pattern) => pattern.test(line))) return [];
+      const relativeFile = path.relative(root, file);
+      return [{ file: relativeFile, line: index + 1, rule: "forbidden-import", excerpt }];
+    });
+}
+
 export const check: RepoCheck = {
   name: "Renderer-Boundaries Guard",
-  hint: "@cosmicdrift/kumiko-renderer must not use DOM/browser/platform APIs. Browser code belongs in packages/renderer/src/web; src/native may not import Expo, DOM libraries or src/web.",
+  hint: "@cosmicdrift/kumiko-renderer must not use DOM/browser/platform APIs. Browser code belongs in packages/renderer/src/web; src/native may not import Expo, DOM libraries or src/web. The game packages may not import Expo, their client folders no react or react-native.",
   run(roots) {
     const frameworkRoots = roots.filter((r) => r.kind === "framework");
-    const scanDirs = frameworkRoots
-      .map((r) => path.join(r.absPath, "packages/renderer/src"))
-      .filter((p) => fs.existsSync(p));
-    if (scanDirs.length === 0) {
+    const existingSrcDirs = (packageName: string) =>
+      frameworkRoots
+        .map((r) => path.join(r.absPath, "packages", packageName, "src"))
+        .filter((p) => fs.existsSync(p));
+    const scanDirs = existingSrcDirs("renderer");
+    const gameDirs = GAME_PACKAGES.flatMap(existingSrcDirs);
+    if (scanDirs.length === 0 && gameDirs.length === 0) {
       return { violations: [], matchedFiles: 0, notApplicable: true };
     }
     const files = scanDirs.flatMap((dir) => walk(dir, UNSCANNED_TOP_LEVEL_DIRS));
     const root = frameworkRoots[0]?.absPath ?? process.cwd();
-    const violations = files.flatMap((file) =>
-      findViolations(file, root, isImportRulesOnly(file)).map((v) => ({
-        file: v.file,
-        line: v.line,
-        message: `[${v.rule}] ${v.excerpt}`,
-      })),
-    );
-    return { violations, matchedFiles: files.length, notApplicable: false };
+    const gameFiles = gameDirs.flatMap((dir) => walk(dir));
+    const violations = [
+      ...files.flatMap((file) => findViolations(file, root, isImportRulesOnly(file))),
+      ...gameFiles.flatMap((file) => findGameViolations(file, root)),
+    ].map((v) => ({ file: v.file, line: v.line, message: `[${v.rule}] ${v.excerpt}` }));
+    return { violations, matchedFiles: files.length + gameFiles.length, notApplicable: false };
   },
 };
 

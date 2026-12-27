@@ -12,6 +12,8 @@ const REDACTED_KEYS = [
   "accessToken",
   "refreshToken",
   "idToken",
+  "identityToken",
+  "nonce",
   "secret",
   "clientSecret",
   "apiKey",

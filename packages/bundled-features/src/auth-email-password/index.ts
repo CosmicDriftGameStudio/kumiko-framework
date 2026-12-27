@@ -19,6 +19,7 @@ export {
   verifyPassword,
   verifyToken,
 } from "../shared/index.ts";
+export { parseAuthUserRow } from "./auth-user-row.ts";
 export type {
   BootstrapConfigValue,
   BootstrapDeps,
@@ -46,6 +47,9 @@ export type {
 } from "./feature.ts";
 export { authEmailPasswordEnvSchema, createAuthEmailPasswordFeature } from "./feature.ts";
 export {
+  gateEnforceLockout,
+  gateResolveAuthUser,
+  gateVerifyPassword,
   sessionForVerifiedUser,
   type VerifiedUserLookup,
 } from "./handlers/login.write.ts";
@@ -81,6 +85,8 @@ export {
 } from "./web/auth-paths.ts";
 export {
   AUTH_EMAIL_PASSWORD_FEATURE,
+  AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES,
+  AUTH_LOCKOUT_DEFAULT_MAX_FAILED_ATTEMPTS,
   AuthErrors,
   AuthHandlers,
   AuthQueries,

@@ -119,6 +119,24 @@
       ],
       "@cosmicdrift/kumiko-oauth-server/*": [
         "./packages/oauth-server/src/*"
+      ],
+      "@cosmicdrift/kumiko-gaming": [
+        "./packages/gaming/src"
+      ],
+      "@cosmicdrift/kumiko-gaming/*": [
+        "./packages/gaming/src/*"
+      ],
+      "@cosmicdrift/kumiko-gaming-payment": [
+        "./packages/gaming-payment/src"
+      ],
+      "@cosmicdrift/kumiko-gaming-payment/*": [
+        "./packages/gaming-payment/src/*"
+      ],
+      "@cosmicdrift/kumiko-gaming-ads": [
+        "./packages/gaming-ads/src"
+      ],
+      "@cosmicdrift/kumiko-gaming-ads/*": [
+        "./packages/gaming-ads/src/*"
       ]
     },
     "types": [
@@ -215,6 +233,15 @@
     },
     {
       "path": "./packages/oauth-server"
+    },
+    {
+      "path": "./packages/gaming"
+    },
+    {
+      "path": "./packages/gaming-payment"
+    },
+    {
+      "path": "./packages/gaming-ads"
     },
     {
       "path": "./apps/puppeteer-service"

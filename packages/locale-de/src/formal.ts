@@ -1107,6 +1107,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail-foundation.test.no-recipient":
     "Ihr Konto hat keine E-Mail-Adresse. Tragen Sie eine ein und versuchen Sie es dann noch einmal.",
   "mail.footerNote.reasonMandatory": "Diese E-Mail betrifft Ihr Konto und kommt deshalb immer.",
+  "auth.externalIdentity.errors.invalidToken":
+    "Die Anmeldung hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+  "auth.externalIdentity.errors.lastSignInMethod":
+    "Das ist Ihr einziger Weg zur Anmeldung und kann deshalb nicht entfernt werden.",
+  "auth.externalIdentity.errors.originalSignInRequired":
+    "Um diese Verknüpfung zu entfernen, melden Sie sich neu so an, wie Sie sich vor dem Hinzufügen angemeldet haben.",
+  "auth.externalIdentity.errors.emailNotVerified":
+    "Bestätigen Sie zuerst Ihre E-Mail-Adresse, bevor Sie Apple oder Google hinzufügen.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

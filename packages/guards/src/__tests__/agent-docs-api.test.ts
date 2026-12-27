@@ -196,6 +196,14 @@ describe("agent docs feature index", () => {
       "  Import: no factory found in the package exports; requires",
     ],
     [
+      "names the factory that answers the feature as one of its fields",
+      mailFeature(
+        'function build() { return defineFeature("mail", () => {}); }',
+        "export function createMail() { return { feature: build() }; }",
+      ),
+      "call `createMail(…).feature`",
+    ],
+    [
       "imports a feature exported as a constant by its own name",
       mailFeature(
         'export const mailFeature = defineFeature("mail", () => {});',

@@ -1,16 +1,16 @@
 ---
 status: reference
-verified: 2026-11-17
-evidence: "packages/*/package.json (25 directories, none private); .changeset/config.json fixed group"
+verified: 2026-12-27
+evidence: "packages/*/package.json (28 directories, none private); .changeset/config.json fixed group"
 ---
 
 # Package set
 
-The framework repo holds 25 package directories, all released in one lockstep version
+The framework repo holds 28 package directories, all released in one lockstep version
 group (`.changeset/config.json`). The five former re-export shims are gone; this page lists
 where their code lives now.
 
-## Real packages (25)
+## Real packages (28)
 
 | Package | Purpose |
 | --- | --- |
@@ -39,6 +39,9 @@ where their code lives now.
 | `@cosmicdrift/kumiko-ai-provider-openai-compat` | Provider plugin for OpenAI-compatible chat completion APIs |
 | `@cosmicdrift/kumiko-prompt-store` | Versioned prompt templates with rollback and an active-version resolver |
 | `@cosmicdrift/kumiko-oauth-server` | OAuth 2.1 authorization server for MCP clients |
+| `@cosmicdrift/kumiko-gaming` | Game building blocks: one-time grants, player name filter, streaks, sanctions, friends, blocks and reports |
+| `@cosmicdrift/kumiko-gaming-payment` | Store purchases for games: Apple and Google receipt verification, refund notifications, client-side purchase flow |
+| `@cosmicdrift/kumiko-gaming-ads` | Rewarded video ads whose reward is granted only after AdMob server-side verification |
 
 ## Removed packages (5)
 

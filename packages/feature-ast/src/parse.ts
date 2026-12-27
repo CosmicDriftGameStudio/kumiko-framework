@@ -33,7 +33,6 @@ import { Project, SyntaxKind } from "ts-morph";
 import {
   type ExtractOutput,
   extractAuthClaims,
-  extractBootCheck,
   extractClaimKey,
   extractConfig,
   extractDefineEvent,
@@ -56,6 +55,7 @@ import {
   extractReferenceData,
   extractRelation,
   extractRequires,
+  extractRuntimeCheck,
   extractScreen,
   extractSecret,
   extractSecretNamespace,
@@ -498,7 +498,8 @@ function dispatchExtractor(
     case "storeTable":
       return extractStoreTable(call, sourceFile);
     case "bootCheck":
-      return extractBootCheck(call, sourceFile);
+    case "startCheck":
+      return extractRuntimeCheck(methodName, call, sourceFile);
     // Tree-Actions pattern
     case "treeActions":
       return extractTreeActions(call, sourceFile);

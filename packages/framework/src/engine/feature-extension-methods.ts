@@ -3,7 +3,7 @@ import type {
   RegistrarExtensionDef,
 } from "@cosmicdrift/kumiko-types/config";
 import type { ExtensionOptionsFor } from "@cosmicdrift/kumiko-types/extension-options-map";
-import type { BootCheckFn } from "@cosmicdrift/kumiko-types/feature";
+import type { BootCheckFn, StartCheckFn } from "@cosmicdrift/kumiko-types/feature";
 import type { NameOrRef } from "@cosmicdrift/kumiko-types/handlers";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
@@ -89,6 +89,9 @@ export function buildExtensionMethods(state: FeatureBuilderState, name: string) 
     },
     bootCheck(fn: BootCheckFn): void {
       state.bootChecks.push(fn);
+    },
+    startCheck(fn: StartCheckFn): void {
+      state.startChecks.push(fn);
     },
     referenceData(definition: {
       readonly entity: NameOrRef;

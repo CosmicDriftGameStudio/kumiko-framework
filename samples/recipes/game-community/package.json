@@ -1,0 +1,13 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-game-community",
+  "description": "Player names, friends, blocking, reporting, sanctions and daily streaks, wired together: a banned player may neither rename nor check in.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-gaming": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}
