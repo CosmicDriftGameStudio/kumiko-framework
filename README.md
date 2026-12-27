@@ -10,6 +10,31 @@ Kumiko is a TypeScript framework for business apps with a built-in AI assistant 
 
 No API key? [See it without a key](#see-it-without-a-key).
 
+<!-- features-at-a-glance:begin (generated, do not edit) -->
+
+## What's in the box
+
+Every app has screens from your schema for web, iOS and Android, tenant isolation, roles down to the field and a history of every change. 10 areas you can add, all MIT. Each links to its features in the docs.
+
+| Area | You get |
+| --- | --- |
+| [Sign-in and accounts](https://docs.kumiko.rocks/en/features-at-a-glance/#sign-in-and-accounts) | Password, passkeys, two-step verification, sessions, access tokens, OAuth for outside agents |
+| [Tenants and settings](https://docs.kumiko.rocks/en/features-at-a-glance/#tenants-and-settings) | Members and invitations, settings and encrypted secrets per tenant (one customer's space), tenant from the subdomain |
+| [Notifications, mail and letters](https://docs.kumiko.rocks/en/features-at-a-glance/#notifications-mail-and-letters) | One call to email, push, in-app and five chat channels; inbound mail; postal letters; editable templates |
+| [Files and documents](https://docs.kumiko.rocks/en/features-at-a-glance/#files-and-documents) | Uploads on S3, documents on records, contract drafts, signatures, page-by-page text from PDFs and scans with a reader you plug in |
+| [Data building blocks](https://docs.kumiko.rocks/en/features-at-a-glance/#data-building-blocks) | Custom fields, tags, folders, notes, form drafts, second-person approval, ledger, search |
+| [Operations](https://docs.kumiko.rocks/en/features-at-a-glance/#operations) | Admin area, background jobs with a run log, metrics, feature toggles, usage limits |
+| [Billing](https://docs.kumiko.rocks/en/features-at-a-glance/#billing) | Subscriptions with Stripe, Paddle or Mollie; plans that unlock features |
+| [Compliance and GDPR](https://docs.kumiko.rocks/en/features-at-a-glance/#compliance-and-gdpr) | Audit log screen, data export and erasure, retention rules, tenant deletion |
+| [Public pages and support](https://docs.kumiko.rocks/en/features-at-a-glance/#public-pages-and-support) | Pages a tenant edits, legal pages, branding, helpdesk |
+| [AI](https://docs.kumiko.rocks/en/features-at-a-glance/#ai) | Assistant in the app, pipelines with versioned prompts, MCP server |
+
+All 48 features, with what each needs besides Bun, Postgres and Redis: [Features at a glance](https://docs.kumiko.rocks/en/features-at-a-glance/). 3 more need [Enterprise](https://docs.kumiko.rocks/en/features-at-a-glance/#enterprise): OCR and layout parsing, e-invoices and rewarded ads.
+
+What Kumiko leaves to you: [Limits and non-goals](https://docs.kumiko.rocks/en/concepts/limits-and-non-goals/). Native iOS and Android screens: [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/).
+
+<!-- features-at-a-glance:end -->
+
 ## Start an app with an assistant
 
 You need [Bun](https://bun.sh/) 1.4.5 or newer, [Docker](https://www.docker.com/) for Postgres and Redis (ports 4173, 5432 and 6379 free) and a model that supports tool calling: Anthropic, OpenAI or another OpenAI-compatible service. The API key goes into a screen of your app. Kumiko itself costs nothing; you pay your model provider.
@@ -53,6 +78,23 @@ bun run demo
 ```
 
 Open `http://localhost:4190`, sign in as `admin@service-desk.test` / `service-desk-demo`, open a ticket, open the assistant and send `Close this ticket`. An approval card appears. After **Apply** the ticket is closed.
+
+## What it does
+
+Kumiko is more than the assistant. It is a framework for the whole business app in TypeScript, backend and UI. You describe the domain and get the pieces below, with the code in your own repo.
+
+You get, for free:
+
+- Tenant scoping: every entity is tenant-scoped by default.
+- An audit trail: every write appends to the event log, and you can run time-travel queries against it.
+- Auth and sessions with email/password, JWT and role-based access, down to single fields and rows.
+- Personal data encrypted per person, with GDPR export and erasure you switch on.
+- Bundled features for auth, mail, files, billing, jobs, delivery to email, push and chat channels, and more. `bun create kumiko-app` lets you pick the ones you need.
+- Realtime updates over SSE, delivered by the async event-dispatcher.
+- A schema-driven UI: lists, forms, record pages and dashboards declared with `r.screen`, custom screens where you need them.
+- Boot validation: an inconsistent declaration stops the app with a message that names the fix.
+- An assistant in the app that answers from your data and proposes changes for approval (the AI packages below). It can also prepare drafts in the background and rebuild a document template from a PDF.
+- Strict types throughout, without `any` or magic strings.
 
 ## Describe your data
 
@@ -182,23 +224,6 @@ This is a Kumiko app. Before you write code, read
 node_modules/@cosmicdrift/kumiko-framework/AGENTS.md and the files it names in agents/.
 Use only the APIs listed there.
 ```
-
-## What it does
-
-Kumiko is more than the assistant. It is a framework for the whole business app in TypeScript, backend and UI. You describe the domain and get the pieces below, with the code in your own repo.
-
-You get, for free:
-
-- Tenant scoping: every entity is tenant-scoped by default.
-- An audit trail: every write appends to the event log, and you can run time-travel queries against it.
-- Auth and sessions with email/password, JWT and role-based access, down to single fields and rows.
-- Personal data encrypted per person, with GDPR export and erasure built in.
-- Bundled features for auth, mail, files, billing, jobs, delivery to email, push and chat channels, and more. `bun create kumiko-app` lets you pick the ones you need.
-- Realtime updates over SSE, delivered by the async event-dispatcher.
-- A schema-driven UI: lists, forms, record pages and dashboards declared with `r.screen`, custom screens where you need them.
-- Boot validation: an inconsistent declaration stops the app with a message that names the fix.
-- An assistant in the app that answers from your data and proposes changes for approval (the AI packages above). It can also prepare drafts in the background and rebuild a document template from a PDF.
-- Strict types throughout, without `any` or magic strings.
 
 ## Work on the framework itself
 
