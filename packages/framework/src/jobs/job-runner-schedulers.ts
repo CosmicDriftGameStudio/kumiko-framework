@@ -81,6 +81,28 @@ export async function listJobSchedulerIds(queue: Queue): Promise<string[]> {
   return existingKeys;
 }
 
+const STAMP_LISTED_COMMAND = "kumikoStampListedScheduler";
+
+// A second runner may remove the scheduler (or stamp it) after our listing; a blind write would
+// leave a stamp nobody cleans up, or overwrite the newer one.
+export async function stampSchedulerIfStillListed(
+  queue: Queue,
+  schedulerId: string,
+  stampedAt: number,
+): Promise<void> {
+  const client = await queue.client;
+  client.defineCommand(STAMP_LISTED_COMMAND, {
+    numberOfKeys: 2,
+    lua: "if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return redis.call('HSETNX', KEYS[2], ARGV[1], ARGV[2]) end return 0",
+  });
+  await client.runCommand(STAMP_LISTED_COMMAND, [
+    queue.toKey("repeat"),
+    schedulerSeenKey(queue),
+    schedulerId,
+    stampedAt,
+  ]);
+}
+
 type OrphanSchedulerLog = {
   info(msg: string, data?: Record<string, unknown>): void;
   warn(msg: string, data?: Record<string, unknown>): void;
@@ -108,7 +130,7 @@ export async function removeOrphanJobSchedulers(
     for (const key of existingKeys) {
       if (expectedSchedulerIds.has(key)) continue;
       if (unseen === "stamp" && !(key in seenAt)) {
-        await client.hset(schedulerSeenKey(queue), { [key]: String(now) });
+        await stampSchedulerIfStillListed(queue, key, now);
         continue;
       }
       const isWithinGrace = key in seenAt && now - Number(seenAt[key]) < ORPHAN_SCHEDULER_GRACE_MS;

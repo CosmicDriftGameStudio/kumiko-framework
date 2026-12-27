@@ -14,6 +14,7 @@ import {
   claimSchedulerRecreate,
   removeRecreatedSchedulersBesideOtherFlag,
   schedulerRecreateLockKey,
+  stampSchedulerIfStillListed,
   upsertJobSchedulerRetryOnCollision,
 } from "../job-runner-schedulers.ts";
 import type { MaintenanceWindow } from "../maintenance-window.ts";
@@ -110,6 +111,33 @@ describe("orphans at the start of a runner", () => {
     await waitFor(async () => Number(await redis.hget(seenKey, kept)) > stale);
     await scene.start("other", { trigger: manual });
     expect(await schedulerKeys(queue)).toEqual([kept]);
+  });
+});
+
+describe("stampSchedulerIfStillListed", () => {
+  const now = 2_000_000;
+
+  test("writes no stamp for a scheduler that was removed after the listing", async () => {
+    const { queue, redis, seenKey, ...scene } = await openScene();
+    await scene.leaveScheduler(orphan);
+    await queue.removeJobScheduler(orphan);
+    await stampSchedulerIfStillListed(queue, orphan, now);
+    expect(await redis.hget(seenKey, orphan)).toBeNull();
+  });
+
+  test("stamps a listed scheduler that has none", async () => {
+    const { queue, redis, seenKey, ...scene } = await openScene();
+    await scene.leaveScheduler(orphan);
+    await stampSchedulerIfStillListed(queue, orphan, now);
+    expect(await redis.hget(seenKey, orphan)).toBe(String(now));
+  });
+
+  test("keeps the stamp another runner wrote first", async () => {
+    const { queue, redis, seenKey, ...scene } = await openScene();
+    await scene.leaveScheduler(orphan);
+    await redis.hset(seenKey, { [orphan]: "1000" });
+    await stampSchedulerIfStillListed(queue, orphan, now);
+    expect(await redis.hget(seenKey, orphan)).toBe("1000");
   });
 });
 
