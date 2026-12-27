@@ -18,6 +18,8 @@ export type ExtraId =
 
 export type Extra = {
   readonly label: string;
+  /** For the README table, where the label would wrap the row. */
+  readonly shortLabel?: string;
   /** Features whose presence in a row's dependency closure means the row needs this extra. */
   readonly impliedBy: readonly string[];
   /** Features through which an app connects this extra. */
@@ -28,19 +30,21 @@ export type Extra = {
 
 export const EXTRAS: Readonly<Record<ExtraId, Extra>> = {
   mail: { label: "Mail server", impliedBy: ["mail-foundation", "delivery"], connectedBy: ["mail-transport-smtp", "channel-email"] },
-  s3: { label: "S3 bucket", impliedBy: ["file-foundation", "files"], connectedBy: ["file-provider-s3"] },
-  pdf: { label: "PDF service (Puppeteer)", impliedBy: ["renderer-puppeteer-client"], connectedBy: ["renderer-puppeteer-client"] },
-  payment: { label: "Stripe, Paddle or Mollie account", impliedBy: ["billing-foundation"], connectedBy: ["subscription-stripe", "subscription-paddle", "subscription-mollie"] },
+  s3: { label: "S3 bucket", shortLabel: "S3", impliedBy: ["file-foundation", "files"], connectedBy: ["file-provider-s3"] },
+  pdf: { label: "PDF service (Puppeteer)", shortLabel: "PDF service", impliedBy: ["renderer-puppeteer-client"], connectedBy: ["renderer-puppeteer-client"] },
+  payment: { label: "Stripe, Paddle or Mollie account", shortLabel: "Payment provider", impliedBy: ["billing-foundation"], connectedBy: ["subscription-stripe", "subscription-paddle", "subscription-mollie"] },
   model: {
     label: "Model API key (Anthropic, OpenAI or compatible)",
+    shortLabel: "Model API key",
     impliedBy: ["ai-foundation"],
     connectedBy: ["ai-provider-anthropic", "ai-provider-openai-compat"],
   },
-  letters: { label: "LetterXpress account", impliedBy: ["letter-foundation"], connectedBy: ["letter-provider-letterxpress"] },
+  letters: { label: "LetterXpress account", shortLabel: "LetterXpress", impliedBy: ["letter-foundation"], connectedBy: ["letter-provider-letterxpress"] },
   imap: { label: "IMAP mailbox", impliedBy: ["inbound-mail-foundation"], connectedBy: ["inbound-provider-imap"] },
   push: { label: "Push keys", impliedBy: ["channel-push"], connectedBy: ["channel-push"] },
   chat: {
     label: "Chat webhook or bot token",
+    shortLabel: "Chat webhook",
     impliedBy: [
       "channel-discord",
       "channel-slack",
@@ -56,7 +60,7 @@ export const EXTRAS: Readonly<Record<ExtraId, Extra>> = {
     connectedNote:
       '`search: { provider: "meili-env" }` in `runProdApp`, plus the `meilisearch` dependency',
    },
-  admob: { label: "AdMob account", impliedBy: [], connectedBy: [] },
+  admob: { label: "AdMob account", shortLabel: "AdMob", impliedBy: [], connectedBy: [] },
 };
 
 export type BuiltInRow = {
@@ -89,7 +93,8 @@ export type FeatureRow = ListedRow & {
 
 export type FeatureGroup = {
   readonly title: string;
-  readonly summary: string;
+  /** Shown before the group title in the README table. */
+  readonly icon: string;
   readonly rows: readonly FeatureRow[];
 };
 
@@ -185,8 +190,7 @@ const BILLING_WITHOUT_PROVIDER_WAIVER =
 export const GROUPS: readonly FeatureGroup[] = [
   {
     title: "Sign-in and accounts",
-    summary:
-      "Password, passkeys, two-step verification, sessions, access tokens, OAuth for outside agents",
+    icon: "🔑",
     rows: [
       {
         title: "Sign-in",
@@ -232,8 +236,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Tenants and settings",
-    summary:
-      "Members and invitations, settings and encrypted secrets per tenant (one customer's space), tenant from the subdomain",
+    icon: "🏢",
     rows: [
       {
         title: "Tenants",
@@ -267,8 +270,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Notifications, mail and letters",
-    summary:
-      "One call to email, push, in-app and five chat channels; inbound mail; postal letters; editable templates",
+    icon: "✉️",
     rows: [
       {
         title: "Notifications",
@@ -317,8 +319,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Files and documents",
-    summary:
-      "Uploads on S3, documents on records, contract drafts, signatures, page-by-page text from PDFs and scans with a reader you plug in",
+    icon: "📄",
     rows: [
       {
         title: "File storage",
@@ -368,8 +369,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Data building blocks",
-    summary:
-      "Custom fields, tags, folders, notes, form drafts, second-person approval, ledger, search",
+    icon: "🧩",
     rows: [
       {
         title: "Custom fields",
@@ -433,7 +433,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Operations",
-    summary: "Admin area, background jobs with a run log, metrics, feature toggles, usage limits",
+    icon: "⚙️",
     rows: [
       {
         title: "Admin area",
@@ -488,7 +488,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Billing",
-    summary: "Subscriptions with Stripe, Paddle or Mollie; plans that unlock features",
+    icon: "💳",
     rows: [
       {
         title: "Subscriptions and plans",
@@ -501,7 +501,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Compliance and GDPR",
-    summary: "Audit log screen, data export and erasure, retention rules, tenant deletion",
+    icon: "🛡️",
     rows: [
       {
         title: "Audit log screen",
@@ -536,7 +536,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Public pages and support",
-    summary: "Pages a tenant edits, legal pages, branding, helpdesk",
+    icon: "🌐",
     rows: [
       {
         title: "Public pages",
@@ -563,7 +563,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "AI",
-    summary: "Assistant in the app, pipelines with versioned prompts, MCP server",
+    icon: "🤖",
     rows: [
       {
         title: "Assistant",

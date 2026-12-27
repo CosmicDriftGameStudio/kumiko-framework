@@ -84,27 +84,30 @@ function uiCell(repoRoot: string, row: FeatureRow): string {
   return webOnly ? `screens ${FOOTNOTE_MARK}` : "screens";
 }
 
-const SECTIONS: readonly {
+type Section = {
   readonly title: string;
-  readonly overviewCell: string;
+  /** Id of the group row on the page; the Enterprise rows link to their section instead. */
+  readonly anchor: string | undefined;
+  readonly icon: string;
   readonly rows: readonly (FeatureRow | EnterpriseRow)[];
-}[] = [
-  ...GROUPS.map(({ title, rows }) => ({
-    title,
-    // README and website link to these ids.
-    overviewCell: `<a id="${slugOfHeading(title)}"></a>**${title}**`,
-    rows,
-  })),
-  {
-    title: "With an Enterprise licence",
-    overviewCell: "**[With an Enterprise licence](#enterprise)**",
-    rows: ENTERPRISE,
-  },
+};
+
+const SECTIONS: readonly Section[] = [
+  ...GROUPS.map(({ title, icon, rows }) => ({ title, anchor: slugOfHeading(title), icon, rows })),
+  { title: "With an Enterprise licence", anchor: undefined, icon: "💼", rows: ENTERPRISE },
 ];
 
 function overviewTable(repoRoot: string): string {
   const rows = SECTIONS.flatMap((section) => [
-    [section.overviewCell, "", "", ""],
+    // README and website link to these ids.
+    [
+      section.anchor === undefined
+        ? `**[${section.title}](#enterprise)**`
+        : `<a id="${section.anchor}"></a>**${section.title}**`,
+      "",
+      "",
+      "",
+    ],
     ...section.rows.map((row) => [
       titleLink(row),
       row.short,
@@ -184,35 +187,58 @@ export function renderPage(repoRoot: string): string {
   return `${parts.join("\n\n")}\n`;
 }
 
-export function renderReadmeBlock(): string {
-  const enterpriseTitles = new Intl.ListFormat("en-GB").format(
-    // Lower-cases the first letter unless the title starts with an acronym.
-    ENTERPRISE.map(({ title }) =>
-      /^.\p{Lu}/u.test(title) ? title : title.charAt(0).toLowerCase() + title.slice(1),
+const README_UI: Readonly<Record<string, string>> = {
+  screens: "✓",
+  [`screens ${FOOTNOTE_MARK}`]: "✓ *",
+  parts: "parts",
+  "code only": "—",
+};
+
+// GitHub renders the README about 830px wide: a Markdown table has no cell that spans the
+// row, so a group title would widen the first column and wrap nearly every row.
+function readmeTable(repoRoot: string): string {
+  const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  const cells = (tag: string, values: readonly string[]) =>
+    `<tr>${values.map((value) => `<${tag}>${value}</${tag}>`).join("")}</tr>`;
+  const rows = SECTIONS.flatMap(({ title, anchor, icon, rows: features }) => [
+    // A heading is the only larger type GitHub keeps inside a table cell.
+    `<tr><td colspan="4"><h3>${icon} <a href="${PAGE_URL}#${anchor ?? "enterprise"}">${escape(title)}</a></h3></td></tr>`,
+    ...features.map((row) =>
+      cells("td", [
+        `<a href="${DOCS_ORIGIN}${row.link}">${escape(row.title)}</a>`,
+        escape(row.short),
+        README_UI[row.ui ?? uiCell(repoRoot, row)] ?? "",
+        escape(
+          row.extrasNote ??
+            (row.extras.map((id) => EXTRAS[id].shortLabel ?? EXTRAS[id].label).join(", ") || "—"),
+        ),
+      ]),
     ),
-  );
-  const rows = GROUPS.map((group) => [
-    `[${group.title}](${PAGE_URL}#${slugOfHeading(group.title)})`,
-    group.summary,
   ]);
+  // The width keeps the Extras column from taking the room the In short column needs.
+  const head = '<tr><th>Feature</th><th>In short</th><th>UI</th><th width="140">Extras</th></tr>';
+  return ["<table>", head, ...rows, "</table>"].join("\n");
+}
+
+export function renderReadmeBlock(repoRoot: string): string {
   return [
     README_BEGIN,
     "",
     "## What's in the box",
     "",
-    `Every app has ${EVERY_APP} and a history of every change. ${GROUPS.length} areas you can add, all MIT. Each links to its features in the docs.`,
+    `Every app has ${EVERY_APP} and a history of every change. On top you switch on any of these ${FEATURE_COUNT} features, all MIT. Every app runs on ${BASE}; "Extras" names only what a feature needs on top.`,
     "",
-    table(["Area", "You get"], rows),
+    "UI: ✓ = ready-made screens · parts = pieces for your own screens · — = you call it from code · \\* opens on the web in the native app.",
     "",
-    `All ${FEATURE_COUNT} features, with what each needs besides ${BASE}: [Features at a glance](${PAGE_URL}). ${ENTERPRISE.length} more need [Enterprise](${PAGE_URL}#enterprise): ${enterpriseTitles}.`,
+    readmeTable(repoRoot),
     "",
-    `What Kumiko leaves to you: [Limits and non-goals](${DOCS_ORIGIN}/en/concepts/limits-and-non-goals/). Native iOS and Android screens: [Native coverage](${DOCS_ORIGIN}/en/concepts/native-coverage/).`,
+    `Imports and packages for every row: [Features at a glance](${PAGE_URL}). What Kumiko leaves to you: [Limits and non-goals](${DOCS_ORIGIN}/en/concepts/limits-and-non-goals/). Native iOS and Android screens: [Native coverage](${DOCS_ORIGIN}/en/concepts/native-coverage/).`,
     "",
     README_END,
   ].join("\n");
 }
 
-export function replaceReadmeBlock(readme: string): string {
+export function replaceReadmeBlock(readme: string, repoRoot: string): string {
   const begin = readme.indexOf(README_BEGIN);
   const end = readme.indexOf(README_END);
   // A README without the markers has no block to keep current.
@@ -220,11 +246,11 @@ export function replaceReadmeBlock(readme: string): string {
   if (begin === -1 || end < begin) {
     throw new Error(`${README_PATH}: markers "${README_BEGIN}" … "${README_END}" are incomplete or out of order`);
   }
-  return readme.slice(0, begin) + renderReadmeBlock() + readme.slice(end + README_END.length);
+  return readme.slice(0, begin) + renderReadmeBlock(repoRoot) + readme.slice(end + README_END.length);
 }
 
 export function writeFeaturesAtAGlance(repoRoot: string): void {
   writeFileSync(join(repoRoot, PAGE_PATH), renderPage(repoRoot), "utf-8");
   const readmePath = join(repoRoot, README_PATH);
-  writeFileSync(readmePath, replaceReadmeBlock(readFileSync(readmePath, "utf-8")), "utf-8");
+  writeFileSync(readmePath, replaceReadmeBlock(readFileSync(readmePath, "utf-8"), repoRoot), "utf-8");
 }
