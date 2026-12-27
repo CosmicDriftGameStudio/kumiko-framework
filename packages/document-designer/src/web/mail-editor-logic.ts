@@ -28,6 +28,9 @@ export type MailEditorBodyProps = {
   readonly systemVersion: number | null;
   readonly fallbackLocale: string | null;
   readonly onLocaleChange: (locale: string) => void;
+  /** Refetches and keeps the editor mounted, so input typed meanwhile survives. */
+  readonly onSaved: () => Promise<void>;
+  /** Refetches and remounts, so the draft is read from the stored row again. */
   readonly onReload: () => Promise<void>;
   readonly onRefreshRow: () => Promise<void>;
 };

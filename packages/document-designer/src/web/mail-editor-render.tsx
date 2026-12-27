@@ -203,7 +203,9 @@ function renderSettings(
       />
       {renderPlaceholdersAndFiles(m)}
       <UsageSection slug={props.slug} />
+      {/* The history query only reloads on mount, and saving no longer remounts the editor. */}
       <VersionsSection
+        key={row?.version}
         rowId={row?.id ?? null}
         currentVersion={row?.version ?? 0}
         currentStatus={row?.status ?? "draft"}

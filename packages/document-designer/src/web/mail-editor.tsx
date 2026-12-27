@@ -7,7 +7,7 @@ import {
   useUserRoles,
 } from "@cosmicdrift/kumiko-renderer";
 import { LoadingState } from "@cosmicdrift/kumiko-renderer/web";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { DEFAULT_TEMPLATE_LOCALES } from "./constants.ts";
 import { defaultLocaleOf } from "./editor-locale.ts";
 import { MailEditorBody } from "./mail-editor-body.tsx";
@@ -56,6 +56,7 @@ function MailEditorData({
 }): ReactNode {
   const t = useTranslation();
   const [generation, setGeneration] = useState(0);
+  const held = useRef<{ readonly row: TemplateRowView | null } | null>(null);
   const list = useQuery<readonly TemplateRowSummary[]>(TemplateResolverQueries.list, {
     kind: "mail",
     locale,
@@ -67,19 +68,25 @@ function MailEditorData({
     { id: shown?.id ?? "" },
     { enabled: shown !== null },
   );
-  const row = stored.data !== null && stored.data.id === shown?.id ? stored.data : null;
-  // A changed row id keeps the previous row in `stored` until the new one arrives.
-  if (list.data === null || (shown !== null && row === null)) return <LoadingState />;
+  const fresh = stored.data !== null && stored.data.id === shown?.id ? stored.data : null;
+  // A new row id arrives in two answers (list, then row): keep the last one, null included, meanwhile.
+  if (list.data !== null && (shown === null || fresh !== null)) held.current = { row: fresh };
+  if (held.current === null) return <LoadingState />;
+  const { row } = held.current;
 
-  const reload = async (): Promise<void> => {
+  const refetchAll = async (): Promise<void> => {
     await Promise.all([list.refetch(), refreshOverview()]);
     await stored.refetch();
+  };
+  const reload = async (): Promise<void> => {
+    await refetchAll();
+    // The remounted editor reads its draft from the row, so it must not get the held one.
+    held.current = null;
     setGeneration((current) => current + 1);
   };
-  const rowLocales = overviewRow?.locales ?? [];
   return (
     <MailEditorBody
-      key={`${locale}|${generation}|${row?.id ?? "none"}`}
+      key={generation}
       slug={slug}
       locale={locale}
       locales={locales}
@@ -90,12 +97,11 @@ function MailEditorData({
       isSystemAdmin={isSystemAdmin}
       row={row}
       systemVersion={overviewRow?.systemVersion ?? null}
-      fallbackLocale={fallbackLocaleOf(locale, rowLocales)}
+      fallbackLocale={fallbackLocaleOf(locale, overviewRow?.locales ?? [])}
       onLocaleChange={onLocaleChange}
+      onSaved={refetchAll}
       onReload={reload}
-      onRefreshRow={async () => {
-        await stored.refetch();
-      }}
+      onRefreshRow={stored.refetch}
     />
   );
 }
@@ -107,7 +113,7 @@ export function MailEditor({ appLocales }: { readonly appLocales: readonly strin
   const slug = nav.searchParams["slug"] ?? "";
   const overview = useOverviewRows("mail", slug);
   const [picked, setPicked] = useState<string | null>(nav.searchParams["locale"] ?? null);
-  // Saving remounts the editor below, so the open state of the section lives here.
+  // The editor below remounts on reset, copy and language switch; the section stays open across that.
   const [moreOpen, setMoreOpen] = useState(false);
   if (!overview.loaded) return <LoadingState />;
   const overviewRow = overview.rows.find((candidate) => candidate.slug === slug) ?? null;
@@ -116,7 +122,7 @@ export function MailEditor({ appLocales }: { readonly appLocales: readonly strin
   const locales = [...new Set([...appLocales, ...rowLocales])];
   return (
     <MailEditorData
-      key={locale}
+      key={`${slug}|${locale}`}
       slug={slug}
       locale={locale}
       locales={locales}

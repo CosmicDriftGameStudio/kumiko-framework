@@ -13,7 +13,7 @@ import { useSettledValue } from "./use-settled-value.ts";
 import { useTestMail } from "./use-test-mail.ts";
 
 export function useMailUiState(row: MailEditorBodyProps["row"]) {
-  const [baseline] = useState(() => loadedMailOf(row));
+  const [baseline, setBaseline] = useState(() => loadedMailOf(row));
   const [draft, setDraft] = useState(baseline);
   const [settled, settle] = useSettledValue(baseline);
   const [creating, setCreating] = useState(false);
@@ -27,6 +27,7 @@ export function useMailUiState(row: MailEditorBodyProps["row"]) {
   const [prefixSubject, setPrefixSubject] = useState(true);
   return {
     baseline,
+    setBaseline,
     draft,
     setDraft,
     settled,

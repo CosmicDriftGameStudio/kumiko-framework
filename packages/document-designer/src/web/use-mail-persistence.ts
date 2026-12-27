@@ -12,6 +12,8 @@ export type SaveOutcome = "saved" | "saved-not-published" | "failed";
 export type MailPersistence = {
   readonly save: (draft: MailDraft, publish: boolean) => Promise<SaveOutcome>;
   readonly busy: boolean;
+  /** Row and version the last successful write produced. */
+  readonly written: UpsertResponse | null;
   readonly error: string | null;
   readonly clearError: () => void;
 };
@@ -30,6 +32,7 @@ export function useMailPersistence(args: {
   const upsertSystem = useMutation<UpsertResponse>(TemplateResolverHandlers.upsertSystem);
   const publishSystem = useMutation(TemplateResolverHandlers.publishSystem);
   const [error, setError] = useState<string | null>(null);
+  const [written, setWritten] = useState<UpsertResponse | null>(null);
 
   const save = async (draft: MailDraft, publish: boolean): Promise<SaveOutcome> => {
     setError(null);
@@ -50,6 +53,7 @@ export function useMailPersistence(args: {
       setError(errorTextWithFieldIssues(saved.error, t));
       return "failed";
     }
+    setWritten(saved.data);
     if (args.isSystemAdmin && publish) {
       const published = await publishSystem.mutate({ id: saved.data.id });
       if (!published.isSuccess) {
@@ -63,6 +67,7 @@ export function useMailPersistence(args: {
   return {
     save,
     busy: upsertTenant.pending || upsertSystem.pending || publishSystem.pending,
+    written,
     error,
     clearError: () => setError(null),
   };

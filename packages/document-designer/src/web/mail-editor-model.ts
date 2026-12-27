@@ -46,7 +46,12 @@ function mailActions(input: MailModelInput) {
     persistence.clearError();
   };
   const saveAndReload = async (publish: boolean): Promise<void> => {
-    if ((await persistence.save(draft, publish)) !== "failed") await props.onReload();
+    if ((await persistence.save(draft, publish)) === "failed") return;
+    // The captured draft, not the current one: edits typed while saving stay unsaved.
+    ui.setBaseline(draft);
+    ui.setResourceError(null);
+    ui.setResetError(null);
+    await props.onSaved();
   };
   const perform = (target: LeaveTarget): void => props.onLocaleChange(target.locale);
   const leave = (target: LeaveTarget): void => {
@@ -91,12 +96,14 @@ export function buildMailModel(input: MailModelInput) {
   const { props, t, ui, services, validation, locked } = input;
   const { row } = props;
   const busy = services.persistence.busy;
+  // Once the row exists, "creating" is over although the editor stayed mounted.
+  const creating = ui.creating && row === null;
   const { canSave, canPublish } = mailSaveFlags({
     locked,
     busy,
     validation,
     dirty: input.dirty,
-    creating: ui.creating,
+    creating,
     row,
   });
   const resources = parseLinkedResources(row?.linkedResources);
@@ -110,7 +117,7 @@ export function buildMailModel(input: MailModelInput) {
   const footer =
     locked || validation === null
       ? null
-      : footerMessage(t, validation, !input.dirty && !ui.creating && row?.status === "active");
+      : footerMessage(t, validation, !input.dirty && !creating && row?.status === "active");
 
   return {
     ui,

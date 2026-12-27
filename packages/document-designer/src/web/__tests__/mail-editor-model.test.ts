@@ -62,8 +62,8 @@ function harness(options: Options = {}) {
     locale: "en",
     row,
     onLocaleChange: (locale: string) => log.push(`locale:${locale}`),
-    onReload: async () => {
-      log.push("reload");
+    onSaved: async () => {
+      log.push("saved");
     },
     onRefreshRow: async () => {
       log.push("refresh");
@@ -79,6 +79,8 @@ function harness(options: Options = {}) {
     settle: (next: MailDraft) => settled.push(next),
     setDraft: (next: MailDraft) => log.push(`draft:${next.subject}`),
     setEditorEpoch: () => log.push("epoch"),
+    setBaseline: (next: MailDraft) => log.push(`baseline:${next.subject}`),
+    setResetError: () => {},
     setDialog: (dialog: unknown) => dialogs.push(dialog),
     setResourceError: (message: string | null) => resourceErrors.push(message),
   } as unknown as MailModelInput["ui"];
@@ -136,10 +138,10 @@ describe("buildMailModel actions", () => {
     expect(settled).toEqual([draft]);
   });
 
-  test("save reloads the template list unless the save failed", async () => {
+  test("save moves the baseline before reloading, unless the save failed", async () => {
     const ok = harness();
     await ok.model.saveAndReload(true);
-    expect(ok.log).toEqual(["save:true", "reload"]);
+    expect(ok.log).toEqual(["save:true", "baseline:Hello", "saved"]);
 
     const failed = harness({ saveResult: "failed" });
     await failed.model.saveAndReload(false);
