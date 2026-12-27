@@ -15,6 +15,20 @@ export function useMailEditorState(props: MailEditorBodyProps, t: Translate) {
   const [picked, setPicked] = useState<PickedValues | null>(null);
   const services = useMailServices(props);
 
+  // The server sanitizes the body on write; an untouched body follows the row holding that write.
+  const [seenRow, setSeenRow] = useState(row);
+  if (row !== seenRow) {
+    setSeenRow(row);
+    const { written } = services.persistence;
+    if (row !== null && row.id === written?.id && row.version >= written.version) {
+      const sent = ui.baseline.body;
+      ui.setBaseline((current) => ({ ...current, body: row.content }));
+      ui.setDraft((current) =>
+        current.body === sent ? { ...current, body: row.content } : current,
+      );
+    }
+  }
+
   const locked = row === null && !ui.creating;
   const variableSchema = parseJsonRecord(row?.variableSchema);
   const validation = useQuery<MailValidation>(TemplateResolverQueries.validate, {

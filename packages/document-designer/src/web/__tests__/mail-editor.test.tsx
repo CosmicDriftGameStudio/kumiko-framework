@@ -18,11 +18,15 @@ import {
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import { type Dispatcher, formatMoney } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
+import {
+  createMockDispatcher,
+  createStubNav,
+  type MockDispatcherOptions,
+} from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { TENANT_CURRENCY_CONFIG_KEY } from "@cosmicdrift/kumiko-types/fields";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
 import { documentDesignerClient } from "../client-plugin.tsx";
 import { TENANT_MAIL_SENDING_SCREEN_ID } from "../constants.ts";
 import { MailEditor } from "../mail-editor.tsx";
@@ -181,7 +185,7 @@ function fakeDispatcher(
   return createMockDispatcher({
     write: async (type: string, payload: unknown) => {
       calls.push({ type, payload });
-      return { isSuccess: true, data: { id: "t-1" } };
+      return { isSuccess: true, data: { id: "t-1", version: 4 } };
     },
     batch: async () => ({ isSuccess: true, results: [] }),
     query: async (type: string, payload: unknown) => {
@@ -197,26 +201,129 @@ function fakeDispatcher(
   });
 }
 
-function withTenantTransportUsage(base: Dispatcher): Dispatcher {
+// The base dispatcher with single calls answered differently.
+function dispatcherOver(
+  base: Dispatcher,
+  over: Pick<MockDispatcherOptions, "query" | "write">,
+): Dispatcher {
   return createMockDispatcher({
+    query: over.query ?? ((type, payload, opts) => base.query(type, payload, opts)),
+    write: over.write ?? ((type, payload, opts) => base.write(type, payload, opts)),
+    batch: (commands, opts) => base.batch(commands, opts),
+  });
+}
+
+// Stores what was written and holds the reload after a save until the test releases it.
+function withHeldReload(calls: Call[]): { dispatcher: Dispatcher; release: () => void } {
+  const base = fakeDispatcher("active", calls);
+  let written: Readonly<Record<string, string>> | null = null;
+  const { held, release } = heldPromise();
+  const dispatcher = dispatcherOver(base, {
+    query: async (type, payload, opts) => {
+      if (type !== "template-resolver:query:find-by-id" || written === null) {
+        return base.query(type, payload, opts);
+      }
+      await held;
+      return { isSuccess: true, data: { ...storedRow("draft", written), version: 5 } };
+    },
+    write: (type, payload, opts) => {
+      written = (payload as { meta: Readonly<Record<string, string>> }).meta;
+      return base.write(type, payload, opts);
+    },
+  });
+  return { dispatcher, release };
+}
+
+type FakeRow = ReturnType<typeof storedRow>;
+
+// A server whose shown row can change: `writes` maps a write type to the row shown afterwards.
+function withRows(
+  calls: Call[],
+  first: FakeRow | null,
+  writes: Readonly<Record<string, FakeRow>>,
+  options: { held?: Promise<void>; refused?: string; validation?: ValidationAnswer } = {},
+): Dispatcher {
+  const base = fakeDispatcher("draft", calls, options.validation);
+  let row = first;
+  return dispatcherOver(base, {
+    query: async (type, payload, opts) => {
+      if (type === "template-resolver:query:list") {
+        const asked = (payload as { locale: string }).locale;
+        return {
+          isSuccess: true,
+          data: row === null || row["locale"] !== asked ? [] : [row],
+        };
+      }
+      if (type !== "template-resolver:query:find-by-id") return base.query(type, payload, opts);
+      const answer = row;
+      if (answer !== first) await options.held;
+      return { isSuccess: true, data: answer };
+    },
+    write: async (type, payload, opts) => {
+      const result = await base.write(type, payload, opts);
+      if (type === options.refused) {
+        return {
+          isSuccess: false,
+          error: { code: "nope", httpStatus: 400, i18nKey: "x", message: "Refused" },
+        };
+      }
+      const next = writes[type];
+      if (next === undefined) return result;
+      row = next;
+      return { isSuccess: true, data: { id: next["id"], version: next["version"] } };
+    },
+  });
+}
+
+function rowOf(id: string, sender: string, extra: Readonly<Record<string, unknown>> = {}): FakeRow {
+  return { ...storedRow("draft", { ...STORED_META, senderName: sender }), id, ...extra };
+}
+
+const UPSERT = "template-resolver:write:upsert-tenant";
+const SEND_TEST = "template-resolver:write:send-test";
+const writesOf = (calls: Call[], type: string): number =>
+  calls.filter((call) => call.type === type).length;
+const isDisabled = (testId: string): boolean => screen.getByTestId(testId).hasAttribute("disabled");
+
+function heldPromise(): { held: Promise<void>; release: () => void } {
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
+}
+
+async function typeSenderAndSave(value: string): Promise<HTMLElement> {
+  fireEvent.change(await screen.findByTestId("mail-sender"), { target: { value } });
+  const save = screen.getByTestId("document-designer-save");
+  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(save);
+  return save;
+}
+
+// The origin bar leaves "Active since" once the reloaded draft row has arrived.
+async function finishReload(release: () => void): Promise<void> {
+  expect(textOf("mail-origin-bar")).toContain("Active since");
+  release();
+  await waitFor(() => expect(textOf("mail-origin-bar")).not.toContain("Active since"));
+}
+
+const senderValue = (): string | null => screen.getByTestId("mail-sender").getAttribute("value");
+
+function withTenantTransportUsage(base: Dispatcher): Dispatcher {
+  const usedBy = [{ feature: "billing", notification: "invoice-issued", tenantTransport: true }];
+  return dispatcherOver(base, {
     query: async (type, payload, opts) =>
       type === "template-resolver:query:usage"
-        ? {
-            isSuccess: true,
-            data: {
-              usedBy: [
-                { feature: "billing", notification: "invoice-issued", tenantTransport: true },
-              ],
-            },
-          }
+        ? { isSuccess: true, data: { usedBy } }
         : base.query(type, payload, opts),
-    write: (type, payload, opts) => base.write(type, payload, opts),
-    batch: (commands, opts) => base.batch(commands, opts),
   });
 }
 
 // Only the screen list matters to the sender hint's link check.
 const FILES_FEATURE = { featureName: "files", screens: [] } as unknown as FeatureSchema;
+
+const AUDIT_FEATURE = { featureName: "audit", screens: [] } as unknown as FeatureSchema;
 
 const MAIL_SENDING_FEATURE = {
   name: "mail-foundation",
@@ -233,6 +340,7 @@ const OCCASION_TRANSLATIONS = {
   en: { "billing:notify.invoice-issued.when": "Goes out when an invoice is issued." },
 };
 const APP_LOCALES = ["de", "en"] as const;
+const englishNav: NavApi = { ...nav, searchParams: { ...nav.searchParams, locale: "en" } };
 
 function renderEditor(
   dispatcher: Dispatcher,
@@ -264,13 +372,95 @@ async function openPreview(): Promise<void> {
   await screen.findByTestId("mail-preview-iframe");
 }
 
-async function makeDirty(): Promise<void> {
-  fireEvent.click(await screen.findByTestId("combobox-mail-category"));
-  const marketing = (await screen.findAllByText("Marketing")).find(
+async function chooseOption(select: HTMLElement, label: string): Promise<void> {
+  fireEvent.click(select);
+  const option = (await screen.findAllByText(label)).find(
     (node) => node.closest("[role=option], [cmdk-item]") !== null,
   );
-  if (marketing === undefined) throw new Error("category option not found");
-  fireEvent.click(marketing);
+  if (option === undefined) throw new Error(`option ${label} not found`);
+  fireEvent.click(option);
+}
+
+async function makeDirty(): Promise<void> {
+  await chooseOption(await screen.findByTestId("combobox-mail-category"), "Marketing");
+}
+
+const textOf = (testId: string): string => screen.getByTestId(testId).textContent ?? "";
+
+function changeField(testId: string, value: string): void {
+  fireEvent.change(screen.getByTestId(testId), { target: { value } });
+}
+
+async function clickWhenEnabled(testId = "document-designer-save"): Promise<void> {
+  await waitFor(() => expect(isDisabled(testId)).toBe(false));
+  fireEvent.click(screen.getByTestId(testId));
+}
+
+async function writtenPayload(calls: Call[], type = UPSERT): Promise<unknown> {
+  await waitFor(() => expect(writesOf(calls, type)).toBeGreaterThan(0));
+  return calls.find((call) => call.type === type)?.payload;
+}
+
+async function confirmDialog(openTestId: string, confirm: string): Promise<void> {
+  fireEvent.click(await screen.findByTestId(openTestId));
+  fireEvent.click(await screen.findByRole("button", { name: confirm }));
+}
+
+function openMore(): HTMLDetailsElement {
+  const more = screen.getByTestId("mail-more") as HTMLDetailsElement;
+  const summary = more.querySelector("summary");
+  if (summary === null) throw new Error("summary not found");
+  fireEvent.click(summary);
+  return more;
+}
+
+// A record picker that offers one button, which picks the given values.
+function withPicker(values: Record<string, unknown>): (children: ReactNode) => ReactNode {
+  return (children) => (
+    <PreviewRecordPickerProvider
+      value={{
+        label: "Pick invoice",
+        renderPicker: ({ onPick }) => (
+          <button type="button" data-testid="fake-pick" onClick={() => onPick(values)}>
+            pick
+          </button>
+        ),
+      }}
+    >
+      {children}
+    </PreviewRecordPickerProvider>
+  );
+}
+
+async function pickRecord(): Promise<void> {
+  fireEvent.click(await screen.findByTestId("mail-record-picker-open"));
+  fireEvent.click(await screen.findByTestId("fake-pick"));
+}
+
+const previewCallsOf = (calls: Call[]): Call[] =>
+  calls.filter((call) => call.type === "template-resolver:query:preview");
+
+async function leaveQuestionsDuring(run: (asked: string[]) => Promise<void>): Promise<void> {
+  const asked: string[] = [];
+  const stop = setLeaveConfirmer(() => asked.push("asked"));
+  try {
+    await run(asked);
+  } finally {
+    stop();
+  }
+}
+
+// Stands for the browser history: the same mounted editor gets another slug.
+function HistoryBack(props: { readonly slug: string; readonly children: ReactNode }): ReactNode {
+  const [slug, setSlug] = useState(SLUG);
+  return (
+    <NavProvider value={{ ...nav, searchParams: { ...nav.searchParams, slug } }}>
+      <button type="button" data-testid="history-back" onClick={() => setSlug(props.slug)}>
+        back
+      </button>
+      {props.children}
+    </NavProvider>
+  );
 }
 
 async function chooseEnglish(): Promise<void> {
@@ -284,13 +474,12 @@ afterEach(cleanup);
 
 describe("MailEditor", () => {
   test("a language without a version shows an empty state and no editor, subject or raw parser text", async () => {
-    const englishNav: NavApi = { ...nav, searchParams: { ...nav.searchParams, locale: "en" } };
     renderEditor(fakeDispatcher("draft", []), undefined, englishNav);
     const canvas = await screen.findByTestId("mail-missing-locale");
     expect(canvas.textContent).toContain(
       "There is no version for English yet. Recipients with language en get the German version.",
     );
-    expect(screen.getByTestId("mail-copy-locale").textContent).toBe("Copy from German");
+    expect(textOf("mail-copy-locale")).toBe("Copy from German");
     screen.getByTestId("mail-create-blank");
     expect(screen.queryByTestId("mail-subject")).toBeNull();
     expect(screen.queryByTestId("mail-meta-preview-text")).toBeNull();
@@ -331,26 +520,16 @@ describe("MailEditor", () => {
     renderEditor(fakeDispatcher("draft", []));
     const row = await screen.findByTestId("mail-placeholder-dueDate");
     expect(row.getAttribute("data-bad")).toBe("true");
-    expect(screen.getByTestId("document-designer-publish").hasAttribute("disabled")).toBe(true);
-    await waitFor(() =>
-      expect(screen.getByTestId("mail-editor-footer-message").textContent).toContain("Due date"),
-    );
+    expect(isDisabled("document-designer-publish")).toBe(true);
+    await waitFor(() => expect(textOf("mail-editor-footer-message")).toContain("Due date"));
   });
 
   test("saving writes a draft with the overview title and document content", async () => {
     const calls: Call[] = [];
     renderEditor(fakeDispatcher("draft", calls));
     await makeDirty();
-    const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:upsert-tenant")).toBe(
-        true,
-      ),
-    );
-    const upsert = calls.find((call) => call.type === "template-resolver:write:upsert-tenant");
-    expect(upsert?.payload).toMatchObject({
+    await clickWhenEnabled();
+    expect(await writtenPayload(calls)).toMatchObject({
       slug: SLUG,
       kind: "mail",
       locale: "de",
@@ -371,56 +550,253 @@ describe("MailEditor", () => {
     await screen.findByTestId("mail-preview-iframe");
     screen.getByTestId("mail-test-send");
     const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    expect(screen.getByTestId("document-designer-editor-origin").textContent).not.toBe("");
+    await waitFor(() => expect(isDisabled("document-designer-save")).toBe(false));
+    expect(textOf("document-designer-editor-origin")).not.toBe("");
     fireEvent.click(save);
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:upsert-tenant")).toBe(
-        true,
-      ),
-    );
+    await writtenPayload(calls);
   });
 
-  test("the mail says when it goes out and more settings stay open across a save", async () => {
-    renderEditor(fakeDispatcher("draft", []));
+  test("saving keeps the editor mounted and more settings open", async () => {
+    const { dispatcher, release } = withHeldReload([]);
+    renderEditor(dispatcher);
     expect((await screen.findByTestId("mail-occasion")).textContent).toBe(
       "Goes out when an invoice is issued.",
     );
-    const more = (): HTMLDetailsElement => screen.getByTestId("mail-more") as HTMLDetailsElement;
+    const more = screen.getByTestId("mail-more") as HTMLDetailsElement;
     const styleSelect = await screen.findByTestId("combobox-mail-body-paragraph-style");
-    expect(more().contains(styleSelect)).toBe(true);
-    const summary = more().querySelector("summary");
-    if (summary === null) throw new Error("summary not found");
-    fireEvent.click(summary);
-    await waitFor(() => expect(more().open).toBe(true));
+    expect(more.contains(styleSelect)).toBe(true);
     const before = screen.getByTestId("mail-editor-center");
-    await makeDirty();
-    const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(save);
-    await waitFor(() => expect(screen.getByTestId("mail-editor-center")).not.toBe(before));
-    expect(more().open).toBe(true);
+    await typeSenderAndSave("Nordlicht");
+    openMore();
+    await waitFor(() => expect(more.open).toBe(true));
+    await finishReload(release);
+    expect(screen.getByTestId("mail-editor-center")).toBe(before);
+    expect(screen.getByTestId("mail-more")).toBe(more);
+    expect(more.open).toBe(true);
+  });
+
+  test("text typed while a save is reloading stays and counts as unsaved", async () => {
+    const { dispatcher, release } = withHeldReload([]);
+    renderEditor(dispatcher);
+    await typeSenderAndSave("Nordlicht");
+    await waitFor(() => expect(isDisabled("document-designer-save")).toBe(true));
+    changeField("mail-sender", "Nordlicht Immobilien");
+    await finishReload(release);
+    expect(senderValue()).toBe("Nordlicht Immobilien");
+    await waitFor(() => expect(isDisabled("document-designer-save")).toBe(false));
+  });
+
+  test("after a save nothing is unsaved and discarding returns to the saved state", async () => {
+    const { dispatcher, release } = withHeldReload([]);
+    renderEditor(dispatcher);
+    await typeSenderAndSave("Nordlicht");
+    await waitFor(() => expect(isDisabled("document-designer-save")).toBe(true));
+    await finishReload(release);
+    expect(isDisabled("document-designer-save")).toBe(true);
+    changeField("mail-sender", "Other");
+    fireEvent.click(screen.getByTestId("document-designer-discard"));
+    fireEvent.click(await screen.findByTestId("mail-discard-dialog-confirm"));
+    await waitFor(() => expect(senderValue()).toBe("Nordlicht"));
+  });
+
+  test("the version history is loaded again after a save", async () => {
+    const calls: Call[] = [];
+    const { dispatcher, release } = withHeldReload(calls);
+    renderEditor(dispatcher, (editor) => (
+      <AppFeaturesProvider features={[AUDIT_FEATURE]}>{editor}</AppFeaturesProvider>
+    ));
+    const historyLoads = (): number =>
+      calls.filter((call) => call.type === "audit:query:list").length;
+    await screen.findByTestId("mail-editor-versions");
+    await waitFor(() => expect(historyLoads()).toBe(1));
+    await typeSenderAndSave("Nordlicht");
+    release();
+    await waitFor(() => expect(historyLoads()).toBe(2));
+  });
+
+  test("the first save over a system template keeps the editor and saves again into the new row", async () => {
+    const calls: Call[] = [];
+    const { held, release } = heldPromise();
+    const system = rowOf("s-1", "System", { scope: "system", status: "active" });
+    renderEditor(withRows(calls, system, { [UPSERT]: rowOf("t-1", "Nordlicht") }, { held }));
+    const before = await screen.findByTestId("mail-editor-center");
+    const more = openMore();
+    await typeSenderAndSave("Nordlicht");
+    await waitFor(() => expect(writesOf(calls, UPSERT)).toBe(1));
+    changeField("mail-sender", "Nordlicht Immobilien");
+    await clickWhenEnabled();
+    await waitFor(() => expect(writesOf(calls, UPSERT)).toBe(2));
+    const [one, two] = calls.filter((call) => call.type === UPSERT);
+    const key = { slug: SLUG, kind: "mail", locale: "de" };
+    expect(one?.payload).toMatchObject(key);
+    expect(two?.payload).toMatchObject(key);
+    expect(screen.getByTestId("mail-editor-center")).toBe(before);
+    release();
+    await waitFor(() => expect(textOf("mail-origin-bar")).toContain("Not published"));
+    expect(screen.getByTestId("mail-editor-center")).toBe(before);
+    expect(more.open).toBe(true);
+    expect(senderValue()).toBe("Nordlicht Immobilien");
+  });
+
+  test("a late reload of the first save does not overwrite the second one", async () => {
+    const calls: Call[] = [];
+    const firstRow = heldPromise();
+    const secondList = heldPromise();
+    const base = fakeDispatcher("draft", calls);
+    let writes = 0;
+    let rowReads = 0;
+    const storedAfter = (count: number): FakeRow =>
+      rowOf("t-1", "Mandant", {
+        version: 4 + count,
+        content: ["<p>Hallo</p>", "<p>Eins</p>", "<p>Zwei</p>"][count],
+      });
+    const dispatcher = dispatcherOver(base, {
+      query: async (type, payload, opts) => {
+        if (type === "template-resolver:query:list" && writes === 2) await secondList.held;
+        if (type !== "template-resolver:query:find-by-id") return base.query(type, payload, opts);
+        const data = storedAfter(writes);
+        rowReads += 1;
+        if (rowReads === 2) await firstRow.held;
+        return { isSuccess: true, data };
+      },
+      write: async (type, payload, opts) => {
+        await base.write(type, payload, opts);
+        writes += 1;
+        return { isSuccess: true, data: { id: "t-1", version: 4 + writes } };
+      },
+    });
+    renderEditor(dispatcher);
+    await typeSenderAndSave("Eins");
+    await waitFor(() => expect(rowReads).toBe(2));
+    await typeSenderAndSave("Zwei");
+    await waitFor(() => expect(writes).toBe(2));
+    firstRow.release();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(textOf("mail-content")).not.toContain("Eins");
+    secondList.release();
+    await waitFor(() => expect(textOf("mail-content")).toContain("Zwei"));
+    expect(senderValue()).toBe("Zwei");
+  });
+
+  test("switching to another template loads and saves that template's text", async () => {
+    const calls: Call[] = [];
+    const otherSlug = "billing:notify:reminder";
+    const rows = [
+      rowOf("t-1", "Mandant"),
+      rowOf("t-2", "Mahnwesen", { slug: otherSlug, content: "<p>Mahnung</p>" }),
+    ];
+    const base = fakeDispatcher("draft", calls);
+    const dispatcher = dispatcherOver(base, {
+      query: async (type, payload, opts) => {
+        // Both templates are in the overview, so the shown language stays the same across the switch.
+        if (type === "template-resolver:query:overview") {
+          const listed = [
+            overviewRow,
+            { ...overviewRow, id: `mail|${otherSlug}`, slug: otherSlug },
+          ];
+          return { isSuccess: true, data: { rows: listed, nextCursor: null, total: 2 } };
+        }
+        if (type === "template-resolver:query:list") return { isSuccess: true, data: rows };
+        if (type !== "template-resolver:query:find-by-id") return base.query(type, payload, opts);
+        const { id } = payload as { id: string };
+        return { isSuccess: true, data: rows.find((row) => row["id"] === id) };
+      },
+    });
+    renderEditor(dispatcher, (children) => <HistoryBack slug={otherSlug}>{children}</HistoryBack>);
+    await waitFor(() => expect(senderValue()).toBe("Mandant"));
+    fireEvent.click(screen.getByTestId("history-back"));
+    await waitFor(() => expect(senderValue()).toBe("Mahnwesen"));
+    expect(textOf("mail-content")).toContain("Mahnung");
+    await typeSenderAndSave("Buchhaltung");
+    expect(await writtenPayload(calls)).toMatchObject({
+      slug: otherSlug,
+      content: "<p>Mahnung</p>",
+      meta: { senderName: "Buchhaltung" },
+    });
+  });
+
+  test("the first save of a new language keeps the editor and leaves nothing unsaved", async () => {
+    const created = rowOf("t-en", "Nordlicht", { locale: "en" });
+    renderEditor(withRows([], null, { [UPSERT]: created }), undefined, englishNav);
+    fireEvent.click(await screen.findByTestId("mail-create-blank"));
+    const before = screen.getByTestId("mail-editor-center");
+    await typeSenderAndSave("Nordlicht");
+    await waitFor(() => expect(textOf("mail-origin-bar")).toContain("Not published"));
+    expect(screen.getByTestId("mail-editor-center")).toBe(before);
+    expect(isDisabled("document-designer-save")).toBe(true);
+  });
+
+  test("resetting to the system template remounts with the system row", async () => {
+    const system = rowOf("s-1", "System", { scope: "system", status: "active" });
+    renderEditor(
+      withRows([], rowOf("t-1", "Mandant"), { "template-resolver:write:reset-to-system": system }),
+    );
+    const before = await screen.findByTestId("mail-editor-center");
+    await confirmDialog("document-designer-reset-open", "Reset");
+    await waitFor(() => expect(senderValue()).toBe("System"));
+    expect(screen.getByTestId("mail-editor-center")).not.toBe(before);
+  });
+
+  test("copying another language mounts the editor with the copied row", async () => {
+    const copied = rowOf("t-en", "Kopie", { locale: "en" });
+    renderEditor(
+      withRows([], null, { "template-resolver:write:copy-locale": copied }),
+      undefined,
+      englishNav,
+    );
+    fireEvent.click(await screen.findByTestId("mail-copy-locale"));
+    await waitFor(() => expect(senderValue()).toBe("Kopie"));
+  });
+
+  test("publishing shows the published state without remounting", async () => {
+    const published = rowOf("t-1", "Mandant", { status: "active" });
+    renderEditor(
+      withRows(
+        [],
+        rowOf("t-1", "Mandant"),
+        { [UPSERT]: published },
+        { validation: { ...validation, canPublish: true } },
+      ),
+    );
+    const before = await screen.findByTestId("mail-editor-center");
+    await waitFor(() => expect(isDisabled("document-designer-publish")).toBe(false));
+    fireEvent.click(screen.getByTestId("document-designer-publish"));
+    await waitFor(() => expect(textOf("mail-origin-bar")).toContain("Active since"));
+    expect(screen.getByTestId("mail-editor-center")).toBe(before);
+    expect(isDisabled("document-designer-publish")).toBe(true);
+    expect(isDisabled("document-designer-save")).toBe(true);
+  });
+
+  const linked = JSON.stringify({ terms: { kind: "file", fileRefId: "f", fileName: "t.pdf" } });
+  test.each([
+    ["attachment", "resource-remove", "mail-attachment-remove-terms", "Remove", "resource"],
+    ["reset", "reset-to-system", "document-designer-reset-open", "Reset", "reset"],
+  ])("a successful save removes the %s error banner", async (_, write, open, confirm, banner) => {
+    const row = rowOf("t-1", "Mandant", { linkedResources: linked });
+    const refused = `template-resolver:write:${write}`;
+    renderEditor(withRows([], row, {}, { refused }));
+    await confirmDialog(open, confirm);
+    await screen.findByTestId(`mail-${banner}-error`);
+    await typeSenderAndSave("Nordlicht");
+    await waitFor(() => expect(screen.queryByTestId(`mail-${banner}-error`)).toBeNull());
+  });
+
+  test("a body rewritten by the server on save is shown and not counted as unsaved", async () => {
+    const rewritten = rowOf("t-1", "Nordlicht", { content: "<p>Sauber</p>" });
+    renderEditor(withRows([], rowOf("t-1", "Mandant"), { [UPSERT]: rewritten }));
+    await typeSenderAndSave("Nordlicht");
+    await waitFor(() => expect(textOf("mail-content")).toContain("Sauber"));
+    expect(isDisabled("document-designer-save")).toBe(true);
   });
 
   test("sender name and reply-to are part of the saved meta", async () => {
     const calls: Call[] = [];
     renderEditor(fakeDispatcher("draft", calls));
-    fireEvent.change(await screen.findByTestId("mail-sender"), {
-      target: { value: "Nordlicht Immobilien" },
-    });
-    fireEvent.change(screen.getByTestId("mail-reply-to"), {
-      target: { value: "buchhaltung@example.org" },
-    });
-    const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:upsert-tenant")).toBe(
-        true,
-      ),
-    );
-    const upsert = calls.find((call) => call.type === "template-resolver:write:upsert-tenant");
-    expect(upsert?.payload).toMatchObject({
+    await screen.findByTestId("mail-sender");
+    changeField("mail-sender", "Nordlicht Immobilien");
+    changeField("mail-reply-to", "buchhaltung@example.org");
+    await clickWhenEnabled();
+    expect(await writtenPayload(calls)).toMatchObject({
       meta: { senderName: "Nordlicht Immobilien", replyTo: "buchhaltung@example.org" },
     });
   });
@@ -454,12 +830,7 @@ describe("MailEditor", () => {
     await waitFor(() =>
       expect(toneSelect.textContent).toContain("From placeholder: Incident colour"),
     );
-    fireEvent.click(toneSelect);
-    const warning = (await screen.findAllByText("Warning (amber)")).find(
-      (node) => node.closest("[role=option], [cmdk-item]") !== null,
-    );
-    if (warning === undefined) throw new Error("tone option not found");
-    fireEvent.click(warning);
+    await chooseOption(toneSelect, "Warning (amber)");
     // The preview renders the unsaved draft, so the tone shows before saving.
     await openPreview();
     await waitFor(() =>
@@ -471,16 +842,8 @@ describe("MailEditor", () => {
         ),
       ).toBe(true),
     );
-    const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:upsert-tenant")).toBe(
-        true,
-      ),
-    );
-    const upsert = calls.find((call) => call.type === "template-resolver:write:upsert-tenant");
-    expect(upsert?.payload).toMatchObject({
+    await clickWhenEnabled();
+    expect(await writtenPayload(calls)).toMatchObject({
       meta: {
         headerChip: "{{eventLabel}}",
         tone: "warning",
@@ -496,22 +859,10 @@ describe("MailEditor", () => {
     );
     const toneSelect = await screen.findByTestId("combobox-mail-tone");
     await waitFor(() => expect(toneSelect.textContent).toContain("Danger (red)"));
-    fireEvent.click(toneSelect);
-    const accent = (await screen.findAllByText("Accent colour (default)")).find(
-      (node) => node.closest("[role=option], [cmdk-item]") !== null,
-    );
-    if (accent === undefined) throw new Error("accent option not found");
-    fireEvent.click(accent);
-    const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:upsert-tenant")).toBe(
-        true,
-      ),
-    );
-    const upsert = calls.find((call) => call.type === "template-resolver:write:upsert-tenant");
-    const meta = (upsert?.payload as { meta?: Record<string, unknown> } | undefined)?.meta;
+    await chooseOption(toneSelect, "Accent colour (default)");
+    await clickWhenEnabled();
+    const upsert = (await writtenPayload(calls)) as { meta?: Record<string, unknown> } | undefined;
+    const meta = upsert?.meta;
     expect(meta).toBeDefined();
     expect(meta?.["tone"]).toBeUndefined();
   });
@@ -520,16 +871,8 @@ describe("MailEditor", () => {
     const calls: Call[] = [];
     renderEditor(fakeDispatcher("active", calls));
     await makeDirty();
-    const save = screen.getByTestId("document-designer-save");
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:upsert-tenant")).toBe(
-        true,
-      ),
-    );
-    const upsert = calls.find((call) => call.type === "template-resolver:write:upsert-tenant");
-    expect(upsert?.payload).toMatchObject({ status: "draft" });
+    await clickWhenEnabled();
+    expect(await writtenPayload(calls)).toMatchObject({ status: "draft" });
   });
 
   test("switching the language with unsaved changes asks first", async () => {
@@ -539,25 +882,18 @@ describe("MailEditor", () => {
     await screen.findByText("Unsaved changes");
   });
 
-  test("discarding in the own locale dialog does not trigger the global leave confirmation", async () => {
-    const asked: string[] = [];
-    const stop = setLeaveConfirmer(() => asked.push("asked"));
-    try {
+  test("discarding in the own locale dialog does not trigger the global leave confirmation", () =>
+    leaveQuestionsDuring(async (asked) => {
       renderEditor(fakeDispatcher("draft", []));
       await makeDirty();
       await chooseEnglish();
       fireEvent.click(await screen.findByTestId("mail-leave-discard"));
       await waitFor(() => expect(screen.queryByTestId("mail-leave-dialog")).toBeNull());
       expect(asked).toEqual([]);
-    } finally {
-      stop();
-    }
-  });
+    }));
 
-  test("global navigation asks before leaving a dirty draft and not before the edit", async () => {
-    const asked: string[] = [];
-    const stop = setLeaveConfirmer(() => asked.push("asked"));
-    try {
+  test("global navigation asks before leaving a dirty draft and not before the edit", () =>
+    leaveQuestionsDuring(async (asked) => {
       renderEditor(fakeDispatcher("draft", []));
       await screen.findByTestId("combobox-mail-locale");
       let left = 0;
@@ -567,10 +903,7 @@ describe("MailEditor", () => {
       requestLeave(() => (left += 1));
       expect(left).toBe(1);
       expect(asked).toEqual(["asked"]);
-    } finally {
-      stop();
-    }
-  });
+    }));
 
   test("the preview renders the mail in a sandboxed iframe and never as innerHTML", async () => {
     renderEditor(fakeDispatcher("draft", []));
@@ -578,7 +911,7 @@ describe("MailEditor", () => {
     expect(frame.getAttribute("sandbox")).toBe("");
     expect(frame.getAttribute("srcdoc")).toContain('data-testid="leak"');
     expect(screen.queryByTestId("leak")).toBeNull();
-    expect(screen.getByTestId("mail-preview-attachments").textContent).toContain("agb.pdf");
+    expect(textOf("mail-preview-attachments")).toContain("agb.pdf");
   });
 
   test("the test mail goes to the own address and can leave the attachments out", async () => {
@@ -590,29 +923,18 @@ describe("MailEditor", () => {
         "editor@example.org",
       ),
     );
-    expect(screen.getByTestId("mail-preview-to").textContent).toBe("editor@example.org");
+    expect(textOf("mail-preview-to")).toBe("editor@example.org");
     fireEvent.click(screen.getByTestId("mail-test-send"));
-    await waitFor(() =>
-      expect(calls.some((call) => call.type === "template-resolver:write:send-test")).toBe(true),
-    );
-    expect(
-      calls.find((call) => call.type === "template-resolver:write:send-test")?.payload,
-    ).toMatchObject({
-      includeAttachments: true,
-    });
+    expect(await writtenPayload(calls, SEND_TEST)).toMatchObject({ includeAttachments: true });
 
     const attachments = document.getElementById("mail-test-attachments");
     if (attachments === null) throw new Error("attachment checkbox not found");
     fireEvent.click(attachments);
     fireEvent.click(screen.getByTestId("mail-test-send"));
-    await waitFor(() =>
-      expect(
-        calls.filter((call) => call.type === "template-resolver:write:send-test"),
-      ).toHaveLength(2),
-    );
-    expect(
-      calls.filter((call) => call.type === "template-resolver:write:send-test")[1]?.payload,
-    ).toMatchObject({ includeAttachments: false });
+    await waitFor(() => expect(writesOf(calls, SEND_TEST)).toBe(2));
+    expect(calls.filter((call) => call.type === SEND_TEST)[1]?.payload).toMatchObject({
+      includeAttachments: false,
+    });
   });
 
   test("the German sample values show money and dates the way the rendered mail does", async () => {
@@ -641,11 +963,9 @@ describe("MailEditor", () => {
       formatMoney(128450, "EUR", { locale: "de" }),
     );
     await waitFor(() =>
-      expect(screen.getByTestId("mail-sample-fee").textContent).toContain(
-        formatMoney(500, "CHF", { locale: "de" }),
-      ),
+      expect(textOf("mail-sample-fee")).toContain(formatMoney(500, "CHF", { locale: "de" })),
     );
-    expect(screen.getByTestId("mail-sample-dueDate").textContent).toContain("15. Januar 2026");
+    expect(textOf("mail-sample-dueDate")).toContain("15. Januar 2026");
     const bar = screen.getByTestId("mail-preview-side").textContent ?? "";
     expect(bar).not.toContain("128450");
     expect(bar).not.toContain("2026-01-15");
@@ -704,110 +1024,48 @@ describe("MailEditor", () => {
 
   test("picked record values go into the preview query and the test mail, and not before", async () => {
     const calls: Call[] = [];
-    const previewCalls = (): Call[] =>
-      calls.filter((call) => call.type === "template-resolver:query:preview");
     const pickedValues = { invoiceNumber: "RE-PICKED-1" };
-    renderEditor(fakeDispatcher("draft", calls), (children) => (
-      <PreviewRecordPickerProvider
-        value={{
-          label: "Pick invoice",
-          renderPicker: ({ onPick }) => (
-            <button type="button" data-testid="fake-pick" onClick={() => onPick(pickedValues)}>
-              pick
-            </button>
-          ),
-        }}
-      >
-        {children}
-      </PreviewRecordPickerProvider>
-    ));
+    renderEditor(fakeDispatcher("draft", calls), withPicker(pickedValues));
     await openPreview();
-    await waitFor(() => expect(previewCalls().length).toBeGreaterThan(0));
-    expect(previewCalls().every((call) => !("variables" in (call.payload as object)))).toBe(true);
+    await waitFor(() => expect(previewCallsOf(calls).length).toBeGreaterThan(0));
+    expect(previewCallsOf(calls).every((call) => !("variables" in (call.payload as object)))).toBe(
+      true,
+    );
 
-    fireEvent.click(await screen.findByTestId("mail-record-picker-open"));
-    fireEvent.click(await screen.findByTestId("fake-pick"));
+    await pickRecord();
     await waitFor(() =>
-      expect(previewCalls().at(-1)?.payload).toMatchObject({ variables: pickedValues }),
+      expect(previewCallsOf(calls).at(-1)?.payload).toMatchObject({ variables: pickedValues }),
     );
 
     fireEvent.click(screen.getByTestId("mail-test-send"));
-    await waitFor(() =>
-      expect(
-        calls.find((call) => call.type === "template-resolver:write:send-test")?.payload,
-      ).toMatchObject({ variables: pickedValues }),
-    );
+    expect(await writtenPayload(calls, SEND_TEST)).toMatchObject({ variables: pickedValues });
   });
+
   test("a picked value for a variable the template does not declare is not sent along", async () => {
     const calls: Call[] = [];
-    const previewCalls = (): Call[] =>
-      calls.filter((call) => call.type === "template-resolver:query:preview");
-    renderEditor(fakeDispatcher("draft", calls), (children) => (
-      <PreviewRecordPickerProvider
-        value={{
-          label: "Pick invoice",
-          renderPicker: ({ onPick }) => (
-            <button
-              type="button"
-              data-testid="fake-pick"
-              onClick={() => onPick({ invoiceNumber: "RE-PICKED-2", removedVariable: "stale" })}
-            >
-              pick
-            </button>
-          ),
-        }}
-      >
-        {children}
-      </PreviewRecordPickerProvider>
-    ));
+    const picked = { invoiceNumber: "RE-PICKED-2", removedVariable: "stale" };
+    const declared = { variables: { invoiceNumber: "RE-PICKED-2" } };
+    renderEditor(fakeDispatcher("draft", calls), withPicker(picked));
     await openPreview();
-    fireEvent.click(await screen.findByTestId("mail-record-picker-open"));
-    fireEvent.click(await screen.findByTestId("fake-pick"));
+    await pickRecord();
     await waitFor(() =>
-      expect(previewCalls().at(-1)?.payload).toEqual(
-        expect.objectContaining({ variables: { invoiceNumber: "RE-PICKED-2" } }),
-      ),
+      expect(previewCallsOf(calls).at(-1)?.payload).toEqual(expect.objectContaining(declared)),
     );
 
     fireEvent.click(screen.getByTestId("mail-test-send"));
-    await waitFor(() =>
-      expect(
-        calls.find((call) => call.type === "template-resolver:write:send-test")?.payload,
-      ).toEqual(expect.objectContaining({ variables: { invoiceNumber: "RE-PICKED-2" } })),
-    );
+    expect(await writtenPayload(calls, SEND_TEST)).toEqual(expect.objectContaining(declared));
   });
 
   test("a pick is dropped when the declared variables change and is not revived by a re-added one", async () => {
     const calls: Call[] = [];
-    const previewCalls = (): Call[] =>
-      calls.filter((call) => call.type === "template-resolver:query:preview");
     const { invoiceNumber: _removed, ...withoutInvoiceNumber } = validation.variables;
     const answer = { ...validation, variables: { ...validation.variables } };
-    renderEditor(fakeDispatcher("draft", calls, answer), (children) => (
-      <PreviewRecordPickerProvider
-        value={{
-          label: "Pick invoice",
-          renderPicker: ({ onPick }) => (
-            <button
-              type="button"
-              data-testid="fake-pick"
-              onClick={() => onPick({ invoiceNumber: "RE-STALE" })}
-            >
-              pick
-            </button>
-          ),
-        }}
-      >
-        {children}
-      </PreviewRecordPickerProvider>
-    ));
+    renderEditor(fakeDispatcher("draft", calls, answer), withPicker({ invoiceNumber: "RE-STALE" }));
     await openPreview();
-    fireEvent.click(await screen.findByTestId("mail-record-picker-open"));
-    fireEvent.click(await screen.findByTestId("fake-pick"));
+    await pickRecord();
+    const lastPreview = (): unknown => previewCallsOf(calls).at(-1)?.payload;
     await waitFor(() =>
-      expect(previewCalls().at(-1)?.payload).toMatchObject({
-        variables: { invoiceNumber: "RE-STALE" },
-      }),
+      expect(lastPreview()).toMatchObject({ variables: { invoiceNumber: "RE-STALE" } }),
     );
 
     const validateCalls = (): number =>
@@ -818,23 +1076,15 @@ describe("MailEditor", () => {
       await waitFor(() => expect(validateCalls()).toBeGreaterThan(before));
     };
 
-    answer.variables = withoutInvoiceNumber;
-    await changeSender("Neue Absenderin");
-    await waitFor(() =>
-      expect(previewCalls().at(-1)?.payload).toMatchObject({
-        meta: { senderName: "Neue Absenderin" },
-      }),
-    );
-    expect(previewCalls().at(-1)?.payload).not.toHaveProperty("variables");
-
-    answer.variables = validation.variables;
-    await changeSender("Noch eine Absenderin");
-    await waitFor(() =>
-      expect(previewCalls().at(-1)?.payload).toMatchObject({
-        meta: { senderName: "Noch eine Absenderin" },
-      }),
-    );
-    expect(previewCalls().at(-1)?.payload).not.toHaveProperty("variables");
+    for (const [variables, senderName] of [
+      [withoutInvoiceNumber, "Neue Absenderin"],
+      [validation.variables, "Noch eine Absenderin"],
+    ] as const) {
+      answer.variables = variables;
+      await changeSender(senderName);
+      await waitFor(() => expect(lastPreview()).toMatchObject({ meta: { senderName } }));
+      expect(lastPreview()).not.toHaveProperty("variables");
+    }
   });
 
   test("the test mail button stays off with a hint when the server has no address for the user", async () => {
@@ -842,8 +1092,8 @@ describe("MailEditor", () => {
     renderEditor(fakeDispatcher("draft", [], validation, preview, STORED_META, noAddress));
     await openPreview();
     await screen.findByText("No email address is stored for you, so no test mail can be sent.");
-    expect((screen.getByTestId("mail-test-send") as HTMLButtonElement).disabled).toBe(true);
-    const footer = screen.getByTestId("mail-editor-footer-message").textContent;
+    expect(isDisabled("mail-test-send")).toBe(true);
+    const footer = textOf("mail-editor-footer-message");
     expect(footer).toContain("you cannot publish");
     expect(footer).not.toContain("test mail");
   });
@@ -851,9 +1101,7 @@ describe("MailEditor", () => {
   test("the test mail button is enabled when the server can send", async () => {
     renderEditor(fakeDispatcher("draft", []));
     await openPreview();
-    await waitFor(() =>
-      expect((screen.getByTestId("mail-test-send") as HTMLButtonElement).disabled).toBe(false),
-    );
+    await waitFor(() => expect(isDisabled("mail-test-send")).toBe(false));
   });
 
   test("upload is disabled with a hint when the files feature is not mounted", async () => {
@@ -866,11 +1114,7 @@ describe("MailEditor", () => {
     renderEditor(fakeDispatcher("draft", []), (children) => (
       <AppFeaturesProvider features={[FILES_FEATURE]}>{children}</AppFeaturesProvider>
     ));
-    await waitFor(() =>
-      expect((screen.getByTestId("mail-resource-upload-open") as HTMLButtonElement).disabled).toBe(
-        false,
-      ),
-    );
+    await waitFor(() => expect(isDisabled("mail-resource-upload-open")).toBe(false));
     expect(screen.queryByText(/Uploads need the files feature/)).toBeNull();
   });
 });

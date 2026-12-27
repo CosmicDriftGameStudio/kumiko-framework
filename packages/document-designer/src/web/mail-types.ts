@@ -116,7 +116,7 @@ export type LinkedResourceView =
       readonly fileName: string;
     };
 
-export type UpsertResponse = { readonly id: string };
+export type UpsertResponse = { readonly id: string; readonly version: number };
 
 export type SendTestResponse = { readonly subject: string };
 
