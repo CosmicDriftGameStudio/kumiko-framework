@@ -1,0 +1,14 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-game-purchases",
+  "description": "Store purchases wired to one-time grants: a purchase is committed before the store is told, a receipt pays out once, and a refund takes the goods back.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-gaming": "workspace:*",
+    "@cosmicdrift/kumiko-gaming-payment": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

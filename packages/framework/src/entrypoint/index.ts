@@ -49,6 +49,7 @@ import type { KumikoServer, ServerOptions } from "../api/server.ts";
 import { buildServer } from "../api/server.ts";
 import { withFileProviderResolver } from "../api/server-wiring.ts";
 import type { SseBroker } from "../api/sse-broker.ts";
+import { runStartChecks } from "../engine/start-checks.ts";
 import type { AppContext, JobRunIn, Registry } from "../engine/types/index.ts";
 
 import type { JobRunner } from "../jobs/job-runner.ts";
@@ -400,6 +401,7 @@ export function createApiEntrypoint(options: ApiEntrypointOptions): ApiEntrypoin
     ...(server.eventDispatcher && { eventDispatcher: server.eventDispatcher }),
     mode: "api",
     async start() {
+      runStartChecks(options.registry.features.values());
       // Start the local BullMQ worker when runLocalJobs=true; enqueuer-only
       // runners have a no-op .start() by design (JobRunner skips worker
       // creation when consumerLane is undefined).
@@ -441,6 +443,7 @@ export function createWorkerEntrypoint(options: WorkerEntrypointOptions): Worker
     context: server.context,
     mode: "worker",
     async start() {
+      runStartChecks(options.registry.features.values());
       await eventDispatcher.start();
       await jobRunner.start();
     },
@@ -495,6 +498,7 @@ export function createAllInOneEntrypoint(options: AllInOneEntrypointOptions): Al
     lifecycleHooks: server.lifecycleHooks,
     mode: "all-in-one",
     async start() {
+      runStartChecks(options.registry.features.values());
       await eventDispatcher.start();
       await workerJobRunner.start();
       await apiJobRunner.start();

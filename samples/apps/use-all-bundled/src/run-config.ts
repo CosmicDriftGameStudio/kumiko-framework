@@ -40,6 +40,7 @@ import { aiTriageFeature } from "@cosmicdrift/kumiko-ai-tasks/triage";
 import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-features/account-security";
 import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/admin-shell";
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
+import { createAuthExternalIdentityFeature } from "@cosmicdrift/kumiko-bundled-features/auth-external-identity";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   createAuthMfaFeature,
@@ -139,6 +140,17 @@ import {
 } from "@cosmicdrift/kumiko-dev-server/compose-stacks";
 import { createDocumentDesignerFeature } from "@cosmicdrift/kumiko-document-designer";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { createGameGrants, gameGrantsUserDataFeature } from "@cosmicdrift/kumiko-gaming/grants";
+import {
+  createGameSanctions,
+  gameSanctionsUserDataFeature,
+} from "@cosmicdrift/kumiko-gaming/sanctions";
+import { createGameSocial, gameSocialUserDataFeature } from "@cosmicdrift/kumiko-gaming/social";
+import {
+  adRewardUserDataFeature,
+  createAdReward,
+  defineAdPlacements,
+} from "@cosmicdrift/kumiko-gaming-ads";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import {
   createOauthServerFeature,
@@ -149,6 +161,7 @@ import {
   createPromptStoreFeature,
   promptStoreUserDataFeature,
 } from "@cosmicdrift/kumiko-prompt-store";
+import * as z from "zod";
 import { ADMIN_NAV_QN, ADMIN_NAV_WORKSPACES, adminNavFeature } from "./app/admin-nav-feature";
 import { DEV_TENANT_ID } from "./app/auth-constants";
 import { CAP_OVERVIEW_CAPS } from "./app/cap-overview-caps";
@@ -192,6 +205,19 @@ const AUTH_PASSKEY = createAuthPasskeyFeature({
   origins: [`http://localhost:${process.env["PORT"] ?? "4186"}`],
   ...(MFA_VERIFIER !== undefined && { mfaVerifier: MFA_VERIFIER }),
 });
+
+const GAME_SANCTIONS = createGameSanctions({ dailyLimits: { rejectedMoves: 4 } });
+
+// Tags stand in for what players write: booting fails unless the bans reach at least one feature.
+// The dev server remounts tags with its own parents and has to restrict that copy too.
+export function createTagsRefusedToMuted(parents: readonly string[]) {
+  const tags = createTagsFeature({ roles: TAGS_NOTES_ROLES, parents });
+  return GAME_SANCTIONS.restrictWrites(tags, {
+    refusedWhenMuted: Object.keys(tags.writeHandlers),
+    refusedWhenBanned: [],
+    free: [],
+  });
+}
 
 export const APP_FEATURES = [
   localeDe(),
@@ -517,7 +543,7 @@ export const APP_FEATURES = [
   // The default tag roles are TenantAdmin/TenantMember; this app's operator is a
   // global SystemAdmin (see server.ts admin), so add SystemAdmin or every tag
   // query/screen is access_denied — exactly what the constants doc warns about.
-  createTagsFeature({ roles: TAGS_NOTES_ROLES, parents: BUNDLED_JOIN_HOSTS }),
+  createTagsRefusedToMuted(BUNDLED_JOIN_HOSTS),
   // notes-history: default roles are TenantAdmin/TenantMember; same
   // SystemAdmin-operator reasoning as tags above.
   createNotesHistoryFeature({ roles: TAGS_NOTES_ROLES, parents: BUNDLED_JOIN_HOSTS }),
@@ -571,6 +597,34 @@ export const APP_FEATURES = [
     mcpTokens: createPatMcpTokenPort(),
   }),
   oauthUserDataFeature,
+  // Rewarded ads: smoke placement and Google's public test ad unit, nothing is ever called back.
+  createAdReward({
+    placements: defineAdPlacements({
+      "double-reward": {
+        limit: { max: 3, per: "day" },
+        cooldownSeconds: 60,
+        adUnitIds: {
+          ios: "ca-app-pub-3940256099942544/1712485313",
+          android: "ca-app-pub-3940256099942544/5224354917",
+        },
+      },
+    }),
+    rewards: { "double-reward": async () => undefined },
+  }).feature,
+  adRewardUserDataFeature,
+  // One-time grants: a minimal content schema, the game defines what a grant holds.
+  createGameGrants({ content: z.object({ coins: z.number().int() }) }).feature,
+  gameGrantsUserDataFeature,
+  GAME_SANCTIONS.feature,
+  gameSanctionsUserDataFeature,
+  createGameSocial({ isPlayer: async () => true, reportReasons: ["name", "insult"] }).feature,
+  gameSocialUserDataFeature,
+  // Apple/Google sign-in and guest accounts; no audiences, so both providers are off in the sample.
+  createAuthExternalIdentityFeature({
+    newAccountTenantId: DEV_TENANT_ID,
+    newAccountRoles: ["TenantMember"],
+    guests: true,
+  }),
 ] as const;
 
 // runProdApp / runDevApp mount feature-toggles themselves with `featureToggles: true`

@@ -1422,6 +1422,17 @@
 | --- | --- | --- | --- |
 | <a id="shared-where-rule-in-ownership-write"></a>`shared/where-rule-in-ownership-write` | ownership.write of a bundled-feature factory contains no where rule. | Drop the where rule from ownership.write; it only applies on the read path. | `packages/bundled-features/src/shared/boot-rules.ts` |
 
+## signature-route
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="signature-route-duplicate"></a>`signature-route/duplicate` | Signature routes are unique per method and path within a feature. | Remove the duplicate route or change its method or path. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="signature-route-path-invalid"></a>`signature-route/path-invalid` | Signature route paths start with a slash and are fixed under /api. | Use a fixed path under /api, or move the parameterized path outside it. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="signature-route-rate-limit-invalid"></a>`signature-route/rate-limit-invalid` | Signature route rateLimit has a positive integer limit and windowSeconds. | Set limit and windowSeconds to positive integers. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="signature-route-system-dispatch-invalid"></a>`signature-route/system-dispatch-invalid` | Signature route systemDispatch carries a valid reason and a non-empty allow list. | Write a reason and list the handler names in allow. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="signature-route-system-dispatch-unknown-handler"></a>`signature-route/system-dispatch-unknown-handler` | Signature route systemDispatch.allow names only registered write or query handlers. | Correct the qualified handler name or register the handler. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="signature-route-verify-missing"></a>`signature-route/verify-missing` | Signature routes declare verify(). | Check the sender's signature in verify() before the handler writes. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+
 ## store-table
 
 | Rule | Summary | Fix | Source |

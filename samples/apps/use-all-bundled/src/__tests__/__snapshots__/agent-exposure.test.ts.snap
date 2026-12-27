@@ -2,6 +2,11 @@
 
 exports[`use-all-bundled agent exposure every bundled handler keeps its recorded expose and risk 1`] = `
 [
+  "ad-reward:query:allowance expose=false risk=low",
+  "ad-reward:query:claim expose=false risk=low",
+  "ad-reward:write:confirm-claim expose=false risk=mid",
+  "ad-reward:write:release-claim expose=false risk=mid",
+  "ad-reward:write:start-claim expose=false risk=mid",
   "ai-agent-attachments:write:attach expose=false risk=mid",
   "ai-agent-template-import:query:attachment-pages expose=true risk=low",
   "ai-agent-template-import:query:attachment-preview expose=false risk=low",
@@ -103,6 +108,12 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "auth-email-password:write:switch-tenant-mfa-gate expose=false risk=mid",
   "auth-email-password:write:system-invite-create expose=false risk=mid",
   "auth-email-password:write:verify-email expose=false risk=mid",
+  "auth-external-identity:query:external-identity:list expose=false risk=low",
+  "auth-external-identity:write:create-guest expose=false risk=mid",
+  "auth-external-identity:write:link expose=false risk=high",
+  "auth-external-identity:write:run-server-step expose=false risk=mid",
+  "auth-external-identity:write:sign-in expose=false risk=mid",
+  "auth-external-identity:write:unlink expose=false risk=high",
   "auth-mfa:query:challenge-info expose=true risk=low",
   "auth-mfa:query:mfa-options expose=true risk=low",
   "auth-mfa:query:user-mfa:status expose=true risk=low",
@@ -301,6 +312,8 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "form-draft:query:list expose=true risk=low",
   "form-draft:write:discard expose=true risk=high",
   "form-draft:write:save expose=true risk=mid",
+  "game-grants:write:note-open expose=false risk=mid",
+  "game-grants:write:settle-note expose=false risk=mid",
   "handbook-knowledge:query:catalog expose=false risk=low",
   "handbook-knowledge:query:list-pages expose=true risk=low",
   "handbook-knowledge:query:page-html expose=false risk=low",

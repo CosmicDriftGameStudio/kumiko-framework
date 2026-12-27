@@ -37,6 +37,7 @@ const FACTORIES_NEEDING_OPTIONS: ReadonlySet<string> = new Set([
   "signature/createSignatureFeature",
   "document-draft/createDocumentDraftFeature",
   "host-routing/createHostRoutingFeature",
+  "auth-external-identity/createAuthExternalIdentityFeature",
   "auth-mfa/createAuthMfaFeature",
   "auth-passkey/createAuthPasskeyFeature",
   "seo/createSeoFeature",

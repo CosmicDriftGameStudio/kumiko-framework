@@ -47,6 +47,7 @@ import type {
 } from "./projection.ts";
 import type { EntityRelations, RelationDefinition } from "./relations.ts";
 import type { ScreenDefinition } from "./screen.ts";
+import type { RegisteredSignatureRoute } from "./signature-route.ts";
 import type { TreeActionDef } from "./tree-node.ts";
 import type { WebSocketRouteDefinition } from "./websocket-route.ts";
 import type { WorkspaceDefinition } from "./workspace.ts";
@@ -264,6 +265,8 @@ export type BootCheckContext = {
   readonly features: readonly FeatureDefinition[];
 };
 export type BootCheckFn = (ctx: BootCheckContext) => void;
+// Passed to r.startCheck(fn): throws to abort the start of a server process.
+export type StartCheckFn = () => void;
 
 /** runProdApp options a stack can depend on; runProdApp checks the set at boot. */
 export type BootOptionName =
@@ -356,6 +359,9 @@ export type FeatureDefinition = {
    * feature-authored message (framework wraps it with `[Feature <name>]`).
    */
   readonly bootChecks: readonly BootCheckFn[];
+  /** Checks declared via `r.startCheck(fn)`: run when a server process starts, never by validateBoot. */
+  // optional: definitions built by hand or by an older framework have no such list
+  readonly startChecks?: readonly StartCheckFn[];
   // Set by the compose*Stack helpers on the feature that needs the option.
   readonly bootRequires?: StackBootRequirement;
   readonly referenceData: readonly ReferenceDataDef[];
@@ -434,6 +440,7 @@ export type FeatureDefinition = {
   // app outside /api/*. The pattern mirrors queryHandlers/writeHandlers:
   // routes belong to the feature, not the bootstrap.
   readonly httpRoutes: Readonly<Record<string, HttpRouteDefinition>>;
+  readonly signatureRoutes?: Readonly<Record<string, RegisteredSignatureRoute>>;
   // WebSocket routes declared via r.webSocketRoute(), keyed by path.
   readonly webSocketRoutes: Readonly<Record<string, WebSocketRouteDefinition>>;
   // Store tables declared via r.storeTable() — bypass the event-sourcing

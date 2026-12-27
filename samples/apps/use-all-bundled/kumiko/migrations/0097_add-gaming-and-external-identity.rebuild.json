@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tables": [
+    "read_ad_reward_claims",
+    "read_external_identities",
+    "read_external_identity_apple_revocations",
+    "read_game_grant_receipts",
+    "read_game_grants",
+    "read_game_reports",
+    "read_game_sanctions"
+  ]
+}

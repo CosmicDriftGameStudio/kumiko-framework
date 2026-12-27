@@ -8,6 +8,18 @@ Self-service account dashboard: MFA enrollment, recovery codes and the user's ow
 
 Requires: `sessions`, `auth-mfa`
 
+## ad-reward
+
+Rewarded video ads whose reward is released only after AdMob's server-side verification (SSV). The app declares its placements once (`defineAdPlacements`: limit per day, per week or per subject such as a season, cooldown, ad unit per platform), server and app read the same value, and the server books a reward per placement in the transaction that confirms the claim. A player starts a claim (`ad-reward:write:start-claim`, which hands out a still open claim again instead of a second one), shows the video with the returned `customData` as AdMob custom_data and the user id as user_id, and polls `ad-reward:query:claim`; `ad-reward:query:allowance` tells how many videos are left, `ad-reward:write:release-claim` gives up an open claim. The feature serves the signed callback itself (default path `/api/ssv/admob`, nothing to mount): the route checks the signature against Google's cached public keys, confirms a claim only for an ad unit of its own placement, and logs every verified callback that credits nothing. A confirmed claim emits `ad-reward:event:granted` ({ placement, userId, claimId, source, subject? }). The optional `isOpen` hook switches new claims off; the optional `skipsVideo` hook confirms a claim at once without a video (for example for paying users). Not covered: interstitials, banners, other ad networks.
+
+Category: operations
+
+## ad-reward-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for ad-reward's `ad-reward-claim` entity. Mounts the EXT_USER_DATA export + delete hooks so a user's rewarded-ad claims (placement, subject, status, times) are included in the data export; both `delete` and `anonymize` forget the user's claims, since they only feed per-user limit and cooldown counters. Kept separate from `ad-reward` so consumers without the user-data-rights pipeline don't pull a hard dependency; requires `ad-reward`, `user-data-rights`.
+
+Requires: `ad-reward`, `user-data-rights`
+
 ## admin-nav
 
 Administration group in the sidebar of this sample app.
@@ -211,6 +223,14 @@ Provides email+password authentication: the always-on handlers are `login`, `cha
 Category: identity
 
 Requires: `user`, `tenant`, `delivery`
+
+## auth-external-identity
+
+Sign-in with Apple and Google for native apps, plus optional guest accounts. The app sends the provider's identity token to the session-exchange route; accounts are matched by provider and subject only, never by e-mail.
+
+Category: identity
+
+Requires: `user`, `tenant`, `auth-email-password`
 
 ## auth-foundation
 
@@ -602,6 +622,42 @@ Config keys:
 | Key | Type | Scope | Default |
 | --- | --- | --- | --- |
 | `retention-days` | number | system | `30` |
+
+## game-grants
+
+One-time grants to players: a reward, the content of a purchase or a gift is recorded once per player and source, even when the same trigger arrives twice, waits until the player claims it and can be withdrawn after a refund. A store receipt pays out once across all players and never after its refund was reported. Its one handler records a purchase a store reported without naming a player; otherwise the game calls `give`, `givePurchase`, `refundPurchase`, `isGiven`, `waiting`, `claim` and `withdraw` of `createGameGrants` from its own handlers and defines what a grant contains.
+
+Category: operations
+
+## game-grants-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts. Requires `game-grants` and `user-data-rights`.
+
+Requires: `game-grants`, `user-data-rights`
+
+## game-sanctions
+
+Sanctions and unusual activity: warn, mute or ban a player, or set a level of the game's own, for a time or until lifted, with reason and author, and count per player and day what the game finds unusual, marking the days that go over a limit for the staff to look at. Mutes and bans are enforced on the write handlers of the game's features passed through `restrictWrites`, each handler listed as refused when muted, refused when banned or free; booting fails if none is. It has no handlers of its own; the game calls the functions of `createGameSanctions` from its own handlers and decides who may use them.
+
+Category: operations
+
+## game-sanctions-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them. Requires `game-sanctions` and `user-data-rights`.
+
+Requires: `game-sanctions`, `user-data-rights`
+
+## game-social
+
+Friends, blocking and reporting between players: friend requests that are accepted, declined or withdrawn, blocks that hide or end a friendship and stay invisible to the blocked player, and, if the game configures report reasons, reports that the staff decide on. It has no handlers of its own; the game calls the functions of `createGameSocial` from its own handlers and decides who may use them.
+
+Category: operations
+
+## game-social-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for friendships, blocks and the `game-report` entity. Both `delete` and `anonymize` remove the player's friendships and blocks in both directions, the reports he filed and the reports about him. Requires `game-social` and `user-data-rights`.
+
+Requires: `game-social`, `user-data-rights`
 
 ## handbook-knowledge
 

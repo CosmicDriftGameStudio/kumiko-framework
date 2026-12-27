@@ -113,15 +113,16 @@ export function extractStoreTable(
   );
 }
 
-export function extractBootCheck(
+export function extractRuntimeCheck(
+  method: "bootCheck" | "startCheck",
   call: CallExpression,
   sourceFile: SourceFile,
 ): ExtractOutput<never> {
-  // The argument is a runtime closure over the composed feature list —
+  // The argument is a runtime closure over app values —
   // nothing to extract statically, so a clean ParseError like storeTable.
   return fail(
-    "bootCheck",
+    method,
     sourceLocationFromNode(call, sourceFile),
-    "bootCheck takes a runtime closure, not a static literal",
+    `${method} takes a runtime closure, not a static literal`,
   );
 }

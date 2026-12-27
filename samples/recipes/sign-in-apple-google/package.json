@@ -1,0 +1,13 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-sign-in-apple-google",
+  "description": "Sign-in with Apple and Google for a native app, plus guest accounts that can attach Apple or Google later.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*",
+    "jose": "^6.3.1"
+  }
+}

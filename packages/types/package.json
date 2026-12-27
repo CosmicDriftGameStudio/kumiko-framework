@@ -106,6 +106,10 @@
       "types": "./src/http-route.ts",
       "default": "./src/http-route.ts"
     },
+    "./signature-route": {
+      "types": "./src/signature-route.ts",
+      "default": "./src/signature-route.ts"
+    },
     "./websocket-route": {
       "types": "./src/websocket-route.ts",
       "default": "./src/websocket-route.ts"
@@ -464,6 +468,10 @@
       "./http-route": {
         "types": "./dist/http-route.d.ts",
         "default": "./dist/http-route.js"
+      },
+      "./signature-route": {
+        "types": "./dist/signature-route.d.ts",
+        "default": "./dist/signature-route.js"
       },
       "./websocket-route": {
         "types": "./dist/websocket-route.d.ts",

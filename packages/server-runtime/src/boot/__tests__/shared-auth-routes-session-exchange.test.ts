@@ -5,6 +5,7 @@ import {
   AuthQueries,
   LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { AuthExternalIdentityHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-external-identity";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { buildSharedAuthRoutes, composeAppFeatures } from "../shared-boot-steps.ts";
 
@@ -19,6 +20,7 @@ describe("buildSharedAuthRoutes with sessionExchangeHandlers", () => {
 
   test.each<[string, Record<string, string>, FeatureDefinition[]]>([
     ["an app exchange handler", handlers, []],
+    ["auth-external-identity sign-in", { apple: AuthExternalIdentityHandlers.signIn }, []],
     ["an app exchange handler beside the login link", handlers, [loginLinkFeature]],
     [
       "a foreign handler under the login-link method",

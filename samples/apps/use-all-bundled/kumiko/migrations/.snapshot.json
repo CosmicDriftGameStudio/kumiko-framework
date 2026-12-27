@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-26T08:42:30.508Z",
+  "generatedAt": "2026-12-27T19:19:13.298Z",
   "tables": [
     {
       "tableName": "ai_agent_attachments",
@@ -1402,6 +1402,112 @@
         }
       ],
       "source": "unmanaged"
+    },
+    {
+      "tableName": "read_ad_reward_claims",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "placement",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "subject",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "status",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "started_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "resolved_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "transaction_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "rejection_reason",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_ad_reward_claims_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "ad_reward_claim_transaction_unique",
+          "columns": ["tenant_id", "transaction_id"],
+          "unique": true
+        },
+        {
+          "name": "ad_reward_claim_user_placement_started",
+          "columns": ["tenant_id", "user_id", "placement", "started_at"]
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
     },
     {
       "tableName": "read_ai_calls",
@@ -3146,6 +3252,179 @@
       "entityEventVersion": 1
     },
     {
+      "tableName": "read_external_identities",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "provider",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "subject",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "subject_bidx",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "apple_refresh_token",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "apple_client_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "linked_without_fresh_sign_in",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_external_identities_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "read_external_identities_subject_bidx_idx",
+          "columns": ["subject_bidx"]
+        },
+        {
+          "name": "read_external_identities_subject_unique",
+          "columns": ["provider", "subject"],
+          "unique": true
+        },
+        {
+          "name": "read_external_identities_subject_unique_bidx",
+          "columns": ["provider", "subject_bidx"],
+          "unique": true,
+          "whereSql": "\"subject_bidx\" IS NOT NULL"
+        },
+        {
+          "name": "read_external_identities_user_idx",
+          "columns": ["user_id"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["subject", "appleRefreshToken"],
+      "tenancy": "global",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_external_identity_apple_revocations",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "refresh_token",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "client_id",
+          "pgType": "text",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_external_identity_apple_revocations_tenant_id_idx",
+          "columns": ["tenant_id"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["refreshToken"],
+      "tenancy": "global",
+      "entityEventVersion": 1
+    },
+    {
       "tableName": "read_field_change_requests",
       "columns": [
         {
@@ -3649,6 +3928,487 @@
       ],
       "source": "managed",
       "piiSubjectFields": ["draft"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_game_grant_receipts",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "given_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "refunded_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "reversed_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "platform",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "product_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "transaction_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "price_milliunits",
+          "pgType": "bigint",
+          "notNull": false,
+          "bigintJsMode": "number"
+        },
+        {
+          "name": "currency",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "environment",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "purchase_kind",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "purchase_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "recorded_key",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_game_grant_receipts_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "game_grant_receipt_unique",
+          "columns": ["tenant_id", "purchase_id"],
+          "unique": true
+        },
+        {
+          "name": "game_grant_receipt_user",
+          "columns": ["tenant_id", "user_id"]
+        },
+        {
+          "name": "game_grant_receipt_transaction",
+          "columns": ["tenant_id", "transaction_id"]
+        },
+        {
+          "name": "game_grant_receipt_recorded",
+          "columns": ["tenant_id", "recorded_key"]
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_game_grants",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "content",
+          "pgType": "jsonb",
+          "notNull": true,
+          "defaultSql": "'{}'::jsonb"
+        },
+        {
+          "name": "status",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "claimed_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_game_grants_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "game_grant_user_source_unique",
+          "columns": ["tenant_id", "user_id", "source"],
+          "unique": true
+        },
+        {
+          "name": "game_grant_source",
+          "columns": ["tenant_id", "source"]
+        },
+        {
+          "name": "game_grant_user_status",
+          "columns": ["tenant_id", "user_id", "status"]
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_game_reports",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "reporter_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "reported_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "subject_kind",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "subject_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "evidence",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "reported_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "outcome",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "note",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "decision_reason",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "extra",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "decided_by",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "decided_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "mark",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "imported",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_game_reports_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "game_report_outcome_idx",
+          "columns": ["tenant_id", "outcome", "reported_at"]
+        },
+        {
+          "name": "game_report_reporter_idx",
+          "columns": ["tenant_id", "reporter_id", "reported_at"]
+        },
+        {
+          "name": "game_report_reported_idx",
+          "columns": ["tenant_id", "reported_id", "reported_at"]
+        },
+        {
+          "name": "game_report_decided_idx",
+          "columns": ["tenant_id", "decided_at"]
+        },
+        {
+          "name": "game_report_mark_idx",
+          "columns": ["tenant_id", "mark", "outcome"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["evidence", "note", "extra"],
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_game_sanctions",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "level",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "reason",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "imposed_by",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "imposed_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "until",
+          "pgType": "timestamptz",
+          "notNull": true
+        },
+        {
+          "name": "lifted_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "lifted_by",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_game_sanctions_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "game_sanction_user_idx",
+          "columns": ["tenant_id", "user_id"]
+        },
+        {
+          "name": "game_sanction_level_idx",
+          "columns": ["tenant_id", "level", "lifted_at", "until"]
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["reason"],
       "entityEventVersion": 1
     },
     {
@@ -8569,6 +9329,152 @@
       "source": "unmanaged"
     },
     {
+      "tableName": "store_game_blocks",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "blocked_user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "since",
+          "pgType": "timestamptz",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_game_blocks_blocked_idx",
+          "columns": ["tenant_id", "blocked_user_id"]
+        }
+      ],
+      "compositePrimaryKey": {
+        "name": "store_game_blocks_pk",
+        "columns": ["tenant_id", "user_id", "blocked_user_id"]
+      },
+      "source": "unmanaged"
+    },
+    {
+      "tableName": "store_game_friendships",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "user_a",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "user_b",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "requested_by",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "request_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "accepted",
+          "pgType": "boolean",
+          "notNull": true
+        },
+        {
+          "name": "since",
+          "pgType": "timestamptz",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_game_friendships_user_b_idx",
+          "columns": ["tenant_id", "user_b"]
+        },
+        {
+          "name": "store_game_friendships_request_idx",
+          "columns": ["tenant_id", "request_id"]
+        }
+      ],
+      "compositePrimaryKey": {
+        "name": "store_game_friendships_pk",
+        "columns": ["tenant_id", "user_a", "user_b"]
+      },
+      "source": "unmanaged"
+    },
+    {
+      "tableName": "store_game_sanction_days",
+      "columns": [
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "day",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "counters",
+          "pgType": "jsonb",
+          "notNull": true
+        },
+        {
+          "name": "exceeded",
+          "pgType": "jsonb",
+          "notNull": true
+        },
+        {
+          "name": "marked",
+          "pgType": "boolean",
+          "notNull": true
+        },
+        {
+          "name": "app_version",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_game_sanction_days_marked_idx",
+          "columns": ["tenant_id", "marked", "day", "user_id"]
+        },
+        {
+          "name": "store_game_sanction_days_day_idx",
+          "columns": ["tenant_id", "day", "user_id"]
+        }
+      ],
+      "compositePrimaryKey": {
+        "name": "store_game_sanction_days_pk",
+        "columns": ["tenant_id", "user_id", "day"]
+      },
+      "source": "unmanaged"
+    },
+    {
       "tableName": "store_global_feature_state",
       "columns": [
         {
@@ -10144,6 +11050,18 @@
         }
       ]
     },
+    "read_ad_reward_claims": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_ai_calls": {
       "policies": [
         {
@@ -10362,6 +11280,30 @@
         }
       ]
     },
+    "read_external_identities": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_external_identity_apple_revocations": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_field_change_requests": {
       "policies": [
         {
@@ -10423,6 +11365,54 @@
       ]
     },
     "read_form_drafts": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_game_grant_receipts": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_game_grants": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_game_reports": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_game_sanctions": {
       "policies": [
         {
           "name": "kumiko_tenant_isolation",
@@ -11024,6 +12014,42 @@
         }
       ]
     },
+    "store_game_blocks": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "store_game_friendships": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "store_game_sanction_days": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "store_job_runs": {
       "policies": [
         {
@@ -11206,6 +12232,10 @@
     }
   },
   "eventSchemas": {
+    "ad-reward:event:granted": {
+      "version": 1,
+      "fingerprint": "693151c6ffd077818db3e40015adbba16117aec1fb4c019e6663ea46b818d86f"
+    },
     "audit:event:escape-hatch-used": {
       "version": 1,
       "fingerprint": "56fac77fdc76847e4c3820e715ef6218b69f912f14ec37de08198ed3fb368b63"

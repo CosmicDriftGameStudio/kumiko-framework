@@ -156,6 +156,7 @@ function projectionUpdateColumns(table: ProjectionTable, event: ProjectionEvent)
 function qn(scope: string, type: QnType, name: string): string;
 function readClaim<T extends ClaimKeyType>(user: SessionUser, handle: ClaimKeyHandle<T>): ClaimKeyJsType<T> | undefined;
 function readSoftDeleteGraceDays(config: ((qualifiedKey: string) => Promise<unknown>) | undefined): Promise<number>;
+function reasonProblem(reason: string): string | undefined;
 function recordLabelOf(registry: Registry, user: SessionUser, entityName: string, row: Readonly<Record<string, unknown>>): string | undefined; // The name of a record, its first searchable field, as far as the user may read it.
 function referenceGroupLabels(ctx: HandlerContext, user: SessionUser, sourceTableName: string, groupByField: string, keys: AggregateKey[], db: TenantDb): Promise<ReadonlyMap<string, string>>;
 function registeredEntityExecutor(registry: Pick<Registry, "getEntity">, entityName: string): EventStoreExecutor | undefined;
@@ -165,6 +166,7 @@ function resolveEntityTransferAdjacency(entities: ReadonlyMap<string, EntityDefi
 function resolveNamedListFilters(ctx: HandlerContext, user: SessionUser, entityName: string, name: string): Promise<NamedListFilterCondition[]>;
 function resolveParentWriteAccess(input: { accessMap: OwnershipMap | undefined; user: SessionUser; rows: Readonly<Record<string, unknown>>[]; db: TenantDb; parents: ParentRuleResolver | undefined; }): Promise<OwnershipMap | undefined>;
 function runPipeline<TPayload, TData, TMap extends object = KumikoEventTypeMap>(pipelineDef: PipelineDef<TPayload, TData>, event: WriteEvent<TPayload>, handlerCtx: HandlerContext<TMap>): Promise<WriteResult<TData>>;
+function runStartChecks(features: Iterable<FeatureDefinition>): void;
 function runStepList<TPayload, TMap extends object = KumikoEventTypeMap>(steps: StepInstance[], event: WriteEvent<TPayload>, handlerCtx: HandlerContext<TMap>, stepsAcc: Record<string, unknown>, scopeAcc: Record<string, unknown>): Promise<StepListOutcome>; // Walk a step-list.
 function screenShortId(ref: string): string;
 function sectionFieldSpecs(section: FieldsOrGroupsSection): EditFieldSpec[];
@@ -801,6 +803,7 @@ type FeatureDefinition = {
   exposedApis: ReadonlySet<string>; // Cross-feature API names this feature exposes via `r.exposesApi(name)`.
   usedApis: ReadonlySet<string>; // Cross-feature API names this feature calls.
   bootChecks: BootCheckFn[]; // Boot-time mount-invariant checks declared via `r.bootCheck(fn)`.
+  startChecks?: StartCheckFn[]; // Checks declared via `r.startCheck(fn)`: run when a server process starts, never by validateBoot.
   bootRequires?: StackBootRequirement;
   referenceData: ReferenceDataDef[];
   notifications: Readonly<Record<string, NotificationDefinition>>;
@@ -824,6 +827,7 @@ type FeatureDefinition = {
   treeActions?: Readonly<Record<string, TreeActionDef>>;
   contentCollections?: Readonly<Record<string, ContentCollectionDefinition>>;
   httpRoutes: Readonly<Record<string, HttpRouteDefinition>>;
+  signatureRoutes?: Readonly<Record<string, RegisteredSignatureRoute>>;
   webSocketRoutes: Readonly<Record<string, WebSocketRouteDefinition>>;
   storeTables: Readonly<Record<string, StoreTableEntry>>;
   envSchema?: z.ZodObject<z.ZodRawShape>;
@@ -865,6 +869,7 @@ type FeatureRegistrar<TFeature extends string = string> = { // `TFeature` is the
   exposesApi(apiName: string): void; // Marker declaration: this feature provides a cross-feature API under the given name.
   usesApi(apiName: string): void; // Declares that this feature calls a cross-feature API.
   bootCheck(fn: BootCheckFn): void; // Declares a boot-time mount-invariant for this feature.
+  startCheck(fn: StartCheckFn): void; // Declares a check that runs when a server process starts (every entrypoint and the dev server), never in validateBoot, `kumiko check` or a schema run.
   metric(definition: { name: string; } & MetricOptions): void;
   secret(definition: { name: string; } & SecretOptions): SecretKeyHandle;
   probe(options: ProbeOptions): void;
@@ -879,6 +884,7 @@ type FeatureRegistrar<TFeature extends string = string> = { // `TFeature` is the
   contentCollection(definition: ContentCollectionDefinition): string;
   workspace(definition: WorkspaceDefinition): void;
   httpRoute(definition: HttpRouteDefinition): void;
+  signatureRoute<TVerified>(definition: SignatureRouteDefinition<TVerified>): void; // A route for signed calls of a foreign server, see {@link SignatureRouteDefinition}.
   webSocketRoute(definition: WebSocketRouteDefinition): void;
   storeTable(meta: EntityTableMeta, options: StoreTableOptions): void;
   treeActions<const TActions extends Record<string, TreeActionDef>>(actions: TActions): TreeActionsHandle<TFeature, TActions>;

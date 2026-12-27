@@ -59,12 +59,15 @@ smallest complete example is [`samples/recipes/golden-path`](samples/recipes/gol
 | `ai-provider-openai-compat` | Provider plugin for OpenAI-compatible chat completion APIs |
 | `prompt-store` | Versioned prompt templates with rollback and an active-version resolver |
 | `oauth-server` | OAuth 2.1 authorization server for MCP clients |
+| `gaming` | Game building blocks: one-time grants, player name filter, streaks, sanctions, friends, blocks and reports |
+| `gaming-payment` | Store purchases for games: Apple and Google receipt verification, refund notifications, client-side purchase flow |
+| `gaming-ads` | Rewarded video ads whose reward is granted only after AdMob server-side verification |
 | `locale-de`, `locale-es`, `locale-fr`, `locale-it` | Opt-in UI and mail copy |
 | `samples` | Packaged source of recipes and sample apps |
 | `apps/puppeteer-service` | PDF and image rendering service |
 | `samples/recipes/*`, `samples/apps/*` | One tested example per concept, full sample apps |
 
-The full list (25 packages; the five former shims were removed in 0.379.0) is in
+The full list (28 packages; the five former shims were removed in 0.379.0) is in
 [package set](docs/reference/packages.md).
 
 ## Commands
@@ -108,6 +111,6 @@ different. See [stability policy](docs/reference/stability-policy.md).
 - [App feature structure](docs/reference/app-feature-structure.md)
 - [Stability policy](docs/reference/stability-policy.md)
 - [Design decisions](docs/reference/decisions.md): read before design or architecture changes; append new lasting decisions at the bottom
-- [Package set](docs/reference/packages.md): the 25 packages and where the removed shims went
+- [Package set](docs/reference/packages.md): the 28 packages and where the removed shims went
 - [Feature manifest](packages/create-kumiko-app/feature-manifest.json): bundled features, config and dependencies
 - [App-facing agent guide](packages/framework/AGENTS.md)

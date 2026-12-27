@@ -14,7 +14,7 @@ No API key? [See it without a key](#see-it-without-a-key).
 
 ## What's in the box
 
-Every app has screens from your schema for web, iOS and Android, tenant isolation, roles down to the field and a history of every change. On top you switch on any of these 48 features, all MIT. Every app runs on Bun, Postgres and Redis; "Extras" names only what a feature needs on top, an empty cell means nothing else.
+Every app has screens from your schema for web, iOS and Android, tenant isolation, roles down to the field and a history of every change. On top you switch on any of these 56 features, all MIT. Every app runs on Bun, Postgres and Redis; "Extras" names only what a feature needs on top, an empty cell means nothing else.
 
 UI: ● ready-made screens · ◐ pieces for your own screens · ○ no screens, you call it from code · \* opens on the web in the native app.
 
@@ -22,6 +22,7 @@ UI: ● ready-made screens · ◐ pieces for your own screens · ○ no screens,
 <tr><th>Feature</th><th>In short</th><th>UI</th><th width="140">Extras</th></tr>
 <tr><td colspan="4"><h3>🔑 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#sign-in-and-accounts">Sign-in and accounts</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/auth-login-methods/">Sign-in</a></td><td>password, passkeys, mail code, two-step</td><td>●</td><td>Mail server for mail code and reset</td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-sign-in-apple-google/">Sign in with Apple and Google</a></td><td>native app sign-in and guest accounts</td><td>○</td><td>Apple and Google developer accounts</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/user-profile/">Users and profile page</a></td><td>one identity across tenants, own account page</td><td>●</td><td>Mail server, if it should send mail</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/sessions/">Sessions</a></td><td>signed-in devices, sign one out</td><td>●</td><td></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/personal-access-tokens/">Access tokens</a></td><td>revocable tokens for scripts and integrations</td><td>●</td><td></td></tr>
@@ -78,10 +79,17 @@ UI: ● ready-made screens · ◐ pieces for your own screens · ○ no screens,
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/reference/ai-pipeline/">AI pipelines</a></td><td>multi-step generation with versioned prompts</td><td>●</td><td>Model API key</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/reference/ai-extract/">Extract and triage</a></td><td>data out of documents, sorts incoming messages</td><td>○</td><td>Model API key</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/mcp-server/">MCP server</a></td><td>outside agents use your app's actions as tools</td><td>○</td><td></td></tr>
+<tr><td colspan="4"><h3>🎮 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#games">Games</a></h3></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-purchases/">One-time grants</a></td><td>gifts and purchases credited exactly once</td><td>○</td><td></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Sanctions</a></td><td>warnings, mutes and bans for players</td><td>○</td><td></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Friends and reports</a></td><td>friends, blocking and reporting players</td><td>○</td><td></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Player names</a></td><td>name rules, word filter, look-alikes</td><td>○</td><td></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Daily streaks</a></td><td>runs of days, with saves for missed ones</td><td>○</td><td></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-ad-reward/">Rewarded ads</a></td><td>video ads, confirmed by the ad network</td><td>○</td><td>AdMob</td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-purchases/">Store purchases</a></td><td>in-app purchases and refunds via both stores</td><td>○</td><td>Apple and Google developer accounts</td></tr>
 <tr><td colspan="4"><h3>💼 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#enterprise">With an Enterprise licence</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-liteparse/">OCR and layout parsing</a></td><td>reads scanned and complex PDFs</td><td>○</td><td></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-einvoice/">E-invoices</a></td><td>reads XRechnung into an invoice record</td><td>○</td><td></td></tr>
-<tr><td><a href="https://docs.kumiko.rocks/en/enterprise/ad-reward/">Rewarded ads</a></td><td>rewarded video ads, confirmed by the ad network</td><td>○</td><td>AdMob</td></tr>
 </table>
 
 Imports and packages for every row: [Features at a glance](https://docs.kumiko.rocks/en/features-at-a-glance/). What Kumiko leaves to you: [Limits and non-goals](https://docs.kumiko.rocks/en/concepts/limits-and-non-goals/). Native iOS and Android screens: [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/).
@@ -247,6 +255,16 @@ All eight are MIT, pre-1.0 and on npm, as a preview (`@next`) until 0.431.0 is o
 | [`@cosmicdrift/kumiko-oauth-server`](packages/oauth-server/README.md) | Lets MCP clients sign a user in with OAuth |
 
 More on the setup: [Wiring up AI](docs/guides/ai-wiring.md), [ai-triage](samples/recipes/ai-triage) and [field-service-mobile](samples/recipes/field-service-mobile).
+
+## Game packages
+
+MIT, pre-1.0, released in the same version as the framework.
+
+| Package | What it does |
+|---|---|
+| [`@cosmicdrift/kumiko-gaming-ads`](packages/gaming-ads/README.md) | Rewarded video ads: the reward is granted only after AdMob confirmed the video |
+| [`@cosmicdrift/kumiko-gaming`](packages/gaming/README.md) | One-time grants to players, player name filter, streaks, sanctions, friends, blocks and reports |
+| [`@cosmicdrift/kumiko-gaming-payment`](packages/gaming-payment/README.md) | Apple and Google purchase verification and the purchase flow in the app |
 
 ## Add the assistant to an existing app
 

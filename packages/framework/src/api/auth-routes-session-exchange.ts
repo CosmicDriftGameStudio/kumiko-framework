@@ -24,6 +24,8 @@ const AuthSessionResult = z.object({
     tenantId: z.string(),
     roles: z.array(z.string()),
   }),
+  // The feature's own data for the client. Kept under its own key, so it cannot replace token or user.
+  appData: z.unknown().optional(),
 });
 
 export function registerSessionExchangeRoute(ctx: AuthRouteContext): void {
@@ -107,6 +109,7 @@ export function registerSessionExchangeRoute(ctx: AuthRouteContext): void {
       token,
       user: { id: session.id, tenantId: session.tenantId, roles: session.roles },
       ...landingPath,
+      ...(exchanged.data.appData !== undefined && { appData: exchanged.data.appData }),
     });
   });
 }

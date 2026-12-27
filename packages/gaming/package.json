@@ -1,0 +1,96 @@
+{
+  "name": "@cosmicdrift/kumiko-gaming",
+  "version": "0.430.0",
+  "description": "Game building blocks: one-time grants, player name filter, streaks, sanctions, friends, blocks and reports.",
+  "license": "MIT",
+  "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
+  "type": "module",
+  "kumiko": {
+    "runtime": "runtime"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./grants": {
+      "types": "./src/grants/index.ts",
+      "default": "./src/grants/index.ts"
+    },
+    "./player-names": {
+      "types": "./src/player-names/index.ts",
+      "default": "./src/player-names/index.ts"
+    },
+    "./streaks": {
+      "types": "./src/streaks/index.ts",
+      "default": "./src/streaks/index.ts"
+    },
+    "./sanctions": {
+      "types": "./src/sanctions/index.ts",
+      "default": "./src/sanctions/index.ts"
+    },
+    "./social": {
+      "types": "./src/social/index.ts",
+      "default": "./src/social/index.ts"
+    }
+  },
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-dev-server": "workspace:*",
+    "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*",
+    "hermes-compiler": "250829098.0.17"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CosmicDriftGameStudio/kumiko-framework.git",
+    "directory": "packages/gaming"
+  },
+  "homepage": "https://kumiko.rocks",
+  "bugs": {
+    "url": "https://github.com/CosmicDriftGameStudio/kumiko-framework/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./grants": {
+        "types": "./dist/grants/index.d.ts",
+        "default": "./dist/grants/index.js"
+      },
+      "./player-names": {
+        "types": "./dist/player-names/index.d.ts",
+        "default": "./dist/player-names/index.js"
+      },
+      "./streaks": {
+        "types": "./dist/streaks/index.d.ts",
+        "default": "./dist/streaks/index.js"
+      },
+      "./sanctions": {
+        "types": "./dist/sanctions/index.d.ts",
+        "default": "./dist/sanctions/index.js"
+      },
+      "./social": {
+        "types": "./dist/social/index.d.ts",
+        "default": "./dist/social/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "src/changes.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

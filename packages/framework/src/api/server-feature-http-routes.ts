@@ -195,7 +195,10 @@ export function makeSystemQuery(
 
 type DispatchContext = Pick<AppContext, "meter" | "log" | "_escapeHatchAuditSink">;
 
-type DispatchTarget = Pick<HttpRouteDefinition, "method" | "path" | "anonymous" | "systemDispatch">;
+type DispatchTarget = Pick<
+  HttpRouteDefinition,
+  "method" | "path" | "anonymous" | "systemDispatch"
+> & { readonly declaredBy?: "r.signatureRoute" };
 
 function callerUser(
   c: Context,
@@ -205,16 +208,15 @@ function callerUser(
   context: DispatchContext,
 ): SessionUser {
   if (caller.as === "system") {
+    const declared = `[kumiko] ${route.declaredBy ?? "r.httpRoute"} ${route.method} ${route.path}`;
     const optIn = route.systemDispatch;
     if (optIn === undefined) {
       throw new Error(
-        `[kumiko] r.httpRoute ${route.method} ${route.path}: dispatch as "system" needs a systemDispatch declaration on the route`,
+        `${declared}: dispatch as "system" needs a systemDispatch declaration on the route`,
       );
     }
     if (!optIn.allow.includes(qualifiedName)) {
-      throw new Error(
-        `[kumiko] r.httpRoute ${route.method} ${route.path}: systemDispatch does not allow "${qualifiedName}"`,
-      );
+      throw new Error(`${declared}: systemDispatch does not allow "${qualifiedName}"`);
     }
     reportSystemDispatch(route, caller.tenantId, optIn.reason, context);
     return createSystemUser(caller.tenantId);

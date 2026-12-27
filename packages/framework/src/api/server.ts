@@ -45,6 +45,7 @@ import {
   mountOperationalRoutes,
 } from "./server-routes.ts";
 import { mountSchemaRoute } from "./server-schema-route.ts";
+import { withFeatureSignatureRoutes } from "./server-signature-routes.ts";
 import { mountWebSocketRoutes } from "./server-websocket-routes.ts";
 import { resolveServerWiring } from "./server-wiring.ts";
 import type { SseBroker } from "./sse-broker.ts";
@@ -244,14 +245,16 @@ export type KumikoServer = {
 };
 
 export function buildServer(options: ServerOptions): KumikoServer {
-  const wiring = resolveServerWiring(options);
+  // One list, so the public matcher, the rate limit and the mount see feature and app routes alike.
+  const extraRoutes = withFeatureSignatureRoutes(options, () => wiring);
+  const wiring = resolveServerWiring({ ...options, extraRoutes });
   const app = new Hono();
   // Sub-apps mounted via app.route() without their own handler inherit this one.
   app.onError(handleUncaughtRouteError);
   // Hono runs middleware and routes in registration order, so the order below is behavior.
   // On "*" and first: auth routes, auth/csrf guards and tenant-cookie helpers read the names from the context.
   const sessionCookies = installSessionCookies(app, options.auth);
-  const isPublicApiRequest = compilePublicApiRequestMatcher(options.extraRoutes);
+  const isPublicApiRequest = compilePublicApiRequestMatcher(extraRoutes);
   // /health and /metrics sit outside /api/*, so the /api/* guards below never run for them.
   mountOperationalRoutes(app, wiring);
   // First on /api/*: every later layer logs with the request id and client ip it sets.

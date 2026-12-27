@@ -1,5 +1,13 @@
 [
   {
+    "module": "auth-external-identity/apple-revocation",
+    "export": "appleRevocationTable"
+  },
+  {
+    "module": "auth-external-identity/schema/external-identity",
+    "export": "externalIdentityTable"
+  },
+  {
     "module": "auth-mfa/schema/user-mfa",
     "export": "userMfaTable"
   },

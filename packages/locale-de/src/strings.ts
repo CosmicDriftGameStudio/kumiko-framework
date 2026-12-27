@@ -4997,4 +4997,17 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.password.change.done": "Passwort geändert.",
   "auth-email-password:entity:__action-form__:field:oldPassword": "Aktuelles Passwort",
   "auth-email-password:entity:__action-form__:field:newPassword": "Neues Passwort",
+  "auth.externalIdentity.errors.invalidToken":
+    "Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.",
+  "auth.externalIdentity.errors.identityTaken":
+    "Dieses Apple- oder Google-Konto gehört bereits zu einem anderen Konto.",
+  "auth.externalIdentity.errors.lastSignInMethod":
+    "Das ist dein einziger Weg zur Anmeldung und kann deshalb nicht entfernt werden.",
+  "auth.externalIdentity.errors.notFound": "Diese Verknüpfung gibt es nicht mehr.",
+  "auth.externalIdentity.errors.emailNotVerified":
+    "Bestätige zuerst deine E-Mail-Adresse, bevor du Apple oder Google hinzufügst.",
+  "auth.externalIdentity.errors.unknownIdentity":
+    "Zu diesem Apple- oder Google-Konto gibt es noch kein Konto.",
+  "auth.externalIdentity.errors.originalSignInRequired":
+    "Um diese Verknüpfung zu entfernen, melde dich neu so an, wie du dich vor dem Hinzufügen angemeldet hast.",
 };

@@ -7,6 +7,10 @@ import type { ContractQuery, ContractWrite } from "@cosmicdrift/kumiko-types/han
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import type { HttpRouteMethod, HttpRouteRateLimit } from "@cosmicdrift/kumiko-types/http-route";
 import type { RateLimitDecision } from "@cosmicdrift/kumiko-types/rate-limit-types";
+import type {
+  SignatureRouteRequest,
+  SignatureRouteVerifyDeps,
+} from "@cosmicdrift/kumiko-types/signature-route";
 import type { Context, Hono } from "hono";
 import type { Registry, SessionUser, TenantId } from "../engine/types/index.ts";
 
@@ -79,22 +83,9 @@ export type UserExtraRoute = {
   ) => Response | Promise<Response>;
 };
 
-export type SignatureExtraRouteVerifyRequest = {
-  readonly rawBody: string;
-  /** Lowercase header names — Hono/undici normalize incoming headers to
-   *  lowercase, verify() must not have to re-normalize per provider. */
-  readonly headers: Readonly<Record<string, string>>;
-  readonly params: Readonly<Record<string, string>>;
-  readonly query: Readonly<Record<string, string>>;
-  /** Full request URL with the query string byte for byte as sent. Providers such as AdMob SSV
-   *  sign the raw query; `query` above is already decoded and loses order and encoding. */
-  readonly rawUrl: string;
-};
+export type SignatureExtraRouteVerifyRequest = SignatureRouteRequest;
 
-export type SignatureExtraRouteVerifyDeps = {
-  readonly registry: Registry;
-  readonly secrets?: SecretsContext;
-};
+export type SignatureExtraRouteVerifyDeps = SignatureRouteVerifyDeps;
 
 export type SystemDispatchArgs = {
   readonly handlerQn: string;

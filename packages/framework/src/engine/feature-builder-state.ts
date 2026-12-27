@@ -14,6 +14,7 @@ import type {
   FeatureMetricDef,
   SecretKeyDefinition,
   SecretNamespaceDefinition,
+  StartCheckFn,
   StoreTableEntry,
   UiHints,
   WebhookEventDef,
@@ -46,6 +47,7 @@ import type {
   ProjectionDefinition,
 } from "@cosmicdrift/kumiko-types/projection";
 import type { RelationDefinition } from "@cosmicdrift/kumiko-types/relations";
+import type { RegisteredSignatureRoute } from "@cosmicdrift/kumiko-types/signature-route";
 import type { TreeActionDef } from "@cosmicdrift/kumiko-types/tree-node";
 import type { WebSocketRouteDefinition } from "@cosmicdrift/kumiko-types/websocket-route";
 import type * as z from "zod";
@@ -98,6 +100,7 @@ export type FeatureBuilderState = {
   exposedApis: Set<string>;
   usedApis: Set<string>;
   bootChecks: BootCheckFn[];
+  startChecks: StartCheckFn[];
   referenceData: ReferenceDataDef[];
   handlerEntityMappings: Record<string, string>;
   metrics: Record<string, FeatureMetricDef>;
@@ -115,6 +118,7 @@ export type FeatureBuilderState = {
   contentCollections: Record<string, ContentCollectionDefinition>;
   workspaces: Record<string, WorkspaceDefinition>;
   httpRoutes: Record<string, HttpRouteDefinition>;
+  signatureRoutes: Record<string, RegisteredSignatureRoute>;
   webSocketRoutes: Record<string, WebSocketRouteDefinition>;
   translations: TranslationKeys;
   isSystemScoped: boolean;
@@ -163,6 +167,7 @@ export function createInitialFeatureBuilderState(): FeatureBuilderState {
     exposedApis: new Set(),
     usedApis: new Set(),
     bootChecks: [],
+    startChecks: [],
     referenceData: [],
     handlerEntityMappings: {},
     metrics: {},
@@ -180,6 +185,7 @@ export function createInitialFeatureBuilderState(): FeatureBuilderState {
     contentCollections: {},
     workspaces: {},
     httpRoutes: {},
+    signatureRoutes: {},
     webSocketRoutes: {},
     translations: {},
     isSystemScoped: false,

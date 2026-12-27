@@ -5044,4 +5044,17 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.password.change.done": "Mot de passe modifié.",
   "auth-email-password:entity:__action-form__:field:oldPassword": "Mot de passe actuel",
   "auth-email-password:entity:__action-form__:field:newPassword": "Nouveau mot de passe",
+  "auth.externalIdentity.errors.invalidToken":
+    "La connexion n’a pas fonctionné. Veuillez réessayer.",
+  "auth.externalIdentity.errors.identityTaken":
+    "Ce compte Apple ou Google est déjà associé à un autre compte.",
+  "auth.externalIdentity.errors.lastSignInMethod":
+    "C’est votre seul moyen de connexion, il ne peut donc pas être supprimé.",
+  "auth.externalIdentity.errors.notFound": "Cette association n’existe plus.",
+  "auth.externalIdentity.errors.emailNotVerified":
+    "Confirmez votre adresse e-mail avant d’ajouter Apple ou Google.",
+  "auth.externalIdentity.errors.unknownIdentity":
+    "Il n’existe pas encore de compte pour ce compte Apple ou Google.",
+  "auth.externalIdentity.errors.originalSignInRequired":
+    "Pour supprimer cette association, reconnectez-vous comme vous le faisiez avant de l’ajouter.",
 };

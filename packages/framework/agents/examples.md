@@ -5,6 +5,7 @@
 | Example | Description | File |
 | --- | --- | --- |
 | `access-control` | Default-deny access rules, openToAll vs. role-based handlers, and auto-indices for foreign keys. | `examples/access-control.md` |
+| `ad-reward` | Rewarded video ads: an app declares placements, AdMob's signed callback confirms the claim, and the reward is booked as a one-time grant in the same transaction; subscribers skip the video. | `examples/ad-reward.md` |
 | `ai-agent-basic` | Service desk whose tickets an in-app AI agent can search, close on approval, and never purge. | `examples/ai-agent-basic.md` |
 | `ai-triage` | Support ticket inbox that classifies incoming tickets against its own action catalogue via the ai-triage feature. | `examples/ai-triage.md` |
 | `anonymous-access` | Public endpoints (anonymous role) for shop / CMS-style apps. Tenant resolution via header, cookie, or default. | `examples/anonymous-access.md` |
@@ -47,6 +48,8 @@
 | `field-approval` | Four-eyes approval for payment-relevant fields: a second person applies the change. | `examples/field-approval.md` |
 | `field-service-mobile` | Field-service app for a phone: focus screens, list cards, an assistant with chips and slash commands, voice and camera notes, installable as a PWA. | `examples/field-service-mobile.md` |
 | `files-post-processing` | The three ways to generate an image variant: declarative field variants, imperative ctx.services.derivatives.variant() with region-blur, and the public route behind a default-deny predicate. | `examples/files-post-processing.md` |
+| `game-community` | Player names, friends, blocking, reporting, sanctions and daily streaks, wired together: a banned player may neither rename nor check in. | `examples/game-community.md` |
+| `game-purchases` | Store purchases wired to one-time grants: a purchase is committed before the store is told, a receipt pays out once, and a refund takes the goods back. | `examples/game-purchases.md` |
 | `golden-path` | The smallest complete feature: entity, write handler, event, projection, screen and an integration test. | `examples/golden-path.md` |
 | `handbook-knowledge` | The handbook-knowledge bundled feature: a fixed handbook JSON served to the AI assistant as list-pages and read-page query tools. | `examples/handbook-knowledge.md` |
 | `helpdesk` | Public contact form backend: the helpdesk bundled feature with its required companions (delivery, user-data-rights, files) and the anonymous browser client. | `examples/helpdesk.md` |
@@ -88,6 +91,7 @@
 | `seed-migration` | ES-Operations seed-migrations — file-based diff-and-apply für Aggregate-Updates die idempotent-Seeder nicht erfassen. | `examples/seed-migration.md` |
 | `session-exchange` | auth.sessionExchangeHandlers — app-defined login methods (ID token, email code) that the framework mints into a session. | `examples/session-exchange.md` |
 | `session-revocation` | createSessionCallbacks + sessionChecker — server-side session revocation via JWT jti. | `examples/session-revocation.md` |
+| `sign-in-apple-google` | Sign-in with Apple and Google for a native app, plus guest accounts that can attach Apple or Google later. | `examples/sign-in-apple-google.md` |
 | `signature` | The signature bundled feature: a request for several signers, a signing link that is delivered by the app, and a completed PDF with a signature page. | `examples/signature.md` |
 | `state-machine` | Enforced entity state transitions. No more illegal state changes. | `examples/state-machine.md` |
 | `tags-basic` | Tag and group any entity without changing it — host-agnostic, event-sourced. | `examples/tags-basic.md` |

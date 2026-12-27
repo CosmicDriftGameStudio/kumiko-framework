@@ -155,6 +155,21 @@ function flagCall(name: string, fn: FunctionDeclaration, factoryName: string): s
   return flag === undefined ? undefined : `${name}({ ${flag}: true })`;
 }
 
+// `return { feature: <factory>() }` in an exported function: the factory answers more than the feature.
+function returnsAsFeature(fn: FunctionDeclaration, factoryName: string): boolean {
+  const body = (fn.getImplementation() ?? fn).getBody();
+  return (
+    body?.getDescendantsOfKind(SyntaxKind.PropertyAssignment).some((property) => {
+      const value = property.getInitializer();
+      return (
+        property.getName() === "feature" &&
+        Node.isCallExpression(value) &&
+        value.getExpression().getText() === factoryName
+      );
+    }) === true
+  );
+}
+
 function resolveAt(
   project: Project,
   entry: ExportEntry,
@@ -178,9 +193,13 @@ function resolveAt(
       fn === undefined || factoryName === undefined ? undefined : flagCall(name, fn, factoryName);
     if (call !== undefined) return { kind: "resolved", importPath, exportNames: [name], call };
   }
-  return factories.length === 0
-    ? undefined
-    : { kind: "resolved", importPath, exportNames: factories };
+  if (factories.length > 0) return { kind: "resolved", importPath, exportNames: factories };
+  for (const [name, fn] of functions) {
+    if (factoryName === undefined || fn === undefined || !returnsAsFeature(fn, factoryName))
+      continue;
+    return { kind: "resolved", importPath, exportNames: [name], call: `${name}(…).feature` };
+  }
+  return undefined;
 }
 
 // undefined: the feature is not defined in a package, so an app cannot import it.

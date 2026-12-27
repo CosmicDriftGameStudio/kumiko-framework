@@ -208,3 +208,20 @@ describe("Renderer-Boundaries check: imports per layer", () => {
     expect(await findingsOf({ [file]: source })).toEqual([]);
   });
 });
+
+describe("Renderer-Boundaries check: game packages", () => {
+  test("forbids expo everywhere and react or react-native in client folders", async () => {
+    const dir = tempDir("renderer-boundaries-guard-");
+    writeFiles(join(dir, "packages/gaming-ads/src"), {
+      "server.ts": `import { a } from "expo-constants";\nimport { b } from "react";`,
+      "client/flow.ts": `import { c } from "react-native-iap";\nimport type { D } from "react";`,
+      "client/ok.ts": `import { e } from "../constants.ts";`,
+    });
+    const { violations } = await check.run([rootOf("framework", dir)]);
+    expect(violations.map(({ file, line }) => `${file}:${line}`).sort()).toEqual([
+      "packages/gaming-ads/src/client/flow.ts:1",
+      "packages/gaming-ads/src/client/flow.ts:2",
+      "packages/gaming-ads/src/server.ts:1",
+    ]);
+  });
+});

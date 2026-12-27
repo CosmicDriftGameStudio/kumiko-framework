@@ -1,0 +1,14 @@
+[
+  {
+    "module": "grants/entity",
+    "export": "gameGrantTable"
+  },
+  {
+    "module": "grants/entity",
+    "export": "gameReceiptTable"
+  },
+  {
+    "module": "social/entity",
+    "export": "gameReportTable"
+  }
+]
