@@ -71,8 +71,20 @@ describe("createJobLogger pod-log sink", () => {
     ]);
   });
 
+  test("a framework error with its lower-case code reaches the pod log as error kind", () => {
+    const { podLines, jobLogger } = setup();
+    jobLogger.error("tenant.config read_failed: UnconfiguredError (unconfigured)");
+    expect(podLines[0]?.meta).toEqual({
+      job: "feat:job:x",
+      runId: "run-1",
+      level: "error",
+      errorKind: "UnconfiguredError (unconfigured)",
+    });
+  });
+
   test.each([
     "send failed: Error (Maria Mustermann)",
+    "send failed: Error (maria)",
     "send failed: Error (+491701234567)",
     "send failed: Error (491701234567)",
     "send failed: Maria Mustermann Error",

@@ -2,11 +2,11 @@
 "@cosmicdrift/kumiko-framework": patch
 ---
 
-A failed job now writes the kind of error (class and code, such as `Error (EENVELOPE)`) to the server log as `errorKind`. The error text itself stays in the job run record as before.
+A warning or error line that a job handler logs and that ends in the kind of error (class and code, such as `Error (EENVELOPE)`, the shape `errorKindOf` returns) now carries that kind in the server log as `errorKind`. Before, everything after the first colon was dropped from the server log.
 
 <!-- kumiko-changes
 feature: framework
 type: improvement
-title: Failed jobs name the kind of error in the server log
-detail: The server log of a failed job now carries errorKind with the error class and code. The error text stays in the job run record.
+title: Job log lines name the kind of error in the server log
+detail: A warn or error line logged by a job handler that ends in an error kind (class and code) now carries errorKind in the server log. Free error text after the colon still stays out.
 -->
