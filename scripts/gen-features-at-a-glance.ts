@@ -88,12 +88,13 @@ type Section = {
   readonly title: string;
   /** Id of the group row on the page; the Enterprise rows link to their section instead. */
   readonly anchor: string | undefined;
+  readonly icon: string;
   readonly rows: readonly (FeatureRow | EnterpriseRow)[];
 };
 
 const SECTIONS: readonly Section[] = [
-  ...GROUPS.map(({ title, rows }) => ({ title, anchor: slugOfHeading(title), rows })),
-  { title: "With an Enterprise licence", anchor: undefined, rows: ENTERPRISE },
+  ...GROUPS.map(({ title, icon, rows }) => ({ title, anchor: slugOfHeading(title), icon, rows })),
+  { title: "With an Enterprise licence", anchor: undefined, icon: "💼", rows: ENTERPRISE },
 ];
 
 function overviewTable(repoRoot: string): string {
@@ -199,8 +200,9 @@ function readmeTable(repoRoot: string): string {
   const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   const cells = (tag: string, values: readonly string[]) =>
     `<tr>${values.map((value) => `<${tag}>${value}</${tag}>`).join("")}</tr>`;
-  const rows = SECTIONS.flatMap(({ title, anchor, rows: features }) => [
-    `<tr><td colspan="4"><b><a href="${PAGE_URL}#${anchor ?? "enterprise"}">${escape(title)}</a></b></td></tr>`,
+  const rows = SECTIONS.flatMap(({ title, anchor, icon, rows: features }) => [
+    // A heading is the only larger type GitHub keeps inside a table cell.
+    `<tr><td colspan="4"><h3>${icon} <a href="${PAGE_URL}#${anchor ?? "enterprise"}">${escape(title)}</a></h3></td></tr>`,
     ...features.map((row) =>
       cells("td", [
         `<a href="${DOCS_ORIGIN}${row.link}">${escape(row.title)}</a>`,

@@ -93,6 +93,8 @@ export type FeatureRow = ListedRow & {
 
 export type FeatureGroup = {
   readonly title: string;
+  /** Shown before the group title in the README table. */
+  readonly icon: string;
   readonly rows: readonly FeatureRow[];
 };
 
@@ -188,6 +190,7 @@ const BILLING_WITHOUT_PROVIDER_WAIVER =
 export const GROUPS: readonly FeatureGroup[] = [
   {
     title: "Sign-in and accounts",
+    icon: "🔑",
     rows: [
       {
         title: "Sign-in",
@@ -233,6 +236,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Tenants and settings",
+    icon: "🏢",
     rows: [
       {
         title: "Tenants",
@@ -266,6 +270,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Notifications, mail and letters",
+    icon: "✉️",
     rows: [
       {
         title: "Notifications",
@@ -314,6 +319,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Files and documents",
+    icon: "📄",
     rows: [
       {
         title: "File storage",
@@ -363,6 +369,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Data building blocks",
+    icon: "🧩",
     rows: [
       {
         title: "Custom fields",
@@ -426,6 +433,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Operations",
+    icon: "⚙️",
     rows: [
       {
         title: "Admin area",
@@ -480,6 +488,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Billing",
+    icon: "💳",
     rows: [
       {
         title: "Subscriptions and plans",
@@ -492,6 +501,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Compliance and GDPR",
+    icon: "🛡️",
     rows: [
       {
         title: "Audit log screen",
@@ -526,6 +536,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "Public pages and support",
+    icon: "🌐",
     rows: [
       {
         title: "Public pages",
@@ -552,6 +563,7 @@ export const GROUPS: readonly FeatureGroup[] = [
   },
   {
     title: "AI",
+    icon: "🤖",
     rows: [
       {
         title: "Assistant",

@@ -20,32 +20,32 @@ UI: ✓ = ready-made screens · parts = pieces for your own screens · — = you
 
 <table>
 <tr><th>Feature</th><th>In short</th><th>UI</th><th width="140">Extras</th></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#sign-in-and-accounts">Sign-in and accounts</a></b></td></tr>
+<tr><td colspan="4"><h3>🔑 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#sign-in-and-accounts">Sign-in and accounts</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/auth-login-methods/">Sign-in</a></td><td>password, passkeys, mail code, two-step</td><td>✓</td><td>Mail server for mail code and reset</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/user-profile/">Users and profile page</a></td><td>one identity across tenants, own account page</td><td>✓</td><td>Mail server, if it should send mail</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/sessions/">Sessions</a></td><td>signed-in devices, sign one out</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/personal-access-tokens/">Access tokens</a></td><td>revocable tokens for scripts and integrations</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/reference/oauth/">OAuth server</a></td><td>outside agents sign in with the user's consent</td><td>✓ *</td><td>—</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#tenants-and-settings">Tenants and settings</a></b></td></tr>
+<tr><td colspan="4"><h3>🏢 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#tenants-and-settings">Tenants and settings</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/tenant/">Tenants</a></td><td>tenants, members and invitations</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/config/">Settings and secrets</a></td><td>settings per tenant and user, encrypted API keys</td><td>—</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/host-routing/">Tenant from the subdomain</a></td><td>the subdomain opens the matching tenant</td><td>—</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/tenant-handover/">Try before signup</a></td><td>work without an account, keep data on signup</td><td>—</td><td>—</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#notifications-mail-and-letters">Notifications, mail and letters</a></b></td></tr>
+<tr><td colspan="4"><h3>✉️ <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#notifications-mail-and-letters">Notifications, mail and letters</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/notifications/">Notifications</a></td><td>one call to email, push, in-app and chat</td><td>✓</td><td>Per channel: mail server, push keys, or a chat webhook</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/inbound-mail/">Inbound mail</a></td><td>reads a mailbox, turns mails into records</td><td>✓</td><td>IMAP mailbox</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/letters/">Postal letters</a></td><td>sends a PDF as a printed letter, with status</td><td>—</td><td>LetterXpress, S3</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/lifecycle-mails/">Lifecycle mails</a></td><td>mail series for new tenants on day 1, 3 and 14</td><td>—</td><td>Mail server</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/broadcasts/">Operator broadcasts</a></td><td>message all customers, second admin approves</td><td>✓</td><td>Mail server</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/design-mail-and-pdf-templates/">Mail and PDF templates</a></td><td>edit mail and PDF texts in the app, per tenant</td><td>✓</td><td>PDF service</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#files-and-documents">Files and documents</a></b></td></tr>
+<tr><td colspan="4"><h3>📄 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#files-and-documents">Files and documents</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/files-renderer/">File storage</a></td><td>uploads with signed URLs and thumbnails</td><td>—</td><td>S3</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/documents/">Documents</a></td><td>filed on records with category and expiry date</td><td>✓</td><td>S3</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/document-draft/">Document drafts</a></td><td>fill a PDF template, edit it before it goes out</td><td>✓ *</td><td>PDF service, S3</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/signature/">Signatures</a></td><td>ask several people to sign one PDF</td><td>✓</td><td>PDF service, S3</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/document-ingest-foundation/">Document ingest</a></td><td>text from PDFs and scans via a plug-in reader</td><td>—</td><td>A reader you plug in (OCR: Enterprise)</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/connectors-satellite/">Connectors</a></td><td>files from a customer's server reach the app</td><td>✓</td><td>Satellite program at the customer, S3 bucket</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#data-building-blocks">Data building blocks</a></b></td></tr>
+<tr><td colspan="4"><h3>🧩 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#data-building-blocks">Data building blocks</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/custom-fields/">Custom fields</a></td><td>customers add their own fields to records</td><td>parts</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/tags/">Tags, folders and notes</a></td><td>tag, file into folders and note any record</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/form-draft/">Form drafts</a></td><td>half-filled forms are kept for later</td><td>—</td><td>—</td></tr>
@@ -54,31 +54,31 @@ UI: ✓ = ready-made screens · parts = pieces for your own screens · — = you
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/waitlist/">Waitlist</a></td><td>public sign-up form with spam protection</td><td>✓</td><td>Mail server</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/presence/">Presence</a></td><td>who else has the same record open</td><td>—</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-search/">Search</a></td><td>full-text search across your records</td><td>—</td><td>Meilisearch</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#operations">Operations</a></b></td></tr>
+<tr><td colspan="4"><h3>⚙️ <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#operations">Operations</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/admin-shell/">Admin area</a></td><td>workspaces for customer admins and operator</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/jobs/">Background jobs</a></td><td>runs your background jobs, with a run log</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/metrics-dashboards/">Metrics</a></td><td>your numbers on dashboards, per tenant or all</td><td>—</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/feature-toggles/">Feature toggles</a></td><td>switch a feature on or off without a deploy</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/cap-counter/">Usage limits</a></td><td>counts tenant usage against the plan's limit</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/readiness/">Setup check</a></td><td>what a new tenant still has to configure</td><td>✓</td><td>—</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#billing">Billing</a></b></td></tr>
+<tr><td colspan="4"><h3>💳 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#billing">Billing</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/billing-plans-and-checkout/">Subscriptions and plans</a></td><td>checkout, plans that unlock features and limits</td><td>✓</td><td>Payment provider</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#compliance-and-gdpr">Compliance and GDPR</a></b></td></tr>
+<tr><td colspan="4"><h3>🛡️ <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#compliance-and-gdpr">Compliance and GDPR</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/audit/">Audit log screen</a></td><td>filterable screen over the change history</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/user-data-rights/">Data export and erasure</a></td><td>users request a data export or deletion</td><td>✓</td><td>S3</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/data-retention/">Retention rules</a></td><td>how long records are kept, with law presets</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/tenant-lifecycle/">Tenant deletion</a></td><td>delete tenants after a grace period</td><td>—</td><td>Mail server</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#public-pages-and-support">Public pages and support</a></b></td></tr>
+<tr><td colspan="4"><h3>🌐 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#public-pages-and-support">Public pages and support</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/content-seo/">Public pages</a></td><td>tenant-edited pages, imprint, privacy, sitemap</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/feature-reference/branding/">Branding</a></td><td>logo, colours and title per tenant</td><td>✓</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/bundled-features/helpdesk/">Helpdesk</a></td><td>contact widget and an inbox for your team</td><td>✓</td><td>Mail server, S3</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#ai">AI</a></b></td></tr>
+<tr><td colspan="4"><h3>🤖 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#ai">AI</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/assistant/">Assistant</a></td><td>answers from your data, proposes changes</td><td>✓</td><td>Model API key</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/reference/ai-foundation/">AI connections</a></td><td>each tenant connects its own model and key</td><td>✓</td><td>Model API key</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/reference/ai-pipeline/">AI pipelines</a></td><td>multi-step generation with versioned prompts</td><td>✓</td><td>Model API key</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/ai/reference/ai-extract/">Extract and triage</a></td><td>data out of documents, sorts incoming messages</td><td>—</td><td>Model API key</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/mcp-server/">MCP server</a></td><td>outside agents use your app's actions as tools</td><td>—</td><td>—</td></tr>
-<tr><td colspan="4"><b><a href="https://docs.kumiko.rocks/en/features-at-a-glance/#enterprise">With an Enterprise licence</a></b></td></tr>
+<tr><td colspan="4"><h3>💼 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#enterprise">With an Enterprise licence</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-liteparse/">OCR and layout parsing</a></td><td>reads scanned and complex PDFs</td><td>—</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-einvoice/">E-invoices</a></td><td>reads XRechnung into an invoice record</td><td>—</td><td>—</td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/enterprise/ad-reward/">Rewarded ads</a></td><td>rewarded video ads, confirmed by the ad network</td><td>—</td><td>AdMob</td></tr>
