@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-ai-tasks": minor
+"@cosmicdrift/kumiko-ai-tasks": patch
 "@cosmicdrift/kumiko-framework": patch
 ---
 
