@@ -982,32 +982,18 @@ describe("computeEditViewModel — fieldTextEntities", () => {
   });
 });
 
-describe("computeEditViewModel: erased personal data in record texts", () => {
-  test("a step list reads as erased instead of showing the raw marker", () => {
-    const erased = PII_ERASED_SENTINEL;
-    const [section] = compute(
-      [
-        {
-          kind: "stepList",
-          field: "steps",
-          titleField: "customerName",
-          subtitleField: "notes",
-        },
-      ],
-      {
-        values: {
-          customerName: erased,
-          notes: erased,
-          steps: [{ title: erased, status: erased, description: erased }],
-        },
-        translate: prefixed,
-      },
-    ).sections;
-    const shown = "t:kumiko.pii.erased";
-    expect(sectionOfKind(section, "stepList")).toMatchObject({
-      title: shown,
-      subtitle: shown,
-      items: [{ title: shown, status: shown, description: shown }],
-    });
+test("a step list reads as erased instead of showing the raw marker", () => {
+  const erased = PII_ERASED_SENTINEL;
+  const steps = [{ title: erased, status: erased, description: erased }];
+  const [section] = compute(
+    [{ kind: "stepList", field: "steps", titleField: "customerName", subtitleField: "notes" }],
+    { values: { customerName: erased, notes: erased, steps }, translate: prefixed },
+  ).sections;
+  const shown = "t:kumiko.pii.erased";
+  const items = [{ title: shown, status: shown, description: shown }];
+  expect(sectionOfKind(section, "stepList")).toMatchObject({
+    title: shown,
+    subtitle: shown,
+    items,
   });
 });

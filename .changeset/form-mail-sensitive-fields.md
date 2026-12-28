@@ -5,7 +5,7 @@
 Boot fails when `mailto` or `fillOnChange` of an action form names a sensitive, write-only or password field.
 
 <!-- kumiko-changes
-feature: engine
+feature: framework
 type: breaking
 title: Sensitive fields cannot be mailed or auto-filled
 detail: mailto puts its fields into a link for the mail program and fillOnChange writes query answers into its targets; neither accepts sensitive, writeOnly or password-format fields anymore.

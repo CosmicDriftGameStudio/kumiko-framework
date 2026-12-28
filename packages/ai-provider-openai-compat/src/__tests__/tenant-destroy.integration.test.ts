@@ -93,10 +93,7 @@ afterAll(async () => {
   await stack?.cleanup();
 });
 
-async function seedTenantWithProfile(name: string): Promise<{
-  tenantId: TenantId;
-  admin: SessionUser;
-}> {
+async function seedTenantWithProfile(name: string) {
   const tenant = await seedTenant(stack, { persist: true, name });
   const admin = (await tenant.addUser(["Admin"])).session;
   await stack.http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, admin);
@@ -131,17 +128,11 @@ async function destroyTenant(target: { tenantId: TenantId; admin: SessionUser })
   // The destruction sweep judges "due" by the injected clock; a decade clears any grace period.
   clock.advance({ hours: 24 * 3650 });
 
-  let status = await tenantStatus(target.tenantId);
-  for (
-    let i = 0;
-    i < 20 && status !== "destroyed" && status !== "destroyFailed" && status !== "destroyHeld";
-    i++
-  ) {
+  for (let i = 0; i < 20 && (await tenantStatus(target.tenantId)) !== "destroyed"; i++) {
     await stack.jobRunner?.dispatch(RUN_SWEEP_JOB_QN, {});
     await stack.drainJobs();
-    status = await tenantStatus(target.tenantId);
   }
-  expect(status).toBe("destroyed");
+  expect(await tenantStatus(target.tenantId)).toBe("destroyed");
 }
 
 describe("ai-provider-openai-compat tenant destroy: real pipeline", () => {
