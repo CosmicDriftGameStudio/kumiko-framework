@@ -20,6 +20,7 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRow,
+  seedRowViaEventStore,
   storedEvents,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { type TestStackOptions, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
@@ -203,6 +204,16 @@ describe("forget-subject for a user with an account", () => {
 
     await eraseKeys();
     expect([await keyState(own), await keyState(foreign)]).toEqual(["erased", "usable"]);
+  });
+
+  test("a row in the DPO's tenant does not open the account of another tenant's user", async () => {
+    const userId = await addUser({ tenants: [ELSEWHERE] });
+    const row = { id: userId, tenantId: HERE, name: "Also a recipient" };
+    await seedRowViaEventStore(stack.db, suite.tableOf("recipient"), row);
+
+    expect(await refusal(userSubject(userId))).toBe("403 target_user_not_in_admin_tenant");
+
+    expect(await loginDoor(userId)).toEqual(OPEN);
   });
 
   test("a user whose stream is deleted but whose status is active stays blocked", async () => {

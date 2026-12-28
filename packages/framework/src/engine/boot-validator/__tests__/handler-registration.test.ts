@@ -186,6 +186,11 @@ describe("additionalRateLimits of an anonymous handler", () => {
       /positive integer/,
     ],
     [
+      "a non-positive window",
+      write({ rateLimit: perIp, additionalRateLimits: [{ ...emailBucket, windowSeconds: 0 }] }),
+      /windowSeconds 0 — must be a positive integer/,
+    ],
+    [
       "a duplicate field and scope",
       query([caseBucket, caseBucket], perIp),
       /scope "ip" more than once/,

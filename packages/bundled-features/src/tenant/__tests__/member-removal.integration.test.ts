@@ -2,6 +2,15 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  acquireNamespacedAdvisoryLock,
+  boolean,
+  integer,
+  table as pgTable,
+  selectMany,
+  text,
+  transaction,
+} from "@cosmicdrift/kumiko-framework/db";
+import {
   access,
   defineFeature,
   defineWriteHandler,
@@ -9,7 +18,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStackForSuite, storedEvents, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -22,6 +31,7 @@ import {
   PatQueries,
 } from "../../personal-access-tokens/web/constants.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
+import { LAST_TENANT_ADMIN_LOCK_NAMESPACE } from "../last-tenant-admin.ts";
 import { tenantTable } from "../schema/tenant.ts";
 import { TenantHandlers } from "../web/constants.ts";
 import { operatorIn, tenantStage } from "./tenant-suite.ts";
@@ -125,6 +135,39 @@ describe("refusals leave the membership and the sessions alone", () => {
       expect(await stage.membershipsOf(admin)).toHaveLength(1);
     },
   );
+});
+
+// Two admins removing each other at once would both still count two and leave none.
+describe("the count of the remaining TenantAdmins waits for a parallel change", () => {
+  const pgLocksTable = pgTable("pg_locks", {
+    locktype: text("locktype"),
+    granted: boolean("granted"),
+    classid: integer("classid"),
+  });
+  const waitForLockWaiter = () =>
+    waitFor(async () => {
+      const waiting = await selectMany(stack.db, pgLocksTable, {
+        locktype: "advisory",
+        granted: false,
+        classid: LAST_TENANT_ADMIN_LOCK_NAMESPACE,
+      });
+      expect(waiting).toHaveLength(1);
+    });
+
+  test.each<[string, object]>([
+    [removeMember, {}],
+    [updateMemberRoles, { roles: ["User"] }],
+  ])("%s", async (handler, payload) => {
+    const admin = await stage.newAdmin();
+    const { id: userId } = await stage.newMember(admin.tenantId, ["TenantAdmin"]);
+    let pending: Promise<string> | undefined;
+    await transaction(stack.db, async (tx) => {
+      await acquireNamespacedAdvisoryLock(tx, LAST_TENANT_ADMIN_LOCK_NAMESPACE, admin.tenantId);
+      pending = stage.write(handler, { userId, ...payload }, admin);
+      await waitForLockWaiter();
+    });
+    expect(await pending).toBe("200");
+  });
 });
 
 describe("removeMember", () => {

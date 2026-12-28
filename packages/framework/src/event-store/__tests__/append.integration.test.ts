@@ -7,8 +7,10 @@ import {
 import type { DbRunner } from "../../db/index.ts";
 import { transaction } from "../../db/query.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
+import type { TenantId } from "../../engine/types/index.ts";
 import { AccessDeniedError, InternalError } from "../../errors/index.ts";
 import { generateId as uuid } from "../../utils/index.ts";
+import { appendMany } from "../append-many.ts";
 import { IdempotentAppendConflictError } from "../errors.ts";
 import {
   appendEventInTenantDb,
@@ -114,6 +116,36 @@ describe("append + load", () => {
     );
     expect(await load(aggregateId)).toHaveLength(1);
     expect(await load(aggregateId, tenantB)).toHaveLength(0);
+  });
+});
+
+describe("appendMany keeps tenants apart", () => {
+  const updated = (aggregateId: string, tenantId: TenantId) => ({
+    aggregateId,
+    aggregateType: "task",
+    tenantId,
+    expectedVersion: 1,
+    type: "task.updated",
+    payload: {},
+    metadata: { userId: userA },
+  });
+
+  test("a batch over two tenants is refused whole", async () => {
+    const own = uuid();
+    const foreign = uuid();
+    await add(own, 0, "task.created");
+    await add(foreign, 0, "task.created", { tenantId: tenantB });
+    await expect(
+      appendMany(stage.db, [updated(own, tenantA), updated(foreign, tenantB)]),
+    ).rejects.toThrow(/tenant/);
+    expect(await countEvents()).toBe(2);
+  });
+
+  test("another tenant's stream is no predecessor", async () => {
+    const aggregateId = uuid();
+    await add(aggregateId, 0, "task.created");
+    await conflictOf(appendMany(stage.db, [updated(aggregateId, tenantB)]));
+    expect(await countEvents()).toBe(1);
   });
 });
 

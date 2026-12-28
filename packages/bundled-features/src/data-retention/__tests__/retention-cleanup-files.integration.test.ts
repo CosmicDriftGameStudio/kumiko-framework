@@ -224,6 +224,18 @@ describe("a file another row still holds", () => {
     await tenant.expectFile(file, true);
   });
 
+  test("survives when it is an attachment of another row", async () => {
+    const tenant = tenantWithFiles();
+    const owner = await tenant.seed(docEntity, { label: "fresh-owner" }, FRESH);
+    const file = await tenant.seedFile("fresh-owner/a.jpg", [docEntity, owner, "attachments"]);
+    const expired = await tenant.seed(docEntity, { label: "expired-borrower" });
+    await tenant.update(docEntity, expired, { cover: file.fileRefId });
+
+    expect((await tenant.cleanup(storedIn())).hardDeleted).toBe(1);
+    expect(await tenant.labels(docEntity)).toEqual(["fresh-owner"]);
+    await tenant.expectFile(file, true);
+  });
+
   test("is rebound to a soft-deleted holder, and a restore finds it", async () => {
     const tenant = tenantWithFiles();
     const file = await tenant.seedOwner("expired-owner-softheld");

@@ -248,6 +248,12 @@ describe("a generated handler with escapeHatch", () => {
     expect(reports).toEqual([report("operator:query:thing:list")]);
   });
 
+  test("is refused to an agent acting for the same user", async () => {
+    const call = () => stack.dispatcher.query("operator:query:thing:list", {}, systemAdmin);
+    await expect(runAsAgentToolCallEntry(call)).rejects.toMatchObject({ code: "access_denied" });
+    expect(await call()).toMatchObject({ rows: [] });
+  });
+
   test("still refuses a role it does not name", async () => {
     const thing = await plainThings.create({ label: "foreign" }, otherTenant);
     const request = { ...thing, changes: { label: "nope" } };

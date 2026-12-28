@@ -5,7 +5,7 @@ import { describe, expect, expectTypeOf, test } from "bun:test";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import { createEntity, createTextField } from "../../engine/index.ts";
-import { from } from "../../engine/ownership.ts";
+import { from, fromParent } from "../../engine/ownership.ts";
 import { createSystemUser } from "../../engine/system-user.ts";
 import { createTestUser, TestUsers, testTenantId } from "../../seeding/seed-users.ts";
 import type { TenantDb } from "../tenant-db.ts";
@@ -197,6 +197,38 @@ describe("update of a soft-deleted row", () => {
   });
 });
 
+// Without policies the rule has to keep tenants apart on its own.
+describe("a rule inherited from the parent row, without row-level security", () => {
+  const siteEntity = createEntity({
+    name: "esWriteSite",
+    fields: { name: requiredText },
+    access: { write: { Admin: "all" } },
+  });
+  const roomEntity = createEntity({
+    name: "esWriteRoom",
+    fields: { siteId: requiredText },
+    access: { write: { Admin: fromParent("siteId", "esWriteSite") } },
+  });
+  const superuserStage = dbStage({ applicationRole: false, entities: [siteEntity, roomEntity] });
+  const sites = entityStore(superuserStage, siteEntity);
+  const rooms = entityStore(superuserStage, roomEntity);
+  const parentVisibility = { entities: new Map([["esWriteSite", siteEntity]]) };
+
+  test("a parent of another tenant opens nothing", async () => {
+    const own = await sites.add({ name: "own" });
+    const foreign = await sites.add(
+      { name: "foreign" },
+      { ...admin, tenantId: TestUsers.otherTenant.tenantId },
+    );
+
+    expect(await refused(rooms.create({ siteId: foreign }, { parentVisibility }))).toMatchObject({
+      details: { reason: "ownership_denied" },
+    });
+    await written(rooms.create({ siteId: own }, { parentVisibility }));
+    expect(await rooms.rows()).toMatchObject([{ siteId: own }]);
+  });
+});
+
 describe("field-level ownership", () => {
   const asUser = owned.as(nonAdmin);
   const deniedNote = { details: { reason: "ownership_denied", scope: "field", field: "note" } };
@@ -229,6 +261,14 @@ describe("field-level ownership", () => {
     const id = await owned.add({ authorId: driver.id, note: "original" });
     await written(asUser.update({ id, version: 1, changes: {} }, deriveNote));
     expect(await owned.rows()).toMatchObject([{ note: "hook-derived" }, { note: "hook-derived" }]);
+  });
+
+  test("an update cannot move the row to another id", async () => {
+    const id = await owned.add({ authorId: nonAdmin.id, note: "original" });
+    const update = asUser.update({ id, version: 1, changes: { id: crypto.randomUUID() } });
+
+    await expect(update).rejects.toThrow(/must not change the id/);
+    expect(await owned.rows()).toMatchObject([{ id, version: 1 }]);
   });
 
   test("id and version returned by preSave do not reach the row", async () => {

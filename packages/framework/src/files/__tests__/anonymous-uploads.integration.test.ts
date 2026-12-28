@@ -154,6 +154,12 @@ const withoutOpenField = filesStage({
   ],
 });
 
+const withOpenGuard = filesStage({
+  ...visitorsAllowed,
+  routes: { accessGuard: () => "allow" },
+  features: [intakeFeature],
+});
+
 let lastAddress = 0;
 /** Headers of a visitor of the tenant, from an own address: the limit is per address. */
 function visitorOf(tenantId: string) {
@@ -296,6 +302,16 @@ describe("a file a visitor uploaded", () => {
 
     expect(await files.fileRow(id)).toMatchObject({ isDeleted: false });
     expect(await files.stored(user)).toEqual(before);
+  });
+
+  test("stays closed to visitors when the app's own guard would allow them", async () => {
+    const { user, headers } = newVisitor();
+    const { id } = await withOpenGuard.uploadedAnonymously(pdfFile(), SHOT, headers);
+    for (const method of ["GET", "DELETE"]) {
+      const init = { method, headers: visitorOf(user.tenantId) };
+      expect((await withOpenGuard.request(undefined, id, init)).status).toBe(404);
+    }
+    expect((await withOpenGuard.request(user, id)).status).toBe(200);
   });
 
   test("is refused in a record when only its id is named, whoever writes", async () => {

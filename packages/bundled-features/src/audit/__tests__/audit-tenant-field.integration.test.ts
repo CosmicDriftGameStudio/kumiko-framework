@@ -143,5 +143,12 @@ describe("audit detail of a file deleted for good", () => {
       recordTitle: null,
       reason: REASON,
     });
+
+    // Reads every tenant's trail and may read leases, but only those of its own tenant.
+    const operator = as(userOfNewTenant(["SystemAdmin", "Admin"]));
+    expect(await operator.read(AuditQueries.detailsAllTenants, { id: event?.id })).toMatchObject({
+      recordEntityType: "lease",
+      recordTitle: null,
+    });
   });
 });
