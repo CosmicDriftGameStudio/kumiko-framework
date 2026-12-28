@@ -451,7 +451,10 @@ describe("the server ended the session", () => {
         {gatedApp(app, options)}
       </SessionEndedSignalProvider>,
     );
-    return () => act(() => signal.notify());
+    return (stillSignedIn = false) => {
+      backend.signedIn = stillSignedIn;
+      act(() => signal.notify());
+    };
   }
 
   async function endSessionOverDraft(options: SessionAuthGateOptions = {}): Promise<void> {
@@ -470,6 +473,20 @@ describe("the server ended the session", () => {
 
     await screen.findByText(SESSION_ENDED_TEXT);
     expect(screen.queryByTestId("protected")).toBeNull();
+  });
+
+  test("a request refused while another tab switched the tenant shows no hint", async () => {
+    const refuseRequest = renderWithSignal(protectedChild);
+    await screen.findByTestId("protected");
+    const profileReads = requestsTo(backend, "/api/query").length;
+
+    backend.activeTenantId = "t2";
+    refuseRequest(true);
+
+    await waitFor(() => expect(requestsTo(backend, "/api/query").length).toBe(profileReads + 1));
+    await settle();
+    expect(screen.queryByText(SESSION_ENDED_TEXT)).toBeNull();
+    screen.getByTestId("protected");
   });
 
   test("a visitor who was never signed in sees no hint", async () => {

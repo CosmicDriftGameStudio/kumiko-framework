@@ -220,6 +220,18 @@ function isSameIdentity(state: SessionState, identity: SessionIdentity): boolean
   return state.user?.id === identity.userId && state.activeTenantId === identity.activeTenantId;
 }
 
+// A switch in another tab replaces the session: a request of this tab that lands before the new
+// cookie is refused although the person is still signed in. Longer than that switch takes.
+const REPLACED_SESSION_WAIT_MS = 300;
+
+async function isStillSignedIn(userId: string | undefined): Promise<boolean> {
+  if (userId === undefined) return false;
+  await new Promise((resolve) => setTimeout(resolve, REPLACED_SESSION_WAIT_MS));
+  // skip: an unreadable session cannot overrule the refusal the server already sent
+  const current = await refresh().catch(() => UNAUTHENTICATED);
+  return current.user?.id === userId;
+}
+
 // A page without a tenant yet, e.g. before the first one was created, takes whatever comes.
 function belongsToAnotherPage(loaded: SessionState, shown: SessionState): boolean {
   return (
@@ -550,7 +562,10 @@ export function SessionProvider({
   // surface must not show the hint.
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
-    return sessionEndedSignal?.subscribe(() => {
+    if (sessionEndedSignal === undefined) return undefined;
+    let checking = false;
+    let unmounted = false;
+    const showSessionEnd = (): void => {
       endSignInConfirmation(false);
       // From here on keptIdentityRef guards the page.
       confirmedPageIdentityRef.current = null;
@@ -566,7 +581,20 @@ export function SessionProvider({
           inputKeptOnSessionEnd: true,
         };
       });
+    };
+    const unsubscribe = sessionEndedSignal.subscribe(() => {
+      // skip: several refused requests report the same session end
+      if (checking || latestStateRef.current.status !== "authenticated") return;
+      checking = true;
+      void isStillSignedIn(latestStateRef.current.user?.id).then((stillSignedIn) => {
+        checking = false;
+        if (!stillSignedIn && !unmounted) showSessionEnd();
+      });
     });
+    return () => {
+      unmounted = true;
+      unsubscribe();
+    };
   }, [sessionEndedSignal, endSignInConfirmation, confirmedPageIdentityRef]);
 
   const login = useCallback<SessionApi["login"]>(
