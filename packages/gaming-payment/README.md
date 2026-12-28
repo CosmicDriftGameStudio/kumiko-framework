@@ -7,6 +7,48 @@ and notices of purchases the app never sent, with a daily recheck, and the purch
 What a product is worth and where it is recorded stays with your game. The package has no tables;
 `@cosmicdrift/kumiko-gaming/grants` keeps the purchases if you do not want tables of your own.
 
+## Only the store checks
+
+Take `createStorePurchaseServer` (below) when redeeming, booking, confirming and refunds may run the
+way this package does them. Take `./stores` when your game has its own purchase route or its own
+accounts: it asks Apple and Google and answers, it books and stores nothing.
+
+```ts illustration
+import {
+  createAppleContext,
+  googlePlayApi,
+  verifyApplePurchase,
+  verifyApplePurchaseById,
+  verifyGooglePurchase,
+} from "@cosmicdrift/kumiko-gaming-payment/stores";
+
+// Settings: bundle id, numeric app id, whether sandbox purchases count; the API key only for lookups.
+const apple = createAppleContext(
+  { bundleId: "com.example.game", appAppleId: 1234567890, api: { keyId, issuerId, privateKey } },
+  acceptSandbox,
+);
+// Settings: package name and the JSON of a service account for the Android Publisher API.
+const google = googlePlayApi("com.example.game", serviceAccountJson);
+
+// Check a purchase at Apple: with the signed transaction (JWS), or with the transaction id alone.
+await verifyApplePurchase(apple, signedTransaction, productId, "consumable");
+await verifyApplePurchaseById(apple, transactionId, productId, "consumable");
+
+// Check a purchase at Google, book it, then confirm it (Google refunds it after 3 days otherwise).
+const checked = await verifyGooglePurchase(google, acceptSandbox, purchaseToken, productId);
+await google.consumeProduct(productId, purchaseToken); // durable: google.acknowledgeProduct
+```
+
+A check answers `{ ok: true, purchase }` or `{ ok: false, status, reason }`. It does not know your
+player: compare `purchase.accountId` (the id your app set when buying, lower case on iOS) with the
+signed-in account and decide what a missing one means. Count `purchase.quantity`, and book each
+`purchase.storeKey` once. The kind (`consumable` or `durable`) picks Apple's `storeKey`.
+`verifyApplePurchaseById` asks Apple only about an id of digits and refuses an answer about another one.
+
+For refunds: `readAppleNotification(apple, signedPayload)` verifies an App Store Server Notification,
+`googleVoidedPurchases(google, sinceMs)` lists what Google voided (30 days at most), and
+`recheckApplePurchase` / `recheckGooglePurchase` ask about one stored purchase.
+
 ## The catalog
 
 Describe your products once, in a file both the server and the app import. `./catalog` has no

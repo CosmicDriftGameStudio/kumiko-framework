@@ -9,14 +9,26 @@ export type NameWordLists = {
   readonly nativeWords: readonly string[];
 };
 
-// Short words also sit inside harmless names (Asuka, Cipriano, Badminton), so those only count as a
-// word of their own.
+// Short words and some long ones also sit inside harmless names (Asuka, Cipriano, Badminton,
+// Fickenscher), so those only count as a word of their own.
 export const DEFAULT_NAME_WORD_LISTS: NameWordLists = {
   inside: [
     // de, en
     "arschloch",
     "fotze",
     "hurensohn",
+    "wichser",
+    "wixxer",
+    "arschficker",
+    "mutterficker",
+    "fickdich",
+    "arschgeige",
+    "missgeburt",
+    "mißgeburt",
+    "schwuchtel",
+    "schwanzlutscher",
+    "drecksau",
+    "siegheil",
     "hitler",
     "fuck",
     "bitch",
@@ -63,6 +75,21 @@ export const DEFAULT_NAME_WORD_LISTS: NameWordLists = {
   words: [
     // de, en
     "nazi",
+    "arsch",
+    "wixer",
+    "fick",
+    "ficken",
+    "ficker",
+    "hure",
+    "nutte",
+    "schlampe",
+    "spast",
+    "spasti",
+    "scheiße",
+    "scheisse",
+    "neger",
+    "kanake",
+    "bastard",
     "shit",
     "cunt",
     "admin",
