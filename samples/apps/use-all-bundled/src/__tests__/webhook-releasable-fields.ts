@@ -11,6 +11,8 @@ export const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "connectors/inbound-folder": "id connectorId parentId name idPath deleting",
   "connectors/inbound-item":
     "id connectorId folderId fileRefId relativePath sizeBytes sourceModifiedAt",
+  "game-news/game-news-entry": "id texts extra gift publishAt endsAt approvedAt approvedBy",
+  "game-news/game-news-read": "id userId newsId",
   "game-sanctions/game-sanction": "id userId level imposedBy imposedAt until liftedAt liftedBy",
   "game-social/game-report":
     "id reporterId reportedId reason subjectKind subjectId reportedAt outcome decisionReason decidedBy decidedAt mark imported",

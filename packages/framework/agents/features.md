@@ -635,6 +635,20 @@ GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-
 
 Requires: `game-grants`, `user-data-rights`
 
+## game-news
+
+News to players with an optional gift: the operator writes a draft in English and further languages, approves it, and players see it from its publishing moment until it ends, at most a few at a time. A gift is collected once per player, whatever the language or later corrections of the text, and reading and collecting are counted per entry. It has no handlers of its own; the game calls the functions of `createGameNews` from its own handlers and decides who may use them.
+
+Category: operations
+
+Requires: `game-grants`
+
+## game-news-user-data
+
+GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-news-read` and `game-news-entry` entities: which news a player has read and which entries a person approved are part of the data export. Both `delete` and `anonymize` forget what was read and drop the approver's reference, the entries stay. Requires `game-news` and `user-data-rights`.
+
+Requires: `game-news`, `user-data-rights`
+
 ## game-sanctions
 
 Sanctions and unusual activity: warn, mute or ban a player, or set a level of the game's own, for a time or until lifted, with reason and author, and count per player and day what the game finds unusual, marking the days that go over a limit for the staff to look at. Mutes and bans are enforced on the write handlers of the game's features passed through `restrictWrites`, each handler listed as refused when muted, refused when banned or free; booting fails if none is. It has no handlers of its own; the game calls the functions of `createGameSanctions` from its own handlers and decides who may use them.

@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled APP_FEATURES (composeFeatures includeBundled + signup)",
-  "featureCount": 130,
+  "featureCount": 132,
   "features": [
     {
       "name": "account-security",
@@ -3268,6 +3268,55 @@
         {
           "extensionName": "userData",
           "entityName": "game-grant-receipt"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "screenTypes": []
+    },
+    {
+      "name": "game-news",
+      "description": "News to players with an optional gift: the operator writes a draft in English and further languages, approves it, and players see it from its publishing moment until it ends, at most a few at a time. A gift is collected once per player, whatever the language or later corrections of the text, and reading and collecting are counted per entry. It has no handlers of its own; the game calls the functions of `createGameNews` from its own handlers and decides who may use them.",
+      "toggleableDefault": null,
+      "requires": [
+        "game-grants"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "screenTypes": [],
+      "uiHints": {
+        "displayLabel": "Game News",
+        "category": "operations",
+        "recommended": false
+      }
+    },
+    {
+      "name": "game-news-user-data",
+      "description": "GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-news-read` and `game-news-entry` entities: which news a player has read and which entries a person approved are part of the data export. Both `delete` and `anonymize` forget what was read and drop the approver's reference, the entries stay. Requires `game-news` and `user-data-rights`.",
+      "toggleableDefault": null,
+      "requires": [
+        "game-news",
+        "user-data-rights"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "game-news-read"
+        },
+        {
+          "extensionName": "userData",
+          "entityName": "game-news-entry"
         }
       ],
       "configKeys": [],

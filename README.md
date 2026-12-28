@@ -14,7 +14,7 @@ No API key? [See it without a key](#see-it-without-a-key).
 
 ## What's in the box
 
-Every app has screens from your schema for web, iOS and Android, tenant isolation, roles down to the field and a history of every change. On top you switch on any of these 56 features, all MIT. Every app runs on Bun, Postgres and Redis; "Extras" names only what a feature needs on top, an empty cell means nothing else.
+Every app has screens from your schema for web, iOS and Android, tenant isolation, roles down to the field and a history of every change. On top you switch on any of these 57 features, all MIT. Every app runs on Bun, Postgres and Redis; "Extras" names only what a feature needs on top, an empty cell means nothing else.
 
 UI: ● ready-made screens · ◐ pieces for your own screens · ○ no screens, you call it from code · \* opens on the web in the native app.
 
@@ -81,6 +81,7 @@ UI: ● ready-made screens · ◐ pieces for your own screens · ○ no screens,
 <tr><td><a href="https://docs.kumiko.rocks/en/guides/mcp-server/">MCP server</a></td><td>outside agents use your app's actions as tools</td><td>○</td><td></td></tr>
 <tr><td colspan="4"><h3>🎮 <a href="https://docs.kumiko.rocks/en/features-at-a-glance/#games">Games</a></h3></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-purchases/">One-time grants</a></td><td>gifts and purchases credited exactly once</td><td>○</td><td></td></tr>
+<tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">News with gifts</a></td><td>player announcements, with a gift to collect</td><td>○</td><td></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Sanctions</a></td><td>warnings, mutes and bans for players</td><td>○</td><td></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Friends and reports</a></td><td>friends, blocking and reporting players</td><td>○</td><td></td></tr>
 <tr><td><a href="https://docs.kumiko.rocks/en/samples/recipes-game-community/">Player names</a></td><td>name rules, word filter, look-alikes</td><td>○</td><td></td></tr>
@@ -263,7 +264,7 @@ MIT, pre-1.0, released in the same version as the framework.
 | Package | What it does |
 |---|---|
 | [`@cosmicdrift/kumiko-gaming-ads`](packages/gaming-ads/README.md) | Rewarded video ads: the reward is granted only after AdMob confirmed the video |
-| [`@cosmicdrift/kumiko-gaming`](packages/gaming/README.md) | One-time grants to players, player name filter, streaks, sanctions, friends, blocks and reports |
+| [`@cosmicdrift/kumiko-gaming`](packages/gaming/README.md) | One-time grants to players, player name filter, streaks, sanctions, news with gifts, friends, blocks and reports |
 | [`@cosmicdrift/kumiko-gaming-payment`](packages/gaming-payment/README.md) | Apple and Google purchase verification and the purchase flow in the app |
 
 ## Add the assistant to an existing app

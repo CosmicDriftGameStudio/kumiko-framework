@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-gaming",
   "version": "0.430.0",
-  "description": "Game building blocks: one-time grants, player name filter, streaks, sanctions, friends, blocks and reports.",
+  "description": "Game building blocks: one-time grants, player name filter, streaks, sanctions, news with gifts, friends, blocks and reports.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "type": "module",
@@ -31,6 +31,10 @@
     "./sanctions": {
       "types": "./src/sanctions/index.ts",
       "default": "./src/sanctions/index.ts"
+    },
+    "./news": {
+      "types": "./src/news/index.ts",
+      "default": "./src/news/index.ts"
     },
     "./social": {
       "types": "./src/social/index.ts",
@@ -80,6 +84,10 @@
       "./sanctions": {
         "types": "./dist/sanctions/index.d.ts",
         "default": "./dist/sanctions/index.js"
+      },
+      "./news": {
+        "types": "./dist/news/index.d.ts",
+        "default": "./dist/news/index.js"
       },
       "./social": {
         "types": "./dist/social/index.d.ts",

@@ -466,6 +466,39 @@ or the reason it was refused); record the refusals.
 - **One transaction.** Take over a player's friendships and blocks in the same transaction, so that
   nobody ever sees a friendship whose block is still missing.
 
+## News (`/news`)
+
+Announcements to players, each optionally with a gift that a player collects once. Drafts are written and then approved; an approved entry shows from `publishAt` until just before `endsAt` (both epoch milliseconds), and at most `mostVisible` (default 3) run at any moment.
+
+```ts
+import { createGameNews } from "@cosmicdrift/kumiko-gaming/news";
+
+export const news = createGameNews({
+  grants, // your createGameGrants object
+  languages: ["de"], // further languages; English is always the standard
+  gift: { schema: giftSchema, grantOf: (gift) => ({ coins: gift.coins }) },
+  extra: z.object({ image: z.string() }),
+});
+// mount news.feature next to grants.feature, then in your own handlers:
+const written = await news.write(ctx, {
+  texts: { en: { title: "Hello", text: "A gift for you." } },
+  extra: { image: "hello.png" },
+  gift: { coins: 50 },
+  publishAt,
+  endsAt,
+});
+if (written.outcome === "written") await news.approve(ctx, written.id);
+await news.list(ctx, { limit, cursor }); // for the staff: state, readCount, collectedCount
+await news.get(ctx, newsId); // one of them, to fill the form that changes it
+await news.visible(ctx, { language: "de", userId }); // text in that language, else English
+await news.markRead(ctx, userId, [newsId]);
+await news.collect(ctx, userId, newsId); // "given" | "already-given" | "gone"
+```
+
+Refusals come back as `outcome`, not as errors. A language is either empty or has a title and a text, and an approval needs English and a period that is not over yet. After the approval only `texts` and `extra` can change, so correcting a typo never hands out the gift a second time. `remove` deletes an entry, collected gifts stay. A handler that calls `remove` or `forget` must declare `agent: { risk: "high" }`. None of these check who calls: restrict your handlers. The content of `gift` is whatever your schema allows, also a list of items with counts. `collectedCount` counts every grant of the entry, also withdrawn ones.
+
+Mount `gameNewsUserDataFeature` together with `user-data-rights`: it covers which entries a player has read (the gifts are covered by the grants) and drops the reference to a person who approved entries, the entries stay.
+
 ## License
 
 MIT, see [LICENSE](./LICENSE).

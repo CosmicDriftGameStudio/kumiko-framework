@@ -141,6 +141,7 @@ import {
 import { createDocumentDesignerFeature } from "@cosmicdrift/kumiko-document-designer";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createGameGrants, gameGrantsUserDataFeature } from "@cosmicdrift/kumiko-gaming/grants";
+import { createGameNews, gameNewsUserDataFeature } from "@cosmicdrift/kumiko-gaming/news";
 import {
   createGameSanctions,
   gameSanctionsUserDataFeature,
@@ -207,6 +208,13 @@ const AUTH_PASSKEY = createAuthPasskeyFeature({
 });
 
 const GAME_SANCTIONS = createGameSanctions({ dailyLimits: { rejectedMoves: 4 } });
+const GAME_GRANTS = createGameGrants({ content: z.object({ coins: z.number().int() }) });
+const GAME_NEWS = createGameNews({
+  grants: GAME_GRANTS,
+  languages: ["de"],
+  gift: { schema: z.object({ coins: z.number().int() }), grantOf: (gift) => gift },
+  extra: z.object({}),
+});
 
 // Tags stand in for what players write: booting fails unless the bans reach at least one feature.
 // The dev server remounts tags with its own parents and has to restrict that copy too.
@@ -613,8 +621,10 @@ export const APP_FEATURES = [
   }).feature,
   adRewardUserDataFeature,
   // One-time grants: a minimal content schema, the game defines what a grant holds.
-  createGameGrants({ content: z.object({ coins: z.number().int() }) }).feature,
+  GAME_GRANTS.feature,
   gameGrantsUserDataFeature,
+  GAME_NEWS.feature,
+  gameNewsUserDataFeature,
   GAME_SANCTIONS.feature,
   gameSanctionsUserDataFeature,
   createGameSocial({ isPlayer: async () => true, reportReasons: ["name", "insult"] }).feature,
