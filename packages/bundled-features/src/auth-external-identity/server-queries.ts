@@ -3,7 +3,7 @@ import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/error
 import { decryptStoredPii } from "../shared/index.ts";
 import { tenantMembershipsTable } from "../tenant/index.ts";
 import type { ExternalIdentityProvider } from "./constants.ts";
-import { identityDb, lockIdentitiesOfUser } from "./identities.ts";
+import { identityDb } from "./identities.ts";
 import { externalIdentityTable } from "./schema/external-identity.ts";
 import { forgetIdentitiesOfUser } from "./user-data.ts";
 
@@ -97,7 +97,6 @@ export async function deleteIdentitiesOfUser(
     return writeFailure(new NotFoundError("user", input.userId));
   }
   const db = identityDb(ctx);
-  await lockIdentitiesOfUser(db, input.userId);
   return {
     isSuccess: true,
     data: { deleted: await forgetIdentitiesOfUser(db, input.userId) },

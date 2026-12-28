@@ -102,6 +102,8 @@ export function createStorePurchases<
   let buying: Promise<PurchaseOutcome> | null = null;
   const settling = new Map<string, Promise<PurchaseConfirmation>>();
   const finished = new Set<string>();
+  // the listener and `connect` can share one booking run; it is announced once
+  const announced = new WeakSet<Promise<PurchaseConfirmation>>();
 
   const isOurs = (purchase: DevicePurchase) => productIds.includes(purchase.productId);
 
@@ -112,8 +114,14 @@ export function createStorePurchases<
     return true;
   }
 
-  function report(outcome: PurchaseOutcome, purchase: Purchase): void {
-    if (answer(outcome, purchase.productId)) return;
+  function report(
+    outcome: PurchaseOutcome,
+    purchase: Purchase,
+    run: Promise<PurchaseConfirmation>,
+  ): void {
+    const isAnnounced = announced.has(run);
+    announced.add(run);
+    if (answer(outcome, purchase.productId) || isAnnounced) return;
     try {
       options.onUnattendedPurchase(outcome, purchase);
     } catch (error) {
@@ -162,15 +170,13 @@ export function createStorePurchases<
     return run;
   }
 
-  async function settleOpen(
-    accountId: string,
-    only?: string,
-  ): Promise<{ readonly purchase: Purchase; readonly outcome: PurchaseConfirmation }[]> {
+  async function settleOpen(accountId: string, only?: string) {
     const settled = [];
     for (const purchase of await device.availablePurchases()) {
       if (!isOurs(purchase)) continue;
       if (only !== undefined && purchase.productId !== only) continue;
-      settled.push({ purchase, outcome: await settle(purchase, accountId) });
+      const run = settle(purchase, accountId);
+      settled.push({ purchase, run, outcome: await run });
     }
     return settled;
   }
@@ -203,7 +209,9 @@ export function createStorePurchases<
 
   async function hear(purchase: Purchase): Promise<void> {
     // without an account it stays unfinished until `connect` names one
-    if (account !== null) report(await settle(purchase, account), purchase);
+    if (account === null) return;
+    const run = settle(purchase, account);
+    report(await run, purchase, run);
   }
 
   async function connectStore(): Promise<boolean> {
@@ -257,11 +265,11 @@ export function createStorePurchases<
       account = accountId;
       if (!(await isConnected())) return false;
       try {
-        for (const { purchase, outcome } of await settleOpen(accountId)) {
+        for (const { purchase, run, outcome } of await settleOpen(accountId)) {
           const isConsumable = catalogProductOf(catalog, purchase.productId)?.kind === "consumable";
           // a consumable still listed was never consumed, acknowledged or not
           const wasCompleted = !isConsumable && purchase.isAcknowledged;
-          if (outcome.status !== "credited" || !wasCompleted) report(outcome, purchase);
+          if (outcome.status !== "credited" || !wasCompleted) report(outcome, purchase, run);
         }
       } catch (error) {
         options.log?.("Could not recover open purchases", error);

@@ -3,6 +3,7 @@ import { APIException } from "@apple/app-store-server-library";
 import {
   type AppleApi,
   createAppleContext,
+  googlePlayApi,
   verifyApplePurchase,
   verifyApplePurchaseById,
   verifyGooglePurchase,
@@ -105,4 +106,15 @@ describe("the store checks on their own", () => {
     const outcome = await verifyApplePurchaseById(apple, ID, "coins_100", "consumable");
     expect(outcome).toMatchObject({ ok: false, reason: "store_not_configured" });
   });
+});
+
+describe("googlePlayApi", () => {
+  test.each(["", "not json", '{"client_email":"a@example.com"}'])(
+    "refuses at once a service account that is none: %p",
+    (serviceAccountJson) => {
+      expect(() => googlePlayApi("com.example.game", serviceAccountJson)).toThrow(
+        "serviceAccountJson",
+      );
+    },
+  );
 });

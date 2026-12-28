@@ -10,7 +10,7 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import type { AccountClaimCleanup } from "../auth-foundation/index.ts";
 import { collectErasureFailure, decryptStoredPii, throwIfErasureFailed } from "../shared/index.ts";
 import { queueAppleRevocations } from "./apple-revocation.ts";
-import { externalIdentityExecutor } from "./identities.ts";
+import { externalIdentityExecutor, lockIdentitiesOfUser } from "./identities.ts";
 import { externalIdentityTable } from "./schema/external-identity.ts";
 
 type StoredIdentity = {
@@ -37,6 +37,7 @@ export const externalIdentityExportHook: UserDataExportHook = async (ctx) => {
 };
 
 export async function forgetIdentitiesOfUser(db: TenantDb, userId: string): Promise<number> {
+  await lockIdentitiesOfUser(db, userId);
   const rows = await db.global(externalIdentityTable).selectMany<StoredIdentity>({ userId });
   await queueAppleRevocations(db, rows);
   const failures: string[] = [];
@@ -57,6 +58,7 @@ export const externalIdentityDeleteHook: UserDataDeleteHook = async (ctx) => {
 };
 
 async function removeIdentitiesOfUser(db: TenantDb, userId: string): Promise<number> {
+  await lockIdentitiesOfUser(db, userId);
   const rows = await db.global(externalIdentityTable).selectMany<StoredIdentity>({ userId });
   await queueAppleRevocations(db, rows);
   for (const row of rows) {

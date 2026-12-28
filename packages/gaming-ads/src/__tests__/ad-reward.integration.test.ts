@@ -827,6 +827,21 @@ describe("a verified callback that credits nothing", () => {
     );
   });
 
+  test("an own ad unit without user and custom data is logged, not taken for a ping", async () => {
+    let status = 0;
+
+    await expectLoss("unreadable-user-or-custom-data", async () => {
+      status = await sendCallback(
+        signer.signedCallbackUrl({
+          ad_unit: OWN_AD_UNIT.split("/")[1] ?? "",
+          transaction_id: nextTransactionId(),
+        }),
+      );
+    });
+
+    expect(status).toBe(200);
+  });
+
   test("an ad unit of another placement confirms nothing and is logged", async () => {
     const claim = await startClaim("single");
 

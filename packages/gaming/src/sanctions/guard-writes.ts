@@ -59,8 +59,15 @@ function listOfHandlers(
       lists.set(name, { list, when });
     }
   }
-  for (const name of Object.keys(feature.writeHandlers)) {
-    if (!lists.has(name)) problems.push(`"${name}" is in no list`);
+  for (const [name, definition] of Object.entries(feature.writeHandlers)) {
+    const listed = lists.get(name);
+    if (!listed) problems.push(`"${name}" is in no list`);
+    // That phase runs before the handler, so before the sanction is looked at.
+    else if (listed.list !== "free" && definition.beforeTransaction) {
+      problems.push(
+        `"${name}" has a beforeTransaction phase, which would still run for a sanctioned player: list it in free, or move that work into the handler`,
+      );
+    }
   }
   if (problems.length > 0) {
     throw new Error(

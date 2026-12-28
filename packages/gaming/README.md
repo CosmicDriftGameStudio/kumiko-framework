@@ -158,7 +158,7 @@ const town = sanctions.restrictWrites(townFeature, {
 // mount town instead of townFeature
 ```
 
-A handler in no list, in two, or a name that doesn't exist throws right there. Booting fails if such a feature is mounted unwrapped, or if no feature at all went through `restrictWrites`. A refusal is a 422 with `details.reason` `"player_muted"` or `"player_banned"` and `details.until`.
+A handler in no list, in two, or a name that doesn't exist throws right there, and so does a refusing list that names a handler with a `beforeTransaction` phase: that phase runs before the guard, so a sanctioned player would still cause its external calls. Booting fails if such a feature is mounted unwrapped, or if no feature at all went through `restrictWrites`. A refusal is a 422 with `details.reason` `"player_muted"` or `"player_banned"` and `details.until`.
 
 An entry of the two refusing lists may carry a condition, for a call that changes several things of which only some are restricted: `{ name: "profile", when: (input, ctx) => changesName(input, ctx) }` refuses a sanctioned player only if `when` is true. `input` is the validated input, typed `unknown`; `ctx` is the handler's context and `when` may be async, so it can compare with what is stored and let an unchanged name through. It is asked only for players a sanction would refuse.
 
@@ -168,7 +168,7 @@ Not covered: queries, streams, HTTP routes, and a feature with write handlers th
 
 ### Restrictions
 
-Reading works with the context of a query handler or a job; `impose` and `lift` need a write handler's. For a migration, `importSanction(ctx, { userId, level, reason, imposedBy, imposedAt, until, liftedAt, liftedBy })` takes over a sanction as it was, ended and lifted ones included; player, level and `imposedAt` identify it, so repeating it changes nothing.
+Reading works with the context of a query handler or a job; `impose` and `lift` need a write handler's. For a migration, `importSanction(ctx, { userId, level, reason, imposedBy, imposedAt, until, liftedAt, liftedBy })` takes over a sanction as it was, ended and lifted ones included; player, level and `imposedAt` identify it, so repeating it changes nothing that is still there, and one that was forgotten with its player stays forgotten (`"forgotten"`).
 
 ```ts
 const { isMuted, isBanned, mutedUntil, bannedUntil, warnings } = await sanctions.restrictionOf(

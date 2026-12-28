@@ -172,6 +172,33 @@ describe("restrictWrites", () => {
     expect(() => sanctions.restrictWrites(town, unknown)).toThrow('"sing" does not exist');
   });
 
+  test("a refused call with a beforeTransaction phase stops the start, a free one may have it", () => {
+    const paid = defineFeature("test-paid", (r) => {
+      r.requires({ features: [GAME_SANCTIONS_FEATURE] });
+      r.writeHandler(
+        defineWriteHandler({
+          name: "render",
+          schema: z.object({}),
+          access: open,
+          description: "Calls a paid service first.",
+          agent: { expose: false },
+          beforeTransaction: async () => ({ isSuccess: true as const, data: {} }),
+          handler: async () => ({ isSuccess: true as const, data: {} }),
+        }),
+      );
+    });
+    const listedIn = (list: "refusedWhenMuted" | "refusedWhenBanned" | "free") => () =>
+      sanctions.restrictWrites(paid, {
+        refusedWhenMuted: [],
+        refusedWhenBanned: [],
+        free: [],
+        [list]: ["render"],
+      });
+    expect(listedIn("refusedWhenMuted")).toThrow('"render" has a beforeTransaction phase');
+    expect(listedIn("refusedWhenBanned")).toThrow('"render" has a beforeTransaction phase');
+    expect(listedIn("free")).not.toThrow();
+  });
+
   test("booting fails when the feature is mounted without restrictWrites", () => {
     expect(() => validateBoot([sanctions.feature, restricted])).not.toThrow();
     expect(() => validateBoot([sanctions.feature, town])).toThrow(

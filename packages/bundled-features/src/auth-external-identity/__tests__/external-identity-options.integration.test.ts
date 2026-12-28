@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
-import { defineFeature, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { type DbRunner, transaction } from "@cosmicdrift/kumiko-framework/db";
+import {
+  defineFeature,
+  defineWriteHandler,
+  SYSTEM_TENANT_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { ConflictError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetBlindIndexKeyForTests,
@@ -21,12 +27,14 @@ import { adoptIdentity, signInWithIdentity } from "../core.ts";
 import { verifyProviderCredential } from "../credential.ts";
 import { invalidIdentityToken } from "../errors.ts";
 import { createAuthExternalIdentityFeature } from "../feature.ts";
+import { lockIdentitiesOfUser } from "../identities.ts";
 import {
   type NewAccountDetails,
   resolveExternalIdentityOptions,
   type SignedInDetails,
 } from "../options.ts";
 import { deleteIdentitiesOfUser, identitiesOfUsers, isIdentityOfUser } from "../server-queries.ts";
+import { externalIdentityAccountClaimCleanup, forgetIdentitiesOfUser } from "../user-data.ts";
 import {
   createGuestId,
   freshUser,
@@ -484,5 +492,37 @@ describe("server helpers", () => {
     await stack.http.writeErr("game:write:erase", { userId }, outsider);
     expect(await stack.http.writeOk("game:write:erase", { userId }, admin)).toEqual({ deleted: 1 });
     expect((await identityRows()).some((row) => row.userId === userId)).toBe(false);
+  });
+});
+
+describe("removing a user's identities", () => {
+  const systemDbIn = (runner: DbRunner) =>
+    createTenantDb({
+      db: runner,
+      tenantId: SYSTEM_TENANT_ID,
+      mode: "system",
+      reason: "test holds and takes the identity lock of one user",
+    });
+
+  test.each<[string, (runner: DbRunner, userId: string) => Promise<number>]>([
+    ["an e-mail claim", externalIdentityAccountClaimCleanup.removeFactorsOfUser],
+    ["an erasure", (runner, userId) => forgetIdentitiesOfUser(systemDbIn(runner), userId)],
+  ])("by %s waits for a sign-in or link of that user", async (_case, remove) => {
+    const userId = randomUUID();
+    const lock = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const holder = transaction(stack.db, async (tx) => {
+      await lockIdentitiesOfUser(systemDbIn(tx), userId);
+      held.resolve();
+      await lock.promise;
+    });
+    await held.promise;
+
+    const removal = transaction(stack.db, (tx) => remove(tx, userId));
+    expect(await Promise.race([removal, Bun.sleep(300).then(() => "waiting")])).toBe("waiting");
+
+    lock.resolve();
+    await holder;
+    expect(await removal).toBe(0);
   });
 });

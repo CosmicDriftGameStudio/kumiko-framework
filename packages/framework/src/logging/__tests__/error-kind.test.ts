@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { errorKindOf } from "../error-kind.ts";
+import { errorKindOf, trailingErrorKindOf } from "../error-kind.ts";
 
 describe("errorKindOf", () => {
   test("names the error class and never the message", () => {
@@ -22,4 +22,20 @@ describe("errorKindOf", () => {
     expect(errorKindOf("anna-meier.pdf")).toBe("string");
     expect(errorKindOf(undefined)).toBe("undefined");
   });
+});
+
+describe("trailingErrorKindOf", () => {
+  test.each(["S3Error (NoSuchKey)", "S3Error", "TypeError", "Error (ECONNRESET)"])(
+    "reads %s back from the end of a message",
+    (kind) => {
+      expect(trailingErrorKindOf(`upload failed: ${kind}`)).toBe(kind);
+    },
+  );
+
+  test.each(["Error (Maria)", "Error (MariaMustermann)", "S3Error (Maria Mustermann)"])(
+    "takes no free text for a kind: %s",
+    (text) => {
+      expect(trailingErrorKindOf(`upload failed: ${text}`)).toBeUndefined();
+    },
+  );
 });

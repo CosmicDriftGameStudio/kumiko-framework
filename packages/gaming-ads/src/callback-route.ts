@@ -128,11 +128,12 @@ export function createCallbackRoute(
         logLostReward("ambiguous-parameters");
         throw new ExtraRouteRejection(403, { error: { code: "ad_reward_ambiguous_callback" } });
       }
-      // The AdMob console's test ping carries neither; nothing to store.
-      if (!search.has("user_id") && !search.has("custom_data")) return { kind: "ping" };
+      const adUnit = adUnitSuffix(search.get("ad_unit") ?? "");
+      // The AdMob console's test ping carries neither; an own ad unit without them is a lost reward.
+      const carriesNeither = !search.has("user_id") && !search.has("custom_data");
+      if (carriesNeither && !ownAdUnits.has(adUnit)) return { kind: "ping" };
 
       // Any AdMob publisher can produce validly signed callbacks, so only our own ad units may credit users.
-      const adUnit = adUnitSuffix(search.get("ad_unit") ?? "");
       if (!ownAdUnits.has(adUnit)) {
         logLostReward("foreign-ad-unit", { adUnit });
         throw new ExtraRouteRejection(403, { error: { code: "ad_reward_foreign_ad_unit" } });

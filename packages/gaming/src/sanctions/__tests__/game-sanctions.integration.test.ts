@@ -272,6 +272,28 @@ describe("game sanctions: import", () => {
       [imposedAt - 2, null, NOON_MS - HOUR_MS, "former-staff"],
     ]);
   });
+
+  test("a sanction forgotten with its player stays forgotten on a repeated import", async () => {
+    const player = user(1);
+    const request = { kind: "import", userId: player.id, level: "ban", imposedAt } as const;
+    expect(await call<string>(request)).toBe("imported");
+    await gameSanctionDeleteHook(hookCtx(player.id), "delete");
+
+    expect(await call<string>(request)).toBe("forgotten");
+    expect((await call<SanctionPage>({ kind: "history", userId: player.id })).sanctions).toEqual(
+      [],
+    );
+  });
+
+  test("a sanction stored under another id is known by player, level and time", async () => {
+    const player = user(1);
+    const stored = await impose(player, "ban");
+
+    const request = { kind: "import", userId: player.id, level: "ban" } as const;
+    expect(await call<string>({ ...request, imposedAt: stored.imposedAt })).toBe("already-there");
+    const history = await call<SanctionPage>({ kind: "history", userId: player.id });
+    expect(history.sanctions).toHaveLength(1);
+  });
 });
 
 describe("game sanctions: daily counters", () => {
