@@ -392,7 +392,12 @@ test("devices: three, one signed out", async ({ page, browser }) => {
     .click();
   await shot(page, "w10");
   await page.getByRole("dialog").getByRole("button", { name: "Abmelden" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Galaxy Tab A9" })).toHaveCount(0);
+  // The toast is a listitem with the device name too, and an open dialog hides the list from getByRole.
+  await expect(page.getByText("Galaxy Tab A9 ist abgemeldet.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByRole("main").getByRole("listitem").filter({ hasText: "Galaxy Tab A9" }),
+  ).toHaveCount(0);
   await shot(page, "w11");
   await phones.close();
 });
