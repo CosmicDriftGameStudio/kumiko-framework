@@ -136,14 +136,14 @@ Aufrufe, die auf `:list` enden, liefern Listen und akzeptieren diese Felder:
 | `filter` | object | Ein Feldfilter mit `field`, `op` und `value`. `op` ist einer von `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `filters` | array of object | Mehrere Feldfilter, je mit `field`, `op` und `value`. `op` ist einer von `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `namedFilter` | string | Name eines Filters, den die App mitbringt. |
-| `aggregate` | object | Liefert Summen, Durchschnitte oder Anzahlen statt einzelner Zeilen. |
+| `aggregate` | object | Liefert Summen, Durchschnitte oder Anzahlen statt einzelner Zeilen. `measures` ist eine Liste von bis zu 20 `{ field, kind }`, `kind` ist `sum`, `avg`, `count`, `min` oder `max`. `groupBy` ist optional und nennt das Feld, nach dem gruppiert wird. |
 | `fields` | array of string | Nur diese gespeicherten Felder liefern. Die Zeilen enthalten dann `id`, `version` und die genannten Felder; berechnete Felder fehlen. Ein unbekannter Name scheitert mit `unknown_field`. |
 
 Die Antwort enthält `rows` und `nextCursor`. Für die nächste Seite sendest du `nextCursor` als `cursor`. Auf der letzten Seite ist `nextCursor` `null`.
 
 ## Batches
 
-`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des gescheiterten Aufrufs ab 0 gezählt.
+`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des gescheiterten Aufrufs ab 0 gezählt. `POST /api/query-batch` nimmt `queries`, eine Liste von 1 bis 50 Leseaufrufen `{ type, payload }`. Die Antwort enthält `results` in derselben Reihenfolge, jeweils mit `data` oder `error`.
 
 ## Sicher wiederholen
 

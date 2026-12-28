@@ -35,7 +35,7 @@ export const enApiDocsTexts = {
       "The response contains `rows` and `nextCursor`. For the next page send `nextCursor` as `cursor`. On the last page `nextCursor` is `null`.",
     "overview.batch.heading": "Batches",
     "overview.batch.body":
-      "`POST /api/batch` takes `commands`, a list of `{ type, payload }` write calls. They run in one transaction: if one fails, none takes effect. The response then has `isSuccess: false`, the `error` and `failedIndex`, the position of the failed call counted from 0.",
+      "`POST /api/batch` takes `commands`, a list of `{ type, payload }` write calls. They run in one transaction: if one fails, none takes effect. The response then has `isSuccess: false`, the `error` and `failedIndex`, the position of the failed call counted from 0. `POST /api/query-batch` takes `queries`, a list of 1 to 50 read calls `{ type, payload }`. The response has `results` in the same order, each with `data` or `error`.",
     "overview.retry.heading": "Safe retries",
     "overview.retry.body":
       "Send a `requestId` with write and batch calls, any string that is unique per change. If the connection drops, send the same call with the same `requestId` again within {seconds} seconds: you get the first result and the change does not run twice.",
@@ -180,7 +180,8 @@ export const enApiDocsTexts = {
     filter: "One field filter with `field`, `op` and `value`. `op` is one of {ops}.",
     filters: "Several field filters, each with `field`, `op` and `value`. `op` is one of {ops}.",
     namedFilter: "Name of a filter the app ships.",
-    aggregate: "Returns sums, averages or counts instead of single rows.",
+    aggregate:
+      "Returns sums, averages or counts instead of single rows. `measures` is a list of up to 20 `{ field, kind }`, with `kind` one of `sum`, `avg`, `count`, `min` or `max`. The optional `groupBy` names the field to group by.",
     fields:
       "Return only these stored fields. Rows then carry `id`, `version` and the named fields; computed fields are missing. An unknown name fails with `unknown_field`.",
   },
