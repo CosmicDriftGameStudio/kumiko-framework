@@ -1101,7 +1101,7 @@ describe("AgentLayer — live dictation quota", () => {
       configurable: true,
       writable: true,
     });
-    const { dispatcher } = makeDispatcher({ transcribeStreaming: true });
+    const { dispatcher } = makeDispatcher({ transcribeStreaming: true, sendAfterDictation: true });
     renderAgentTree(dispatcher);
     fireEvent.click(screen.getByTestId("ai-agent-trigger"));
     const layer = await screen.findByTestId("ai-agent-layer");
@@ -1119,6 +1119,8 @@ describe("AgentLayer — live dictation quota", () => {
         "cancel the acme contract",
       );
     });
+    // Half a sentence may say the opposite, so it waits for the user even with auto-send on.
+    expect(within(layer).queryByTestId("ai-agent-autosend-cancel")).toBeNull();
   });
 
   test("closing the panel while the mic is still opening releases it and opens no connection", async () => {

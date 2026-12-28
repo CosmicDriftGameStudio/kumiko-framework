@@ -17,6 +17,7 @@ import { calendarDayNumber } from "../../headless/format/relative-time.ts";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import { applyFormatSpec, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
+import { shownValues } from "../../headless/shown-text.ts";
 import { useViewerTimeZone } from "../../hooks/use-viewer-time-zone.ts";
 import {
   type DataTableRowAction,
@@ -184,7 +185,7 @@ function useFirstLineText(
   rows: readonly Record<string, unknown>[],
   translate: Translate,
 ): string | undefined {
-  const firstRow = rows[0];
+  const firstRow = rows[0] === undefined ? undefined : shownValues(translate, rows[0]);
   const columns = panel.columns.map((column) => normalizeListColumn(column));
   const lineField =
     panel.narrow?.field ??

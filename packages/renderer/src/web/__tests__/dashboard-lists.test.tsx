@@ -531,18 +531,27 @@ describe("call list", () => {
   });
 
   test.each([1280, 390])("erased personal data reads as deleted at width %d", async (width) => {
-    const hint = { detailField: "contact", plainSentence: true } as const;
+    const hint = {
+      detailField: "contact",
+      reasonField: "reason",
+      reasonOpenField: "open",
+    } as const;
     showList(
       [
         { field: "company", hint },
         "owner",
+        { field: "stage", display: "badge", badgeDetailField: "stageBy" },
         { field: "phone", label: "Phone", renderer: { format: "phone" } as const },
       ],
       [
         {
           id: "c1",
-          company: "Acme",
+          company: PII_ERASED_SENTINEL,
           contact: PII_ERASED_SENTINEL,
+          reason: PII_ERASED_SENTINEL,
+          open: true,
+          stage: "Won",
+          stageBy: PII_ERASED_SENTINEL,
           owner: PII_ERASED_SENTINEL,
           phone: PII_ERASED_SENTINEL,
         },
@@ -550,9 +559,10 @@ describe("call list", () => {
       { showHeader: false },
       { width },
     );
-    await screen.findByText("Acme");
+    await screen.findByText("Won");
     expect(document.body.textContent).not.toContain(PII_ERASED_SENTINEL);
-    expect(document.body.textContent?.match(/deleted/gi)).toHaveLength(3);
+    // The reason stays behind its button on a phone.
+    expect(document.body.textContent?.match(/deleted/gi)).toHaveLength(width === 390 ? 5 : 6);
   });
 
   test("on a phone a row action shown as text stays text, not a button", async () => {

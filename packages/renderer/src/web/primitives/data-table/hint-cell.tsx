@@ -1,8 +1,8 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useId, useState } from "react";
 import type { ListColumnHintViewModel } from "../../../headless/index.ts";
-import { shownText } from "../../../headless/shown-text.ts";
-import { useTranslation } from "../../../index.ts";
+import { shownText, shownValues } from "../../../headless/shown-text.ts";
+import { useTranslationOrKey } from "../../../i18n.tsx";
 import { isSelectOptionTone } from "../../../status-tone.ts";
 import { cn } from "../../lib/cn.ts";
 import { hintReasonOf, nonEmptyText, useHintReasonRowControl } from "../hint-reason-row.tsx";
@@ -125,7 +125,7 @@ function hintDetailOf(
 /** "To do" cell: an emphasized sentence in the row tone with an optional muted second line. */
 export function HintCell({
   value,
-  row,
+  row: rawRow,
   hint,
   onOpen,
   leading,
@@ -138,13 +138,13 @@ export function HintCell({
   // The first cell of a clickable row opens it from the sentence only: a wrapping button could not hold the reason toggle.
   readonly onOpen?: () => void;
 }): ReactNode {
-  const t = useTranslation();
+  const t = useTranslationOrKey();
+  const row = shownValues(t, rawRow);
   const { reason, reasonOpen, toggleReason, boxInRow, boxId } = useHintReason(hint, row);
-  const sentence = nonEmptyText(value);
+  const sentence = nonEmptyText(typeof value === "string" ? shownText(t, value) : value);
   if (sentence === undefined) return <EmptyHint label={hint.emptyLabel} onOpen={onOpen} />;
   const tone = hintToneOf(hint, row);
-  const rawDetail = hintDetailOf(hint, row);
-  const detail = rawDetail === undefined ? undefined : shownText(t, rawDetail);
+  const detail = hintDetailOf(hint, row);
   const inlineDetail = detail !== undefined && hint.detailPlacement === "inline";
   const sentenceClass = hintSentenceClass(tone, hint.plainSentence);
   return (

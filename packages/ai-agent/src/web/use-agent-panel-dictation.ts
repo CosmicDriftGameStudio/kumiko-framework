@@ -68,9 +68,11 @@ export function useAgentPanelDictation(
 
   // The transcript is appended for the user to edit; it is only sent on its own
   // when the user opted into sendAfterDictation, and typing or cancel stops that.
+  // An interrupted dictation may lack the words that change its meaning, so it is never sent.
   const appendTranscript = useCallback(
-    (text: string) => {
-      if (handsFreeRef.current?.onTranscript(text)) {
+    (text: string, options?: { readonly interrupted: boolean }) => {
+      const isInterrupted = options?.interrupted === true;
+      if (!isInterrupted && handsFreeRef.current?.onTranscript(text)) {
         // skip: hands-free mode consumed the transcript
         return;
       }
@@ -80,7 +82,7 @@ export function useAgentPanelDictation(
         return;
       }
       setInputValue((current) => appendDictationTranscript(current, transcript));
-      if (sendAfterDictationRef.current) {
+      if (sendAfterDictationRef.current && !isInterrupted) {
         setAutoSendPending(true);
       }
     },

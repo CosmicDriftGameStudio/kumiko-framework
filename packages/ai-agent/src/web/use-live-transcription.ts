@@ -75,7 +75,7 @@ function releaseAudio(session: Session): void {
  * `useVoiceRecorder`: the transcript goes to `onTranscript`, a turn is never sent from here.
  */
 export function useLiveTranscription(
-  onTranscript: (text: string) => void,
+  onTranscript: (text: string, options?: { readonly interrupted: boolean }) => void,
   language?: string,
 ): LiveTranscriptionState {
   const [recording, setRecording] = useState(false);
@@ -113,7 +113,7 @@ export function useLiveTranscription(
       if (outcome === "failed") setFailed(true);
       // Only the user's cancel drops words already recognised; a broken connection or spent quota keeps them.
       if ((outcome === "failed" || outcome === "quota") && session.partialText.trim() !== "") {
-        onTranscriptRef.current(session.partialText);
+        onTranscriptRef.current(session.partialText, { interrupted: true });
       }
     },
     [resetUi],

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { shownValues } from "../../headless/shown-text.ts";
 import type { DataTableRowAction } from "../../index.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
@@ -93,7 +94,8 @@ export function DashboardListCards({
   );
   return (
     <ul data-testid={testId} className="m-0 flex list-none flex-col gap-2 p-0">
-      {rows.map((row, index) => {
+      {rows.map((rawRow, index) => {
+        const row = shownValues(cellProps.translate, rawRow);
         const detail = detailOf(hintColumn?.hint, row);
         const allBadges = badgeColumns.filter((column) => hasValue(row[column.field]));
         // First badge (type) heads the card next to the time; further badges (e.g. AI) sit bottom left.
@@ -152,7 +154,7 @@ export function DashboardListCards({
             )}
             {rowActions !== undefined && (
               <div className="flex justify-end">
-                <RowActionsCell row={listRowOf(row)} actions={rowActions} small />
+                <RowActionsCell row={listRowOf(rawRow)} actions={rowActions} small />
               </div>
             )}
           </li>
