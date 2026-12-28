@@ -446,11 +446,11 @@ const REPLY_IN_APP_STRINGS: Readonly<Record<HelpdeskMailLocale, { title: string;
   {
     en: {
       title: "Answer to your request",
-      body: "Our team replied. Open the report to read the answer. It is also in your email.",
+      body: "Our team replied. You find the answer in your report and in your email.",
     },
     de: {
       title: "Antwort auf deine Meldung",
-      body: "Unser Team hat geantwortet. Öffne die Meldung, um die Antwort zu lesen. Sie liegt auch in deinem E-Mail-Postfach.",
+      body: "Unser Team hat geantwortet. Die Antwort steht in deiner Meldung und in deinem E-Mail-Postfach.",
     },
   };
 
