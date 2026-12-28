@@ -37,6 +37,13 @@ const PAT_SCREEN_VISIBLE_WHEN = {
   eq: true,
 } as const;
 
+// A coloured badge, so "Revoked" reads as a state and not as the button of the same name.
+const PAT_STATUS_RENDERER = {
+  format: "enumOption",
+  keyPrefix: PAT_STATUS_OPTION_KEY_PREFIX,
+  tones: { active: "ok", expired: "neutral", revoked: "bad" },
+} as const;
+
 const PAT_CREATE_ACTION = {
   kind: "navigate",
   id: "create",
@@ -59,7 +66,12 @@ export const patListScreen: ProjectionListScreenDefinition = {
   defaultSort: { field: "createdAt", dir: "desc" },
   columns: [
     { field: "name", label: i18nKey("pat.list.col.name") },
-    { field: "prefix", label: i18nKey("pat.list.col.prefix"), sortable: false },
+    {
+      field: "prefix",
+      label: i18nKey("pat.list.col.prefix"),
+      sortable: false,
+      hideOnNarrow: true,
+    },
     {
       field: "scopes",
       label: i18nKey("pat.list.col.scopes"),
@@ -70,27 +82,34 @@ export const patListScreen: ProjectionListScreenDefinition = {
       field: "status",
       label: i18nKey("pat.list.col.status"),
       sortable: false,
-      renderer: { format: "enumOption", keyPrefix: PAT_STATUS_OPTION_KEY_PREFIX },
+      renderer: PAT_STATUS_RENDERER,
     },
     {
       field: "createdAt",
       label: i18nKey("pat.list.col.created"),
       hideOnNarrow: true,
-      renderer: { format: "timestamp" },
+      renderer: { format: "timestamp", dateStyle: "short", timeStyle: "short" },
     },
     {
       field: "expiresAt",
       label: i18nKey("pat.list.col.expires"),
       cardLabel: true,
-      renderer: { format: "timestamp" },
+      narrowInline: true,
+      renderer: { format: "timestamp", dateStyle: "short", timeStyle: "short" },
     },
     {
       field: "lastUsedAt",
       label: i18nKey("pat.admin.col.lastUsed"),
       sortable: false,
       cardLabel: true,
-      emptyPlaceholder: i18nKey("pat.list.lastUsed.never"),
-      renderer: { format: "timestamp" },
+      narrowInline: true,
+      // As emptyLabel, not emptyPlaceholder: a phone card leaves out a column with a placeholder.
+      renderer: {
+        format: "timestamp",
+        dateStyle: "short",
+        timeStyle: "short",
+        emptyLabel: i18nKey("pat.list.lastUsed.never"),
+      },
     },
   ],
   rowActions: [
@@ -196,12 +215,7 @@ export const patAdminListScreen: ProjectionListScreenDefinition = {
       field: "status",
       label: i18nKey("pat.list.col.status"),
       sortable: false,
-      // A coloured badge, so "Revoked" reads as a state and not as the button of the same name.
-      renderer: {
-        format: "enumOption",
-        keyPrefix: PAT_STATUS_OPTION_KEY_PREFIX,
-        tones: { active: "ok", expired: "neutral", revoked: "bad" },
-      },
+      renderer: PAT_STATUS_RENDERER,
     },
     {
       field: "revoked",

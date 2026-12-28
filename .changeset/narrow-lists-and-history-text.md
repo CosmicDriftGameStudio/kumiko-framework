@@ -14,5 +14,5 @@ detail: A list screen embedded in a dashboard column under 480 pixels draws card
 feature: personal-access-tokens
 type: improvement
 title: The token list on a phone shows when a token expires and when it was last used
-detail: The columns "Expires" and "Last used" were hidden below 640 pixels. They now appear with their label on the card.
+detail: The columns "Expires" and "Last used" were hidden below 640 pixels. They now share one line on the card, the status is a coloured badge, and the token prefix is left out there.
 -->
