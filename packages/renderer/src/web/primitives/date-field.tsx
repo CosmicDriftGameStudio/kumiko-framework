@@ -12,6 +12,7 @@ import { type ReactNode, useState } from "react";
 import {
   formatDateForInput,
   formatDatePlaceholder,
+  formatWeekdayShort,
   parseIso,
   parseTypedDate,
   toIso,
@@ -118,6 +119,8 @@ export function DateField({
     />
   );
   if (chipTrigger !== undefined) return picker;
+  const weekday = selected !== undefined ? formatWeekdayShort(selected, resolvedLocale) : undefined;
+  const weekdayId = `${id}-weekday`;
 
   return (
     <div className="relative w-full">
@@ -131,6 +134,7 @@ export function DateField({
         required={required}
         aria-invalid={hasError === true ? true : undefined}
         aria-label={ariaLabel}
+        aria-describedby={weekday !== undefined ? weekdayId : undefined}
         // Deliberate: slot order/separator follow resolvedLocale (the
         // `locale` prop, or the browser locale), but the letters follow
         // the app's UI locale via t() — a caller rendering a date in a
@@ -155,6 +159,18 @@ export function DateField({
           hasError === true && "border-destructive focus-visible:ring-destructive",
         )}
       />
+      {weekday !== undefined && (
+        // The overlay measures the field without sizing it: below 11rem the weekday would
+        // collide with a typed date, so only screen readers get it there.
+        <span className="@container pointer-events-none absolute inset-0">
+          <span
+            id={weekdayId}
+            className="absolute inset-y-0 right-9 hidden items-center text-muted-foreground text-xs @[11rem]:flex"
+          >
+            {weekday}
+          </span>
+        </span>
+      )}
       {picker}
     </div>
   );
