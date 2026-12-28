@@ -26,6 +26,7 @@ import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { AppleVerifier } from "../apple.ts";
+import { APIException } from "../index.ts";
 import type { StoreEngineOptions } from "../payments.ts";
 import {
   APPLE_NOTIFICATIONS_PATH,
@@ -73,6 +74,9 @@ const VOIDED = { purchaseToken: "token-9", orderId: "order-9" };
 let voided = [VOIDED];
 let googleDown = false;
 let writeFails = false;
+// an HTTP status with which Apple's production refuses; the sandbox always answers
+let appleProductionStatus: number | undefined;
+const appleAsked: string[] = [];
 const changes: RefundChange[] = [];
 const bought: BookedPurchase[] = [];
 
@@ -82,12 +86,16 @@ const storeOptions: StoreEngineOptions = {
   catalog: CATALOG,
   clients: {
     appleVerifier: () => verifier,
-    appleApi: () => ({
+    appleApi: (environment) => ({
       getTransactionInfo: async () => ({}),
       getAllSubscriptionStatuses: async () => ({}),
-      getNotificationHistory: async () => ({
-        notificationHistory: history.map((signedPayload) => ({ signedPayload })),
-      }),
+      getNotificationHistory: async () => {
+        appleAsked.push(environment);
+        if (environment === "production" && appleProductionStatus) {
+          throw new APIException(appleProductionStatus);
+        }
+        return { notificationHistory: history.map((signedPayload) => ({ signedPayload })) };
+      },
     }),
     google: googleApi({
       getSubscription: async (token) => ({
@@ -110,7 +118,7 @@ const storeOptions: StoreEngineOptions = {
         };
       },
       listVoidedPurchases: async () => {
-        if (googleDown) throw new Error("google down");
+        if (googleDown) throw Object.assign(new Error("google down"), { code: 401 });
         return { voidedPurchases: voided };
       },
     }),
@@ -227,6 +235,8 @@ beforeEach(() => {
   googleDown = false;
   writeFails = false;
   failingSettles = 0;
+  appleProductionStatus = undefined;
+  appleAsked.length = 0;
   changes.length = 0;
   bought.length = 0;
 });
@@ -650,9 +660,9 @@ describe("setup", () => {
   });
 });
 
-async function recheck() {
-  await stack.jobRunner?.dispatch(REFUND_JOB);
-  await stack.drainJobs();
+async function recheck(on: TestStack = stack) {
+  await on.jobRunner?.dispatch(REFUND_JOB);
+  await on.drainJobs();
 }
 
 describe("a refunded subscription that ended", () => {
@@ -759,7 +769,67 @@ describe("the daily recheck", () => {
   test("one failing store does not keep back the other, and the run fails", async () => {
     googleDown = true;
     history = [NotificationTypeV2.REFUND];
-    await expect(recheck()).rejects.toThrow("google down");
+    await expect(recheck()).rejects.toThrow("Google Play: 401 google down");
     expect(changes.map((change) => change.platform)).toContain("ios");
+  });
+
+  test.each([401, 500])(
+    "a %i of Apple's production fails the run by name, and the sandbox is not asked",
+    async (status) => {
+      appleProductionStatus = status;
+      await expect(recheck()).rejects.toThrow(`Apple Production: ${status}`);
+      expect(appleAsked).toEqual(["production"]);
+    },
+  );
+});
+
+describe("the daily recheck of a game that accepts sandbox purchases", () => {
+  const warnings: string[] = [];
+  const sandboxStore = createStorePurchaseServer({
+    ...storeOptions,
+    settings: { ...SETTINGS, acceptSandbox: true },
+    log: { warn: (message) => void warnings.push(message), error: () => {} },
+    googlePush: push.googlePush,
+    onRefund: async () => {},
+    onPurchase: async (purchase) => {
+      bought.push(purchase);
+      return "credited";
+    },
+  });
+  let sandboxStack: TestStack;
+
+  beforeAll(async () => {
+    sandboxStack = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createUserFeature(),
+        createTenantFeature(),
+        grantsFeature,
+        sandboxStore.feature,
+      ],
+      jobs: { consumerLane: "worker", scheduleCronJobs: false },
+    });
+    await seedTenantMembership(sandboxStack.db, { userId: PLAYER, tenantId, roles: ["User"] });
+  });
+
+  afterAll(async () => {
+    await sandboxStack.cleanup();
+  });
+
+  test("books a test purchase while Apple's production does not know the app yet", async () => {
+    history = [NotificationTypeV2.ONE_TIME_CHARGE];
+    appleProductionStatus = 401;
+    warnings.length = 0;
+    await recheck(sandboxStack);
+    expect(bought).toMatchObject([{ platform: "ios", storeKey: "tx-original" }]);
+    expect(appleAsked).toEqual(["production", "sandbox"]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  test("a 500 of Apple's production fails the run and still books from the sandbox", async () => {
+    history = [NotificationTypeV2.ONE_TIME_CHARGE];
+    appleProductionStatus = 500;
+    await expect(recheck(sandboxStack)).rejects.toThrow("Apple Production: 500");
+    expect(bought).toMatchObject([{ platform: "ios", storeKey: "tx-original" }]);
   });
 });

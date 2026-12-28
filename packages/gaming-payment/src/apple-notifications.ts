@@ -72,7 +72,7 @@ export async function readAppleNotification(
   return { ok: true, notification: { ...meta, kind, transaction } };
 }
 
-/** Signed payloads of the production notifications Apple has sent since then, oldest first. */
+/** Signed payloads of the notifications of the api's environment that Apple has sent since then, oldest first. */
 export async function appleNotificationHistory(
   api: AppleApi,
   sinceMs: number,

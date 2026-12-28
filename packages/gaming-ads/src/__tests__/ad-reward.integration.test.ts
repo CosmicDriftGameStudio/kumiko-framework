@@ -669,6 +669,41 @@ describe("an interrupted video", () => {
     expect(await grantedFor(first.claimId)).toHaveLength(1);
   });
 
+  test("an open claim about to expire is released and replaced, the limit counts it once", async () => {
+    const first = await startClaim("single");
+    stack.clock?.advance({ minutes: 13 });
+
+    const renewed = await startClaim("single");
+
+    expect(renewed.claimId).not.toBe(first.claimId);
+    expect(renewed).toMatchObject({ status: "open", expiresInMs: 15 * 60_000 });
+    expect((await readClaim(first.claimId)).claim).toMatchObject({
+      status: "rejected",
+      rejectionReason: "released",
+    });
+    await sendCallback(signer.signedCallbackUrl(callbackParams(renewed)));
+    const refused = await stack.http.writeErr(
+      AdRewardHandlers.startClaim,
+      { placement: "single" },
+      player,
+    );
+    expect(refused.details).toMatchObject({ reason: "limit_reached" });
+  });
+
+  test("asking every second creates two claims within one time to live", async () => {
+    const first = await startClaim("single");
+    stack.clock?.advance({ seconds: 775 });
+    const claimIds: string[] = [];
+    for (let second = 775; second < 900; second += 1) {
+      await stack.redis.flushNamespace();
+      claimIds.push((await startClaim("single")).claimId);
+      stack.clock?.advance({ seconds: 1 });
+    }
+
+    expect(new Set([first.claimId, ...claimIds]).size).toBe(2);
+    expect(claimIds.indexOf(claimIds.at(-1) ?? "")).toBe(5);
+  });
+
   test("a released claim frees its slot at once", async () => {
     const first = await startClaim("single");
 

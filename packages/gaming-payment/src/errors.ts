@@ -26,6 +26,17 @@ export function describeStoreError(error: unknown): StoreErrorDetails {
   };
 }
 
+/** One line for the operator: which store refused, with its status and its own words. */
+export function storeRefusal(store: string, error: unknown): Error {
+  // Apple's exception carries no message
+  const words =
+    error instanceof APIException
+      ? [error.apiError, error.errorMessage]
+      : [error instanceof Error ? error.message : String(error)];
+  // no cause: a store client's error carries the request with its credentials
+  return new Error(`${store}: ${[httpStatusOf(error), ...words].filter(Boolean).join(" ")}`);
+}
+
 // Only "refused" may reach a buyer as final. Anything a retry or the operator can change is "later".
 const FAILURE_STATUS: Readonly<Record<StoreFailureReason, FailureStatus>> = {
   store_not_configured: "later",

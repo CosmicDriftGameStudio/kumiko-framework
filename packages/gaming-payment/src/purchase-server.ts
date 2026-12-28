@@ -616,11 +616,11 @@ export function createStorePurchaseServer(options: StorePurchaseServerOptions) {
         const since = now - LOOKBACK_MS;
         const write = writerOf(ctx);
         const report = (change: ReportedChange) => write(REPORT_HANDLER, change);
-        const { googleVoidedPurchases, appleNotificationHistory, readAppleNotification } = store;
-        if (!googleVoidedPurchases || !appleNotificationHistory) {
+        const { googleVoidedPurchases, appleNotificationHistories, readAppleNotification } = store;
+        if (!googleVoidedPurchases || !appleNotificationHistories) {
           log.warn("Refunds of a store are not rechecked without its credentials", {
             isGoogleMissing: !googleVoidedPurchases,
-            isAppleMissing: !appleNotificationHistory,
+            isAppleMissing: !appleNotificationHistories,
           });
         }
         // One store or purchase that fails must not keep the others waiting.
@@ -633,34 +633,37 @@ export function createStorePurchaseServer(options: StorePurchaseServerOptions) {
             await attempt(async () => void (await report(googleChange(voided))));
           }
         });
-        await attempt(async () => {
-          // Only the last word on a purchase counts: a refund and its reversal would both be booked.
-          const latest = new Map<string, ReportedChange>();
-          const charges: string[] = [];
-          for (const signedPayload of (await appleNotificationHistory?.(since, now)) ?? []) {
-            await attempt(async () => {
-              const outcome = await readAppleNotification(signedPayload);
-              if (!outcome.ok) throw new Error(`Apple notification unreadable: ${outcome.reason}`);
-              const { notification } = outcome;
-              if (notification.kind === "one_time_charge") {
-                charges.push(notification.signedTransaction);
-              }
-              const change = appleChange(notification);
-              if (change) latest.set(change.storeKey, change);
-            });
-          }
-          for (const change of latest.values()) {
-            await attempt(async () => void (await report(change)));
-          }
-          // After the refunds: an old signed charge does not say that it was refunded since.
-          for (const token of charges) {
-            await attempt(async () => {
-              if (isLater(await write(PURCHASE_HANDLER, { platform: "ios", token }))) {
-                throw new Error("A reported Apple purchase could not be booked yet");
-              }
-            });
-          }
-        });
+        // Only the last word on a purchase counts: a refund and its reversal would both be booked.
+        const latest = new Map<string, ReportedChange>();
+        const charges: string[] = [];
+        for (const historyOf of appleNotificationHistories ?? []) {
+          await attempt(async () => {
+            for (const signedPayload of await historyOf(since, now)) {
+              await attempt(async () => {
+                const outcome = await readAppleNotification(signedPayload);
+                if (!outcome.ok)
+                  throw new Error(`Apple notification unreadable: ${outcome.reason}`);
+                const { notification } = outcome;
+                if (notification.kind === "one_time_charge") {
+                  charges.push(notification.signedTransaction);
+                }
+                const change = appleChange(notification);
+                if (change) latest.set(change.storeKey, change);
+              });
+            }
+          });
+        }
+        for (const change of latest.values()) {
+          await attempt(async () => void (await report(change)));
+        }
+        // After the refunds: an old signed charge does not say that it was refunded since.
+        for (const token of charges) {
+          await attempt(async () => {
+            if (isLater(await write(PURCHASE_HANDLER, { platform: "ios", token }))) {
+              throw new Error("A reported Apple purchase could not be booked yet");
+            }
+          });
+        }
         if (failures.length > 0) {
           throw new AggregateError(failures, `store recheck: ${failures.map(String).join("; ")}`);
         }

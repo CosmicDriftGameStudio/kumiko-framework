@@ -71,7 +71,7 @@ A `ctx.dispatch.write` or `writeAs` that fails inside a reward fails the whole r
 
 ### What the server answers
 
-- `ad-reward:write:start-claim` returns `claimId`, `status`, `customData` and `expiresInMs`. While a claim of this placement and subject is open, it is returned again instead of a second one, so an interrupted video costs no slot.
+- `ad-reward:write:start-claim` returns `claimId`, `status`, `customData` and `expiresInMs`. While a claim of this placement and subject is open, it is returned again instead of a second one, so an interrupted video costs no slot. With `claimRenewSeconds` (default and minimum 120) or less left, it is released and a new one starts, which takes the same slot; an app in the field that asks again by its own clock may need a higher value.
 - `ad-reward:query:claim` reads one claim.
 - `ad-reward:query:allowance` returns `left`, `confirmed`, `open` (and `retryAfterMs`) per placement. `confirmed` and `open` count the claims of the running period (per subject: of that subject); open claims do not reduce `left`. A placement limited per subject is listed when you pass `subjects: { <placement>: <subject> }`.
 - `ad-reward:write:release-claim` gives up an open claim.

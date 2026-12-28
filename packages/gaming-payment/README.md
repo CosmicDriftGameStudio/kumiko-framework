@@ -198,6 +198,12 @@ A game that does not book with `givePurchase` has to guard each receipt itself: 
 does not stop its booking from paying twice, a refund takes back only what its `onRefund` takes, and
 once its own rows go with a deleted account, the receipt no longer counts as spent for the game.
 
+The daily recheck asks Apple's production for its notifications and, with `acceptSandbox`, the
+sandbox too. Before an app is released Apple's production refuses its key (401); with
+`acceptSandbox` that is only a warning. Every other refusal fails the run and names the store, for
+Apple with the environment, and the status (`Apple Production: 500`, `Google Play: 401 …`). A test
+that fakes such a refusal throws `APIException`, exported by this package.
+
 Google has no list of purchases, so its side rests on the push being redelivered. A push that stays
 lost is recovered by the app: `connect` on start books what was paid and never finished. Subscriptions
 are not booked from notifications; they reach your server through `redeem`, `syncAll` and

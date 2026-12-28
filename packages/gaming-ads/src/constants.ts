@@ -20,6 +20,8 @@ export const CLAIM_ENTITY_NAME = "ad-reward-claim" as const;
 export const DEFAULT_SSV_CALLBACK_PATH = "/api/ssv/admob";
 export const GOOGLE_VERIFIER_KEYS_URL = "https://www.gstatic.com/admob/reward/verifier-keys.json";
 export const DEFAULT_CLAIM_TTL_SECONDS = 15 * 60;
+// Also the minimum: the client drops a claim with this little left, so handing it out would loop.
+export const DEFAULT_CLAIM_RENEW_SECONDS = 2 * 60;
 // Genuine callbacks arrive from a few Google IPs, so the cap only has to stop floods, not real traffic.
 export const DEFAULT_CALLBACK_RATE_LIMIT_PER_MINUTE = 5000;
 

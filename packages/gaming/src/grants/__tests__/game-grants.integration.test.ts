@@ -794,7 +794,9 @@ describe("game grants", () => {
     await buy(player.id);
     await claim();
 
-    expect(await on("move", other.id)).toEqual({
+    const moved = await on("move", other.id);
+    expect(moved).not.toHaveProperty("replaced");
+    expect(moved).toEqual({
       outcome: "moved",
       previous: { userId: player.id, wasClaimed: true, content: { coins: 100 } },
     });
@@ -804,6 +806,47 @@ describe("game grants", () => {
     expect(await recordsOf()).toMatchObject([{ userId: other.id }]);
     expect(await buy(player.id)).toBe("taken");
   });
+
+  test.each([
+    { shared: "collected", isCollected: true },
+    { shared: "still waiting", isCollected: false },
+  ])(
+    "moving to an account that joined gives it the whole purchase once, shared part $shared",
+    async ({ isCollected }) => {
+      await on("detailed-alias", player.id, "ios:a");
+      await on("join", other.id, "ios:a");
+      if (isCollected) await claim(other);
+
+      expect(await on("move", other.id, "ios:a")).toEqual({
+        outcome: "moved",
+        previous: { userId: player.id, wasClaimed: false, content: { coins: 100 } },
+        replaced: { userId: other.id, wasClaimed: isCollected, content: { coins: 1 } },
+      });
+      expect((await listOf()).grants).toMatchObject([
+        {
+          userId: other.id,
+          status: "waiting",
+          content: { coins: 2 },
+          readableSource: "purchase:ios:tx-1",
+        },
+        {
+          userId: other.id,
+          status: "withdrawn",
+          content: { coins: 1 },
+          readableSource: expect.stringMatching(/^replaced-join:.+:purchase:ios:tx-1$/),
+        },
+      ]);
+      expect(await claim(other)).toMatchObject({ claimed: [{ content: { coins: 2 } }] });
+      expect(await claim(other)).toEqual({ claimed: [] });
+      expect(await on("move", other.id, "ios:a")).toEqual({ outcome: "already-given" });
+      expect(await refund("ios:a")).toEqual({
+        outcome: "withdrawn",
+        userId: other.id,
+        wasClaimed: true,
+        content: { coins: 2 },
+      });
+    },
+  );
 
   test("a taken-over purchase known only by its order id is found by it", async () => {
     const imported = { kind: "import-old", userId: player.id } as const;

@@ -1,4 +1,5 @@
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 
 export const streakStateSchema = z.object({
@@ -209,7 +210,7 @@ function restoreIfWon(
 
 function replayDays(days: Iterable<string>, options: StreakDayListOptions) {
   let state: StreakState = EMPTY_STREAK;
-  const runLengths = [...new Set(days)].sort().map((day) => {
+  const runLengths = [...new Set(days)].sort(compareByCodepoint).map((day) => {
     state = advanceOn(restoreIfWon(state, day, options), day, options.saveRefillDays).state;
     return state.current;
   });
