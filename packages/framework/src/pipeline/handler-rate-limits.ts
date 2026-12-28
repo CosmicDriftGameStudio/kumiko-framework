@@ -58,6 +58,8 @@ type DueBucket = {
 
 const FAIL_OPEN_LABEL = "l3-handler";
 const reportAllowedWithoutStore = createFailOpenReporter(FAIL_OPEN_LABEL);
+// Its own key: only the per-process window was charged, so a nested handler that does not allow this is still refused.
+const chargedWithoutStoreKey = (chargedKey: string) => `${chargedKey}|without-store`;
 const processWindowsByResolver = new WeakMap<RateLimitResolver, ProcessWindows>();
 
 /** Charges the buckets a handler declares, before the access check. */
@@ -78,14 +80,13 @@ export async function enforceRateLimit(ctx: DispatchContext, call: RateLimitedCa
     due.map(({ request }) => request),
     due.every(({ allowsUnavailable }) => allowsUnavailable),
   );
-  if (outcome === "allowed-without-store") {
-    emitRateLimitFailOpen(ctx.meter, FAIL_OPEN_LABEL);
-    // skip: nothing was booked in the shared store, so a nested handler must still be checked
-    return;
-  }
   // Marked only after the charge went through: a refused call must not open the door for a nested one.
   const charged = requestContext.get()?.chargedRateLimitBuckets;
-  for (const { chargedKey } of due) charged?.add(chargedKey);
+  const allowedWithoutStore = outcome === "allowed-without-store";
+  if (allowedWithoutStore) emitRateLimitFailOpen(ctx.meter, FAIL_OPEN_LABEL);
+  for (const { chargedKey } of due) {
+    charged?.add(allowedWithoutStore ? chargedWithoutStoreKey(chargedKey) : chargedKey);
+  }
 }
 
 function effectiveLimits(
@@ -117,9 +118,11 @@ function dueBuckets(
     const cost = costOverride ?? declaredCost;
     // Holds the limit too: a nested handler with a stricter one on the same bucket is still checked.
     const chargedKey = `${bucket.key}|${max}|${windowSeconds}|${cost}`;
-    if (request?.chargedRateLimitBuckets?.has(chargedKey)) return [];
-    const config = { limit: max, windowSeconds, cost };
     const allowsUnavailable = whenUnavailable === "allow";
+    const charged = request?.chargedRateLimitBuckets;
+    if (charged?.has(chargedKey)) return [];
+    if (allowsUnavailable && charged?.has(chargedWithoutStoreKey(chargedKey))) return [];
+    const config = { limit: max, windowSeconds, cost };
     return [{ request: { bucket: bucket.key, config }, chargedKey, allowsUnavailable }];
   });
 }

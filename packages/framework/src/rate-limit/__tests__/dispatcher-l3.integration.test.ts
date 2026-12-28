@@ -29,6 +29,15 @@ const limitedFeature = defineFeature("limited", (r) => {
   r.queryHandler({ name: "ping", schema, access, handler: answer, rateLimit: perUser });
   r.queryHandler({ name: "open", schema, access, handler: answer });
   r.queryHandler({ name: "tolerant-ping", schema, access, handler: answer, rateLimit: tolerant });
+  for (const nested of ["tolerant-ping", "ping"]) {
+    r.queryHandler({
+      name: `tolerant-calls-${nested}`,
+      schema,
+      access,
+      handler: (_query, ctx) => ctx.dispatch.query(`limited:query:${nested}`, {}),
+      rateLimit: tolerant,
+    });
+  }
   r.queryHandler({
     name: "tolerant-shared",
     schema,
@@ -240,6 +249,19 @@ describe("while the limit's backend is down", () => {
     expect(await outcomes(3, send)).toEqual(["200", "200", "429 rate_limited"]);
     expect(failOpenLabels).toEqual([{ label: "l3-handler" }, { label: "l3-handler" }]);
   });
+
+  test.each([
+    ["tolerant-ping", ["200", "200", "429 rate_limited"]],
+    ["ping", ["503 rate_limit_unavailable"]],
+  ])(
+    "a nested %s is charged once with its caller, or refused if it does not allow",
+    async (nested, expected) => {
+      const admin = newAdmin();
+      const send = () =>
+        outageStack.http.query(`limited:query:tolerant-calls-${nested}`, {}, admin);
+      expect(await outcomes(expected.length, send)).toEqual(expected);
+    },
+  );
 
   test("a caller over its own limit does not use up the bucket it shares", async () => {
     const admin = newAdmin();

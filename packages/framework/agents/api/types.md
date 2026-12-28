@@ -5229,7 +5229,7 @@ type HttpRouteHandlerDeps = { // Dependencies provided to the handler by the fra
   clientIp: string; // Caller IP resolved via the server's configured, trustedProxyHops-aware resolver (same one requestIdMiddleware uses for `/api/*`) — a route handler needing the caller's IP (rate limiting, audit) should read this instead of parsing X-Forwarded-For itself, which trusts whichever hop count the deployment actually has in front of it.
 };
 type HttpRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"; // Subset of HTTP methods actively supported.
-type HttpRouteRateLimit = Omit<RateLimitOption, "per"> & { // Same shape as a handler's `rateLimit`, restricted to the IP-keyed buckets: a route has no dispatcher identity to key on.
+type HttpRouteRateLimit = Omit<RateLimitOption, "per" | "whenUnavailable"> & { // Same shape as a handler's `rateLimit`, restricted to the IP-keyed buckets: a route has no dispatcher identity to key on.
   per: "ip" | "ip+handler";
 };
 type HttpRouteSystemDispatch = { // Opt-in of a route to in-process calls as the tenant's system user.
