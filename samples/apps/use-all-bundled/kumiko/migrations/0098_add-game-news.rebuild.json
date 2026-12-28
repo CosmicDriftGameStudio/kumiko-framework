@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "tables": ["read_game_news_entries", "read_game_news_reads"]
+}
