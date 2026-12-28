@@ -716,6 +716,17 @@ describe("platform-key metering", () => {
       expect((await bookedTokens(28)) ?? 0).toBe(0);
     });
 
+    test("a chatStream() whose signal already fired is not sent and books nothing", async () => {
+      providerState.chatRequest = {
+        cacheable: [],
+        messages: [{ role: "user", content: "hello" }],
+        signal: AbortSignal.abort(),
+      };
+      await stack.http.writeErr(STREAM_COLLECT, {}, userOf(29));
+      expect(providerState.chatCalls).toBe(0);
+      expect((await bookedTokens(29)) ?? 0).toBe(0);
+    });
+
     test("a tenant-key stream never exposes usage deltas either", async () => {
       await connectOwnKey(stack, adminOf(26));
       providerState.streamScript = { deltas: [usage(5, 1), text("hi"), usage(5, 2), done] };

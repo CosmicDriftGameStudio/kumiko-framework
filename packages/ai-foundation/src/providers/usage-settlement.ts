@@ -66,10 +66,18 @@ export type UsageTracker = {
 
 const CHARS_PER_TOKEN = 4;
 
-const tokensForChars = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
-
 // A heuristic, not a bound: ASCII runs at 4 chars per token (dense text such as code or digits can
 // tokenize denser), everything else (CJK, emoji) at one token per UTF-16 unit.
+const estimateTextTokens = (asciiChars: number, totalChars: number): number =>
+  Math.ceil(asciiChars / CHARS_PER_TOKEN) + (totalChars - asciiChars);
+
+function asciiCharCount(text: string): number {
+  let count = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text.charCodeAt(index) < 0x80) count++;
+  }
+  return count;
+}
 
 // Base64 payloads are billed by pixels / pages, not characters: counting them as text would
 // over-reserve by orders of magnitude and trip the monthly cap on one attachment.
@@ -144,17 +152,18 @@ export function estimateInputTokens(request: ChatRequest): number {
     messages: dynamic.messages,
     tools: request.tools,
   });
-  let asciiChars = 0;
-  for (let index = 0; index < serialized.length; index++) {
-    if (serialized.charCodeAt(index) < 0x80) asciiChars++;
-  }
-  return tokensForChars(asciiChars) + (serialized.length - asciiChars) + binaryTokens;
+  return estimateTextTokens(asciiCharCount(serialized), serialized.length) + binaryTokens;
 }
 
 export function createUsageTracker(request: ChatRequest): UsageTracker {
   let firstDeltaSeen = false;
   let lastUsage: TokenUsage | undefined;
   let streamedChars = 0;
+  let streamedAsciiChars = 0;
+  const countStreamed = (text: string): void => {
+    streamedChars += text.length;
+    streamedAsciiChars += asciiCharCount(text);
+  };
 
   return {
     observe(delta) {
@@ -164,13 +173,13 @@ export function createUsageTracker(request: ChatRequest): UsageTracker {
           lastUsage = delta.usage;
           return false;
         case "text":
-          streamedChars += delta.text.length;
+          countStreamed(delta.text);
           return true;
         case "tool-call-start":
-          streamedChars += delta.name.length;
+          countStreamed(delta.name);
           return true;
         case "tool-call-delta":
-          streamedChars += delta.inputDelta.length;
+          countStreamed(delta.inputDelta);
           return true;
         case "tool-call-end":
         case "done":
@@ -195,19 +204,14 @@ export function createUsageTracker(request: ChatRequest): UsageTracker {
       if (!firstDeltaSeen && lastUsage === undefined && !requestSent) return undefined;
 
       const inputEstimated = lastUsage === undefined;
-      const outputEstimate = tokensForChars(streamedChars);
+      const outputEstimate = estimateTextTokens(streamedAsciiChars, streamedChars);
       const reportedOutput = lastUsage?.outputTokens ?? 0;
       const outputTokens = Math.max(reportedOutput, outputEstimate);
       return {
         usage: {
+          ...lastUsage,
           inputTokens: lastUsage?.inputTokens ?? estimateInputTokens(request),
           outputTokens,
-          ...(lastUsage?.cacheCreationInputTokens !== undefined && {
-            cacheCreationInputTokens: lastUsage.cacheCreationInputTokens,
-          }),
-          ...(lastUsage?.cacheReadInputTokens !== undefined && {
-            cacheReadInputTokens: lastUsage.cacheReadInputTokens,
-          }),
         },
         estimated: inputEstimated || outputTokens > reportedOutput,
       };

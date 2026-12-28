@@ -129,17 +129,21 @@ function tapEventStream(
   let pending = "";
   let consumption: ReportedConsumption = {};
   let settled = false;
+  // After [DONE] the answer is complete, however the transport ends.
+  let finished = false;
 
   // A cancel and a pending read can both end the stream: only the first one records.
   const settle = (outcome: "success" | "aborted" | "error", error?: unknown) => {
     if (settled) return Promise.resolve();
     settled = true;
+    if (finished) return onEnd("success", consumption);
     return onEnd(outcome, consumption, error);
   };
 
   const readLine = (line: string) => {
     if (!line.startsWith("data:")) return;
     const data = line.slice("data:".length).trim();
+    if (data === "[DONE]") finished = true;
     if (data === "" || data === "[DONE]") return;
     const found = consumptionOf(parseJsonSafe<unknown>(data, undefined));
     consumption = {

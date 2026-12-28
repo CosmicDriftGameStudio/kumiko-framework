@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { markCallNotSent, ProviderCallNotSentError } from "./provider-failure.ts";
 import type {
   ChatRequest,
   ChatResponse,
@@ -35,12 +36,24 @@ export function withAiCallSpendMeter<T>(meter: AiCallSpendMeter, fn: () => Promi
   return spendMeterStorage.run(meter, fn);
 }
 
+// A refused or already aborted call never reached the provider: nothing to book.
+async function admitCall(meter: AiCallSpendMeter, request: ChatRequest): Promise<AiCallSpendHold> {
+  const hold = await meter.admit(request).catch((error: unknown) => {
+    throw markCallNotSent(error);
+  });
+  if (request.signal?.aborted) {
+    await hold.release();
+    throw new ProviderCallNotSentError(request.signal.reason);
+  }
+  return hold;
+}
+
 async function* meteredStream(
   original: (request: ChatRequest) => AsyncIterable<ChatStreamDelta>,
   meter: AiCallSpendMeter,
   request: ChatRequest,
 ): AsyncIterable<ChatStreamDelta> {
-  const hold = await meter.admit(request);
+  const hold = await admitCall(meter, request);
   const tracker = createUsageTracker(request);
   let settledOnce = false;
   const settleOnce = async (outcome: UsageOutcome): Promise<void> => {
@@ -70,7 +83,7 @@ export function withScopedSpendMetering(provider: LLMProvider): LLMProvider {
   const chat = async (request: ChatRequest): Promise<ChatResponse> => {
     const meter = spendMeterStorage.getStore();
     if (meter === undefined) return originalChat(request);
-    const hold = await meter.admit(request);
+    const hold = await admitCall(meter, request);
     const tracker = createUsageTracker(request);
     const bookOutcome = async (outcome: UsageOutcome): Promise<void> => {
       const settled = tracker.settle(outcome);

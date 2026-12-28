@@ -11,6 +11,7 @@ import {
   isConnectionKind,
 } from "../web.ts";
 import { modelScopeFor } from "./catalog.ts";
+import { endpointWithoutCredentials } from "./endpoint.ts";
 import { foundationTextKey, platformSlotById } from "./platform.ts";
 import {
   mountedPlugins,
@@ -172,7 +173,7 @@ function connectionDescription(
     !connection.isPlatform &&
     connection.endpoint !== undefined
   ) {
-    return connection.endpoint;
+    return endpointWithoutCredentials(connection.endpoint) ?? undefined;
   }
   return isConnectionKind(connection.kind) ? kindLabel(ctx, connection.kind) : undefined;
 }

@@ -27,6 +27,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type CostableAiCall, resolveAiCallCostUsd } from "./cost-resolution.ts";
 import { aiFoundationMetrics } from "./platform-budget-metrics.ts";
+import { isCallNotSentError } from "./provider-failure.ts";
 import type { ProviderApiKeySource } from "./resolve-provider-api-key.ts";
 import {
   outsideTransactionDbForTenant,
@@ -268,12 +269,14 @@ function buildAiCallPayload(
       ...shared,
       stopReason,
       ...settledUsageFields(outcome.settled),
-      ...recordedCostFields({
-        usage: outcome.settled?.usage,
-        respondedModel: undefined,
-        requestedModel: meta.requestedModel,
-        reportedCostUsd: undefined,
-      }),
+      ...(outcome.settled === undefined && isCallNotSentError(outcome.error)
+        ? { costUsd: 0 }
+        : recordedCostFields({
+            usage: outcome.settled?.usage,
+            respondedModel: undefined,
+            requestedModel: meta.requestedModel,
+            reportedCostUsd: undefined,
+          })),
       errorKind: extractErrorKind(outcome.error),
       ...(extractHttpStatus(outcome.error) !== undefined && {
         httpStatus: extractHttpStatus(outcome.error),

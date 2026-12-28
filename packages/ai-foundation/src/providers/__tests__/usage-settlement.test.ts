@@ -40,6 +40,22 @@ describe("isUsageBearingError", () => {
 });
 
 describe("createUsageTracker", () => {
+  test("streamed non-ASCII output is estimated at one token per character, like the input", () => {
+    const tracker = createUsageTracker(request);
+    tracker.observe({ kind: "text", text: "あ".repeat(40) });
+    tracker.observe({ kind: "text", text: "x".repeat(40) });
+    expect(tracker.settle({ kind: "aborted" })?.usage.outputTokens).toBe(50);
+  });
+
+  test("an aborted stream keeps the reasoning tokens the provider reported", () => {
+    const tracker = createUsageTracker(request);
+    tracker.observe({
+      kind: "usage",
+      usage: { inputTokens: 100, outputTokens: 20, reasoningTokens: 15 },
+    });
+    expect(tracker.settle({ kind: "aborted" })?.usage.reasoningTokens).toBe(15);
+  });
+
   test("hides usage deltas from the consumer and forwards everything else", () => {
     const tracker = createUsageTracker(request);
     expect(tracker.observe({ kind: "usage", usage: { inputTokens: 1, outputTokens: 1 } })).toBe(

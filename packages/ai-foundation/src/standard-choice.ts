@@ -26,7 +26,7 @@ export async function readSetting(
 }
 
 // A model without a tenant row comes from the system row or the app default.
-export async function isInheritedModel(
+async function isInheritedModel(
   ctx: ConnectionCtx,
   tenantId: string,
   modelKey: string,

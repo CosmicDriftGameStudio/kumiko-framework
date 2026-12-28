@@ -343,7 +343,8 @@ export const probeFeature = defineFeature("test-metering-probe", (r) => {
     handler: async (event, ctx) => {
       const provider = await createLLMProviderForTenant(ctx, ctx.user.tenantId);
       const kinds: string[] = [];
-      for await (const delta of provider.chatStream?.(CHAT_REQUEST) ?? []) {
+      for await (const delta of provider.chatStream?.(providerState.chatRequest ?? CHAT_REQUEST) ??
+        []) {
         kinds.push(delta.kind);
         if (event.payload.breakAfterFirstText && delta.kind === "text") break;
       }

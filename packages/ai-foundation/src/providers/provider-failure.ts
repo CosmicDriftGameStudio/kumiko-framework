@@ -62,6 +62,23 @@ function causeChain(error: unknown): readonly unknown[] {
   return chain;
 }
 
+// Errors thrown by our own gates (budget, spend meter) before the request was built.
+const notSentErrors = new WeakSet<object>();
+
+/** Records that `error` stopped the call before anything left the process. Returns it for rethrowing. */
+export function markCallNotSent(error: unknown): unknown {
+  if (typeof error === "object" && error !== null) notSentErrors.add(error);
+  return error;
+}
+
+export function isCallNotSentError(error: unknown): boolean {
+  return causeChain(error).some(
+    (entry) =>
+      propertyOf(entry, "name") === CALL_NOT_SENT_ERROR_NAME ||
+      (typeof entry === "object" && entry !== null && notSentErrors.has(entry)),
+  );
+}
+
 function hasTimeoutName(error: unknown): boolean {
   const name = propertyOf(error, "name");
   return typeof name === "string" && TIMEOUT_ERROR_NAMES.has(name);
@@ -100,8 +117,8 @@ function retryAfterOf(error: unknown): number | undefined {
  * may keep generating and bill it. Unlike a refusal before sending (egress block, connect error).
  */
 export function isCallAbortError(error: unknown): boolean {
+  if (isCallNotSentError(error)) return false;
   const names = causeChain(error).map((entry) => propertyOf(entry, "name"));
-  if (names.includes(CALL_NOT_SENT_ERROR_NAME)) return false;
   return names.some((name) => typeof name === "string" && ABORT_ERROR_NAMES.has(name));
 }
 

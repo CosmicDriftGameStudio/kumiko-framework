@@ -41,6 +41,7 @@ import {
   assertModelAllowedOnPlatformKey,
   FEATURE_NAME,
   foundationOptions,
+  isTenantConfigurationLocked,
 } from "./foundation-options.ts";
 import { normalizeAudioMimeType } from "./providers/audio-duration.ts";
 import {
@@ -87,7 +88,6 @@ import {
 } from "./providers/types.ts";
 import { AiFoundationReasons } from "./reasons.ts";
 import {
-  isInheritedModel,
   modelForConnection,
   operatorChoice,
   type PickedModel,
@@ -295,7 +295,7 @@ async function buildLlmProvider(
           resolveBudget: effectivePlatformTokenBudget(
             foundationOptions(registry)?.resolvePlatformTokenBudget,
           ),
-          tenantConfigurationLocked: isTenantConfigurationLockedFor(registry),
+          tenantConfigurationLocked: isTenantConfigurationLocked(registry),
           maxOutputTokensFor: (request) =>
             effectiveMaxOutputTokens(provider, modelSettingsOptions, request),
         })
@@ -308,10 +308,6 @@ async function buildLlmProvider(
     ...(apiKeySource !== undefined && { apiKeySource }),
     ...(target.model !== undefined && { requestedModel: model }),
   });
-}
-
-function isTenantConfigurationLockedFor(registry: Registry): boolean {
-  return foundationOptions(registry)?.tenantConfigurable === false;
 }
 
 /**
@@ -454,7 +450,7 @@ export async function llmProviderCatalog(
   }));
 }
 
-/** The capabilities of one model of one connection; the model defaults to the standard model of the capability. */
+/** The capabilities of one model of one connection; the model of an own connection defaults to its adapter's default. */
 export async function connectionModelCapabilities(
   ctx: AiProviderContext,
   tenantId: string,
@@ -473,9 +469,9 @@ export async function connectionModelCapabilities(
   const plugin = llmPlugins(registry).get(await adapterOfLocated(ctx, located));
   if (!plugin) return null;
   const onPlatform = located.origin === "platform";
-  const choice = await standardChoice(ctx, tenantId, handlerName, capability);
-  let standard: PickedModel;
+  let standard: PickedModel = { model: undefined };
   if (onPlatform) {
+    const choice = await standardChoice(ctx, tenantId, handlerName, capability);
     // Same pick as resolveProviderForModelSettings: the operator's assignment for the capability, else the tenant's standard.
     const effective = (await operatorChoice(ctx, tenantId, capability)) ?? choice;
     if (effective.connection === undefined) return null;
@@ -489,12 +485,6 @@ export async function connectionModelCapabilities(
       );
     }
     standard = { model: effective.model };
-  } else {
-    const model = await readSetting(ctx, handlerName, choice.modelKey);
-    standard = {
-      model,
-      modelInherited: await isInheritedModel(ctx, tenantId, choice.modelKey),
-    };
   }
   const scope = await modelScopeFor(ctx, tenantId, connectionIdOfLocated(located));
   const explicit = onPlatform ? undefined : requestedModel;
@@ -961,7 +951,7 @@ async function modalityAvailability(
       includeReason &&
       modality === "text" &&
       reason === "noModelSelected" &&
-      !isTenantConfigurationLockedFor(registry)
+      !isTenantConfigurationLocked(registry)
     ) {
       const connections = await connectionsServing(ctx, tenantId, modality);
       return { available: false, reason, hasConnection: connections.length > 0 };

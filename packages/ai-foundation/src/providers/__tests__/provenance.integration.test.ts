@@ -44,6 +44,7 @@ import {
   withAiRun,
   withProvenance,
 } from "../provenance.ts";
+import { ProviderCallNotSentError } from "../provider-failure.ts";
 import type { ChatRequest, ChatStreamDelta, LLMProvider } from "../types.ts";
 
 const AI_CALL_AGGREGATE_TYPE = "ai-call";
@@ -659,6 +660,35 @@ describe("costUsd at write time", () => {
     expect(payloads[0]?.["stopReason"]).toBe("aborted");
     expect(payloads[0]?.["usage"]).toEqual(PRICED_USAGE);
     expect(pricesBetween(before, after)).toContain(costOf(payloads[0]));
+  });
+
+  test("a failed call without usage has no price, one that was never sent costs 0", async () => {
+    const tenantId = testTenantId(871);
+    const failures = [new Error("upstream 500"), new ProviderCallNotSentError("deadline")];
+    for (const failure of failures) {
+      const failing: LLMProvider = {
+        ...createMockProvider(),
+        chat: async () => {
+          throw failure;
+        },
+      };
+      const provider = withProvenance(failing, buildCtx(tenantId), {
+        tenantId,
+        providerId: "mock",
+        requestedModel: PRICED_MODEL,
+        handlerName: `test:cost-failed-${failure.name}`,
+      });
+      await expect(provider.chat(REQUEST)).rejects.toBe(failure);
+    }
+
+    const payloads = await callsRecorded(tenantId);
+    const sent = payloads.find((p) => p["handlerName"] === "test:cost-failed-Error");
+    const unsent = payloads.find(
+      (p) => p["handlerName"] === "test:cost-failed-ProviderCallNotSentError",
+    );
+    expect(sent).toBeDefined();
+    expect(sent).not.toHaveProperty("costUsd");
+    expect(costOf(unsent)).toBe(0);
   });
 
   describe("connection fetch", () => {

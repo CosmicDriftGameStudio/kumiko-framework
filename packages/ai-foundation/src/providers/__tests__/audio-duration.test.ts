@@ -512,12 +512,12 @@ describe("hostile headers", () => {
 });
 
 describe("audioByteFloorSeconds", () => {
-  test("wav and flac allow 192 kB/s, everything else 16 kB/s, rounded up", () => {
-    expect(audioByteFloorSeconds(192_000, "audio/wav")).toBe(1);
-    expect(audioByteFloorSeconds(192_001, "audio/x-wav")).toBe(2);
-    expect(audioByteFloorSeconds(384_000, "audio/flac")).toBe(2);
-    expect(audioByteFloorSeconds(160_000, "audio/webm;codecs=opus")).toBe(10);
-    expect(audioByteFloorSeconds(160_000, "audio/mpeg")).toBe(10);
+  test("wav and flac allow 288 kB/s, everything else 40 kB/s, rounded up", () => {
+    expect(audioByteFloorSeconds(288_000, "audio/wav")).toBe(1);
+    expect(audioByteFloorSeconds(288_001, "audio/x-wav")).toBe(2);
+    expect(audioByteFloorSeconds(576_000, "audio/flac")).toBe(2);
+    expect(audioByteFloorSeconds(400_000, "audio/webm;codecs=opus")).toBe(10);
+    expect(audioByteFloorSeconds(400_000, "audio/mpeg")).toBe(10);
     expect(audioByteFloorSeconds(0, "audio/webm")).toBe(0);
   });
 });

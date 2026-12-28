@@ -361,6 +361,24 @@ describe("model capabilities of the platform connection, by capability", () => {
   });
 });
 
+describe("model capabilities of an own connection", () => {
+  test("without a model it answers with the adapter default, not the tenant's standard model", async () => {
+    const own = await createOwnConnection(18);
+    await stack.http.writeOk(ConfigHandlers.set, { key: TEXT_CONNECTION, value: own }, adminOf(18));
+    await stack.http.writeOk(
+      ConfigHandlers.set,
+      { key: TEXT_MODEL, value: TENANT_MODEL },
+      adminOf(18),
+    );
+    const capabilities = await stack.http.queryOk<{ model: string } | null>(
+      CAPABILITIES_QN,
+      { providerId: own },
+      adminOf(18),
+    );
+    expect(capabilities).toMatchObject({ model: OPERATOR_MODEL });
+  });
+});
+
 type Cascade = {
   levels: { source: string; hasValue: boolean; value?: unknown }[];
 };
