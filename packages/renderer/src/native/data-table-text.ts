@@ -1,4 +1,5 @@
 import { cardColumnRoles, type SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { defaultCellRender, ISO_DATETIME_RE, isEmptyCellValue } from "../headless/cell-text.ts";
 import { applyFormatSpec } from "../headless/format/index.ts";
@@ -138,6 +139,7 @@ export function cellText(
   const value = row.values[col.field];
   if (typeof value === "boolean") return booleanCellText(value, col, t);
   if (isEmptyCellValue(value)) return "";
+  if (value === PII_ERASED_SENTINEL) return t("kumiko.pii.erased");
   // A file id is no text: the detail page draws the file itself.
   if (fileDisplayOf(col) !== undefined) return "";
   // The shared list path hands reference columns a lookup closure that turns ids into labels.

@@ -120,7 +120,7 @@ describe("undo on a form that stays", () => {
   });
 
   async function submittedOverRecord() {
-    const record = { name: "old" };
+    const record: { name: string; held?: Promise<void> } = { name: "old" };
     showForm(
       {
         ...undoable,
@@ -128,12 +128,22 @@ describe("undo on a form that stays", () => {
         load: { ...load, singleton: true },
         successLinks: [{ screen: "pair-list", label: "demo.list" }],
       },
-      { ...toasts, screens, texts, result: { token: { id: "p1" } }, record: () => ({ ...record }) },
+      {
+        ...toasts,
+        screens,
+        texts,
+        result: { token: { id: "p1" } },
+        record: async () => {
+          await record.held;
+          return { name: record.name };
+        },
+      },
     );
     await waitFor(() => expect(inputOf("name").value).toBe("old"));
     await submitWith("name", "oldx");
     await findPart("");
     record.name = "restored";
+    return record;
   }
 
   test("undo drops the box and shows the record as stored again", async () => {
@@ -147,6 +157,18 @@ describe("undo on a form that stays", () => {
     await submittedOverRecord();
     typeInto("name", "further");
     await click(await screen.findByRole("button", { name: /undo/i }));
+    await act(async () => {});
+    await act(async () => {});
+    expect(inputOf("name").value).toBe("further");
+  });
+
+  test("undo keeps what was typed while the record was loading again", async () => {
+    const record = await submittedOverRecord();
+    const reload = Promise.withResolvers<void>();
+    record.held = reload.promise;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    typeInto("name", "further");
+    reload.resolve();
     await act(async () => {});
     await act(async () => {});
     expect(inputOf("name").value).toBe("further");

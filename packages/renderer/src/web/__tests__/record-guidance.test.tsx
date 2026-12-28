@@ -1,10 +1,12 @@
 // What a record tells the user to do next: hint cells and row tone in lists,
 // breadcrumb, summary, banner, steps and progress on the detail page.
+
 import { describe, expect, mock, test } from "bun:test";
 import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { part, queryPart, type Row, showDetail } from "./_projection-detail-stage.tsx";
 import { col, mountTable, PHONE, rowsOf, WIDE } from "./_table-stage.tsx";
 import {
@@ -153,6 +155,11 @@ describe("guidance blocks of a projectionDetail", () => {
     const blocks = ["banner", "summary", "breadcrumb", "steps"];
     expect(blocks.filter((name) => queryPart(name) !== null)).toEqual(["steps"]);
     expect(screen.queryByTestId("record-progress-0")).toBeNull();
+  });
+
+  test("erased personal data drops its block instead of reading the marker", async () => {
+    await openGuided({ line: PII_ERASED_SENTINEL });
+    expect(queryPart("summary")).toBeNull();
   });
 
   test("only the declared blocks are drawn, whatever else the record holds", async () => {

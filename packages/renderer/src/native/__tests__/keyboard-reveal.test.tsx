@@ -53,7 +53,14 @@ function Field({
 /** A sheet 58 below the window's top, scrolled by 40, with the keyboard covering the last 300. */
 function focusField(
   fieldBottom: number,
-  options: { os?: "ios" | "android"; multiline?: boolean; height?: number; focused?: boolean } = {},
+  options: {
+    os?: "ios" | "android";
+    multiline?: boolean;
+    height?: number;
+    focused?: boolean;
+    /** Height of content docked between the form and the keyboard. */
+    dock?: number;
+  } = {},
 ) {
   Platform.OS = options.os ?? "ios";
   setWindowSize(440, windowHeight);
@@ -63,7 +70,10 @@ function focusField(
   const sheet = boxOf({ top: 0, bottom: windowHeight - 58 });
   const scroll = {
     scrollTo,
-    getNativeScrollRef: () => sheet,
+    getNativeScrollRef: () =>
+      options.dock === undefined
+        ? sheet
+        : boxOf({ top: 0, bottom: keyboardTop - 58 - options.dock }),
     getInnerViewRef: () => boxOf({ top: -40, bottom: 2000 }),
   } as unknown as ScrollViewInstance;
   const bottom = keyboardTop - 58 + fieldBottom;
@@ -111,6 +121,11 @@ describe("a text area above the iPhone keyboard", () => {
     expect(scrollTo).not.toHaveBeenCalled();
     growBy(20);
     expect(scrollTo.mock.calls).toEqual([[{ y: 40 + 20, animated: false }]]);
+  });
+
+  test("content docked above the keyboard counts as covered too", () => {
+    const { scrollTo } = focusField(-40, { dock: 100 });
+    expect(scrollTo.mock.calls).toEqual([[{ y: 40 - 40 + 100 + 12, animated: true }]]);
   });
 
   test("a field that lost the focus no longer moves the page", () => {

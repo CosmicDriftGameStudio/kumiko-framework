@@ -18,6 +18,7 @@ import { validateInlineFormNavTargets } from "./screens-forms-nav.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
 import type { ScreenValidationContext } from "./screens-kind-shared.ts";
 import { type ScreenSite, screenSite } from "./screens-nav-targets.ts";
+import { isSensitiveOrPasswordField } from "./screens-prefill.ts";
 
 // Shared by the mint step's own handler (screen.handler) and its optional
 // confirm step (confirm.handler) — both are a bare write-handler QN with the
@@ -81,17 +82,25 @@ function validateActionFormUndo(
 
 const TEXT_FIELD_TYPES: readonly string[] = ["text", "longText"];
 
+// Sensitive values must not be filled by a query nor handed to a mail program in a link.
+function isPlainTextField(screen: ActionFormScreenDefinition, name: string): boolean {
+  const field = screen.fields[name];
+  return (
+    field !== undefined &&
+    TEXT_FIELD_TYPES.includes(field.type) &&
+    !isSensitiveOrPasswordField(field)
+  );
+}
+
 function validateFillOnChange(site: ScreenSite, screen: ActionFormScreenDefinition): void {
   const fill = screen.fillOnChange;
   if (fill === undefined) return;
   const params = "pick" in fill.params ? fill.params.pick : Object.values(fill.params.map);
   const unknown = params.filter((name) => screen.fields[name] === undefined);
-  const notText = Object.keys(fill.fields).filter(
-    (name) => !TEXT_FIELD_TYPES.includes(screen.fields[name]?.type ?? ""),
-  );
+  const notText = Object.keys(fill.fields).filter((name) => !isPlainTextField(screen, name));
   if (params.length > 0 && unknown.length === 0 && notText.length === 0) return;
   throw bootRuleError(FORM_FIELD_RULES.fillOnChange, {
-    message: `${site.where} fillOnChange needs params naming fields of this form and text targets. Unknown params: [${unknown.join(", ")}], targets that are no text field: [${notText.join(", ")}].`,
+    message: `${site.where} fillOnChange needs params naming fields of this form and text targets. Unknown params: [${unknown.join(", ")}], targets that are no text field: [${notText.join(", ")}] (sensitive and password fields do not count).`,
   });
 }
 
@@ -99,7 +108,7 @@ function validateMailto(site: ScreenSite, screen: ActionFormScreenDefinition): v
   const mailto = screen.mailto;
   if (mailto === undefined) return;
   const notText = [mailto.to, mailto.subject, mailto.body].filter(
-    (name) => !TEXT_FIELD_TYPES.includes(screen.fields[name]?.type ?? ""),
+    (name) => !isPlainTextField(screen, name),
   );
   const laidOut = new Set(
     screen.layout.sections.flatMap((section) =>
@@ -114,7 +123,7 @@ function validateMailto(site: ScreenSite, screen: ActionFormScreenDefinition): v
   throw bootRuleError(FORM_FIELD_RULES.mailtoFields, {
     message: `${site.where} mailto: no text field: [${notText.join(", ")}], confirmFields missing in the layout: [${notInLayout.join(", ")}]${
       screen.footerActions === undefined ? "" : ", and footerActions would save without sending"
-    }.`,
+    }. Sensitive and password fields do not count as text fields.`,
   });
 }
 

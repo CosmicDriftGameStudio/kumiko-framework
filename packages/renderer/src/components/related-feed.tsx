@@ -35,7 +35,7 @@ export function RelatedFeed({
   const timeZone = useViewerTimeZone();
   const items = rows.map((row, index) => {
     const id = String(row["id"] ?? index);
-    const kind = textOf(row, fields.titleField);
+    const kind = textOf(row, fields.titleField, t);
     const icon = fields.iconByValue?.[kind];
     const date =
       fields.metaField === undefined
@@ -44,7 +44,7 @@ export function RelatedFeed({
     return {
       id,
       title: kind === "" ? "" : optionLabel(kind),
-      text: textOf(row, fields.valueField),
+      text: textOf(row, fields.valueField, t),
       ...(icon !== undefined && { icon }),
       ...(date !== undefined && { date }),
       ...(rowActions !== undefined &&

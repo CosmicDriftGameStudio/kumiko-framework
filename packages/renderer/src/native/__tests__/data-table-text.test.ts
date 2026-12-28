@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -253,5 +254,18 @@ describe("cellText with a column format", () => {
     expect(
       cellText({ id: "1", values: { value: null } }, column({ format: "money" }), "en-US", t),
     ).toBe("");
+  });
+});
+
+describe("cellText of erased personal data", () => {
+  test("is the translated word, not the stored marker", () => {
+    const column: ListColumnViewModel = {
+      field: "name",
+      label: "Name",
+      type: "text",
+      sortable: false,
+    };
+    const erased: ListRowViewModel = { id: "1", values: { name: PII_ERASED_SENTINEL } };
+    expect(cellText(erased, column, "en", (key) => key)).toBe("kumiko.pii.erased");
   });
 });

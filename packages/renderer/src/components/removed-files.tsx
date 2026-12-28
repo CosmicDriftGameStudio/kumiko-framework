@@ -18,6 +18,7 @@ export type RecordHost = {
 export const RecordHostContext = createContext<RecordHost>({ dirty: false, reload: undefined });
 
 const MIN_REASON_LENGTH = 10;
+const MAX_REASON_LENGTH = 500;
 
 type RemovedFile = {
   readonly id: string;
@@ -308,6 +309,12 @@ function PurgeDialog({
   const { t } = useFileTexts();
   const dispatcher = useOptionalDispatcher();
   const [reason, setReason] = useState("");
+  let reasonIssue: string | undefined;
+  if (reason.trim().length < MIN_REASON_LENGTH) {
+    reasonIssue = t("kumiko.validation.too-short", { min: MIN_REASON_LENGTH });
+  } else if (reason.length > MAX_REASON_LENGTH) {
+    reasonIssue = t("kumiko.validation.too-long", { max: MAX_REASON_LENGTH });
+  }
   const [failure, setFailure] = useState<string | undefined>(undefined);
   // The dialog asks to close after every confirm; a refused purge has to stay open.
   const refusedRef = useRef(false);
@@ -340,7 +347,7 @@ function PurgeDialog({
       title={t("kumiko.removedFiles.dialogTitle")}
       description={t("kumiko.removedFiles.dialogText", { name: file.fileName })}
       confirmLabel={t("kumiko.removedFiles.purge")}
-      confirmDisabled={reason.trim().length < MIN_REASON_LENGTH}
+      confirmDisabled={reasonIssue !== undefined}
       variant="danger"
       initialFocus="cancel"
       onConfirm={purge}
@@ -371,6 +378,7 @@ function PurgeDialog({
           />
         </Field>
         <Text variant="muted">{t("kumiko.removedFiles.reasonHint")}</Text>
+        {reason !== "" && reasonIssue !== undefined && <Text variant="small">{reasonIssue}</Text>}
       </Grid>
     </Dialog>
   );

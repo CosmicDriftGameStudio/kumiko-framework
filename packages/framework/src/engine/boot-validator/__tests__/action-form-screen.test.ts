@@ -444,6 +444,22 @@ describe("actionForm fillOnChange, mailto and formLink", () => {
       /Unknown params: \[ghost\]/,
       { fillOnChange: { ...fillOnChange, params: { pick: ["ghost"] } } },
     ],
+    [
+      /mailto: no text field: \[secret\]/,
+      {
+        fields: { ...fields, secret: { type: "text", sensitive: true } },
+        layout: { sections: [{ title: "Message", fields: ["to", "note", "priority", "secret"] }] },
+        mailto: { ...mailto, body: "secret" },
+      },
+    ],
+    [
+      /targets that are no text field: \[secret\]/,
+      {
+        fields: { ...fields, secret: { type: "text", format: "password" } },
+        layout: { sections: [{ title: "Message", fields: ["to", "note", "priority", "secret"] }] },
+        fillOnChange: { ...fillOnChange, fields: { secret: "text" } },
+      },
+    ],
     [/nowhere/, { formLink: { label: "shop:list", screen: "nowhere" } }],
   ])("rejects %s", (message, screen) => {
     expect(boot(screen)).toThrow(message);

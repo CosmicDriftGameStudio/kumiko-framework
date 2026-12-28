@@ -108,12 +108,16 @@ export function useActionFormSubmit({
             // After an edit or another submit the box is gone or belongs to that submit.
             if (successSequence.current === sequence) setSuccess(undefined);
             // Loading the record again replaces the form, so input typed since keeps the old one.
-            if (refetchLoadedValues !== undefined && !hasUnsavedInput.current) reseedForm();
+            if (refetchLoadedValues === undefined || hasUnsavedInput.current) return;
+            void refetchLoadedValues().finally(() => {
+              // Input typed while the record was loading wins over the fresh record.
+              if (isMounted.current && !hasUnsavedInput.current) setFormEpoch((epoch) => epoch + 1);
+            });
           });
         },
       };
     },
-    [dispatcher, notify, translate, refetchLoadedValues, reseedForm],
+    [dispatcher, notify, translate, refetchLoadedValues],
   );
   const handleSubmitted = useCallback(
     (result: SubmitResult<unknown>, values: FormValues) => {

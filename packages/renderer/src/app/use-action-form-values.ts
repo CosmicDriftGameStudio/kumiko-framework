@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { withDerivedValues } from "../components/form-derivation-patch.ts";
 import { useOptionalCurrentUser } from "../current-user.tsx";
 import { useOptionalTimeZone } from "../i18n.tsx";
+import { serverNowMs } from "../server-clock.ts";
 import {
   actionFormSubmittableFields,
   synthesizeActionFormEntity,
@@ -117,7 +118,7 @@ export function useActionFormValues(
     // Prefill is for new records; an empty value of a loaded record is deliberate.
     if (screen.load !== undefined) return seeded;
     return applyEditPrefill(seeded, layoutEditFields(synthScreen), {
-      now: Date.now(),
+      now: serverNowMs(),
       fallbackTimeZone,
       user: currentUser,
     });

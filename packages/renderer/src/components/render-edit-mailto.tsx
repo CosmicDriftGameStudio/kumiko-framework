@@ -32,6 +32,25 @@ function confirmFieldCells<TValues extends FormValues, TCtx>(
   return { cells, missing };
 }
 
+function missingMailtoReason<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+  mailto: ActionFormMailto,
+  typed: { to: string; subject: string; body: string; addressed: boolean },
+  t: (key: string) => string,
+): string | undefined {
+  const reasonFor = (name: string, key: string): string => {
+    const field = model.engine.sections.filteredSections
+      .flatMap((section) => (section.kind === "fields" ? section.fields : []))
+      .find((candidate) => candidate.field === name);
+    return `${field?.label ?? name}: ${t(key)}`;
+  };
+  if (typed.to === "") return reasonFor(mailto.to, "kumiko.validation.required");
+  if (!typed.addressed) return reasonFor(mailto.to, "kumiko.validation.invalid");
+  if (typed.subject.trim() === "") return reasonFor(mailto.subject, "kumiko.validation.required");
+  if (typed.body.trim() === "") return reasonFor(mailto.body, "kumiko.validation.required");
+  return undefined;
+}
+
 // The dialog only draws `confirmFields` and the form banners; any other field error sits behind it.
 function hasErrorBehindDialog(errorPaths: readonly string[], shown: readonly string[]): boolean {
   return errorPaths.some((path) => path !== "(root)" && !shown.includes(rootFieldName(path)));
@@ -72,6 +91,13 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
   const ready = mail !== undefined && subject.trim() !== "" && body.trim() !== "" && !disabled;
   const confirm = confirmFieldCells(model, mailto.confirmFields ?? []);
   const openLabel = t("kumiko.mailto.open");
+  // Not gated on `disabled`: an untouched form is disabled precisely because fields are missing.
+  const blockedReason = missingMailtoReason(
+    model,
+    mailto,
+    { to, subject, body, addressed: mail !== undefined },
+    t,
+  );
 
   return (
     <>
@@ -97,9 +123,12 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
           {openLabel}
         </Link>
       ) : (
-        <Button type="button" disabled testId="render-edit-mailto-open">
-          {openLabel}
-        </Button>
+        <>
+          <Button type="button" disabled testId="render-edit-mailto-open">
+            {openLabel}
+          </Button>
+          {blockedReason !== undefined && <Text variant="small">{blockedReason}</Text>}
+        </>
       )}
       {asking && (
         <Dialog

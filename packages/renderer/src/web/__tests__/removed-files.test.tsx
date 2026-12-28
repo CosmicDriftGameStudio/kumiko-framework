@@ -2,6 +2,7 @@
 // purge keeps the dialog and the typed reason.
 
 import { describe, expect, test } from "bun:test";
+import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RemovedFiles } from "../../components/removed-files.tsx";
 import { DispatcherProvider } from "../../index.ts";
@@ -110,6 +111,21 @@ describe("RemovedFiles", () => {
     expect(screen.getByRole("button", { name: "Restore" }).hasAttribute("disabled")).toBe(true);
     screen.getByText(/belonged to a table row/);
     screen.getByRole("button", { name: "Delete for good" });
+  });
+
+  test("a reason outside the allowed length says why deleting is blocked", async () => {
+    const user = userEvent.setup();
+    show([{ ...removed, canPurge: true }]);
+    await user.click(await toggle());
+    await user.click(screen.getByRole("button", { name: "Delete for good" }));
+    const confirm = screen.getByTestId("purge-file-dialog-confirm");
+
+    await user.type(screen.getByRole("textbox"), "typo");
+    screen.getByText("Too short (at least 10 characters).");
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "x".repeat(501) } });
+    screen.getByText("Too long (at most 500 characters).");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
   });
 
   test("a refused purge keeps the dialog and the reason", async () => {

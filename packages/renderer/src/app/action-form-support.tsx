@@ -147,6 +147,9 @@ export function useActionFormLoad(
     { enabled: load !== undefined && (isSingleton || recordId !== undefined) },
   );
   const awaitingFreshAnswer = useRefetchOnOpen(query);
+  // A reload of the record already shown must not take the form, and what was typed, off the screen.
+  const recordKey = JSON.stringify([load?.query, recordId, load?.passPrefill === true && prefill]);
+  const shownRecordKey = useRef<string | undefined>(undefined);
   const values = useMemo(
     () => pickDeclaredFields(query.data, fieldNames),
     [query.data, fieldNames],
@@ -158,8 +161,10 @@ export function useActionFormLoad(
   if (load === undefined) return undefined;
   if (!isSingleton && recordId === undefined) return { status: "missing-id" };
   if (query.error !== null) return { status: "error", error: query.error };
-  if (query.loading || awaitingFreshAnswer) return { status: "loading" };
+  const reloadingShownRecord = shownRecordKey.current === recordKey;
+  if ((query.loading && !reloadingShownRecord) || awaitingFreshAnswer) return { status: "loading" };
   if (query.data === null) return { status: "missing-record" };
+  shownRecordKey.current = recordKey;
   return { status: "ready", values, summaryValues, refetch: query.refetch };
 }
 

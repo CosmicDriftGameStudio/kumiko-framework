@@ -315,6 +315,25 @@ describe("SegmentedControl", () => {
     expect(radio("OK").className).not.toContain("text-status-ok");
   });
 
+  test("wide East Asian characters count twice towards the row width", () => {
+    const widthOf = (label: string): string => {
+      const { container, unmount } = render(
+        <SegmentedControl
+          id="w"
+          name="w"
+          labelProps={{ "aria-label": "Width" }}
+          value="a"
+          onChange={() => {}}
+          options={[{ value: "a", label }]}
+        />,
+      );
+      const width = container.querySelector<HTMLElement>("[style*='width']")?.style.width ?? "";
+      unmount();
+      return width;
+    };
+    expect(widthOf("\u5b8c\u4e86\u6e08")).toBe(widthOf("abcdef"));
+  });
+
   test("size touch gives every segment a 44px minimum height", () => {
     mountToned("ok", { size: "touch" });
     expect(segmentsWith("min-h-11")).toHaveLength(2);

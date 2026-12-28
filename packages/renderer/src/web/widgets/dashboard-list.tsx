@@ -735,8 +735,9 @@ function DashboardListPhoneRow({
   let titleColumn = title;
   let contact: string | undefined;
   if (title.hint !== undefined) {
-    const { detailField, ...hint } = title.hint;
-    const raw = detailField === undefined ? undefined : row[detailField];
+    const { detailField, narrowDetailField, ...hint } = title.hint;
+    const contactField = narrowDetailField ?? detailField;
+    const raw = contactField === undefined ? undefined : row[contactField];
     titleColumn = { ...title, hint };
     contact = typeof raw === "string" && raw !== "" ? raw : undefined;
   }

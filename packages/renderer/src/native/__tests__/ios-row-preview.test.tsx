@@ -128,6 +128,23 @@ describe("symbol row on iOS", () => {
     expect(screen.getAllByText("unknown")).toHaveLength(symbolRows.length - 1);
   });
 
+  test("a value that is only part of a title word stays as text", () => {
+    Platform.OS = "android";
+    const columns = [
+      { field: "title", label: "Titel", type: "text" as const, sortable: false },
+      {
+        field: "kind",
+        label: "Art",
+        type: "text" as const,
+        sortable: false,
+        cardSymbol: { house: "home" },
+      },
+    ];
+    const rows = [{ id: "1", values: { id: "1", title: "Warehouse", kind: "house" } }];
+    render(<NativeDataTable columns={columns} rows={rows} />);
+    screen.getByText("house");
+  });
+
   test("Android and a brand look draw no symbol", () => {
     Platform.OS = "android";
     const { unmount } = render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);

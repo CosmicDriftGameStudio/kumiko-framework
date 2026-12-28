@@ -8,6 +8,7 @@ import { useQuery } from "../hooks/use-query.ts";
 import { useOptionalTimeZone, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
+import { serverNowMs } from "../server-clock.ts";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { applyEditPrefill } from "./edit-prefill.ts";
 import { mergeSearchParamsIntoInitial } from "./entity-edit-prefill.ts";
@@ -121,7 +122,7 @@ function EntityEditCreateBody({
           ...(handoffValues !== undefined && { handoffValues }),
         }),
         layoutEditFields(screen),
-        { now: new Date(), fallbackTimeZone, user: currentUser },
+        { now: serverNowMs(), fallbackTimeZone, user: currentUser },
       ),
     [
       entity.fields,

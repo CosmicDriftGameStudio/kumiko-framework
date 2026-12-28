@@ -47,8 +47,11 @@ export function useKeyboardReveal(
     const grownBy = Math.max(0, box.height - heightBefore.current);
     heightBefore.current = box.height;
     const pageTop = pageTopOf(page.getBoundingClientRect().bottom, windowHeight);
-    const hidden = box.bottom + pageTop + GAP_ABOVE_KEYBOARD - keyboard.screenY;
-    const frameTop = frame.getBoundingClientRect().top;
+    const frameBox = frame.getBoundingClientRect();
+    // Content docked under the form is lifted above the keyboard, so the visible area ends at the frame.
+    const visibleBottom = Math.min(keyboard.screenY, frameBox.bottom + pageTop);
+    const hidden = box.bottom + pageTop + GAP_ABOVE_KEYBOARD - visibleBottom;
+    const frameTop = frameBox.top;
     const fits = box.top - hidden >= frameTop + HEADER_OVER_CONTENT;
     const step = fits ? hidden : Math.min(hidden, grownBy);
     if (step <= 0) return;

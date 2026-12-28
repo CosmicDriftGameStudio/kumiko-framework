@@ -141,10 +141,11 @@ export function usePreferenceSave({
     const written = new Set(
       status.filter((entry) => entry.status === "written").map((entry) => entry.tenantId),
     );
-    const undoOffer = written.size > 0 && {
+    const previous = groupByPreviousMode(before, written);
+    const undoOffer = previous.size > 0 && {
       undo: {
         label: t("delivery.settings.undo"),
-        run: () => void undo(category.category, channel, groupByPreviousMode(before, written)),
+        run: () => void undo(category.category, channel, previous),
       },
     };
     if (written.size === status.length) {

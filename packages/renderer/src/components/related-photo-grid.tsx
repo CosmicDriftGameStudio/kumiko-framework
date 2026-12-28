@@ -1,4 +1,5 @@
 import type { EditRelatedListSection } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
@@ -22,8 +23,10 @@ function imageUrlOf(value: unknown): string | undefined {
 function textOf(
   row: Readonly<Record<string, unknown>>,
   field: string | undefined,
+  t: (key: string) => string,
 ): string | undefined {
   const value = field === undefined ? undefined : row[field];
+  if (value === PII_ERASED_SENTINEL) return t("kumiko.pii.erased");
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
@@ -68,13 +71,13 @@ export function RelatedPhotoGrid({
       tiles={rows.map((row, index) => {
         const vm = viewModelOf(row);
         const caption =
-          textOf(row, captionField) ?? t("kumiko.photo-grid.fallback-caption", { n: index + 1 });
-        const badge = textOf(row, badgeField);
+          textOf(row, captionField, t) ?? t("kumiko.photo-grid.fallback-caption", { n: index + 1 });
+        const badge = textOf(row, badgeField, t);
         const imageId = imageField === undefined ? undefined : fileIdsOf(row[imageField])[0];
         const imageUrl = imageUrlField === undefined ? undefined : imageUrlOf(row[imageUrlField]);
-        const title = textOf(row, photoGrid.titleField);
-        const meta = textOf(row, photoGrid.metaField);
-        const text = textOf(row, photoGrid.textField);
+        const title = textOf(row, photoGrid.titleField, t);
+        const meta = textOf(row, photoGrid.metaField, t);
+        const text = textOf(row, photoGrid.textField, t);
         return {
           id: vm.id === "" ? String(index) : vm.id,
           ...(imageId !== undefined && { imageId }),

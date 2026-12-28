@@ -92,6 +92,13 @@ describe("cell of several workspaces", () => {
     expect(groups.get("default")).toEqual(["a"]);
     expect(groups.get("never")).toEqual(["b"]);
   });
+
+  test("a written workspace that was partly on leaves nothing to undo", () => {
+    const mixed = entry("a", { effective: "never", partlyOn: true });
+    const plain = entry("b", { effective: "immediate" });
+    expect(groupByPreviousMode([mixed, plain], new Set(["a", "b"])).size).toBe(0);
+    expect(groupByPreviousMode([mixed, plain], new Set(["b"])).size).toBe(1);
+  });
 });
 
 describe("agoText", () => {

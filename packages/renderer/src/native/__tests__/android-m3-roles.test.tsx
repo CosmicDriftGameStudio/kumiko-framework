@@ -14,7 +14,10 @@ const { SystemControlsContext } = await import("../system-controls.ts");
 const { AndroidSwitch } = await import("../../native-android/android-switch.tsx");
 const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
-const { longPress } = await import("./native-test-utils.tsx");
+const { longPress, restoreWindowSizeAfterEach, setWindowSize } = await import(
+  "./native-test-utils.tsx"
+);
+restoreWindowSizeAfterEach();
 
 afterEach(cleanup);
 
@@ -46,6 +49,13 @@ describe("the floating action button", () => {
     setPlatform("ios");
     render(<NativeFab label="Neu" targets={targets} />);
     expect(backgroundOf("fab")).toBe(rgb(COLORS.primary));
+  });
+
+  test("a long label stays inside the window", () => {
+    setPlatform("android");
+    setWindowSize(360);
+    render(<NativeFab label="Neu" targets={targets} />);
+    expect(getComputedStyle(screen.getByTestId("fab")).maxWidth).toBe("328px");
   });
 
   test("a blocked action shows its name and keeps the reason for screen readers", () => {

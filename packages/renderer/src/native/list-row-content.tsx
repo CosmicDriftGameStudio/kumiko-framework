@@ -52,6 +52,14 @@ function repeatsTitle(lead: string, title: string): boolean {
   return normalizedTitle !== "" && lead.trim().toLowerCase().startsWith(normalizedTitle);
 }
 
+const WORD_BREAK = /[\s.,;:!?()\-/"']+/;
+
+/** "House" is not said by "Warehouse": only whole words count. */
+function containsWords(title: string, value: string): boolean {
+  const wordsOf = (text: string): string => ` ${text.split(WORD_BREAK).filter(Boolean).join(" ")} `;
+  return wordsOf(title).includes(wordsOf(value));
+}
+
 // An address takes a line of its own: wrapped, it would break at a dot and push the rest to a different place in every row.
 function separatorAfter(text: string): string {
   return isEmailText(text) ? "\n" : " · ";
@@ -468,7 +476,7 @@ export function RowContent({
         // The symbol column is the row's icon, or the title already says it: its text would repeat.
         !(
           col === roles.symbol &&
-          (tile.symbol !== undefined || text(roles.title).includes(text(col)))
+          (tile.symbol !== undefined || containsWords(text(roles.title), text(col)))
         ),
     ),
     status: shownStatusOf(row, roles.status, system, editedFields),
