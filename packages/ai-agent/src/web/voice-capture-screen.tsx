@@ -16,7 +16,8 @@ export type VoiceCaptureScreenProps = {
   readonly title: string;
   readonly hint: string;
   readonly onCancel: () => void;
-  readonly onTranscript: (text: string) => void;
+  /** `interrupted`: the connection or the quota broke the dictation off. Let the user check such a text before it is saved or sent. */
+  readonly onTranscript: (text: string, options?: { readonly interrupted: boolean }) => void;
 };
 
 function VoiceCaptureMicRing({
@@ -164,14 +165,17 @@ function VoiceCaptureBody({
 
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
-  const deliverTranscript = useCallback((text: string) => {
-    const transcript = text.trim();
-    if (transcript.length === 0) {
-      setNothingRecognised(true);
-      return;
-    }
-    onTranscriptRef.current(transcript);
-  }, []);
+  const deliverTranscript = useCallback(
+    (...[text, ...options]: Parameters<VoiceCaptureScreenProps["onTranscript"]>) => {
+      const transcript = text.trim();
+      if (transcript.length === 0) {
+        setNothingRecognised(true);
+        return;
+      }
+      onTranscriptRef.current(transcript, ...options);
+    },
+    [],
+  );
 
   const voice = useVoiceRecorder(deliverTranscript);
   const live = useLiveTranscription(deliverTranscript, locale);

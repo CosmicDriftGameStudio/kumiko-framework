@@ -163,7 +163,10 @@ export function useActionFormLoad(
   if (load === undefined) return undefined;
   if (!isSingleton && recordId === undefined) return { status: "missing-id" };
   const isRecordShown = shownRecordKey.current === recordKey;
-  if (query.error !== null && !isRecordShown) return { status: "error", error: query.error };
+  // A refused reload (401, 403, 404) can also drop the data; then the form has nothing left to show.
+  if (query.error !== null && (!isRecordShown || query.data === null)) {
+    return { status: "error", error: query.error };
+  }
   if ((query.loading && !isRecordShown) || awaitingFreshAnswer) return { status: "loading" };
   if (query.data === null) return { status: "missing-record" };
   shownRecordKey.current = recordKey;

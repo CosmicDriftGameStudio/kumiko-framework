@@ -26,6 +26,7 @@ import { AUTO_SEND_DELAY_MS } from "../agent-panel-body.tsx";
 import { AgentPromptBar } from "../agent-prompt-bar.tsx";
 import { HANDS_FREE_ANSWER_TIMEOUT_MS, useHandsFree } from "../use-hands-free.ts";
 import { HOLD_TO_TALK_MS } from "../use-push-to-talk.ts";
+import { VoiceCaptureScreen } from "../voice-capture-screen.tsx";
 import {
   ASSISTANT_TEXT_TURN,
   englishText,
@@ -1088,6 +1089,31 @@ describe("AgentLayer — live dictation quota", () => {
       socket.onmessage?.({ data: JSON.stringify(event) });
     });
   }
+
+  test("the voice screen marks words of a broken-off dictation as interrupted", async () => {
+    const { dispatcher } = makeDispatcher({ transcribeStreaming: true });
+    const onTranscript = mock();
+    renderAgentTree(dispatcher, [], {
+      extra: (
+        <VoiceCaptureScreen
+          open
+          title="Speak"
+          hint=""
+          onCancel={mock()}
+          onTranscript={onTranscript}
+        />
+      ),
+    });
+    const mic = await screen.findByTestId<HTMLButtonElement>("ai-agent-voice-capture-mic");
+    await waitFor(() => expect(mic.disabled).toBe(false));
+    fireEvent.click(mic);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const socket = sockets[0] as LiveSocketStub;
+    serverSends(socket, { type: "ready" });
+    serverSends(socket, { type: "partial", text: "cancel the acme contract" });
+    act(() => socket.onclose?.());
+    expect(onTranscript.mock.calls).toEqual([["cancel the acme contract", { interrupted: true }]]);
+  });
 
   test.each([
     [

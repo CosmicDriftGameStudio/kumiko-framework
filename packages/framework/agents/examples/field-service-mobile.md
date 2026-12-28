@@ -1242,8 +1242,9 @@ export function NewEntryLauncher(): ReactNode {
         title={t(`${FEATURE_NAME}:new.speak.title`)}
         hint={t(`${FEATURE_NAME}:new.voice.hint`)}
         onCancel={() => setVoiceOpen(false)}
-        onTranscript={(spoken) => {
-          void submitText(spoken, "voice").then((done) => {
+        onTranscript={(spoken, { interrupted } = { interrupted: false }) => {
+          const saved = interrupted ? Promise.resolve(false) : submitText(spoken, "voice");
+          void saved.then((done) => {
             setVoiceOpen(false);
             if (done) return;
             setUnsavedText(spoken);
