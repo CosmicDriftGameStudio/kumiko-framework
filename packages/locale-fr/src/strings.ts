@@ -3665,7 +3665,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:report-page.new": "Nouveau signalement",
   "screen:my-request.title": "Signaler un problème",
   "helpdesk:my-request.thread": "Échanges",
-  "helpdesk:write-back.description": "La réponse arrive par e-mail et apparaît ensuite ici.",
+  "helpdesk:write-back.description":
+    "Il manque quelque chose ou un point n'est pas clair ? Écrivez-nous ici. Nous répondons par e-mail, et la réponse apparaît aussi ici.",
   "helpdesk:report.field.files.description":
     "Nous joignons le compte, la version de l'application et le navigateur. La réponse arrive par e-mail et apparaît sous « Vos signalements ».",
   "helpdesk:report.field.phone": "Téléphone",

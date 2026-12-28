@@ -353,4 +353,12 @@ describe("DataTable of a list screen inside a dashboard column on a wide viewpor
     expect(screen.queryByRole("table") !== null).toBe(isTable);
     expect(byId("t").textContent).toContain("Linz");
   });
+
+  test("a multiline title column may use two lines on its card", () => {
+    measureWidths(() => 376);
+    const [title, ...rest] = columns;
+    if (title === undefined) throw new Error("the fixture has no columns");
+    mountTable({ columns: [{ ...title, multiline: true }, ...rest], rows }, 1440, embedded);
+    expect(document.querySelectorAll(".line-clamp-2").length).toBe(rows.length);
+  });
 });

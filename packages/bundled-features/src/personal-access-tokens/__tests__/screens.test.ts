@@ -88,6 +88,17 @@ describe("PAT list last used column", () => {
     expect(column).toMatchObject({ emptyPlaceholder: "pat.list.lastUsed.never" });
     expect(PAT_FEATURE_I18N["pat.list.lastUsed.never"]?.en).toBe("Never");
   });
+
+  test("a phone card names expiry and last use, only the creation date is left out", () => {
+    const columns = patListScreen.columns.filter((column) => typeof column !== "string");
+    expect(columns.filter((column) => column.cardLabel).map((column) => column.field)).toEqual([
+      "expiresAt",
+      "lastUsedAt",
+    ]);
+    expect(columns.filter((column) => column.hideOnNarrow).map((column) => column.field)).toEqual([
+      "createdAt",
+    ]);
+  });
 });
 
 describe("PAT create screen", () => {

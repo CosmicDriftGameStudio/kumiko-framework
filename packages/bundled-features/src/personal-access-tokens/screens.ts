@@ -81,14 +81,14 @@ export const patListScreen: ProjectionListScreenDefinition = {
     {
       field: "expiresAt",
       label: i18nKey("pat.list.col.expires"),
-      hideOnNarrow: true,
+      cardLabel: true,
       renderer: { format: "timestamp" },
     },
     {
       field: "lastUsedAt",
       label: i18nKey("pat.admin.col.lastUsed"),
       sortable: false,
-      hideOnNarrow: true,
+      cardLabel: true,
       emptyPlaceholder: i18nKey("pat.list.lastUsed.never"),
       renderer: { format: "timestamp" },
     },
