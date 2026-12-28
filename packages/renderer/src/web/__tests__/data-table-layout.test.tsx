@@ -351,6 +351,6 @@ describe("DataTable of a list screen inside a dashboard column on a wide viewpor
     measureWidths(() => width);
     mountTable({ columns, rows }, 1440, frame);
     expect(screen.queryByRole("table") !== null).toBe(isTable);
-    expect(screen.getByText("Linz")).toBeDefined();
+    expect(byId("t").textContent).toContain("Linz");
   });
 });
