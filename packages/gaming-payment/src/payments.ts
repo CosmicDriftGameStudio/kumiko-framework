@@ -5,6 +5,7 @@ import {
   type AppleContext,
   type AppleVerifier,
   appleApiFor,
+  appleEnvironmentOf,
   appleSubscriptionState,
   appleVerifierFor,
   decodeTransaction,
@@ -18,7 +19,7 @@ import {
   readAppleNotification,
 } from "./apple-notifications.ts";
 import { catalogProductOf, type ProductCatalog, type ProductKind } from "./catalog.ts";
-import { describeStoreError, failure } from "./errors.ts";
+import { describeStoreError, failure, httpStatusOf, storeRefusal } from "./errors.ts";
 import {
   type GooglePlayApi,
   googlePlayApi,
@@ -454,19 +455,38 @@ export function createStoreEngine(options: StoreEngineOptions) {
       const { apple } = stores();
       return apple ? readAppleNotification(apple, signedPayload) : failure("store_not_configured");
     },
-    /** undefined without Apple API credentials */
-    get appleNotificationHistory() {
-      const appleApi = stores().apple?.api;
-      return (
-        appleApi &&
-        ((sinceMs: number, nowMs: number) =>
-          appleNotificationHistory(appleApi("production"), sinceMs, nowMs))
-      );
+    /** One per accepted environment; undefined without Apple API credentials. */
+    get appleNotificationHistories() {
+      const { apple } = stores();
+      const api = apple?.api;
+      if (!api) return undefined;
+      const { acceptSandbox } = apple;
+      const environments: readonly StoreEnvironment[] = acceptSandbox
+        ? ["production", "sandbox"]
+        : ["production"];
+      return environments.map((environment) => async (sinceMs: number, nowMs: number) => {
+        try {
+          return await appleNotificationHistory(api(environment), sinceMs, nowMs);
+        } catch (error) {
+          // Apple's production refuses the key of every app that has never been released
+          if (environment === "production" && acceptSandbox && httpStatusOf(error) === 401) {
+            log.warn("Apple Production: 401, expected only before the app is released");
+            return [];
+          }
+          throw storeRefusal(`Apple ${appleEnvironmentOf(environment)}`, error);
+        }
+      });
     },
     /** undefined without Google credentials */
     get googleVoidedPurchases() {
       const { google } = stores();
-      return google && ((sinceMs: number) => googleVoidedPurchases(google, sinceMs));
+      return (
+        google &&
+        ((sinceMs: number) =>
+          googleVoidedPurchases(google, sinceMs).catch((error: unknown) => {
+            throw storeRefusal("Google Play", error);
+          }))
+      );
     },
   };
 }

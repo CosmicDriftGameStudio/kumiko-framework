@@ -42,7 +42,7 @@ export type AppleContext = {
   readonly api: ((environment: StoreEnvironment) => AppleApi) | undefined;
 };
 
-const appleEnvironmentOf = (environment: StoreEnvironment): Environment =>
+export const appleEnvironmentOf = (environment: StoreEnvironment): Environment =>
   environment === "production" ? Environment.PRODUCTION : Environment.SANDBOX;
 
 export function appleVerifierFor(

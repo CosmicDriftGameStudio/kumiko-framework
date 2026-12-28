@@ -12,10 +12,13 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   CLAIM_ENTITY_NAME,
   CLAIM_HISTORY_LIMIT,
+  CLAIM_LOCK_NAMESPACE,
   CLAIM_SOURCE_VALUES,
   CLAIM_STATUS_VALUES,
   type ClaimStatus,
+  ClaimStatuses,
   PLACEMENT_NAME_MAX_LENGTH,
+  type RejectionReasons,
   SUBJECT_MAX_LENGTH,
   TRANSACTION_UNIQUE_CONSTRAINT,
 } from "./constants.ts";
@@ -70,6 +73,33 @@ export const ownTenant = (db: TenantDb) =>
 export async function findOwnClaim(id: EntityId, user: SessionUser, db: TenantDb) {
   const claim = await adRewardClaimExecutor.detail({ id }, user, db);
   return claim?.["tenantId"] === db.tenantId ? claim : null;
+}
+
+/** Rejects the user's claim if it is still open; undefined when it is not. */
+export async function rejectOpenClaim(input: {
+  readonly id: EntityId;
+  readonly user: SessionUser;
+  readonly db: TenantDb;
+  readonly reason: (typeof RejectionReasons)[keyof typeof RejectionReasons];
+  readonly resolvedAt: Temporal.Instant;
+}) {
+  const { id, user, db, reason, resolvedAt } = input;
+  // Same lock as confirm-claim (which never takes the user:placement lock, so no cycle): a late
+  // callback for this claim either finished before we re-read it or waits for us.
+  await db.advisoryXactLock(CLAIM_LOCK_NAMESPACE, String(id));
+  const claim = await findOwnClaim(id, user, db);
+  if (claim === null || claim.userId !== user.id || claim.status !== ClaimStatuses.open) {
+    return undefined;
+  }
+  return adRewardClaimExecutor.update(
+    {
+      id: claim.id,
+      version: claim.version,
+      changes: { status: ClaimStatuses.rejected, rejectionReason: reason, resolvedAt },
+    },
+    user,
+    db,
+  );
 }
 
 /** A user's claims of one placement in one status, started at `sinceMs` or later. */

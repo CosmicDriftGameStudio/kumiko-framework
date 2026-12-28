@@ -86,6 +86,19 @@ describe("ad-reward boot", () => {
     ).not.toThrow();
   });
 
+  test.each([{ claimRenewSeconds: 119 }, { claimRenewSeconds: 900 }, { claimTtlSeconds: 120 }])(
+    "a renew threshold the client or the time to live rules out throws: %o",
+    (timing) => {
+      expect(() =>
+        createAdReward({
+          placements: { example: placement },
+          rewards: { example: book },
+          ...timing,
+        }),
+      ).toThrow(/claimRenewSeconds/);
+    },
+  );
+
   test.each(["0", "ca-app-pub-XXXX/YYYY", "5224354917"])(
     "a declaration with the ad unit id %s throws",
     (unit) => {

@@ -3,6 +3,7 @@ import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import type { GrantedEventPayload } from "./claim-grant.ts";
 import {
   DEFAULT_CALLBACK_RATE_LIMIT_PER_MINUTE,
+  DEFAULT_CLAIM_RENEW_SECONDS,
   DEFAULT_CLAIM_TTL_SECONDS,
   DEFAULT_SSV_CALLBACK_PATH,
 } from "./constants.ts";
@@ -69,6 +70,12 @@ export type AdRewardOptions<Name extends string> = {
   readonly skipsVideo?: SkipsVideoHook;
   /** An open claim older than this no longer holds its limit slot and cannot be confirmed. Default 900. */
   readonly claimTtlSeconds?: number;
+  /**
+   * `start-claim` does not hand out an open claim with this many seconds left or fewer: it releases it
+   * and starts a new one. Default and minimum 120, below `claimTtlSeconds`. Raise it when an app in the
+   * field asks again by its own clock and would get too little time for its video.
+   */
+  readonly claimRenewSeconds?: number;
   /** Path of the SSV callback route. Default `/api/ssv/admob`. */
   readonly callbackPath?: string;
   /** Callbacks per minute and IP before the route answers 429; Google calls from few IPs, so keep it high. Default 5000. */
@@ -87,6 +94,7 @@ export type ResolvedAdRewardOptions = {
   readonly isOpen: IsOpenHook | undefined;
   readonly skipsVideo: SkipsVideoHook | undefined;
   readonly claimTtlMs: number;
+  readonly claimRenewMs: number;
   readonly callbackPath: string;
   readonly callbackRateLimitPerMinute: number;
 };
@@ -140,6 +148,16 @@ export function resolveAdRewardOptions<Name extends string>(
   if (!Number.isInteger(claimTtlSeconds) || claimTtlSeconds < 1) {
     throw new Error("ad-reward: claimTtlSeconds must be a positive integer");
   }
+  const claimRenewSeconds = options.claimRenewSeconds ?? DEFAULT_CLAIM_RENEW_SECONDS;
+  if (
+    !Number.isInteger(claimRenewSeconds) ||
+    claimRenewSeconds < DEFAULT_CLAIM_RENEW_SECONDS ||
+    claimRenewSeconds >= claimTtlSeconds
+  ) {
+    throw new Error(
+      `ad-reward: claimRenewSeconds (${claimRenewSeconds}) must be an integer of at least ${DEFAULT_CLAIM_RENEW_SECONDS} and below claimTtlSeconds (${claimTtlSeconds})`,
+    );
+  }
   const callbackRateLimitPerMinute =
     options.callbackRateLimitPerMinute ?? DEFAULT_CALLBACK_RATE_LIMIT_PER_MINUTE;
   if (!Number.isInteger(callbackRateLimitPerMinute) || callbackRateLimitPerMinute < 1) {
@@ -151,6 +169,7 @@ export function resolveAdRewardOptions<Name extends string>(
     isOpen: options.isOpen,
     skipsVideo: options.skipsVideo,
     claimTtlMs: claimTtlSeconds * 1000,
+    claimRenewMs: claimRenewSeconds * 1000,
     callbackPath: options.callbackPath ?? DEFAULT_SSV_CALLBACK_PATH,
     callbackRateLimitPerMinute,
   };

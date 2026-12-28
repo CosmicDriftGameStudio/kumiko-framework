@@ -169,11 +169,12 @@ describe("keeping a video ready", () => {
     expect(starts()).toBe(2);
   });
 
-  test("gives up a claim that is about to run out and watches on a new one", async () => {
-    const { videos, timers, released } = setup([ClaimStatuses.confirmed]);
+  test("asks the server once for a claim about to run out and takes what it gets", async () => {
+    const { videos, calls, timers, released } = setup([ClaimStatuses.confirmed]);
     await videos.preload(request);
     await timers.advance(13 * MINUTE);
-    expect(released).toEqual(["claim-1"]);
+    expect(count(calls, "claim")).toBe(2);
+    expect(released).toEqual([]);
     expect(await videos.watch(request)).toEqual({ kind: "rewarded", claimId: "claim-2" });
   });
 

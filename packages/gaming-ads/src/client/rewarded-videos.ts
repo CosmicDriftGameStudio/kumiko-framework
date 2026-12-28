@@ -1,4 +1,4 @@
-import { ClaimStatuses } from "../constants.ts";
+import { ClaimStatuses, DEFAULT_CLAIM_RENEW_SECONDS } from "../constants.ts";
 import {
   type AdPlacements,
   type AdPlatform,
@@ -14,7 +14,7 @@ export const CONFIRM_POLL_MS = 1000;
 // ad networks let a loaded ad expire after an hour
 const AD_MAX_AGE_MS = 55 * 60_000;
 // a claim should still be open when the video ends and the callback arrives
-const CLAIM_EXPIRY_MARGIN_MS = 2 * 60_000;
+const CLAIM_EXPIRY_MARGIN_MS = DEFAULT_CLAIM_RENEW_SECONDS * 1000;
 const PRELOAD_RETRY_MS = 60_000;
 
 export type VideoRequest<Name extends string = string> = {
@@ -25,7 +25,7 @@ export type VideoRequest<Name extends string = string> = {
 export type VideoClaim = {
   readonly claimId: string;
   readonly customData: string;
-  /** After this the server is asked again, which hands out the same claim while it is open. */
+  /** After this the server is asked again, which hands out the same claim or a new one for it. */
   readonly usableUntil: number;
   /** Watched or granted, but the server's confirmation has not been seen yet. */
   readonly isAwaitingConfirmation: boolean;
@@ -202,18 +202,12 @@ export function createRewardedVideos<Name extends string>(options: RewardedVideo
   };
 
   // only the server knows whether an unwatched claim is still open; it hands an open one out again
+  // and replaces one that is about to run out, so its answer is taken as it is
   async function claimFor(request: VideoRequest, account: string): Promise<VideoClaim | undefined> {
     const key = claimKeyOf(account, request);
     const kept = claimOf(key);
     if (kept?.isAwaitingConfirmation) return kept;
-    let started = await server.startClaim(request);
-    const isRunningOut =
-      started.status !== ClaimStatuses.confirmed && started.expiresInMs <= CLAIM_EXPIRY_MARGIN_MS;
-    // a claim the server hands out again may expire before the video is confirmed: once, a new one
-    if (isRunningOut && options.account() === account) {
-      await release(started.claimId);
-      started = await server.startClaim(request);
-    }
+    const started = await server.startClaim(request);
     // the session changed under the call: whose claim this is cannot be told
     if (options.account() !== account) return undefined;
     const remaining = started.expiresInMs;

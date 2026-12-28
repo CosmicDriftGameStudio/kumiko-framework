@@ -1,3 +1,5 @@
+// what a game's fake App Store throws; the library is this package's dependency, not the game's
+export { APIException } from "@apple/app-store-server-library";
 export type { AppleApi, AppleTransaction, AppleVerifier } from "./apple.ts";
 export type { AppleNotification, AppleNotificationOutcome } from "./apple-notifications.ts";
 export {

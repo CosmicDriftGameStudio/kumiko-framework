@@ -4,6 +4,7 @@ import {
   SYSTEM_ROLE,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { reraiseAsKumikoError, UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { decodeCursor, encodeCursor, ownTenant, type PageRequest, pageSizeOf } from "../paging.ts";
 import {
@@ -517,7 +518,8 @@ export function createGameGrants<Content extends Record<string, unknown>>(option
       // An empty prefix would exchange everything, which a forgotten value should not do.
       if (sourcePrefix === "") throw new UnprocessableError("invalid_source_prefix");
       if (firstUserId === secondUserId) return { moved: 0 };
-      for (const userId of [firstUserId, secondUserId].sort()) await lockPlayer(ctx, userId);
+      for (const userId of [firstUserId, secondUserId].sort(compareByCodepoint))
+        await lockPlayer(ctx, userId);
       const first = await selectGrants(ctx, { userId: firstUserId, sourcePrefix });
       const second = await selectGrants(ctx, { userId: secondUserId, sourcePrefix });
       const toSecond = new Map([[firstUserId, secondUserId]]);

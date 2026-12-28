@@ -51,11 +51,11 @@ A `taken` receipt can reach a second account in two ways, both meant for durable
 
 ```ts
 await grants.joinPurchase(ctx, userId, transactionId, content, { maxAccounts: 6 });
-await grants.movePurchase(ctx, userId, transactionId, content); // { outcome: "moved", previous }
+await grants.movePurchase(ctx, userId, transactionId, content); // { outcome: "moved", previous, replaced }
 ```
 
 - `joinPurchase`: the further account gets `content` too. `maxAccounts` is required and has no default, because without a limit one purchase unlocks any number of accounts. One payment then serves up to `maxAccounts` accounts, so whoever passes a receipt around shares it; give only what does no harm when shared, never currency. A refund takes it from all of them (`others`). Erasing an account frees its place.
-- `movePurchase`: the receipt and its grant move. Two people holding the receipt can move it back and forth forever, each time claiming `content` again; take the goods back from `previous`, and give nothing that can be spent before it moves on.
+- `movePurchase`: the receipt and its grant move. What the new account already had from `joinPurchase` is replaced by the full `content`, which waits to be claimed; the shared part is in it again. `replaced` names what the account already had and whether it was claimed; a game whose shared part cannot safely be applied twice takes it back with this. A later refund reports the full `content`, `wasClaimed` only once that was claimed, and nothing of `replaced`: a game that kept the shared part takes it back from every account a refund names. The joined grant stays in the history as withdrawn, under `replaced-join:…`. Two people holding the receipt can move it back and forth forever, each time claiming `content` again; take the goods back from `previous`, and give nothing that can be spent before it moves on.
 
 ### Taking over a running game
 

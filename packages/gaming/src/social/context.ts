@@ -1,6 +1,7 @@
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 
 /** What a query handler, a write handler and a job all have. */
@@ -27,7 +28,7 @@ const SOCIAL_LOCK_NAMESPACE = 0x67_73_6f_63; // 'gsoc'
 
 // Sorted, so that two players acting on each other at once queue up instead of deadlocking.
 export async function lockPlayers(ctx: SocialReadContext, ...userIds: string[]): Promise<void> {
-  for (const userId of userIds.toSorted()) {
+  for (const userId of userIds.toSorted(compareByCodepoint)) {
     await ctx.db.advisoryXactLock(SOCIAL_LOCK_NAMESPACE, userId);
   }
 }

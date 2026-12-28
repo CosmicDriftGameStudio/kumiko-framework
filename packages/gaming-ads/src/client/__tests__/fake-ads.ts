@@ -1,3 +1,4 @@
+import { DEFAULT_CLAIM_RENEW_SECONDS } from "../../constants.ts";
 import { type ClaimStatus, ClaimStatuses, defineAdPlacements } from "../../contract.ts";
 import type { AdDevice, ShowResult } from "../ad-device.ts";
 import { createRewardedVideos, type VideoClaimStore } from "../rewarded-videos.ts";
@@ -181,7 +182,7 @@ export function setup(
         const status = behavior.start ?? ClaimStatuses.open;
         const key = `${account}|${request.placement}|${request.subject ?? ""}`;
         let claim = open.get(key);
-        if (!claim || claim.expiresAt <= timers.now()) {
+        if (!claim || claim.expiresAt - timers.now() <= DEFAULT_CLAIM_RENEW_SECONDS * 1000) {
           starts += 1;
           claim = { claimId: `claim-${starts}`, expiresAt: timers.now() + 15 * 60_000 };
           open.set(key, claim);

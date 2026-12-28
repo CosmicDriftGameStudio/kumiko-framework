@@ -33,6 +33,7 @@ import {
   findOwnClaim,
   listOwnClaims,
   ownTenant,
+  rejectOpenClaim,
 } from "../entity.ts";
 import type { GrantedHook, ResolvedAdRewardOptions } from "../options.ts";
 
@@ -72,26 +73,15 @@ async function rejectExpiredOpenClaims(input: {
     user,
     ctx.db,
   );
-  for (const listed of expiredOpen.rows) {
-    // Same lock as confirm-claim (which never takes the user:placement lock, so no cycle): a late
-    // callback for this claim either finished before we re-read it or waits for us.
-    await ctx.db.advisoryXactLock(CLAIM_LOCK_NAMESPACE, String(listed.id));
-    const claim = await findOwnClaim(listed.id, user, ctx.db);
-    if (claim === null || claim.status !== ClaimStatuses.open) continue;
-    const rejected = await adRewardClaimExecutor.update(
-      {
-        id: claim.id,
-        version: claim.version,
-        changes: {
-          status: ClaimStatuses.rejected,
-          rejectionReason: RejectionReasons.expired,
-          resolvedAt: ctx.tz.now(),
-        },
-      },
+  for (const { id } of expiredOpen.rows) {
+    const rejected = await rejectOpenClaim({
+      id,
       user,
-      ctx.db,
-    );
-    if (!rejected.isSuccess) return rejected;
+      db: ctx.db,
+      reason: RejectionReasons.expired,
+      resolvedAt: ctx.tz.now(),
+    });
+    if (rejected !== undefined && !rejected.isSuccess) return rejected;
   }
   return { isSuccess: true as const };
 }
@@ -220,7 +210,7 @@ export function createStartClaimWrite(options: ResolvedAdRewardOptions, granted:
       },
     },
     description:
-      "Starts a rewarded-ad claim for one placement of the calling user, optionally for a subject (the target the reward is for, such as a season or event id; required when the placement limits per subject, where the limit counts claims per user, placement and subject without a time window), and returns the still open claim of this placement and subject instead of a second one; a new claim is refused when the placement's limit or cooldown is used up, and every start while the app's isOpen hook says no new claims may start. Returns the claimId, expiresInMs and the customData string to pass to the ad as custom_data; the claim becomes confirmed when AdMob's signed callback arrives, or at once when the app's skipsVideo hook says no video is needed. Open claims of this placement past their time to live are rejected here as expired when the start succeeds.",
+      "Starts a rewarded-ad claim for one placement of the calling user, optionally for a subject (the target the reward is for, such as a season or event id; required when the placement limits per subject, where the limit counts claims per user, placement and subject without a time window), and returns the still open claim of this placement and subject instead of a second one (one that is about to expire is released and replaced); a new claim is refused when the placement's limit or cooldown is used up, and every start while the app's isOpen hook says no new claims may start. Returns the claimId, expiresInMs and the customData string to pass to the ad as custom_data; the claim becomes confirmed when AdMob's signed callback arrives, or at once when the app's skipsVideo hook says no video is needed. Open claims of this placement past their time to live are rejected here as expired when the start succeeds.",
     rateLimit: START_CLAIM_RATE_LIMIT,
     agent: { expose: false },
     handler: async (event, ctx) => {
@@ -277,16 +267,27 @@ export function createStartClaimWrite(options: ResolvedAdRewardOptions, granted:
       if (resumable !== undefined) {
         const claimId = String(resumable.id);
         const expiresInMs = resumable.startedAt.epochMilliseconds + options.claimTtlMs - nowMs;
-        return (await skipsVideo())
-          ? confirmSkipped({
-              ctx,
-              user: event.user,
-              granted,
-              reward: placementOptions.reward,
-              claimId,
-              claimTtlMs: options.claimTtlMs,
-            })
-          : startedClaim(event.user, claimId, false, expiresInMs);
+        if (await skipsVideo()) {
+          return confirmSkipped({
+            ctx,
+            user: event.user,
+            granted,
+            reward: placementOptions.reward,
+            claimId,
+            claimTtlMs: options.claimTtlMs,
+          });
+        }
+        if (expiresInMs > options.claimRenewMs) {
+          return startedClaim(event.user, claimId, false, expiresInMs);
+        }
+        const released = await rejectOpenClaim({
+          id: resumable.id,
+          user: event.user,
+          db: ctx.db,
+          reason: RejectionReasons.released,
+          resolvedAt: ctx.tz.now(),
+        });
+        if (released !== undefined && !released.isSuccess) return released;
       }
 
       const windowStartMs = historyWindowStartMs(placementOptions, nowMs);
@@ -298,7 +299,10 @@ export function createStartClaimWrite(options: ResolvedAdRewardOptions, granted:
         placementOptions,
         [
           ...claimStartsMs(confirmed),
-          ...claimStartsMs(open).filter((startedAt) => startedAt >= windowStartMs),
+          // the claim released above holds neither a slot nor the cooldown
+          ...claimStartsMs({ rows: open.rows.filter((claim) => claim !== resumable) }).filter(
+            (startedAt) => startedAt >= windowStartMs,
+          ),
         ],
         nowMs,
         claimStartsMs(confirmedForSubject),
@@ -316,7 +320,8 @@ export function createStartClaimWrite(options: ResolvedAdRewardOptions, granted:
         userId,
         placement,
         subject,
-        isSkipped: await skipsVideo(),
+        // a claim is only replaced when its video is not skipped
+        isSkipped: resumable === undefined && (await skipsVideo()),
         claimTtlMs: options.claimTtlMs,
       });
     },

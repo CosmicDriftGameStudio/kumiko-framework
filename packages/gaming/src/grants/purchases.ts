@@ -1,4 +1,5 @@
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { decodeCursor, encodeCursor, type PageRequest, pageSizeOf } from "../paging.ts";
 import {
@@ -128,6 +129,8 @@ export type MoveResult<Content> =
       readonly outcome: "moved";
       /** Who had it, to take the goods back; missing when that account is gone. */
       readonly previous?: AffectedGrant<Content>;
+      /** What this account had from `joinPurchase`; the full content now holds it again. */
+      readonly replaced?: AffectedGrant<Content>;
     };
 
 export type AffectedGrant<Content> = {
@@ -245,7 +248,8 @@ async function lockHolders(ctx: GrantContext, known: Receipt): Promise<GrantRow[
   const source = sourceOfPurchase(known.purchaseId);
   const holders = (await selectGrants(ctx, { source })).map((row) => row.userId);
   if (known.userId) holders.push(known.userId);
-  for (const userId of [...new Set(holders)].sort()) await lockPlayer(ctx, userId);
+  for (const userId of [...new Set(holders)].sort(compareByCodepoint))
+    await lockPlayer(ctx, userId);
   return selectGrants(ctx, { source });
 }
 
@@ -293,7 +297,7 @@ function recordedRange({ from, to, oldestFirst }: PurchaseListRequest, after: st
   const before = [
     ...(to === undefined ? [] : [recordedKeyAt(to)]),
     ...(oldestFirst || after === undefined ? [] : [after]),
-  ].sort()[0];
+  ].sort(compareByCodepoint)[0];
   const range = {
     ...(from !== undefined && { gte: recordedKeyAt(from) }),
     ...(before !== undefined && { lt: before }),
@@ -421,15 +425,23 @@ export function createPurchaseGrants<Content>(
       const known = await lockPurchaseReceipt(ctx, key.purchaseId, key.details.transactionId);
       // both players in the order of lockHolders, or two opposite moves deadlock
       const players = [userId, ...(known?.userId ? [known.userId] : [])];
-      for (const player of [...new Set(players)].sort()) await lockPlayer(ctx, player);
+      for (const player of [...new Set(players)].sort(compareByCodepoint))
+        await lockPlayer(ctx, player);
       const locked = { known, ...key };
       const outcome = await creditPurchase(ctx, locked, userId, parsed);
       if (outcome !== PurchaseOutcomes.taken) return { outcome };
       if (!known) return { outcome: PurchaseOutcomes.alreadyGiven };
       const source = sourceOfPurchase(known.purchaseId);
       const holder = known.userId;
-      if (await findGrant(ctx, userId, source)) {
-        return { outcome: PurchaseOutcomes.alreadyGiven };
+      // the receipt is another account's, so what this one holds of it can only come from joinPurchase
+      const joined = await findGrant(ctx, userId, source);
+      // set aside, not deleted: that would force every caller to be a high-risk handler
+      if (joined) {
+        const readable = readablePurchaseSource(known.platform, known.transactionId);
+        await updateGrant(ctx, joined, {
+          source: `replaced-join:${joined.id}:${readable}`,
+          status: GameGrantStatuses.withdrawn,
+        });
       }
       const grant = holder ? await findGrant(ctx, holder, source) : undefined;
       const status = GameGrantStatuses.waiting;
@@ -440,6 +452,7 @@ export function createPurchaseGrants<Content>(
       return {
         outcome: "moved",
         ...(holder && grant && { previous: affectedOf(schema, holder, grant) }),
+        ...(joined && { replaced: affectedOf(schema, userId, joined) }),
       };
     },
 
