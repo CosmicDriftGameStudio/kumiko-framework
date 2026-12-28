@@ -4,7 +4,6 @@
 export {
   AI_TRIAGE,
   aiTriageFeature,
-  TRIAGE_SYSTEM_PROMPT_CONFIG,
 } from "./feature.ts";
 export {
   type AvailableAction,

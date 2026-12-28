@@ -264,3 +264,103 @@ describe("PolicyEditorScreen — unsaved input locks Activate", () => {
     await waitFor(() => expect(hasUnsavedInput()).toBe(false));
   });
 });
+
+describe("PolicyEditorScreen — typed input survives refetches", () => {
+  const RETRIES_INPUT = '[id="dd:extract.params.retries"]';
+
+  function renderWith(query: (type: string) => QueryResult, write: () => Promise<WriteResult>) {
+    const dispatcher: Dispatcher = {
+      ...makeDispatcher(mock()),
+      query: (async (type: string) => query(type)) as Dispatcher["query"],
+      write: write as Dispatcher["write"],
+    };
+    return render(<PolicyEditorScreen />, {
+      wrapper: ({ children }: { readonly children: ReactNode }): ReactNode => (
+        <LocaleProvider
+          resolver={stubResolver}
+          fallbackBundles={[kumikoDefaultTranslations, aiPipelineTranslations]}
+        >
+          <PrimitivesProvider value={defaultPrimitives}>
+            <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
+          </PrimitivesProvider>
+        </LocaleProvider>
+      ),
+    });
+  }
+
+  const ok = (data: unknown): QueryResult => ({ isSuccess: true, data });
+  const failed = (message: string): QueryResult => ({
+    isSuccess: false,
+    error: { code: "internal_error", httpStatus: 500, i18nKey: "errors.internal", message },
+  });
+
+  async function retriesInput(view: ReturnType<typeof render>): Promise<HTMLInputElement> {
+    return waitFor(() => {
+      const input = view.container.querySelector<HTMLInputElement>(RETRIES_INPUT);
+      if (!input) throw new Error("not rendered yet");
+      return input;
+    });
+  }
+
+  test("input typed while Save is pending stays when the saved policy arrives", async () => {
+    let temperature = 0.2;
+    let finishSave: (() => void) | undefined;
+    const view = renderWith(
+      (type) => {
+        if (type !== "ai-pipeline:query:policies") return ok(REVISIONS_RESPONSE);
+        const step = POLICIES_RESPONSE.steps[0];
+        return ok({
+          steps: [{ ...step, policy: { enabled: true, params: { temperature, retries: 1 } } }],
+        });
+      },
+      () =>
+        new Promise<WriteResult>((resolve) => {
+          finishSave = () => resolve({ isSuccess: true, data: {} });
+        }),
+    );
+    const input = await retriesInput(view);
+    fireEvent.click(view.getByText("Save"));
+    fireEvent.change(input, { target: { value: "7" } });
+    temperature = 0.5;
+    await waitFor(() => {
+      if (!finishSave) throw new Error("write not called yet");
+    });
+    finishSave?.();
+
+    await waitFor(() => {
+      expect(view.getByText("Save").closest("button")?.disabled).toBe(false);
+    });
+    expect((await retriesInput(view)).value).toBe("7");
+  });
+
+  test("a failed refetch shows the error above the cards and keeps typed input", async () => {
+    let policiesCalls = 0;
+    const view = renderWith(
+      (type) => {
+        if (type !== "ai-pipeline:query:policies") return ok(REVISIONS_RESPONSE);
+        policiesCalls += 1;
+        return policiesCalls === 1 ? ok(POLICIES_RESPONSE) : failed("connection lost");
+      },
+      async () => ({ isSuccess: true, data: {} }),
+    );
+    const input = await retriesInput(view);
+    fireEvent.click(view.getByText("Save"));
+    fireEvent.change(input, { target: { value: "7" } });
+
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("connection lost");
+    });
+    expect((await retriesInput(view)).value).toBe("7");
+  });
+
+  test("a failing revisions query is shown instead of an empty history", async () => {
+    const view = renderWith(
+      (type) =>
+        type === "ai-pipeline:query:policies" ? ok(POLICIES_RESPONSE) : failed("history broke"),
+      async () => ({ isSuccess: true, data: {} }),
+    );
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("history broke");
+    });
+  });
+});

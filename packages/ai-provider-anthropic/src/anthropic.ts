@@ -23,7 +23,7 @@
 // tool-result loop — the calling feature decides what to do with the tool call
 // or emit them for review).
 
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
 import type {
   AiEffort,
   ChatMessage,
@@ -202,12 +202,39 @@ function hostCustomHeaderNames(): string[] {
   return names;
 }
 
+// A tenant picks the custom endpoint, so no answer of it may be buffered without a bound.
+const MAX_ENDPOINT_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+function cappedEgressFetch(baseURL: string): NonNullable<ClientOptions["fetch"]> {
+  const guarded = egressFetchFor(baseURL);
+  return async (input, init) => {
+    const response = await guarded(input, init);
+    if (!response.body) return response;
+    let receivedBytes = 0;
+    const capped = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          receivedBytes += chunk.byteLength;
+          if (receivedBytes > MAX_ENDPOINT_RESPONSE_BYTES) {
+            controller.error(
+              new Error(`anthropic: response exceeds ${MAX_ENDPOINT_RESPONSE_BYTES} bytes`),
+            );
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+    return new Response(capped, response);
+  };
+}
+
 // No SDK retries: the SDK would follow a 429 Retry-After unbounded and sleep through an abort
 // signal. chat() runs the bounded retry from ai-foundation; streaming turns never retry.
 function createAnthropicClient(config: AnthropicProviderConfig): Anthropic {
   const baseURL = config.baseURL ?? DEFAULT_BASE_URL;
   // Only a non-default endpoint needs the SSRF guard; api.anthropic.com goes over plain fetch.
-  const customEndpoint = config.baseURL === undefined ? {} : { fetch: egressFetchFor(baseURL) };
+  const customEndpoint = config.baseURL === undefined ? {} : { fetch: cappedEgressFetch(baseURL) };
   const omittedHostHeaders: Record<string, null> = {};
   for (const name of hostCustomHeaderNames()) omittedHostHeaders[name] = null;
   if (config.apiKey === null) {
@@ -244,19 +271,22 @@ export function createAnthropicProvider(config: AnthropicProviderConfig): LLMPro
   );
 }
 
-function requestOptions(signal: AbortSignal | undefined, timeoutMs: number) {
-  return { timeout: timeoutMs, maxRetries: 0, ...(signal && { signal }) };
+// The SDK's own timer stops at the response headers; only this signal also cuts a stalled body.
+function deadlineSignal(caller: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  return caller ? AbortSignal.any([caller, deadline]) : deadline;
 }
 
-// The SDK reports a fired signal as APIUserAbortError whatever fired it, and its own deadline as an
-// APIConnectionTimeoutError whose name stays "Error". Either way the failure must read as a timeout.
-function deadlineAsTimeout(error: unknown, signal: AbortSignal | undefined): unknown {
-  const sdkDeadline = error instanceof Anthropic.APIConnectionTimeoutError;
-  if (!sdkDeadline) {
-    if (!(error instanceof Anthropic.APIUserAbortError)) return error;
-    const reason: unknown = signal?.reason;
-    if (!(reason instanceof Error) || reason.name !== "TimeoutError") return error;
-  }
+function requestOptions(signal: AbortSignal, timeoutMs: number) {
+  return { timeout: timeoutMs, maxRetries: 0, signal };
+}
+
+// A fired signal surfaces as whatever the SDK or the body reader makes of it, and the SDK's own
+// deadline as an APIConnectionTimeoutError whose name stays "Error". Both must read as a timeout.
+function deadlineAsTimeout(error: unknown, signal: AbortSignal): unknown {
+  const reason: unknown = signal.reason;
+  const deadlineFired = reason instanceof Error && reason.name === "TimeoutError";
+  if (!deadlineFired && !(error instanceof Anthropic.APIConnectionTimeoutError)) return error;
   const timeout = new Error("The AI provider call hit its deadline.", { cause: error });
   timeout.name = "TimeoutError";
   return timeout;
@@ -281,16 +311,16 @@ export function createProviderForClient(
     capabilities: resolveModelCapabilities(model) ?? UNLISTED_MODEL_CAPABILITIES,
     chat: async (request) => {
       const params = buildParams(request, model);
+      const signal = deadlineSignal(request.signal, timeoutMs);
       const message = await withChatRetries(
-        (remainingMs) =>
-          client.messages.create(params, requestOptions(request.signal, remainingMs)),
+        (remainingMs) => client.messages.create(params, requestOptions(signal, remainingMs)),
         {
           signal: request.signal,
           totalTimeoutMs: timeoutMs,
           isRetryableConnectionError: isAnthropicConnectionError,
         },
       ).catch((error: unknown) => {
-        throw deadlineAsTimeout(error, request.signal);
+        throw deadlineAsTimeout(error, signal);
       });
       const response = mapResponse(message);
       assertEmulatedToolCall(response, request, model);
@@ -928,7 +958,8 @@ async function* streamMessages(
   timeoutMs: number,
 ): AsyncIterable<ChatStreamDelta> {
   const params = buildParams(request, model);
-  const stream = client.messages.stream(params, requestOptions(request.signal, timeoutMs));
+  const signal = deadlineSignal(request.signal, timeoutMs);
+  const stream = client.messages.stream(params, requestOptions(signal, timeoutMs));
 
   // Track which content-blocks are tool-use so we can emit
   // tool-call-end at content_block_stop. Index → block.type.
@@ -949,7 +980,7 @@ async function* streamMessages(
     assertEmulatedToolCall(response, request, model);
     yield { kind: "done", response };
   } catch (error) {
-    throw deadlineAsTimeout(error, request.signal);
+    throw completed ? error : deadlineAsTimeout(error, signal);
   } finally {
     if (!completed) stream.abort();
   }

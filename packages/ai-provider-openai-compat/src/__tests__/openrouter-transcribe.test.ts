@@ -3,16 +3,14 @@ import { createOpenRouterTranscribeProvider } from "../openrouter-transcribe.ts"
 
 type Call = { url: string; init: { method?: string; headers?: unknown; body?: unknown } };
 
-function mockFetch(opts: { ok?: boolean; status?: number; json?: unknown; text?: string }) {
+function mockFetch(opts: { status?: number; json?: unknown; text?: string }) {
   const calls: Call[] = [];
   const fn = (async (url: string, init: Call["init"]) => {
     calls.push({ url, init });
-    return {
-      ok: opts.ok ?? true,
+    return new Response(opts.text ?? JSON.stringify(opts.json ?? { text: "hallo welt" }), {
       status: opts.status ?? 200,
-      statusText: opts.ok === false ? "Error" : "OK",
-      text: async () => opts.text ?? JSON.stringify(opts.json ?? { text: "hallo welt" }),
-    } as unknown as Response;
+      statusText: (opts.status ?? 200) < 400 ? "OK" : "Error",
+    });
   }) as unknown as typeof fetch;
   return { fn, calls };
 }
@@ -118,7 +116,7 @@ describe("createOpenRouterTranscribeProvider", () => {
   });
 
   test("throws on a non-ok response (e.g. 401)", async () => {
-    const { fn } = mockFetch({ ok: false, status: 401, text: "unauthorized" });
+    const { fn } = mockFetch({ status: 401, text: "unauthorized" });
     await expect(
       createOpenRouterTranscribeProvider({ apiKey: "k", model: "m", fetchImpl: fn }).transcribe({
         audio: AUDIO,

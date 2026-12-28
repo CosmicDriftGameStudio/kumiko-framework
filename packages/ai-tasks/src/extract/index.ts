@@ -5,7 +5,6 @@ export {
   AI_EXTRACT,
   aiExtractFeature,
   EXTRACT_DOCUMENT_MAX_BYTES,
-  EXTRACT_SYSTEM_PROMPT_CONFIG,
 } from "./feature.ts";
 export {
   buildExtractTool,

@@ -187,6 +187,18 @@ describe("model profiles per modality", () => {
     expect(response.status).toBeGreaterThanOrEqual(400);
   });
 
+  test("a tenant-wide and a connection's own profile for the same model coexist, neither twice", async () => {
+    const profile = { modality: "transcription", model: "both-scopes", audioInputMimeTypes: [] };
+    const connectionId = await ownConnectionOf(6);
+    await stack.http.writeOk(CREATE_PROFILE, profile, adminOf(6));
+    await stack.http.writeOk(CREATE_PROFILE, { ...profile, connectionId }, adminOf(6));
+
+    for (const duplicate of [profile, { ...profile, connectionId }]) {
+      const response = await stack.http.write(CREATE_PROFILE, duplicate, adminOf(6));
+      expect(response.status).toBeGreaterThanOrEqual(400);
+    }
+  });
+
   test("a transcription profile does not make its model known for text", async () => {
     await stack.http.writeOk(
       CREATE_PROFILE,

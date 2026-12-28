@@ -311,11 +311,23 @@ const activateSchema = z.object({
 // Activate = append a NEW revision copying a draft's fields, marked active
 // (git-revert style — never mutate the draft row itself; history stays
 // intact and "active" is always the newest matching row).
-const activatePolicyHandler = (access: AccessRule) =>
+// Copies re-validate the params: the step's schema may have narrowed (or the step been removed)
+// since the source revision was written.
+function copiedPolicy(
+  steps: readonly AiStepSpec[],
+  stepKey: string,
+  source: PolicyRevisionRow,
+): StepPolicy {
+  const spec = steps.find((s) => s.stepKey === stepKey);
+  if (!spec) throw new UnprocessableError(`unknown pipeline step "${stepKey}"`);
+  return { enabled: source.enabled, params: resolveStepParams(spec, source.params ?? {}) };
+}
+
+const activatePolicyHandler = (steps: readonly AiStepSpec[], access: AccessRule) =>
   defineWriteHandler({
     name: "activate",
     description:
-      "Makes a draft revision of a step's policy live by appending a new active revision that copies the draft's enabled and params; the draft row itself stays untouched. Fails if the step has no such revision.",
+      "Makes a draft revision of a step's policy live by appending a new active revision that copies the draft's enabled and params; the draft row itself stays untouched. Fails if the step has no such revision, is no longer declared, or its params no longer match the step's schema.",
     agent: { risk: "high" },
     schema: activateSchema,
     handler: async (event, ctx) => {
@@ -331,10 +343,7 @@ const activatePolicyHandler = (access: AccessRule) =>
         event.user,
         payload.stepKey,
         "active",
-        {
-          enabled: target.enabled,
-          params: target.params ?? {},
-        },
+        copiedPolicy(steps, payload.stepKey, target),
         `activated revision ${payload.revision}`,
       );
     },
@@ -349,11 +358,11 @@ const rollbackSchema = z.object({
 // Rollback = append a NEW active revision copying an older one's fields
 // (same git-revert semantics as prompt-store's revert). Full history stays
 // intact; "active" remains the newest matching row.
-const rollbackPolicyHandler = (access: AccessRule) =>
+const rollbackPolicyHandler = (steps: readonly AiStepSpec[], access: AccessRule) =>
   defineWriteHandler({
     name: "rollback",
     description:
-      "Restores an older revision of a step's policy by appending a new active revision that copies its enabled and params; the full revision history is kept. Fails if the step has no such revision.",
+      "Restores an older revision of a step's policy by appending a new active revision that copies its enabled and params; the full revision history is kept. Fails if the step has no such revision, is no longer declared, or its params no longer match the step's schema.",
     agent: { risk: "high" },
     schema: rollbackSchema,
     handler: async (event, ctx) => {
@@ -374,10 +383,7 @@ const rollbackPolicyHandler = (access: AccessRule) =>
         event.user,
         payload.stepKey,
         "active",
-        {
-          enabled: target.enabled,
-          params: target.params ?? {},
-        },
+        copiedPolicy(steps, payload.stepKey, target),
         `rollback of revision ${payload.toRevision}`,
       );
     },
@@ -563,6 +569,15 @@ function createGoldenHandler(createGolden: GoldenCreator, access: AccessRule) {
     schema: createGoldenSchema,
     handler: async (event, ctx) => {
       const payload = event.payload;
+      // The ai_goldens columns are NOT NULL, so null or a missing value cannot be stored.
+      for (const field of ["input", "expectedOutput"] as const) {
+        if (payload[field] === null || payload[field] === undefined) {
+          throw new UnprocessableError(AiPipelineReasons.goldenJsonInvalid, {
+            message: `${field} must not be null or missing`,
+            details: { field },
+          });
+        }
+      }
       return createGolden(ctx, event.user, payload);
     },
     access,
@@ -687,13 +702,19 @@ async function assertAdHocModelSettings(
   if (!mayChangeModelSettings(ctx.registry, ctx.user)) {
     throw new UnprocessableError(PromptStoreReasons.modelSettingsLocked);
   }
-  // A platform connection named here is ignored at run time (the operator model runs), so there
-  // is no model to validate.
+  // A platform connection never picks the model at run time (the operator's assignment runs), so
+  // accepting it as an override would report a comparison that did not happen.
   const { providerId } = modelSettings;
-  const namesPlatform =
+  if (
     providerId !== undefined &&
-    (await platformConnectionIdOf(ctx, ctx.user.tenantId, providerId)) !== undefined;
-  if (!namesPlatform) await assertKnownModelSettings(ctx, ctx.user.tenantId, modelSettings);
+    (await platformConnectionIdOf(ctx, ctx.user.tenantId, providerId)) !== undefined
+  ) {
+    throw new UnprocessableError(AiPipelineReasons.platformConnectionOverride, {
+      message: "a platform connection cannot be chosen for a trial: the operator picks its model",
+      details: { field: "connectionId" },
+    });
+  }
+  await assertKnownModelSettings(ctx, ctx.user.tenantId, modelSettings);
 }
 
 async function loadTrialExample(
@@ -866,8 +887,8 @@ export function createAiPipelineFeature(
 
     r.writeHandler(setPolicyHandler(steps, access));
     r.writeHandler(draftPolicyHandler(steps, access));
-    r.writeHandler(activatePolicyHandler(access));
-    r.writeHandler(rollbackPolicyHandler(access));
+    r.writeHandler(activatePolicyHandler(steps, access));
+    r.writeHandler(rollbackPolicyHandler(steps, access));
     const createGolden = goldenCreator(steps);
     r.writeHandler(createGoldenHandler(createGolden, access));
     r.writeHandler(deleteGoldenHandler(access));

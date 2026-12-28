@@ -18,6 +18,8 @@ import {
   withoutTrailingSlashes,
 } from "@cosmicdrift/kumiko-ai-foundation";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { readResponseCapped } from "@cosmicdrift/kumiko-framework/http";
+import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import {
   anthropicModelPrefixes,
   createAnthropicProvider,
@@ -30,6 +32,7 @@ const FEATURE_NAME = "ai-provider-anthropic";
 const CONNECTION_KIND = "anthropic";
 const ANTHROPIC_API_VERSION = "2023-06-01";
 const MODELS_PAGE_LIMIT = 1000;
+const MAX_MODEL_LISTING_BYTES = 16 * 1024 * 1024;
 
 function modelIdsOf(body: unknown): readonly string[] | undefined {
   if (typeof body !== "object" || body === null || !("data" in body) || !Array.isArray(body.data)) {
@@ -61,7 +64,12 @@ async function listAnthropicModels(
     },
   });
   if (!response.ok) throw new ModelListingHttpError(response.status);
-  const ids = modelIdsOf(await response.json());
+  const body = await readResponseCapped(response, MAX_MODEL_LISTING_BYTES);
+  if (body.kind === "too-large") {
+    throw new Error(`model listing exceeds ${MAX_MODEL_LISTING_BYTES} bytes`);
+  }
+  const listing = parseJsonOrThrow<unknown>(new TextDecoder().decode(body.bytes), "model listing");
+  const ids = modelIdsOf(listing);
   if (ids === undefined) throw new Error("model listing answered with an unexpected shape");
   return ids.map((id) => ({ id, inputModalities: ["text", "image"] }));
 }

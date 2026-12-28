@@ -359,7 +359,7 @@ describe("triageMessage", () => {
 
       const result = await triageMessage(provider, { message: MSG, availableActions: [] });
 
-      if (result.type === "triage") expect(result.proposedActions).toEqual([]);
+      expect(result).toMatchObject({ type: "triage", proposedActions: [] });
     });
 
     test("the prompt carries no empty catalogue section", async () => {

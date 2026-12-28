@@ -419,3 +419,52 @@ describe("chatStream: backends that reject streaming", () => {
     expect(fetchMock.captured).toHaveLength(1);
   });
 });
+
+describe("openai-compat stream — servers that omit the tool call index", () => {
+  const event = (delta: unknown, finishReason: string | null = null) =>
+    `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finishReason }] })}\n\n`;
+
+  test("two calls in separate chunks stay two calls, and bare fragments continue the last one", async () => {
+    fetchMock = installFetchMock(
+      () =>
+        new Response(
+          event({ tool_calls: [{ id: "a", function: { name: "first", arguments: '{"a":1}' } }] }) +
+            event({ tool_calls: [{ id: "b", function: { name: "second", arguments: '{"b":' } }] }) +
+            event({ tool_calls: [{ function: { arguments: "2}" } }] }, "tool_calls") +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+
+    const deltas = await collect(streamOf(newProvider(), minimalChatRequest));
+
+    // Provider ids are dropped on purpose: compat servers may number calls per response.
+    expect(doneOf(deltas).toolCalls).toEqual([
+      { name: "first", input: { a: 1 } },
+      { name: "second", input: { b: 2 } },
+    ]);
+  });
+});
+
+describe("openai-compat — an endpoint cannot make the process buffer without bound", () => {
+  test("an SSE line that never ends fails the stream", async () => {
+    fetchMock = installFetchMock(
+      () =>
+        new Response(`data: ${"x".repeat(5 * 1024 * 1024)}`, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+
+    const error = await failureOf(() => collect(streamOf(newProvider(), minimalChatRequest)));
+
+    expect(String(error)).toContain("sent a line over");
+  });
+
+  test("an oversized completion body fails the chat call", async () => {
+    fetchMock = installFetchMock(() => new Response("x".repeat(17 * 1024 * 1024)));
+
+    const error = await failureOf(() => newProvider().chat(minimalChatRequest));
+
+    expect(String(error)).toContain("exceeds");
+  });
+});
