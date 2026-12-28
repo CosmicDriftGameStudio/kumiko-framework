@@ -42,7 +42,10 @@ export {
   type TranscribeProviderPlugin,
 } from "./connections/plugins.ts";
 export { type ConnectionCtx, platformConnectionIdOf } from "./connections/resolver.ts";
-export { createForgetTenantRowsHook } from "./connections/tenant-destroy-hooks.ts";
+export {
+  createForgetTenantRowsHook,
+  warnIfTenantDestroyIsUncovered,
+} from "./connections/tenant-destroy-hooks.ts";
 export type { CatalogModelRecord, ModelScope } from "./connections/types.ts";
 export {
   assertKnownModelSettings,

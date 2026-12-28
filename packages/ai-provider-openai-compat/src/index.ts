@@ -43,3 +43,4 @@ export {
   createOpenRouterTranscribeProvider,
   type OpenRouterTranscribeConfig,
 } from "./openrouter-transcribe.ts";
+export { aiProviderOpenAICompatTenantDataFeature } from "./tenant-data-feature.ts";

@@ -86,16 +86,26 @@ describe("promptTemplateVersionExportHook", () => {
 });
 
 describe("promptTemplateVersionDeleteHook", () => {
-  test("delete strategy hard-purges only the requesting admin's revisions", async () => {
-    await edit(adminA, "delete-test:a", "prompt A");
+  test("delete strategy keeps content + note and severs only the requesting admin's author link", async () => {
+    await stack.http.writeOk(
+      "prompt-store:write:edit",
+      { promptKey: "delete-test:a", content: "prompt A", note: "why A" },
+      adminA,
+    );
     await edit(adminB, "delete-test:b", "prompt B");
 
     await promptTemplateVersionDeleteHook(ctx(adminA.id), "delete");
 
-    const remaining = await selectMany<{ promptKey: string }>(stack.db, versionTable, {
-      tenantId: adminA.tenantId,
-    });
-    expect(remaining.map((r) => r.promptKey)).toEqual(["delete-test:b"]);
+    const rows = await selectMany<{
+      promptKey: string;
+      content: string;
+      note: string | null;
+      authorId: string | null;
+    }>(stack.db, versionTable, { tenantId: adminA.tenantId }, { orderBy: { col: "promptKey" } });
+    expect(rows.map((r) => [r.promptKey, r.content, r.note, r.authorId])).toEqual([
+      ["delete-test:a", "prompt A", "why A", null],
+      ["delete-test:b", "prompt B", null, adminB.id],
+    ]);
   });
 
   test("anonymize strategy severs the author link but keeps content + note", async () => {
@@ -114,25 +124,26 @@ describe("promptTemplateVersionDeleteHook", () => {
   });
 });
 
-// With no tenant-level retention override, a delete request used to fall
-// through to hardDelete (no entity-default configured), risking a
-// hard-purge of the tenant's active prompt config on an Art. 17 erasure
-// request. Proves the entity-default alone — no tenant preset, no tenant
-// override — already resolves to blockDelete; the framework's own
-// policyToStrategy mapping (blockDelete → "anonymize", covered by
-// kumiko-framework's policy-to-strategy.test.ts) then routes it into the
-// anonymize branch exercised by promptTemplateVersionDeleteHook above
-// (author-link severed, content/note survive).
-describe("prompt-template-version retention default", () => {
-  test("resolves to blockDelete with no tenant preset or override", () => {
-    const resolved = resolveRetentionPolicy({
+// A blockDelete default would park every tenant destruction on destroyHeld; an operator who needs
+// the rows kept still sets it per tenant.
+describe("prompt-template-version retention", () => {
+  const resolveWith = (
+    tenantOverride: Parameters<typeof resolveRetentionPolicy>[0]["tenantOverride"],
+  ) =>
+    resolveRetentionPolicy({
       entityName: "prompt-template-version",
       entityDef: promptTemplateVersionEntity,
       tenantPreset: null,
-      tenantOverride: null,
+      tenantOverride,
     });
 
-    expect(resolved.source).toBe("entity-default");
-    expect(resolved.policy?.strategy).toBe("blockDelete");
+  test("has no default policy", () => {
+    expect(resolveWith(null).source).toBe("none");
+  });
+
+  test("a tenant's blockDelete override still applies", () => {
+    expect(resolveWith({ keepFor: "10y", strategy: "blockDelete" }).policy?.strategy).toBe(
+      "blockDelete",
+    );
   });
 });

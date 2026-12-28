@@ -25,7 +25,7 @@
 // configuration to a subject key that Art. 17 may erase. The personal datum
 // here is `authorId`, marked `personal: "ref"` (a plain FK into `user`,
 // triggers no encryption — see fields.ts). The EXT_USER_DATA hooks cover it:
-// export lists the revisions an admin authored, anonymize severs the link
+// export lists the revisions an admin authored, erasure severs the link
 // and keeps the config. Do not write personal data into a prompt.
 
 import {
@@ -42,6 +42,7 @@ import {
   createTextField,
 } from "@cosmicdrift/kumiko-framework/engine";
 
+// No retention default on purpose: a blockDelete would park every tenant destruction.
 export const promptTemplateVersionEntity = createEntity({
   name: "prompt-template-version",
   description:
@@ -126,14 +127,4 @@ export const promptTemplateVersionEntity = createEntity({
       name: "ai_prompt_template_versions_tenant_key_revision_uniq",
     },
   ],
-  // blockDelete: a revision may be the tenant's currently active prompt
-  // config — hard-deleting it on an Art. 17 erasure request would break
-  // resolveActivePrompt / the revert-audit-trail. Without this, a delete
-  // request with no tenant-level override falls through to hardDelete
-  // (run-forget-cleanup.ts policyToStrategy: null → "delete"). keepFor has
-  // no real-world expiry here (no HGB-style deadline) — it's required by
-  // RetentionDef's type and otherwise inert: no field below declares an
-  // `anonymize` annotation, so the daily retention-cleanup cron skips this
-  // entity with "missing_anonymize_fields" regardless of the value.
-  retention: { keepFor: "50y", strategy: "blockDelete", reference: "createdAt" },
 });

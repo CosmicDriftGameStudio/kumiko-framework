@@ -14,9 +14,11 @@ bun add @cosmicdrift/kumiko-prompt-store
 
 Mount `promptStoreUserDataFeature` next to `promptStoreFeature`. It covers export and erasure of personal data, and an app with `user-data-rights` does not boot without it.
 
+Mount `promptStoreTenantDataFeature` next to it in an app with `tenant-lifecycle`. It erases a destroyed tenant's prompt revisions; without it they stay, and the boot only logs a warning.
+
 ## Exports
 
-- `.`: `promptStoreFeature`, `promptStoreUserDataFeature`, `registerPromptTemplate`, `resolveActivePrompt`, `resolveActivePromptWithRevision`, `appendPromptRevision`, `PromptStoreHandlers`.
+- `.`: `promptStoreFeature`, `promptStoreUserDataFeature`, `promptStoreTenantDataFeature`, `registerPromptTemplate`, `resolveActivePrompt`, `resolveActivePromptWithRevision`, `appendPromptRevision`, `PromptStoreHandlers`.
 - `./web`: React admin screens for prompt editing.
 
 ## Usage

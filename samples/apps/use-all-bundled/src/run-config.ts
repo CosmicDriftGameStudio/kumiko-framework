@@ -34,7 +34,10 @@ import {
   createAiPipelineFeature,
 } from "@cosmicdrift/kumiko-ai-pipeline";
 import { aiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic";
-import { aiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";
+import {
+  aiProviderOpenAICompatFeature,
+  aiProviderOpenAICompatTenantDataFeature,
+} from "@cosmicdrift/kumiko-ai-provider-openai-compat";
 import { aiExtractFeature } from "@cosmicdrift/kumiko-ai-tasks/extract";
 import { aiTriageFeature } from "@cosmicdrift/kumiko-ai-tasks/triage";
 import { createAccountSecurityFeature } from "@cosmicdrift/kumiko-bundled-features/account-security";
@@ -160,6 +163,7 @@ import {
 } from "@cosmicdrift/kumiko-oauth-server";
 import {
   createPromptStoreFeature,
+  promptStoreTenantDataFeature,
   promptStoreUserDataFeature,
 } from "@cosmicdrift/kumiko-prompt-store";
 import * as z from "zod";
@@ -583,8 +587,10 @@ export const APP_FEATURES = [
   aiFoundationTenantDataFeature,
   aiProviderAnthropicFeature,
   aiProviderOpenAICompatFeature,
+  aiProviderOpenAICompatTenantDataFeature,
   createPromptStoreFeature(),
   promptStoreUserDataFeature,
+  promptStoreTenantDataFeature,
   createAiPipelineFeature([]),
   aiPipelineTenantDataFeature,
   aiExtractFeature,

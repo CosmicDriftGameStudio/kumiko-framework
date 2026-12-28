@@ -32,14 +32,9 @@ export const promptTemplateVersionExportHook: UserDataExportHook = async (ctx) =
   return { entity: PROMPT_TEMPLATE_VERSION_ENTITY, rows };
 };
 
-// "delete": hard-purge the admin's own revisions via the executor
-// (event -> rebuild-safe).
-//
-// "anonymize": a retention hold keeps the row — the revision is the
-// tenant's live/historical prompt config (deleting it could break active
-// resolveActivePrompt lookups or the git-revert-style audit trail), so
-// only the person-link is severed; content + note stay intact.
-export const promptTemplateVersionDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
+// Every strategy only severs the person link: a revision may be the tenant's active prompt, so
+// erasing its author must never remove content + note.
+export const promptTemplateVersionDeleteHook: UserDataDeleteHook = async (ctx) => {
   const table = promptVersionTableFromRegistry(ctx.registry);
   const executor = createEventStoreExecutor(table, promptTemplateVersionEntity, {
     entityName: PROMPT_TEMPLATE_VERSION_ENTITY,
@@ -50,22 +45,13 @@ export const promptTemplateVersionDeleteHook: UserDataDeleteHook = async (ctx, s
     authorId: ctx.userId,
   });
 
-  if (strategy === "anonymize") {
-    for (const row of rows) {
-      const result = await executor.update(
-        { id: row.id, changes: { authorId: null } },
-        systemUser,
-        ctx.db,
-        { skipOptimisticLock: true },
-      );
-      if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
-    }
-    // skip: anonymize strategy handled (author-link severed), forget-loop below is for delete only
-    return;
-  }
-
   for (const row of rows) {
-    const result = await executor.forget({ id: row.id }, systemUser, ctx.db);
+    const result = await executor.update(
+      { id: row.id, changes: { authorId: null } },
+      systemUser,
+      ctx.db,
+      { skipOptimisticLock: true },
+    );
     if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
   }
 };
