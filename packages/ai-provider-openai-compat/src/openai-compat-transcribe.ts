@@ -28,6 +28,7 @@ import {
 import { egress } from "@cosmicdrift/kumiko-framework/http";
 import * as z from "zod";
 import { openOpenAICompatRealtimeTranscribe } from "./openai-compat-realtime-transcribe.ts";
+import { readErrorBody, readTextCapped } from "./response-cap.ts";
 
 // language and duration are optional extras some backends omit or send malformed; only text is required.
 const transcriptionResponseSchema = z.object({
@@ -116,7 +117,7 @@ export function createOpenAICompatTranscribeProvider(
         throw new Error(`transcribe (openai-compat): request to ${target} failed`, { cause });
       }
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(
           `transcribe failed: ${res.status} ${res.statusText} — ${body.slice(0, 300)}`,
         );
@@ -124,7 +125,7 @@ export function createOpenAICompatTranscribeProvider(
 
       // A 200 with a non-JSON body (proxy error page) must surface as a
       // clear transcribe error, not as a SyntaxError from res.json().
-      const rawBody = await res.text();
+      const rawBody = await readTextCapped(res, "transcribe response");
       let parsed: unknown;
       try {
         parsed = JSON.parse(rawBody);

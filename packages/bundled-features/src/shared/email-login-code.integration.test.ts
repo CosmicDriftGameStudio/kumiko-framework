@@ -3,7 +3,12 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createTestRedis, type TestRedis } from "@cosmicdrift/kumiko-testing/stack";
-import { createEmailLoginCodeStore, decoyRequestId } from "./email-login-code.ts";
+import {
+  createEmailLoginCodeStore,
+  decoyRequestId,
+  LOGIN_CODE_DECOY_SUBJECT,
+} from "./email-login-code.ts";
+import { createGuardedCodeVerifier } from "./guarded-code-verify.ts";
 
 const EXPIRED = { ok: false, reason: "expired" } as const;
 const INVALID = { ok: false, reason: "invalid", subject: "user-1" } as const;
@@ -70,4 +75,13 @@ test("a revoked code, a decoy requestId and a code of another purpose verify as 
   expect(await store.verify(redis, decoyRequestId(), "123456")).toEqual(EXPIRED);
   await store.revoke(redis, requestId);
   expect(await verify(code)).toEqual(EXPIRED);
+});
+
+test("the right code of an address without an account signs nobody in", async () => {
+  const { redis } = testRedis;
+  const verifyGuarded = createGuardedCodeVerifier(store, "test-login-failures:");
+  const real = await store.issue(redis, "user-1");
+  const decoy = await store.issue(redis, LOGIN_CODE_DECOY_SUBJECT);
+  expect(await verifyGuarded(redis, real.requestId, real.code)).toEqual(ACCEPTED);
+  expect(await verifyGuarded(redis, decoy.requestId, decoy.code)).toEqual({ ok: false });
 });

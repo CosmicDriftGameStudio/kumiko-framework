@@ -66,6 +66,10 @@ export function formatDateForInput(d: Temporal.PlainDate, locale: string): strin
   return d.toLocaleString(locale, { year: "numeric", month: "2-digit", day: "2-digit" });
 }
 
+export function formatWeekdayShort(d: Temporal.PlainDate, locale: string): string {
+  return d.toLocaleString(locale, { weekday: "short" });
+}
+
 type DateSlot = "y" | "m" | "d";
 
 // Shared by localeDateOrder and formatDatePlaceholder — both need the

@@ -15,6 +15,7 @@ import {
 } from "@cosmicdrift/kumiko-ai-foundation";
 import * as z from "zod";
 import type { TranscriptionProviderRouting } from "./provider-routing.ts";
+import { readErrorBody, readTextCapped } from "./response-cap.ts";
 
 const transcriptionResponseSchema = z.object({ text: z.string() });
 
@@ -90,7 +91,7 @@ export function createOpenRouterTranscribeProvider(
         },
       );
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(
           `transcribe failed: ${res.status} ${res.statusText} — ${body.slice(0, 300)}`,
         );
@@ -98,7 +99,7 @@ export function createOpenRouterTranscribeProvider(
 
       // A 200 with a non-JSON body (proxy error page) must surface as a
       // clear transcribe error, not as a SyntaxError from res.json().
-      const rawBody = await res.text();
+      const rawBody = await readTextCapped(res, "transcribe response");
       let parsed: unknown;
       try {
         parsed = JSON.parse(rawBody);

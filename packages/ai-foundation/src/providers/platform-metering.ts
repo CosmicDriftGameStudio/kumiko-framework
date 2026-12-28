@@ -28,7 +28,7 @@ import {
 import { AiFoundationI18nKeys } from "../web.ts";
 import { releaseMonthlyCapReservation } from "./monthly-cap.ts";
 import { reportBudgetBlocked, reportBudgetCrossings } from "./platform-budget-metrics.ts";
-import { ProviderCallNotSentError } from "./provider-failure.ts";
+import { markCallNotSent, ProviderCallNotSentError } from "./provider-failure.ts";
 import { SETTLE_ATTEMPTS, settleWithRetry } from "./reservation-settle.ts";
 import {
   outsideTransactionDbForTenant,
@@ -471,14 +471,22 @@ export function withPlatformMetering(
     return { tracker, settle };
   }
 
-  const chat = async (request: ChatRequest): Promise<ChatResponse> => {
-    const gate = await beforeCall(request);
-    const { settle } = settlementFor(request, gate);
+  // Reserves for one call; every throw from here is from before the provider saw the request.
+  async function openCall(request: ChatRequest) {
+    const gate = await beforeCall(request).catch((error: unknown) => {
+      throw markCallNotSent(error);
+    });
+    const { tracker, settle } = settlementFor(request, gate);
     if (request.signal?.aborted) {
       // Nothing left the process, so an abort here must release the reservation, not bill the input.
       await settle({ kind: "error", error: new Error("aborted before the provider call") });
       throw new ProviderCallNotSentError(request.signal.reason);
     }
+    return { gate, tracker, settle };
+  }
+
+  const chat = async (request: ChatRequest): Promise<ChatResponse> => {
+    const { gate, settle } = await openCall(request);
     try {
       const response = await provider.chat(gatedRequest(request, gate));
       await settle({ kind: "done", response });
@@ -492,8 +500,7 @@ export function withPlatformMetering(
   const originalChatStream = provider.chatStream?.bind(provider);
   const chatStream = originalChatStream
     ? async function* (request: ChatRequest): AsyncIterable<ChatStreamDelta> {
-        const gate = await beforeCall(request);
-        const { tracker, settle } = settlementFor(request, gate);
+        const { gate, tracker, settle } = await openCall(request);
         try {
           for await (const delta of originalChatStream(gatedRequest(request, gate))) {
             tracker.observe(delta);

@@ -173,16 +173,19 @@ export function proposalFieldRows(
   // Primitives only; anything nested below this level collapses instead of printing JSON.
   function childrenOf(
     parentId: string,
+    listKey: string,
     object: Readonly<Record<string, unknown>>,
     skipKey?: string,
   ): readonly ProposalFieldChild[] {
     const entries = Object.entries(object).filter(
-      ([key, value]) => key !== skipKey && !HIDDEN_FIELDS.has(key) && value !== undefined,
+      ([key, value]) => key !== skipKey && value !== undefined,
     );
     const shown = entries.slice(0, MAX_NESTED_ENTRIES).map(([key, value]) => ({
       id: `${parentId}.${key}`,
       label: labelFor(key),
-      value: nestedValueText(key, value),
+      value:
+        (hasText(value) ? referencedName(listKey, key, value) : undefined) ??
+        nestedValueText(key, value),
     }));
     return entries.length > MAX_NESTED_ENTRIES
       ? [...shown, moreChild(parentId, entries.length - MAX_NESTED_ENTRIES)]
@@ -226,7 +229,11 @@ export function proposalFieldRows(
       if (!isPlainObject(element)) return undefined;
       const nameKey = elementNameKey(element);
       const name = nameKey === undefined ? undefined : element[nameKey];
-      if (nameKey === undefined || !hasText(name) || childrenOf(key, element, nameKey).length > 0) {
+      if (
+        nameKey === undefined ||
+        !hasText(name) ||
+        childrenOf(key, key, element, nameKey).length > 0
+      ) {
         return undefined;
       }
       names.push(referencedName(key, nameKey, name) ?? display(nameKey, name));
@@ -237,7 +244,7 @@ export function proposalFieldRows(
 
   function nestedRows(key: string, label: string, value: unknown): readonly ProposalFieldRow[] {
     if (isPlainObject(value)) {
-      const children = childrenOf(key, value);
+      const children = childrenOf(key, key, value);
       return [{ id: key, label, value: children.length === 0 ? COLLAPSED_MARKER : "", children }];
     }
     const elements = Array.isArray(value) ? value : [];
@@ -251,7 +258,7 @@ export function proposalFieldRows(
       if (!isPlainObject(element)) return { id, label: position, value: COLLAPSED_MARKER };
       const nameKey = elementNameKey(element);
       const name = nameKey === undefined ? undefined : element[nameKey];
-      const children = childrenOf(id, element, nameKey);
+      const children = childrenOf(id, key, element, nameKey);
       return {
         id,
         label: hasText(name) ? elementLabel(key, label, nameKey ?? key, name) : position,

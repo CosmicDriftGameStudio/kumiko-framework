@@ -10,9 +10,10 @@ export function errorKindOf(err: unknown): string {
 }
 
 // Only the exact shape errorKindOf produces: free error text must never pass as a kind.
-// A lower-case code counts only behind a named error class, as the framework's own errors carry it.
+// A lower-case code (the framework's own errors) or a PascalCase one (AWS SDK) counts only behind
+// a named error class.
 const TRAILING_ERROR_KIND =
-  /: ([A-Za-z]+Error \([a-z][a-z_]{1,40}\)|[A-Za-z]*Error(?: \((?:[A-Z][A-Z0-9_]{1,40}|\d[0-9A-Z]{4})\))?)$/;
+  /: ([A-Za-z][A-Za-z0-9]*Error \((?:[a-z][a-z_]{1,40}|(?:[A-Z][a-z0-9]+){2,8})\)|(?:[A-Za-z][A-Za-z0-9]*)?Error(?: \((?:[A-Z][A-Z0-9_]{1,40}|\d[0-9A-Z]{4})\))?)$/;
 
 export function trailingErrorKindOf(message: string): string | undefined {
   return TRAILING_ERROR_KIND.exec(message)?.[1];

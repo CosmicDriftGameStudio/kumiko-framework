@@ -246,7 +246,7 @@ export function sanitizeAttachmentFileName(fileName: string): string {
     .replace(/\]/g, ")")
     .replace(/\s+/g, " ")
     .trim();
-  return flat.slice(0, MAX_ATTACHMENT_FILE_NAME_CHARS);
+  return flat.slice(0, MAX_ATTACHMENT_FILE_NAME_CHARS).toWellFormed();
 }
 
 function placeholderBlock(fileName: string): ContentBlock {
@@ -379,7 +379,7 @@ async function readExtractPages(
 
 function truncatedIngestedText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars)}\n[… truncated]`;
+  return `${text.slice(0, maxChars).toWellFormed()}\n[… truncated]`;
 }
 
 /** Explicit begin/end markers instead of a bare `[Attachment "<name>"]`

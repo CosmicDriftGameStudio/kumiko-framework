@@ -9,7 +9,11 @@ import * as z from "zod";
 import type { SocialContext } from "../context.ts";
 import { createGameSocial } from "../game-social.ts";
 import { gameBlockTable, gameFriendshipTable } from "../table.ts";
-import { gameReportExportHook, reportExportHook } from "../user-data-feature.ts";
+import {
+  gameFriendshipExportHook,
+  gameReportExportHook,
+  reportExportHook,
+} from "../user-data-feature.ts";
 import { createHandlerGame } from "./handler-game.ts";
 
 const social = createGameSocial({
@@ -90,6 +94,21 @@ describe("game social: own block and hidden friendship", () => {
 
     await run(one, (ctx) => social.unblock(ctx, two.id));
     expect(await friendIds(one)).toEqual([two.id]);
+    expect(await friendIds(two)).toEqual([one.id]);
+  });
+
+  test("a blocked player learns nothing of the block from the export or from removing", async () => {
+    const [one, two] = [user(1), user(2)];
+    await befriend(one, two);
+    await run(one, (ctx) => social.block(ctx, two.id));
+
+    expect(await gameFriendshipExportHook(hookCtxOf(two))).toBeNull();
+    expect((await gameFriendshipExportHook(hookCtxOf(one)))?.rows).toMatchObject([
+      { userId: two.id },
+    ]);
+    expect(await run(two, (ctx) => social.removeFriend(ctx, one.id))).toBe("not-found");
+
+    await run(one, (ctx) => social.unblock(ctx, two.id));
     expect(await friendIds(two)).toEqual([one.id]);
   });
 

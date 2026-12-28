@@ -87,4 +87,20 @@ describe("ai-provider-openai-compat speech — plugin.build()", () => {
       ),
     ).rejects.toThrow(/speechVoice/);
   });
+
+  test.each([{ zdr: true }, { data_collection: "deny" as const }])(
+    "a route with privacy settings read-aloud cannot send is refused: %j",
+    async (providerRouting) => {
+      await expect(
+        speakWith({
+          apiKey: "sk-route-key",
+          endpoint: "https://openrouter.ai/api/v1",
+          source: "tenant",
+          providerRouting,
+        }),
+      ).rejects.toMatchObject({
+        details: { reason: "ai_foundation.connection_eu_zdr_request_not_routable" },
+      });
+    },
+  );
 });

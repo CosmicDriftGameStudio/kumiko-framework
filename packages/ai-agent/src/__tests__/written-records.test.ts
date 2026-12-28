@@ -92,6 +92,19 @@ describe("writtenRecordRefs", () => {
     ]);
   });
 
+  test("a later label declared by the handler replaces the data name of an earlier write", () => {
+    const refs = writtenRecordRefs(
+      [
+        toolTurn(1, "fleet:write:vehicle:create", { data: { id: "a1", name: "Old" } }),
+        toolTurn(2, "fleet:write:vehicle:update", {
+          data: { changedRecord: { entity: "vehicle", id: "a1", label: "New" } },
+        }),
+      ],
+      { ...registry, getEntity: (name: string) => (name === "vehicle" ? {} : undefined) },
+    );
+    expect(refs).toEqual([{ entity: "vehicle", id: "a1", declaredLabel: "New" }]);
+  });
+
   test("the data label loses link delimiters; a record without a name has no label", () => {
     const refs = writtenRecordRefs(
       [

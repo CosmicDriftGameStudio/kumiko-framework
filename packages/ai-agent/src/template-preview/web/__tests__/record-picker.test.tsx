@@ -118,6 +118,30 @@ describe("TemplateRecordPicker", () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 
+  test("a failed record query keeps the search field so another term can be tried", async () => {
+    const { dispatcher } = fakeDispatcher({ mapped: false });
+    const failing = {
+      ...dispatcher,
+      query: (async () => ({
+        isSuccess: false,
+        error: {
+          code: "unavailable",
+          httpStatus: 503,
+          i18nKey: "errors.unavailable",
+          message: "x",
+          details: {},
+        },
+      })) as Dispatcher["query"],
+    } as Dispatcher;
+    render(<TemplateRecordPicker slug={SLUG} locale="de" onPick={mock()} />, {
+      wrapper: wrapperFor(failing),
+    });
+
+    await screen.findByText(englishText("template-record-preview.loadFailed"));
+    screen.getByTestId("template-record-picker-search");
+    expect(screen.queryByText(englishText("template-record-preview.loading"))).toBeNull();
+  });
+
   test("a template without a data type explains why there is nothing to choose", async () => {
     const { dispatcher } = fakeDispatcher({ mapped: false });
     render(<TemplateRecordPicker slug={SLUG} locale="de" onPick={mock()} />, {

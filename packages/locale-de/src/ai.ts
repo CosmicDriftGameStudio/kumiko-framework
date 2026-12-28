@@ -306,7 +306,7 @@ export const aiDe: Readonly<Record<string, string>> = {
     "Wie live nutzt den Prompt, der gerade gilt. Eigene Variante probiert einen anderen Prompt, ohne ihn zu speichern. Keine Personendaten in den Prompt schreiben: er wird mit dem Probelauf unverschlüsselt gespeichert.",
   "ai-pipeline:trial.section.model": "4 Modell für diesen Lauf",
   "ai-pipeline:trial.section.model.description":
-    "Optional. Leer lassen: der Lauf nutzt das Modell des Prompts, sonst die Standard-Modelle. Ist die Modellwahl gesperrt, lehnt der Lauf eine Auswahl ab.",
+    "Optional. Leer lassen: der Lauf nutzt das Modell des Prompts, sonst die Standard-Modelle. Plattform-Verbindungen lehnt der Lauf ab, dort bestimmt der Betreiber das Modell. Ist die Modellwahl gesperrt, lehnt er jede Auswahl ab.",
   "ai-pipeline:trial.section.input": "Eingabe",
   "ai-pipeline:trial.section.compare": "Dieser Lauf und Erwartung",
   "ai-pipeline:trial.submit": "Probelauf starten",
@@ -734,7 +734,8 @@ export const aiDe: Readonly<Record<string, string>> = {
   "template-record-preview.search": "Datensatz suchen",
   "template-record-preview.unmapped":
     "Für diese Vorlage ist keine Datenart hinterlegt, deshalb gibt es keine echten Datensätze zur Auswahl.",
-  "template-record-preview.empty": "Keine passenden Datensätze gefunden.",
+  "template-record-preview.empty":
+    "Keine passenden Datensätze gefunden. Die Suche prüft nur die 200 neuesten.",
   "template-record-preview.loading": "Datensätze werden geladen …",
   "template-record-preview.loadFailed": "Die Datensätze konnten nicht geladen werden.",
   "template-record-preview.previewFailed":

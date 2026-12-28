@@ -19,6 +19,7 @@ bun add @cosmicdrift/kumiko-ai-provider-openai-compat
 - `createOpenAICompatProvider`, `createOpenAICompatTranscribeProvider`, `createOpenAICompatSpeechProvider`: providers usable without the feature.
 - `listOpenAiStyleModels`: model catalog listing.
 - `modelProfileEntity`: per-model capability profile.
+- `aiProviderOpenAICompatTenantDataFeature`: erases a destroyed tenant's model profiles; mount it together with `tenant-lifecycle`.
 
 ## Usage
 

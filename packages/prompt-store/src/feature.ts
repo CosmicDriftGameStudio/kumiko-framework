@@ -27,6 +27,7 @@ import {
   type ModelSettings,
   mayChangeModelSettings,
   modelSettingsSchema,
+  warnIfTenantDestroyIsUncovered,
 } from "@cosmicdrift/kumiko-ai-foundation";
 import { TenantQueries } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
@@ -40,8 +41,6 @@ import {
 import {
   type AccessRule,
   createSelectField,
-  defineEntityDetailHandler,
-  defineEntityListHandler,
   defineFeature,
   defineQueryHandler,
   defineWriteHandler,
@@ -58,6 +57,7 @@ import {
   PROMPT_ADMIN_EDIT_SCREEN_ID,
   PROMPT_ADMIN_SCREEN_ID,
   PROMPT_MODEL_SETTINGS_SECTION_ID,
+  PROMPT_STORE_TENANT_DATA_FEATURE_NAME,
   PROMPT_TEMPLATE_EXTENSION,
   PROMPT_TEMPLATE_VERSION_ENTITY,
   PromptStoreHandlers,
@@ -601,7 +601,7 @@ const keysQuery = defineQueryHandler({
     const storedLatest = await selectMany<PromptKeyRow>(
       ctx.db,
       table,
-      {},
+      { tenantId: ctx.user.tenantId },
       {
         fields: ["promptKey", "revision", "note", "authorId"],
         distinctOn: ["promptKey"],
@@ -818,6 +818,14 @@ export function createPromptStoreFeature(
     );
     r.requires({ features: ["tenant"] });
     r.requires({ features: ["ai-foundation"] });
+    r.bootCheck(({ features }) =>
+      warnIfTenantDestroyIsUncovered(features, {
+        featureName: "prompt-store",
+        tenantDataFeatureName: PROMPT_STORE_TENANT_DATA_FEATURE_NAME,
+        tenantDataExport: "promptStoreTenantDataFeature",
+        leftBehind: "prompt revisions, notes and author ids",
+      }),
+    );
 
     r.extendsRegistrar(PROMPT_TEMPLATE_EXTENSION, { onRegister: () => {} });
 
@@ -825,21 +833,6 @@ export function createPromptStoreFeature(
     r.writeHandler({ ...editHandler, access });
     r.writeHandler({ ...revertHandler, access });
 
-    // generic entity handlers stay registered: keysQuery/revisionsQuery shape responses admin-only
-    r.queryHandler(
-      defineEntityListHandler(PROMPT_TEMPLATE_VERSION_ENTITY, promptTemplateVersionEntity, {
-        access,
-        description:
-          "Lists the tenant's stored prompt template revisions as raw rows (prompt key, revision, content, note, author id); keys and revisions give the admin-shaped views.",
-      }),
-    );
-    r.queryHandler(
-      defineEntityDetailHandler(PROMPT_TEMPLATE_VERSION_ENTITY, promptTemplateVersionEntity, {
-        access,
-        description:
-          "Returns one stored prompt template revision by id as a raw row, including its content.",
-      }),
-    );
     r.queryHandler({ ...keysQuery, access });
     r.queryHandler({ ...revisionsQuery, access });
     r.queryHandler({ ...detailQuery, access });

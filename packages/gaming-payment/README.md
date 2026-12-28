@@ -36,6 +36,8 @@ await verifyApplePurchaseById(apple, transactionId, productId, "consumable");
 
 // Check a purchase at Google, book it, then confirm it (Google refunds it after 3 days otherwise).
 const checked = await verifyGooglePurchase(google, acceptSandbox, purchaseToken, productId);
+if (!checked.ok) return refuse(checked.reason);
+await book(checked.purchase); // yours: once per purchase.storeKey; throw if it fails
 await google.consumeProduct(productId, purchaseToken); // durable: google.acknowledgeProduct
 ```
 

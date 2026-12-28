@@ -5,6 +5,7 @@ import {
   type RowAction,
   type SelectOptionTone,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { Fragment, type ReactNode } from "react";
 import { cardTitleOptions } from "../components/card-title-options.ts";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
@@ -13,6 +14,7 @@ import { dueLabel } from "../headless/format/day-label.ts";
 import { telHref } from "../headless/format/phone.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
+import { shownText } from "../headless/shown-text.ts";
 import type { BannerProps } from "../primitives.tsx";
 import { serverNowMs } from "../server-clock.ts";
 import { InsetContainer } from "./inset-container.tsx";
@@ -179,7 +181,8 @@ export function renderDetailBreadcrumb(model: DetailGuidanceModel): ReactNode {
       item.entity !== undefined && item.id !== undefined
         ? model.resolveReference(item.entity, item.id)
         : undefined;
-    return { label: item.label, ...(link !== undefined && { link }) };
+    const label = shownText(model.effectiveTranslate, item.label);
+    return { label, ...(link !== undefined && { link }) };
   });
   const { RecordBreadcrumb } = model.primitives;
   const ariaLabel = model.effectiveTranslate("kumiko.detail.breadcrumb");
@@ -196,10 +199,10 @@ export function renderDetailSummary(model: DetailGuidanceModel): ReactNode {
   if (spec === undefined || !isShownOnTab(spec.showOnTabs, model.activeSection?.id)) {
     return undefined;
   }
-  const text = model.record[spec.field];
-  if (typeof text !== "string" || text === "") return undefined;
-  const narrowRaw = spec.narrowField !== undefined ? model.record[spec.narrowField] : undefined;
-  const narrowText = typeof narrowRaw === "string" && narrowRaw !== "" ? narrowRaw : undefined;
+  const text = filledText(model.record[spec.field]);
+  if (text === undefined) return undefined;
+  const narrowText =
+    spec.narrowField === undefined ? undefined : filledText(model.record[spec.narrowField]);
   const toneRaw = spec.toneField !== undefined ? model.record[spec.toneField] : undefined;
   const tone = readTone(toneRaw);
   const { RecordSummary } = model.primitives;
@@ -232,8 +235,8 @@ function renderBanner(model: DetailGuidanceModel, className: string): ReactNode 
       })}
       {...(notice.busy === true && { busy: true })}
       title={serverText(t, notice.title, notice.i18nKey, notice.params)}
-      {...(notice.narrowTitle !== undefined && { narrowTitle: notice.narrowTitle })}
-      {...(notice.narrowText !== undefined && { narrowText: notice.narrowText })}
+      {...(notice.narrowTitle !== undefined && { narrowTitle: shownText(t, notice.narrowTitle) })}
+      {...(notice.narrowText !== undefined && { narrowText: shownText(t, notice.narrowText) })}
       {...(spec.layout !== "stacked" && { inline: true })}
       {...(actions !== undefined && { actions })}
       testId="kumiko-screen-projection-detail-banner"
@@ -251,19 +254,21 @@ function buildStepItem(
   step: ReturnType<typeof readSteps>[number],
 ) {
   const [mainAction, ...otherActions] = resolveItemActions(model, spec.actions, step);
+  const shown = (text: string) => shownText(model.effectiveTranslate, text);
   return {
     id: step.id,
     title: serverText(model.effectiveTranslate, step.title, step.i18nKey, step.params),
-    ...(step.narrowTitle !== undefined && { narrowTitle: step.narrowTitle }),
+    ...(step.narrowTitle !== undefined && { narrowTitle: shown(step.narrowTitle) }),
     ...(step.detail !== undefined && {
       detail: serverText(model.effectiveTranslate, step.detail, step.detailI18nKey, step.params),
     }),
-    ...(step.narrowDetail !== undefined && { narrowDetail: step.narrowDetail }),
+    ...(step.narrowDetail !== undefined && { narrowDetail: shown(step.narrowDetail) }),
     ...(step.tone !== undefined && { tone: step.tone }),
     ...(step.done !== undefined && { done: step.done }),
-    ...(step.why !== undefined && { reason: step.why }),
+    ...(step.why !== undefined && { reason: shown(step.why) }),
     ...(step.why !== undefined && step.whyOpen === true && { reasonOpen: true as const }),
-    ...(step.why !== undefined && step.whyTitle !== undefined && { reasonTitle: step.whyTitle }),
+    ...(step.why !== undefined &&
+      step.whyTitle !== undefined && { reasonTitle: shown(step.whyTitle) }),
     ...(mainAction !== undefined && {
       actions: renderActionButtons(model, [mainAction], spec.actions),
     }),
@@ -302,8 +307,8 @@ function renderSteps(model: DetailGuidanceModel, inTab = false): ReactNode {
   const { effectiveTranslate: t, record } = model;
   const steps = readSteps(record[spec.field]);
   const title = t(spec.title ?? "kumiko.detail.steps.title");
-  const subtitleRaw = spec.subtitleField !== undefined ? record[spec.subtitleField] : undefined;
-  const subtitle = typeof subtitleRaw === "string" && subtitleRaw !== "" ? subtitleRaw : undefined;
+  const subtitle =
+    spec.subtitleField === undefined ? undefined : filledText(record[spec.subtitleField]);
   const emptyLabel = t(spec.emptyLabel ?? "kumiko.detail.steps.empty");
   const items = steps.map((step) => buildStepItem(model, spec, step));
   const { RecordSteps } = model.primitives;
@@ -365,7 +370,7 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
         key={testId}
         {...(stacked && { className: "lg:flex-1" })}
         slots={{
-          title: chain.title,
+          title: shownText(t, chain.title),
           ...(stacked && {
             subtitle: t("kumiko.detail.progress.step-of", {
               current: currentIndex + 1,
@@ -406,7 +411,10 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
 
 function filledText(value: unknown): string | undefined {
   if (typeof value === "number") return String(value);
-  return typeof value === "string" && value !== "" ? value : undefined;
+  // Erased personal data counts as empty; the raw marker must never be read out as a value.
+  return typeof value === "string" && value !== "" && value !== PII_ERASED_SENTINEL
+    ? value
+    : undefined;
 }
 
 function nextSide(model: NextStepModel, spec: NonNullable<NextStepModel["screen"]["nextStep"]>) {

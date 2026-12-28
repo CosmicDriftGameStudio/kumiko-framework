@@ -65,6 +65,16 @@ describe("actionForm mailto", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
   });
 
+  test("a blocked open button says which field is missing or wrong", () => {
+    showForm(invite, { answers });
+    const form = () => document.body.textContent ?? "";
+    expect(form()).toMatch(/to: Required\./i);
+    typeInto("to", "not-an-address");
+    expect(form()).toMatch(/to: Invalid value\./i);
+    typeInto("to", "a@example.org");
+    expect(form()).toMatch(/subject: Required\./i);
+  });
+
   test("shows the line below the form that leads to another screen", () => {
     showForm(invite, { answers });
     expect(screen.getByTestId("action-form-link").textContent).toBe("Have a list?Import it");

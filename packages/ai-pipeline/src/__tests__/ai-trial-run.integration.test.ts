@@ -1,8 +1,8 @@
 // AI trial run: start-dry-run runs a step against a golden over real HTTP and keeps the result.
-// Under an app-wide AI lock only a SystemAdmin may override the model; the platform tier
-// allow-list applies to the override; a step's promptKey may depend on the request locale.
+// Under an app-wide AI lock only a SystemAdmin may override the model; a platform connection
+// cannot be chosen as override; a step's promptKey may depend on the request locale.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   createAiFoundationFeature,
@@ -127,8 +127,6 @@ const localizedStep = trialStep(
   ({ locale }) => `trial-run:${RUN_ID}:localized:${locale}`,
 );
 
-let platformAllowList: readonly string[] | undefined;
-
 const features = composeFeatures(
   [
     createAiPipelineFeature([plainStep, freeTextStep, localizedStep, recordStep], {
@@ -136,7 +134,6 @@ const features = composeFeatures(
     }),
     createAiFoundationFeature({
       tenantConfigurable: false,
-      resolvePlatformModels: () => platformAllowList,
     }),
     promptStoreFeature,
     providerFeature("alpha"),
@@ -200,10 +197,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => stack?.cleanup());
-
-beforeEach(() => {
-  platformAllowList = undefined;
-});
 
 type TrialRunRow = {
   readonly id: string;
@@ -351,7 +344,7 @@ describe("ai-pipeline — KI-Probelauf", () => {
     expect(err.httpStatus).toBe(422);
   });
 
-  test("the platform tier allow-list applies to the operator model a platform override runs on", async () => {
+  test("a platform connection as override is a 422 instead of being silently ignored", async () => {
     const setSystem = (key: string, value: string) =>
       stack.http.writeOk(
         ConfigHandlers.set,
@@ -362,26 +355,14 @@ describe("ai-pipeline — KI-Probelauf", () => {
     await setSystem("ai-foundation:config:text-model", "claude-test");
     try {
       const goldenId = await golden(plainStep, {});
-      // A platform connection named by the override is ignored; the run uses the operator model.
-      const override = {
+      const err = await startErr({
         stepKey: plainStep.stepKey,
         goldenId,
         connectionId: "platform:anthropic",
         model: "claude-test",
-      };
-      // The named model is outside the platform catalog but ignored, so starting is not a 422.
-      platformAllowList = ["claude-test"];
-      await start({ ...override, model: "not-in-the-catalog" });
-
-      platformAllowList = ["some-other-model"];
-      const err = await startErr(override);
-      expect(err.details).toMatchObject({
-        reason: "ai_foundation.model_not_allowed_on_platform_key",
       });
-
-      platformAllowList = ["claude-test"];
-      const { id } = await start(override);
-      expect((await detail(id)).output.providerId).toBe("anthropic");
+      expect(err.httpStatus).toBe(422);
+      expect(err.details).toMatchObject({ reason: "ai_pipeline.platform_connection_override" });
     } finally {
       await setSystem("ai-foundation:config:text-connection", "");
       await setSystem("ai-foundation:config:text-model", "");

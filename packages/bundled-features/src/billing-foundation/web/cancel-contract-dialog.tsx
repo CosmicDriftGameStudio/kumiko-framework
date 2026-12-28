@@ -72,9 +72,13 @@ export function CancelContractDialog({
 
   const reasonMissing = mode === "extraordinary" && reason.trim().length === 0;
 
-  // A started reason survives closing; the ordinary cancellation is preselected again.
+  // A started reason survives closing; the ordinary cancellation is preselected again and a
+  // receipt already read does not come back.
   function changeOpen(next: boolean): void {
-    if (!next) setMode("ordinary");
+    if (!next) {
+      setMode("ordinary");
+      setReceipt(null);
+    }
     onOpenChange(next);
   }
 

@@ -64,6 +64,21 @@ describe("PlanGate", () => {
     expect(navigate).toHaveBeenCalledWith({ screenId: "billing-plans" });
   });
 
+  test("names how many months a longer interval covers", () => {
+    offer = {
+      ...offer,
+      plans: [
+        {
+          tier: "pro",
+          labelKey: "plan.pro",
+          price: { unitAmount: 900, currency: "eur", interval: "month", intervalCount: 3 },
+        },
+      ],
+    };
+    renderGate();
+    expect(columnText("required")).toContain("|3");
+  });
+
   test("tells someone who may not buy who can, without a button", () => {
     offer = { ...offer, canPurchase: false };
     renderGate();

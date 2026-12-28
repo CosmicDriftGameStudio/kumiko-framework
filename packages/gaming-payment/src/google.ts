@@ -40,13 +40,20 @@ const UNKNOWN_TOKEN_STATUS: ReadonlySet<number> = new Set([400, 404, 410, 413, 4
 const ACKNOWLEDGEMENT_PENDING = "ACKNOWLEDGEMENT_STATE_PENDING";
 
 export function googlePlayApi(packageName: string, serviceAccountJson: string): GooglePlayApi {
+  const credentials = credentialsSchema.safeParse(parseJsonSafe<unknown>(serviceAccountJson, null));
+  // The value holds a private key, so the message names only the setting.
+  if (!credentials.success) {
+    throw new Error(
+      "googlePlayApi: serviceAccountJson is not the JSON of a service account key with client_email and private_key",
+    );
+  }
   let built: androidpublisher_v3.Androidpublisher | undefined;
   const purchases = () => {
     built ??= androidpublisher({
       version: "v3",
       // The client only accepts GoogleAuth from its own google-auth-library copy.
       auth: new auth.GoogleAuth({
-        credentials: credentialsSchema.parse(parseJsonSafe<unknown>(serviceAccountJson, null)),
+        credentials: credentials.data,
         scopes: [PUBLISHER_SCOPE],
       }),
     });

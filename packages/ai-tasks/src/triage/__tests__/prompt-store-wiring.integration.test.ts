@@ -1,6 +1,6 @@
 // ai-triage × prompt-store wiring (full-stack): proves the triage queryHandler
 // resolves its system-prompt from the prompt-store's active revision, falling
-// back to the config-key/code default when the store has none. Real Postgres +
+// back to the code default when the store has none. Real Postgres +
 // Redis, real dispatcher, MockProvider via the ai-foundation extension-point;
 // we assert what reached the provider (mockProvider.requests).
 
@@ -193,20 +193,18 @@ describe("ai-triage resolves its system-prompt from prompt-store", () => {
   });
 });
 
-test("no store revision but a tenant config value → config wins over the code default", async () => {
-  const user = admin(913);
-  await selectMockProvider(user);
-  await stack.http.writeOk(
-    ConfigHandlers.set,
-    { key: "ai-triage:config:triage-system-prompt", value: "CONFIG-TUNED TRIAGE PROMPT" },
-    user,
-  );
-  scriptTriage();
+describe("ai-triage registers its prompt", () => {
+  test("the system prompt is listed for editing before any revision exists", async () => {
+    const user = admin(913);
 
-  await stack.http.queryOk(AI_TRIAGE.qualifiedName, TRIAGE_INPUT, user);
+    const { rows } = await stack.http.queryOk<{
+      rows: readonly { promptKey: string; revision: number }[];
+    }>("prompt-store:query:keys", {}, user);
 
-  expect(mockProvider.requests).toHaveLength(1);
-  expect(mockProvider.requests[0]?.cacheable[0]?.content).toBe("CONFIG-TUNED TRIAGE PROMPT");
+    expect(rows).toContainEqual(
+      expect.objectContaining({ promptKey: "ai-triage:system", revision: 0 }),
+    );
+  });
 });
 
 describe("ai-triage applies the model settings of its prompt revision", () => {

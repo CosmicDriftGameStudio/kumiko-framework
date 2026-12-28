@@ -39,6 +39,7 @@ type Session = {
   ready: boolean;
   stopping: boolean;
   done: boolean;
+  partialText: string;
 };
 
 function isLiveCaptureSupported(): boolean {
@@ -74,7 +75,7 @@ function releaseAudio(session: Session): void {
  * `useVoiceRecorder`: the transcript goes to `onTranscript`, a turn is never sent from here.
  */
 export function useLiveTranscription(
-  onTranscript: (text: string) => void,
+  onTranscript: (text: string, options?: { readonly interrupted: boolean }) => void,
   language?: string,
 ): LiveTranscriptionState {
   const [recording, setRecording] = useState(false);
@@ -101,7 +102,7 @@ export function useLiveTranscription(
   }, []);
 
   const end = useCallback(
-    (session: Session, outcome: "delivered" | "dropped" | "failed") => {
+    (session: Session, outcome: "delivered" | "cancelled" | "failed" | "quota") => {
       // skip: already ended (final and socket close race)
       if (session.done) return;
       session.done = true;
@@ -110,6 +111,10 @@ export function useLiveTranscription(
       session.socket.close();
       resetUi();
       if (outcome === "failed") setFailed(true);
+      // Only the user's cancel drops words already recognised; a broken connection or spent quota keeps them.
+      if ((outcome === "failed" || outcome === "quota") && session.partialText.trim() !== "") {
+        onTranscriptRef.current(session.partialText, { interrupted: true });
+      }
     },
     [resetUi],
   );
@@ -169,6 +174,7 @@ export function useLiveTranscription(
         ready: false,
         stopping: false,
         done: false,
+        partialText: "",
       };
       sessionRef.current = session;
       openingRef.current = false;
@@ -202,7 +208,7 @@ export function useLiveTranscription(
         if (event.type === "ready") {
           if (endRequestedRef.current) {
             // skip: released before the socket was ready, nothing was said
-            end(session, "dropped");
+            end(session, "cancelled");
             // skip: released before the socket was ready, nothing was said
             return;
           }
@@ -210,15 +216,16 @@ export function useLiveTranscription(
           setStream(media ?? null);
           setRecording(true);
         } else if (event.type === "partial") {
+          session.partialText = event.text;
           setPartialText(event.text);
         } else if (event.type === "final") {
           if (event.reason !== undefined) setEndedBy(event.reason);
           end(session, "delivered");
           onTranscriptRef.current(event.text);
         } else if (event.reason === TRANSCRIPTION_QUOTA_EXHAUSTED_REASON) {
-          // "dropped", not "failed": the recorder fallback would hit the same used-up budget.
+          // "quota", not "failed": the recorder fallback would hit the same used-up budget.
           setQuotaExhausted(true);
-          end(session, "dropped");
+          end(session, "quota");
         } else {
           end(session, "failed");
         }
@@ -260,7 +267,7 @@ export function useLiveTranscription(
 
   const cancel = useCallback(() => {
     const session = sessionRef.current;
-    if (session) end(session, "dropped");
+    if (session) end(session, "cancelled");
     else if (openingRef.current) endRequestedRef.current = true;
   }, [end]);
 

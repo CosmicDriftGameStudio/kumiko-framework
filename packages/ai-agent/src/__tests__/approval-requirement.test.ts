@@ -61,15 +61,19 @@ describe("isAlwaysApprovable", () => {
   const table = (descriptor: ToolDispatchDescriptor) => new Map([["adjust", descriptor]]);
 
   test("only edit mode offers it, because no other mode applies the saved rule", () => {
-    expect(isAlwaysApprovable("edit", [call], table(serverWrite("mid")))).toBe(true);
-    expect(isAlwaysApprovable("approval", [call], table(serverWrite("mid")))).toBe(false);
+    expect(isAlwaysApprovable("edit", [call], table(serverWrite("mid")), undefined)).toBe(true);
+    expect(isAlwaysApprovable("approval", [call], table(serverWrite("mid")), undefined)).toBe(
+      false,
+    );
   });
 
   test("outbound, high-risk and consequence calls never offer it", () => {
-    expect(isAlwaysApprovable("edit", [call], table(serverWrite("mid", "outbound")))).toBe(false);
-    expect(isAlwaysApprovable("edit", [call], table(serverWrite("high")))).toBe(false);
+    expect(
+      isAlwaysApprovable("edit", [call], table(serverWrite("mid", "outbound")), undefined),
+    ).toBe(false);
+    expect(isAlwaysApprovable("edit", [call], table(serverWrite("high")), undefined)).toBe(false);
     const paid = { ...call, consequence: { kinds: ["costs"], text: "Costs money." } } as const;
-    expect(isAlwaysApprovable("edit", [paid], table(serverWrite("mid")))).toBe(false);
+    expect(isAlwaysApprovable("edit", [paid], table(serverWrite("mid")), undefined)).toBe(false);
   });
 
   test("a step that needs no approval does not hide it, an unknown tool does", () => {
@@ -78,7 +82,14 @@ describe("isAlwaysApprovable", () => {
       ["adjust", serverWrite("mid")],
       ["navigate", { kind: "client", op: "ask_user" }],
     ]);
-    expect(isAlwaysApprovable("edit", [call, openRecord], withClientTool)).toBe(true);
-    expect(isAlwaysApprovable("edit", [call, openRecord], table(serverWrite("mid")))).toBe(false);
+    expect(isAlwaysApprovable("edit", [call, openRecord], withClientTool, undefined)).toBe(true);
+    expect(
+      isAlwaysApprovable("edit", [call, openRecord], table(serverWrite("mid")), undefined),
+    ).toBe(false);
+  });
+
+  test("a call carrying an attachment label never offers it", () => {
+    const labelled = () => true;
+    expect(isAlwaysApprovable("edit", [call], table(serverWrite("mid")), labelled)).toBe(false);
   });
 });

@@ -9,7 +9,9 @@ import {
   type ProviderRoute,
   withoutTrailingSlashes,
 } from "@cosmicdrift/kumiko-ai-foundation";
+import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
+import { readTextCapped } from "./response-cap.ts";
 
 const listedModelSchema = z.looseObject({
   id: z.string().min(1),
@@ -58,7 +60,8 @@ async function fetchListing(
     headers: route.apiKey ? { Authorization: `Bearer ${route.apiKey}` } : {},
   });
   if (!response.ok) throw new ModelListingHttpError(response.status);
-  return parseModelListing(await response.json());
+  const listing = await readTextCapped(response, "model listing");
+  return parseModelListing(parseJsonOrThrow<unknown>(listing, "model listing"));
 }
 
 function reportsModalities(models: readonly CatalogModelRecord[]): boolean {

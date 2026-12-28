@@ -385,16 +385,15 @@ export function writeStatusOf(
 
 // An own choice under a fixed default never applied; what was in force then is the value to restore.
 function previousModeOf(state: SettingsChannelState): RequestedMode {
-  const { hasOwnChoice, own, locked, teamDefault, effective, partlyOn } = state;
-  // One write cannot restore a mix; off is the side that sends nothing the person had switched off.
-  if (partlyOn === true) return "never";
+  const { hasOwnChoice, own, locked, teamDefault, effective } = state;
   if (!hasOwnChoice) return FOLLOW_DEFAULT;
   if (own === null) return effective;
   const isBelowFixedDefault = locked && teamDefault !== null && isWeaker(own, teamDefault);
   return isBelowFixedDefault ? effective : own;
 }
 
-/** Groups workspaces by the value they had before, so an undo is one write per distinct value. */
+/** Groups workspaces by the value they had before, so an undo is one write per distinct value.
+ *  Empty when one of them was partly on: no single write restores a mix, so there is no undo. */
 export function groupByPreviousMode(
   entries: readonly CellEntry[],
   only: ReadonlySet<string>,
@@ -402,6 +401,7 @@ export function groupByPreviousMode(
   const groups = new Map<RequestedMode, string[]>();
   for (const { tenant, state } of entries) {
     if (!only.has(tenant.tenantId)) continue;
+    if (state.partlyOn === true) return new Map();
     const previous = previousModeOf(state);
     groups.set(previous, [...(groups.get(previous) ?? []), tenant.tenantId]);
   }

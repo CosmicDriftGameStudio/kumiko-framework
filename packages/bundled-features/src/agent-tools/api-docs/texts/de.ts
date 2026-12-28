@@ -38,7 +38,7 @@ export const deApiDocsTexts = {
       "Die Antwort enthält `rows` und `nextCursor`. Für die nächste Seite sendest du `nextCursor` als `cursor`. Auf der letzten Seite ist `nextCursor` `null`.",
     "overview.batch.heading": "Batches",
     "overview.batch.body":
-      "`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des gescheiterten Aufrufs ab 0 gezählt.",
+      "`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des gescheiterten Aufrufs ab 0 gezählt. `POST /api/query-batch` nimmt `queries`, eine Liste von 1 bis 50 Leseaufrufen `{ type, payload }`. Die Antwort enthält `results` in derselben Reihenfolge, jeweils mit `data` oder `error`.",
     "overview.retry.heading": "Sicher wiederholen",
     "overview.retry.body":
       "Sende bei Schreib- und Batch-Aufrufen eine `requestId` mit, eine beliebige Zeichenfolge, die pro Änderung eindeutig ist. Reißt die Verbindung ab, sende denselben Aufruf mit derselben `requestId` innerhalb von {seconds} Sekunden erneut: Du bekommst das erste Ergebnis und die Änderung läuft nicht doppelt.",
@@ -188,7 +188,8 @@ export const deApiDocsTexts = {
     filter: "Ein Feldfilter mit `field`, `op` und `value`. `op` ist einer von {ops}.",
     filters: "Mehrere Feldfilter, je mit `field`, `op` und `value`. `op` ist einer von {ops}.",
     namedFilter: "Name eines Filters, den die App mitbringt.",
-    aggregate: "Liefert Summen, Durchschnitte oder Anzahlen statt einzelner Zeilen.",
+    aggregate:
+      "Liefert Summen, Durchschnitte oder Anzahlen statt einzelner Zeilen. `measures` ist eine Liste von bis zu 20 `{ field, kind }`, `kind` ist `sum`, `avg`, `count`, `min` oder `max`. `groupBy` ist optional und nennt das Feld, nach dem gruppiert wird.",
     fields:
       "Nur diese gespeicherten Felder liefern. Die Zeilen enthalten dann `id`, `version` und die genannten Felder; berechnete Felder fehlen. Ein unbekannter Name scheitert mit `unknown_field`.",
   },

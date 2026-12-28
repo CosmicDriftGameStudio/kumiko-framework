@@ -9,6 +9,7 @@ import * as jose from "jose";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
 import { userSessionTable } from "../schema/user-session.ts";
+import { createSessionCallbacks } from "../session-callbacks.ts";
 import { type Member, PASSWORD, sessionsSuite, TENANT } from "./test-helpers.ts";
 
 // A native client signs in once, trades its fresh JWT for a device secret and from then on gets new
@@ -224,6 +225,20 @@ describe("renew session", () => {
     expect(limited.status).toBe(429);
     expect(limited.body.token).toBeUndefined();
   });
+});
+
+test("the instant a session expires is already over, for its token and its secret", async () => {
+  const { userId, sid, deviceSecret } = await signInWithDevice();
+  const { expiresAt } = await sessionRow(sid);
+  const outcomesAt = async (now: Temporal.Instant) => {
+    const callbacks = createSessionCallbacks({ db: stack.db, clock: { now: () => now } });
+    const checked = await callbacks.sessionChecker(sid, userId);
+    const renewed = await callbacks.sessionRenewer({ sessionId: sid, deviceSecret });
+    return [typeof checked === "string" ? checked : checked.status, renewed.kind];
+  };
+  const lastInstant = Temporal.Instant.fromEpochMilliseconds(expiresAt.epochMilliseconds);
+  expect(await outcomesAt(lastInstant)).toEqual(["expired", "invalid"]);
+  expect(await outcomesAt(lastInstant.subtract({ milliseconds: 1 }))).toEqual(["live", "renewed"]);
 });
 
 describe("the secret is refused after", () => {

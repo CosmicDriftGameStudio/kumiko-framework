@@ -315,7 +315,7 @@ export const aiFr: Readonly<Record<string, string>> = {
     "Comme en production utilise le prompt en vigueur. Variante personnelle essaie un autre prompt sans l'enregistrer. N'indiquez aucune donnée personnelle dans le prompt : il est stocké non chiffré avec l'essai.",
   "ai-pipeline:trial.section.model": "4 Modèle pour cet essai",
   "ai-pipeline:trial.section.model.description":
-    "Facultatif. Laissez vide : l'essai utilise le modèle du prompt, sinon les modèles standard. Si le choix du modèle est verrouillé, l'essai refuse une sélection.",
+    "Facultatif. Laissez vide : l'essai utilise le modèle du prompt, sinon les modèles standard. L'essai refuse les connexions de la plateforme, car c'est l'exploitant qui y définit le modèle. Si le choix du modèle est verrouillé, il refuse toute sélection.",
   "ai-pipeline:trial.section.input": "Entrée",
   "ai-pipeline:trial.section.compare": "Cet essai et l'attente",
   "ai-pipeline:trial.submit": "Lancer l'essai",
@@ -749,7 +749,8 @@ export const aiFr: Readonly<Record<string, string>> = {
   "template-record-preview.search": "Rechercher des enregistrements",
   "template-record-preview.unmapped":
     "Aucun type de données n'est attribué à ce modèle ; il n'y a donc aucun enregistrement réel à choisir.",
-  "template-record-preview.empty": "Aucun enregistrement correspondant.",
+  "template-record-preview.empty":
+    "Aucun enregistrement correspondant. La recherche ne porte que sur les 200 plus récents.",
   "template-record-preview.loading": "Chargement des enregistrements …",
   "template-record-preview.loadFailed": "Impossible de charger les enregistrements.",
   "template-record-preview.previewFailed": "Impossible de créer un aperçu avec cet enregistrement.",

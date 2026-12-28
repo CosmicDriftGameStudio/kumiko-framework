@@ -56,7 +56,13 @@ export function PlanGate({
   const price = required.price;
   const interval = price ? intervalKey(price) : undefined;
   const priceText = price
-    ? [formatMoney(price.unitAmount, price.currency, { locale }), interval && t(interval)]
+    ? [
+        formatMoney(price.unitAmount, price.currency, { locale }),
+        interval &&
+          t(interval, {
+            count: new Intl.NumberFormat(locale).format(price.intervalCount ?? 1),
+          }),
+      ]
         .filter(Boolean)
         .join(" ")
     : null;

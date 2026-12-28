@@ -256,9 +256,11 @@ describe("settings are checked at server start", () => {
     expect(start({ revocation: () => ({ ...signingKey, privateKey: undefined }) })).toThrow(
       "lacks privateKey",
     );
-    expect(start({ revocation: { ...signingKey, privateKey: "no key here" } })).toThrow(
-      "lacks privateKey",
-    );
+    const cutOff = `${signingKey.privateKey.slice(0, 60)}\n-----END PRIVATE KEY-----`;
+    const onOneLine = signingKey.privateKey.replaceAll("\n", "\\n");
+    for (const privateKey of ["no key here", cutOff, onOneLine]) {
+      expect(start({ revocation: { ...signingKey, privateKey } })).toThrow("lacks privateKey (");
+    }
   });
 
   test("starts when the app turns revocation off with a reason, or has Apple off", () => {

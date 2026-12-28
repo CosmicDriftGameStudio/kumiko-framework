@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T11:54:39.560Z",
+  "generatedAt": "2026-12-28T16:42:59.483Z",
   "tables": [
     {
       "tableName": "ai_agent_attachments",
@@ -855,9 +855,16 @@
           "columns": ["connection_id"]
         },
         {
-          "name": "ai_openai_compat_model_profiles_tenant_modality_model_uniq",
+          "name": "ai_openai_compat_model_profiles_connection_model_uniq",
+          "columns": ["tenant_id", "modality", "model", "connection_id"],
+          "unique": true,
+          "whereSql": "\"connection_id\" IS NOT NULL"
+        },
+        {
+          "name": "ai_openai_compat_model_profiles_tenant_wide_model_uniq",
           "columns": ["tenant_id", "modality", "model"],
-          "unique": true
+          "unique": true,
+          "whereSql": "\"connection_id\" IS NULL"
         }
       ],
       "source": "managed",
@@ -1188,7 +1195,7 @@
         }
       ],
       "source": "managed",
-      "piiSubjectFields": ["input", "output", "expectedOutput"],
+      "piiSubjectFields": ["exampleLabel", "input", "output", "expectedOutput"],
       "entityEventVersion": 1
     },
     {

@@ -36,7 +36,7 @@ export const esApiDocsTexts = {
       "La respuesta contiene `rows` y `nextCursor`. Para la página siguiente envía `nextCursor` como `cursor`. En la última página `nextCursor` es `null`.",
     "overview.batch.heading": "Lotes",
     "overview.batch.body":
-      "`POST /api/batch` recibe `commands`, una lista de llamadas de escritura `{ type, payload }`. Se ejecutan en una transacción: si una falla, ninguna surte efecto. La respuesta tiene entonces `isSuccess: false`, el `error` y `failedIndex`, la posición de la llamada fallida contada desde 0.",
+      "`POST /api/batch` recibe `commands`, una lista de llamadas de escritura `{ type, payload }`. Se ejecutan en una transacción: si una falla, ninguna surte efecto. La respuesta tiene entonces `isSuccess: false`, el `error` y `failedIndex`, la posición de la llamada fallida contada desde 0. `POST /api/query-batch` recibe `queries`, una lista de 1 a 50 llamadas de lectura `{ type, payload }`. La respuesta contiene `results` en el mismo orden, cada uno con `data` o `error`.",
     "overview.retry.heading": "Reintentos seguros",
     "overview.retry.body":
       "Envía un `requestId` en las llamadas de escritura y de lote, cualquier cadena única por cambio. Si se corta la conexión, vuelve a enviar la misma llamada con el mismo `requestId` en {seconds} segundos: recibes el primer resultado y el cambio no se ejecuta dos veces.",
@@ -184,7 +184,8 @@ export const esApiDocsTexts = {
     filter: "Un filtro de campo con `field`, `op` y `value`. `op` es uno de {ops}.",
     filters: "Varios filtros de campo, cada uno con `field`, `op` y `value`. `op` es uno de {ops}.",
     namedFilter: "Nombre de un filtro que trae la aplicación.",
-    aggregate: "Devuelve sumas, medias o recuentos en lugar de filas.",
+    aggregate:
+      "Devuelve sumas, medias o recuentos en lugar de filas. `measures` es una lista de hasta 20 `{ field, kind }`, donde `kind` es `sum`, `avg`, `count`, `min` o `max`. `groupBy` es opcional e indica el campo por el que se agrupa.",
     fields:
       "Devuelve solo estos campos almacenados. Las filas contienen entonces `id`, `version` y los campos indicados; faltan los campos calculados. Un nombre desconocido falla con `unknown_field`.",
   },

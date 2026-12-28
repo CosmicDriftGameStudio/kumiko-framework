@@ -3240,9 +3240,44 @@ describe("ticket:reply", () => {
       turns.find((t) => t.payload.kind === "proposal"),
       "proposal",
     );
-    const preview = JSON.stringify(proposal?.calls[0]);
-    expect(preview).toContain("Email to customer@example.com");
-    expect(preview).not.toContain("Email to attacker@example.net");
+    // Only the preview: the raw input of the call always carries what the model passed.
+    const preview = JSON.stringify(proposal?.calls[0]?.preview?.rows);
+    expect(preview).toContain("customer@example.com");
+    expect(preview).not.toContain("attacker@example.net");
+  });
+
+  test("a long address can be approved, on a card in the approver's language", async () => {
+    const TENANT = 74006;
+    const user = { ...admin(TENANT), locale: "de" };
+    await selectMockProvider(user);
+    const customerEmail = `${"a".repeat(64)}@${"b".repeat(40)}.example.com`;
+    const created = await stack.http.writeOk<{ id: string }>(
+      TICKET_CREATE_QN,
+      { number: "T-2", subject: "Long address", customerEmail },
+      user,
+    );
+    mockFor(TENANT).scriptToolCall(toolNameForQn(TICKET_REPLY_QN), {
+      id: created.id,
+      message: "On it.",
+      locale: "en",
+    });
+
+    const turns = await streamTurns(user, {
+      conversationId: randomUUID(),
+      prompt: "Reply to this ticket",
+      context: { workspaceId: "ws-1", locale: "de", recordId: created.id },
+    });
+
+    const call = payloadOf(
+      turns.find((t) => t.payload.kind === "proposal"),
+      "proposal",
+    )?.calls[0];
+    expect(call?.title).toBe("Kunden per E-Mail antworten");
+    expect(call?.preview?.rows[0]).toMatchObject({
+      heading: "E-Mail an den Kunden",
+      body: `${customerEmail}\n\nOn it.`,
+    });
+    expect(call?.previewInvalid).toBeUndefined();
   });
 
   test("an `always` rule is refused, so every reply needs a confirmation", async () => {
@@ -4751,7 +4786,7 @@ const tenantEditableTemplates: readonly TenantEditableTemplate[] = [
   ),
 ];
 
-const MAIL_PREVIEW_HEADING = { en: "Email to", de: "E-Mail an" } as const;
+const MAIL_PREVIEW_HEADING = { en: "Email to the customer", de: "E-Mail an den Kunden" } as const;
 const MAIL_STEP_TITLE = {
   en: "Reply to the customer by email",
   de: "Kunden per E-Mail antworten",
@@ -4790,19 +4825,22 @@ export function serviceDeskServerFeatures(
     // would let an `always` rule dispatch a write unattended.
     createAiAgentFeature({
       editEnabled: true,
-      resolveToolCallNotes: async (ctx, _user, call) => {
+      resolveToolCallNotes: async (ctx, user, call) => {
         if (call.handlerQn !== TICKET_REPLY_QN) return undefined;
         const reply = ticketReplyActionSchema.safeParse(call.input);
         if (!reply.success) return undefined;
         const [ticket] = await ctx.db.selectMany(ticketTable, { id: reply.data.id }, { limit: 1 });
         if (!ticket) return undefined;
+        // The card is read by the approver; reply.data.locale only picks the language of the mail.
+        const cardLocale = user.locale?.startsWith("de") ? "de" : "en";
         return {
-          title: MAIL_STEP_TITLE[reply.data.locale],
+          title: MAIL_STEP_TITLE[cardLocale],
           preview: {
             rows: [
               {
-                heading: `${MAIL_PREVIEW_HEADING[reply.data.locale]} ${ticket["customerEmail"]}`,
-                body: reply.data.message,
+                heading: MAIL_PREVIEW_HEADING[cardLocale],
+                // Not in the heading: that allows 80 characters, an address 320.
+                body: `${ticket["customerEmail"]}\n\n${reply.data.message}`,
               },
             ],
           },

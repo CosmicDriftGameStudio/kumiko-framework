@@ -117,6 +117,17 @@ describe("forget-subject for one record", () => {
 
     expect(await rowCount("support-note", id)).toBe(0);
   });
+
+  test("forgetting a user keeps the key of a row they took over unless the app opted in", async () => {
+    const owner = userSubject(crypto.randomUUID());
+    const id = await create("slip", { name: "early name" });
+    expect((await suite.update("slip", id, 1, { ownerId: owner.userId })).status).toBe(200);
+
+    await forget(owner);
+    await eraseKeys();
+
+    expect(await keyState(recordSubject("slip", id))).toBe("usable");
+  });
 });
 
 // Without the tenant feature the record check fails open, so refusals need an app that mounts it.

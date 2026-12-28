@@ -4,15 +4,15 @@
 //
 // Thin adapter over the pure `extractStructured` handler, exactly like
 // ai-triage's: resolves the per-tenant provider via ai-foundation and the
-// per-tenant system-prompt via prompt-store/config, then forwards.
+// per-tenant system-prompt via prompt-store, then forwards.
 //
 // queryHandler (read-only LLM-call, no DB mutation) — the consumer decides
 // what to write from the result in a separate action.
 
 import { aiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation";
 import { requestContext } from "@cosmicdrift/kumiko-framework/api";
-import { access, createTenantConfig, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { resolvePromptAndProvider } from "@cosmicdrift/kumiko-prompt-store";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { registerPromptTemplate, resolvePromptAndProvider } from "@cosmicdrift/kumiko-prompt-store";
 import * as z from "zod";
 import { EXTRACT_SYSTEM_DEFAULT, type ExtractResult, extractStructured } from "./handler.ts";
 
@@ -51,21 +51,12 @@ export const extractInput = z.object({
 
 export const aiExtractFeature = defineFeature("ai-extract", (r) => {
   r.describe(
-    "Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies. Domain-agnostic: a rental contract, a receipt and an invoice are the same call with a different schema. The system prompt is editable per-tenant via the prompt-store or a config-key, so operators tune extraction rules without a deploy; the caller re-validates the result against its own schema and decides what to write. The `document` (PDF) path needs a model that accepts PDFs: an Anthropic provider, or an openai-compat model whose profile or listing accepts `application/pdf`; otherwise the call is refused and only the `text` path works. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults.",
+    "Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies. Domain-agnostic: a rental contract, a receipt and an invoice are the same call with a different schema. The system prompt is editable per-tenant via the prompt-store, so operators tune extraction rules without a deploy; the caller re-validates the result against its own schema and decides what to write. The `document` (PDF) path needs a model that accepts PDFs: an Anthropic provider, or an openai-compat model whose profile or listing accepts `application/pdf`; otherwise the call is refused and only the `text` path works. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults.",
   );
   r.requires({ features: [aiFoundationFeature.name] });
-  r.requires({ features: ["config"] });
   r.requires({ features: ["prompt-store"] });
 
-  const promptConfigKey = r.config({
-    keys: {
-      extractSystemPrompt: createTenantConfig("text", {
-        default: EXTRACT_SYSTEM_DEFAULT,
-        write: access.roles("TenantAdmin", "SystemAdmin"),
-        read: access.roles("TenantAdmin", "SystemAdmin"),
-      }),
-    },
-  }).extractSystemPrompt;
+  registerPromptTemplate(r, EXTRACT_PROMPT_KEY, { fallback: EXTRACT_SYSTEM_DEFAULT });
 
   const extractQuery = r.queryHandler({
     name: "extract",
@@ -75,13 +66,12 @@ export const aiExtractFeature = defineFeature("ai-extract", (r) => {
     access: { roles: ["TenantAdmin", "SystemAdmin"] },
     agent: { risk: "mid" },
     handler: async (event, ctx): Promise<ExtractResult> => {
-      const fallback = (await ctx.config?.(promptConfigKey)) ?? EXTRACT_SYSTEM_DEFAULT;
       const {
         content: systemPrompt,
         provider,
         revision,
       } = await resolvePromptAndProvider(ctx, event.user.tenantId, EXTRACT_PROMPT_KEY, {
-        fallback,
+        fallback: EXTRACT_SYSTEM_DEFAULT,
         handlerName: extractQuery.qualifiedName,
         capability: event.payload.document ? "image" : "text",
       });
@@ -99,8 +89,7 @@ export const aiExtractFeature = defineFeature("ai-extract", (r) => {
     },
   });
 
-  return { promptConfigKey, extractQuery };
+  return { extractQuery };
 });
 
 export const AI_EXTRACT = aiExtractFeature.exports.extractQuery;
-export const EXTRACT_SYSTEM_PROMPT_CONFIG = aiExtractFeature.exports.promptConfigKey;

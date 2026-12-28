@@ -4,6 +4,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { EditFieldSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { CurrentUserProvider } from "../../current-user.tsx";
 import { DispatcherProvider, RenderEdit } from "../../index.ts";
+import { noteServerClock, resetServerClock } from "../../server-clock.ts";
 import {
   editScreen,
   entityWith,
@@ -56,6 +57,18 @@ afterEach(() => {
 });
 
 describe("date quick choices", () => {
+  test("the day follows the app clock, not the device clock", async () => {
+    setSystemTime(new Date("2026-01-31T12:00:00Z"));
+    noteServerClock(new Headers({ "x-kumiko-now": "2026-06-10T12:00:00Z" }));
+    try {
+      mountForm({ due: "", note: "" });
+      await click(chip(1));
+      expect(writtenDate()).toBe("Thursday, June 11");
+    } finally {
+      resetServerClock();
+    }
+  });
+
   test("shortly before midnight in Berlin a tap counts from the user's day, across the month end", async () => {
     // 23:50 on March 31 in Berlin, still March 31 in UTC.
     setSystemTime(new Date("2026-03-31T21:50:00Z"));

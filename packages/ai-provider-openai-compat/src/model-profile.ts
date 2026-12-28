@@ -24,6 +24,7 @@ import {
   entityTableFromRegistry,
   type SchemaTable,
   selectMany,
+  sql,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createBooleanField,
@@ -128,11 +129,19 @@ export const modelProfileEntity = createEntity({
     }),
   },
   // The same model id may be profiled once per modality: its capabilities differ per modality.
+  // Two partial indexes because NULL connection ids never collide in a plain unique index.
   indexes: [
+    {
+      columns: ["tenantId", "modality", "model", "connectionId"],
+      unique: true,
+      name: "ai_openai_compat_model_profiles_connection_model_uniq",
+      where: sql`"connection_id" IS NOT NULL`,
+    },
     {
       columns: ["tenantId", "modality", "model"],
       unique: true,
-      name: "ai_openai_compat_model_profiles_tenant_modality_model_uniq",
+      name: "ai_openai_compat_model_profiles_tenant_wide_model_uniq",
+      where: sql`"connection_id" IS NULL`,
     },
   ],
 });

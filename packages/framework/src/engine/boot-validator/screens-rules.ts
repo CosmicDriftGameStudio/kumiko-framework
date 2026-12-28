@@ -27,6 +27,12 @@ export const SCREEN_RULES = {
       "With submitPrefilled, a hidden required field is passed in by a navigate action's params.",
     fix: "Add the field to the params of a navigate action targeting the screen, make it visible, or drop required.",
   },
+  formWithoutSubmitButton: {
+    id: "screen/form-without-submit-button",
+    summary:
+      "An actionForm or secretMint whose layout locks or hides every field sets submitPrefilled, else it has no submit button.",
+    fix: "Set submitPrefilled: true, or make a field editable (drop readOnly: true / visible: false).",
+  },
   customWriteQnUnregistered: {
     id: "screen/custom-write-qn-unregistered",
     summary: "Every dispatcher.write QN in app source names a registered write handler.",

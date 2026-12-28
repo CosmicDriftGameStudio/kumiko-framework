@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
@@ -74,7 +75,7 @@ const fabStyles = createThemedStyles((colors) => {
       backgroundColor: colors.primary,
       elevation: 6,
     },
-    fabLabel: { fontSize: 14, fontWeight: "500", ...font },
+    fabLabel: { fontSize: 14, fontWeight: "500", flexShrink: 1, ...font },
     fabDisabled: { opacity: 0.38, elevation: 0 },
     backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)", justifyContent: "flex-end" },
     sheet: {
@@ -139,6 +140,7 @@ export function NativeFab({
   const theme = useNativeTheme();
   const [open, setOpen] = useState(false);
   const toastClearance = useToastClearance();
+  const { width: windowWidth } = useWindowDimensions();
   const [only] = targets;
   if (only === undefined) return null;
   const blocked = targets.length === 1 && only.disabled === true;
@@ -161,6 +163,8 @@ export function NativeFab({
         onPress={press}
         style={[
           styles.fab,
+          // A long label truncates instead of pushing the button past the left edge.
+          { maxWidth: windowWidth - 2 * FAB_SIDE },
           blocked && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
           { backgroundColor: mainButtonColors(theme).fill },

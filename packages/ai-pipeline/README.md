@@ -29,7 +29,7 @@ export const features = [createAiPipelineFeature(MY_AI_STEPS)];
 
 ## Notes
 
-- Tenant data export and deletion come from `aiPipelineTenantDataFeature`. Mount it next to the pipeline feature.
+- Tenant data deletion comes from `aiPipelineTenantDataFeature`. Mount it next to the pipeline feature.
 
 ## License
 

@@ -1,11 +1,11 @@
 import {
   useAgentState,
-  useTextSetupGap,
+  useTextAssistantAvailable,
   useTurnSendContext,
 } from "@cosmicdrift/kumiko-ai-agent/web";
 import { useMutation } from "@cosmicdrift/kumiko-renderer";
 import { type NoteSource, Qn } from "../constants.ts";
-import { type OpenWorkOrder, useOpenWorkOrder } from "./use-open-work-order.ts";
+import { type OpenWorkOrder, useOpenWorkOrder, useOpenWorkOrderId } from "./use-open-work-order.ts";
 
 export type NoteOrPlan = {
   readonly order: OpenWorkOrder | null;
@@ -19,15 +19,16 @@ export type NoteOrPlan = {
 export function useNoteOrPlan(): NoteOrPlan {
   const createNote = useMutation(Qn.fieldNoteCreate);
   const order = useOpenWorkOrder();
+  const workOrderId = useOpenWorkOrderId();
   const agent = useAgentState();
   const sendContext = useTurnSendContext();
-  const assistantReady = useTextSetupGap(true) === null;
+  const assistantReady = useTextAssistantAvailable();
 
   const saveNote = async (text: string, source: NoteSource, photo?: string): Promise<boolean> => {
     const result = await createNote.mutate({
       text,
       source,
-      ...(order !== null && { workOrderId: order.id }),
+      ...(workOrderId !== undefined && { workOrderId }),
       ...(photo !== undefined && { photo }),
     });
     return result.isSuccess;

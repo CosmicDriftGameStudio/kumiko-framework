@@ -117,7 +117,10 @@ type ExportedApi = { readonly name: string; readonly node: Node; readonly group:
 function publicExportsOf(sourceFile: SourceFile): readonly ExportedApi[] {
   const found: ExportedApi[] = [];
   for (const [name, declarations] of sourceFile.getExportedDeclarations()) {
+    // One node renders all overloads of its function, and each overload is a declaration.
+    const firstFunction = declarations.find(Node.isFunctionDeclaration);
     for (const node of declarations) {
+      if (Node.isFunctionDeclaration(node) && node !== firstFunction) continue;
       const group = exportGroupOf(node);
       if (group !== undefined && !isInternalApi(node)) found.push({ name, node, group });
     }

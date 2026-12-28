@@ -512,6 +512,13 @@ beforeEach(() => {
   nonStreamingBase.reset();
   dryRunDispatchCount = 0;
   auditOutcomeSeenByExplodingHandler = undefined;
+  toolNotesBehavior = "valid";
+  notesPreviewBody = "Preview v1";
+  notesEditScreenId = "contract-detail";
+  notesTitle = undefined;
+  notesPlanTitle = undefined;
+  notesStepDetail = undefined;
+  notesLocaleSeen = undefined;
 });
 
 // =============================================================================
@@ -937,7 +944,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     }
 
     test("a proposed call carries the app's consequence and cost, streamed and persisted", async () => {
-      toolNotesBehavior = "valid";
       const { streamedCall, persistedCall } = await proposalPayloadFor(71013, 9013);
       for (const call of [streamedCall, persistedCall]) {
         expect(call?.consequence).toEqual(CANCEL_CONSEQUENCE);
@@ -963,7 +969,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     }
 
     test("a preview is persisted with the call and never reaches the handler on approve", async () => {
-      toolNotesBehavior = "valid";
       notesPreviewBody = "Preview before approve";
       const user = tenantUser(71016, 9016, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
@@ -986,7 +991,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("planTitle and stepDetail are persisted on the proposal only and never reach the executed tool turn", async () => {
-      toolNotesBehavior = "valid";
       notesPlanTitle = "PLAN-TITLE-MARKER";
       notesStepDetail = "STEP-DETAIL-MARKER";
       try {
@@ -1059,7 +1063,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("reopen with a still-invalid preview stays previewInvalid", async () => {
-      toolNotesBehavior = "valid";
       const user = tenantUser(71034, 9034, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       const { conversationId, proposalTurnId } = await proposeCancel(user, "Still Bad Corp");
@@ -1077,8 +1080,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("reopen reads the notes again: the new preview shows, an old one never falls back", async () => {
-      toolNotesBehavior = "valid";
-      notesPreviewBody = "Preview v1";
       const user = tenantUser(71018, 9018, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       const first = await proposeCancel(user, "Reopen Corp");
@@ -1100,7 +1101,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("reopen reads the notes in the locale the client sends, not the profile locale", async () => {
-      toolNotesBehavior = "valid";
       const user = tenantUser(71099, 9099, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       const first = await proposeCancel(user, "Locale Corp");
@@ -1123,7 +1123,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("a title from the resolver is carried by the call, streamed and persisted", async () => {
-      toolNotesBehavior = "valid";
       notesTitle = "Cancel the Notes Corp contract";
       try {
         const { streamedCall, persistedCall } = await proposalPayloadFor(71090, 9090);
@@ -1135,7 +1134,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("reopen reads the title again: the new one shows, none comes back when the resolver has none", async () => {
-      toolNotesBehavior = "valid";
       const user = tenantUser(71091, 9091, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       try {
@@ -1174,8 +1172,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("reopen with a failing resolver keeps the consequence floor and drops preview and cost", async () => {
-      toolNotesBehavior = "valid";
-      notesPreviewBody = "Preview v1";
       const user = tenantUser(71019, 9019, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       const first = await proposeCancel(user, "Floor Corp");
@@ -1280,7 +1276,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("after a postponed step is reopened, the provider sees the reused toolCallId once, with its result", async () => {
-      toolNotesBehavior = "valid";
       const user = tenantUser(71062, 9062, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       const { conversationId, proposalTurnId } = await proposeCancel(user, "History Reopen Corp");
@@ -3040,7 +3035,6 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
     });
 
     test("postponing a consequence step keeps the steps held back behind it: listed as open, offered once the reopened step ran", async () => {
-      toolNotesBehavior = "valid";
       const user = tenantUser(71070, 9070, ["User", "TenantAdmin"]);
       await selectMockProvider(user);
       const conversationId = randomUUID();

@@ -18,6 +18,7 @@ import {
   localized,
   type NextAction,
   nextAction,
+  PRIORITY_LABELS,
   statusLabel,
   type WorkOrderFacts,
 } from "./work-order-need.ts";
@@ -247,20 +248,13 @@ export async function workOrderFile(ctx: HandlerContext, user: SessionUser, id: 
     asset: row["asset"],
     status: statusLabel(ctx.locale, facts.status),
     statusTone: action.tone,
-    priorityLabel:
-      facts.priority === "high"
-        ? t("High", "Hoch")
-        : facts.priority === "low"
-          ? t("Low", "Niedrig")
-          : t("Normal", "Normal"),
+    priorityLabel: localized(ctx.locale, PRIORITY_LABELS[facts.priority]),
     scheduledLabel: formatDay(ctx.locale, facts.scheduledDate),
     scheduledSub: action.due,
     notesCount: noteCount,
     path: [{ label: t("Jobs", "Aufträge") }, { label: facts.customer }, { label: facts.number }],
     narrowSubtitle: `${facts.customer} · ${formatDay(ctx.locale, facts.scheduledDate)}`,
     summaryLine: action.sentence,
-    summaryShort: action.short,
-    summaryTone: action.tone,
     notice: late
       ? {
           title: t("Job overdue", "Auftrag überfällig"),

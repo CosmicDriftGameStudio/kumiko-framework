@@ -276,7 +276,9 @@ export function createFriends(config: {
 
   async function removeFriend(ctx: SocialContext, other: string) {
     await lockPlayers(ctx, String(ctx.user.id), other);
-    if (!(await findPair(ctx, other))?.accepted) return "not-found" as const;
+    // To a blocked player the hidden friendship answers like none at all.
+    const isHidden = await hasBlocked(ctx, other, String(ctx.user.id));
+    if (isHidden || !(await findPair(ctx, other))?.accepted) return "not-found" as const;
     await deletePair(ctx, other);
     return "removed" as const;
   }

@@ -70,6 +70,17 @@ describe("subscription events", () => {
     expect(await other.subscriptions()).toEqual([expect.objectContaining({ tier: "team" })]);
   });
 
+  test("the same event id of another provider is no duplicate", async () => {
+    const buyer = as();
+    const providerEventId = "evt_both_providers";
+    await buyer.send({ providerEventId });
+    const switched = await buyer.send({ providerEventId, providerName: "paypal", tier: "team" });
+    expect(switched["duplicate"]).toBe(false);
+    expect(await buyer.subscriptions()).toEqual([
+      expect.objectContaining({ providerName: "paypal", tier: "team" }),
+    ]);
+  });
+
   test("a new provider replaces the row's provider data, the history keeps both", async () => {
     const buyer = as();
     await buyer.send();
@@ -233,9 +244,14 @@ describe("an event counts only for a checkout the server opened", () => {
   test("an update of a subscription the tenant does not hold is ignored", async () => {
     const buyer = as();
     await buyer.send();
-    const foreign = { type: updated, providerSubscriptionId: "sub_someone_else", tier: "team" };
-    const answer = await buyer.send(foreign);
-    expect(answer).toMatchObject({ ignored: true, reason: "foreign_subscription" });
+    // An id is only unique within its provider.
+    for (const foreign of [
+      { providerSubscriptionId: "sub_someone_else" },
+      { providerName: "paypal" },
+    ]) {
+      const answer = await buyer.send({ type: updated, tier: "team", ...foreign });
+      expect(answer).toMatchObject({ ignored: true, reason: "foreign_subscription" });
+    }
     const providerSubscriptionId = `sub_${buyer.tenantId}`;
     expect(await buyer.subscriptions()).toEqual([
       expect.objectContaining({ tier: "pro", providerSubscriptionId }),

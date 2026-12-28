@@ -13,13 +13,13 @@ const MAX_MEASURED_SECONDS = 366 * 24 * 3600;
 const MAX_EBML_UINT_BYTES = 8;
 
 // The highest bit rate a legitimate recording of the format plausibly reaches. Audio of N bytes
-// cannot be shorter than N / rate, whatever its header says: uncompressed 48 kHz stereo 16 bit for
-// wav and flac, 128 kbps for the compressed containers.
+// cannot be shorter than N / rate, whatever its header says: uncompressed 48 kHz stereo 24 bit for
+// wav and flac, 320 kbps for the compressed containers.
 const MAX_PLAUSIBLE_BYTES_PER_SECOND: Readonly<Record<string, number>> = {
-  "audio/wav": 192_000,
-  "audio/flac": 192_000,
+  "audio/wav": 288_000,
+  "audio/flac": 288_000,
 };
-const MAX_PLAUSIBLE_COMPRESSED_BYTES_PER_SECOND = 16_000;
+const MAX_PLAUSIBLE_COMPRESSED_BYTES_PER_SECOND = 40_000;
 
 /** Lower bound of the audio length from its size alone; a forged header cannot go below it. */
 export function audioByteFloorSeconds(byteLength: number, mimeType: string): number {

@@ -199,7 +199,17 @@ const dryRunStepSpec = (stepKey: string, providerId = "alpha"): AiStepSpec =>
     },
   });
 
+// Stands in for an app update that narrows a step's paramsSchema after revisions were stored.
+let narrowableTemperatureMax = 1;
+
 const steps = {
+  narrowed: defineAiStep({
+    stepKey: "dd:narrowed",
+    paramsSchema: z.object({
+      temperature: z.number().refine((value) => value <= narrowableTemperatureMax),
+    }),
+    defaults: { enabled: true, params: { temperature: 0.2 } },
+  }),
   untouched: stepSpec("dd:untouched"),
   override: stepSpec("dd:override"),
   legacyFields: stepSpec("dd:legacy-fields"),
@@ -556,6 +566,29 @@ describe("ai-pipeline — draft/activate/rollback", () => {
     expect(items[0]).not.toHaveProperty("providerId");
   });
 
+  test("activate and rollback re-validate params against the step's current schema", async () => {
+    const stepKey = steps.narrowed.stepKey;
+    await stack.http.writeOk(
+      "ai-pipeline:write:draft",
+      { stepKey, enabled: true, params: { temperature: 0.9 } },
+      tenantAdmin,
+    );
+    narrowableTemperatureMax = 0.5;
+    try {
+      for (const [handler, payload] of [
+        ["ai-pipeline:write:activate", { stepKey, revision: 1 }],
+        ["ai-pipeline:write:rollback", { stepKey, toRevision: 1 }],
+      ] as const) {
+        const err = await stack.http.writeErr(handler, payload, tenantAdmin);
+        expect(err.httpStatus).toBe(422);
+      }
+      const rows = await selectMany(stack.db, policyTable, { stepKey }, {});
+      expect(rows).toHaveLength(1);
+    } finally {
+      narrowableTemperatureMax = 1;
+    }
+  });
+
   test("rollback to a non-existent revision → 422 (not 500)", async () => {
     const err = await stack.http.writeErr(
       "ai-pipeline:write:rollback",
@@ -681,6 +714,18 @@ describe("ai-pipeline — goldens", () => {
       tenantAdmin,
     );
     expect(err.httpStatus).toBe(422);
+  });
+
+  test("create-golden with a null input or expected output → 422 naming the field", async () => {
+    const stepKey = steps.dryRunOk.stepKey;
+    for (const [field, payload] of [
+      ["input", { stepKey, input: null, expectedOutput: "y" }],
+      ["expectedOutput", { stepKey, input: "x", expectedOutput: null }],
+    ] as const) {
+      const err = await stack.http.writeErr(GoldenHandlers.create, payload, tenantAdmin);
+      expect(err.httpStatus).toBe(422);
+      expect(err.details).toMatchObject({ reason: "ai_pipeline.golden_json_invalid", field });
+    }
   });
 
   test("delete-golden removes it", async () => {

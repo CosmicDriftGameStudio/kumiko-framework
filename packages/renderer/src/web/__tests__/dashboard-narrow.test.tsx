@@ -1,6 +1,7 @@
 // Phone forms of dashboard panels: hidden panels, limited list cards, one-line list, short text.
 import { describe, expect, test } from "bun:test";
 import type { DashboardPanelDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
 import {
   type DashboardSetup,
@@ -267,3 +268,13 @@ describe("narrow line", () => {
     expect(panelText()).toContain("plus 1 further");
   });
 });
+
+test.each(["cards", "line"] as const)(
+  "erased data reads as deleted in the %s layout",
+  async (layout) => {
+    const row = { id: "t1", title: PII_ERASED_SENTINEL, due: PII_ERASED_SENTINEL, tone: "warn" };
+    showAt(PHONE, tasks({ narrow: { layout } }), { open: { rows: [row], total: 1 } });
+    await expectPanelText(/deleted/i);
+    expect(panelText()).not.toContain(PII_ERASED_SENTINEL);
+  },
+);

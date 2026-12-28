@@ -1,6 +1,7 @@
 import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { Stack } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
+import { pickByFlags } from "../../shared/web/index.ts";
 
 export type TokenSummaryProps = {
   readonly name: string;
@@ -11,17 +12,6 @@ export type TokenSummaryProps = {
   readonly blockedExamples: string | undefined;
   readonly reminderDaysBefore: number | undefined;
 };
-
-function noAccessKey(hasAreas: boolean, hasExamples: boolean): string {
-  if (hasAreas) {
-    return hasExamples
-      ? "pat.create.summary.noAccess.areasExamples"
-      : "pat.create.summary.noAccess.areas";
-  }
-  return hasExamples
-    ? "pat.create.summary.noAccess.restExamples"
-    : "pat.create.summary.noAccess.rest";
-}
 
 export function TokenSummary({
   name,
@@ -45,10 +35,15 @@ export function TokenSummary({
           </Stack>
         ))}
         <Text>
-          {t(noAccessKey(withoutAccess.length > 0, blockedExamples !== undefined), {
-            areas: withoutAccess.join(", "),
-            examples: blockedExamples ?? "",
-          })}
+          {t(
+            pickByFlags(withoutAccess.length > 0, blockedExamples !== undefined, {
+              both: "pat.create.summary.noAccess.areasExamples",
+              firstOnly: "pat.create.summary.noAccess.areas",
+              secondOnly: "pat.create.summary.noAccess.restExamples",
+              neither: "pat.create.summary.noAccess.rest",
+            }),
+            { areas: withoutAccess.join(", "), examples: blockedExamples ?? "" },
+          )}
         </Text>
         <Text variant="small">{t("pat.create.summary.ownRights")}</Text>
       </Section>

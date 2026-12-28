@@ -58,6 +58,7 @@ import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { UNPROFILED_MODEL_PROFILE } from "./model-profile.ts";
 import { isOpenRouterEndpoint } from "./provider-routing.ts";
+import { readErrorBody, readTextCapped } from "./response-cap.ts";
 
 // =============================================================================
 // Config
@@ -94,6 +95,8 @@ export type OpenAICompatProviderConfig = {
 };
 
 const DEFAULT_ENDPOINT = "https://api.openai.com/v1";
+const MAX_STREAM_BYTES = 64 * 1024 * 1024;
+const MAX_SSE_LINE_CHARS = 4 * 1024 * 1024;
 
 function chatCallSignal(caller: AbortSignal | undefined, timeoutMs: number | undefined) {
   const deadline = AbortSignal.timeout(timeoutMs ?? CHAT_CALL_TIMEOUT_MS);
@@ -156,7 +159,7 @@ export function createOpenAICompatProvider(config: OpenAICompatProviderConfig): 
       throw new Error(`openai-compat: request to ${target} failed`, { cause });
     }
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = await readErrorBody(response);
       // Preserve the full body in `cause` for log-aggregators; the
       // message itself stays bounded so console output / error UIs
       // don't get swamped by a 50KB stack-trace.
@@ -258,7 +261,10 @@ async function readCompletion(
   response: Response,
   target: string,
 ): Promise<OpenAIChatCompletionResponse> {
-  const json: unknown = await response.json();
+  const json = parseJsonOrThrow<unknown>(
+    await readTextCapped(response, `openai-compat: response from ${target}`),
+    `openai-compat response from ${target}`,
+  );
   const envelope = errorEnvelopeSchema.safeParse(json);
   if (envelope.success) throw envelopeError(target, envelope.data.error);
   const parsed = chatCompletionResponseSchema.safeParse(json);
@@ -312,6 +318,7 @@ async function* readSseData(
   signal.addEventListener("abort", cancelOnAbort, { once: true });
   const decoder = new TextDecoder();
   let pending = "";
+  let receivedBytes = 0;
   try {
     while (true) {
       let chunk: Awaited<ReturnType<typeof reader.read>>;
@@ -321,9 +328,18 @@ async function* readSseData(
         throw streamTransportError(`openai-compat: stream from ${target} failed`, cause);
       }
       if (chunk.done) break;
+      receivedBytes += chunk.value.byteLength;
+      if (receivedBytes > MAX_STREAM_BYTES) {
+        throw new Error(`openai-compat: stream from ${target} exceeds ${MAX_STREAM_BYTES} bytes`);
+      }
       pending += decoder.decode(chunk.value, { stream: true });
       const lines = pending.split("\n");
       pending = lines.pop() ?? "";
+      if (pending.length > MAX_SSE_LINE_CHARS) {
+        throw new Error(
+          `openai-compat: stream from ${target} sent a line over ${MAX_SSE_LINE_CHARS} characters`,
+        );
+      }
       for (const line of lines) {
         const data = sseDataOf(line);
         if (data === undefined) continue;
@@ -424,16 +440,33 @@ function createStreamAccumulator(): StreamAccumulator {
   let text = "";
   let finishReason: string | null | undefined;
   let usage: z.infer<typeof usageSchema>;
-  // Parallel calls interleave their fragments; the index is the only join key.
+  // Parallel calls interleave their fragments, joined by index; a backend that omits the index
+  // is joined by id; a fragment with neither continues the call started last, or the call at its
+  // position when the chunk carries several.
   const calls = new Map<number, StreamedToolCall>();
+  let latestKey = 0;
+
+  function callKeyOf(
+    fragment: StreamedToolCallFragment,
+    position: number,
+    isOnlyFragment: boolean,
+  ): number {
+    if (fragment.index != null) return fragment.index;
+    if (fragment.id == null) return isOnlyFragment ? latestKey : position;
+    const known = [...calls].find(([, call]) => call.id === fragment.id);
+    if (known) return known[0];
+    const latest = calls.get(latestKey);
+    return latest && latest.id === undefined ? latestKey : calls.size;
+  }
 
   function* absorbToolCallFragment(
     fragment: StreamedToolCallFragment,
     position: number,
+    isOnlyFragment: boolean,
   ): Generator<ChatStreamDelta> {
-    const index = fragment.index ?? position;
-    const call = calls.get(index) ?? { name: "", args: "", started: false };
-    calls.set(index, call);
+    latestKey = callKeyOf(fragment, position, isOnlyFragment);
+    const call = calls.get(latestKey) ?? { name: "", args: "", started: false };
+    calls.set(latestKey, call);
     if (fragment.id != null) call.id ??= fragment.id;
     // Some backends repeat the full name on every fragment; it is set once.
     if (call.name.length === 0 && fragment.function?.name) call.name = fragment.function.name;
@@ -465,8 +498,9 @@ function createStreamAccumulator(): StreamAccumulator {
           text += delta.content;
           yield { kind: "text", text: delta.content };
         }
-        for (const [position, fragment] of (delta.tool_calls ?? []).entries()) {
-          yield* absorbToolCallFragment(fragment, position);
+        const fragments = delta.tool_calls ?? [];
+        for (const [position, fragment] of fragments.entries()) {
+          yield* absorbToolCallFragment(fragment, position, fragments.length === 1);
         }
       }
     },

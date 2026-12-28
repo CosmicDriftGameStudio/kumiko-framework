@@ -43,8 +43,14 @@ export function usePushToTalk(
     // skip: push-to-talk disabled
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      // skip: not the push-to-talk key, or key repeat
-      if (event.code !== PUSH_TO_TALK_KEY_CODE || event.repeat) return;
+      // skip: not the push-to-talk key
+      if (event.code !== PUSH_TO_TALK_KEY_CODE) return;
+      if (event.repeat) {
+        // The held key keeps repeating, and every repeat would scroll the page.
+        if (heldByKeyRef.current) event.preventDefault();
+        // skip: key repeat never starts a take
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey || isInteractiveTarget(event.target)) {
         // skip: modifier or interactive target owns the key
         return;

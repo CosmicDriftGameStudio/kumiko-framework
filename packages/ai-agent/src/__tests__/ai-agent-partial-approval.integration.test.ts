@@ -57,6 +57,8 @@ const ADVANCE_STEP_TOOL = toolNameForQn(`${FEATURE}:write:advance-step`);
 // PNG signature plus padding: tool images are only accepted when bytes and mime type agree.
 const SHEET_IMAGE = Buffer.from("\x89PNG\r\n\x1a\nsheet-page", "latin1").toString("base64");
 const CHANGED_RECORD = { entity: GADGET, id: "gadget-9", label: "Pump nine" };
+const RETIRE_GADGET_QN = `${FEATURE}:write:retire-gadget`;
+const RETIRE_GADGET_TOOL = toolNameForQn(RETIRE_GADGET_QN);
 const GADGET_LIST_QN = `${FEATURE}:query:${GADGET}:list`;
 const PART_LIST_QN = `${FEATURE}:query:${PART}:list`;
 
@@ -111,6 +113,13 @@ const featureUnderTest = defineFeature(FEATURE, (r) => {
     description: "Build a gadget.",
   });
   r.writeHandler({
+    name: "retire-gadget",
+    schema: z.object({ id: z.string() }),
+    handler: async (event) => ({ isSuccess: true as const, data: { id: event.payload.id } }),
+    access,
+    description: "Retire a gadget.",
+  });
+  r.writeHandler({
     name: "build-part",
     schema: z.object({ name: z.string(), gadgetId: z.string() }),
     handler: async (event, ctx) => {
@@ -158,7 +167,18 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupAiAgentTestStack(
-    [aiFoundationFeature, createAiAgentFeature(), featureUnderTest, mockProviderFeature],
+    [
+      aiFoundationFeature,
+      createAiAgentFeature({
+        // A consequence holds the call back from the plan and offers it on its own afterwards.
+        resolveToolCallNotes: (_ctx, _user, call) =>
+          call.handlerQn === RETIRE_GADGET_QN
+            ? { consequence: { kinds: ["irreversible"], text: "Gone", confirmLabel: "Retire" } }
+            : undefined,
+      }),
+      featureUnderTest,
+      mockProviderFeature,
+    ],
     { entities: [gadgetEntity, partEntity] },
   );
 });
@@ -219,6 +239,17 @@ async function proposePlan(
     usage: { inputTokens: 0, outputTokens: 0 },
     stopReason: "tool_use",
   });
+  const conversationId = randomUUID();
+  const [proposal] = await streamProposals({
+    conversationId,
+    prompt: "Build a pump with a seal and a spare",
+    context: { workspaceId: "ws-1", locale: "en" },
+  });
+  if (!proposal) throw new Error("the agent did not propose the plan");
+  return { conversationId, proposalTurnId: proposal.id, callIds, tag };
+}
+
+async function streamProposals(payload: Readonly<Record<string, unknown>>) {
   const csrfToken = generateToken();
   const authJwt = await stack.jwt.sign(user);
   const fetchImpl = (async (url: unknown, init?: RequestInit) =>
@@ -230,17 +261,11 @@ async function proposePlan(
       },
     })) as unknown as typeof fetch;
   const dispatcher = createLiveDispatcher({ fetch: fetchImpl, readCsrf: () => csrfToken });
-  const conversationId = randomUUID();
-  for await (const frame of dispatcher.stream<AgentStreamFrame>(TURN_STREAM_QN, {
-    conversationId,
-    prompt: "Build a pump with a seal and a spare",
-    context: { workspaceId: "ws-1", locale: "en" },
-  })) {
-    if (isAgentTurnFrame(frame) && frame.payload.kind === "proposal") {
-      return { conversationId, proposalTurnId: frame.id, callIds, tag };
-    }
+  const proposals = [];
+  for await (const frame of dispatcher.stream<AgentStreamFrame>(TURN_STREAM_QN, payload)) {
+    if (isAgentTurnFrame(frame) && frame.payload.kind === "proposal") proposals.push(frame);
   }
-  throw new Error("the agent did not propose the plan");
+  return proposals;
 }
 
 // Tests share one tenant, so each plan tags its record names and reads back only its own.
@@ -252,6 +277,42 @@ const names = async (qn: string, tag: string): Promise<readonly string[]> =>
     .sort();
 
 describe("partial approval of a plan", () => {
+  test("another turn taking the seq of the held-back offer does not swallow the offer", async () => {
+    const plan = await proposePlan([
+      { id: "toolu_gadget", name: BUILD_GADGET_TOOL, input: { name: "pump-seq" } },
+      { id: "toolu_retire", name: RETIRE_GADGET_TOOL, input: { id: "$step1.id" } },
+    ]);
+    const { conversationId, proposalTurnId } = plan;
+    await stack.http.writeOk(APPROVE_QN, { conversationId, proposalTurnId }, user);
+    // Fails only the first insert of the offer: a sequence survives the rolled-back transaction.
+    const once = `seq_taken_once_${randomUUID().replaceAll("-", "")}`;
+    await executeRawQuery(stack.db, `CREATE SEQUENCE ${once}`);
+    await executeRawQuery(
+      stack.db,
+      `CREATE FUNCTION ${once}() RETURNS trigger AS $$ BEGIN
+         IF NEW.kind = 'proposal' AND NEW.conversation_id = '${conversationId}' AND nextval('${once}') = 1 THEN
+           RAISE unique_violation;
+         END IF;
+         RETURN NEW;
+       END; $$ LANGUAGE plpgsql`,
+    );
+    await executeRawQuery(
+      stack.db,
+      `CREATE TRIGGER ${once} BEFORE INSERT ON ai_agent_turns FOR EACH ROW EXECUTE FUNCTION ${once}()`,
+    );
+    try {
+      const offers = await streamProposals({
+        conversationId,
+        context: { workspaceId: "ws-1", locale: "en" },
+      });
+      expect(offers).toHaveLength(1);
+    } finally {
+      await executeRawQuery(stack.db, `DROP TRIGGER IF EXISTS ${once} ON ai_agent_turns`);
+      await executeRawQuery(stack.db, `DROP FUNCTION IF EXISTS ${once}()`);
+      await executeRawQuery(stack.db, `DROP SEQUENCE IF EXISTS ${once}`);
+    }
+  });
+
   test("the events of an approved step record the write channel agent", async () => {
     const plan = await proposePlan();
     await stack.http.writeOk(
@@ -408,6 +469,43 @@ describe("partial approval of a plan", () => {
     );
     expect(whole.results.every((result) => result.ok)).toBe(true);
     expect(await names(GADGET_LIST_QN, plan.tag)).toEqual(["pump", "spare"]);
+  });
+
+  test("a failed step whose error turn cannot be saved still reports the committed steps", async () => {
+    const plan = await proposePlan([
+      { id: "toolu_first", name: BUILD_GADGET_TOOL, input: { name: "kept" } },
+      { id: "toolu_broken", name: BUILD_GADGET_TOOL, input: {} },
+    ]);
+    const rejectTrigger = `reject_error_turn_${randomUUID().replaceAll("-", "")}`;
+    await executeRawQuery(
+      stack.db,
+      `CREATE FUNCTION ${rejectTrigger}() RETURNS trigger AS $$ BEGIN
+         IF NEW.kind = 'error' AND NEW.conversation_id = '${plan.conversationId}' THEN
+           RAISE EXCEPTION 'error turn rejected by test';
+         END IF;
+         RETURN NEW;
+       END; $$ LANGUAGE plpgsql`,
+    );
+    await executeRawQuery(
+      stack.db,
+      `CREATE TRIGGER ${rejectTrigger} BEFORE INSERT ON ai_agent_turns FOR EACH ROW EXECUTE FUNCTION ${rejectTrigger}()`,
+    );
+    try {
+      const approved = await stack.http.writeOk<{
+        results: readonly { toolCallId: string; ok: boolean }[];
+      }>(
+        APPROVE_QN,
+        { conversationId: plan.conversationId, proposalTurnId: plan.proposalTurnId },
+        user,
+      );
+      expect(approved.results.map((result) => [result.toolCallId, result.ok])).toEqual([
+        ["toolu_first", true],
+        ["toolu_broken", false],
+      ]);
+    } finally {
+      await executeRawQuery(stack.db, `DROP TRIGGER IF EXISTS ${rejectTrigger} ON ai_agent_turns`);
+      await executeRawQuery(stack.db, `DROP FUNCTION IF EXISTS ${rejectTrigger}()`);
+    }
   });
 
   test("a failed write of a left-out step rolls the approval back and the plan can be approved again", async () => {

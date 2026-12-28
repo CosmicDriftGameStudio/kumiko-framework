@@ -10,6 +10,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   burst,
   colleagueOf,
+  outcomeOf,
   probeWriteHandler,
   rolesOf,
   userOfNewTenant,
@@ -95,6 +96,7 @@ const externalCallThenBook = bookingHandler("external-call", async (ctx, cap) =>
   return bookCapUsage(ctx, { ...cap, outsideTransaction });
 });
 
+const foreignUser = userOfNewTenant();
 const bookingFeature = defineFeature("booking", (r) => {
   r.writeHandler(bookingHandler("book", bookCapUsage));
   r.writeHandler(bookingHandler("release", releaseCapUsage));
@@ -104,6 +106,11 @@ const bookingFeature = defineFeature("booking", (r) => {
       await bookCapUsage(ctx, cap);
       throw new Error("boom-after-booking");
     }),
+  );
+  r.writeHandler(
+    bookingHandler("book-for-other-tenant", (ctx, cap) =>
+      bookCapUsage({ ...ctx, user: foreignUser }, cap),
+    ),
   );
   r.writeHandler(externalCallThenBook);
   r.writeHandler({
@@ -326,6 +333,19 @@ describe("booking from inside a handler", () => {
     expect((await book(user, "book", { amount: booked })).status).toBe(200);
     expect((await book(user, "release", { amount: released })).status).toBe(200);
     expect(await counter(user, "usage")).toBe(left);
+  });
+
+  test("releaseCapUsage without a counter opens none", async () => {
+    const user = userOfNewTenant();
+    expect((await book(user, "release", { amount: 4 })).status).toBe(200);
+    expect(await counter(user, "usage")).toBeUndefined();
+  });
+
+  test("usage cannot be booked for another tenant's user", async () => {
+    const user = userOfNewTenant();
+    expect(await outcomeOf(await book(user, "book-for-other-tenant"))).toBe("403 access_denied");
+    expect(await counter(user, "usage")).toBeUndefined();
+    expect(await counter(foreignUser, "usage")).toBeUndefined();
   });
 
   // Outside the transaction a request holds two connections, so PARALLEL stays below the pool max.

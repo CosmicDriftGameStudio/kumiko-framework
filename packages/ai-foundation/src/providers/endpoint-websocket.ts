@@ -43,7 +43,7 @@ class BackpressuredWriter {
       rest = chunk.subarray(written);
     }
     // The handler's buffer is only valid during the callback.
-    this.queue.push(rest.slice());
+    this.queue.push(new Uint8Array(rest));
     this.queuedBytes += rest.length;
     if (this.queuedBytes > MAX_QUEUED_BYTES) this.onOverflow();
   }
@@ -138,7 +138,7 @@ export function startPinnedTunnel(options: PinnedTunnelOptions): PinnedTunnel {
 
   function acceptConnect(rest: Uint8Array): void {
     phase = "dialing";
-    if (rest.length > 0) clientBytesWhileDialing.push(rest.slice());
+    if (rest.length > 0) clientBytesWhileDialing.push(new Uint8Array(rest));
     Bun.connect<undefined>({
       hostname: options.address,
       port: options.port,
@@ -176,7 +176,7 @@ export function startPinnedTunnel(options: PinnedTunnelOptions): PinnedTunnel {
       return;
     }
     if (phase === "dialing") {
-      clientBytesWhileDialing.push(chunk.slice());
+      clientBytesWhileDialing.push(new Uint8Array(chunk));
       // skip: upstream still dialing: bytes are buffered
       return;
     }

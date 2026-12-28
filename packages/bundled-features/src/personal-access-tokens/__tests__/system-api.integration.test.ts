@@ -2,7 +2,12 @@
 // `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch. The app
 // allows no other kind.
 import { describe, expect, test } from "bun:test";
-import { type DbTx, executeRawQuery, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  type DbTx,
+  executeRawQuery,
+  selectMany,
+  updateMany,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   type SessionUser,
@@ -332,5 +337,18 @@ describe("what stays closed", () => {
     expect((await createPatResolver(deps)(token))?.pat?.kind).toBe("api");
     expect(await createPatResolver({ ...deps, kinds: ["mcp"] })(token)).toBeNull();
     expect(refusals).toEqual([{ tokenId: id, reason: "kind_not_allowed" }]);
+  });
+
+  test("a token whose prefix contradicts its stored kind does not resolve", async () => {
+    const { id, token } = await stage.storeToken(await member(), { kind: "api" });
+    const resolve = createPatResolver({
+      db: stack.db,
+      scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
+      effectiveFeatures: () => new Set([PAT_FEATURE]),
+      kinds: ["api", "mcp"],
+    });
+    expect((await resolve(token))?.pat?.kind).toBe("api");
+    await updateMany(stack.db, apiTokenTable, { kind: "mcp" }, { id });
+    expect(await resolve(token)).toBeNull();
   });
 });

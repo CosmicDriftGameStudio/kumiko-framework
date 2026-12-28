@@ -5,6 +5,7 @@
 export {
   PROMPT_ADMIN_SCREEN_ID,
   PROMPT_STORE_FEATURE,
+  PROMPT_STORE_TENANT_DATA_FEATURE_NAME,
   PROMPT_TEMPLATE_EXTENSION,
   PROMPT_TEMPLATE_VERSION_ENTITY,
   PromptStoreHandlers,
@@ -30,4 +31,5 @@ export {
   registerPromptTemplate,
 } from "./prompt-template-registration.ts";
 export { type PromptAndProvider, resolvePromptAndProvider } from "./resolve-prompt-and-provider.ts";
+export { promptStoreTenantDataFeature } from "./tenant-data-feature.ts";
 export { promptStoreUserDataFeature } from "./user-data-feature.ts";

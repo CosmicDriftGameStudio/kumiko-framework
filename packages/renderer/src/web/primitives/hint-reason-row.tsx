@@ -1,5 +1,7 @@
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 import type { ListColumnHintViewModel } from "../../headless/index.ts";
+import { shownValues } from "../../headless/shown-text.ts";
+import { useTranslationOrKey } from "../../i18n.tsx";
 import { ReasonBox } from "./reason-box.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 
@@ -71,7 +73,8 @@ export function HintReasonRowScope({
   const [open, setOpen] = useState(
     () => hint !== undefined && !belowSm && isReasonOpenByDefault(hint, row),
   );
-  const reason = hint === undefined ? undefined : hintReasonOf(hint, row);
+  const t = useTranslationOrKey();
+  const reason = hint === undefined ? undefined : hintReasonOf(hint, shownValues(t, row));
   const control: HintReasonRowControl | undefined =
     hint === undefined ? undefined : { hint, open, onToggle: () => setOpen((was) => !was), boxId };
   return (

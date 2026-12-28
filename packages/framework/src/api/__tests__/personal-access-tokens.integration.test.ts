@@ -292,6 +292,22 @@ describe("a token on the doors to other tenants", () => {
     expect(bySession).toMatchObject({ data: { rows: [{ title: "shared" }] } });
   });
 
+  test("an X-Tenant header that names another tenant is refused, its own passes", async () => {
+    const { user, token } = accountWithToken("Admin");
+    const naming = (tenantId: string) =>
+      dispatch(
+        stack,
+        "query",
+        "token:query:plain",
+        {},
+        { token, headers: { "x-tenant": tenantId } },
+      );
+    expect(await refusalOf(await naming(OTHER_TENANT))).toBe(
+      "400 tenant_mismatch auth.errors.tenantMismatch",
+    );
+    expect(await refusalOf(await naming(user.tenantId))).toBe("200");
+  });
+
   test("in its own tenant a token reads and switches identity", async () => {
     const { user, token } = accountWithToken("Admin");
     await createNote(user, "own");

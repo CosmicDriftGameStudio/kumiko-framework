@@ -96,14 +96,25 @@ function withoutLeadingStatusGlyph(line: string): string {
 const INLINE_PATTERN =
   /\[([^\]\n]{1,1000})\]\(([^)\s]{1,2048})\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*(\S(?:[^*\n]*\S)?)\*/g;
 
-const LINK = String.raw`\[[^\]\n]+\]\([^)\s]+\)`;
+const LINK = /\[[^\]\n]{1,1000}\]\([^)\s]{1,2048}\)/g;
 // Emphasis hugs its text (no space inside the markers), so `*a* [x](y) *b*` is not one span around the link.
-const BOLD_AROUND_LINK = new RegExp(String.raw`\*\*(?=\S)([^*\n]*${LINK}[^*\n]*)(?<=\S)\*\*`, "g");
-const ITALIC_AROUND_LINK = new RegExp(String.raw`\*(?=\S)([^*\n]*${LINK}[^*\n]*)(?<=\S)\*`, "g");
+const BOLD_SPAN = /\*\*(?=\S)([^*\n]*)(?<=\S)\*\*/g;
+const ITALIC_SPAN = /\*(?=\S)([^*\n]*)(?<=\S)\*/g;
+// Private-use code point standing in for a link while the emphasis around it is matched.
+const LINK_MARK = "\uE001";
+const MARKED_LINK = new RegExp(`${LINK_MARK}(\\d+)${LINK_MARK}`, "g");
 
 // Inline spans do not nest, so a model's `**[Name](record:…)**` would show as literal markdown; the link wins over the emphasis.
 function unwrapEmphasizedLinks(text: string): string {
-  return text.replace(BOLD_AROUND_LINK, "$1").replace(ITALIC_AROUND_LINK, "$1");
+  // Links are set aside first: matching link and emphasis in one pattern rescans a long line quadratically.
+  const links: string[] = [];
+  const unwrap = (span: string, inner: string) => (inner.includes(LINK_MARK) ? inner : span);
+  return text
+    .replaceAll(LINK_MARK, "")
+    .replace(LINK, (link) => `${LINK_MARK}${links.push(link) - 1}${LINK_MARK}`)
+    .replace(BOLD_SPAN, unwrap)
+    .replace(ITALIC_SPAN, unwrap)
+    .replace(MARKED_LINK, (_mark, index: string) => links[Number(index)] ?? "");
 }
 
 /** Inline formatting within one line/paragraph of already-block-parsed

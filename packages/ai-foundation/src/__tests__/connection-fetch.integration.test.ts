@@ -218,6 +218,16 @@ beforeAll(async () => {
       if (path.endsWith("/sse")) {
         return new Response(SSE_BODY, { headers: { "content-type": "text/event-stream" } });
       }
+      if (path.endsWith("/done-then-hanging-sse")) {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(SSE_BODY));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       if (path.endsWith("/hanging-sse")) {
         return new Response(
           new ReadableStream({
@@ -487,6 +497,14 @@ describe("every call is recorded as an ai-call", () => {
       streamed: true,
       respondedModel: "stream-model",
     });
+  });
+
+  test("an event stream cancelled after [DONE] is recorded as complete", async () => {
+    const { calls } = await callRecorded(35, "/chat/done-then-hanging-sse", {
+      cancelAfterFirstChunk: true,
+    });
+    expect(calls.rows).toHaveLength(1);
+    expect(calls.rows[0]).toMatchObject({ stopReason: "end_turn", streamed: true });
   });
 
   test("an event stream that breaks midway is recorded as an error", async () => {

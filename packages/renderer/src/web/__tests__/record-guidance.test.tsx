@@ -1,10 +1,12 @@
 // What a record tells the user to do next: hint cells and row tone in lists,
 // breadcrumb, summary, banner, steps and progress on the detail page.
+
 import { describe, expect, mock, test } from "bun:test";
 import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { part, queryPart, type Row, showDetail } from "./_projection-detail-stage.tsx";
 import { col, mountTable, PHONE, rowsOf, WIDE } from "./_table-stage.tsx";
 import {
@@ -155,6 +157,11 @@ describe("guidance blocks of a projectionDetail", () => {
     expect(screen.queryByTestId("record-progress-0")).toBeNull();
   });
 
+  test("erased personal data drops its block instead of reading the marker", async () => {
+    await openGuided({ line: PII_ERASED_SENTINEL });
+    expect(queryPart("summary")).toBeNull();
+  });
+
   test("only the declared blocks are drawn, whatever else the record holds", async () => {
     showDetail({ summary: { field: "line" } }, { record: { ...guided, progress: [chain] } });
     await screen.findByTestId("render-edit-form");
@@ -239,6 +246,21 @@ describe("the banner of a projectionDetail", () => {
     await openGuided({}, { metrics: [{ field: "name", label: "Name" }], ...extra });
     expect(precedes(part("metric-name"), part("banner"))).toBe(metricsFirst);
   });
+});
+
+test("erased personal data reads as deleted in breadcrumb, banner, steps and progress", async () => {
+  const erased = PII_ERASED_SENTINEL;
+  await openGuided({
+    path: [{ label: erased }],
+    notice: { title: erased, text: erased, narrowTitle: erased, narrowText: erased },
+    steps: [
+      { id: "s1", title: erased, detail: erased, why: erased, whyTitle: erased, whyOpen: true },
+      { id: "s2", title: "{who} waits", i18nKey: "demo.waits", params: { who: erased } },
+    ],
+    progress: [{ ...chain, title: erased, steps: [{ id: "a", label: erased, done: false }] }],
+  });
+  expect(document.body.textContent).not.toContain(erased);
+  expect(screen.getAllByText("Deleted").length).toBeGreaterThan(3);
 });
 
 describe("the progress of a projectionDetail", () => {

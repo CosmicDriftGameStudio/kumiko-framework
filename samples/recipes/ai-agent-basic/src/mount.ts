@@ -72,7 +72,7 @@ const tenantEditableTemplates: readonly TenantEditableTemplate[] = [
   ),
 ];
 
-const MAIL_PREVIEW_HEADING = { en: "Email to", de: "E-Mail an" } as const;
+const MAIL_PREVIEW_HEADING = { en: "Email to the customer", de: "E-Mail an den Kunden" } as const;
 const MAIL_STEP_TITLE = {
   en: "Reply to the customer by email",
   de: "Kunden per E-Mail antworten",
@@ -111,19 +111,22 @@ export function serviceDeskServerFeatures(
     // would let an `always` rule dispatch a write unattended.
     createAiAgentFeature({
       editEnabled: true,
-      resolveToolCallNotes: async (ctx, _user, call) => {
+      resolveToolCallNotes: async (ctx, user, call) => {
         if (call.handlerQn !== TICKET_REPLY_QN) return undefined;
         const reply = ticketReplyActionSchema.safeParse(call.input);
         if (!reply.success) return undefined;
         const [ticket] = await ctx.db.selectMany(ticketTable, { id: reply.data.id }, { limit: 1 });
         if (!ticket) return undefined;
+        // The card is read by the approver; reply.data.locale only picks the language of the mail.
+        const cardLocale = user.locale?.startsWith("de") ? "de" : "en";
         return {
-          title: MAIL_STEP_TITLE[reply.data.locale],
+          title: MAIL_STEP_TITLE[cardLocale],
           preview: {
             rows: [
               {
-                heading: `${MAIL_PREVIEW_HEADING[reply.data.locale]} ${ticket["customerEmail"]}`,
-                body: reply.data.message,
+                heading: MAIL_PREVIEW_HEADING[cardLocale],
+                // Not in the heading: that allows 80 characters, an address 320.
+                body: `${ticket["customerEmail"]}\n\n${reply.data.message}`,
               },
             ],
           },

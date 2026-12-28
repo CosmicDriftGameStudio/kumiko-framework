@@ -14,7 +14,8 @@ import {
   type SpeechResponse,
   withoutTrailingSlashes,
 } from "@cosmicdrift/kumiko-ai-foundation";
-import { egress } from "@cosmicdrift/kumiko-framework/http";
+import { egress, readResponseCapped } from "@cosmicdrift/kumiko-framework/http";
+import { readErrorBody } from "./response-cap.ts";
 
 export type OpenAICompatSpeechConfig = {
   /** Sent as `Authorization: Bearer <key>`. Empty string → header omitted (local servers). */
@@ -74,7 +75,7 @@ export function createOpenAICompatSpeechProvider(config: OpenAICompatSpeechConfi
         throw new Error(`speech (openai-compat): request to ${target} failed`, { cause });
       }
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(`speech failed: ${res.status} ${res.statusText} — ${body.slice(0, 300)}`);
       }
 
@@ -83,7 +84,11 @@ export function createOpenAICompatSpeechProvider(config: OpenAICompatSpeechConfi
       if (contentType !== "" && !contentType.toLowerCase().startsWith("audio/")) {
         throw new Error(`speech response is not audio (content-type ${contentType.slice(0, 80)})`);
       }
-      const audio = await readBodyCapped(res, MAX_AUDIO_BYTES);
+      const read = await readResponseCapped(res, MAX_AUDIO_BYTES);
+      if (read.kind === "too-large") {
+        throw new Error(`speech response exceeds ${MAX_AUDIO_BYTES} bytes`);
+      }
+      const audio = read.bytes;
       if (audio.length === 0) throw new Error("speech response is empty");
       return { audio, mimeType: contentType !== "" ? contentType : MIME_TYPE_BY_FORMAT[format] };
     },
@@ -92,34 +97,4 @@ export function createOpenAICompatSpeechProvider(config: OpenAICompatSpeechConfi
 
 export function resolveSpeechUrl(endpoint: string = DEFAULT_ENDPOINT): string {
   return `${withoutTrailingSlashes(endpoint)}/audio/speech`;
-}
-
-async function readBodyCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
-  const tooLarge = () => new Error(`speech response exceeds ${maxBytes} bytes`);
-  const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await res.body?.cancel().catch(() => undefined);
-    throw tooLarge();
-  }
-  if (!res.body) return new Uint8Array();
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw tooLarge();
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
 }

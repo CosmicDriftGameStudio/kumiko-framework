@@ -2,6 +2,7 @@
 // Qualified names for prompt-store handlers + the admin screen id.
 
 export const PROMPT_STORE_FEATURE = "prompt-store" as const;
+export const PROMPT_STORE_TENANT_DATA_FEATURE_NAME = "prompt-store-tenant-data" as const;
 
 /** Extension point a feature uses to declare a code-owned prompt key (see registerPromptTemplate). */
 export const PROMPT_TEMPLATE_EXTENSION = "promptTemplate" as const;
@@ -18,9 +19,6 @@ export const PromptStoreQueries = {
   keys: "prompt-store:query:keys",
   revisions: "prompt-store:query:revisions",
   detail: "prompt-store:query:detail",
-  /** Entity list — filterable by promptKey when a custom revisions query is not enough. */
-  list: "prompt-store:query:prompt-template-version:list",
-  entityDetail: "prompt-store:query:prompt-template-version:detail",
 } as const;
 
 /** TenantAdmin surface: list keys → edit content → roll back. */

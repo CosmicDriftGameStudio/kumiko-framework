@@ -30,18 +30,18 @@ async function resolveWith(resolver: ToolCallNotesResolver | undefined) {
 }
 
 describe("resolveToolCallNotesOrUndefined", () => {
-  test("a valid result passes, with control characters stripped from text, label and unit", async () => {
+  test("a valid result passes, with control characters stripped and line breaks as spaces", async () => {
     expect(
       await resolveWith(() => ({
         consequence: {
           kinds: ["public", "costs"],
           text: "Goes\u202E live",
-          confirmLabel: "Start\u200B",
+          confirmLabel: "Start\u200B\nnow",
         },
-        cost: { amount: 0, unit: "E\nUR" },
+        cost: { amount: 0, unit: "E\u0000UR" },
       })),
     ).toEqual({
-      consequence: { kinds: ["public", "costs"], text: "Goes live", confirmLabel: "Start" },
+      consequence: { kinds: ["public", "costs"], text: "Goes live", confirmLabel: "Start now" },
       cost: { amount: 0, unit: "EUR" },
     });
   });

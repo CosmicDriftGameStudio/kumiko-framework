@@ -39,7 +39,8 @@ export function withEnvForSuite(overrides: EnvOverrides): void {
 function applyEnvOverrides(overrides: EnvOverrides): () => void {
   const previous = new Map<string, string | undefined>();
   for (const key of Object.keys(overrides)) {
-    previous.set(key, process.env[key]);
+    // bun test runs in UTC without setting TZ; deleting TZ afterwards would switch to the machine's zone.
+    previous.set(key, process.env[key] ?? (key === "TZ" ? "UTC" : undefined));
   }
   try {
     for (const [key, value] of Object.entries(overrides)) {

@@ -21,7 +21,8 @@ export function resolveAiCallCostUsd(call: CostableAiCall): number | null {
   if (call.reportedCostUsd !== undefined) return call.reportedCostUsd;
 
   const model = call.respondedModel ?? call.requestedModel;
-  if (!model) return null;
+  // Unknown usage is unknown cost: a failed call may still have been billed.
+  if (!model || call.usage === undefined) return null;
 
   const usage = addUsage(emptyUsage(), call.usage);
   const cost = computeCost(usage, model, call.createdAt);

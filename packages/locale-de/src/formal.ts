@@ -175,7 +175,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "documentDesigner.mail.origin.creating":
     "Neue Fassung für {language}. Sie wird erst mit Speichern angelegt.",
   "documentDesigner.mail.reset.description":
-    "Ihre Anpassung dieser Vorlage wird in allen Sprachen entfernt. Danach gilt wieder die System-Vorlage.",
+    "Ihre Anpassung dieser Vorlage wird in allen Sprachen entfernt. Danach gilt wieder die Standardfassung.",
   "documentDesigner.mail.discard.description": "Ihre ungespeicherten Änderungen gehen verloren.",
   "documentDesigner.mail.leave.description":
     "Speichern Sie Ihre Änderungen als Entwurf, verwerfen Sie sie oder bleiben Sie auf dieser Seite.",
@@ -395,7 +395,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Sie waren das nicht? Melden Sie sich sofort beim Betreiber von {app}.",
   "gdpr.mail.deletionExecuted.subject": "{app}: Ihr Konto wurde gelöscht",
   "gdpr.mail.notYou":
-    "Sie waren das nicht? Dann ist jemand anderes in Ihr Konto gelangt. Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
+    "Nicht selbst angefordert? Dann kann ein Admin das für Sie getan haben. Wenn Sie unsicher sind, prüfen Sie unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.cancel":
     "Falls Sie das nicht angefordert haben, brechen Sie die Löschung mit dem Knopf unten ab, bevor die Frist abläuft. Prüfen Sie danach unter Konto & Sicherheit Ihre Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.cancelSignIn":
@@ -410,10 +410,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "gdpr.mail.deletionVerification.consequences":
     "Nach Ihrer Bestätigung haben Sie mindestens {days} Tage Zeit, die Löschung abzubrechen. Danach werden Ihr Konto und seine Daten endgültig gelöscht.",
   "gdpr.mail.exportFailed.intro":
-    "Ihr angeforderter Datenexport für {app} konnte leider nicht erstellt werden. Bitte fordern Sie den Export erneut an.",
+    "Ihr Datenexport für {app} konnte leider nicht erstellt werden. Bitte fordern Sie den Export erneut an.",
   "gdpr.mail.exportFailed.subject": "{app}: Ihr Datenexport ist fehlgeschlagen",
   "gdpr.mail.exportReady.intro":
-    "Ihr angeforderter Datenexport für {app} ist fertig. Klicken Sie auf den Knopf, um ihn herunterzuladen.",
+    "Ihr Datenexport für {app} ist fertig. Klicken Sie auf den Knopf, um ihn herunterzuladen.",
   "gdpr.mail.exportReady.subject": "{app}: Ihr Datenexport ist bereit",
   "inactivity.mail.warning.after":
     "Auch nach dem Löschantrag können Sie die Löschung bis zum Ende der Wartefrist in den Kontoeinstellungen abbrechen.",
@@ -726,7 +726,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Zum Anlegen eines Passkeys öffnen Sie diese Seite im Browser.",
   "billing-foundation.gate.current": "Ihr Tarif",
   "billing-foundation.plans.nativeHint": "Tarif und Abrechnung verwalten Sie im Web.",
-  "billing-foundation.consent.checkBoxesFirst": "Haken Sie zuerst beide Punkte an.",
+  "billing-foundation.consent.checkBoxesFirst": "Haken Sie zuerst alle Punkte an.",
   "billing-foundation.consent.step.paymentDetails":
     "Sie geben beim Zahlungsanbieter Ihre Zahlungsart ein.",
   "billing-foundation.consent.step.planApplies":

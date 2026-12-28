@@ -154,6 +154,17 @@ describe("computeCost", () => {
     expect(costUsd).toBeCloseTo(3, 6);
   });
 
+  test("a call without known usage has no price, never $0", () => {
+    const costUsd = resolveAiCallCostUsd({
+      usage: undefined,
+      respondedModel: undefined,
+      requestedModel: "claude-sonnet-4-6",
+      reportedCostUsd: undefined,
+      createdAt: AT,
+    });
+    expect(costUsd).toBeNull();
+  });
+
   test("an unknown model returns null instead of a zero-cost breakdown", () => {
     const cost = computeCost({ ...emptyUsage(), inputTokens: 1_000_000 }, "mystery-model", AT);
     expect(cost).toBeNull();

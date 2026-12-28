@@ -37,7 +37,7 @@ export const frApiDocsTexts = {
       "La réponse contient `rows` et `nextCursor`. Pour la page suivante, envoyez `nextCursor` comme `cursor`. Sur la dernière page, `nextCursor` vaut `null`.",
     "overview.batch.heading": "Lots",
     "overview.batch.body":
-      "`POST /api/batch` prend `commands`, une liste d'appels d'écriture `{ type, payload }`. Ils s'exécutent dans une transaction : si l'un échoue, aucun n'a d'effet. La réponse contient alors `isSuccess: false`, l'`error` et `failedIndex`, la position de l'appel en échec comptée à partir de 0.",
+      "`POST /api/batch` prend `commands`, une liste d'appels d'écriture `{ type, payload }`. Ils s'exécutent dans une transaction : si l'un échoue, aucun n'a d'effet. La réponse contient alors `isSuccess: false`, l'`error` et `failedIndex`, la position de l'appel en échec comptée à partir de 0. `POST /api/query-batch` prend `queries`, une liste de 1 à 50 appels de lecture `{ type, payload }`. La réponse contient `results` dans le même ordre, chacun avec `data` ou `error`.",
     "overview.retry.heading": "Réessayer sans risque",
     "overview.retry.body":
       "Envoyez un `requestId` avec les appels d'écriture et de lot, une chaîne quelconque unique par modification. Si la connexion coupe, renvoyez le même appel avec le même `requestId` dans les {seconds} secondes : vous recevez le premier résultat et la modification ne s'exécute pas deux fois.",
@@ -190,7 +190,8 @@ export const frApiDocsTexts = {
     filters:
       "Plusieurs filtres de champ, chacun avec `field`, `op` et `value`. `op` est l'un de {ops}.",
     namedFilter: "Nom d'un filtre fourni par l'application.",
-    aggregate: "Renvoie des sommes, des moyennes ou des nombres au lieu de lignes.",
+    aggregate:
+      "Renvoie des sommes, des moyennes ou des nombres au lieu de lignes. `measures` est une liste de 20 `{ field, kind }` au maximum, où `kind` vaut `sum`, `avg`, `count`, `min` ou `max`. `groupBy` est facultatif et indique le champ de regroupement.",
     fields:
       "Renvoie uniquement ces champs stockés. Les lignes contiennent alors `id`, `version` et les champs indiqués ; les champs calculés sont absents. Un nom inconnu échoue avec `unknown_field`.",
   },

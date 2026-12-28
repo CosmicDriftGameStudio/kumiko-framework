@@ -10,8 +10,11 @@ import { AGENT_REASONS } from "../../types.ts";
 import {
   clickSettingsToggle,
   englishText,
+  installVoiceStubs,
+  latestRecorder,
   makeDispatcher,
   openDrawerAndSend,
+  removeVoiceStubs,
   renderAgentTree,
   resetBrowserStorage,
 } from "./agent-layer-harness.tsx";
@@ -48,6 +51,25 @@ describe("AgentLayer — settings section", () => {
     fireEvent.click(within(layer).getByTestId("ai-agent-settings-back"));
     expect(within(layer).queryByTestId("ai-agent-settings-view")).toBeNull();
     within(layer).getByTestId("ai-agent-empty-state");
+  });
+
+  test("a running dictation keeps its stop button when the settings open", async () => {
+    installVoiceStubs();
+    try {
+      const { dispatcher } = makeDispatcher({});
+      renderAgentTree(dispatcher);
+      fireEvent.click(screen.getByTestId("ai-agent-trigger"));
+      const layer = await screen.findByTestId("ai-agent-layer");
+      fireEvent.click(await within(layer).findByTestId("ai-agent-voice"));
+      await waitFor(() => expect(latestRecorder()).not.toBeNull());
+
+      clickSettingsToggle(layer);
+
+      within(layer).getByTestId("ai-agent-settings-view");
+      expect(within(layer).getByTestId("ai-agent-voice").getAttribute("aria-pressed")).toBe("true");
+    } finally {
+      removeVoiceStubs();
+    }
   });
 
   test("a permission rule shows the resolved handler label, not the qualified name, paired with its delete button in one row", async () => {

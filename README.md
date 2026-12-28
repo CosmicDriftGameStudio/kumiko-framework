@@ -269,17 +269,7 @@ MIT, pre-1.0, released in the same version as the framework.
 
 ## Add the assistant to an existing app
 
-You add four packages, a few lines in three files (`src/run-config.ts`, `src/client.tsx`, `src/styles.css`) and a migration. Every `@cosmicdrift/*` package has to be on the same version, so move the ones you already have to `@next` too.
-
-```bash
-bun add \
-  @cosmicdrift/kumiko-ai-agent@next \
-  @cosmicdrift/kumiko-ai-foundation@next \
-  @cosmicdrift/kumiko-prompt-store@next \
-  @cosmicdrift/kumiko-ai-provider-anthropic@next
-```
-
-For OpenAI-compatible services add `@cosmicdrift/kumiko-ai-provider-openai-compat@next` instead or as well. The command only installs. The full steps (features in `run-config.ts`, two lines in the client, the stylesheet, the migration) are in [Wiring up AI](docs/guides/ai-wiring.md#add-the-assistant-to-an-existing-app).
+You add five packages, a few lines in three files (`src/run-config.ts`, `src/client.tsx`, `src/styles.css`) and a migration. The full steps (install, features in `run-config.ts`, two lines in the client, the stylesheet, the migration) are in [Wiring up AI](docs/guides/ai-wiring.md#add-the-assistant-to-an-existing-app).
 
 ## Connect from outside: MCP
 

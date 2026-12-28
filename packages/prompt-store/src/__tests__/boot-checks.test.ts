@@ -20,13 +20,18 @@ import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features
 import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { createUserDataRightsDefaultsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights-defaults";
 import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { promptTemplateVersionEntity } from "../entity.ts";
-import { promptStoreFeature, promptStoreUserDataFeature } from "../index.ts";
+import {
+  promptStoreFeature,
+  promptStoreTenantDataFeature,
+  promptStoreUserDataFeature,
+} from "../index.ts";
 
 function baseFeatures() {
   return [
@@ -95,5 +100,34 @@ describe("prompt-store GDPR boot coverage", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+describe("prompt-store tenant-destroy coverage warning", () => {
+  function warningsFor(features: Parameters<typeof validateBoot>[0]): string[] {
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const check of promptStoreFeature.bootChecks) check({ features });
+      return warnSpy.mock.calls
+        .map((args: unknown[]) => args.join(" "))
+        .filter((line) => line.includes("prompt-store-tenant-data"));
+    } finally {
+      warnSpy.mockRestore();
+    }
+  }
+
+  test("warns when tenant-lifecycle is mounted without prompt-store-tenant-data", () => {
+    expect(warningsFor([promptStoreFeature, createTenantLifecycleFeature()])).toHaveLength(1);
+  });
+
+  test("is silent with prompt-store-tenant-data mounted or without tenant-lifecycle", () => {
+    expect(
+      warningsFor([
+        promptStoreFeature,
+        createTenantLifecycleFeature(),
+        promptStoreTenantDataFeature,
+      ]),
+    ).toHaveLength(0);
+    expect(warningsFor([promptStoreFeature])).toHaveLength(0);
   });
 });

@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { runUpgradeCli } from "@cosmicdrift/kumiko-framework/upgrade-cli";
 import { findKumikoPinErrors } from "../managed-files/index.ts";
 import { FRAMEWORK_AGENTS_IMPORT } from "../scaffold-agent-docs.ts";
 import {
@@ -18,6 +19,7 @@ const SCAFFOLD_FILES = [
   "package.json",
   "tsconfig.json",
   "kumiko.json",
+  ".kumiko/upgrade-state.json",
   "biome.json",
   "bunfig.toml",
   "bunfig.integration.toml",
@@ -563,6 +565,29 @@ test.each([
   const app = await generate({ name, starter, frameworkVersion: "0.1.0" });
   const fixtures = "../../../feature-ast/src/__tests__/fixtures/scaffold-kms-mode";
   expect(app.text("bin/main.ts")).toBe(textOf(join(import.meta.dir, fixtures))(fixture));
+});
+
+test("the first upgrade after a version bump lists what came since the app was created", async () => {
+  const app = await generate({ name: "my-shop", frameworkVersion: "0.1.0" });
+  const installed = {
+    "packages/bundled-features/package.json": { version: "0.2.0" },
+    "packages/framework/src/changes.json": [
+      { version: "0.1.0", type: "fix", title: "already in the new app" },
+      { version: "0.2.0", type: "fix", title: "came with the bump" },
+    ],
+  };
+  for (const [file, content] of Object.entries(installed)) {
+    const path = join(app.result.destination, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(content));
+  }
+  const lines: string[] = [];
+  const collect = (line: string) => lines.push(line);
+
+  await runUpgradeCli(["--json"], app.result.destination, { log: collect, err: collect });
+
+  const { pending } = JSON.parse(lines.join("\n"));
+  expect(pending.map(({ title }: { title: string }) => title)).toEqual(["came with the bump"]);
 });
 
 test("infraRef is written to kumiko.deploy", async () => {

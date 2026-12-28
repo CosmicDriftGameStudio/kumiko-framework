@@ -61,14 +61,20 @@ export function useVoiceRecorder(
   const openingRef = useRef(false);
   // Set when stop/cancel arrives while getUserMedia is still pending (key released before the mic opened).
   const endRequestedRef = useRef(false);
-  const discardRef = useRef(false);
+  // Takes are numbered so a cancel also reaches one whose transcription is already under way.
+  const takeCountRef = useRef(0);
+  const droppedThroughRef = useRef(0);
+  const dropTakes = useCallback(() => {
+    droppedThroughRef.current = takeCountRef.current;
+  }, []);
 
   const begin = useCallback(async () => {
     // skip: already opening or recording
     if (openingRef.current || recorderRef.current) return;
     openingRef.current = true;
     endRequestedRef.current = false;
-    discardRef.current = false;
+    const take = ++takeCountRef.current;
+    const dropped = () => take <= droppedThroughRef.current;
     setFailed(false);
     setQuotaExhausted(false);
     try {
@@ -94,7 +100,7 @@ export function useVoiceRecorder(
         setStream(null);
         setRecording(false);
         // skip: recording was cancelled, nothing to deliver
-        if (discardRef.current) return;
+        if (dropped()) return;
         const blob = new Blob(chunks, { type: recorder.mimeType });
         void (async () => {
           try {
@@ -102,6 +108,7 @@ export function useVoiceRecorder(
               audio: await blobToBase64(blob),
               mimeType: recorder.mimeType,
             });
+            if (dropped()) return;
             if (result.isSuccess && result.data) {
               onTranscript(result.data.text);
             } else if (isTranscriptionBudgetExceeded(result)) {
@@ -110,7 +117,7 @@ export function useVoiceRecorder(
               setFailed(true);
             }
           } catch {
-            setFailed(true);
+            if (!dropped()) setFailed(true);
           }
         })();
       };
@@ -140,11 +147,11 @@ export function useVoiceRecorder(
   }, []);
 
   const cancel = useCallback(() => {
-    discardRef.current = true;
+    dropTakes();
     const recorder = recorderRef.current;
     if (recorder) recorder.stop();
     else if (openingRef.current) endRequestedRef.current = true;
-  }, []);
+  }, [dropTakes]);
 
   // Unmount always releases the mic. Audio is dropped only when the surface is really gone; a
   // remount (minimize, dock/float, pop-out) transcribes into the surviving draft instead of
@@ -154,11 +161,11 @@ export function useVoiceRecorder(
   // biome-ignore lint/plugin: unmount releases the microphone held by the MediaRecorder, no framework equivalent
   useEffect(
     () => () => {
-      if (!keepTakeOnUnmountRef.current()) discardRef.current = true;
+      if (!keepTakeOnUnmountRef.current()) dropTakes();
       if (openingRef.current) endRequestedRef.current = true;
       recorderRef.current?.stop();
     },
-    [],
+    [dropTakes],
   );
 
   const toggle = useCallback(() => {

@@ -12,6 +12,10 @@ for review — executing an action stays a human decision.
   proposes action types from the list the caller supplies. Defining
   `TICKET_ACTIONS` in this feature is the whole integration step; the test
   asserts the catalogue reaches the model.
+- **The model call stays outside the transaction** — it runs in the handler's
+  `beforeTransaction` phase, so a slow provider holds no database connection.
+  The handler only stores the result, against the ticket version the model
+  read.
 - **Persist the decision, return the evidence** — the request keeps the
   category and the single top suggestion (what you query later); the full
   ranked list rides back on the write response via `withResponseData` (what
@@ -19,9 +23,9 @@ for review — executing an action stays a human decision.
 - **Handling the result union explicitly** — `triage` is persisted for
   review, `clarify` hands the model's question back as a structured `422`
   (request untouched), `error` rejects without storing anything.
-- **Per-tenant prompt tuning, no deploy** — setting the
-  `ai-triage:config:triage-system-prompt` config-key changes what reaches the
-  LLM provider on the next call; the integration test asserts the override
+- **Per-tenant prompt tuning, no deploy** — saving a revision of the
+  `ai-triage:system` prompt (`prompt-store:write:edit`) changes what reaches the
+  LLM provider on the next call; the integration test asserts the revision
   arrives verbatim.
 
 ## When to reach for it

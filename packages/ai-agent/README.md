@@ -34,7 +34,7 @@ export const features = [
 ];
 ```
 
-All options are optional. `"aiTokens"` is the app's own cap name. Without `editEnabled`, every assistant write waits for user confirmation.
+All options are optional. `"aiTokens"` is the app's own cap name. Without `editEnabled`, every assistant write waits for user confirmation, except writes with `agent.effect: "proposal"`: they run at once and must therefore only change a suggestion a human still approves.
 
 `slashCommands` lists commands the input offers after "/". Each one opens a screen or form directly, without a model call, and shows only while the agent could run that action for the user:
 

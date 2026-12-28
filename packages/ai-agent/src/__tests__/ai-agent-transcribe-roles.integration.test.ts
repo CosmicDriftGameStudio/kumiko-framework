@@ -3,13 +3,9 @@
 // no caller access, and nothing else. Real HTTP surface; the only stub is the transcription provider.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   type AgentTurn,
-  aiAgentConversationEntity,
-  aiAgentPermissionEntity,
-  aiAgentToolCallEntity,
-  aiAgentTurnEntity,
   CONVERSATION_LIST_QN,
   createAiAgentFeature,
   LIVE_TRANSCRIBE_START_QN,
@@ -23,36 +19,13 @@ import {
   type MockTranscribeProvider,
   singleModelTranscribePlugin,
 } from "@cosmicdrift/kumiko-ai-foundation";
-import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
-import {
-  ConfigHandlers,
-  configValuesTable,
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "@cosmicdrift/kumiko-bundled-features/config";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "@cosmicdrift/kumiko-bundled-features/secrets";
-import { createTenantFeature, tenantEntity } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { setupAppTestStack } from "@cosmicdrift/kumiko-dev-server/testing";
+import { ConfigHandlers } from "@cosmicdrift/kumiko-bundled-features/config";
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { promptStoreFeature, promptTemplateVersionEntity } from "@cosmicdrift/kumiko-prompt-store";
 import { createLiveDispatcher } from "@cosmicdrift/kumiko-renderer/live";
-import {
-  createMutableMasterKeyProvider,
-  createTestEnvelopeCipher,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupAiAgentTestStack } from "./ai-agent-test-stack.ts";
 
 const PROPERTY_MANAGER = "PropertyManager";
 const TRANSCRIBE_CONFIG_KEY = "ai-foundation:config:transcription-connection";
@@ -66,49 +39,21 @@ const mockTranscribeFeature = defineFeature("test-transcribe-mock", (r) => {
     entity: "mock",
     ...singleModelTranscribePlugin(mockTranscribe),
   });
+  r.applyExtension({
+    name: "transcribeProvider",
+    entity: "streaming",
+    ...singleModelTranscribePlugin(createMockTranscribeProvider(), {
+      capabilities: { inputMimeTypes: ["audio/wav"], streaming: true },
+    }),
+  });
 });
 
-async function buildStack(options: Parameters<typeof createAiAgentFeature>[0]): Promise<TestStack> {
-  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  const resolver = createConfigResolver({ cipher: encryption });
-  const providerRef = createMutableMasterKeyProvider(
-    createEnvMasterKeyProvider({
-      env: {
-        KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
-        KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
-      },
-    }),
-  );
-  const built = await setupAppTestStack(
-    [
-      createConfigFeature(),
-      createTenantFeature(),
-      createSecretsFeature(),
-      createCapCounterFeature(),
-      aiFoundationFeature,
-      promptStoreFeature,
-      createAiAgentFeature(options),
-      mockTranscribeFeature,
-    ],
-    {
-      includeBundled: false,
-      masterKeyProvider: providerRef,
-      extraContext: ({ db, registry }) => ({
-        configResolver: resolver,
-        configEncryption: encryption,
-        configAccessorFactory: createConfigAccessorFactory(registry, resolver),
-        secrets: createSecretsContext({ db, registry, masterKeyProvider: providerRef }),
-      }),
-    },
-  );
-  await unsafeCreateEntityTable(built.db, tenantEntity);
-  await unsafeCreateEntityTable(built.db, aiAgentTurnEntity);
-  await unsafeCreateEntityTable(built.db, aiAgentConversationEntity);
-  await unsafeCreateEntityTable(built.db, aiAgentToolCallEntity);
-  await unsafeCreateEntityTable(built.db, aiAgentPermissionEntity);
-  await unsafeCreateEntityTable(built.db, promptTemplateVersionEntity, "prompt-template-version");
-  await unsafePushTables(built.db, { configValuesTable, tenant_secrets: tenantSecretsTable });
-  return built;
+function buildStack(options: Parameters<typeof createAiAgentFeature>[0]): Promise<TestStack> {
+  return setupAiAgentTestStack([
+    aiFoundationFeature,
+    createAiAgentFeature(options),
+    mockTranscribeFeature,
+  ]);
 }
 
 let withRole: TestStack;
@@ -158,6 +103,30 @@ describe("additionalTranscribeRoles", () => {
       manager,
     );
     expect(answer.text).toBe("heizung defekt");
+  });
+
+  test("the policy offers live dictation only to roles that may start it", async () => {
+    await withRole.http.writeOk(
+      ConfigHandlers.set,
+      { key: TRANSCRIBE_CONFIG_KEY, value: "streaming" },
+      tenantAdmin,
+    );
+
+    expect(
+      await withRole.http.queryOk<{ enabled: boolean; streaming: boolean }>(
+        TRANSCRIBE_POLICY_QN,
+        {},
+        tenantAdmin,
+      ),
+    ).toEqual({ enabled: true, streaming: true });
+    expect(
+      await withRole.http.queryOk<{ enabled: boolean; streaming: boolean }>(
+        TRANSCRIBE_POLICY_QN,
+        {},
+        manager,
+      ),
+    ).toEqual({ enabled: true, streaming: false });
+    await selectMockTranscription(withRole);
   });
 
   test("the role stays out of turns, conversations and live dictation", async () => {

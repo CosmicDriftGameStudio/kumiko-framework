@@ -2,6 +2,7 @@ import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/u
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
+import type { QueryLoadOutcome } from "../context/query-hub.ts";
 import type { FormValues, SubmitResult, Translate } from "../headless/index.ts";
 import { useLocale } from "../i18n.tsx";
 import { parseActionFormDownloads } from "./action-form-downloads.ts";
@@ -54,7 +55,9 @@ export function useActionFormSubmit({
   readonly returnTarget: ReturnType<typeof useReturnTarget>;
   readonly handoff: ReturnType<typeof useHandoffForScreen>;
   readonly setConsumedHandoff: (handoff: ReturnType<typeof useHandoffForScreen>) => void;
-  readonly refetchLoadedValues: (() => Promise<unknown>) | undefined;
+  readonly refetchLoadedValues:
+    | ((options?: { readonly hideForm: boolean }) => Promise<QueryLoadOutcome>)
+    | undefined;
   readonly resetConfirmation: () => void;
   readonly onSuccess: (() => void) | undefined;
   readonly onDirtyChange: ((dirty: boolean) => void) | undefined;
@@ -79,11 +82,12 @@ export function useActionFormSubmit({
       successSequence.current += 1;
     };
   }, []);
-  // A loaded record is stale after a write: reseed the form from the fresh one.
+  // A loaded record is stale after a write: reseed the form from the fresh one. The form is hidden
+  // meanwhile, so nothing can be typed that the reseed would throw away.
   const reseedForm = useCallback(() => {
     const remountForm = (): void => setFormEpoch((epoch) => epoch + 1);
     if (refetchLoadedValues === undefined) remountForm();
-    else void refetchLoadedValues().finally(remountForm);
+    else void refetchLoadedValues({ hideForm: true }).finally(remountForm);
   }, [refetchLoadedValues]);
   const { notify } = useClientActionRuntime();
   const undoActionOf = useCallback(
@@ -108,7 +112,14 @@ export function useActionFormSubmit({
             // After an edit or another submit the box is gone or belongs to that submit.
             if (successSequence.current === sequence) setSuccess(undefined);
             // Loading the record again replaces the form, so input typed since keeps the old one.
-            if (refetchLoadedValues !== undefined && !hasUnsavedInput.current) reseedForm();
+            if (refetchLoadedValues === undefined || hasUnsavedInput.current) return;
+            void refetchLoadedValues().then((outcome) => {
+              // Input typed while the record was loading wins over the fresh record.
+              if (!isMounted.current || hasUnsavedInput.current) return;
+              // Without a fresh record the form would show the undone values as if they were stored.
+              if (outcome === "failed") reseedForm();
+              else setFormEpoch((epoch) => epoch + 1);
+            });
           });
         },
       };

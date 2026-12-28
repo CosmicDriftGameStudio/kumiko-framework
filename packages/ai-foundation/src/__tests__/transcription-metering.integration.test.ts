@@ -118,6 +118,18 @@ const probeFeature = defineFeature("test-transcription-probe", (r) => {
     },
     access: { roles: ["User"] },
   });
+  r.writeHandler({
+    name: "release-while-reserving",
+    schema: z.object({}),
+    handler: async (_event, ctx) => {
+      const { reserveSeconds, releaseReservation } =
+        await createStreamingTranscribeProviderForTenant(ctx, ctx.user.tenantId);
+      const reserving = reserveSeconds(ctx, 5);
+      await releaseReservation(ctx);
+      return { isSuccess: true as const, data: { reserved: await reserving } };
+    },
+    access: { roles: ["User"] },
+  });
   // A later request books through the closure the start request got, like live dictation does.
   r.writeHandler({
     name: "book",
@@ -462,8 +474,8 @@ describe("metering does not trust the client's header", () => {
       { audioBase64: padded(header, total), mimeType: "audio/wav" },
       userOf(20),
     );
-    // 192 kB/s is the fastest a wav plausibly runs: 800044 / 192000 rounded up
-    expect(await bookedSeconds(20)).toBe(Math.ceil(total / 192_000));
+    // 288 kB/s is the fastest a wav plausibly runs: 300044 / 288000 rounded up
+    expect(await bookedSeconds(20)).toBe(Math.ceil(total / 288_000));
   });
 
   test("a wav with a forged byte rate is not measured from it", async () => {
@@ -477,10 +489,10 @@ describe("metering does not trust the client's header", () => {
       { audioBase64: padded(header, total), mimeType: "audio/wav" },
       userOf(21),
     );
-    expect(await bookedSeconds(21)).toBeGreaterThanOrEqual(Math.ceil(total / 192_000));
+    expect(await bookedSeconds(21)).toBeGreaterThanOrEqual(Math.ceil(total / 288_000));
   });
 
-  test("a webm claiming 0.001 s over 100 kB books at least the 16 kB/s floor", async () => {
+  test("a webm claiming 0.001 s over 100 kB books at least the 40 kB/s floor", async () => {
     await select(22, "batch");
     budget = { limit: null, periodStartIso: PERIOD_START_ISO };
     const ebmlHeader = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0x80);
@@ -495,10 +507,10 @@ describe("metering does not trust the client's header", () => {
       { audioBase64: padded(bytes, 100_000), mimeType: "audio/webm" },
       userOf(22),
     );
-    expect(await bookedSeconds(22)).toBeGreaterThanOrEqual(Math.ceil(100_000 / 16_000));
+    expect(await bookedSeconds(22)).toBeGreaterThanOrEqual(Math.ceil(100_000 / 40_000));
   });
 
-  test("an ogg with granule 0 over 100 kB books at least the 16 kB/s floor", async () => {
+  test("an ogg with granule 0 over 100 kB books at least the 40 kB/s floor", async () => {
     await select(23, "batch");
     budget = { limit: null, periodStartIso: PERIOD_START_ISO };
     const opusHead = Uint8Array.of(
@@ -541,7 +553,7 @@ describe("metering does not trust the client's header", () => {
       { audioBase64: padded(page, 100_000), mimeType: "audio/ogg" },
       userOf(23),
     );
-    expect(await bookedSeconds(23)).toBeGreaterThanOrEqual(Math.ceil(100_000 / 16_000));
+    expect(await bookedSeconds(23)).toBeGreaterThanOrEqual(Math.ceil(100_000 / 40_000));
   });
 });
 
@@ -591,6 +603,22 @@ describe("transcriptionBudgetFromConfig", () => {
   });
 });
 
+describe("streaming seconds reservation", () => {
+  test("a release that overtakes the running reservation still gives the seconds back", async () => {
+    await select(32, "streaming");
+    budget = { limit: 10, periodStartIso: PERIOD_START_ISO };
+
+    const data = await stack.http.writeOk<{ reserved: number }>(
+      "test-transcription-probe:write:release-while-reserving",
+      {},
+      userOf(32),
+    );
+
+    expect(data.reserved).toBe(5);
+    expect((await bookedSeconds(32)) ?? 0).toBe(0);
+  });
+});
+
 describe("transcription budget under concurrency", () => {
   test("parallel transcriptions cannot pass the budget", async () => {
     const SECONDS_PER_CALL = 3;
@@ -613,8 +641,11 @@ describe("transcription budget under concurrency", () => {
     });
 
     const booked = await bookedSeconds(31);
-    console.info("[transcription-cap]", { statuses, providerCalls: gate.arrived, booked });
+    expect(statuses[200]).toBeGreaterThan(0);
+    expect(Object.keys(statuses).filter((status) => status !== "200" && status !== "429")).toEqual(
+      [],
+    );
     expect(gate.arrived).toBeLessThanOrEqual(CALLS_ADMITTED_SEQUENTIALLY);
-    expect(booked ?? 0).toBeLessThanOrEqual(LIMIT_SECONDS);
+    expect(booked).toBe(gate.arrived * SECONDS_PER_CALL);
   });
 });

@@ -84,6 +84,7 @@ function DockedContextBlock({ model }: { readonly model: AgentPanelModel }) {
               size="sm"
               className="ai-agent-chip h-[26px] px-2 text-[13px] font-medium text-foreground"
               onClick={() => sending.handlePick(suggestion.prompt)}
+              disabled={model.agent.status === "streaming"}
               testId={`ai-agent-suggestion-${index}`}
             >
               {suggestion.label}
@@ -105,6 +106,14 @@ export function AgentPanelBody({
   const model = useAgentPanelBodyModel(draft, { compact });
   const { setupGap, uploads } = model;
   const docked = useIsDockedPresentation();
+  const { dictation, handsFreeMode } = model;
+  // The composer holds the stop button and the send hint: it stays while anything runs that they control.
+  const showComposer =
+    view !== "settings" ||
+    dictation.dictation.recording ||
+    dictation.dictation.pending ||
+    dictation.autoSendPending ||
+    handsFreeMode.handsFreeRunning;
 
   if (view === "chat" && setupGap !== null) {
     return (
@@ -131,7 +140,7 @@ export function AgentPanelBody({
       <div className={`min-h-0 flex-1 overflow-y-auto ${docked ? "px-[18px]" : ""}`}>
         <AgentPanelContent view={view} onBackToChat={onBackToChat} model={model} />
       </div>
-      {view === "settings" ? null : <AgentComposer model={model} />}
+      {showComposer ? <AgentComposer model={model} /> : null}
     </div>
   );
 }

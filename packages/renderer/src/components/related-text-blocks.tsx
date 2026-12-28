@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
+import { shownText } from "../headless/shown-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { editActionOf } from "./related-photo-grid.tsx";
@@ -12,9 +13,13 @@ type TextBlockFields = {
   readonly valueField: string;
 };
 
-export function textOf(row: Readonly<Record<string, unknown>>, field: string | undefined): string {
+export function textOf(
+  row: Readonly<Record<string, unknown>>,
+  field: string | undefined,
+  t: (key: string) => string,
+): string {
   const value = field === undefined ? undefined : row[field];
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return shownText(t, value);
   return typeof value === "number" ? String(value) : "";
 }
 
@@ -69,9 +74,9 @@ export function RelatedTextBlocks({
     >
       {rows.map((row, index) => {
         const id = String(row["id"] ?? index);
-        const title = textOf(row, fields.titleField);
-        const meta = textOf(row, fields.metaField);
-        const value = textOf(row, fields.valueField);
+        const title = textOf(row, fields.titleField, t);
+        const meta = textOf(row, fields.metaField, t);
+        const value = textOf(row, fields.valueField, t);
         return (
           <FillContainer
             key={id}

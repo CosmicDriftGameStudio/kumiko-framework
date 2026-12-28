@@ -56,6 +56,9 @@ function readPackageJson(pkgJsonPath: string): PackageJson {
   return JSON.parse(readFileSync(pkgJsonPath, "utf-8")) as PackageJson;
 }
 
+// Each pack runs its own tsc (up to 3 GB). All packages at once need about 24 GB, which kills a 16 GB CI runner.
+const PARALLEL_PACKS = 3;
+
 function packOnePackage(repoRoot: string, pkgName: string, pkgDir: string): Promise<string> {
   return new Promise((resolvePack, rejectPack) => {
     const child = spawn("bash", ["scripts/pack-with-publish-config.sh", pkgDir], {
@@ -100,15 +103,18 @@ async function packWorkspacePackages(
   }
 
   console.log(`[boot-demo] packing ${publicPackages.length} packages…`);
-  const entries = await Promise.all(
-    publicPackages.map(async ({ name, dir }): Promise<[string, string]> => {
+  const tarballs = new Map<string, string>();
+  const queue = publicPackages.values();
+  const packNext = async (): Promise<void> => {
+    for (const { name, dir } of queue) {
       const tarballName = await packOnePackage(repoRoot, name, dir);
       const tarballPath = resolve(outDir, tarballName);
       renameSync(resolve(dir, tarballName), tarballPath);
-      return [name, tarballPath];
-    }),
-  );
-  return new Map(entries);
+      tarballs.set(name, tarballPath);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL_PACKS }, packNext));
+  return tarballs;
 }
 
 function pinCosmicDriftToTarballs(appDir: string, tarballs: Map<string, string>): void {

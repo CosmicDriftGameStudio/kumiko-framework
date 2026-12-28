@@ -1,6 +1,6 @@
 // ai-extract × prompt-store wiring (full-stack): proves the extractQuery
 // queryHandler resolves its system-prompt from the prompt-store's active
-// revision, falling back to the config-key/code default when the store has
+// revision, falling back to the code default when the store has
 // none — same contract as ai-triage's, and the same test shape
 // (triage/__tests__/prompt-store-wiring.integration.test.ts). Also
 // proves the optional-field payload spread (document/maxTokens) in
@@ -114,8 +114,8 @@ async function selectMockProvider(user: ReturnType<typeof admin>) {
   );
 }
 
-describe("ai-extract resolves its system-prompt from prompt-store/config/default", () => {
-  test("no store revision and no config override → uses the shipped default prompt", async () => {
+describe("ai-extract resolves its system-prompt from prompt-store/default", () => {
+  test("no store revision → uses the shipped default prompt", async () => {
     const user = admin(931);
     await selectMockProvider(user);
     scriptExtract();
@@ -136,30 +136,21 @@ describe("ai-extract resolves its system-prompt from prompt-store/config/default
     expect(mockProvider.requests.at(-1)?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  test("no store revision but a tenant config value → config wins over the code default", async () => {
+  test("the system prompt is listed for editing before any revision exists", async () => {
     const user = admin(932);
-    await selectMockProvider(user);
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "ai-extract:config:extract-system-prompt", value: "CONFIG-TUNED EXTRACT PROMPT" },
-      user,
+
+    const { rows } = await stack.http.queryOk<{
+      rows: readonly { promptKey: string; revision: number }[];
+    }>("prompt-store:query:keys", {}, user);
+
+    expect(rows).toContainEqual(
+      expect.objectContaining({ promptKey: "ai-extract:system", revision: 0 }),
     );
-    scriptExtract();
-
-    await stack.http.queryOk(AI_EXTRACT.qualifiedName, EXTRACT_INPUT, user);
-
-    expect(mockProvider.requests).toHaveLength(1);
-    expect(mockProvider.requests[0]?.cacheable[0]?.content).toBe("CONFIG-TUNED EXTRACT PROMPT");
   });
 
-  test("an active prompt-store revision → wins over the config-key value", async () => {
+  test("an active prompt-store revision → wins over the code default", async () => {
     const user = admin(933);
     await selectMockProvider(user);
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "ai-extract:config:extract-system-prompt", value: "CONFIG-TUNED EXTRACT PROMPT" },
-      user,
-    );
     await stack.http.writeOk(
       "prompt-store:write:edit",
       { promptKey: "ai-extract:system", content: "STORE-TUNED EXTRACT PROMPT" },

@@ -286,6 +286,16 @@ export function useOptionalTranslation():
   return ctx === undefined ? undefined : t;
 }
 
+const keyAsText = (key: string): string => key;
+
+/** For primitives that also render without a LocaleProvider: there the key is the text. */
+export function useTranslationOrKey(): (
+  key: string,
+  params?: Readonly<Record<string, unknown>>,
+) => string {
+  return useOptionalTranslation() ?? keyAsText;
+}
+
 /** Default resolver for apps without their own i18n layer. Returns every key
  *  unchanged — the plugin fallback bundles then provide the actual
  *  translation. Also useful as a basis for tests. */

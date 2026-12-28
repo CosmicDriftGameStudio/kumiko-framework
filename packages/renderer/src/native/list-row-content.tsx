@@ -15,7 +15,7 @@ import {
 } from "./data-table-text.ts";
 import { InlineRowsContext, useEmbeddedRows } from "./embedded-rows-context.ts";
 import { rowStyles, SYMBOL_SIZE } from "./list-row-styles.ts";
-import { stringValueOf } from "./row-detail-content.ts";
+import { shownValueOf, stringValueOf } from "./row-detail-content.ts";
 import { initialsOf } from "./row-initials.ts";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { useSystemControls } from "./system-controls.ts";
@@ -50,6 +50,14 @@ export type RowLook = ReturnType<typeof rowLookOf>;
 function repeatsTitle(lead: string, title: string): boolean {
   const normalizedTitle = title.trim().toLowerCase();
   return normalizedTitle !== "" && lead.trim().toLowerCase().startsWith(normalizedTitle);
+}
+
+const WORD_BREAK = /[\s.,;:!?()\-/"']+/;
+
+/** "House" is not said by "Warehouse": only whole words count. */
+function containsWords(title: string, value: string): boolean {
+  const wordsOf = (text: string): string => ` ${text.split(WORD_BREAK).filter(Boolean).join(" ")} `;
+  return wordsOf(title).includes(wordsOf(value));
 }
 
 // An address takes a line of its own: wrapped, it would break at a dot and push the rest to a different place in every row.
@@ -215,10 +223,11 @@ function RowLead({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
+  const t = useTranslation();
   // The card's leading image is not drawn.
   const lead = roleLead !== undefined && editedFields.has(roleLead.field) ? undefined : roleLead;
   // The phone card shows the hint's short sentence when the column has one.
-  const leadText = stringValueOf(row, lead?.hint?.narrowField).trim() || text(lead).trim();
+  const leadText = shownValueOf(t, row, lead?.hint?.narrowField) || text(lead).trim();
   if (leadText === "") return null;
   const leadTone = toneNameOf(stringValueOf(row, lead?.hint?.toneField));
   const leadRepeatsTitle = isSystemLook(theme) && repeatsTitle(leadText, titleText);
@@ -372,7 +381,7 @@ export function CompactRowContent({
   const t = useTranslation();
   const { title, status } = cardColumnRoles(props.columns);
   const inline = useContext(InlineRowsContext);
-  const summary = stringValueOf(row, props.phoneRow?.summaryField).trim();
+  const summary = shownValueOf(t, row, props.phoneRow?.summaryField);
   const statusText =
     summary !== "" || status === undefined ? summary : cellText(row, status, locale, t);
   const name = title === undefined ? "" : cellText(row, title, locale, t);
@@ -468,18 +477,18 @@ export function RowContent({
         // The symbol column is the row's icon, or the title already says it: its text would repeat.
         !(
           col === roles.symbol &&
-          (tile.symbol !== undefined || text(roles.title).includes(text(col)))
+          (tile.symbol !== undefined || containsWords(text(roles.title), text(col)))
         ),
     ),
     status: shownStatusOf(row, roles.status, system, editedFields),
-    statusDetail: stringValueOf(row, roles.status?.badgeDetailField).trim(),
+    statusDetail: shownValueOf(t, row, roles.status?.badgeDetailField),
     note: look.note,
     keepsParagraphs: embeddedRows || !opens,
     text,
   });
   const summaryField = props.phoneRow?.summaryField;
-  const summary = stringValueOf(row, summaryField).trim();
-  const countLabel = stringValueOf(row, props.phoneRow?.countLabelField).trim();
+  const summary = shownValueOf(t, row, summaryField);
+  const countLabel = shownValueOf(t, row, props.phoneRow?.countLabelField);
   const dimmed = look.muted ? styles.textMuted : undefined;
   const struck = look.struck ? styles.textStruck : undefined;
   // Settings and Contacts set the title regular; bold marks an exception or a column the author emphasised.

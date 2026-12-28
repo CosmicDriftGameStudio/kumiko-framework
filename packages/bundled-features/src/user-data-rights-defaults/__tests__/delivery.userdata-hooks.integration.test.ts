@@ -10,6 +10,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   colleagueOf,
+  seedRow,
   seedRowViaEventStore,
   storedEvents,
   subjectKeysForEachTest,
@@ -27,6 +28,7 @@ import {
   createDeliveryFeature,
   deliveryAbsencesTable,
   deliveryAttemptsTable,
+  deliveryCollectedItemsTable,
   deliveryHoldsTable,
   deliveryProofsTable,
   notificationAddressBlocksTable,
@@ -37,6 +39,7 @@ import {
   deliveryAbsenceDeleteHook,
   deliveryAbsenceExportHook,
 } from "../hooks/delivery-absence.userdata-hook.ts";
+import { deliveryCollectedItemDeleteHook } from "../hooks/delivery-collected-item.userdata-hook.ts";
 import {
   addressBlockDeleteHook,
   deliveryHoldDeleteHook,
@@ -52,14 +55,14 @@ import { hooksSuite, newPerson, type Person, peopleAround } from "./hooks-stage.
 const { stack, hookContext, destroyContext, rows } = hooksSuite(() => [createDeliveryFeature()]);
 
 describe("log lines", () => {
-  const attemptFor = ({ id: recipientId, tenantId }: Person) =>
+  const attemptFor = ({ id: recipientId, tenantId }: Person, status: "sent" | "queued" = "sent") =>
     logAttempt(stack.db, stack.registry, {
       tenantId,
       notificationType: "app:notify:ping",
       channel: "email",
       recipientId,
       recipientAddress: "erase-me@example.com",
-      status: "sent",
+      status,
       error: null,
       priority: "normal",
     });
@@ -104,6 +107,31 @@ describe("log lines", () => {
 
     await deliveryAttemptDeleteHook(hookContext(person), "delete");
     expect(await erasures(person.tenantId)).toHaveLength(2);
+  });
+
+  test("one still waiting for a collected mail ends as skipped, a sent one stays sent", async () => {
+    const person = newPerson();
+    const attempts = { sent: await attemptFor(person), queued: await attemptFor(person, "queued") };
+    for (const deliveryAttemptId of Object.values(attempts)) {
+      await seedRow(stack.db, deliveryCollectedItemsTable, {
+        tenantId: person.tenantId,
+        recipientId: person.id,
+        deliveryAttemptId,
+        notificationType: "app:notify:ping",
+        priority: "normal",
+        queuedAt: Temporal.Now.instant(),
+        content: "sealed",
+      });
+    }
+
+    await deliveryCollectedItemDeleteHook(hookContext(person), "delete");
+
+    const { tenantId } = person;
+    expect(await rows(deliveryCollectedItemsTable, { tenantId })).toEqual([]);
+    const statusOf = async (id: string) =>
+      (await rows(deliveryAttemptsTable, { id }))[0]?.["status"];
+    expect(await statusOf(attempts.queued)).toBe("skipped");
+    expect(await statusOf(attempts.sent)).toBe("sent");
   });
 });
 
@@ -225,6 +253,17 @@ describe("what an operator did", () => {
     expect(await rows(deliveryHoldsTable, { id })).toMatchObject([
       { setByUserId: null, releasedByUserId: null },
     ]);
+  });
+
+  test("a hold somebody else released is not exported as released by them", async () => {
+    const [setter, releaser] = [newOperator(), newOperator()];
+    const id = await hold({ everything: true, reason: "Provider incident" }, setter);
+    await stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode: "discard" }, releaser);
+    const exportedFor = async ({ id: operatorId }: SessionUser) =>
+      (await deliveryHoldExportHook(hookContext({ id: operatorId, tenantId: SYSTEM_TENANT_ID })))
+        ?.rows;
+    expect(await exportedFor(setter)).toMatchObject([{ id, set: true, released: false }]);
+    expect(await exportedFor(releaser)).toMatchObject([{ id, set: false, released: true }]);
   });
 
   test("an address block they lifted stays without their id", async () => {

@@ -159,6 +159,8 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
     renderPackageJson(options.name, version, mounted, testSetup, options.infraRef),
   );
   emit("kumiko.json", renderKumikoManifest());
+  // Without the marker the first upgrade would take the just raised version as its start and report nothing new.
+  emit(".kumiko/upgrade-state.json", `${JSON.stringify({ version }, null, 2)}\n`);
   emit(".gitignore", SCAFFOLD_GITIGNORE);
   emit("src/run-config.ts", renderRunConfig(options.features, starter));
   if (!isBlank) {

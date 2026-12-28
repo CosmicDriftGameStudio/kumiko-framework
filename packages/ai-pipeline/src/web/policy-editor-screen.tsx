@@ -67,12 +67,15 @@ function RevisionHistory({
 }): ReactNode {
   const { Banner, DataTable, Text } = usePrimitives();
   const t = useTranslation();
-  const { data, refetch } = useQuery<RevisionsQueryResponse>("ai-pipeline:query:revisions", {
-    stepKey,
-  });
+  const {
+    data,
+    refetch,
+    error: loadError,
+  } = useQuery<RevisionsQueryResponse>("ai-pipeline:query:revisions", { stepKey });
   const { mutate: activate, pending, error } = useMutation("ai-pipeline:write:activate");
 
-  if (!data || data.items.length < 1) return null;
+  const loadBanner = loadError && <Banner variant="error">{loadError.message}</Banner>;
+  if (!data || data.items.length < 1) return loadBanner;
 
   const rows: readonly ListRowViewModel[] = data.items.map((item) => ({
     id: String(item.revision),
@@ -109,6 +112,7 @@ function RevisionHistory({
   return (
     <>
       <Text variant="small">{t("ai-pipeline:policy.history.title")}</Text>
+      {loadBanner}
       {error && <Banner variant="error">{error.message}</Banner>}
       <DataTable
         columns={columns}
@@ -234,11 +238,19 @@ function StepPolicyEditor({
   const { Banner, Button, Card, Field, Input, Text } = usePrimitives();
   const t = useTranslation();
   const [draft, setDraft] = useState<PolicyDraft>(() => draftFromPolicy(policy, paramsSchema));
-  // Activating remounts this card from the new policy, so input not yet stored as a
-  // revision would be dropped without a word.
+  // A new policy (save, activate) replaces the draft only when nothing was typed since it was
+  // stored; the fields stay editable while a write and its refetch are under way.
   const [storedDraft, setStoredDraft] = useState<PolicyDraft>(draft);
   const unsavedInput = JSON.stringify(draft) !== JSON.stringify(storedDraft);
   useUnsavedInputSource(() => unsavedInput);
+  const policyJson = JSON.stringify(policy);
+  const [syncedPolicyJson, setSyncedPolicyJson] = useState(policyJson);
+  if (policyJson !== syncedPolicyJson) {
+    const next = draftFromPolicy(policy, paramsSchema);
+    setSyncedPolicyJson(policyJson);
+    setStoredDraft(next);
+    if (!unsavedInput) setDraft(next);
+  }
   const [paramsError, setParamsError] = useState<ParamsError | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
   const { mutate, pending, error } = useMutation("ai-pipeline:write:set-policy");
@@ -356,16 +368,18 @@ export function PolicyEditorScreen(): ReactNode {
   if (loading && !data) {
     return <Banner variant="loading">{t("ai-pipeline:policy.loading")}</Banner>;
   }
-  if (error) return <Banner variant="error">{error.message}</Banner>;
+  // A failed refetch keeps the cards mounted, so their typed input survives.
+  if (error && !data) return <Banner variant="error">{error.message}</Banner>;
   if (!data || data.steps.length === 0) {
     return <Banner variant="info">{t("ai-pipeline:policy.empty")}</Banner>;
   }
 
   return (
     <>
+      {error && <Banner variant="error">{error.message}</Banner>}
       {data.steps.map((entry) => (
         <StepPolicyEditor
-          key={`${entry.stepKey}:${JSON.stringify(entry.policy)}`}
+          key={entry.stepKey}
           stepKey={entry.stepKey}
           policy={entry.policy}
           paramsSchema={entry.paramsSchema}

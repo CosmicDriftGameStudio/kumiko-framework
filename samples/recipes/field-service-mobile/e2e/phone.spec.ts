@@ -116,3 +116,46 @@ test("sending a prompt keeps the page inside the viewport", async ({ page }) => 
   await sendPrompt(page, "Hello");
   await expectNoHorizontalScroll(page);
 });
+
+const notesOn = async (page: Parameters<typeof openOrderFile>[0], orderId: string) =>
+  JSON.stringify(
+    await apiQuery(page.request, Qn.fieldNoteList, {
+      filters: [{ field: "workOrderId", op: "eq", value: orderId }],
+    }),
+  );
+
+test("a photo whose upload failed stays in the sheet and can be sent again", async ({ page }) => {
+  const orderId = await openFile(page, "WO-2046");
+  let uploadsToFail = 1;
+  await page.route("**/api/files", async (route) => {
+    if (uploadsToFail-- > 0) await route.abort();
+    else await route.continue();
+  });
+  await page.getByTestId("new-entry-button").click();
+  await page.getByTestId("new-entry-photo").click();
+  await page.getByTestId("ai-agent-camera-shoot").click();
+  await page.getByTestId("ai-agent-camera-use").click();
+  await expect(page.getByTestId("new-entry-error")).toBeVisible();
+  await page.getByTestId("new-entry-photo-retry").click();
+  await expect(page.getByTestId("new-entry-sheet")).toBeHidden();
+  await expect.poll(() => notesOn(page, orderId)).toContain("Photo from site");
+});
+
+test("a note typed while the job and the assistant are unknown is saved on the job", async ({
+  page,
+}) => {
+  const order = await seeded.order("WO-2046");
+  await page.route("**/api/query", async (route) => {
+    const body = route.request().postData() ?? "";
+    const unanswered = [Qn.workOrderFile, "capability-availability"];
+    if (unanswered.some((qn) => body.includes(qn))) await route.abort();
+    else await route.continue();
+  });
+  await page.goto(`/main/work-order-file/${order.id}`);
+  await page.getByTestId("new-entry-button").click();
+  await page.getByTestId("new-entry-write").click();
+  await page.locator("#new-entry-text").fill("Gasket is missing.");
+  await page.getByTestId("new-entry-submit").click();
+  await expect(page.getByTestId("new-entry-sheet")).toBeHidden();
+  await expect.poll(() => notesOn(page, order.id)).toContain("Gasket is missing.");
+});

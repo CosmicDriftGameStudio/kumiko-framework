@@ -59,9 +59,6 @@ export function TemplateRecordPicker({ slug, onPick }: TemplateRecordPickerProps
     onPick(result.data.variables);
   }
 
-  if (records.error !== null) {
-    return <Banner variant="error">{t(Keys.loadFailed)}</Banner>;
-  }
   const data = records.data;
   if (data !== null && !data.mapped) {
     return <Text testId="template-record-picker-unmapped">{t(Keys.unmapped)}</Text>;
@@ -77,8 +74,9 @@ export function TemplateRecordPicker({ slug, onPick }: TemplateRecordPickerProps
         onChange={setSearch}
         placeholder={t(Keys.searchLabel)}
       />
+      {records.error !== null && <Banner variant="error">{t(Keys.loadFailed)}</Banner>}
       {pickFailed && <Banner variant="error">{t(Keys.previewFailed)}</Banner>}
-      {data === null && <Text variant="muted">{t(Keys.loading)}</Text>}
+      {data === null && records.error === null && <Text variant="muted">{t(Keys.loading)}</Text>}
       {data?.mapped && data.records.length === 0 && (
         <Text testId="template-record-picker-empty">{t(Keys.empty)}</Text>
       )}

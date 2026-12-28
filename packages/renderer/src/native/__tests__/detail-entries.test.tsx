@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import type { ListColumnViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -42,4 +43,14 @@ test("a list column with the phone format dials on the page drawn from the row",
     ["phone", "tel:+493099"],
     ["city", undefined],
   ]);
+});
+
+test("an erased status detail reads as deleted on the row's page", () => {
+  const status = column("status", { badgeDetailField: "reason" });
+  const [entry] = entriesOf([name, status], {
+    name: "Ada",
+    status: "Closed",
+    reason: PII_ERASED_SENTINEL,
+  });
+  expect(entry?.value).toBe("Closed · kumiko.pii.erased");
 });

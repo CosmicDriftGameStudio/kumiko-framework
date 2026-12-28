@@ -4,10 +4,12 @@ import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
 import type { SnapshotReducer } from "@cosmicdrift/kumiko-types/snapshot-types";
 import { ensureSnapshotTenantPrimaryKey } from "../../db/queries/event-store.ts";
 import { transaction } from "../../db/query.ts";
+import { createTenantDb } from "../../db/tenant-db.ts";
 import type { TenantId } from "../../engine/types/index.ts";
 import { generateId as uuid } from "../../utils/index.ts";
 import {
   loadAggregateAsOf,
+  loadAggregateTypeAsOf,
   loadEventsAfterVersion,
   loadEventsOfAggregatesByType,
 } from "../event-store.ts";
@@ -19,6 +21,7 @@ import {
   VersionConflictError,
 } from "../index.ts";
 import { loadAggregateWithSnapshot, loadLatestSnapshot, saveSnapshot } from "../snapshot.ts";
+import { deleteSnapshotsOfAggregate } from "../subject-snapshot-cleanup.ts";
 import { caught, eventStoreStage, tenantA, tenantB, userA } from "./event-store-stage.ts";
 
 const stage = eventStoreStage();
@@ -94,6 +97,36 @@ describe("asOf + after-version reads", () => {
     await add(aggregateId, 1, "task.updated");
     const events = await loadAggregateAsOf(stage.db, aggregateId, tenantA, first.createdAt);
     expect(events.map((e) => e.version)).toEqual([1]);
+  });
+
+  test("loadAggregateAsOf answers an archived stream only with includeArchived", async () => {
+    const aggregateId = uuid();
+    const { createdAt } = await add(aggregateId, 0, "task.created");
+    await archive(aggregateId, "task");
+    const asOf = (options?: { includeArchived: boolean }) =>
+      loadAggregateAsOf(stage.db, aggregateId, tenantA, createdAt, options);
+    expect(await asOf()).toEqual([]);
+    expect(await asOf({ includeArchived: true })).toHaveLength(1);
+  });
+
+  test("loadAggregateTypeAsOf leaves out the streams of another tenant", async () => {
+    const own = uuid();
+    const foreign = uuid();
+    await add(own, 0, "task.created");
+    const { createdAt } = await add(foreign, 0, "task.created", { tenantId: tenantB });
+    const idsOf = async (aggregateIds?: string[]) =>
+      (await loadAggregateTypeAsOf(stage.db, "task", tenantA, createdAt, { aggregateIds })).map(
+        (e) => e.aggregateId,
+      );
+    expect(await idsOf()).toEqual([own]);
+    expect(await idsOf([own, foreign])).toEqual([own]);
+  });
+
+  test("getStreamVersion counts only the events of the asked tenant", async () => {
+    const aggregateId = uuid();
+    await addAll(aggregateId, ["task.created", "task.updated"]);
+    expect(await getStreamVersion(stage.db, aggregateId, tenantA)).toBe(2);
+    expect(await getStreamVersion(stage.db, aggregateId, tenantB)).toBe(0);
   });
 
   test("loadEventsAfterVersion returns only events strictly > given version", async () => {
@@ -321,6 +354,22 @@ describe("snapshots", () => {
       expect((await latest(id, tenantB))?.state.label).toBe("tenant-b");
     });
 
+    test("a tenant handle deletes its own snapshots, never another tenant's", async () => {
+      const id = uuid();
+      await save(id, 1, { count: 1, label: "a" }, tenantA);
+      await save(id, 1, { count: 2, label: "b" }, tenantB);
+      const erase = (tenantId: TenantId) =>
+        deleteSnapshotsOfAggregate(createTenantDb({ db: stage.db, tenantId: tenantA }), {
+          tenantId,
+          aggregateType: "counter",
+          aggregateId: id,
+        });
+      await expect(erase(tenantB)).rejects.toThrow(/cannot delete snapshots of tenant/);
+      await erase(tenantA);
+      expect(await latest(id, tenantA)).toBeNull();
+      expect(await latest(id, tenantB)).toMatchObject({ version: 1 });
+    });
+
     test("ensureSnapshotTenantPrimaryKey replaces the old two-column primary key", async () => {
       // The primary key's name is whatever table creation gave it.
       await sql(
@@ -403,8 +452,10 @@ describe("snapshots", () => {
 
     test("fewer folded events than snapshotEvery: no snapshot written", async () => {
       const id = await seedCounter(10);
-      await loadWithSnapshot(id, every100);
+      await loadWithSnapshot(id, { snapshotEvery: 11 });
       expect(await latest(id)).toBeNull();
+      await loadWithSnapshot(id, { snapshotEvery: 10 });
+      expect(await latest(id)).toMatchObject({ version: 10 });
     });
 
     test("snapshotVersion bump ignores the stored snapshot and restamps on auto-save", async () => {

@@ -31,7 +31,9 @@ import {
   isSafeHref,
   telHref,
 } from "../../headless/index.ts";
+import { shownText } from "../../headless/shown-text.ts";
 import { useViewerTimeZone } from "../../hooks/use-viewer-time-zone.ts";
+import { useTranslationOrKey } from "../../i18n.tsx";
 import {
   type PrimitivesRegistry,
   statusToneForOptionTone,
@@ -566,9 +568,14 @@ export function CellPill({
   readonly pillField: string | undefined;
   readonly pillToneField: string | undefined;
 }): ReactNode {
+  const t = useTranslationOrKey();
   const pillText = pillField === undefined ? undefined : row[pillField];
   if (typeof pillText !== "string" || pillText === "") return null;
-  return <StatusBadge tone={rowTone(row, pillToneField) ?? "muted"}>{pillText}</StatusBadge>;
+  return (
+    <StatusBadge tone={rowTone(row, pillToneField) ?? "muted"}>
+      {shownText(t, pillText)}
+    </StatusBadge>
+  );
 }
 
 /** The icon a column draws left of its value; nothing when the row holds no known `NavIconKey`. */
@@ -617,9 +624,10 @@ export function BadgeDetailLine({
   readonly row: Readonly<Record<string, unknown>>;
   readonly badgeDetailField: string;
 }): ReactNode {
+  const t = useTranslationOrKey();
   const detail = row[badgeDetailField];
   if (typeof detail !== "string" || detail === "") return null;
-  return <small className="text-xs text-muted-foreground">{detail}</small>;
+  return <small className="text-xs text-muted-foreground">{shownText(t, detail)}</small>;
 }
 
 // A component rather than a plain function, so the body can read the column renderers and

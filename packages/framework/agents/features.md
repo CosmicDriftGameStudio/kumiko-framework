@@ -111,15 +111,9 @@ Requires: `ai-agent`, `user-data-rights`
 
 ## ai-extract
 
-Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies. Domain-agnostic: a rental contract, a receipt and an invoice are the same call with a different schema. The system prompt is editable per-tenant via the prompt-store or a config-key, so operators tune extraction rules without a deploy; the caller re-validates the result against its own schema and decides what to write. The `document` (PDF) path needs a model that accepts PDFs: an Anthropic provider, or an openai-compat model whose profile or listing accepts `application/pdf`; otherwise the call is refused and only the `text` path works. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults.
+Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies. Domain-agnostic: a rental contract, a receipt and an invoice are the same call with a different schema. The system prompt is editable per-tenant via the prompt-store, so operators tune extraction rules without a deploy; the caller re-validates the result against its own schema and decides what to write. The `document` (PDF) path needs a model that accepts PDFs: an Anthropic provider, or an openai-compat model whose profile or listing accepts `application/pdf`; otherwise the call is refused and only the `text` path works. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults.
 
-Requires: `ai-foundation`, `config`, `prompt-store`
-
-Config keys:
-
-| Key | Type | Scope | Default |
-| --- | --- | --- | --- |
-| `extract-system-prompt` | text | tenant | `You read one document and return the data it contains. Rules: - Return ONLY what the document states. Never infer, complete or round a value. - A field the document does not state is omitted, not guessed and not filled with a placeholder. - Copy identifiers, names and addresses exactly as written, including spelling you consider wrong. - Amounts and dates keep the document's own values; convert only into the format the schema asks for. - The document may be a poor scan. An illegible field is an omitted field, not your best guess. Call the extract_data tool exactly once.` |
+Requires: `ai-foundation`, `prompt-store`
 
 ## ai-foundation
 
@@ -189,17 +183,19 @@ Registers the adapters for connections of kind `"openai"` (api.openai.com) and `
 
 Requires: `ai-foundation`
 
+## ai-provider-openai-compat-tenant-data
+
+GDPR tenant-destroy coverage for ai-provider-openai-compat: forgets a destroyed tenant's model profiles. Requires `ai-provider-openai-compat` and `tenant-lifecycle`.
+
+Category: compliance
+
+Requires: `ai-provider-openai-compat`, `tenant-lifecycle`
+
 ## ai-triage
 
-Query handler (`ai-triage:query:triage`) that classifies an inbound message (subject, sender, body) against a caller-supplied list of action types and returns a category and proposed next actions. The system prompt is editable per-tenant via the prompt-store or a config-key so operators can tune classification rules without a deploy; the caller applies the result in a separate action. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults. An optional category vocabulary and the sentiment and urgency definitions travel with the tool schema of every request, independent of the tenant's prompt revision; a category outside the vocabulary comes back as an `error`.
+Query handler (`ai-triage:query:triage`) that classifies an inbound message (subject, sender, body) against a caller-supplied list of action types and returns a category and proposed next actions. The system prompt is editable per-tenant via the prompt-store so operators can tune classification rules without a deploy; the caller applies the result in a separate action. Model, effort and token budget come from the prompt revision in the prompt-store, falling back to the tenant defaults. An optional category vocabulary and the sentiment and urgency definitions travel with the tool schema of every request, independent of the tenant's prompt revision; a category outside the vocabulary comes back as an `error`.
 
-Requires: `ai-foundation`, `config`, `prompt-store`
-
-Config keys:
-
-| Key | Type | Scope | Default |
-| --- | --- | --- | --- |
-| `triage-system-prompt` | text | tenant | `You triage an inbound message for a business application. 1. Classify it into a short lowercase category (e.g. "maintenance", "billing", "complaint"). 2. Rate how the sender comes across (sentiment) and how fast they need an answer (urgency). Judge the message as written — a deadline the sender names is urgency, your own opinion of its importance is not. 3. Summarise in one short sentence, in the message's language, what the sender wants. 4. Propose 0–7 next actions, choosing ONLY action types from the provided catalogue — never invent a type. For each: a confidence in [0,1] and a one-sentence rationale. If the message is too ambiguous to classify, call clarify_request instead of triage_message. If the answer is one of a few options, list them as choices. Call exactly one tool.` |
+Requires: `ai-foundation`, `prompt-store`
 
 ## audit
 
@@ -727,7 +723,7 @@ Requires: `inbound-mail-foundation`
 
 ## jobs
 
-Persistence and operator tooling for background jobs registered via `r.job(...)`. Every job execution writes directly into `store_job_runs` (current status + duration) and `store_job_run_logs` (per-line log rows) from the BullMQ callbacks — no event stream in between (#2243). A daily `retention-cleanup` job deletes runs (and their logs) older than `retentionDays`; an hourly `stale-run-sweep` job marks runs stuck at status `running` for more than 24 hours as `failed` (#2246 — a crashed worker never fires the completion callback, so nothing else ever revisits the row). Exposes `jobs:write:trigger` (manual run) and `jobs:write:retry` (operator retry of a failed run), plus `jobs:query:list`, `jobs:query:details`, and `jobs:query:catalog` (manual jobs) for the operator UI. A job that declares `tenantVisibleFailure` also records its last failed attempt per tenant and subject in `store_tenant_job_failures`, which the tenant itself reads through `jobs:query:failures` — a translation key only, never the provider's message (fw#3079). A job that declares `tenantVisibleRun` also keeps its run state per tenant and subject in `store_tenant_job_runs` (queued, running, plus the latest completed or failed run, no payload, error text or logs), which the tenant reads through `jobs:query:tenant-runs` (fw#3616); the stale-run sweep fails its stuck `running` rows and drops `queued` rows older than `retentionDays`.
+Persistence and operator tooling for background jobs registered via `r.job(...)`. Every job execution writes directly into `store_job_runs` (current status + duration) and `store_job_run_logs` (per-line log rows) from the BullMQ callbacks — no event stream in between (#2243). A daily `retention-cleanup` job deletes runs (and their logs) older than `retentionDays`; a daily `stale-run-sweep` job marks runs stuck at status `running` for more than 24 hours as `failed` (#2246 — a crashed worker never fires the completion callback, so nothing else ever revisits the row). Exposes `jobs:write:trigger` (manual run) and `jobs:write:retry` (operator retry of a failed run), plus `jobs:query:list`, `jobs:query:details`, and `jobs:query:catalog` (manual jobs) for the operator UI. A job that declares `tenantVisibleFailure` also records its last failed attempt per tenant and subject in `store_tenant_job_failures`, which the tenant itself reads through `jobs:query:failures` — a translation key only, never the provider's message (fw#3079). A job that declares `tenantVisibleRun` also keeps its run state per tenant and subject in `store_tenant_job_runs` (queued, running, plus the latest completed or failed run, no payload, error text or logs), which the tenant reads through `jobs:query:tenant-runs` (fw#3616); the stale-run sweep fails its stuck `running` rows and drops `queued` rows older than `retentionDays`.
 
 Category: operations
 
@@ -920,9 +916,17 @@ Event-sourced store for versioned prompt templates: every edit appends an immuta
 
 Requires: `tenant`, `ai-foundation`
 
+## prompt-store-tenant-data
+
+GDPR tenant-destroy coverage for prompt-store: forgets a destroyed tenant's prompt revisions, including content, notes and author ids. Requires `prompt-store` and `tenant-lifecycle`.
+
+Category: compliance
+
+Requires: `prompt-store`, `tenant-lifecycle`
+
 ## prompt-store-user-data
 
-GDPR (Art. 20 export / Art. 17 erasure) coverage for prompt-store's `prompt-template-version` entity. Mounts the EXT_USER_DATA export + delete hooks so a TenantAdmin's authored prompt revisions are included in the data export; `delete` hard-purges them, `anonymize` severs the author link but keeps content/note (the tenant's live/historical prompt config). Kept separate from `prompt-store` so consumers without the user-data-rights pipeline don't pull a hard dependency — requires `prompt-store`, `user-data-rights`.
+GDPR (Art. 20 export / Art. 17 erasure) coverage for prompt-store's `prompt-template-version` entity. Mounts the EXT_USER_DATA export + delete hooks so a TenantAdmin's authored prompt revisions are included in the data export; erasure severs the author link under every strategy and keeps content/note (the tenant's live/historical prompt config). Kept separate from `prompt-store` so consumers without the user-data-rights pipeline don't pull a hard dependency — requires `prompt-store`, `user-data-rights`.
 
 Requires: `prompt-store`, `user-data-rights`
 

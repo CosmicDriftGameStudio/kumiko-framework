@@ -235,6 +235,21 @@ describe("switching plans", () => {
     expect(updates).toMatchObject([{ tier: "pro", consentId }]);
   });
 
+  test("a consent counts for one switch, a later one at the provider carries none", async () => {
+    const buyer = await subscriberOf(IN_APP);
+    await buyer.switchPlan("pro", { consent: CONSENT });
+    const consentId = await consentIdOf(buyer);
+    for (const tier of ["pro", "starter", "pro"]) {
+      expect((await buyer.webhook({ ...update, tier })).status).toBe(200);
+    }
+    const updates = await payloadsOf(buyer, SUBSCRIPTION_UPDATED_EVENT_QN);
+    expect(updates.map((payload) => [payload["tier"], payload["consentId"]])).toEqual([
+      ["pro", consentId],
+      ["starter", undefined],
+      ["pro", undefined],
+    ]);
+  });
+
   test("a webhook during the switch waits for it and still carries the consent", async () => {
     const buyer = await subscriberOf(IN_APP);
     const { promise: released, resolve: release } = Promise.withResolvers<void>();

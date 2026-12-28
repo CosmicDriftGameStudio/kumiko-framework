@@ -27,10 +27,12 @@ import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secret
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { resolveModelCapabilities } from "../anthropic.ts";
 import { aiProviderAnthropicFeature } from "../feature.ts";
 
 const APP_DEFAULT_MODEL = "gpt-4o";
-const SYSTEM_MODEL = "claude-opus-4-6";
+// Its capabilities differ from those of the adapter default, so they tell which of the two was built.
+const SYSTEM_MODEL = "claude-haiku-4-5";
 const ADAPTER_DEFAULT_MODEL = "claude-sonnet-4-6";
 const TEXT_MODEL = "ai-foundation:config:text-model";
 const RESOLVE_TEXT_PROVIDER = "test-text-probe:write:resolve";
@@ -43,7 +45,7 @@ const textProbeFeature = defineFeature("test-text-probe", (r) => {
     access: { roles: ["TenantAdmin"] },
     handler: async (_event, ctx) => {
       const provider = await createLLMProviderForTenant(ctx, ctx.user.tenantId);
-      return { isSuccess: true as const, data: { id: provider.id } };
+      return { isSuccess: true as const, data: { capabilities: provider.capabilities } };
     },
   });
 });
@@ -133,23 +135,21 @@ async function tenantWithOwnConnection(userId: number, tenant: number) {
   return { user, connectionId: own.id };
 }
 
-// Builds the provider as the tenant (no request leaves) and returns the model the settings mask
-// is told about.
-async function modelFor(tenant: Awaited<ReturnType<typeof tenantWithOwnConnection>>) {
-  await stack.http.writeOk(RESOLVE_TEXT_PROVIDER, {}, tenant.user);
-  const mask = await stack.http.queryOk<{ model: string }>(
-    "ai-foundation:query:model-capabilities",
-    { providerId: tenant.connectionId },
+// Builds the provider as the tenant; no request leaves.
+async function capabilitiesFor(tenant: Awaited<ReturnType<typeof tenantWithOwnConnection>>) {
+  const built = await stack.http.writeOk<{ capabilities: unknown }>(
+    RESOLVE_TEXT_PROVIDER,
+    {},
     tenant.user,
   );
-  return mask.model;
+  return built.capabilities;
 }
 
 describe("own connection and the standard text model", () => {
   test("an inherited model the adapter does not know falls back to the adapter's default", async () => {
     const tenant = await tenantWithOwnConnection(1002, 2);
 
-    expect(await modelFor(tenant)).toBe(ADAPTER_DEFAULT_MODEL);
+    expect(await capabilitiesFor(tenant)).toEqual(resolveModelCapabilities(ADAPTER_DEFAULT_MODEL));
   });
 
   test("an inherited model the adapter knows is used", async () => {
@@ -160,7 +160,7 @@ describe("own connection and the standard text model", () => {
       systemAdmin,
     );
     try {
-      expect(await modelFor(tenant)).toBe(SYSTEM_MODEL);
+      expect(await capabilitiesFor(tenant)).toEqual(resolveModelCapabilities(SYSTEM_MODEL));
     } finally {
       await stack.http.writeOk(
         ConfigHandlers.reset,

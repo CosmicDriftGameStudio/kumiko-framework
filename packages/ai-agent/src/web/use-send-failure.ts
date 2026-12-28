@@ -1,6 +1,7 @@
 import type { StreamStatus } from "@cosmicdrift/kumiko-renderer";
 import type { DispatcherError } from "@cosmicdrift/kumiko-renderer/headless";
 import { useCallback, useState } from "react";
+import type { AgentTurn } from "../types.ts";
 
 export type SendFailure = {
   /** Changes with every new failure, also one that persisted no turn, so per-failure UI restarts. */
@@ -14,29 +15,30 @@ export type SendFailure = {
 type Tracked = {
   readonly status: StreamStatus;
   readonly error: DispatcherError | null;
-  readonly turnCount: number;
+  readonly lastTurn: AgentTurn | undefined;
   readonly failureSerial: number;
-  readonly turnCountAtSend: number | null;
+  /** null: nothing sent yet, undefined: sent into an empty conversation. */
+  readonly lastTurnAtSend: AgentTurn | undefined | null;
 };
 
 export function useSendFailure(
   error: DispatcherError | null,
   status: StreamStatus,
-  turnCount: number,
+  lastTurn: AgentTurn | undefined,
 ): SendFailure {
   const [tracked, setTracked] = useState<Tracked>({
     status,
     error,
-    turnCount,
+    lastTurn,
     failureSerial: 0,
-    turnCountAtSend: null,
+    lastTurnAtSend: null,
   });
 
   // Derived during render from the previous state, so a discarded render leaves nothing behind.
   let next = tracked;
   // Sends from outside the panel (clarify, approve) show up only as the status turning to streaming.
   if (status === "streaming" && tracked.status !== "streaming") {
-    next = { ...next, turnCountAtSend: turnCount };
+    next = { ...next, lastTurnAtSend: lastTurn };
   }
   if (error !== tracked.error) {
     next = { ...next, failureSerial: next.failureSerial + (error === null ? 0 : 1) };
@@ -44,20 +46,20 @@ export function useSendFailure(
   if (
     next !== tracked ||
     status !== tracked.status ||
-    turnCount !== tracked.turnCount ||
+    lastTurn !== tracked.lastTurn ||
     error !== tracked.error
   ) {
-    next = { ...next, status, error, turnCount };
+    next = { ...next, status, error, lastTurn };
     setTracked(next);
   }
 
   const markSend = useCallback(() => {
-    setTracked((current) => ({ ...current, turnCountAtSend: current.turnCount }));
+    setTracked((current) => ({ ...current, lastTurnAtSend: current.lastTurn }));
   }, []);
 
   return {
     failureKey: next.failureSerial,
-    turnPersistedSinceSend: next.turnCountAtSend === null || turnCount > next.turnCountAtSend,
+    turnPersistedSinceSend: lastTurn !== next.lastTurnAtSend,
     markSend,
   };
 }

@@ -104,9 +104,10 @@ export type ImportSanctionRequest<Level extends string = GameSanctionLevel> = {
   readonly liftedBy?: string;
 };
 
-export type ImportSanctionOutcome = "imported" | "already-there";
+export type ImportSanctionOutcome = "imported" | "already-there" | "forgotten";
 
 const SANCTION_IMPORT_LOCK_NAMESPACE = 0x67_73_61_6e; // 'gsan'
+const IMPORTED_SANCTION_ID_NAMESPACE = "6f1d9c2e-4b7a-4e53-9a58-3c0d2b8e7f14";
 
 const systemOf = (ctx: SanctionReadContext) => createSystemUser(ctx.db.tenantId);
 const nowOf = (ctx: SanctionReadContext) => ctx.tz.now().epochMilliseconds;
@@ -257,7 +258,7 @@ export function createRestrictions<Extra extends string>(options: {
 
   /**
    * For server-side migration only: takes over a sanction as it was, ended and lifted ones
-   * included. Repeating it changes nothing.
+   * included. Repeating it changes nothing, and a forgotten one stays forgotten.
    */
   async function importSanction(
     ctx: SanctionReadContext,
@@ -275,8 +276,13 @@ export function createRestrictions<Extra extends string>(options: {
     if (known.some((one) => one.level === level && one.imposedAt === imposedAt)) {
       return "already-there";
     }
+    const id = Bun.randomUUIDv5(
+      JSON.stringify([ctx.db.tenantId, userId, level, imposedAt]),
+      IMPORTED_SANCTION_ID_NAMESPACE,
+    );
     const created = await gameSanctionExecutor.create(
       {
+        id,
         userId,
         level,
         ...(reason !== null && { reason }),
@@ -289,7 +295,11 @@ export function createRestrictions<Extra extends string>(options: {
       systemOf(ctx),
       ctx.db,
     );
-    if (!created.isSuccess) throw reraiseAsKumikoError(created.error);
+    if (!created.isSuccess) {
+      // Only this function writes under the derived id, so a stream without a row was forgotten.
+      if (created.error.code === "version_conflict") return "forgotten";
+      throw reraiseAsKumikoError(created.error);
+    }
     return "imported";
   }
 

@@ -1,3 +1,4 @@
+import { createPrivateKey } from "node:crypto";
 import {
   type HandlerContext,
   reasonProblem,
@@ -166,6 +167,17 @@ function settingValue<T extends object>(setting: StartSetting<T>): T {
   return setting instanceof Function ? setting() : setting;
 }
 
+// The form `importPKCS8` accepts for ES256; a cut off or re-wrapped .p8 fails to parse.
+function isAppleSigningKey(pem: string): boolean {
+  if (!pem.includes("-----BEGIN PRIVATE KEY-----")) return false;
+  try {
+    return createPrivateKey(pem).asymmetricKeyDetails?.namedCurve === "prime256v1";
+  } catch {
+    // The parser's error is dropped: it may quote the key.
+    return false;
+  }
+}
+
 function resolveAppleRevocation(
   revocation: AppleRevocationOptions | undefined,
   isOn: boolean,
@@ -179,9 +191,11 @@ function resolveAppleRevocation(
     return undefined;
   }
   const { teamId, keyId, privateKey, send, authorizationCode } = revocation ?? {};
-  if (teamId && keyId && privateKey?.includes("PRIVATE KEY")) {
+  const usableKey =
+    privateKey !== undefined && isAppleSigningKey(privateKey) ? privateKey : undefined;
+  if (teamId && keyId && usableKey !== undefined) {
     return {
-      client: createAppleClient({ teamId, keyId, privateKey }, send),
+      client: createAppleClient({ teamId, keyId, privateKey: usableKey }, send),
       codeRequired: authorizationCode !== "when-sent",
     };
   }
@@ -190,10 +204,10 @@ function resolveAppleRevocation(
   const missing = Object.entries({
     teamId,
     keyId,
-    privateKey: privateKey?.includes("PRIVATE KEY"),
+    privateKey: usableKey,
   }).flatMap(([name, value]) => (value ? [] : [name]));
   throw new Error(
-    `auth-external-identity: Sign in with Apple is on but apple.revocation lacks ${missing.join(", ")} (privateKey is the content of the .p8 file). Apple requires revoking the sign-in when an account is deleted; only an app outside the App Store sets apple.revocation to { off: "why" }.`,
+    `auth-external-identity: Sign in with Apple is on but apple.revocation lacks ${missing.join(", ")} (privateKey is the complete content of the .p8 file, line breaks included). Apple requires revoking the sign-in when an account is deleted; only an app outside the App Store sets apple.revocation to { off: "why" }.`,
   );
 }
 

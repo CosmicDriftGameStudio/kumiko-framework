@@ -13,6 +13,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { reraiseAsKumikoError } from "@cosmicdrift/kumiko-framework/errors";
 import { allPages, ownTenant } from "../paging.ts";
+import { blockersOf } from "./blocks.ts";
 import {
   GAME_REPORT_ENTITY_NAME,
   GAME_SOCIAL_FEATURE,
@@ -117,10 +118,13 @@ export const gameFriendshipExportHook: UserDataExportHook = async (ctx) => {
       userB: ctx.userId,
     })),
   ].map(toFriendship);
-  if (found.length === 0) return null;
+  // A friendship kept through a block is hidden from the blocked player here too.
+  const blockers = await blockersOf(ctx, ctx.userId);
+  const visible = found.filter((one) => !blockers.has(otherOf(one, ctx.userId)));
+  if (visible.length === 0) return null;
   return {
     entity: GAME_FRIENDSHIP_ENTITY_NAME,
-    rows: found.map((one) => ({
+    rows: visible.map((one) => ({
       userId: otherOf(one, ctx.userId),
       accepted: one.accepted,
       requestedByYou: one.requestedBy === ctx.userId,

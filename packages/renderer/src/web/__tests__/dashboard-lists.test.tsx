@@ -1,6 +1,7 @@
 // List panels on a wide screen; the phone forms are in dashboard-narrow.test.tsx.
 import { describe, expect, setSystemTime, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import userEvent from "@testing-library/user-event";
 import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
@@ -529,6 +530,41 @@ describe("call list", () => {
     );
   });
 
+  test.each([1280, 390])("erased personal data reads as deleted at width %d", async (width) => {
+    const hint = {
+      detailField: "contact",
+      reasonField: "reason",
+      reasonOpenField: "open",
+    } as const;
+    showList(
+      [
+        { field: "company", hint },
+        "owner",
+        { field: "stage", display: "badge", badgeDetailField: "stageBy" },
+        { field: "phone", label: "Phone", renderer: { format: "phone" } as const },
+      ],
+      [
+        {
+          id: "c1",
+          company: PII_ERASED_SENTINEL,
+          contact: PII_ERASED_SENTINEL,
+          reason: PII_ERASED_SENTINEL,
+          open: true,
+          stage: "Won",
+          stageBy: PII_ERASED_SENTINEL,
+          owner: PII_ERASED_SENTINEL,
+          phone: PII_ERASED_SENTINEL,
+        },
+      ],
+      { showHeader: false },
+      { width },
+    );
+    await screen.findByText("Won");
+    expect(document.body.textContent).not.toContain(PII_ERASED_SENTINEL);
+    // The reason stays behind its button on a phone.
+    expect(document.body.textContent?.match(/deleted/gi)).toHaveLength(width === 390 ? 5 : 6);
+  });
+
   test("on a phone a row action shown as text stays text, not a button", async () => {
     const state = {
       kind: "drawer" as const,
@@ -599,5 +635,55 @@ describe("call list", () => {
     await userEvent.setup().keyboard("{Enter}");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     screen.getByText("Ada");
+  });
+});
+
+describe("panels that must not hide their state", () => {
+  test("a collapsed panel without rows still names its count", async () => {
+    showList(["name"], [], { collapsedByDefault: true });
+    await screen.findByRole("button", { name: /: 0/ });
+  });
+
+  test("a collapsed panel whose query fails shows the failure instead of a closed heading", async () => {
+    const error = {
+      code: "handler_failed",
+      httpStatus: 500,
+      i18nKey: "errors.internal",
+      message: "Query broke",
+    };
+    showDashboard(
+      list("open", ["name"], { collapsedByDefault: true }),
+      { open: () => ({ isSuccess: false, error }) },
+      { locale: "en" },
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("Try again");
+  });
+
+  test("a date column reads the current day as a word", async () => {
+    setSystemTime(new Date("2027-03-10T12:00:00Z"));
+    try {
+      const due = { field: "due", renderer: { format: "date" } as const };
+      showList(["name", due], [{ name: "Ada", due: "2027-03-10" }]);
+      expect((await screen.findByText("today")).textContent).toBe("today");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("on a phone the narrow detail field replaces the detail field in the contact line", async () => {
+    const hint = {
+      detailField: "contact",
+      narrowDetailField: "contactShort",
+      plainSentence: true,
+    } as const;
+    showList(
+      [{ field: "company", hint }, "step"],
+      [{ id: "c1", company: "Acme", contact: "Jo Doe, Sales", contactShort: "Jo", step: "Call" }],
+      { showHeader: false },
+      { width: 390 },
+    );
+    const row = (await screen.findByText("Acme")).closest("li") as HTMLElement;
+    within(row).getByText("Jo");
+    expect(within(row).queryByText("Jo Doe, Sales")).toBeNull();
   });
 });

@@ -369,18 +369,21 @@ export function createGameNews<
       if (entry.approvedAt !== null) return { outcome: "not-a-draft" };
       if (isIncomplete(entry.texts)) return { outcome: "incomplete" };
       const { publishAt, endsAt } = entry;
-      if (endsAt <= nowOf(ctx)) return { outcome: "already-ended" };
+      const now = nowOf(ctx);
+      if (endsAt <= now) return { outcome: "already-ended" };
+      // What ran before now takes no place any more.
+      const from = Math.max(publishAt, now);
       const overlapping = (
         await ctx.db.selectMany(gameNewsTable, {
           tenantId: ctx.db.tenantId,
           approvedAt: { ne: null },
           publishAt: { lt: instantOf(endsAt) },
-          endsAt: { gt: instantOf(publishAt) },
+          endsAt: { gt: instantOf(from) },
         })
       ).map((row) => rowSchema.parse(row));
       // the number of running entries only rises when one of them starts
-      const isFull = [publishAt, ...overlapping.map((other) => other.publishAt)]
-        .filter((moment) => moment >= publishAt)
+      const isFull = [from, ...overlapping.map((other) => other.publishAt)]
+        .filter((moment) => moment >= from)
         .some(
           (moment) =>
             overlapping.filter((other) => other.publishAt <= moment && moment < other.endsAt)

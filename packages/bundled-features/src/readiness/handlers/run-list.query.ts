@@ -43,7 +43,7 @@ export const runListQuery = defineQueryHandler({
     return pageRows(
       rows,
       { ...query.payload, sortDirection: query.payload.sortDirection ?? "desc" },
-      { searchFields: ["requestedAt"], defaultSort: "requestedAt" },
+      { defaultSort: "requestedAt" },
     );
   },
 });

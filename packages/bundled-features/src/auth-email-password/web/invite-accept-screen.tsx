@@ -26,6 +26,7 @@ import {
   inviteIntroPart,
   inviteRoleNameKey,
   isExplainedInviteRole,
+  pickByFlags,
 } from "../../shared/web/index.ts";
 import { csrfHeader, requestLoginCode } from "./auth-client.ts";
 import { LOGIN_CODE_LENGTH, PASSWORD_MIN_LENGTH, resolvePostAuthHref } from "./auth-form-logic.ts";
@@ -513,22 +514,6 @@ function credentialsSubmitKey(
   return existingAccount ? "auth.inviteAccept.submit" : "auth.inviteAccept.submitNew";
 }
 
-function credentialsHintKey(
-  existingAccount: boolean,
-  passwordless: boolean,
-):
-  | "auth.inviteAccept.existingHint"
-  | "auth.inviteAccept.existingHintPasswordless"
-  | "auth.inviteAccept.newHint"
-  | "auth.inviteAccept.newHintPasswordless" {
-  if (existingAccount) {
-    return passwordless
-      ? "auth.inviteAccept.existingHintPasswordless"
-      : "auth.inviteAccept.existingHint";
-  }
-  return passwordless ? "auth.inviteAccept.newHintPasswordless" : "auth.inviteAccept.newHint";
-}
-
 function CredentialsAcceptForm({
   mode,
   passwordless,
@@ -562,7 +547,16 @@ function CredentialsAcceptForm({
   const existingAccount = mode === "anon-existing";
   return (
     <Form onSubmit={onSubmit}>
-      <p className="text-sm">{t(credentialsHintKey(existingAccount, passwordless))}</p>
+      <p className="text-sm">
+        {t(
+          pickByFlags(existingAccount, passwordless, {
+            both: "auth.inviteAccept.existingHintPasswordless",
+            firstOnly: "auth.inviteAccept.existingHint",
+            secondOnly: "auth.inviteAccept.newHintPasswordless",
+            neither: "auth.inviteAccept.newHint",
+          }),
+        )}
+      </p>
       {emailLocked ? (
         <p className="text-sm">{t("auth.signupComplete.forAddress", { email })}</p>
       ) : (

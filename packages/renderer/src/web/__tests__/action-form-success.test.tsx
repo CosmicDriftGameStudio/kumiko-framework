@@ -3,13 +3,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import { TextFileSaverProvider } from "../../index.ts";
+import { DispatcherProvider, TextFileSaverProvider, useDispatcher } from "../../index.ts";
 import { ToastActionNotifier } from "../app/toast-action-notifier.tsx";
 import { saveCsvTextAsFile, saveTextAsFile } from "../lib/save-text-file.ts";
 import { ToastProvider } from "../primitives/toast.tsx";
 import {
   type FormSetup,
   type FormSpec,
+  failure,
   load,
   rejected,
   showForm,
@@ -46,6 +47,14 @@ async function submitted(form: Partial<FormSpec>, result: unknown = {}, setup?: 
   await submitWith("name", "Ada");
   await waitFor(() => expect(view.dispatcher.sent).toHaveLength(1));
   return view;
+}
+
+function KeepingAnswers({ children }: { readonly children: ReactNode }): ReactNode {
+  return (
+    <DispatcherProvider dispatcher={useDispatcher()} retainedAnswers={5}>
+      {children}
+    </DispatcherProvider>
+  );
 }
 
 describe("message box", () => {
@@ -102,6 +111,16 @@ describe("undo on a form that stays", () => {
     undo: { handler: "demo:write:undo", payloadField: "token" },
   };
 
+  const refused = {
+    isSuccess: false,
+    error: {
+      code: "unauthenticated",
+      httpStatus: 401,
+      i18nKey: "errors.unauthenticated",
+      message: "",
+    },
+  } as const;
+
   const toasts: FormSetup = {
     frame: (view) => (
       <ToastProvider>
@@ -119,8 +138,9 @@ describe("undo on a form that stays", () => {
     expect(part("")).toBeNull();
   });
 
-  async function submittedOverRecord() {
-    const record = { name: "old" };
+  async function submittedOverRecord(setup: FormSetup = toasts) {
+    const record: { name: string; held?: Promise<void>; isOffline?: boolean; isRefused?: boolean } =
+      { name: "old" };
     showForm(
       {
         ...undoable,
@@ -128,12 +148,23 @@ describe("undo on a form that stays", () => {
         load: { ...load, singleton: true },
         successLinks: [{ screen: "pair-list", label: "demo.list" }],
       },
-      { ...toasts, screens, texts, result: { token: { id: "p1" } }, record: () => ({ ...record }) },
+      {
+        ...setup,
+        screens,
+        texts,
+        result: { token: { id: "p1" } },
+        record: async () => {
+          await record.held;
+          if (record.isRefused) return refused;
+          return record.isOffline ? failure("offline") : { name: record.name };
+        },
+      },
     );
     await waitFor(() => expect(inputOf("name").value).toBe("old"));
     await submitWith("name", "oldx");
     await findPart("");
     record.name = "restored";
+    return record;
   }
 
   test("undo drops the box and shows the record as stored again", async () => {
@@ -147,6 +178,54 @@ describe("undo on a form that stays", () => {
     await submittedOverRecord();
     typeInto("name", "further");
     await click(await screen.findByRole("button", { name: /undo/i }));
+    await act(async () => {});
+    await act(async () => {});
+    expect(inputOf("name").value).toBe("further");
+  });
+
+  test("undo keeps what was typed when loading the record again fails", async () => {
+    const record = await submittedOverRecord();
+    const reload = Promise.withResolvers<void>();
+    record.held = reload.promise;
+    record.isOffline = true;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    typeInto("name", "further");
+    reload.resolve();
+    await act(async () => {});
+    await act(async () => {});
+    expect(inputOf("name").value).toBe("further");
+  });
+
+  test("a reload refused after sign-out shows the refusal, not a missing record", async () => {
+    const record = await submittedOverRecord({
+      frame: (view, schema) => <KeepingAnswers>{toasts.frame?.(view, schema)}</KeepingAnswers>,
+    });
+    const reload = Promise.withResolvers<void>();
+    record.held = reload.promise;
+    record.isRefused = true;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    typeInto("name", "further");
+    reload.resolve();
+    expect((await screen.findByTestId("kumiko-screen-error")).textContent).toContain(
+      "unauthenticated",
+    );
+  });
+
+  test("undo without a fresh record says so instead of showing the undone values", async () => {
+    const record = await submittedOverRecord();
+    record.isOffline = true;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    await screen.findByTestId("kumiko-screen-error");
+    expect(screen.queryByTestId("field-name")).toBeNull();
+  });
+
+  test("undo keeps what was typed while the record was loading again", async () => {
+    const record = await submittedOverRecord();
+    const reload = Promise.withResolvers<void>();
+    record.held = reload.promise;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    typeInto("name", "further");
+    reload.resolve();
     await act(async () => {});
     await act(async () => {});
     expect(inputOf("name").value).toBe("further");
@@ -183,6 +262,27 @@ describe("resetOnSuccess", () => {
     await submitWith("name", "oldx");
     await waitFor(() => expect(inputOf("name").value).toBe("saved"));
     expect(part("")).not.toBeNull();
+  });
+
+  test("with load nothing can be typed while the record is read again", async () => {
+    const reload = Promise.withResolvers<void>();
+    let held: Promise<void> | undefined;
+    const form = { load: { ...load, singleton: true } as const, resetOnSuccess: true };
+    showForm(
+      { fields: { name }, ...form },
+      {
+        record: async () => {
+          await held;
+          return { name: "old" };
+        },
+      },
+    );
+    await waitFor(() => expect(inputOf("name").value).toBe("old"));
+    held = reload.promise;
+    await submitWith("name", "oldx");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    reload.resolve();
+    await waitFor(() => expect(inputOf("name").value).toBe("old"));
   });
 });
 

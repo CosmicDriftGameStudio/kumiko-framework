@@ -128,9 +128,9 @@ export const AI_PIPELINE_I18N: Readonly<Record<string, LocalizedString>> = {
     es: "4 Modelo para esta ejecución",
   },
   "ai-pipeline:trial.section.model.description": {
-    de: "Optional. Leer lassen: der Lauf nutzt das Modell des Prompts, sonst die Standard-Modelle. Ist die Modellwahl gesperrt, lehnt der Lauf eine Auswahl ab.",
-    en: "Optional. Leave empty: the run uses the prompt's model, otherwise the standard models. If model choice is locked, the run rejects a selection.",
-    es: "Opcional. Si lo dejas vacío, la ejecución usa el modelo del prompt o, en su defecto, los modelos estándar. Si la elección de modelo está bloqueada, la ejecución rechaza una selección.",
+    de: "Optional. Leer lassen: der Lauf nutzt das Modell des Prompts, sonst die Standard-Modelle. Plattform-Verbindungen lehnt der Lauf ab, dort bestimmt der Betreiber das Modell. Ist die Modellwahl gesperrt, lehnt er jede Auswahl ab.",
+    en: "Optional. Leave empty: the run uses the prompt's model, otherwise the standard models. The run rejects platform connections, because the operator picks their model. If model choice is locked, it rejects any selection.",
+    es: "Opcional. Si lo dejas vacío, la ejecución usa el modelo del prompt o, en su defecto, los modelos estándar. La ejecución rechaza las conexiones de plataforma, porque el modelo lo decide el operador. Si la elección de modelo está bloqueada, rechaza cualquier selección.",
   },
   "ai-pipeline:trial.section.input": { de: "Eingabe", en: "Input", es: "Entrada" },
   "ai-pipeline:trial.section.compare": {

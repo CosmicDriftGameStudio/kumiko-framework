@@ -21,9 +21,9 @@ export const TEMPLATE_RECORD_PREVIEW_I18N: Readonly<Record<string, LocalizedStri
     es: "Esta plantilla no tiene un tipo de datos asignado, por eso no hay registros reales para elegir.",
   },
   [Keys.empty]: {
-    de: "Keine passenden Datensätze gefunden.",
-    en: "No matching records found.",
-    es: "No se encontraron registros.",
+    de: "Keine passenden Datensätze gefunden. Die Suche prüft nur die 200 neuesten.",
+    en: "No matching records found. Search only covers the 200 newest.",
+    es: "No se encontraron registros. La búsqueda solo revisa los 200 más recientes.",
   },
   [Keys.loading]: {
     de: "Datensätze werden geladen …",

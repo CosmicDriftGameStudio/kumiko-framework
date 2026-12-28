@@ -293,7 +293,10 @@ export function buildLiveTranscriptionRoute(
           await openInFlight;
           clearTimers();
           session?.close();
-          await finalBooking();
+          // The booking that finalize started must land before the ticket is released. Booking
+          // again covers its failure and otherwise finds nothing left to book.
+          await finalBookingInFlight;
+          await book(true);
           if (ticket !== undefined) releaseLiveTranscription(ticket);
         },
       };

@@ -254,6 +254,14 @@ export function PanelShell({
   readonly children: ReactNode;
 }): ReactNode {
   const [open, setOpen] = useState(!collapsible);
+  // `open` is only toggled by a collapsible panel.
+  const expanded = open || !collapsible;
+  const subtitleLine = subtitle !== undefined && (
+    <p data-slot="panel-subtitle" className="text-[12.5px] tabular-nums text-muted-foreground">
+      {subtitle}
+    </p>
+  );
+  const subtitleAside = subtitlePlacement === "aside" && subtitleLine;
   const headingClass = plain
     ? "text-[13px] font-medium text-muted-foreground break-words"
     : "text-sm font-semibold break-words";
@@ -296,32 +304,18 @@ export function PanelShell({
                   {titleBadge}
                 </div>
               ))}
-            {subtitle !== undefined && subtitlePlacement === "below" && (
-              <p
-                data-slot="panel-subtitle"
-                className="text-[12.5px] tabular-nums text-muted-foreground"
-              >
-                {subtitle}
-              </p>
-            )}
+            {subtitlePlacement === "below" && subtitleLine}
           </div>
-          {((subtitle !== undefined && subtitlePlacement === "aside") || action !== undefined) && (
+          {(subtitleAside || action !== undefined) && (
             // min-w-0: a long subtitle wraps instead of widening the panel; on a phone it stacks under the title.
             <div className="ml-auto flex min-w-0 items-baseline gap-3 max-sm:ml-0 max-sm:w-full max-sm:flex-col max-sm:items-start max-sm:gap-2">
-              {subtitle !== undefined && subtitlePlacement === "aside" && (
-                <p
-                  data-slot="panel-subtitle"
-                  className="text-[12.5px] tabular-nums text-muted-foreground"
-                >
-                  {subtitle}
-                </p>
-              )}
+              {subtitleAside}
               {action}
             </div>
           )}
         </header>
       )}
-      {open && (
+      {expanded && (
         <div
           className={cn(
             "grow",
@@ -334,7 +328,7 @@ export function PanelShell({
           {children}
         </div>
       )}
-      {open && footer !== undefined && (
+      {expanded && footer !== undefined && (
         <footer
           className={cn(
             "mt-2.5 flex shrink-0 flex-wrap items-center gap-x-1 border-t border-border-row pt-2.5 text-[12.5px] text-muted-foreground",
@@ -524,14 +518,16 @@ export function QueryPanel<TData>({
   return (
     <PanelShell
       testId={`dashboard-panel-${panel.id}`}
-      title={(shown !== undefined ? titleFrom?.(shown) : undefined) ?? label}
+      // An empty answer still counts, so the title is derived from it and not only from shown rows.
+      title={(data !== null && error === null ? titleFrom?.(data) : undefined) ?? label}
       {...(shown !== undefined && titleBadge !== undefined && { titleBadge: titleBadge(shown) })}
       subtitle={resolveSubtitle(subtitle, staticSubtitle, shown)}
       {...(subtitlePlacement !== undefined && { subtitlePlacement })}
       action={action}
       footer={shown !== undefined ? footer?.(shown) : undefined}
       {...(plain === true && { plain })}
-      {...(collapsible === true && { collapsible })}
+      // A failure must not sit behind a closed heading, where it looks like a panel with nothing in it.
+      {...(collapsible === true && error === null && { collapsible })}
     >
       {body}
     </PanelShell>

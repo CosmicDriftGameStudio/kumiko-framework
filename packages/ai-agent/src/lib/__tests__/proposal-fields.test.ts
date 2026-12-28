@@ -159,8 +159,8 @@ describe("proposalFieldRows", () => {
     const hostile = { "reason\u202E\n\u2714 Approved": "x" };
     const known = proposalFieldRows("billing:write:invoice:close", hostile, t);
     const malformed = proposalFieldRows("not-a-qn", hostile, t);
-    expect(known[0]?.label).toBe("reason\u2714 Approved");
-    expect(malformed[0]?.label).toBe("reason\u2714 Approved");
+    expect(known[0]?.label).toBe("reason \u2714 Approved");
+    expect(malformed[0]?.label).toBe("reason \u2714 Approved");
   });
 });
 
@@ -306,6 +306,32 @@ describe("proposalFieldRows for nested values", () => {
     ]);
   });
 
+  test("further references of an element show the record name", () => {
+    const rows = proposalFieldRows(
+      "billing:write:invoice:close",
+      { lines: [{ name: "Setup", productId: "p-1" }] },
+      nestedT,
+      undefined,
+      undefined,
+      { "lines.productId": [{ id: "p-1", label: "Checkout" }] },
+    );
+    expect(rows[0]?.children).toEqual([
+      { id: "lines.0.productId", label: "productId", value: "Checkout" },
+    ]);
+  });
+
+  test("id and version below the top level are written values and stay visible", () => {
+    const rows = proposalFieldRows(
+      "billing:write:invoice:close",
+      { software: { id: "s-1", version: "2.0" } },
+      nestedT,
+    );
+    expect(rows[0]?.children?.map((child) => [child.id, child.value])).toEqual([
+      ["software.id", "s-1"],
+      ["software.version", "2.0"],
+    ]);
+  });
+
   test("a nested object lists its primitive subfields under the field label", () => {
     const rows = proposalFieldRows(
       "billing:write:invoice:close",
@@ -318,7 +344,7 @@ describe("proposalFieldRows for nested values", () => {
         label: "Grund",
         value: "",
         children: [
-          { id: "reason.text", label: "text", value: "Duplicate" },
+          { id: "reason.text", label: "text", value: "Dup licate" },
           { id: "reason.severity", label: "severity", value: "Schwerwiegend" },
         ],
       },

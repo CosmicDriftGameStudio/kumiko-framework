@@ -316,7 +316,7 @@ export const aiIt: Readonly<Record<string, string>> = {
     "Come dal vivo usa il prompt in vigore. Variante propria prova un altro prompt senza salvarlo. Non inserire dati personali nel prompt: viene salvato non cifrato insieme alla prova.",
   "ai-pipeline:trial.section.model": "4 Modello per questa prova",
   "ai-pipeline:trial.section.model.description":
-    "Facoltativo. Lascia vuoto: la prova usa il modello del prompt, altrimenti i modelli standard. Se la scelta del modello è bloccata, la prova rifiuta una selezione.",
+    "Facoltativo. Lascia vuoto: la prova usa il modello del prompt, altrimenti i modelli standard. La prova rifiuta le connessioni della piattaforma, perché lì il modello lo imposta il gestore. Se la scelta del modello è bloccata, rifiuta qualsiasi selezione.",
   "ai-pipeline:trial.section.input": "Input",
   "ai-pipeline:trial.section.compare": "Questa prova e l'aspettativa",
   "ai-pipeline:trial.submit": "Avvia la prova",
@@ -746,7 +746,8 @@ export const aiIt: Readonly<Record<string, string>> = {
   "template-record-preview.search": "Cerca record",
   "template-record-preview.unmapped":
     "A questo modello non è assegnato alcun tipo di dati, quindi non ci sono record reali da scegliere.",
-  "template-record-preview.empty": "Nessun record corrispondente.",
+  "template-record-preview.empty":
+    "Nessun record corrispondente. La ricerca controlla solo i 200 più recenti.",
   "template-record-preview.loading": "Caricamento dei record …",
   "template-record-preview.loadFailed": "Impossibile caricare i record.",
   "template-record-preview.previewFailed": "Impossibile creare un'anteprima con questo record.",

@@ -219,5 +219,13 @@ describe("connections saved before the endpoint checks existed", () => {
     expect(tenantRows).toHaveLength(1);
     expect(tenantRows[0]?.endpoint).toBe("https://api.example.com/v1");
     expect(JSON.stringify(list)).not.toContain("s3cret");
+
+    const options = await stack.http.queryOk(
+      "ai-foundation:query:connection-options",
+      { capability: "text" },
+      createTestUser({ id: 1004, tenantId: plainUser.tenantId, roles: ["TenantAdmin"] }),
+    );
+    expect(JSON.stringify(options)).toContain("https://api.example.com/v1");
+    expect(JSON.stringify(options)).not.toContain("s3cret");
   });
 });

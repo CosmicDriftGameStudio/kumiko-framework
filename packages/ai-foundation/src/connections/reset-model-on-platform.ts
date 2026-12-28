@@ -14,7 +14,7 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { AI_CAPABILITIES, type AiCapability } from "../web.ts";
 import { foundationConfigKeyName } from "./platform.ts";
-import { platformConnectionIdOf, readDbOf } from "./resolver.ts";
+import { readDbOf } from "./resolver.ts";
 import {
   isLockedConnectionValue,
   operatorConfigText,
@@ -59,10 +59,7 @@ export const resetModelsOnPlatformSwitchHandler = defineWriteHandler({
     const stored = await storedTenantSetting(readDbOf(ctx), tenantId, connectionKeyOf(capability));
     // Without a tenant row (set to "" or removed by reset) the operator's connection applies.
     const current = stored ?? (await operatorConfigText(ctx, tenantId, `${capability}Connection`));
-    if (
-      !isLockedConnectionValue(current) &&
-      (await platformConnectionIdOf(ctx, tenantId, current)) === undefined
-    ) {
+    if (!isLockedConnectionValue(current)) {
       // skip: an own connection keeps the tenant's model
       return { isSuccess: true as const, data: {} };
     }

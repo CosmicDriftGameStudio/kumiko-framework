@@ -289,6 +289,18 @@ describe("accepting with a login", () => {
     },
   );
 
+  test("with an address that was not invited is refused, the link still works", async () => {
+    const { admin, invitee } = await adminAndInvitee();
+    const stranger = await accountInNewTenant();
+    const token = await inviteToken(admin, invitee.email, "Editor");
+    expect(await answerOf(await acceptWithLogin(stranger, token))).toBe(
+      `422 ${AuthErrors.inviteEmailMismatch}`,
+    );
+    expect(await membershipsOf(stranger)).toHaveLength(1);
+    expect(await membershipsOf(invitee)).toHaveLength(1);
+    expect(await answerOf(await acceptWithLogin(invitee, token))).toBe("200");
+  });
+
   test("with a wrong password is refused, the link still works afterwards", async () => {
     const { admin, invitee } = await adminAndInvitee();
     const token = await inviteToken(admin, invitee.email, "Editor");

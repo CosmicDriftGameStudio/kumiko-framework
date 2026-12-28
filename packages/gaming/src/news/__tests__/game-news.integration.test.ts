@@ -387,6 +387,15 @@ describe("game news", () => {
     expect(await visible()).toHaveLength(3);
   });
 
+  test("entries that ended take no place from a draft that starts in the past", async () => {
+    clock.set(instant("2026-03-02T00:00:00Z"));
+    const past = { publishAt: ms("2026-03-02T00:00:00Z"), endsAt: ms("2026-03-03T00:00:00Z") };
+    for (let index = 0; index < 3; index += 1) await publish(past);
+    clock.set(instant(NOON));
+    const late = await write({ ...past, endsAt: ms("2026-03-05T00:00:00Z") });
+    expect(await approve(late.id)).toBe("approved");
+  });
+
   test("two approvals at once cannot pass the limit", async () => {
     await publish();
     await publish();

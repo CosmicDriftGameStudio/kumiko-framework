@@ -38,7 +38,8 @@ First boot:
 ```sh
 cd my-app
 bun install
-bun run boot
+docker compose up -d --wait   # local Postgres + Redis
+bun dev                       # URL in the banner
 ```
 
 ## How it stays in sync

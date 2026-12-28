@@ -74,6 +74,8 @@ export function useHandsFree(options: HandsFreeOptions): HandsFree {
   const toggle = useCallback(() => {
     const leaving = stateRef.current === "idle" || stateRef.current === "failed";
     fire(leaving ? "start" : "stop");
+    // Only a new take clears the recorder's failure flags, and the listening effect waits for them to be clear.
+    if (leaving && !optionsRef.current.recorder.pending) optionsRef.current.recorder.start();
   }, [fire]);
 
   const feedLevel = useCallback(

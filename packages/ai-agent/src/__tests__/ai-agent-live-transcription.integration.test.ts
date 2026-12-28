@@ -949,6 +949,28 @@ describe("live socket hardening", () => {
     expect(await bookedSeconds(user)).toBe(5);
   });
 
+  test("a final booking that failed is made again when the socket closes", async () => {
+    const user = userOf(35);
+    await select(user, "streaming");
+    budget = { limit: null, periodStartIso: PERIOD_START_ISO };
+    streamingStt.scriptStream({ partials: [], final: { text: "x" } });
+    let failedOnce = false;
+    const session = await fakeSession(user, {}, async (type, payload) => {
+      if (type === LIVE_TRANSCRIBE_BOOK_QN && payload["final"] === true && !failedOnce) {
+        failedOnce = true;
+        throw new Error("database gone");
+      }
+      return stack.dispatcher.write(type, payload, user);
+    });
+    await session.open();
+    for (let chunk = 0; chunk < 5 * CHUNKS_PER_SECOND; chunk++) await session.feed(PCM_CHUNK_BYTES);
+    await session.stop();
+    await session.dropSocket();
+
+    expect(failedOnce).toBe(true);
+    expect(await bookedSeconds(user)).toBe(5);
+  });
+
   test("a trickle of tiny chunks is cut off by the wall-clock deadline", async () => {
     const user = userOf(33);
     await select(user, "streaming");

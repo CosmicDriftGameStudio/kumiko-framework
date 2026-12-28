@@ -6,6 +6,7 @@ import type { EditFieldViewModel } from "../headless/index.ts";
 import { useViewerTimeZone } from "../hooks/use-viewer-time-zone.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
+import { serverNowMs } from "../server-clock.ts";
 import { choiceChipClass } from "./choice-chip-class.ts";
 import { stringValue } from "./render-field-values.ts";
 
@@ -28,7 +29,7 @@ export function DateQuickChoicesControl({
   const t = useTranslation();
   const timeZone = useViewerTimeZone();
   const value = stringValue(field.value);
-  const now = Date.now();
+  const now = serverNowMs();
   const chosen = parseIso(value);
   const matched = choices.find((c) => dayFromToday(now, timeZone, c.addDays) === value);
   const inputLocale = field.dateLocale ?? locale;
@@ -54,7 +55,7 @@ export function DateQuickChoicesControl({
               pressed={selected}
               disabled={outOfRange(dayFromToday(now, timeZone, choice.addDays))}
               testId={`field-quick-choice-${field.field}-${choice.addDays}`}
-              onClick={() => onChange(dayFromToday(Date.now(), timeZone, choice.addDays))}
+              onClick={() => onChange(dayFromToday(serverNowMs(), timeZone, choice.addDays))}
             >
               {choice.label}
             </Button>

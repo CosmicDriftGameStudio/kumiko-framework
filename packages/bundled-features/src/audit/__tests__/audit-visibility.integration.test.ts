@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  access,
+  createEntity,
+  createTextField,
+  defineFeature,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   APP_INSTANCE_STREAM_TYPE,
   APP_STARTED_EVENT_TYPE,
@@ -24,7 +30,21 @@ import { createAuditFeature } from "../feature.ts";
 import { AUDIT_FEATURE, AUDIT_LOG_SCREEN_ID, AuditQueries, AuditScopes } from "../web/constants.ts";
 import { auditSuite } from "./audit-stage.ts";
 
-const { stack, as } = auditSuite();
+const text = () => createTextField({ personal: false, reason: "technical_reference" });
+// Whose rows are visible is decided by a query's roles, or by the row they hang off.
+const payrollFeature = defineFeature("payroll", (r) => {
+  const write = { access: { roles: ["TenantAdmin"] } };
+  const payslip = createEntity({ name: "payslip", fields: { amount: text() } });
+  r.crud(payslip, { write, read: { access: { roles: ["HR"] } } });
+  const remark = createEntity({
+    name: "remark",
+    fields: { amount: text(), hostType: text(), hostId: text() },
+    parentRef: { entityTypeField: "hostType", entityIdField: "hostId", allowedTypes: ["payslip"] },
+  });
+  r.crud(remark, { write, read: { access: { roles: ["HR", "TenantAdmin"] } } });
+});
+
+const { stack, as } = auditSuite({ features: [payrollFeature] });
 
 type EventDetails = {
   tenantId: string;
@@ -101,6 +121,49 @@ describe("the payload follows the read rules of the entity", () => {
 
     const visible = { type: "dossier.created", payload: { name: "Confidential" } };
     expect((await hr.list({ aggregateId })).rows).toMatchObject([visible]);
+  });
+
+  const createIn = async (entity: string, fields: object, { user }: ReturnType<typeof as>) =>
+    (await stack.http.writeOk<{ id: string }>(`payroll:write:${entity}:create`, fields, user)).id;
+
+  test("a payload no query would show the reader is withheld", async () => {
+    const { hr, tenantAdmin } = hrAndTenantAdmin();
+    const aggregateId = await createIn("payslip", { amount: "5000" }, hr);
+
+    expect((await tenantAdmin.list({ aggregateId })).rows).toMatchObject([{ payload: null }]);
+    expect((await hr.list({ aggregateId })).rows).toMatchObject([{ payload: { amount: "5000" } }]);
+  });
+
+  // A stored event cannot be checked against the host row of today.
+  test("the payload of a row that is readable through another row is withheld", async () => {
+    const { hr } = hrAndTenantAdmin();
+    const hostId = await createIn("payslip", { amount: "5000" }, hr);
+    const remark = { amount: "too low", hostType: "payslip", hostId };
+    const aggregateId = await createIn("remark", remark, hr);
+
+    expect((await hr.list({ aggregateId })).rows).toMatchObject([
+      { type: "remark.created", payload: null },
+    ]);
+  });
+
+  // Which fields such a payload repeats is not known, so nothing can be stripped from it.
+  test("an app's own event shows its payload only for an entity without restricted fields", async () => {
+    const { user, list } = as();
+    const payloadOfEventOn = async (aggregateType: string) => {
+      const aggregateId = generateId();
+      await append(stack.db, {
+        aggregateId,
+        aggregateType,
+        tenantId: user.tenantId,
+        expectedVersion: 0,
+        type: "office:event:raise-agreed",
+        payload: { agreed: "100000" },
+        metadata: { userId: user.id },
+      });
+      return (await list({ aggregateId })).rows.map(({ payload }) => payload);
+    };
+    expect(await payloadOfEventOn("memo")).toEqual([null]);
+    expect(await payloadOfEventOn("widget")).toEqual([{ agreed: "100000" }]);
   });
 
   test("restricted fields and sub-fields are missing in snapshot, changes and previous", async () => {

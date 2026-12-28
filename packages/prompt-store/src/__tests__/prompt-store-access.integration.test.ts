@@ -58,7 +58,7 @@ describe("prompt-store with a SystemAdmin-only access rule", () => {
     expect(keys.rows.map((row) => row.promptKey)).toContain(PROMPT_KEY);
   });
 
-  test("TenantAdmin is denied on every write and read path, including the raw entity handlers", async () => {
+  test("TenantAdmin is denied on every write and read path", async () => {
     const editErr = await stack.http.writeErr(
       PromptStoreHandlers.edit,
       { promptKey: PROMPT_KEY, content: "HIJACKED" },
@@ -85,13 +85,5 @@ describe("prompt-store with a SystemAdmin-only access rule", () => {
       tenantAdmin,
     );
     expect(detailErr.httpStatus).toBe(403);
-    const entityListErr = await stack.http.queryErr(PromptStoreQueries.list, {}, tenantAdmin);
-    expect(entityListErr.httpStatus).toBe(403);
-    const entityDetailErr = await stack.http.queryErr(
-      PromptStoreQueries.entityDetail,
-      { id: "00000000-0000-4000-8000-000000000000" },
-      tenantAdmin,
-    );
-    expect(entityDetailErr.httpStatus).toBe(403);
   });
 });

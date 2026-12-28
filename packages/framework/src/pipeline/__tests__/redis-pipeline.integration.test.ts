@@ -3,7 +3,7 @@ import { sleep, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTestRedis, type TestRedis } from "@cosmicdrift/kumiko-testing/stack";
 import { generateId } from "../../utils/index.ts";
 import { createEventDedup } from "../event-dedup.ts";
-import { createIdempotencyGuard } from "../idempotency.ts";
+import { createIdempotencyGuard, IDEMPOTENCY_TTL_SECONDS } from "../idempotency.ts";
 import { RedisKeys } from "../redis-keys.ts";
 
 let testRedis: TestRedis;
@@ -72,6 +72,13 @@ describe("idempotency guard", () => {
       },
     };
   }
+
+  test("a guard without its own ttl keeps a result for the documented time", async () => {
+    const { acquire, key } = request();
+    await (await acquire()).store("done");
+    const ttl = await testRedis.redis.ttl(key);
+    expect(ttl).toBeWithin(IDEMPOTENCY_TTL_SECONDS - 5, IDEMPOTENCY_TTL_SECONDS + 1);
+  });
 
   test("a repeated request gets the stored result until the TTL is over", async () => {
     const repeated = request({ ttlSeconds: 1 });

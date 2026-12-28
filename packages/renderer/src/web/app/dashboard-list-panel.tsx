@@ -17,6 +17,7 @@ import { calendarDayNumber } from "../../headless/format/relative-time.ts";
 import { resolveSafeLocale } from "../../headless/format/safe-locale.ts";
 import { applyFormatSpec, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
+import { shownValues } from "../../headless/shown-text.ts";
 import { useViewerTimeZone } from "../../hooks/use-viewer-time-zone.ts";
 import {
   type DataTableRowAction,
@@ -184,7 +185,7 @@ function useFirstLineText(
   rows: readonly Record<string, unknown>[],
   translate: Translate,
 ): string | undefined {
-  const firstRow = rows[0];
+  const firstRow = rows[0] === undefined ? undefined : shownValues(translate, rows[0]);
   const columns = panel.columns.map((column) => normalizeListColumn(column));
   const lineField =
     panel.narrow?.field ??
@@ -355,20 +356,20 @@ function columnLookProps(
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 86_400_000;
 
-// Tomorrow and the coming week read as words; anything else as the plain day.
+// Today, tomorrow and the coming week read as words; anything else as the plain day.
 function dashboardDayText(value: unknown, locale: string, timeZone: string): string | undefined {
   if (typeof value !== "string" || !CALENDAR_DATE.test(value)) return undefined;
   const at = Date.parse(value);
   if (!Number.isFinite(at)) return undefined;
   const now = serverNowMs();
   const ahead = at / MS_PER_DAY - calendarDayNumber(now, timeZone);
-  if (ahead === 1) {
+  if (ahead === 0 || ahead === 1) {
     return new Intl.RelativeTimeFormat(resolveSafeLocale(locale), { numeric: "auto" }).format(
-      1,
+      ahead,
       "day",
     );
   }
-  return ahead >= 0 && ahead < 7
+  return ahead > 1 && ahead < 7
     ? new Intl.DateTimeFormat(resolveSafeLocale(locale), {
         weekday: "long",
         timeZone: "UTC",

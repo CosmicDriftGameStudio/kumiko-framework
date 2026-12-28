@@ -45,7 +45,14 @@ export function SegmentedControl({
   const tabStopIndex = selectedIndex === -1 ? 0 : selectedIndex;
   // Equal segments in one row from this width on; below it every segment takes its own row, so
   // there is never a half-filled second one. Estimated from the longest label to need no measuring.
-  const longest = Math.max(0, ...options.map((opt) => opt.label.length));
+  // East Asian wide characters take about two Latin ones.
+  const longest = Math.max(
+    0,
+    ...options.map(
+      (opt) =>
+        opt.label.replace(/[\u1100-\u11ff\u2e80-\ud7af\uf900-\ufaff\uff00-\uff60]/g, "xx").length,
+    ),
+  );
   const rowWidth = `${(options.length * (longest * 0.55 + 1.75)).toFixed(2)}rem`;
 
   const selectAt = (index: number): void => {

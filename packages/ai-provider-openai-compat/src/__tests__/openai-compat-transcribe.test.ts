@@ -13,21 +13,16 @@ type CapturedCall = {
   body: unknown;
 };
 
-function installMockFetch(opts: { ok?: boolean; status?: number; json?: unknown; text?: string }) {
+function installMockFetch(opts: { status?: number; json?: unknown; text?: string }) {
   const calls: CapturedCall[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
     calls.push({ url: String(input), method: init?.method, headers, body: init?.body });
-    return {
-      ok: opts.ok ?? true,
+    return new Response(opts.text ?? JSON.stringify(opts.json ?? { text: "hallo welt" }), {
       status: opts.status ?? 200,
-      statusText: opts.ok === false ? "Error" : "OK",
-      json: async () => opts.json ?? { text: "hallo welt" },
-      // The provider reads the body as text and parses it itself (guard
-      // against non-JSON 200s) — the stub must serve the JSON here too.
-      text: async () => opts.text ?? JSON.stringify(opts.json ?? { text: "hallo welt" }),
-    } as unknown as Response;
+      statusText: (opts.status ?? 200) < 400 ? "OK" : "Error",
+    });
   }) as unknown as typeof fetch;
   return {
     calls,
@@ -123,7 +118,7 @@ describe("createOpenAICompatTranscribeProvider", () => {
   });
 
   test("throws on a non-ok response (e.g. 401)", async () => {
-    mockFetch = installMockFetch({ ok: false, status: 401, text: "unauthorized" });
+    mockFetch = installMockFetch({ status: 401, text: "unauthorized" });
     await expect(
       createOpenAICompatTranscribeProvider({
         apiKey: "",

@@ -204,7 +204,8 @@ export type InputProps =
       readonly fallback: string;
       readonly ariaLabel?: string;
       readonly disabled?: boolean;
-      readonly required?: boolean;
+      /** A swatch always holds a value, so it cannot be required. */
+      readonly required?: undefined;
       readonly hasError?: boolean;
     }
   | {

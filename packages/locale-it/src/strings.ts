@@ -465,7 +465,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.verifyEmail.successTitle": "E-mail verificata",
   "auth.verifyEmail.verifying": "Verifica dell'e-mail in corso …",
   "billing-foundation.cancel.back": "Indietro",
-  "billing-foundation.consent.checkBoxesFirst": "Spunta prima entrambe le caselle.",
+  "billing-foundation.consent.checkBoxesFirst": "Spunta prima tutte le caselle.",
   "billing-foundation.consent.nextStepsHeading": "Cosa succede dopo il clic",
   "billing-foundation.consent.step.paymentDetails":
     "Inserisci il metodo di pagamento presso il fornitore di pagamento.",
@@ -569,7 +569,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "billing-foundation.consent.title": "Controlla il tuo ordine",
   "billing-foundation.errors.alreadyOnPlan": "Questa organizzazione ha già questo piano.",
   "billing-foundation.errors.cancellationScheduled":
-    "Questo abbonamento è programmato per terminare. Riattivalo prima di cambiare piano.",
+    "Questo abbonamento è programmato per terminare. Ritira prima la disdetta, poi cambia piano.",
   "billing-foundation.errors.planDoesNotFit":
     "Usi {used} {label}, questo piano ne consente {limit}.",
   "billing-foundation.plans.blockedByStockCap":
@@ -925,7 +925,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.account": "Account: {email}",
   "gdpr.mail.requestedAt": "Richiesto il {requestedAt}.",
   "gdpr.mail.notYou":
-    "Non sei stato tu? Allora un'altra persona è entrata nel tuo account. Accedi e controlla i tuoi dati di accesso e i tuoi dispositivi in Account e sicurezza.",
+    "Non l'hai richiesto tu? Forse l'ha fatto un amministratore per te. In caso di dubbio, controlla i tuoi dati di accesso e i tuoi dispositivi in Account e sicurezza.",
   "gdpr.mail.deletionRequested.cancel":
     "Se non hai richiesto tu questa operazione, annulla l'eliminazione con il pulsante qui sotto prima della scadenza. Poi controlla i tuoi dati di accesso e i tuoi dispositivi in Account e sicurezza.",
   "gdpr.mail.deletionRequested.cancelButton": "Annulla l'eliminazione",
@@ -944,12 +944,12 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.deletionVerification.consequences":
     "Dopo la conferma hai almeno {days} giorni per annullare. Poi il tuo account e i suoi dati vengono eliminati in modo definitivo.",
   "gdpr.mail.exportFailed.intro":
-    "non è stato possibile creare l'esportazione dei dati che hai richiesto per {app}. Richiedi di nuovo l'esportazione.",
+    "non è stato possibile creare l'esportazione dei dati per {app}. Richiedi di nuovo l'esportazione.",
   "gdpr.mail.exportFailed.subject": "{app}: L'esportazione dei tuoi dati non è riuscita",
   "gdpr.mail.exportReady.button": "Scarica l'esportazione dei dati",
   "gdpr.mail.exportReady.expiry": "Il link per il download scade il {when}.",
   "gdpr.mail.exportReady.intro":
-    "l'esportazione dei dati di {app} che hai richiesto è pronta. Fai clic sul pulsante per scaricarla.",
+    "l'esportazione dei dati di {app} è pronta. Fai clic sul pulsante per scaricarla.",
   "gdpr.mail.exportReady.subject": "{app}: L'esportazione dei tuoi dati è pronta",
   "gdpr.mail.greeting": "Ciao,",
   "inactivity.mail.warning.after":
@@ -2975,9 +2975,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.origin.createBlank": "Inizia da zero",
   "documentDesigner.mail.origin.creating":
     "Nuova versione per {language}. Viene memorizzata quando salvi.",
-  "documentDesigner.mail.reset.title": "Tornare al modello di sistema?",
+  "documentDesigner.mail.reset.title": "Ripristinare la versione standard?",
   "documentDesigner.mail.reset.description":
-    "La tua personalizzazione di questo modello viene rimossa in tutte le lingue. Torna ad applicarsi il modello di sistema.",
+    "La tua personalizzazione di questo modello viene rimossa in tutte le lingue. Torna ad applicarsi la versione standard.",
   "documentDesigner.mail.reset.confirm": "Ripristina",
   "documentDesigner.mail.placeholder.title": "Segnaposto",
   "documentDesigner.mail.placeholder.missing": "mancante",

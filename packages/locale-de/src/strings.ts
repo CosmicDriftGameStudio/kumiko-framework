@@ -472,7 +472,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.verifyEmail.successTitle": "E-Mail bestätigt",
   "auth.verifyEmail.verifying": "E-Mail wird bestätigt …",
   "billing-foundation.cancel.back": "Zurück",
-  "billing-foundation.consent.checkBoxesFirst": "Hake zuerst beide Punkte an.",
+  "billing-foundation.consent.checkBoxesFirst": "Hake zuerst alle Punkte an.",
   "billing-foundation.consent.nextStepsHeading": "So geht es nach dem Klick weiter",
   "billing-foundation.consent.step.paymentDetails":
     "Du gibst beim Zahlungsanbieter deine Zahlungsart ein.",
@@ -563,7 +563,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation.consent.title": "Bestellung prüfen",
   "billing-foundation.errors.alreadyOnPlan": "Die Firma ist bereits auf diesem Tarif.",
   "billing-foundation.errors.cancellationScheduled":
-    "Dieses Abo endet planmäßig. Es muss vor einem Tarifwechsel reaktiviert werden.",
+    "Dieses Abo endet planmäßig. Vor einem Tarifwechsel muss die Kündigung zurückgenommen werden.",
   "billing-foundation.errors.planDoesNotFit":
     "Du nutzt {used} {label}, dieser Tarif erlaubt {limit}.",
   "billing-foundation.plans.blockedByStockCap":
@@ -932,7 +932,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.account": "Konto: {email}",
   "gdpr.mail.requestedAt": "Angefordert am {requestedAt}.",
   "gdpr.mail.notYou":
-    "Du warst das nicht? Dann ist jemand anderes in dein Konto gelangt. Melde dich an und prüfe unter Konto & Sicherheit deine Anmeldedaten und Geräte.",
+    "Nicht selbst angefordert? Dann kann ein Admin das für dich getan haben. Wenn du unsicher bist, prüfe unter Konto & Sicherheit deine Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.cancel":
     "Falls du das nicht angefordert hast, brich die Löschung mit dem Knopf unten ab, bevor die Frist abläuft. Prüfe danach unter Konto & Sicherheit deine Anmeldedaten und Geräte.",
   "gdpr.mail.deletionRequested.cancelButton": "Löschung abbrechen",
@@ -951,12 +951,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.deletionVerification.consequences":
     "Nach deiner Bestätigung hast du mindestens {days} Tage Zeit, die Löschung abzubrechen. Danach werden dein Konto und seine Daten endgültig gelöscht.",
   "gdpr.mail.exportFailed.intro":
-    "dein angeforderter Datenexport für {app} konnte leider nicht erstellt werden. Bitte fordere den Export erneut an.",
+    "dein Datenexport für {app} konnte leider nicht erstellt werden. Bitte fordere den Export erneut an.",
   "gdpr.mail.exportFailed.subject": "{app}: Dein Datenexport ist fehlgeschlagen",
   "gdpr.mail.exportReady.button": "Datenexport herunterladen",
   "gdpr.mail.exportReady.expiry": "Der Download-Link läuft am {when} ab.",
   "gdpr.mail.exportReady.intro":
-    "dein angeforderter Datenexport für {app} ist fertig. Klick auf den Knopf, um ihn herunterzuladen.",
+    "dein Datenexport für {app} ist fertig. Klick auf den Knopf, um ihn herunterzuladen.",
   "gdpr.mail.exportReady.subject": "{app}: Dein Datenexport ist bereit",
   "gdpr.mail.greeting": "Hallo,",
   "inactivity.mail.warning.after":
@@ -3008,10 +3008,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.origin.createBlank": "Leer anlegen",
   "documentDesigner.mail.origin.creating":
     "Neue Fassung für {language}. Die Fassung wird erst mit Speichern angelegt.",
-  "documentDesigner.mail.reset.title": "Auf System-Vorlage zurücksetzen?",
+  "documentDesigner.mail.reset.title": "Standardfassung wiederherstellen?",
   "documentDesigner.mail.reset.description":
-    "Deine Anpassung dieser Vorlage wird in allen Sprachen entfernt. Danach gilt wieder die System-Vorlage.",
-  "documentDesigner.mail.reset.confirm": "Zurücksetzen",
+    "Deine Anpassung dieser Vorlage wird in allen Sprachen entfernt. Danach gilt wieder die Standardfassung.",
+  "documentDesigner.mail.reset.confirm": "Wiederherstellen",
   "documentDesigner.mail.placeholder.title": "Platzhalter",
   "documentDesigner.mail.placeholder.missing": "fehlt",
   "documentDesigner.mail.placeholder.hint":

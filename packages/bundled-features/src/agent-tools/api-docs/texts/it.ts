@@ -37,7 +37,7 @@ export const itApiDocsTexts = {
       "La risposta contiene `rows` e `nextCursor`. Per la pagina successiva invia `nextCursor` come `cursor`. Nell'ultima pagina `nextCursor` è `null`.",
     "overview.batch.heading": "Batch",
     "overview.batch.body":
-      "`POST /api/batch` accetta `commands`, un elenco di chiamate di scrittura `{ type, payload }`. Vengono eseguite in una transazione: se una fallisce, nessuna ha effetto. La risposta ha allora `isSuccess: false`, l'`error` e `failedIndex`, la posizione della chiamata fallita contata da 0.",
+      "`POST /api/batch` accetta `commands`, un elenco di chiamate di scrittura `{ type, payload }`. Vengono eseguite in una transazione: se una fallisce, nessuna ha effetto. La risposta ha allora `isSuccess: false`, l'`error` e `failedIndex`, la posizione della chiamata fallita contata da 0. `POST /api/query-batch` accetta `queries`, un elenco da 1 a 50 chiamate di lettura `{ type, payload }`. La risposta contiene `results` nello stesso ordine, ciascuno con `data` o `error`.",
     "overview.retry.heading": "Ripetere in sicurezza",
     "overview.retry.body":
       "Invia un `requestId` con le chiamate di scrittura e di batch, una stringa qualsiasi unica per ogni modifica. Se la connessione cade, invia di nuovo la stessa chiamata con lo stesso `requestId` entro {seconds} secondi: ricevi il primo risultato e la modifica non viene eseguita due volte.",
@@ -186,7 +186,8 @@ export const itApiDocsTexts = {
     filter: "Un filtro di campo con `field`, `op` e `value`. `op` è uno tra {ops}.",
     filters: "Più filtri di campo, ciascuno con `field`, `op` e `value`. `op` è uno tra {ops}.",
     namedFilter: "Nome di un filtro fornito dall'app.",
-    aggregate: "Restituisce somme, medie o conteggi invece di singole righe.",
+    aggregate:
+      "Restituisce somme, medie o conteggi invece di singole righe. `measures` è un elenco di massimo 20 `{ field, kind }`, dove `kind` è `sum`, `avg`, `count`, `min` o `max`. `groupBy` è facoltativo e indica il campo per cui raggruppare.",
     fields:
       "Restituisce solo questi campi memorizzati. Le righe contengono allora `id`, `version` e i campi indicati; mancano i campi calcolati. Un nome sconosciuto fallisce con `unknown_field`.",
   },

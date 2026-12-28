@@ -375,11 +375,8 @@ function isServerReadCall(
   );
 }
 
-/** True when an approval-required call's handler is pre-approved:
- *  `decisionFor` says "always" AND the FRESHLY-BUILT descriptor's risk isn't
- *  "high" — the risk check reads `riskFor(descriptor)`, never a value cached
- *  on the stored permission rule, because risk annotations can change on
- *  deploy. */
+/** `always` by decision and not high risk; risk is read from the freshly built descriptor, never
+ *  from the stored rule, because annotations can change on deploy. */
 function isAutoApprovedCall(
   call: ToolCall,
   dispatchTable: ReadonlyMap<string, ToolDispatchDescriptor>,
@@ -534,7 +531,19 @@ export function splitHeldBackCalls(calls: readonly ProposedToolCall[]): {
   };
 }
 
-/** Runs the calls that need no approval in order; true when a step reference could not be resolved and the turn ended. */
+/** True when a write since `writesBefore` asked the user: the clarify turn ends the run. */
+async function emitClarifyOfNewWrites(
+  deps: AgentLoopDeps,
+  runWrites: readonly ToolTurnPayload[],
+  writesBefore: number,
+): Promise<boolean> {
+  const askUser = latestToolResultAskUser(runWrites.slice(writesBefore), deps.log);
+  if (askUser === undefined) return false;
+  await deps.emit({ role: "assistant", kind: "clarify", payload: clarifyPayloadOf(askUser) });
+  return true;
+}
+
+/** Runs the calls that need no approval in order; true when the turn ended (unresolved step reference or a question to the user). */
 async function runCallsWithoutApproval(
   deps: AgentLoopDeps,
   response: ChatResponse,
@@ -555,26 +564,16 @@ async function runCallsWithoutApproval(
       await emitStepReferenceInvalid(deps, MISSING_RECORD_ID_MESSAGE);
       return true;
     }
+    const writesBefore = runWrites.length;
     await dispatchRoundCall(deps, response, runnable, seenResults, messages, runWrites, imageSets);
+    if (await emitClarifyOfNewWrites(deps, runWrites, writesBefore)) return true;
   }
   return false;
 }
 
-/** Any approval-required tool (every write, plus a query whose risk is above
- *  "low" — see `requiresApproval`) turns the whole response into one
- *  proposal pending human approval — unless EVERY approval-required call in
- *  the batch is pre-approved (`isAutoApprovedCall`, requires
- *  `mode === "edit"`), declares no consequence and the response holds no step
- *  reference, in which case this returns false and lets
- *  `dispatchReadAndClientCalls` dispatch it directly. A single
- *  non-pre-approved or high-risk call in the batch still forces the
- *  proposal — fail-safe, human-in-the-loop stays the default. The read-only
- *  branch is defense-in-depth: in read-only mode the catalog carries no
- *  approval-required tools at all (`withoutApprovalRequiredToolsInReadOnly`
- *  in feature.ts), so an approval-required descriptor can only appear here
- *  via a hallucinated name — `emitHallucinatedToolNameError` already rejects
- *  those before this runs. Kept anyway so this invariant can't silently
- *  regress if the catalog's mode-filtering ever changes. */
+/** Turns the whole response into one proposal when any call needs approval and is not pre-approved
+ *  (fail-safe). The read-only branch is defense in depth: that catalog holds no approval-required
+ *  tools, and hallucinated names are rejected before this runs. */
 async function emitWriteProposalOrReadOnlyError(
   deps: AgentLoopDeps,
   response: RealActionResponse,
@@ -585,10 +584,11 @@ async function emitWriteProposalOrReadOnlyError(
   imageSets: ToolImageTracker,
 ): Promise<boolean> {
   const readOnly = deps.mode === "read-only";
+  // Only the approve path copies a labelled attachment, so such a call waits for approval too.
+  const needsApproval = (call: ToolCall) =>
+    isApprovalRequiredCall(call, dispatchTable) || deps.carriesAttachmentLabel?.(call) === true;
   const blocking = (call: ToolCall) =>
-    readOnly
-      ? isBlockedInReadOnly(dispatchTable.get(call.name))
-      : isApprovalRequiredCall(call, dispatchTable);
+    readOnly ? isBlockedInReadOnly(dispatchTable.get(call.name)) : needsApproval(call);
   if (!response.toolCalls.some(blocking)) return false;
 
   if (readOnly) {
@@ -609,17 +609,19 @@ async function emitWriteProposalOrReadOnlyError(
     ...call,
     id: call.id ?? generateId(),
   }));
-  const approvalRequiredCalls = responseCalls.filter((call) =>
-    isApprovalRequiredCall(call, dispatchTable),
-  );
+  const approvalRequiredCalls = responseCalls.filter(needsApproval);
   const proposedIds = new Set(
     responseCalls
-      .filter((call) => !isServerReadCall(call, dispatchTable) && !isDescribeActionCall(call))
+      .filter(
+        (call) =>
+          needsApproval(call) ||
+          (!isServerReadCall(call, dispatchTable) && !isDescribeActionCall(call)),
+      )
       .map((call) => call.id),
   );
   const ranFirstIds = new Set(
     responseCalls
-      .filter((call) => isProposalChange(dispatchTable.get(call.name)))
+      .filter((call) => isProposalChange(dispatchTable.get(call.name)) && !needsApproval(call))
       .map((call) => call.id),
   );
   const binding = bindStepReferences(
@@ -728,7 +730,9 @@ async function emitWriteProposalOrReadOnlyError(
       ...(summary.length > 0 && { summary }),
       calls: kept,
       ...(heldBack.length > 0 && { heldBack }),
-      ...(isAlwaysApprovable(deps.mode, kept, dispatchTable) && { alwaysApprovable: true }),
+      ...(isAlwaysApprovable(deps.mode, kept, dispatchTable, deps.carriesAttachmentLabel) && {
+        alwaysApprovable: true,
+      }),
       providerId: deps.provider.id,
       ...(response.respondedModel !== undefined && { model: response.respondedModel }),
     },
@@ -791,11 +795,7 @@ async function startCallAudit(
   descriptor: ToolDispatchDescriptor,
   toolCallId: string,
 ): Promise<(outcome: FinishedToolCallOutcome) => Promise<void>> {
-  // An approval-required call only ever reaches this point pre-approved via
-  // an `always` rule (emitWriteProposalOrReadOnlyError already turned every
-  // other approval-required call into a proposal turn above) —
-  // requiresApproval is therefore the single source for both the proposal
-  // gate and this label.
+  // Approval-required calls only get here pre-approved, so requiresApproval gates and labels alike.
   const approval: AgentToolApproval = requiresApproval(descriptor)
     ? AGENT_TOOL_APPROVALS.alwaysRule
     : AGENT_TOOL_APPROVALS.notRequired;
@@ -948,15 +948,8 @@ function leadTextOf(deps: AgentLoopDeps, response: ChatResponse): string | undef
   return restrictAnswerLinks(response.text.trim(), deps.answerLinks ?? NO_ANSWER_LINKS);
 }
 
-/** Dispatches the round's remaining tool calls (read/client calls, plus any
- *  approval-required call `emitWriteProposalOrReadOnlyError` pre-approved
- *  via an `always` rule in edit mode — `dispatchToolCall` runs the full
- *  write/query pipeline for it same as a plain read), auditing each and
- *  feeding results back into `messages`. Returns true when the run ends here:
- *  a navigate/open_form call was dispatched (the client must act on it first;
- *  a navigate to the page the user is on opens nothing and does not end it),
- *  or a write asked the user (the clarify turn is emitted and the round's
- *  remaining calls do not run). */
+/** Dispatches the round's read, client and `always`-pre-approved calls. True when the run ends here:
+ *  a navigate/open_form that opens something, or a write that asked the user. */
 async function dispatchReadAndClientCalls(
   deps: AgentLoopDeps,
   response: ChatResponse,
@@ -999,11 +992,7 @@ async function dispatchReadAndClientCalls(
     );
     if (emitted === undefined) continue;
     leadText = undefined;
-    const askUser = latestToolResultAskUser(runWrites.slice(writesBefore), deps.log);
-    if (askUser !== undefined) {
-      await deps.emit({ role: "assistant", kind: "clarify", payload: clarifyPayloadOf(askUser) });
-      return true;
-    }
+    if (await emitClarifyOfNewWrites(deps, runWrites, writesBefore)) return true;
     if (
       isClientActionCall(call, deps.catalog.dispatchTable) &&
       !isAlreadyOpenResult(emitted.data)
@@ -1163,9 +1152,7 @@ export async function driveAgentTurn(
     // the proposal (or read-only error) turn already emitted is terminal.
     if (proposalEmitted) return;
 
-    // (d)/(e) Remaining calls are read (search/findBy/query) or client
-    // navigate/open_form — a navigate/open_form call ends the loop: the
-    // client must act on it, there's no server result to continue with.
+    // (d)/(e) Remaining calls are reads or client navigate/open_form.
     const clientMustAct = await dispatchReadAndClientCalls(
       deps,
       response,
@@ -1174,9 +1161,7 @@ export async function driveAgentTurn(
       runWrites,
       imageSets,
     );
-    // skip: a navigate/open_form call was dispatched this round — the client
-    // must act on it before anything else can happen, and there's no server
-    // tool result to feed back into the next round.
+    // skip: the client has to act on a navigate/open_form before another round can happen
     if (clientMustAct) return;
     // else: fall through to the next round with the tool_result(s) appended.
   }

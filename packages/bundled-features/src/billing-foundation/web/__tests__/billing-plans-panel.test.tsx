@@ -706,6 +706,16 @@ describe("BillingPlansPanel", () => {
       expect(refetchPlans).toHaveBeenCalledTimes(1);
     });
 
+    test("a receipt that was closed does not come back with the next opening", async () => {
+      openCancelDialog();
+      fireEvent.click(screen.getByTestId("cancel-contract-submit"));
+      await waitFor(() => screen.getByTestId("cancel-contract-receipt"));
+      fireEvent.click(screen.getByTestId("cancel-contract-done"));
+      fireEvent.click(screen.getByTestId("billing-plans-cancel-contract"));
+      screen.getByTestId("cancel-contract-summary");
+      expect(screen.queryByTestId("cancel-contract-receipt")).toBeNull();
+    });
+
     test("an extraordinary termination needs a reason, which survives closing the panel", () => {
       openCancelDialog();
       fireEvent.click(screen.getByTestId("cancel-other-extraordinary"));

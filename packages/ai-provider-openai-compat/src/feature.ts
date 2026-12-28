@@ -19,11 +19,14 @@ import type {
 import {
   AI_EFFORTS,
   type AiEffort,
+  AiFoundationReasons,
   refuseUnroutableEuZdrRequest,
   SPEECH_AUDIO_FORMATS,
+  warnIfTenantDestroyIsUncovered,
 } from "@cosmicdrift/kumiko-ai-foundation";
 import { requireNonEmpty } from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import {
   isJsonBodyTranscriber,
   OPENROUTER_TRANSCRIBE_CAPABILITIES,
@@ -54,6 +57,7 @@ import {
   isOpenRouterEndpoint,
   transcriptionProviderRoutingFor,
 } from "./provider-routing.ts";
+import { AI_PROVIDER_OPENAI_COMPAT_TENANT_DATA_FEATURE_NAME } from "./tenant-data-feature.ts";
 
 const FEATURE_NAME = "ai-provider-openai-compat";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -309,6 +313,14 @@ function speechPluginFor(kind: AdapterKind): SpeechProviderPlugin {
   return {
     build: async (_ctx, _tenantId, overrides, route) => {
       refuseUnroutableEuZdrRequest(route, "speech");
+      // The speech request has no field for OpenRouter's privacy settings, so it cannot honor them.
+      const routing = transcriptionProviderRoutingFor(kind, route, route.endpoint);
+      if (routing?.zdr === true || routing?.data_collection === "deny") {
+        throw new UnprocessableError(AiFoundationReasons.euZdrRequestNotRoutable, {
+          message:
+            "read-aloud cannot honor this connection's privacy settings (zero data retention / no data collection)",
+        });
+      }
       return createOpenAICompatSpeechProvider({
         ...routeOf(kind, route),
         model: overrides.model,
@@ -357,6 +369,14 @@ export function createAiProviderOpenAICompatFeature(
       'Registers the adapters for connections of kind `"openai"` (api.openai.com) and `"openai-compatible"` (any server that speaks the OpenAI API: OpenRouter, Groq, Ollama, vLLM, llama.cpp, faster-whisper-server, Kokoro-FastAPI) for text (`/chat/completions`), transcription (`/audio/transcriptions`) and read-aloud (`/audio/speech`) in ai-foundation. Keys, endpoints and the choice of model live in ai-foundation (AI connections, standard models); this package reads the model listing a connection reports and the tenant-declared model profiles. No OpenAI SDK dependency; direct fetch.',
     );
     r.requires({ features: ["ai-foundation"] });
+    r.bootCheck(({ features }) =>
+      warnIfTenantDestroyIsUncovered(features, {
+        featureName: FEATURE_NAME,
+        tenantDataFeatureName: AI_PROVIDER_OPENAI_COMPAT_TENANT_DATA_FEATURE_NAME,
+        tenantDataExport: "aiProviderOpenAICompatTenantDataFeature",
+        leftBehind: "model profiles",
+      }),
+    );
     r.translations({
       keys: {
         "ai-provider-openai-compat:nav.modelProfiles": {

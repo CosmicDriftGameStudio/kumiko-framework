@@ -4,6 +4,7 @@ import type {
   EntityEditScreenDefinition,
   RowAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { computeEditViewModel } from "../edit.ts";
 import type { EditSectionViewModel } from "../types.ts";
 
@@ -978,5 +979,21 @@ describe("computeEditViewModel — fieldTextEntities", () => {
       open: "text(orders:entity:order:field:status:option:open)",
       done: "text(orders:entity:order:field:status:option:done)",
     });
+  });
+});
+
+test("a step list reads as erased instead of showing the raw marker", () => {
+  const erased = PII_ERASED_SENTINEL;
+  const steps = [{ title: erased, status: erased, description: erased }];
+  const [section] = compute(
+    [{ kind: "stepList", field: "steps", titleField: "customerName", subtitleField: "notes" }],
+    { values: { customerName: erased, notes: erased, steps }, translate: prefixed },
+  ).sections;
+  const shown = "t:kumiko.pii.erased";
+  const items = [{ title: shown, status: shown, description: shown }];
+  expect(sectionOfKind(section, "stepList")).toMatchObject({
+    title: shown,
+    subtitle: shown,
+    items,
   });
 });

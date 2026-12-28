@@ -179,6 +179,8 @@ export function createStreamingSecondsLedger(
       };
     },
     releaseReservation: async (ctx) => {
+      // A release that overtakes a running reservation would leave it on the counter.
+      await reserving?.catch(() => undefined);
       // skip: no reservation was made, or it is already given back
       if (reservation === undefined || reservation.released) return;
       reservation.released = true;
