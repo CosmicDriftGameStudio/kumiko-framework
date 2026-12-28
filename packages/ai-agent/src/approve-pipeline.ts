@@ -307,8 +307,7 @@ type ApprovedBatchArgs = {
 };
 
 /** What happens after an approved step ran: the batch goes on, ends here, or ends with a failed write. */
-type ApprovedStepOutcome =
-  "continue" | "stop" | Extract<WriteResult<unknown>, { isSuccess: false }>;
+type ApprovedStepOutcome = "continue" | "stop";
 
 /** Closes the audit row, saves the step's tool turn (plus a question or error turn) and decides whether the batch goes on. */
 async function finishApprovedStep(
@@ -393,15 +392,23 @@ async function finishApprovedStep(
       reason: AGENT_REASONS.toolFailed,
       message: result.error,
     };
-    const errorWrite = await appendTurnInOwnTransaction(ctx, args.user, {
-      conversationId: args.conversationId,
-      role: "assistant",
-      kind: "error",
-      payload: errorPayload,
-      answersTurnId: args.proposalTurnId,
-      runId: args.runId,
-    });
-    if (!errorWrite.isSuccess) return errorWrite;
+    const errorWrite = await failureInsteadOfThrow(() =>
+      appendTurnInOwnTransaction(ctx, args.user, {
+        conversationId: args.conversationId,
+        role: "assistant",
+        kind: "error",
+        payload: errorPayload,
+        answersTurnId: args.proposalTurnId,
+        runId: args.runId,
+      }),
+    );
+    if (!errorWrite.isSuccess) {
+      // Earlier steps are committed: failing here would hide them from the caller.
+      ctx.obs.log.warn("[ai-agent] error turn for a failed step was not saved", {
+        toolCallId: call.toolCallId,
+        error: errorWrite.error,
+      });
+    }
     return "stop";
   }
   return "continue";
@@ -502,7 +509,6 @@ export async function dispatchApprovedProposalCalls(
       recordIdByCallId,
     );
     if (outcome === "stop") break;
-    if (outcome !== "continue") return outcome;
   }
 
   return { isSuccess: true, data: { results } };

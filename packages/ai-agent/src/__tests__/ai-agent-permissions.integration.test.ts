@@ -358,8 +358,9 @@ async function selectMockProvider(
 async function setAgentMode(
   forUser: ReturnType<typeof admin>,
   mode: "read-only" | "approval" | "edit",
+  targetStack: TestStack = stack,
 ) {
-  await stack.http.writeOk(
+  await targetStack.http.writeOk(
     ConfigHandlers.set,
     { key: AI_AGENT_MODE_CONFIG_KEY, value: mode },
     forUser,
@@ -826,6 +827,35 @@ describe("ai-agent permissions — DoD via real HTTP + SSE", () => {
     expect((await widgetDetail(user, widgetId)).status).toBe("idle");
   });
 
+  test("a re-checked proposal keeps the offer to always allow it", async () => {
+    const TENANT = 73049;
+    const user = admin(TENANT);
+    await selectMockProvider(user);
+    await setAgentMode(user, "edit");
+    const widgetId = await seedWidget(user, "Rechecked Widget");
+    const conversationId = randomUUID();
+
+    mockProvider.scriptToolCall(WIDGET_PUBLISH_TOOL_NAME, { id: widgetId, version: 1 });
+    publishNotesThrow = true;
+    const turns = await streamTurns(user, {
+      conversationId,
+      prompt: "Publish the widget",
+      context: { workspaceId: "ws-1", locale: "en", recordId: widgetId },
+    });
+    const proposalTurn = turns.find((t) => t.payload.kind === "proposal");
+    expect(payloadOf(proposalTurn, "proposal")?.alwaysApprovable).toBe(true);
+    const proposalTurnId = turnId(TENANT, conversationId, proposalTurn?.seq ?? -1);
+
+    // The notes stay down, so the re-check finds no consequence and the offer still holds.
+    const rechecked = await stack.http.writeOk<{ readonly turn: AgentTurn }>(
+      "ai-agent:write:reopen",
+      { conversationId, proposalTurnId },
+      user,
+    );
+    publishNotesThrow = false;
+    expect(payloadOf(rechecked.turn, "proposal")?.alwaysApprovable).toBe(true);
+  });
+
   test("approve-always on a proposal with a consequence is refused: no rule row, no write", async () => {
     const TENANT = 73015;
     const user = admin(TENANT);
@@ -1181,7 +1211,7 @@ describe("ai-agent permissions — prompt-store revert is never auto-approved", 
     const TENANT = 73011;
     const user = admin(TENANT);
     await selectMockProvider(user, promptStack);
-    await setAgentMode(user, "edit");
+    await setAgentMode(user, "edit", promptStack);
     const conversationId = randomUUID();
     const promptKey = `gate-probe:${TENANT}`;
 

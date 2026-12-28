@@ -60,15 +60,19 @@ function renderScreen(options: {
   /** Holds the policy answer back until it resolves. */
   readonly policyGate?: Promise<void>;
   readonly transcript?: string;
+  /** Holds the transcription answer back until it resolves. */
+  readonly writeGate?: Promise<void>;
   readonly open?: boolean;
   readonly onCancel?: () => void;
   readonly onTranscript?: (text: string) => void;
 }) {
   const dispatcher = {
-    write: async (type: string) =>
-      type === TRANSCRIBE_QN
+    write: async (type: string) => {
+      await options.writeGate;
+      return type === TRANSCRIBE_QN
         ? { isSuccess: true, data: { text: options.transcript ?? "" } }
-        : { isSuccess: true, data: {} },
+        : { isSuccess: true, data: {} };
+    },
     query: async (type: string) => {
       if (type !== TRANSCRIBE_POLICY_QN) return { isSuccess: true, data: {} };
       await options.policyGate;
@@ -213,5 +217,33 @@ describe("VoiceCaptureScreen", () => {
 
     await screen.findByTestId("ai-agent-voice-capture-error");
     expect(onTranscript).not.toHaveBeenCalled();
+  });
+
+  test("cancelling while the take is transcribed delivers nothing", async () => {
+    installMicrophone(async () => ({ getTracks: () => [] }));
+    const onTranscript = mock();
+    let openGate: () => void = () => {};
+    const writeGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    renderScreen({ policyEnabled: true, transcript: "Wasserhahn tropft", writeGate, onTranscript });
+    const micButton = () => screen.getByTestId("ai-agent-voice-capture-mic") as HTMLButtonElement;
+
+    await waitFor(() => expect(micButton().disabled).toBe(false));
+    fireEvent.click(micButton());
+    await waitFor(() => expect(micButton().getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(micButton());
+    await screen.findByTestId("ai-agent-voice-capture-pending");
+    fireEvent.click(screen.getByTestId("ai-agent-voice-capture-cancel"));
+    openGate();
+
+    await waitFor(() => expect(screen.queryByTestId("ai-agent-voice-capture-pending")).toBeNull());
+    expect(onTranscript).not.toHaveBeenCalled();
+  });
+
+  test("takes the focus when it opens", async () => {
+    renderScreen({ policyEnabled: true });
+    const dialog = await screen.findByRole("dialog", { name: "Sprechen" });
+    expect(document.activeElement).toBe(dialog);
   });
 });

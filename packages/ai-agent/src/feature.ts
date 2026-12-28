@@ -46,6 +46,7 @@ import {
   defineEntityListHandler,
   defineFeature,
   type FeatureDefinition,
+  hasAccess,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { registerPromptTemplate } from "@cosmicdrift/kumiko-prompt-store";
 import * as z from "zod";
@@ -417,6 +418,8 @@ export function createAiAgentFeature(options: AiAgentFeatureOptions = {}): Featu
           if (isTenantSetupGap(err)) return { enabled: false, streaming: false };
           throw err;
         }
+        // Live dictation is registered for callerAccess only; a transcribe-only role records.
+        if (!hasAccess(event.user, callerAccess.access)) return { enabled: true, streaming: false };
         try {
           await createStreamingTranscribeProviderForTenant(
             ctx,

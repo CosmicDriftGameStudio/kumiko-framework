@@ -18,7 +18,6 @@ import {
   CONVERSATION_TURNS_QN,
   createAiAgentAttachmentsFeature,
   createAiAgentFeature,
-  TURN_STREAM_QN,
 } from "@cosmicdrift/kumiko-ai-agent";
 import {
   aiFoundationFeature,
@@ -51,10 +50,9 @@ import {
 import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { promptStoreFeature, promptTemplateVersionEntity } from "@cosmicdrift/kumiko-prompt-store";
-import { createLiveDispatcher } from "@cosmicdrift/kumiko-renderer/live";
 import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { type AgentStreamFrame, isAgentTurnFrame } from "../types.ts";
+import { streamTurnsOn } from "./attachment-stack-helpers.ts";
 
 const mockProvider: MockProvider = createMockProvider();
 
@@ -171,26 +169,11 @@ async function selectMockProvider(forUser: ReturnType<typeof admin>) {
   );
 }
 
-async function streamTurns(
+function streamTurns(
   user: ReturnType<typeof admin>,
   payload: Readonly<Record<string, unknown>>,
 ): Promise<readonly AgentTurn[]> {
-  const authJwt = await stack.jwt.sign(user);
-  const csrfToken = "test-csrf-token";
-  const fetchImpl = (async (url: unknown, init?: RequestInit) =>
-    stack.app.request(String(url), {
-      ...(init ?? {}),
-      headers: {
-        ...(init?.headers ?? {}),
-        Cookie: `kumiko_auth=${authJwt}; kumiko_csrf=${csrfToken}`,
-      },
-    })) as unknown as typeof fetch;
-  const dispatcher = createLiveDispatcher({ fetch: fetchImpl, readCsrf: () => csrfToken });
-  const turns: AgentTurn[] = [];
-  for await (const turn of dispatcher.stream<AgentStreamFrame>(TURN_STREAM_QN, payload)) {
-    if (isAgentTurnFrame(turn)) turns.push(turn);
-  }
-  return turns;
+  return streamTurnsOn(stack, user, payload);
 }
 
 async function attachPng(user: ReturnType<typeof admin>, conversationId: string) {

@@ -1,6 +1,6 @@
 import { useLocale, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { Icon } from "@cosmicdrift/kumiko-renderer/web";
-import { useCallback, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useRef, useState } from "react";
 import { TRANSCRIPTION_QUOTA_EXHAUSTED_REASON } from "../constants.ts";
 import { levelRingScaleClass } from "../lib/voice-level-ring.ts";
 import { meterPosition, useAudioLevel } from "./use-audio-level.ts";
@@ -111,6 +111,43 @@ function VoiceCaptureReadout({
   );
 }
 
+// Not `instanceof HTMLElement`: a Document-PiP window has its own realm.
+function isFocusable(element: Element | null): element is HTMLElement {
+  return element !== null && "focus" in element;
+}
+
+// Takes the focus itself, not a button, so Space talks right away; the opener gets it back on close.
+function useDialogFocus(): {
+  readonly setDialog: (node: HTMLDivElement | null) => void;
+  readonly trapTab: (event: KeyboardEvent<HTMLDivElement>) => void;
+} {
+  const openerRef = useRef<HTMLElement | null>(null);
+  const setDialog = useCallback((node: HTMLDivElement | null) => {
+    if (node === null) {
+      openerRef.current?.focus();
+      // skip: closing only hands the focus back
+      return;
+    }
+    const active = node.ownerDocument.activeElement;
+    openerRef.current = isFocusable(active) ? active : null;
+    node.focus();
+  }, []);
+  const trapTab = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    // skip: only Tab moves the focus
+    if (event.key !== "Tab") return;
+    const dialog = event.currentTarget;
+    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    const edge = event.shiftKey ? buttons[0] : buttons.at(-1);
+    const wrapTo = event.shiftKey ? buttons.at(-1) : buttons[0];
+    const active = dialog.ownerDocument.activeElement;
+    if (active === edge || active === dialog) {
+      event.preventDefault();
+      wrapTo?.focus();
+    }
+  }, []);
+  return { setDialog, trapTab };
+}
+
 function VoiceCaptureBody({
   title,
   hint,
@@ -161,6 +198,7 @@ function VoiceCaptureBody({
     onCancel();
   }, [voice, live, onCancel]);
   useEscapeKey(cancel);
+  const { setDialog, trapTab } = useDialogFocus();
 
   const quotaExhausted = voice.quotaExhausted || live.quotaExhausted;
   const failed = voice.failed || (live.failed && !liveFailureAcknowledged);
@@ -178,6 +216,9 @@ function VoiceCaptureBody({
 
   return (
     <div
+      ref={setDialog}
+      tabIndex={-1}
+      onKeyDown={trapTab}
       role="dialog"
       aria-modal="true"
       aria-label={title}

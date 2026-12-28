@@ -433,3 +433,10 @@ describe("recordChipRow", () => {
     expect(recordChipRow(parseInlineMarkdown("   ", { allowLinks: true }))).toBeUndefined();
   });
 });
+
+describe("unwrapping emphasis on a long line", () => {
+  test("markers that never close leave the links behind them untouched", () => {
+    const line = `**${"[a](/a) ".repeat(5_000)}${"[".repeat(20_000)}`;
+    expect(parseInlineMarkdown(line)[0]).toEqual({ type: "text", value: "**" });
+  });
+});

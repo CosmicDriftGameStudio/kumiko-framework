@@ -19,7 +19,13 @@ import { newIngestedTextBudget, resolveAttachmentContentBlocks } from "./attachm
 import { attachmentIdByLabel, attachmentIdsInLabelOrder } from "./attachments.ts";
 import type { AgentCapConfigKeys } from "./cap.ts";
 import { type CallerAccess, TURN_STREAM_QN } from "./constants.ts";
-import { foreignTurnIn, loadTurns, toAgentTurns, toClientTurn } from "./conversation-ownership.ts";
+import {
+  aiAgentProposalClaimAggregateId,
+  foreignTurnIn,
+  loadTurns,
+  toAgentTurns,
+  toClientTurn,
+} from "./conversation-ownership.ts";
 import { dueHeldBackCalls } from "./failed-steps.ts";
 import { clampAgentMode } from "./mode.ts";
 import {
@@ -288,6 +294,7 @@ async function offerDueHeldBackCalls(
     }),
   );
   const { kept, heldBack } = splitHeldBackCalls(calls);
+  const onceKey = `${due.proposalTurnId}|held-back`;
   const fields: AppendTurnFields = {
     conversationId: args.conversationId,
     role: "assistant",
@@ -296,19 +303,31 @@ async function offerDueHeldBackCalls(
       kind: "proposal",
       calls: kept,
       ...(heldBack.length > 0 && { heldBack }),
-      ...(isAlwaysApprovable(deps.mode, kept, deps.catalog.dispatchTable) && {
-        alwaysApprovable: true,
-      }),
+      ...(isAlwaysApprovable(
+        deps.mode,
+        kept,
+        deps.catalog.dispatchTable,
+        deps.carriesAttachmentLabel,
+      ) && { alwaysApprovable: true }),
       ...(due.proposal.providerId !== undefined && { providerId: due.proposal.providerId }),
       ...(due.proposal.model !== undefined && { model: due.proposal.model }),
     },
-    onceKey: `${due.proposalTurnId}|held-back`,
+    onceKey,
     runId: deps.runId,
   };
-  const appended = await appendTurnInOwnTransaction(ctx, user, fields);
-  if (appended.isSuccess) args.push(appendedTurn(fields, appended.data));
-  else if (!isProposalClaimSeqConflict(appended.error)) throw reraiseAsKumikoError(appended.error);
-  return true;
+  const offerTurnId = aiAgentProposalClaimAggregateId(user.tenantId, args.conversationId, onceKey);
+  for (let attempt = 1; ; attempt += 1) {
+    const appended = await appendTurnInOwnTransaction(ctx, user, fields);
+    if (appended.isSuccess) {
+      args.push(appendedTurn(fields, appended.data));
+      return true;
+    }
+    if (!isProposalClaimSeqConflict(appended.error)) throw reraiseAsKumikoError(appended.error);
+    const turns = await loadTurns(ctx, args.conversationId);
+    if (turns.some((turn) => turn.id === offerTurnId)) return true;
+    // Another turn took the seq: one more try computes the next one.
+    if (attempt === 2) throw reraiseAsKumikoError(appended.error);
+  }
 }
 
 /** Note for the run that resumes after the user resolved a step; a failed step ends the history with its error turn. */

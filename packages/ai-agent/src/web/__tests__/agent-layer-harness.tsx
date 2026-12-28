@@ -127,6 +127,8 @@ export function makeDispatcher(options: {
   }[];
   /** The first N conversation-turns queries fail. */
   readonly conversationTurnsFailures?: number;
+  /** Holds the stored conversation's turns back until it resolves. */
+  readonly conversationTurnsGate?: Promise<void>;
   /** Holds every write back until it resolves. */
   readonly writeGate?: Promise<void>;
   /** Every stream call fails with this error after yielding its scripted turns; a function picks it per call (1-based). */
@@ -157,6 +159,7 @@ export function makeDispatcher(options: {
     conversationRows = [],
     conversationTurnsFailures = 0,
     writeGate,
+    conversationTurnsGate,
     streamFailure,
     slashCommands = [],
   } = options;
@@ -246,6 +249,7 @@ export function makeDispatcher(options: {
       }
       if (type === CONVERSATION_TURNS_QN) {
         turnsQueriesSeen += 1;
+        await conversationTurnsGate;
         if (turnsQueriesSeen <= conversationTurnsFailures) {
           return {
             isSuccess: false,

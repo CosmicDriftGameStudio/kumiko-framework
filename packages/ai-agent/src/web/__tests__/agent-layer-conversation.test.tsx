@@ -6,6 +6,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { CAPABILITY_AVAILABILITY_QN } from "../../constants.ts";
 import type { AgentTurn, ProposedToolCall } from "../../types.ts";
 import { AGENT_REASONS } from "../../types.ts";
+import { CONVERSATION_ID_STORAGE_KEY } from "../agent-provider.tsx";
 import { AgentSetupNotice, useTextSetupGap } from "../index.tsx";
 import {
   ASSISTANT_TEXT_TURN,
@@ -773,5 +774,78 @@ describe("AgentLayer — composer draft across conversation switches", () => {
 
     await within(layer).findByTestId("ai-agent-empty-state");
     expect((within(layer).getByRole("textbox") as HTMLTextAreaElement).value).toBe("half typed");
+  });
+});
+
+describe("AgentLayer — the history survives writes that overlap it", () => {
+  const STORED_ID = "6c1b0a52-7d1e-4c55-9d6b-0c0f3a1b7e99";
+
+  function textTurn(id: string, text: string): AgentTurn {
+    return { ...ASSISTANT_TEXT_TURN, id, payload: { kind: "text", text } };
+  }
+
+  test("a message sent while the history loads keeps the stored turns", async () => {
+    window.sessionStorage.setItem(CONVERSATION_ID_STORAGE_KEY, STORED_ID);
+    let openGate: () => void = () => {};
+    const conversationTurnsGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const { dispatcher } = makeDispatcher({
+      conversationTurns: [textTurn("turn-stored", "stored answer")],
+      conversationTurnsGate,
+      streamScripts: [[textTurn("turn-new", "new answer")]],
+    });
+    renderAgentTree(dispatcher);
+
+    const layer = await openDrawerAndSend("hello");
+    await within(layer).findByText("new answer");
+    openGate();
+
+    await within(layer).findByText("stored answer");
+    within(layer).getByText("new answer");
+  });
+
+  test("a re-check that answers after a new message keeps that message's answer", async () => {
+    const checked: ProposedToolCall = {
+      toolCallId: "call-unchecked",
+      toolName: "openIncident",
+      handlerQn: "demo-app:write:incident:open",
+      risk: "mid",
+      input: {},
+      label: "Open incident",
+    };
+    const call: ProposedToolCall = { ...checked, notesUnavailable: true };
+    const proposal = (id: string, proposed: ProposedToolCall): AgentTurn => ({
+      ...ASSISTANT_TEXT_TURN,
+      id,
+      kind: "proposal",
+      payload: { kind: "proposal", calls: [proposed] },
+    });
+    let openGate: () => void = () => {};
+    const writeGate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const { dispatcher } = makeDispatcher({
+      streamScripts: [
+        [proposal("turn-unchecked", call)],
+        [textTurn("turn-between", "answer in between")],
+      ],
+      writeGate,
+      writeResult: {
+        isSuccess: true,
+        data: { turn: proposal("turn-rechecked", checked) },
+      },
+    });
+    renderAgentTree(dispatcher);
+
+    const layer = await openDrawerAndSend("go");
+    fireEvent.click(await within(layer).findByTestId("ai-agent-proposal-recheck-turn-unchecked"));
+    fireEvent.change(within(layer).getByRole("textbox"), { target: { value: "and another" } });
+    fireEvent.click(within(layer).getByTestId("ai-agent-send"));
+    await within(layer).findByText("answer in between");
+    openGate();
+
+    await within(layer).findByTestId("ai-agent-plan-turn-rechecked");
+    within(layer).getByText("answer in between");
   });
 });

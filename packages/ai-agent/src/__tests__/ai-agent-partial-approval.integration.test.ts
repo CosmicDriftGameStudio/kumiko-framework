@@ -410,6 +410,43 @@ describe("partial approval of a plan", () => {
     expect(await names(GADGET_LIST_QN, plan.tag)).toEqual(["pump", "spare"]);
   });
 
+  test("a failed step whose error turn cannot be saved still reports the committed steps", async () => {
+    const plan = await proposePlan([
+      { id: "toolu_first", name: BUILD_GADGET_TOOL, input: { name: "kept" } },
+      { id: "toolu_broken", name: BUILD_GADGET_TOOL, input: {} },
+    ]);
+    const rejectTrigger = `reject_error_turn_${randomUUID().replaceAll("-", "")}`;
+    await executeRawQuery(
+      stack.db,
+      `CREATE FUNCTION ${rejectTrigger}() RETURNS trigger AS $$ BEGIN
+         IF NEW.kind = 'error' AND NEW.conversation_id = '${plan.conversationId}' THEN
+           RAISE EXCEPTION 'error turn rejected by test';
+         END IF;
+         RETURN NEW;
+       END; $$ LANGUAGE plpgsql`,
+    );
+    await executeRawQuery(
+      stack.db,
+      `CREATE TRIGGER ${rejectTrigger} BEFORE INSERT ON ai_agent_turns FOR EACH ROW EXECUTE FUNCTION ${rejectTrigger}()`,
+    );
+    try {
+      const approved = await stack.http.writeOk<{
+        results: readonly { toolCallId: string; ok: boolean }[];
+      }>(
+        APPROVE_QN,
+        { conversationId: plan.conversationId, proposalTurnId: plan.proposalTurnId },
+        user,
+      );
+      expect(approved.results.map((result) => [result.toolCallId, result.ok])).toEqual([
+        ["toolu_first", true],
+        ["toolu_broken", false],
+      ]);
+    } finally {
+      await executeRawQuery(stack.db, `DROP TRIGGER IF EXISTS ${rejectTrigger} ON ai_agent_turns`);
+      await executeRawQuery(stack.db, `DROP FUNCTION IF EXISTS ${rejectTrigger}()`);
+    }
+  });
+
   test("a failed write of a left-out step rolls the approval back and the plan can be approved again", async () => {
     const plan = await proposePlan();
     const ticked = [plan.callIds.gadget, plan.callIds.part];

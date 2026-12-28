@@ -58,6 +58,7 @@ import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEventStoreExecutor,
   entityTableFromRegistry,
+  executeRawQuery,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -512,6 +513,13 @@ beforeEach(() => {
   nonStreamingBase.reset();
   dryRunDispatchCount = 0;
   auditOutcomeSeenByExplodingHandler = undefined;
+  toolNotesBehavior = "valid";
+  notesPreviewBody = "Preview v1";
+  notesEditScreenId = "contract-detail";
+  notesTitle = undefined;
+  notesPlanTitle = undefined;
+  notesStepDetail = undefined;
+  notesLocaleSeen = undefined;
 });
 
 // =============================================================================
@@ -2915,6 +2923,40 @@ describe("ai-agent:stream:turn / approve — DoD end-to-end via real HTTP + SSE"
       } finally {
         notesPlanTitle = undefined;
         notesStepDetail = undefined;
+      }
+    });
+
+    test("another turn taking the seq of the held-back offer does not swallow the offer", async () => {
+      const user = tenantUser(71754, 9754, ["User", "TenantAdmin"]);
+      await selectMockProvider(user);
+      const conversationId = randomUUID();
+      await approvePlanWithHeldCancel(user, conversationId, "Seq Ltd");
+      // Fails only the first insert of the offer: a sequence survives the rolled-back transaction.
+      const once = `seq_taken_once_${randomUUID().replaceAll("-", "")}`;
+      await executeRawQuery(stack.db, `CREATE SEQUENCE ${once}`);
+      await executeRawQuery(
+        stack.db,
+        `CREATE FUNCTION ${once}() RETURNS trigger AS $$ BEGIN
+           IF NEW.kind = 'proposal' AND NEW.conversation_id = '${conversationId}' AND nextval('${once}') = 1 THEN
+             RAISE unique_violation;
+           END IF;
+           RETURN NEW;
+         END; $$ LANGUAGE plpgsql`,
+      );
+      await executeRawQuery(
+        stack.db,
+        `CREATE TRIGGER ${once} BEFORE INSERT ON ai_agent_turns FOR EACH ROW EXECUTE FUNCTION ${once}()`,
+      );
+      try {
+        const turns = await streamTurns(user, {
+          conversationId,
+          context: { workspaceId: "ws-1", locale: "en" },
+        });
+        expect(turns.filter((turn) => turn.payload.kind === "proposal")).toHaveLength(1);
+      } finally {
+        await executeRawQuery(stack.db, `DROP TRIGGER IF EXISTS ${once} ON ai_agent_turns`);
+        await executeRawQuery(stack.db, `DROP FUNCTION IF EXISTS ${once}()`);
+        await executeRawQuery(stack.db, `DROP SEQUENCE IF EXISTS ${once}`);
       }
     });
 

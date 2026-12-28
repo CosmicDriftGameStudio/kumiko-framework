@@ -352,8 +352,9 @@ export function finishToolCallAudit(
 /** A racing approve/reject loses on the per-proposal claim aggregate-id
  *  (aiAgentProposalClaimAggregateId) as `version_conflict`, independent of
  *  the seq it computed: the event-store's own (tenant_id, aggregate_id,
- *  version) index catches it. `unique_violation` is handled too in case a
- *  future entity change makes the projection's index catch it first. */
+ *  version) index catches it. `unique_violation` is what a foreign turn
+ *  taking the same seq raises, from the (tenantId, conversationId, seq)
+ *  index of the projection. */
 export function isProposalClaimSeqConflict(error: WriteErrorInfo): boolean {
   return error.code === "version_conflict" || error.code === "unique_violation";
 }

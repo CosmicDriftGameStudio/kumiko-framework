@@ -151,7 +151,7 @@ export function createTemplateRecordPreviewFeature(): FeatureDefinition {
       }),
       access: ADMIN_ACCESS,
       description:
-        "Lists up to 20 real records (id and name) of the data type a mail or document template is filled from, optionally narrowed by a search text; returns mapped false when the template has no data type assigned. Use it to find the id for preview-record.",
+        "Lists up to 20 real records (id and name) of the data type a mail or document template is filled from, optionally narrowed by a search text (only the 200 newest records are searched); returns mapped false when the template has no data type assigned. Use it to find the id for preview-record.",
       handler: async (event, ctx): Promise<TemplateRecordsResult> => {
         const mapping = recordMappingOf(ctx, event.payload.slug);
         if (mapping === undefined) return { mapped: false };

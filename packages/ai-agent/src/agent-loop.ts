@@ -534,7 +534,19 @@ export function splitHeldBackCalls(calls: readonly ProposedToolCall[]): {
   };
 }
 
-/** Runs the calls that need no approval in order; true when a step reference could not be resolved and the turn ended. */
+/** True when a write since `writesBefore` asked the user: the clarify turn ends the run. */
+async function emitClarifyOfNewWrites(
+  deps: AgentLoopDeps,
+  runWrites: readonly ToolTurnPayload[],
+  writesBefore: number,
+): Promise<boolean> {
+  const askUser = latestToolResultAskUser(runWrites.slice(writesBefore), deps.log);
+  if (askUser === undefined) return false;
+  await deps.emit({ role: "assistant", kind: "clarify", payload: clarifyPayloadOf(askUser) });
+  return true;
+}
+
+/** Runs the calls that need no approval in order; true when the turn ended (unresolved step reference or a question to the user). */
 async function runCallsWithoutApproval(
   deps: AgentLoopDeps,
   response: ChatResponse,
@@ -555,7 +567,9 @@ async function runCallsWithoutApproval(
       await emitStepReferenceInvalid(deps, MISSING_RECORD_ID_MESSAGE);
       return true;
     }
+    const writesBefore = runWrites.length;
     await dispatchRoundCall(deps, response, runnable, seenResults, messages, runWrites, imageSets);
+    if (await emitClarifyOfNewWrites(deps, runWrites, writesBefore)) return true;
   }
   return false;
 }
@@ -585,10 +599,11 @@ async function emitWriteProposalOrReadOnlyError(
   imageSets: ToolImageTracker,
 ): Promise<boolean> {
   const readOnly = deps.mode === "read-only";
+  // Only the approve path copies a labelled attachment, so such a call waits for approval too.
+  const needsApproval = (call: ToolCall) =>
+    isApprovalRequiredCall(call, dispatchTable) || deps.carriesAttachmentLabel?.(call) === true;
   const blocking = (call: ToolCall) =>
-    readOnly
-      ? isBlockedInReadOnly(dispatchTable.get(call.name))
-      : isApprovalRequiredCall(call, dispatchTable);
+    readOnly ? isBlockedInReadOnly(dispatchTable.get(call.name)) : needsApproval(call);
   if (!response.toolCalls.some(blocking)) return false;
 
   if (readOnly) {
@@ -609,17 +624,19 @@ async function emitWriteProposalOrReadOnlyError(
     ...call,
     id: call.id ?? generateId(),
   }));
-  const approvalRequiredCalls = responseCalls.filter((call) =>
-    isApprovalRequiredCall(call, dispatchTable),
-  );
+  const approvalRequiredCalls = responseCalls.filter(needsApproval);
   const proposedIds = new Set(
     responseCalls
-      .filter((call) => !isServerReadCall(call, dispatchTable) && !isDescribeActionCall(call))
+      .filter(
+        (call) =>
+          needsApproval(call) ||
+          (!isServerReadCall(call, dispatchTable) && !isDescribeActionCall(call)),
+      )
       .map((call) => call.id),
   );
   const ranFirstIds = new Set(
     responseCalls
-      .filter((call) => isProposalChange(dispatchTable.get(call.name)))
+      .filter((call) => isProposalChange(dispatchTable.get(call.name)) && !needsApproval(call))
       .map((call) => call.id),
   );
   const binding = bindStepReferences(
@@ -728,7 +745,9 @@ async function emitWriteProposalOrReadOnlyError(
       ...(summary.length > 0 && { summary }),
       calls: kept,
       ...(heldBack.length > 0 && { heldBack }),
-      ...(isAlwaysApprovable(deps.mode, kept, dispatchTable) && { alwaysApprovable: true }),
+      ...(isAlwaysApprovable(deps.mode, kept, dispatchTable, deps.carriesAttachmentLabel) && {
+        alwaysApprovable: true,
+      }),
       providerId: deps.provider.id,
       ...(response.respondedModel !== undefined && { model: response.respondedModel }),
     },
@@ -999,11 +1018,7 @@ async function dispatchReadAndClientCalls(
     );
     if (emitted === undefined) continue;
     leadText = undefined;
-    const askUser = latestToolResultAskUser(runWrites.slice(writesBefore), deps.log);
-    if (askUser !== undefined) {
-      await deps.emit({ role: "assistant", kind: "clarify", payload: clarifyPayloadOf(askUser) });
-      return true;
-    }
+    if (await emitClarifyOfNewWrites(deps, runWrites, writesBefore)) return true;
     if (
       isClientActionCall(call, deps.catalog.dispatchTable) &&
       !isAlreadyOpenResult(emitted.data)

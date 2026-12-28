@@ -1,5 +1,6 @@
 import type { ToolDispatchDescriptor } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import type { AgentEffect, AgentRisk } from "@cosmicdrift/kumiko-framework/engine";
+import type { AgentLoopDeps } from "./agent-loop.ts";
 import { AGENT_REASONS, type AgentMode, type ProposedToolCall } from "./types.ts";
 
 /** True for a descriptor that needs human approval (a proposal or an
@@ -42,11 +43,16 @@ export function isAlwaysApprovable(
   mode: AgentMode,
   calls: readonly ProposedToolCall[],
   dispatchTable: ReadonlyMap<string, ToolDispatchDescriptor>,
+  carriesAttachmentLabel: AgentLoopDeps["carriesAttachmentLabel"],
 ): boolean {
   if (mode !== "edit") return false;
   return calls.every((call) => {
     const descriptor = dispatchTable.get(call.toolName);
     if (descriptor === undefined || hasConsequence(call)) return false;
+    // Such a call only works through the approve path, so no rule ever skips it.
+    if (carriesAttachmentLabel?.({ id: call.toolCallId, name: call.toolName, input: call.input })) {
+      return false;
+    }
     if (descriptor.kind !== "server" || !requiresApproval(descriptor)) return true;
     const effect = descriptor.op === "write" ? descriptor.effect : undefined;
     return alwaysRuleRefusal({ risk: descriptor.risk, effect }) === undefined;

@@ -183,6 +183,48 @@ describe("driveAgentTurn with a proposal-effect write", () => {
       reason: AGENT_REASONS.toolNotAllowed,
     });
   });
+
+  it("a question from a write that runs before the proposal ends the run without a proposal", async () => {
+    const askUser = { question: "Which plan?", options: ["A", "B"] };
+    provider.script({
+      text: "",
+      toolCalls: [
+        { id: "c1", name: PROPOSAL_TOOL, input: { id: "reply-1" } },
+        { id: "c2", name: PLAIN_WRITE_TOOL, input: { id: "w1" } },
+      ],
+      usage: { inputTokens: 0, outputTokens: 0 },
+      stopReason: "tool_use",
+    });
+
+    await driveAgentTurn(
+      depsWith({
+        dispatcher: {
+          query: async () => ({}),
+          write: async (): Promise<WriteResult> => ({ isSuccess: true, data: { askUser } }),
+        },
+      }),
+      { context: CONTEXT, history: [], prompt: "adjust and rename" },
+    );
+
+    expect(turns.map((turn) => turn.kind)).toEqual(["tool", "clarify"]);
+  });
+
+  it.each(["approval", "edit"] as const)(
+    "a proposal write carrying an attachment label waits for approval in %s mode",
+    async (mode) => {
+      provider.scriptToolCall(PROPOSAL_TOOL, { id: "reply-1", file: "attachment:1" });
+
+      await driveAgentTurn(
+        depsWith({ mode, decisionFor: () => "always", carriesAttachmentLabel: () => true }),
+        { context: CONTEXT, history: [], prompt: "use the file" },
+      );
+
+      expect(writes).toBe(0);
+      expect(turns.map((turn) => turn.kind)).toEqual(["proposal"]);
+      // An "always" rule never skips such a call, so none is offered.
+      expect(turns[0]?.payload).not.toHaveProperty("alwaysApprovable");
+    },
+  );
 });
 
 describe("withoutApprovalRequiredToolsInReadOnly with a proposal-effect write", () => {

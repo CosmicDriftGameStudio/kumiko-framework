@@ -8,6 +8,7 @@ import {
 import { failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { splitHeldBackCalls } from "./agent-loop.ts";
+import { hasConsequence } from "./approval-requirement.ts";
 import {
   type ApproveResult,
   approveProposalSchema,
@@ -146,6 +147,9 @@ async function appendReopenedProposal(
       calls: args.calls,
       ...(args.heldBack.length > 0 && { heldBack: args.heldBack }),
       reopens: args.proposalTurnId,
+      // A re-check can find a consequence, and no "always" rule may skip that step.
+      ...(proposal.alwaysApprovable === true &&
+        !args.calls.some(hasConsequence) && { alwaysApprovable: true }),
       ...(proposal.providerId !== undefined && { providerId: proposal.providerId }),
       ...(proposal.model !== undefined && { model: proposal.model }),
     },

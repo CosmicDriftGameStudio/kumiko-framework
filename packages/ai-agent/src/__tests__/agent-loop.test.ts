@@ -1484,7 +1484,19 @@ describe("driveAgentTurn turn budget", () => {
 
   it("a gone consumer keeps its silent exit while the budget is also spent", async () => {
     const abort = new AbortController();
-    const { deps, turns } = budgetDeps(hangingProvider(), {
+    // Rejects only once the budget is spent as well, so both reasons to stop are true.
+    const slowToCancel: LLMProvider = {
+      ...createMockProvider(),
+      chat: (request) =>
+        new Promise((_resolve, reject) => {
+          request.signal?.addEventListener(
+            "abort",
+            () => setTimeout(() => reject(request.signal?.reason), 40),
+            { once: true },
+          );
+        }),
+    };
+    const { deps, turns } = budgetDeps(slowToCancel, {
       turnBudgetMs: 20,
       signal: abort.signal,
     });

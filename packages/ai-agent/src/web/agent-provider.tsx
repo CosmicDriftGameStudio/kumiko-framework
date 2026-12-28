@@ -181,10 +181,19 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
   }
 
   // Delta frames are ephemeral drafts; only persisted turns are shown until a draft bubble exists.
-  const turns = useMemo(
-    () => [...committed, ...streamView.turnFrames],
-    [committed, streamView.turnFrames],
-  );
+  // A history load that answers after a send also holds the turns already frozen or streamed.
+  const turns = useMemo(() => {
+    const byId = new Map<string, AgentTurn>();
+    for (const turn of [...committed, ...streamView.turnFrames]) {
+      if (!byId.has(turn.id)) byId.set(turn.id, turn);
+    }
+    return [...byId.values()];
+  }, [committed, streamView.turnFrames]);
+  // Cards and retries call send/appendTurn from closures older than the newest render.
+  const streamedRef = useRef(streamView.turnFrames);
+  streamedRef.current = streamView.turnFrames;
+  const statusRef = useRef(stream.status);
+  statusRef.current = stream.status;
 
   const navigatedTurnIds = useRef(new Set<string>());
   const claimNavigation = useCallback((turnId: string) => {
@@ -195,7 +204,7 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
 
   const streamDraft = stream.status === "streaming" ? streamView.draftText : "";
 
-  // Only the newest load may write; a send or a switch meanwhile makes older answers stale.
+  // Only the newest load may write; a switch meanwhile makes older answers stale.
   const loadToken = useRef(0);
 
   const currentConversationId = useRef(conversationId);
@@ -205,6 +214,11 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
     setConversationId(id);
     writeStoredString("session", CONVERSATION_ID_STORAGE_KEY, id);
   }, []);
+
+  const lastSendRef = useRef<{
+    readonly prompt: string | undefined;
+    readonly options: AgentSendOptions;
+  } | null>(null);
 
   const loadTurns = useCallback(
     async (id: string, fallbackToNewId: boolean) => {
@@ -220,10 +234,13 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
         return;
       }
       if (result.data.turns.length === 0) {
-        if (fallbackToNewId) adoptConversationId(crypto.randomUUID());
+        // A conversation the user has sent into since keeps its id.
+        if (fallbackToNewId && lastSendRef.current === null) {
+          adoptConversationId(crypto.randomUUID());
+        }
         return;
       }
-      setCommitted(result.data.turns);
+      setCommitted((current) => [...result.data.turns, ...current]);
     },
     [dispatcher, adoptConversationId],
   );
@@ -245,20 +262,14 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
     [conversationId],
   );
 
-  const lastSendRef = useRef<{
-    readonly prompt: string | undefined;
-    readonly options: AgentSendOptions;
-  } | null>(null);
-
   const send = useCallback(
     async (prompt: string | undefined, options: AgentSendOptions) => {
       if (isStaleConversation()) return;
       lastSendRef.current = { prompt, options };
-      loadToken.current++;
-      setLoadError(null);
       setLastSendHadPrompt(prompt !== undefined && options.hidePrompt !== true);
       // start() clears `chunks`, so freeze what is already on screen first.
-      setCommitted(turns);
+      const streamed = streamedRef.current;
+      setCommitted((current) => [...current, ...streamed]);
       const mode = readOnly ? "read-only" : options.modeOverride;
       const payload: TurnStreamPayload = {
         conversationId,
@@ -273,7 +284,7 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
       };
       await stream.start(payload);
     },
-    [turns, conversationId, readOnly, stream, isStaleConversation],
+    [conversationId, readOnly, stream, isStaleConversation],
   );
 
   const retry = useCallback(async () => {
@@ -296,12 +307,17 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
   const appendTurn = useCallback(
     (turn: AgentTurn) => {
       if (isStaleConversation()) return;
-      loadToken.current++;
+      // A running answer must not be reset; the appended turn goes before it.
+      if (statusRef.current === "streaming") {
+        setCommitted((current) => [...current, turn]);
+        return;
+      }
       // reset() clears `chunks`, so freeze what is already on screen first, like send().
-      setCommitted([...turns, turn]);
+      const streamed = streamedRef.current;
+      setCommitted((current) => [...current, ...streamed, turn]);
       stream.reset();
     },
-    [turns, stream, isStaleConversation],
+    [stream, isStaleConversation],
   );
 
   const reset = useCallback(() => {

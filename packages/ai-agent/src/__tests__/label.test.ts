@@ -5,7 +5,7 @@ describe("sanitizeAgentLabel", () => {
   test("strips a newline used to fake a second confirmation line", () => {
     const result = sanitizeAgentLabel("Invoice 42\n\u2714 Already approved");
     expect(result).not.toContain("\n");
-    expect(result).toBe("Invoice 42\u2714 Already approved");
+    expect(result).toBe("Invoice 42 \u2714 Already approved");
   });
 
   test("strips an RTL override character", () => {

@@ -47,6 +47,12 @@ describe("attachment file name in the marker", () => {
     );
   });
 
+  test("the cuts never leave half a surrogate pair", () => {
+    const name = `${"x".repeat(MAX_ATTACHMENT_FILE_NAME_CHARS - 1)}\u{1F600}`;
+    expect(sanitizeAttachmentFileName(name).isWellFormed()).toBe(true);
+    expect(ingestedTextBlock("a.docx", "a\u{1F600}", 2).isWellFormed()).toBe(true);
+  });
+
   test("an ordinary name is unchanged", () => {
     expect(sanitizeAttachmentFileName("Quarterly report 2026.docx")).toBe(
       "Quarterly report 2026.docx",

@@ -28,8 +28,9 @@ export function stripControlCharsKeepingLayout(raw: string): string {
 // for callers that display LLM/record-derived text without wanting the
 // label-specific 120-char truncation (e.g. a full clarify question).
 export function stripDisplayControlChars(raw: string): string {
-  const stripped = raw.replace(STRIP_PATTERN, "");
-  return stripped.replace(/\s+/g, " ").trim();
+  // Line breaks and tabs become a space before stripping would glue the words; U+FEFF is removed, not spaced.
+  const spaced = raw.replace(/[^\S\uFEFF]+/g, " ");
+  return spaced.replace(STRIP_PATTERN, "").replace(/ {2,}/g, " ").trim();
 }
 
 export function sanitizeAgentLabel(raw: string): string {

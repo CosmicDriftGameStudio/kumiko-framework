@@ -194,8 +194,8 @@ describe("AgentLayer — push-to-talk", () => {
     await waitFor(() => {
       expect(latestRecorder()).not.toBeNull();
     });
-    // OS key repeat while held must not restart or re-claim anything.
-    expect(fireEvent.keyDown(document.body, { code: "Space", repeat: true })).toBe(true);
+    // OS key repeat while held must not restart anything, but is claimed so the page does not scroll.
+    expect(fireEvent.keyDown(document.body, { code: "Space", repeat: true })).toBe(false);
     fireEvent.keyUp(document.body, { code: "Space" });
 
     await waitFor(() => {
@@ -510,6 +510,34 @@ describe("AgentLayer — push-to-talk", () => {
         );
       });
       expect(writeCalls.some((call) => call.type === SPEAK_QN)).toBe(false);
+    });
+
+    test("switching hands-free on after a failed take starts a new one", () => {
+      const start = mock(() => {});
+      const { result } = renderHook(() =>
+        useHandsFree({
+          available: true,
+          owner: null,
+          recorder: {
+            start,
+            stop: () => {},
+            cancel: () => {},
+            recording: false,
+            pending: false,
+            failed: true,
+            quotaExhausted: false,
+          },
+          streaming: false,
+          streamFailed: false,
+          streamDone: false,
+          turnCount: 0,
+          sendText: async () => {},
+          lastAnswer: () => null,
+          speech: { toggle: () => {}, stop: () => {} },
+        }),
+      );
+      act(() => result.current.toggle());
+      expect(start).toHaveBeenCalledTimes(1);
     });
 
     test("a transcript cancels a take that was started while it was transcribing", () => {
@@ -1060,6 +1088,38 @@ describe("AgentLayer — live dictation quota", () => {
       socket.onmessage?.({ data: JSON.stringify(event) });
     });
   }
+
+  test.each([
+    [
+      "the server reports an error",
+      (socket: LiveSocketStub) => serverSends(socket, { type: "error", reason: "providerFailed" }),
+    ],
+    ["the connection closes", (socket: LiveSocketStub) => act(() => socket.onclose?.())],
+  ])("words already recognised reach the input when %s", async (_case, breakOff) => {
+    Object.defineProperty(globalThis.navigator, "mediaDevices", {
+      value: { getUserMedia: async () => ({ getTracks: () => [] }) },
+      configurable: true,
+      writable: true,
+    });
+    const { dispatcher } = makeDispatcher({ transcribeStreaming: true });
+    renderAgentTree(dispatcher);
+    fireEvent.click(screen.getByTestId("ai-agent-trigger"));
+    const layer = await screen.findByTestId("ai-agent-layer");
+    fireEvent.click(await within(layer).findByTestId("ai-agent-voice"));
+    await waitFor(() => {
+      expect(sockets).toHaveLength(1);
+    });
+    const socket = sockets[0] as LiveSocketStub;
+    serverSends(socket, { type: "ready" });
+    serverSends(socket, { type: "partial", text: "cancel the acme contract" });
+    breakOff(socket);
+
+    await waitFor(() => {
+      expect((within(layer).getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+        "cancel the acme contract",
+      );
+    });
+  });
 
   test("closing the panel while the mic is still opening releases it and opens no connection", async () => {
     let finishLoading: () => void = () => {};

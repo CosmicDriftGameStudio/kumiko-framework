@@ -169,7 +169,11 @@ export function writtenRecordRefs(
       byKey.delete(key);
       byKey.set(
         key,
-        existing?.dataLabel !== undefined && ref.dataLabel === undefined ? existing : ref,
+        existing?.dataLabel !== undefined &&
+          ref.dataLabel === undefined &&
+          ref.declaredLabel === undefined
+          ? existing
+          : ref,
       );
     }
   }

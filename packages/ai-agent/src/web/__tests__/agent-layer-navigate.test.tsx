@@ -1,7 +1,7 @@
 // kumiko-lint-ignore-file test-length existing suite, predates the test-length budget
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { translationsByLocaleFromKeys } from "@cosmicdrift/kumiko-renderer";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { AgentTurn } from "../../types.ts";
 import { CONVERSATION_ID_STORAGE_KEY } from "../agent-provider.tsx";
 import { OPEN_STORAGE_KEY } from "../window-mode.ts";
@@ -111,6 +111,9 @@ describe("AgentLayer: navigate turns", () => {
     const layer = await screen.findByTestId("ai-agent-layer");
     await within(layer).findByRole("button", { name: "Tenants" });
     within(layer).getByText("Opened:");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -132,6 +135,9 @@ describe("AgentLayer: navigate turns", () => {
     await within(layer).findByText("Done.");
     expect(streamCalls).toHaveLength(1);
     expect(within(layer).queryByText("Opened:")).toBeNull();
-    await waitFor(() => expect(navigate).not.toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

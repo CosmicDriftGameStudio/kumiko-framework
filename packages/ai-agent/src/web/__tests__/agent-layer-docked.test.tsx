@@ -259,6 +259,21 @@ describe("AgentLayer presentation docked", () => {
     await waitFor(() => expect(streamCalls).toHaveLength(1));
   });
 
+  test("the suggestion chips are disabled while an answer streams", async () => {
+    const { dispatcher } = baseDispatcher({
+      streamScripts: [[]],
+      streamGate: new Promise<void>(() => {}),
+    });
+    renderLayer(dispatcher, { presentation: "docked" }, undefined, true);
+    const layer = await openLayer();
+
+    await sendHello(layer);
+    await within(layer).findByTestId("ai-agent-abort");
+
+    const chip = within(layer).getByTestId("ai-agent-suggestion-0") as HTMLButtonElement;
+    expect(chip.disabled).toBe(true);
+  });
+
   test("the composer is a multi-line field with its own placeholder and no key hint; Enter sends, Escape closes the panel", async () => {
     const { dispatcher, streamCalls } = makeDispatcher();
     renderLayer(dispatcher, { presentation: "docked" });
