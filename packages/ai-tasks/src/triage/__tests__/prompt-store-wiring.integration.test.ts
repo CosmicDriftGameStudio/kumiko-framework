@@ -35,7 +35,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { AI_TRIAGE, aiTriageFeature } from "../feature.ts";
+import { AI_TRIAGE, aiTriageFeature, createAiTriageFeature } from "../feature.ts";
 import { TRIAGE_SYSTEM_DEFAULT } from "../handler.ts";
 
 const mockProvider: MockProvider = createMockProvider();
@@ -68,27 +68,31 @@ const TRIAGE_INPUT = {
 let stack: TestStack;
 let db: DbConnection;
 
-beforeAll(async () => {
-  stack = await setupAppTestStack(
+async function setupTriageStack(triage: typeof aiTriageFeature): Promise<TestStack> {
+  const triageStack = await setupAppTestStack(
     [
       createConfigFeature(),
       createTenantFeature(),
       createSecretsFeature(),
       aiFoundationFeature,
       promptStoreFeature,
-      aiTriageFeature,
+      triage,
       mockProviderFeature,
     ],
     createConfigAndSecretsTestContext().stackOptions,
   );
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, {
+  await unsafeCreateEntityTable(triageStack.db, tenantEntity);
+  await unsafePushTables(triageStack.db, {
     configValuesTable,
     tenant_secrets: tenantSecretsTable,
     ai_prompt_template_versions: buildEntityTable(promptTemplateVersionEntity),
   });
+  return triageStack;
+}
+
+beforeAll(async () => {
+  stack = await setupTriageStack(aiTriageFeature);
+  db = stack.db;
 });
 
 afterAll(async () => {
@@ -107,8 +111,8 @@ function admin(tenantNumber: number) {
   });
 }
 
-async function selectMockProvider(user: ReturnType<typeof admin>) {
-  await stack.http.writeOk(
+async function selectMockProvider(user: ReturnType<typeof admin>, target: TestStack = stack) {
+  await target.http.writeOk(
     ConfigHandlers.set,
     { key: "ai-foundation:config:text-connection", value: "mock" },
     user,
@@ -190,6 +194,32 @@ describe("ai-triage resolves its system-prompt from prompt-store", () => {
 
     expect(mockProvider.requests).toHaveLength(1);
     expect(mockProvider.requests[0]?.cacheable[0]?.content).toBe(TRIAGE_SYSTEM_DEFAULT);
+  });
+});
+
+describe("an app sets its own default triage prompt", () => {
+  test("a tenant without a revision gets the app's prompt, a revision still wins", async () => {
+    const appStack = await setupTriageStack(
+      createAiTriageFeature({ defaultSystemPrompt: "APP DEFAULT PROMPT" }),
+    );
+    try {
+      const user = admin(903);
+      await selectMockProvider(user, appStack);
+      scriptTriage();
+      await appStack.http.queryOk(AI_TRIAGE.qualifiedName, TRIAGE_INPUT, user);
+      expect(mockProvider.requests.at(-1)?.cacheable[0]?.content).toBe("APP DEFAULT PROMPT");
+
+      await appStack.http.writeOk(
+        "prompt-store:write:edit",
+        { promptKey: "ai-triage:system", content: "TENANT PROMPT" },
+        user,
+      );
+      scriptTriage();
+      await appStack.http.queryOk(AI_TRIAGE.qualifiedName, TRIAGE_INPUT, user);
+      expect(mockProvider.requests.at(-1)?.cacheable[0]?.content).toBe("TENANT PROMPT");
+    } finally {
+      await appStack.cleanup();
+    }
   });
 });
 

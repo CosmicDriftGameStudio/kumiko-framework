@@ -3,7 +3,9 @@
 
 export {
   AI_TRIAGE,
+  type AiTriageOptions,
   aiTriageFeature,
+  createAiTriageFeature,
 } from "./feature.ts";
 export {
   type AvailableAction,
